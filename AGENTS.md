@@ -85,6 +85,7 @@ Always-on rules:
 | Packaging tests | `python3 -m unittest discover -s packaging -p "test_*.py"` |
 | Guardrail tests | `python3 -m unittest discover -s .github/scripts -p "test_*.py"` |
 | Docs, routes, and skills | `python3 .github/scripts/check_agent_docs.py` |
+| Architecture invariants | `python3 .github/scripts/check_architecture.py` |
 | Host inventory | `python3 .github/scripts/check_security_domains.py` |
 | Locale parity | `python3 .github/scripts/pr_rules.py --check-i18n` |
 | UI captures | `website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://library /tmp/irori-shots` (never commit PNGs) |
