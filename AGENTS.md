@@ -15,6 +15,14 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
    Lutris scripts (`crates/scripts/src/consent.rs`), and large downloads.
 4. Load the matching skill or reference below before editing a domain instead of duplicating rules
    here.
+5. Search existing primitives (`docs/FEATURE_MAP.md`, `crates/core/src/`,
+   `crates/ui-kit/src/components/`, `crates/ui/src/components/`) before adding a new helper, widget,
+   or data type; lift shared logic to the lowest valid DAG layer instead of copying across crates.
+6. Capture a before-and-after measurement for performance or footprint changes, and preserve existing
+   behavior, JSON keys, and public contracts on refactors unless asked otherwise.
+7. When a mistake repeats or could silently recur, convert the lesson into an executable check
+   (Clippy lint, `clippy.toml` disallowed method, `.github/scripts/check_architecture.py` invariant,
+   or regression test) instead of adding prose.
 
 ## References and On-Demand Skills
 
