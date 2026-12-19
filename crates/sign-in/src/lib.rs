@@ -9,7 +9,7 @@
 //! `{"text": "..."}`, and the window closes. Closing the window without a match
 //! exits with status 2.
 //!
-//! Usage: irori-sign-in --url <url> --capture <regex> [--title <window title>] [--hint <text>]
+//! Usage: irori-sign-in --url <url> --capture <regex> [--capture-url <prefix>] [--title <window title>] [--hint <text>]
 //!
 //! With [`store::STORE_FLAG`] first it shows a store's website instead; see
 //! [`store`]. With [`microsoft::MICROSOFT_ACCOUNT_FLAG`] first it shows the
@@ -36,15 +36,23 @@ pub mod store;
 /// Prefix on IPC messages carrying page/form text from the injected watcher.
 const IPC_PREFIX: &str = "page_text:";
 
-/// Reads the visible text of the page together with input/textarea values and
-/// `data-clipboard-text` attributes, so modals that reveal an API key inside a
-/// form field without navigating (such as itch.io's "View" button) are caught.
+/// Reads the visible text of the page together with visible non-sensitive
+/// input/textarea values and `data-clipboard-text` attributes, so modals that
+/// reveal an API key inside a form field without navigating (such as itch.io's
+/// "View" button) are caught while hidden CSRF/captcha inputs and password
+/// fields are excluded.
 const PAGE_TEXT: &str = r#"(() => {
   const parts = [];
   if (document.body && document.body.innerText) parts.push(document.body.innerText);
+  const ignoredTypes = new Set(["hidden", "password", "checkbox", "radio", "submit", "button", "reset", "image", "file"]);
   for (const el of document.querySelectorAll("input, textarea, [data-clipboard-text]")) {
+    if (el.hidden) continue;
+    const tag = (el.tagName || "").toUpperCase();
+    const type = tag === "INPUT" ? String(el.type || "text").toLowerCase() : "";
+    if (type === "hidden" || type === "password") continue;
     const clip = el.getAttribute("data-clipboard-text");
     if (clip) parts.push(clip);
+    if (tag === "INPUT" && ignoredTypes.has(type)) continue;
     if (typeof el.value === "string" && el.value) parts.push(el.value);
   }
   return parts.join("\n");
@@ -74,6 +82,7 @@ enum PageEvent {
 struct Args {
     url: String,
     capture: String,
+    capture_url: Option<String>,
     title: String,
     hint: Option<String>,
     after_sign_in: Option<String>,
@@ -81,8 +90,15 @@ struct Args {
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
-    let (mut url, mut capture, mut title, mut hint, mut after_sign_in, mut after_label) =
-        (None, None, None, None, None, None);
+    let (
+        mut url,
+        mut capture,
+        mut capture_url,
+        mut title,
+        mut hint,
+        mut after_sign_in,
+        mut after_label,
+    ) = (None, None, None, None, None, None, None);
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let value = |it: &mut dyn Iterator<Item = String>| {
@@ -91,6 +107,13 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
         match arg.as_str() {
             "--url" => url = Some(value(&mut it)?),
             "--capture" => capture = Some(value(&mut it)?),
+            "--capture-url" => {
+                let text = value(&mut it)?;
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    capture_url = Some(trimmed.to_string());
+                }
+            }
             "--title" => title = Some(value(&mut it)?),
             "--hint" => {
                 let text = value(&mut it)?;
@@ -119,11 +142,43 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
     Ok(Args {
         url: url.context("--url is required")?,
         capture: capture.context("--capture is required")?,
+        capture_url,
         title: title.unwrap_or_else(|| "Sign in".into()),
         hint,
         after_sign_in,
         after_label,
     })
+}
+
+/// Whether `address` is allowed to trigger a capture when `--capture-url` is
+/// set. Without a prefix, every page is eligible.
+fn capture_allowed_for_url(capture_url: Option<&str>, address: Option<&str>) -> bool {
+    let Some(prefix) = capture_url else {
+        return true;
+    };
+    let Some(address) = address else {
+        return false;
+    };
+    let lower_addr = address.to_ascii_lowercase();
+    let lower_prefix = prefix.to_ascii_lowercase();
+    let Some(rest) = lower_addr.strip_prefix(&lower_prefix) else {
+        return false;
+    };
+    lower_prefix.ends_with('/') || rest.is_empty() || rest.starts_with(['/', '?', '#'])
+}
+
+/// Decode a `page_text:` IPC payload sent by the injected watcher.
+fn parse_ipc_page_text(payload: &str) -> (Option<String>, String) {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload)
+        && let Some(text) = value.get("text").and_then(serde_json::Value::as_str)
+    {
+        let url = value
+            .get("url")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        return (url, text.to_string());
+    }
+    (None, payload.to_string())
 }
 
 /// Whether `address` is a Sony PlayStation authentication host visited during sign-in.
@@ -187,8 +242,10 @@ fn build_page_helper_script(
   const startUrl = {start_json};
   const afterUrl = {after_json};
   const afterLabel = {after_label_json};
-  const onAfterError = Boolean(afterUrl && location.href.startsWith(afterUrl) && document.body && /invalid_grant/i.test(document.body.innerText || ""));
-  if ((hintText || afterUrl) && document.body && !document.getElementById("__irori_sign_in_hint")) {{
+  const onAfterUrl = Boolean(afterUrl && location.href.toLowerCase().startsWith(afterUrl.toLowerCase()));
+  const onAfterError = Boolean(onAfterUrl && document.body && /invalid_grant/i.test(document.body.innerText || ""));
+  const showAction = Boolean(afterUrl && (!onAfterUrl || onAfterError));
+  if ((hintText || showAction) && document.body && !document.getElementById("__irori_sign_in_hint")) {{
     const host = document.createElement("div");
     host.id = "__irori_sign_in_hint";
     host.style.cssText = "position:sticky;top:0;left:0;right:0;z-index:2147483647;display:block;width:100%;";
@@ -199,7 +256,7 @@ fn build_page_helper_script(
     msg.style.cssText = "flex:1 1 auto;min-width:0;";
     msg.textContent = hintText || "";
     bar.appendChild(msg);
-    if (afterUrl) {{
+    if (showAction) {{
       const action = document.createElement("button");
       action.type = "button";
       action.textContent = onAfterError ? "Sign in" : afterLabel;
@@ -223,21 +280,12 @@ fn build_page_helper_script(
   window.__iroriSignInWatcher = true;
   let last = "";
   let timer = null;
-  const collect = () => {{
-    const parts = [];
-    if (document.body && document.body.innerText) parts.push(document.body.innerText);
-    for (const el of document.querySelectorAll("input, textarea, [data-clipboard-text]")) {{
-      const clip = el.getAttribute("data-clipboard-text");
-      if (clip) parts.push(clip);
-      if (typeof el.value === "string" && el.value) parts.push(el.value);
-    }}
-    return parts.join("\n");
-  }};
+  const collect = () => {PAGE_TEXT};
   const notify = () => {{
     const text = collect();
     if (text && text !== last) {{
       last = text;
-      try {{ window.ipc.postMessage("{IPC_PREFIX}" + text); }} catch (_) {{}}
+      try {{ window.ipc.postMessage("{IPC_PREFIX}" + JSON.stringify({{ url: location.href, text }})); }} catch (_) {{}}
     }}
   }};
   const schedule = (delay) => {{
@@ -321,26 +369,36 @@ fn run(args: Args) -> Result<()> {
     let ipc_proxy = event_loop.create_proxy();
     let nav_re = re.clone();
     let ipc_re = re.clone();
+    let ipc_capture_url = args.capture_url.clone();
+    let nav_capture_url = args.capture_url.clone();
+    let load_capture_url = args.capture_url.clone();
     let builder = WebViewBuilder::new()
         .with_url(&args.url)
         // A fresh session each time: nothing from an earlier sign-in is kept.
         .with_incognito(true)
         .with_ipc_handler(move |req| {
-            if let Some(text) = req.body().strip_prefix(IPC_PREFIX)
-                && matches(&ipc_re, text)
-            {
-                let _ = ipc_proxy.send_event(PageEvent::Matched(text.to_string()));
+            if let Some(payload) = req.body().strip_prefix(IPC_PREFIX) {
+                let (url, text) = parse_ipc_page_text(payload);
+                if capture_allowed_for_url(ipc_capture_url.as_deref(), url.as_deref())
+                    && matches(&ipc_re, &text)
+                {
+                    let _ = ipc_proxy.send_event(PageEvent::Matched(text));
+                }
             }
         })
         .with_navigation_handler(move |address| {
-            if matches(&nav_re, &address) {
+            if capture_allowed_for_url(nav_capture_url.as_deref(), Some(&address))
+                && matches(&nav_re, &address)
+            {
                 let _ = navigated.send_event(PageEvent::Matched(address));
             }
             true
         })
         .with_on_page_load_handler(move |event, address| {
             if matches!(event, PageLoadEvent::Finished) {
-                let _ = loaded.send_event(PageEvent::Matched(address.clone()));
+                if capture_allowed_for_url(load_capture_url.as_deref(), Some(&address)) {
+                    let _ = loaded.send_event(PageEvent::Matched(address.clone()));
+                }
                 let _ = loaded.send_event(PageEvent::Loaded(address));
             }
         })
@@ -366,6 +424,8 @@ fn run(args: Args) -> Result<()> {
         args.after_label.as_deref(),
     );
     let after_sign_in = args.after_sign_in;
+    let capture_url = args.capture_url;
+    let mut current_url: Option<String> = None;
     let mut visited_sony_auth = false;
     let mut auto_advanced = false;
     let mut next_check = Instant::now() + RECHECK;
@@ -373,9 +433,12 @@ fn run(args: Args) -> Result<()> {
         match event {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 next_check = Instant::now() + RECHECK;
-                read_page_text(&webview, re.clone(), proxy.clone());
+                if capture_allowed_for_url(capture_url.as_deref(), current_url.as_deref()) {
+                    read_page_text(&webview, re.clone(), proxy.clone());
+                }
             }
             Event::UserEvent(PageEvent::Loaded(address)) => {
+                current_url = Some(address.clone());
                 if is_sony_auth_url(&address) {
                     visited_sony_auth = true;
                 } else if !auto_advanced
@@ -391,7 +454,9 @@ fn run(args: Args) -> Result<()> {
                 if let Err(e) = webview.evaluate_script(&helper_js) {
                     eprintln!("irori-sign-in: injecting helper failed: {e}");
                 }
-                read_page_text(&webview, re.clone(), proxy.clone());
+                if capture_allowed_for_url(capture_url.as_deref(), Some(&address)) {
+                    read_page_text(&webview, re.clone(), proxy.clone());
+                }
             }
             Event::UserEvent(PageEvent::Matched(text)) if matches(&re, &text) => {
                 let line = serde_json::json!({ "text": text }).to_string();
@@ -544,6 +609,8 @@ mod tests {
             "https://x",
             "--capture",
             "c=(\\w+)",
+            "--capture-url",
+            "https://itch.io/user/settings/api-keys",
             "--title",
             "T",
             "--hint",
@@ -555,6 +622,10 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(parsed.url, "https://x");
+        assert_eq!(
+            parsed.capture_url.as_deref(),
+            Some("https://itch.io/user/settings/api-keys")
+        );
         assert_eq!(parsed.title, "T");
         assert_eq!(parsed.hint.as_deref(), Some("Click View on a key"));
         assert_eq!(
@@ -596,10 +667,50 @@ mod tests {
         assert!(with_hint.contains("window.ipc.postMessage"));
         assert!(with_hint.contains("https://ca.account.sony.com/api/v1/ssocookie"));
         assert!(with_hint.contains("Finish sign-in"));
+        assert!(with_hint.contains("showAction"));
+        assert!(with_hint.contains(r#"type === "hidden" || type === "password""#));
 
         let without_hint = build_page_helper_script(None, None, None, None);
         assert!(without_hint.contains("const hintText = null;"));
         assert!(PAGE_TEXT.contains("input, textarea, [data-clipboard-text]"));
+        assert!(PAGE_TEXT.contains(r#"type === "hidden" || type === "password""#));
+    }
+
+    #[test]
+    fn capture_url_prefix_gates_pages_and_ipc_payloads() {
+        let prefix = Some("https://itch.io/user/settings/api-keys");
+        assert!(capture_allowed_for_url(None, None));
+        assert!(!capture_allowed_for_url(prefix, None));
+        assert!(!capture_allowed_for_url(
+            prefix,
+            Some(
+                "https://itch.io/login?return_to=https%3A%2F%2Fitch.io%2Fuser%2Fsettings%2Fapi-keys"
+            )
+        ));
+        assert!(!capture_allowed_for_url(
+            prefix,
+            Some("https://itch.io/user/settings/api-keys-other")
+        ));
+        assert!(capture_allowed_for_url(
+            prefix,
+            Some("https://itch.io/user/settings/api-keys")
+        ));
+        assert!(capture_allowed_for_url(
+            prefix,
+            Some("https://itch.io/user/settings/api-keys?created=1#top")
+        ));
+
+        let (url, text) = parse_ipc_page_text(
+            r#"{"url":"https://itch.io/user/settings/api-keys","text":"API keys\nKEY"}"#,
+        );
+        assert_eq!(
+            url.as_deref(),
+            Some("https://itch.io/user/settings/api-keys")
+        );
+        assert_eq!(text, "API keys\nKEY");
+        let (plain_url, plain_text) = parse_ipc_page_text("legacy text");
+        assert_eq!(plain_url, None);
+        assert_eq!(plain_text, "legacy text");
     }
 
     #[test]

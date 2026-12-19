@@ -349,7 +349,7 @@ impl Store for ItchStore {
         LoginFlow::Browser {
             url: irori_itch_api::LOGIN_URL.into(),
             capture: irori_itch_api::LOGIN_CAPTURE.into(),
-            instructions: "Sign in to itch.io, choose \"Generate new API key\" (or \"View\" next to a key you made for Irori), then copy the key and paste it here.".into(),
+            instructions: "Sign in to itch.io, open Settings -> API keys if it did not return there, choose \"Generate new API key\" (or \"View\" next to an existing key), then copy the key and paste it here.".into(),
         }
     }
 
@@ -363,9 +363,20 @@ impl Store for ItchStore {
         let user = match api.profile().await {
             Ok(u) => u,
             Err(e) if e.downcast_ref::<ApiError>().is_some_and(|a| a.unauthorized) => {
+                if let Some(api_err) = e.downcast_ref::<ApiError>() {
+                    tracing::warn!(
+                        status = api_err.status,
+                        key_len = key.len(),
+                        "itch.io rejected API key during sign-in: {}",
+                        api_err.message
+                    );
+                }
                 bail!("itch.io did not accept this API key. Copy it again, or generate a new one.")
             }
-            Err(e) => return Err(e.context("Could not log in to itch.io")),
+            Err(e) => {
+                tracing::warn!(key_len = key.len(), "itch.io sign-in failed: {e:#}");
+                return Err(e.context("Could not log in to itch.io"));
+            }
         };
         let auth = Auth { api_key: key, user };
         let layout = self.layout.clone();

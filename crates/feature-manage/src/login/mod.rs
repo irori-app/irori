@@ -352,13 +352,21 @@ impl LoginDialog {
                 capture: Some(re),
                 ..
             } => {
-                let (start_url, after_sign_in) = if self.runner == Runner::Psn {
-                    (
+                let (start_url, capture_url, after_sign_in) = match self.runner {
+                    Runner::Psn => (
                         "https://www.playstation.com/".to_string(),
+                        None,
                         Some((url.clone(), t("manage.login.window.psn_finish").to_string())),
-                    )
-                } else {
-                    (url.clone(), None)
+                    ),
+                    Runner::Itch => (
+                        url.clone(),
+                        Some(url.clone()),
+                        Some((
+                            url.clone(),
+                            t("manage.login.window.itch_api_keys").to_string(),
+                        )),
+                    ),
+                    _ => (url.clone(), None, None),
                 };
                 let pattern = re.as_str().to_string();
                 let Some(helper) = window::helper() else {
@@ -379,11 +387,14 @@ impl LoginDialog {
                         cx,
                         window::sign_in(
                             helper,
-                            start_url,
-                            pattern,
-                            title,
-                            hint,
-                            after_sign_in,
+                            window::SignInRequest {
+                                url: start_url,
+                                capture: pattern,
+                                capture_url,
+                                title,
+                                hint,
+                                after_sign_in,
+                            },
                             cancel.clone(),
                         ),
                     )
