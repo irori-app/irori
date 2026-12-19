@@ -2,7 +2,7 @@
 # Flathub submission uses the same manifest with a `git` source pinned to a tag.
 #
 # cargo-sources.json is generated, not committed:
-#   python3 flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
+#   bash packaging/flatpak/generate-cargo-sources.sh
 id: app.irori.Irori
 runtime: org.gnome.Platform
 runtime-version: '50'
@@ -26,14 +26,12 @@ finish-args:
   # 32-bit Wine needs the multiarch personality.
   - --allow=multiarch
   - --allow=per-app-dev-shm
-  # Game libraries, Wine prefixes, ROM folders and Steam's files live anywhere
-  # in the home folder or on other drives.
+  # Game libraries, Wine prefixes, ROM folders, host ~/.local/share/applications
+  # shortcuts (`irori_core::host`), and Steam's files live in $HOME or external mounts.
   - --filesystem=home
   - --filesystem=/mnt
   - --filesystem=/media
   - --filesystem=/run/media
-  # Host application menu entries for installed games and launchers.
-  - --filesystem=xdg-data/applications
   # Flatpak Steam's library, playtime and userdata: `home` leaves out other
   # apps' folders under ~/.var/app.
   - --filesystem=~/.var/app/com.valvesoftware.Steam
@@ -42,11 +40,13 @@ finish-args:
   - --filesystem=~/.var/app/net.lutris.Lutris:ro
   - --filesystem=~/.var/app/io.github.Faugus.faugus-launcher:ro
   - --filesystem=~/.var/app/com.usebottles.bottles:ro
+  # Desktop notifications (`notify-rust`), system tray (`ksni`), and encrypted
+  # store credential storage (`irori-secrets` via Secret Service).
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher
-  # Sleep inhibition while a game runs.
-  - --talk-name=org.freedesktop.ScreenSaver
-  - --talk-name=org.freedesktop.PowerManagement.Inhibit
+  - --talk-name=org.freedesktop.secrets
+  # Power state monitoring and Big Picture power actions (`irori_services::power`).
+  # Sleep inhibition itself uses org.freedesktop.portal.Inhibit (no talk-name needed).
   - --system-talk-name=org.freedesktop.login1
   # Big Picture's Log out, through the desktop's session manager (GNOME,
   # MATE and Cinnamon answer as org.gnome.SessionManager; Plasma; Xfce).
@@ -152,6 +152,7 @@ modules:
       - install -Dm755 target/release/irori-sign-in /app/bin/irori-sign-in
       - install -Dm644 packaging/irori.desktop /app/share/applications/irori.desktop
       - install -Dm644 packaging/irori.svg /app/share/icons/hicolor/scalable/apps/irori.svg
+      - install -Dm644 packaging/irori-symbolic.svg /app/share/icons/hicolor/symbolic/apps/irori-symbolic.svg
       - install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml /app/share/metainfo/app.irori.Irori.metainfo.xml
     sources:
       - type: dir

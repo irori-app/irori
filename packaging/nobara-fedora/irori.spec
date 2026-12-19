@@ -1,0 +1,141 @@
+# Source-built RPM specification for Nobara Linux (Nobara-Project/rpm-sources)
+# and Fedora Copr, compatible with fedpkg and offline mock chroots.
+#
+# Vendoring vs Fedora official unbundling:
+# - This spec uses a locked `cargo vendor` archive (Source1, created by
+#   `packaging/nobara-fedora/vendor.sh`) so `mock` builds completely offline
+#   without `--enable-network`.
+# - Why vendored for Nobara and Copr: Irori resolves ~600+ crates including
+#   GPUI (`gpui-pre*`, `gpui-kit`) and 6 local `[patch.crates-io]` forks
+#   (`gpui-pre`, `gpui-pre-linux`, `gpui-pre-wgpu`, `gpui-pre-windows`,
+#   `gilrs`, `gilrs-core`) plus bundled C crates (`rusqlite`, `libmimalloc-sys`,
+#   `zstd-sys`, `xz2`).
+# - Fedora official repositories enforce strict unbundling (`rust2rpm`) and do
+#   not accept vendored tarballs without an approved FESCo exception; submitting
+#   directly to Fedora official repos would require packaging and maintaining
+#   hundreds of missing `rust-*` packages and unbundling those C libraries.
+
+Name:           irori
+Version:        1.6.7
+Release:        1%{?dist}
+Summary:        Every game you own, around one fire
+
+# First-party code is GPL-3.0-or-later; bundled Cargo crates are statically
+# linked (see THIRD-PARTY-NOTICES.md and Cargo.lock for full crate licenses).
+License:        GPL-3.0-or-later
+URL:            https://irori.app
+Source0:        https://github.com/irori-app/irori/archive/refs/tags/v%{version}/irori-%{version}.tar.gz
+# Generated reproducibly with: bash packaging/nobara-fedora/vendor.sh
+Source1:        irori-%{version}-vendor.tar.zst
+
+ExclusiveArch:  x86_64 aarch64
+
+BuildRequires:  cargo >= 1.95
+BuildRequires:  rust >= 1.95
+BuildRequires:  gcc
+BuildRequires:  pkgconf-pkg-config
+BuildRequires:  zstd
+BuildRequires:  pkgconfig(fontconfig)
+BuildRequires:  pkgconfig(freetype2)
+BuildRequires:  pkgconfig(gtk+-3.0)
+BuildRequires:  pkgconfig(libudev)
+BuildRequires:  pkgconfig(wayland-client)
+BuildRequires:  pkgconfig(webkit2gtk-4.1)
+BuildRequires:  pkgconfig(xcb)
+BuildRequires:  pkgconfig(xkbcommon)
+BuildRequires:  pkgconfig(xkbcommon-x11)
+BuildRequires:  desktop-file-utils
+BuildRequires:  appstream
+
+# Runtime dlopen and icon-theme dependencies not captured by ELF DT_NEEDED.
+Requires:       hicolor-icon-theme
+Requires:       libwayland-client
+Requires:       vulkan-loader
+
+# Keep WebKitGTK optional: Irori falls back to the system browser when
+# irori-sign-in is not installed. aria2 powers opt-in BitTorrent downloads.
+Recommends:     irori-sign-in = %{version}-%{release}
+Recommends:     aria2
+Suggests:       irori-session = %{version}-%{release}
+Suggests:       wine
+Suggests:       umu-launcher
+Suggests:       gamemode
+Suggests:       mangohud
+
+%description
+Irori is a native, GPU-rendered game launcher written in Rust (GPUI). It
+gathers Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io, installed Steam
+games, emulated games, and manually added titles into one library.
+
+%package sign-in
+Summary:        Irori's store sign-in window
+Requires:       irori = %{version}-%{release}
+
+%description sign-in
+Optional WebKitGTK helper window that lets Irori show store sign-in pages
+directly instead of opening them in the system browser.
+
+%package session
+Summary:        Standalone Wayland gaming session for Irori Big Picture
+Requires:       irori = %{version}-%{release}
+Requires:       (kwin-wayland or sway or gamescope)
+
+%description session
+Optional Wayland display-manager session that launches Irori directly in Big
+Picture mode without starting a full desktop environment.
+
+%prep
+%autosetup -n irori-%{version}
+tar --zstd -xf %{SOURCE1}
+
+%build
+export CARGO_HOME="$PWD/.cargo-home"
+export CARGO_NET_OFFLINE=true
+# Preserve distro CFLAGS/CXXFLAGS/LDFLAGS/RUSTFLAGS; defer stripping to rpmbuild
+# so find-debuginfo can emit valid debuginfo packages cleanly.
+export CARGO_PROFILE_RELEASE_STRIP=false
+export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+cargo build --offline --locked --release -p irori -p irori-sign-in -p irori-session
+
+%install
+install -Dm755 target/release/irori %{buildroot}%{_bindir}/irori
+install -Dm755 target/release/irori-sign-in %{buildroot}%{_bindir}/irori-sign-in
+install -Dm755 target/release/irori-session %{buildroot}%{_bindir}/irori-session
+install -Dm644 packaging/irori.desktop %{buildroot}%{_datadir}/applications/irori.desktop
+install -Dm644 packaging/session/irori-session.desktop \
+  %{buildroot}%{_datadir}/wayland-sessions/irori-session.desktop
+install -Dm644 packaging/irori.svg \
+  %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/irori.svg
+install -Dm644 packaging/irori-symbolic.svg \
+  %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/irori-symbolic.svg
+install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml \
+  %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml
+
+%check
+desktop-file-validate %{buildroot}%{_datadir}/applications/irori.desktop
+# Wayland display-manager session files legitimately use DesktopNames=, which
+# desktop-file-validate rejects because it checks only application entries.
+test -f %{buildroot}%{_datadir}/wayland-sessions/irori-session.desktop
+appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml
+
+%files
+%license LICENSE
+%doc README.md THIRD-PARTY-NOTICES.md
+%{_bindir}/irori
+%{_datadir}/applications/irori.desktop
+%{_datadir}/icons/hicolor/scalable/apps/irori.svg
+%{_datadir}/icons/hicolor/symbolic/apps/irori-symbolic.svg
+%{_metainfodir}/app.irori.Irori.metainfo.xml
+
+%files sign-in
+%license LICENSE
+%{_bindir}/irori-sign-in
+
+%files session
+%license LICENSE
+%{_bindir}/irori-session
+%{_datadir}/wayland-sessions/irori-session.desktop
+
+%changelog
+* Sat Dec 19 2026 Irori developers <https://github.com/irori-app/irori> - 1.6.7-1
+- Initial source-built RPM specification for Nobara and Fedora mock chroots
