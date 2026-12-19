@@ -17,6 +17,9 @@ Checks performed:
 4. Sync IO / subprocess / HTTP ratchet (``std::fs`` paths and imports,
    ``Command::new``, ``reqwest::``) on production code in ``crates/ui/src/`` and
    ``crates/feature-*/src/`` backed by ``.github/scripts/view_io_baseline.json``.
+5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
+   and ``cfg_attr`` equivalents outside test items) across all active crates
+   backed by ``.github/scripts/lint_suppressions_baseline.json``.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import sys
 import tomllib
 
 VIEW_IO_BASELINE_REL = ".github/scripts/view_io_baseline.json"
+LINT_SUPPRESSIONS_BASELINE_REL = ".github/scripts/lint_suppressions_baseline.json"
 
 LAYER_1_ZERO = frozenset({"crates/core", "crates/secrets"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
@@ -473,6 +477,253 @@ def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
             )
 
 
+CFG_TEST_ATTR_RE = re.compile(
+    r"^cfg\s*\(\s*(?:test\s*\)|(?:all|any)\s*\(.*\btest\b)", re.S
+)
+NOT_TEST_RE = re.compile(r"\bnot\s*\(\s*test\s*\)")
+SUPPRESSION_HEAD_RE = re.compile(r"^(?:allow|expect)\s*\(")
+CFG_ATTR_HEAD_RE = re.compile(r"^cfg_attr\s*\(")
+
+
+def _strip_comments_and_strings(src: str) -> str:
+    """Replace Rust comments and string/char literal bodies with empty placeholders."""
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        if ch == "/" and i + 1 < n and src[i + 1] == "/":
+            end = src.find("\n", i + 2)
+            i = n if end == -1 else end
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    if src[i] == "\n":
+                        out.append("\n")
+                    i += 1
+            out.append(" ")
+            continue
+        if ch in ("r", "b", "c") and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_")):
+            j = i + 1 if ch in ("b", "c") and i + 1 < n and src[i + 1] == "r" else i
+            if src[j] == "r":
+                k = j + 1
+                while k < n and src[k] == "#":
+                    k += 1
+                if k < n and src[k] == '"':
+                    hashes = k - (j + 1)
+                    end_pat = '"' + ("#" * hashes)
+                    pos = src.find(end_pat, k + 1)
+                    end = n if pos == -1 else pos + len(end_pat)
+                    out.append('"' + ("\n" * src[i:end].count("\n")) + '"')
+                    i = end
+                    continue
+        if ch == '"':
+            j = i + 1
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            out.append('"' + ("\n" * src[i:j].count("\n")) + '"')
+            i = j
+            continue
+        if ch == "'" and i + 1 < n:
+            if src[i + 1] == "\\":
+                j = i + 2
+                while j < n and src[j] not in ("'", "\n"):
+                    j += 1
+                if j < n and src[j] == "'":
+                    out.append("' '")
+                    i = j + 1
+                    continue
+            elif i + 2 < n and src[i + 2] == "'":
+                out.append("' '")
+                i = i + 3
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _is_test_cfg(inner: str) -> bool:
+    s = inner.strip()
+    if NOT_TEST_RE.search(s):
+        return False
+    return bool(CFG_TEST_ATTR_RE.match(s))
+
+
+def _is_prod_suppression_attr(inner: str) -> bool:
+    s = inner.strip()
+    if SUPPRESSION_HEAD_RE.match(s):
+        return True
+    if not CFG_ATTR_HEAD_RE.match(s):
+        return False
+    p = s.find("(") + 1
+    depth = 0
+    first_comma = -1
+    parts_starts: list[int] = []
+    while p < len(s):
+        c = s[p]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            if depth == 0:
+                break
+            depth -= 1
+        elif c == "," and depth == 0:
+            if first_comma == -1:
+                first_comma = p
+            parts_starts.append(p + 1)
+        p += 1
+    if first_comma == -1:
+        return False
+    cond = s[s.find("(") + 1 : first_comma].strip()
+    if _is_test_cfg(f"cfg({cond})"):
+        return False
+    return any(SUPPRESSION_HEAD_RE.match(s[idx:].strip()) for idx in parts_starts)
+
+
+def _count_prod_lint_suppressions(rs_file: Path) -> int:
+    """Count ``allow``/``expect`` attributes on production items in ``rs_file``."""
+    try:
+        raw = rs_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    if ("#[" not in raw and "#![" not in raw) or not re.search(r"\b(?:allow|expect)\s*\(", raw):
+        return 0
+    cleaned = _strip_comments_and_strings(raw)
+    n = len(cleaned)
+    i = 0
+    count = 0
+    pending_outer: list[str] = []
+    while i < n:
+        ch = cleaned[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch == "#" and i + 1 < n and (
+            cleaned[i + 1] == "["
+            or (cleaned[i + 1] == "!" and i + 2 < n and cleaned[i + 2] == "[")
+        ):
+            is_inner = cleaned[i + 1] == "!"
+            start = i + (3 if is_inner else 2)
+            depth = 1
+            j = start
+            while j < n and depth > 0:
+                if cleaned[j] == "[":
+                    depth += 1
+                elif cleaned[j] == "]":
+                    depth -= 1
+                j += 1
+            inner = cleaned[start : j - 1]
+            if is_inner:
+                if _is_prod_suppression_attr(inner):
+                    count += 1
+            else:
+                pending_outer.append(inner)
+            i = j
+            continue
+        if pending_outer:
+            is_test_item = any(_is_test_cfg(a) for a in pending_outer)
+            if not is_test_item:
+                count += sum(1 for a in pending_outer if _is_prod_suppression_attr(a))
+                pending_outer = []
+            else:
+                pending_outer = []
+                brace_depth = 0
+                paren_depth = 0
+                while i < n:
+                    c = cleaned[i]
+                    if c == "(":
+                        paren_depth += 1
+                    elif c == ")":
+                        paren_depth = max(0, paren_depth - 1)
+                    elif c == "{":
+                        brace_depth += 1
+                    elif c == "}":
+                        brace_depth -= 1
+                        if brace_depth <= 0:
+                            i += 1
+                            break
+                    elif c == ";" and brace_depth == 0 and paren_depth == 0:
+                        i += 1
+                        break
+                    i += 1
+                continue
+        i += 1
+    if pending_outer and not any(_is_test_cfg(a) for a in pending_outer):
+        count += sum(1 for a in pending_outer if _is_prod_suppression_attr(a))
+    return count
+
+
+def check_lint_suppression_ratchet(
+    root: Path, excluded: set[str], problems: list[str]
+) -> None:
+    """Block new ``#[allow(...)]`` / ``#[expect(...)]`` attributes in active production code."""
+    baseline_path = root / LINT_SUPPRESSIONS_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{LINT_SUPPRESSIONS_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return
+
+    observed: dict[str, int] = {}
+    for child in sorted(crates_dir.iterdir()):
+        rel_crate = f"crates/{child.name}"
+        src_dir = child / "src"
+        if rel_crate in excluded or not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if _is_test_path(rel):
+                continue
+            hits = _count_prod_lint_suppressions(rs_file)
+            if hits > 0:
+                observed[rel] = hits
+
+    for rel, hits in sorted(observed.items()):
+        limit = baseline.get(rel, 0)
+        if hits > limit:
+            if limit == 0:
+                problems.append(
+                    f"{rel}: introduces {hits} production #[allow]/#[expect] attribute(s); fix the lint instead of suppressing it, or update {LINT_SUPPRESSIONS_BASELINE_REL} with justification"
+                )
+            else:
+                problems.append(
+                    f"{rel}: {hits} production #[allow]/#[expect] attribute(s) exceeds baseline {limit} in {LINT_SUPPRESSIONS_BASELINE_REL}"
+                )
+
+    for rel, limit in sorted(baseline.items()):
+        if not (root / rel).is_file():
+            problems.append(
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+            )
+        elif observed.get(rel, 0) == 0:
+            problems.append(
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` now has 0 production #[allow]/#[expect] attributes (baseline {limit}); remove it from the baseline"
+            )
+
+
 def check_repo(root: Path) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
@@ -484,6 +735,7 @@ def check_repo(root: Path) -> list[str]:
     check_linux_invariants(manifests, deps_map, problems, root_toml)
     check_orphan_i18n_keys(root, excluded, problems)
     check_view_io_ratchet(root, problems)
+    check_lint_suppression_ratchet(root, excluded, problems)
     return problems
 
 
@@ -503,7 +755,7 @@ def main(argv: list[str]) -> int:
         print(f"{prefix}{problem}")
     if not problems:
         print(
-            f"OK: architecture DAG, Linux invariants, view IO ratchet, and i18n keys verified in {root}"
+            f"OK: architecture DAG, Linux invariants, view IO ratchet, lint suppression ratchet, and i18n keys verified in {root}"
         )
         return 0
     return 1
