@@ -183,6 +183,11 @@ pub struct Rom {
     pub multi: bool,
     #[serde(deserialize_with = "null_as_default")]
     pub has_multiple_files: bool,
+    /// A folder holding exactly one file. RomM then reports the folder's name
+    /// (no extension) as `fs_name`, while the content endpoint serves the
+    /// inner file as is.
+    #[serde(deserialize_with = "null_as_default")]
+    pub has_nested_single_file: bool,
     #[serde(default, deserialize_with = "lenient_opt_u64")]
     pub ra_id: Option<u64>,
     #[serde(default, deserialize_with = "lenient_opt_string")]
