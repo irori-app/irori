@@ -234,7 +234,7 @@ pub(crate) async fn close_steam(steam_dir: &Path) -> Result<()> {
     }
     let command = match crate::client::steam_program(steam_dir).await {
         Some(steam) => steam.arg("-shutdown"),
-        None => crate::client::open_url("steam://exit"),
+        None => host::preferred_command(crate::client::open_url("steam://exit")).await,
     };
     irori_core::process::run(&command, Default::default())
         .await

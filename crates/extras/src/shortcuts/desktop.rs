@@ -231,8 +231,10 @@ pub struct CreatedEntries {
 
 /// Opportunistically refresh the desktop entry cache in `dir` on the host.
 async fn refresh_desktop_database(dir: &Path) {
-    let spec =
-        irori_core::host::command(CommandSpec::new("update-desktop-database").arg(dir.as_os_str()));
+    let spec = irori_core::host::preferred_command(
+        CommandSpec::new("update-desktop-database").arg(dir.as_os_str()),
+    )
+    .await;
     match irori_core::process::run(&spec, RunOptions::default()).await {
         Ok(r) if r.success() => {}
         Ok(r) => tracing::debug!("{spec} failed: {}", r.error_summary()),

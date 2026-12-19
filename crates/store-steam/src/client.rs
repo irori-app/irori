@@ -44,10 +44,10 @@ impl HandoverCommand {
 }
 
 /// The command that hands `url` to the program registered for it. Inside a
-/// Flatpak the host's `xdg-open` takes it, so Steam gets the link without
-/// the portal asking which program should open it.
+/// Flatpak, [`Opener::open`] uses the sandbox's `xdg-open` (which calls
+/// `org.freedesktop.portal.OpenURI`) unless host spawning is enabled.
 pub(crate) fn open_url(url: &str) -> CommandSpec {
-    host::command(local_open_url(url))
+    local_open_url(url)
 }
 
 fn local_open_url(url: &str) -> CommandSpec {
@@ -75,7 +75,14 @@ impl Opener {
     /// Run an OS URL opener `command`; an error when the opener says it couldn't.
     pub(crate) async fn open(&self, command: &CommandSpec) -> Result<()> {
         match self {
-            Opener::System => irori_core::process::open_detached(command).await,
+            Opener::System => {
+                let effective = if command.program == Path::new("xdg-open") {
+                    host::preferred_command(command.clone()).await
+                } else {
+                    command.clone()
+                };
+                irori_core::process::open_detached(&effective).await
+            }
             Opener::Recorded(opened) => {
                 opened.lock().push(command.clone());
                 Ok(())

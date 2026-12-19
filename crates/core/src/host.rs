@@ -260,6 +260,48 @@ pub fn host_autostart_dir() -> Option<PathBuf> {
     )
 }
 
+/// Whether `flatpak-spawn --host` is allowed inside this Flatpak sandbox.
+///
+/// Probed once per process off the UI thread so Flathub builds (which ship
+/// without `--talk-name=org.freedesktop.Flatpak`) fall back cleanly to
+/// in-sandbox runtime tools and portals, while users who explicitly add a
+/// Flatpak override still get host spawning automatically.
+pub async fn can_spawn_host() -> bool {
+    if !is_flatpak() {
+        return false;
+    }
+    static ALLOWED: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
+    *ALLOWED
+        .get_or_init(|| async {
+            let probe = CommandSpec::new("flatpak-spawn").args(["--host", "true"]);
+            process::run(&probe, RunOptions::default())
+                .await
+                .is_ok_and(|out| out.success())
+        })
+        .await
+}
+
+fn resolve_preferred_command(spec: CommandSpec, flatpak: bool, host_spawn: bool) -> CommandSpec {
+    if flatpak && host_spawn {
+        flatpak_spawn(spec, false)
+    } else {
+        spec
+    }
+}
+
+/// Like [`command`], but runs `spec` directly inside the Flatpak sandbox when
+/// `org.freedesktop.Flatpak` is unavailable (for tools present in the runtime
+/// such as `xdg-open`, `pactl`, `gamemoderun`, and `update-desktop-database`).
+pub async fn preferred_command(spec: CommandSpec) -> CommandSpec {
+    let flatpak = is_flatpak();
+    let host_spawn = if flatpak {
+        can_spawn_host().await
+    } else {
+        false
+    };
+    resolve_preferred_command(spec, flatpak, host_spawn)
+}
+
 /// `spec` as it runs on the host: through `flatpak-spawn --host` inside a
 /// Flatpak, unchanged otherwise. The host program outlives Irori, as a
 /// client it starts (Steam) must.
@@ -304,10 +346,11 @@ pub fn flatpak_spawn(spec: CommandSpec, watch_bus: bool) -> CommandSpec {
     wrapped.arg(spec.program).args(spec.args)
 }
 
-/// Where the host finds the program `name` (a name looked up on `PATH`, or
-/// a path that must be an executable file). `None` when it has none.
+/// Where the host (or Flatpak runtime when host-spawn is unavailable) finds
+/// `name` (a name looked up on `PATH`, or a path that must be an executable
+/// file). `None` when it has none.
 pub async fn find_program(name: &str) -> Option<PathBuf> {
-    if !is_flatpak() {
+    if !is_flatpak() || !can_spawn_host().await {
         return which::which(name).ok();
     }
     let spec = flatpak_spawn(
@@ -445,6 +488,28 @@ mod tests {
         assert_eq!(
             argv(&plain),
             ["flatpak-spawn", "--host", "steam", "-applaunch"]
+        );
+    }
+
+    #[test]
+    fn preferred_command_uses_sandbox_when_host_spawn_is_unavailable() {
+        let local = CommandSpec::new("xdg-open").arg("steam://rungameid/620");
+        assert_eq!(
+            argv(&resolve_preferred_command(local.clone(), false, false)),
+            ["xdg-open", "steam://rungameid/620"]
+        );
+        assert_eq!(
+            argv(&resolve_preferred_command(local.clone(), true, false)),
+            ["xdg-open", "steam://rungameid/620"]
+        );
+        assert_eq!(
+            argv(&resolve_preferred_command(local, true, true)),
+            [
+                "flatpak-spawn",
+                "--host",
+                "xdg-open",
+                "steam://rungameid/620"
+            ]
         );
     }
 
