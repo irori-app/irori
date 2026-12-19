@@ -204,3 +204,24 @@ Now:
   constant.
 - `LinuxPlatform::{read,write,delete}_credentials` return
   `Task::ready(Err(anyhow!("credentials unsupported")))`.
+
+### Wayland `wp_presentation` frame pacing (`src/linux/wayland/client.rs`, `src/linux/wayland/window.rs`)
+
+Backport of upstream Zed PR #65013 (`https://github.com/zed-industries/zed/pull/65013`,
+Apache-2.0). Compositors that apply a commit only after the buffer finishes
+rendering (KWin, Mutter, and Smithay-based compositors such as COSMIC) hold
+the `wl_surface.frame` callback until that repaint completes, so a missed
+repaint delays the next tick by a full refresh and halves the frame rate.
+
+Now:
+
+- `Globals` binds `wp_presentation` (`1..=2`) and dispatches
+  `wp_presentation_feedback::Event::Presented` to record the compositor's
+  reported `refresh_interval`.
+- `WaylandWindowStatePtr::complete_frame` arms a one-shot calloop refresh timer
+  at `tick_started_at + 1.25 * refresh_interval` (`FrameLoop::AwaitingCallbackUntil`)
+  when `refresh_interval` is known, while `FrameCallback::PendingBehindNewerFrame`
+  parks hidden/occluded windows in `AwaitingCallback` so they never spin.
+- Existing `Suspended` VRAM-release handling resets `frame_callback` to
+  `FrameCallback::None` and parks `FrameLoop::Parked`, cancelling any pending
+  refresh timer. Drop this patch once upstream `gpui-pre-linux` includes PR #65013.
