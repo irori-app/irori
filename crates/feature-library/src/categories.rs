@@ -215,6 +215,7 @@ mod tests {
 
     #[test]
     fn smart_and_manual_categories_filter_together() {
+        let _guard = crate::ui_tests::UI_TEST_LOCK.lock();
         let lib = library();
         let user = Arc::new(user());
         let index = index(&lib, &user);

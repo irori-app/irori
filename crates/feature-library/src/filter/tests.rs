@@ -756,6 +756,7 @@ fn offered_stores_include_logged_in_and_non_empty() {
 
 #[test]
 fn cache_recomputes_only_when_inputs_change() {
+    let _guard = crate::ui_tests::UI_TEST_LOCK.lock();
     let lib = sample();
     let user = Arc::new(UserData::default());
     let updates = Arc::new(HashSet::new());
@@ -792,6 +793,7 @@ fn cache_recomputes_only_when_inputs_change() {
 
 #[test]
 fn groups_by_play_status_keeping_the_order_within_each() {
+    let _guard = crate::ui_tests::UI_TEST_LOCK.lock();
     use irori_services::{PlayStatus, PlayStatusRecord};
     let lib = snapshot(vec![
         game(Runner::Gog, "1", "Alan Wake", true),

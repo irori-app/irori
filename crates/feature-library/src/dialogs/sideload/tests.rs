@@ -585,6 +585,9 @@ fn editing_unoverridden_sideload_game_inherits_store_sandbox_default() {
 #[test]
 fn detect_emulator_executable_matches_known_emulators_without_rom_false_positives() {
     use super::rom_systems::detect_emulator_executable;
+    // `detect_emulator_executable` reads `irori_engines::engines()`, which
+    // initializes process-wide `Paths` for manifest overrides.
+    crate::ui_tests::isolate_paths();
 
     assert_eq!(
         detect_emulator_executable(Path::new(r"D:\Emulators\PCSX2\pcsx2-qt.exe"), Some("ps2"))
