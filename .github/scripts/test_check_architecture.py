@@ -605,6 +605,37 @@ class CheckArchitectureTests(unittest.TestCase):
             # Second run is a no-op (idempotent).
             self.assertEqual(tighten_baselines(root), {})
 
+    def test_tighten_baselines_aborts_on_broken_manifest_or_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write(root / "crates/feature-game/Cargo.toml", "[package\nbroken = true\n")
+            orig_store = json.dumps({"crates/feature-game": ["irori-epic"]}, indent=2) + "\n"
+            _write(root / FEATURE_STORE_DEPS_BASELINE_REL, orig_store)
+            _write(root / VIEW_IO_BASELINE_REL, "{invalid json")
+
+            # Broken Cargo.toml must prevent any baseline deletion.
+            self.assertEqual(tighten_baselines(root), {})
+            self.assertEqual(
+                (root / FEATURE_STORE_DEPS_BASELINE_REL).read_text(encoding="utf-8"),
+                orig_store,
+            )
+
+            # With valid manifests, invalid baseline JSON is skipped without crashing or overwriting.
+            _write_crate(root, "feature-game", "irori-game")
+            _write_crate(root, "store-epic", "irori-epic")
+            _write(
+                root / "crates/feature-game/Cargo.toml",
+                '[package]\nname = "irori-game"\nversion = "0.1.0"\nedition = "2024"\n'
+                '\n[dependencies]\nirori-epic = { path = "../store-epic" }\n',
+            )
+            self.assertEqual(tighten_baselines(root), {})
+            self.assertEqual(
+                (root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8"),
+                "{invalid json",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

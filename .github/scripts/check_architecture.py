@@ -1139,10 +1139,14 @@ def _tighten_int_baseline(baseline_path: Path, observed: dict[str, int]) -> int:
     """Lower or remove existing integer baseline entries without ever raising or adding keys."""
     if not baseline_path.is_file():
         return 0
-    raw = json.loads(baseline_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
+    try:
+        original_text = baseline_path.read_text(encoding="utf-8")
+        raw = json.loads(original_text)
+        if not isinstance(raw, dict):
+            return 0
+        baseline = {str(k): int(v) for k, v in raw.items()}
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
         return 0
-    baseline = {str(k): int(v) for k, v in raw.items()}
     updated: dict[str, int] = {}
     changes = 0
     for key, limit in sorted(baseline.items()):
@@ -1156,7 +1160,7 @@ def _tighten_int_baseline(baseline_path: Path, observed: dict[str, int]) -> int:
             updated[key] = limit
     if changes > 0:
         rendered = json.dumps(updated, indent=2, sort_keys=True) + "\n"
-        if rendered != baseline_path.read_text(encoding="utf-8"):
+        if rendered != original_text:
             baseline_path.write_text(rendered, encoding="utf-8")
     return changes
 
@@ -1169,7 +1173,11 @@ def _tighten_feature_store_baseline(
     """Drop removed crates or store dependencies without ever adding new entries."""
     if not baseline_path.is_file():
         return 0
-    raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+    try:
+        original_text = baseline_path.read_text(encoding="utf-8")
+        raw = json.loads(original_text)
+    except (OSError, json.JSONDecodeError):
+        return 0
     if not isinstance(raw, dict):
         return 0
     baseline = {
@@ -1191,15 +1199,17 @@ def _tighten_feature_store_baseline(
             updated[rel] = kept
     if changes > 0:
         rendered = json.dumps(updated, indent=2, sort_keys=True) + "\n"
-        if rendered != baseline_path.read_text(encoding="utf-8"):
+        if rendered != original_text:
             baseline_path.write_text(rendered, encoding="utf-8")
     return changes
 
 
 def tighten_baselines(root: Path) -> dict[str, int]:
-    """Tighten all architecture ratchet baselines strictly downward (never raise or add)."""
+    """Tighten all five architecture ratchet baselines strictly downward (never raise or add)."""
     problems: list[str] = []
     pkgs, deps_map, _manifests, root_toml = _load_active_crates(root, problems)
+    if problems:
+        return {}
     excluded = {
         Path(p).as_posix().rstrip("/")
         for p in root_toml.get("workspace", {}).get("exclude", [])
@@ -1236,7 +1246,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--update-baselines",
         action="store_true",
-        help="Tighten existing ratchet baselines downward (never raises limits or adds new keys).",
+        help=(
+            "Tighten the five check_architecture.py ratchet baselines downward "
+            "(view_io, lint_suppressions, feature_store_deps, large_fn, silent_discard; "
+            "never raises limits, never adds new keys, and does not touch large_rs_baseline.json)."
+        ),
     )
     args = parser.parse_args(argv)
     root = args.root.resolve()

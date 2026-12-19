@@ -267,9 +267,15 @@ jobs:
         run: xvfb-run -a cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Feature-gated and bench targets (Linux)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        env:
+          CARGO_SCOPE_ARGS: ${{ needs.changes.outputs.cargo_scope_args }}
         run: |
-          cargo check --locked -p irori --no-default-features --profile ci
-          cargo check --locked -p irori-services --benches --profile ci
+          if [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori "* ]]; then
+            cargo check --locked -p irori --no-default-features --profile ci
+          fi
+          if [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori-services "* ]]; then
+            cargo check --locked -p irori-services --benches --profile ci
+          fi
       - name: Doc tests (Linux)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux' && needs.changes.outputs.has_lib_targets != 'false'
         run: cargo test --doc --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
@@ -483,9 +489,17 @@ jobs:
           chmod +x "$HOME/.cargo/bin/cargo-fuzz"
           cargo fuzz --version
       - name: Smoke-fuzz untrusted parser targets (30s each)
+        env:
+          RUSTUP_TOOLCHAIN: nightly
         run: |
-          for target in $(cargo fuzz list); do
+          targets=$(cargo +nightly fuzz list)
+          status=0
+          for target in $targets; do
             echo "::group::fuzz $target"
-            cargo fuzz run "$target" -- -max_total_time=30
+            if ! cargo +nightly fuzz run "$target" -- -max_total_time=30; then
+              echo "::warning::fuzz target $target failed"
+              status=1
+            fi
             echo "::endgroup::"
           done
+          exit "$status"
