@@ -1,6 +1,7 @@
 //! Downloading, verifying, installing, rolling back, and removing Wine and
 //! Proton builds managed by [`super`].
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -58,13 +59,34 @@ pub(super) fn file_name_of(url: &str) -> String {
         .to_string()
 }
 
+pub(super) fn work_dir_for(base: &Path, target: &Path) -> PathBuf {
+    target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(base)
+        .to_path_buf()
+}
+
+fn target_and_work_dir(base: &Path, release: &Release, overwrite: bool) -> (PathBuf, PathBuf) {
+    let raw = match release.install_dir.as_deref().filter(|d| !d.is_empty()) {
+        Some(d) if overwrite => PathBuf::from(d),
+        _ => return (base.join(&release.version), base.to_path_buf()),
+    };
+    let work_dir = work_dir_for(base, &raw);
+    let name = raw
+        .file_name()
+        .unwrap_or_else(|| OsStr::new(&release.version));
+    (work_dir.join(name), work_dir)
+}
+
 /// Download, verify and unpack a release (Heroic's `installWineVersion`).
 ///
 /// The archive's SHA-512 must equal the published digest exactly. The build
-/// is extracted into a staging folder and moved into place only when
-/// extraction succeeded, so a failed or cancelled install never leaves a
-/// broken build (or destroys the previous one on update). Returns the
-/// release with its install state. Cancellation surfaces as
+/// is extracted into a staging folder inside the target's parent directory
+/// and moved into place only when extraction succeeded, so an atomic rename
+/// stays on the same filesystem/mount and a failed or cancelled install never
+/// leaves a broken build (or destroys the previous one on update). Returns
+/// the release with its install state. Cancellation surfaces as
 /// [`download::Cancelled`].
 pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> Result<Release> {
     let kind = release
@@ -96,17 +118,14 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         );
     }
     let base = install_base(release, app);
-    if base.exists() && !base.is_dir() {
-        bail!("{} is not a directory", base.display());
-    }
-    tokio::fs::create_dir_all(&base)
-        .await
-        .with_context(|| format!("creating {}", base.display()))?;
     let overwrite = release.has_update == Some(true);
-    let target = match release.install_dir.as_deref().filter(|d| !d.is_empty()) {
-        Some(d) if overwrite => PathBuf::from(d),
-        _ => base.join(&release.version),
-    };
+    let (target, work_dir) = target_and_work_dir(&base, release, overwrite);
+    if work_dir.exists() && !work_dir.is_dir() {
+        bail!("{} is not a directory", work_dir.display());
+    }
+    tokio::fs::create_dir_all(&work_dir)
+        .await
+        .with_context(|| format!("creating {}", work_dir.display()))?;
 
     if target.is_dir() && !overwrite {
         tracing::warn!("{} is already installed", release.version);
@@ -131,7 +150,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     };
 
     (ctx.step)(&format!("Downloading {}", release.version));
-    let archive = base.join(&file_name);
+    let archive = work_dir.join(&file_name);
     let _ = tokio::fs::remove_file(&archive).await;
     let downloaded =
         download::download_hashed(url, &archive, &ctx.progress, &ctx.cancel, digest_kind).await?;
@@ -143,7 +162,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     }
 
     (ctx.step)(&format!("Extracting {}", release.version));
-    let staging = base.join(format!(".{}.extracting", release.version));
+    let staging = work_dir.join(format!(".{}.extracting", release.version));
     let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
     let (a, s, cancel, progress) = (
         archive.clone(),
@@ -186,7 +205,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
             release.kind
         );
     }
-    let backup = PathBuf::from(format!("{}_backup", target.display()));
+    let backup = work_dir.join(format!(".{}.backup", release.version));
     if target.exists() {
         let _ = irori_core::fs_guard::remove_dir_all_async(&backup).await;
         tokio::fs::rename(&target, &backup)
@@ -201,7 +220,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         return Err(e).with_context(|| format!("installing {}", target.display()));
     }
     let previous = if overwrite && backup.exists() {
-        keep_previous(&base, &release.version, &backup).await
+        keep_previous(&work_dir, &release.version, &backup).await
     } else {
         let _ = irori_core::fs_guard::remove_dir_all_async(&backup).await;
         None
