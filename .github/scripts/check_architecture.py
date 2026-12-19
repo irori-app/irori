@@ -434,23 +434,10 @@ def _count_prod_view_io(rs_file: Path) -> int:
     return count
 
 
-def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
-    """Block new ``std::fs::``, ``Command::new``, or ``reqwest::`` in ``crates/ui`` and ``crates/feature-*``."""
-    baseline_path = root / VIEW_IO_BASELINE_REL
-    baseline: dict[str, int] = {}
-    if baseline_path.is_file():
-        try:
-            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            problems.append(f"{VIEW_IO_BASELINE_REL}: failed to parse JSON ({exc})")
-            return
-        if isinstance(raw, dict):
-            baseline = {str(k): int(v) for k, v in raw.items()}
-
+def _collect_view_io(root: Path) -> dict[str, int]:
     crates_dir = root / "crates"
     if not crates_dir.is_dir():
-        return
-
+        return {}
     observed: dict[str, int] = {}
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
@@ -467,6 +454,26 @@ def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
             hits = _count_prod_view_io(rs_file)
             if hits > 0:
                 observed[rel] = hits
+    return observed
+
+
+def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
+    """Block new ``std::fs::``, ``Command::new``, or ``reqwest::`` in ``crates/ui`` and ``crates/feature-*``."""
+    baseline_path = root / VIEW_IO_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{VIEW_IO_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    if not (root / "crates").is_dir():
+        return
+
+    observed = _collect_view_io(root)
 
     for rel, hits in sorted(observed.items()):
         limit = baseline.get(rel, 0)
@@ -682,6 +689,26 @@ def _count_prod_lint_suppressions(rs_file: Path) -> int:
     return count
 
 
+def _collect_lint_suppressions(root: Path, excluded: set[str]) -> dict[str, int]:
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return {}
+    observed: dict[str, int] = {}
+    for child in sorted(crates_dir.iterdir()):
+        rel_crate = f"crates/{child.name}"
+        src_dir = child / "src"
+        if rel_crate in excluded or not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if _is_test_path(rel):
+                continue
+            hits = _count_prod_lint_suppressions(rs_file)
+            if hits > 0:
+                observed[rel] = hits
+    return observed
+
+
 def check_lint_suppression_ratchet(
     root: Path, excluded: set[str], problems: list[str]
 ) -> None:
@@ -697,23 +724,10 @@ def check_lint_suppression_ratchet(
         if isinstance(raw, dict):
             baseline = {str(k): int(v) for k, v in raw.items()}
 
-    crates_dir = root / "crates"
-    if not crates_dir.is_dir():
+    if not (root / "crates").is_dir():
         return
 
-    observed: dict[str, int] = {}
-    for child in sorted(crates_dir.iterdir()):
-        rel_crate = f"crates/{child.name}"
-        src_dir = child / "src"
-        if rel_crate in excluded or not src_dir.is_dir():
-            continue
-        for rs_file in sorted(src_dir.rglob("*.rs")):
-            rel = rs_file.relative_to(root).as_posix()
-            if _is_test_path(rel):
-                continue
-            hits = _count_prod_lint_suppressions(rs_file)
-            if hits > 0:
-                observed[rel] = hits
+    observed = _collect_lint_suppressions(root, excluded)
 
     for rel, hits in sorted(observed.items()):
         limit = baseline.get(rel, 0)
@@ -1121,6 +1135,106 @@ def check_repo(root: Path) -> list[str]:
     return problems
 
 
+def _tighten_int_baseline(baseline_path: Path, observed: dict[str, int]) -> int:
+    """Lower or remove existing integer baseline entries without ever raising or adding keys."""
+    if not baseline_path.is_file():
+        return 0
+    try:
+        original_text = baseline_path.read_text(encoding="utf-8")
+        raw = json.loads(original_text)
+        if not isinstance(raw, dict):
+            return 0
+        baseline = {str(k): int(v) for k, v in raw.items()}
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+        return 0
+    updated: dict[str, int] = {}
+    changes = 0
+    for key, limit in sorted(baseline.items()):
+        obs = observed.get(key, 0)
+        if obs <= 0:
+            changes += 1
+        elif obs < limit:
+            updated[key] = obs
+            changes += 1
+        else:
+            updated[key] = limit
+    if changes > 0:
+        rendered = json.dumps(updated, indent=2, sort_keys=True) + "\n"
+        if rendered != original_text:
+            baseline_path.write_text(rendered, encoding="utf-8")
+    return changes
+
+
+def _tighten_feature_store_baseline(
+    baseline_path: Path,
+    pkgs: dict[str, str],
+    observed: dict[str, list[str]],
+) -> int:
+    """Drop removed crates or store dependencies without ever adding new entries."""
+    if not baseline_path.is_file():
+        return 0
+    try:
+        original_text = baseline_path.read_text(encoding="utf-8")
+        raw = json.loads(original_text)
+    except (OSError, json.JSONDecodeError):
+        return 0
+    if not isinstance(raw, dict):
+        return 0
+    baseline = {
+        str(k): sorted(str(v) for v in vs)
+        for k, vs in raw.items()
+        if isinstance(vs, list)
+    }
+    updated: dict[str, list[str]] = {}
+    changes = 0
+    for rel, allowed_list in sorted(baseline.items()):
+        if rel not in pkgs:
+            changes += max(len(allowed_list), 1)
+            continue
+        obs_set = set(observed.get(rel, []))
+        kept = [d for d in allowed_list if d in obs_set]
+        removed = len(allowed_list) - len(kept)
+        changes += removed
+        if kept:
+            updated[rel] = kept
+    if changes > 0:
+        rendered = json.dumps(updated, indent=2, sort_keys=True) + "\n"
+        if rendered != original_text:
+            baseline_path.write_text(rendered, encoding="utf-8")
+    return changes
+
+
+def tighten_baselines(root: Path) -> dict[str, int]:
+    """Tighten all five architecture ratchet baselines strictly downward (never raise or add)."""
+    problems: list[str] = []
+    pkgs, deps_map, _manifests, root_toml = _load_active_crates(root, problems)
+    if problems:
+        return {}
+    excluded = {
+        Path(p).as_posix().rstrip("/")
+        for p in root_toml.get("workspace", {}).get("exclude", [])
+    }
+    results: dict[str, int] = {}
+    int_ratchets = (
+        (VIEW_IO_BASELINE_REL, _collect_view_io(root)),
+        (LINT_SUPPRESSIONS_BASELINE_REL, _collect_lint_suppressions(root, excluded)),
+        (LARGE_FN_BASELINE_REL, _collect_large_fns(root, excluded)),
+        (SILENT_DISCARD_BASELINE_REL, _collect_silent_discards(root, excluded)),
+    )
+    for rel, observed in int_ratchets:
+        changed = _tighten_int_baseline(root / rel, observed)
+        if changed > 0:
+            results[rel] = changed
+    store_changed = _tighten_feature_store_baseline(
+        root / FEATURE_STORE_DEPS_BASELINE_REL,
+        pkgs,
+        _collect_feature_store_deps(pkgs, deps_map),
+    )
+    if store_changed > 0:
+        results[FEATURE_STORE_DEPS_BASELINE_REL] = store_changed
+    return results
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -1129,8 +1243,24 @@ def main(argv: list[str]) -> int:
         default=Path(__file__).resolve().parents[2],
         help="Repository root directory.",
     )
+    parser.add_argument(
+        "--update-baselines",
+        action="store_true",
+        help=(
+            "Tighten the five check_architecture.py ratchet baselines downward "
+            "(view_io, lint_suppressions, feature_store_deps, large_fn, silent_discard; "
+            "never raises limits, never adds new keys, and does not touch large_rs_baseline.json)."
+        ),
+    )
     args = parser.parse_args(argv)
     root = args.root.resolve()
+    if args.update_baselines:
+        tightened = tighten_baselines(root)
+        if tightened:
+            summary = ", ".join(f"{rel} ({n})" for rel, n in sorted(tightened.items()))
+            print(f"Tightened baselines: {summary}")
+        else:
+            print("Baselines already tight; no changes written.")
     problems = check_repo(root)
     prefix = "::error::" if os.environ.get("GITHUB_ACTIONS") else "error: "
     for problem in problems:

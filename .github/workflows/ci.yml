@@ -265,6 +265,17 @@ jobs:
       - name: Tests (Linux display)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
         run: xvfb-run -a cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
+      - name: Feature-gated and bench targets (Linux)
+        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        env:
+          CARGO_SCOPE_ARGS: ${{ needs.changes.outputs.cargo_scope_args }}
+        run: |
+          if [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori "* ]]; then
+            cargo check --locked -p irori --no-default-features --profile ci
+          fi
+          if [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori-services "* ]]; then
+            cargo check --locked -p irori-services --benches --profile ci
+          fi
       - name: Doc tests (Linux)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux' && needs.changes.outputs.has_lib_targets != 'false'
         run: cargo test --doc --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
@@ -450,3 +461,45 @@ jobs:
             dist/*.zip
             dist/*.tar.gz
           if-no-files-found: error
+
+  fuzz-smoke:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Linux system libraries and fast linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
+            libx11-xcb-dev libudev-dev libssl-dev pkg-config clang lld
+      - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
+      - name: Install pinned cargo-fuzz
+        run: |
+          archive="$RUNNER_TEMP/cargo-fuzz.tar.gz"
+          curl -fsSLo "$archive" \
+            "https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz"
+          printf '%s  %s\n' "b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c" "$archive" | sha256sum -c
+          mkdir -p "$HOME/.cargo/bin"
+          tar -xzf "$archive" -C "$HOME/.cargo/bin" cargo-fuzz
+          chmod +x "$HOME/.cargo/bin/cargo-fuzz"
+          cargo fuzz --version
+      - name: Smoke-fuzz untrusted parser targets (30s each)
+        env:
+          RUSTUP_TOOLCHAIN: nightly
+        run: |
+          targets=$(cargo +nightly fuzz list)
+          status=0
+          for target in $targets; do
+            echo "::group::fuzz $target"
+            if ! cargo +nightly fuzz run "$target" -- -max_total_time=30; then
+              echo "::warning::fuzz target $target failed"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
