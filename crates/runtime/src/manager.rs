@@ -29,7 +29,7 @@ use catalog::{fetch_releases_at, merge};
 use install::file_name_of;
 pub use install::{download_default_wine, install, install_base, remove, rollback, rollbacks};
 #[cfg(test)]
-use install::{should_rewrite_compat_tool_vdf, swap_in_previous};
+use install::{should_rewrite_compat_tool_vdf, swap_in_previous, work_dir_for};
 
 /// A release source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
