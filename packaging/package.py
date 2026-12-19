@@ -421,14 +421,14 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
         bundle_libraries(appdir, appimage_libraries(irori, arch))
         if aria2 is not None:
             bundle_aria2_appimage(appdir, aria2, arch)
-        shutil.copy2(root / "packaging/irori.desktop", appdir / "usr/share/applications/irori.desktop")
-        shutil.copy2(root / "packaging/irori.svg", appdir / "usr/share/icons/hicolor/scalable/apps/irori.svg")
+        shutil.copy2(root / "packaging/app.irori.Irori.desktop", appdir / "usr/share/applications/app.irori.Irori.desktop")
+        shutil.copy2(root / "packaging/app.irori.Irori.svg", appdir / "usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg")
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", appdir / "usr/share/metainfo")
         shutil.copy2(root / "LICENSE", appdir / "usr/share/doc/irori/LICENSE")
         # appimagetool and desktop integrations read these from the AppDir's top.
-        (appdir / "irori.desktop").symlink_to("usr/share/applications/irori.desktop")
-        (appdir / "irori.svg").symlink_to("usr/share/icons/hicolor/scalable/apps/irori.svg")
-        (appdir / ".DirIcon").symlink_to("irori.svg")
+        (appdir / "app.irori.Irori.desktop").symlink_to("usr/share/applications/app.irori.Irori.desktop")
+        (appdir / "app.irori.Irori.svg").symlink_to("usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg")
+        (appdir / ".DirIcon").symlink_to("app.irori.Irori.svg")
         run = appdir / "AppRun"
         run.write_text(APPIMAGE_RUN)
         run.chmod(0o755)
@@ -593,7 +593,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         sign_targets.append(staging)
         resources = staging / "Contents/Resources"
         resources.mkdir()
-        shutil.copy2(root / "packaging/irori.svg", resources)
+        shutil.copy2(root / "packaging/app.irori.Irori.svg", resources / "irori.svg")
         info = macos_info(version)
         icon = root / "packaging/irori.icns"
         if icon.is_file():
@@ -621,7 +621,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         for library in windows_runtime:
             shutil.copy2(library, staging / library.name)
         shutil.copy2(root / "packaging/install-windows.ps1", staging / "install.ps1")
-        shutil.copy2(root / "packaging/irori.svg", staging)
+        shutil.copy2(root / "packaging/app.irori.Irori.svg", staging / "irori.svg")
         shutil.copy2(root / "packaging/irori.ico", staging)
         shutil.copy2(root / "LICENSE", staging / "LICENSE.txt")
         archive = output / f"Irori-{version}-windows{name_suffix(arch)}.zip"
@@ -635,8 +635,8 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         assert linux_session is not None
         shutil.copy2(linux_session, destination / linux_session.name)
         shutil.copy2(root / "packaging/session/irori-session.desktop", staging)
-        shutil.copy2(root / "packaging/irori.desktop", staging)
-        shutil.copy2(root / "packaging/irori.svg", staging)
+        shutil.copy2(root / "packaging/app.irori.Irori.desktop", staging)
+        shutil.copy2(root / "packaging/app.irori.Irori.svg", staging)
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", staging)
         shutil.copy2(root / "LICENSE", staging)
         archive = output / f"Irori-{version}-linux{name_suffix(linux_arch)}.tar.gz"

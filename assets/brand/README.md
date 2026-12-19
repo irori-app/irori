@@ -2,14 +2,14 @@
 
 | File | Use |
 | --- | --- |
-| `irori-mark.svg` | The app icon: Linux, Windows, the tray, favicons. Also `packaging/irori.svg`. |
+| `irori-mark.svg` | The app icon: Linux, Windows, the tray, favicons. Also `packaging/app.irori.Irori.svg`. |
 | `irori-macos.svg` | The app icon on Apple's icon grid (824 pt tile on a 1024 canvas, with shadow). Source of `packaging/irori.icns`. |
 | `irori-discord.svg` | Full-bleed `1024x1024` icon for Discord Rich Presence (safe for circular and rounded-square crops). Source of `website/public/brand/irori-discord.png`. |
 | `irori-glyph.svg` | Tight-cropped bonfire and sword mark without canvas padding. |
 | `irori-wordmark.svg` | The name in `currentColor` lettering with `+` and `○` accents. |
 | `irori-lockup-dark.svg`, `irori-lockup-light.svg` | Mark and name side by side (`1620x512`), for dark and light backgrounds. |
 | `irori-banner.svg` | Dark hero banner (`1024x571`) with tagline for website and promotional use. |
-| `packaging/irori-symbolic.svg` | Single-color `#ffffff` silhouette for symbolic Linux tray themes and macOS template mode. |
+| `packaging/app.irori.Irori-symbolic.svg` | Single-color `#ffffff` silhouette for symbolic Linux tray themes and macOS template mode. |
 
 **The mark.** A pixel-art RPG bonfire with a sword planted through the hearth logs on a `50x71` grid with a subtle LCD cell grid overlay, drawn as an open borderless silhouette so it stands clearly in desktop menus and light or dark UI themes. The `irori` wordmark pairs bold geometric letters with gamepad-inspired `+` and `○` accents above the `i` stems (with a matching LCD grid overlay in the large lockups and banner).
 
@@ -18,7 +18,7 @@
 **Rebuilding the icons** (needs `resvg`; `iconutil` is on macOS):
 
 ```bash
-cp assets/brand/irori-mark.svg packaging/irori.svg
+cp assets/brand/irori-mark.svg packaging/app.irori.Irori.svg
 mkdir -p /tmp/irori.iconset
 for s in 16 32 128 256 512; do
   resvg -w $s -h $s assets/brand/irori-macos.svg /tmp/irori.iconset/icon_${s}x${s}.png

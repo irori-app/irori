@@ -12,10 +12,10 @@ fn keyed(level: NoticeLevel, key: &'static str) -> Notice {
 }
 
 #[test]
-fn linux_app_id_defaults_to_irori_outside_flatpak() {
-    assert_eq!(linux_app_id(None), "irori");
-    assert_eq!(linux_app_id(Some("")), "irori");
-    assert_eq!(linux_app_id(Some("   ")), "irori");
+fn linux_app_id_defaults_to_rdns_outside_flatpak() {
+    assert_eq!(linux_app_id(None), "app.irori.Irori");
+    assert_eq!(linux_app_id(Some("")), "app.irori.Irori");
+    assert_eq!(linux_app_id(Some("   ")), "app.irori.Irori");
 }
 
 #[test]

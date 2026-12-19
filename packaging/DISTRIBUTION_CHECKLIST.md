@@ -89,7 +89,7 @@ bash packaging/nobara-fedora/validate.sh --nobara-release 44
 ### Repository packaging and guardrail tests
 
 ```bash
-desktop-file-validate packaging/irori.desktop
+desktop-file-validate packaging/app.irori.Irori.desktop
 appstreamcli validate --pedantic --explain packaging/linux/app.irori.Irori.metainfo.xml
 python3 -m unittest discover -s packaging -p "test_*.py" -v
 python3 .github/scripts/check_agent_docs.py
@@ -101,7 +101,7 @@ python3 .github/scripts/check_agent_docs.py
 
 ### A. Flathub (`github.com/flathub/flathub`, branch `new-pr`)
 
-Irori keeps `org.gnome.Platform//50` (`org.freedesktop.Platform//25.08` base) with `org.freedesktop.Sdk.Extension.rust-stable` (branch `25.08`, Rust `1.98.1`, satisfying MSRV `1.95`) because the optional `irori-sign-in` helper links `libwebkit2gtk-4.1.so.0` and `libgtk-3.so.0`, which `org.freedesktop.Platform` does not ship.
+Irori uses `org.gnome.Platform//51` (`org.freedesktop.Platform//26.08` base) with `org.freedesktop.Sdk.Extension.rust-stable` (branch `26.08`, satisfying MSRV `1.95`) because the optional `irori-sign-in` helper links `libwebkit2gtk-4.1.so.0` and `libgtk-3.so.0`, which `org.freedesktop.Platform` does not ship.
 
 Steps to submit the initial PR:
 
@@ -149,7 +149,7 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 | --- | --- |
 | `--share=ipc`, `--socket=wayland`, `--socket=fallback-x11`, `--socket=pulseaudio` | Native GPUI Vulkan rendering on Wayland/X11 and audio playback for launched games and Big Picture soundscape. |
 | `--share=network` | Store APIs, game downloads, cloud saves, artwork, and Proton/Wine/emulator updates. |
-| `--device=all` | Vulkan GPU rendering and direct evdev/hidraw gamepad access (`gilrs`) for Big Picture and launched games. |
+| `--device=dri`, `--device=input`, `--device=all`, `--device-if=all:!has-input-device` | Vulkan GPU rendering and evdev/hidraw gamepad access (`gilrs`) for Big Picture and launched games, falling back to `--device=all` only on Flatpak versions without `has-input-device`. |
 | `--allow=multiarch`, `--allow=per-app-dev-shm` | Required for 32-bit Wine/Proton prefixes (`Compat.i386` + `GL32`) and shared memory used by games. |
 | `--filesystem=home`, `--filesystem=/mnt`, `--filesystem=/media`, `--filesystem=/run/media` | Game libraries, Wine/Proton prefixes, ROM folders, save backups, and host `~/.local/share/applications` shortcuts (`crates/core/src/host.rs`) can reside anywhere in `$HOME` or on secondary drives. |
 | `--filesystem=~/.var/app/com.valvesoftware.Steam` | Read and sync Flatpak Steam libraries, shortcuts, playtime, and userdata (`--filesystem=home` excludes `~/.var/app`). |
@@ -160,23 +160,21 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 | `--talk-name=org.freedesktop.secrets` | Encrypted storage of store authentication keys via `secret-service` (`crates/secrets/src/os_keyring.rs`). |
 | `--system-talk-name=org.freedesktop.login1` | System power/session queries and Big Picture power actions (`crates/services/src/power/linux.rs`, `crates/gpui-pre-linux/src/linux/platform.rs`). Sleep inhibition uses `org.freedesktop.portal.Inhibit` without extra talk-names. |
 | `--talk-name=org.gnome.SessionManager`, `org.kde.Shutdown`, `org.kde.ksmserver`, `org.xfce.SessionManager` | Big Picture log-out menu integration across GNOME/MATE/Cinnamon, KDE Plasma, and Xfce (`crates/services/src/power/linux.rs`). |
-| `--talk-name=org.kde.KWin`, `--talk-name=org.kde.KWin.ScreenShot2` | Switching/focusing running game windows from Big Picture on Plasma Wayland (`crates/services/src/game_window/linux.rs`) and in-game screenshot capture (`crates/services/src/capture/linux.rs`, paired with `X-KDE-DBUS-Restricted-Interfaces` in `irori.desktop`). |
+| `--talk-name=org.kde.KWin` | Switching and focusing running game windows from Big Picture on Plasma Wayland (`crates/services/src/game_window/linux.rs`). In-game screenshots fall back to `org.freedesktop.portal.Screenshot` inside Flatpak. |
 
 ### Checklist
 
-- [x] `desktop-file-validate packaging/irori.desktop` passes
+- [x] `desktop-file-validate packaging/app.irori.Irori.desktop` passes
 - [x] `appstreamcli validate --pedantic --explain packaging/linux/app.irori.Irori.metainfo.xml` passes
 - [x] Offline build via `flathub-build` (`org.flatpak.Builder --sandbox`) succeeds with `cargo-sources.json`
-- [x] `flatpak-builder-lint` on `appstream`, `manifest`, and `repo` passes with zero errors (warnings only: `finish-args-flatpak-spawn-access` and `runtime-update-available-to-org.gnome.Platform-51`)
+- [x] `flatpak-builder-lint` on `appstream`, `manifest`, and `repo` passes with zero errors (warning only: `finish-args-flatpak-spawn-access`)
 - [ ] Confirm reviewer sign-off on `finish-args-flatpak-spawn-access` (`org.freedesktop.Flatpak`) and `org.kde.KWin`
 ```
-
-Note on GNOME runtime version: `flatpak-builder-lint` currently reports a non-blocking warning (`runtime-update-available-to-org.gnome.Platform-51`). Upgrading from `org.gnome.Platform//50` to `51` should be done in a synchronized PR updating `packaging/flatpak/app.irori.Irori.yml` (`Compat.i386//26.08`, `GL32`), `.github/workflows/release.yml` (`flatpak-github-actions:gnome-51`), and `crates/services/src/mangohud/install.rs`.
 
 #### Flathub verified badge and Bazzite Curated (`ublue-os/flatpak-tracker`)
 
 1. Verified badge on Flathub: after Flathub accepts the app, open the Flathub developer portal for `app.irori.Irori`, choose website verification for `irori.app`, copy the verification token, commit it at `website/public/.well-known/org.flathub.VerifiedApps.txt`, deploy the website, and confirm `curl -fsSI https://irori.app/.well-known/org.flathub.VerifiedApps.txt` returns HTTP 200.
-2. Bazzite Curated (`ublue-os/flatpak-tracker` and Bazaar): `packaging/linux/app.irori.Irori.metainfo.xml` already provides reverse-DNS ID, SPDX license, dark and light screenshots, branding colors, OARS rating, release notes, and `<url type="donation">https://github.com/sponsors/countradooku</url>` (checked by `ublue-os/flatpak-tracker`). Once `app.irori.Irori` is live and verified on Flathub using a current runtime (`org.gnome.Platform//50`), you can propose it for Bazzite's Bazaar curated gaming list in Universal Blue / Bazzite channels.
+2. Bazzite Curated (`ublue-os/flatpak-tracker` and Bazaar): `packaging/linux/app.irori.Irori.metainfo.xml` already provides reverse-DNS ID, SPDX license, dark and light screenshots, branding colors, OARS rating, release notes, and `<url type="donation">https://github.com/sponsors/countradooku</url>` (checked by `ublue-os/flatpak-tracker`). Once `app.irori.Irori` is live and verified on Flathub using a current runtime (`org.gnome.Platform//51`), you can propose it for Bazzite's Bazaar curated gaming list in Universal Blue / Bazzite channels.
 
 ---
 

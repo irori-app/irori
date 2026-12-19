@@ -5,15 +5,11 @@
 #   bash packaging/flatpak/generate-cargo-sources.sh
 id: app.irori.Irori
 runtime: org.gnome.Platform
-runtime-version: '50'
+runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 command: irori
-# flatpak-builder also rewrites <launchable type="desktop-id"> in
-# app.irori.Irori.metainfo.xml when renaming irori.desktop.
-rename-desktop-file: irori.desktop
-rename-icon: irori
 
 finish-args:
   - --share=ipc
@@ -21,8 +17,11 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --socket=pulseaudio
-  # GPUs for rendering, and controllers for Big Picture and games.
+  # GPUs and controllers
+  - --device=dri
+  - --device=input
   - --device=all
+  - --device-if=all:!has-input-device
   # 32-bit Wine needs the multiarch personality.
   - --allow=multiarch
   - --allow=per-app-dev-shm
@@ -45,34 +44,29 @@ finish-args:
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.secrets
-  # Power state monitoring and Big Picture power actions (`irori_services::power`).
-  # Sleep inhibition itself uses org.freedesktop.portal.Inhibit (no talk-name needed).
+  # Big Picture power menu and sleep detection
   - --system-talk-name=org.freedesktop.login1
-  # Big Picture's Log out, through the desktop's session manager (GNOME,
-  # MATE and Cinnamon answer as org.gnome.SessionManager; Plasma; Xfce).
+  # Big Picture log out across GNOME/MATE/Cinnamon, Plasma, and Xfce
   - --talk-name=org.gnome.SessionManager
   - --talk-name=org.kde.Shutdown
   - --talk-name=org.kde.ksmserver
   - --talk-name=org.kde.KWin
-  - --talk-name=org.kde.KWin.ScreenShot2
   - --talk-name=org.xfce.SessionManager
-  # Steam, Ludusavi, Lutris and other tools installed on the host, started
-  # with `flatpak-spawn --host` (irori_core::host).
+  # Launch host tools (Steam, Lutris, Ludusavi, etc.) via flatpak-spawn --host
   - --talk-name=org.freedesktop.Flatpak
-  - --env=PATH=/app/bin:/app/utils/bin:/usr/bin
 
 add-extensions:
   org.freedesktop.Platform.Compat.i386:
     directory: lib/i386-linux-gnu
-    version: '25.08'
+    version: '26.08'
   org.freedesktop.Platform.Compat.i386.Debug:
     directory: lib/debug/lib/i386-linux-gnu
-    version: '25.08'
+    version: '26.08'
     no-autodownload: true
   org.freedesktop.Platform.GL32:
     directory: lib/i386-linux-gnu/GL
     version: '1.4'
-    versions: 25.08;1.4
+    versions: 26.08;1.4
     subdirectories: true
     no-autodownload: true
     autodelete: false
@@ -134,10 +128,7 @@ modules:
         CARGO_HOME: /run/build/irori/cargo
         CARGO_NET_OFFLINE: 'true'
     build-commands:
-      # org.gnome.Platform//50 ships glibc >= 2.40 (DT_RELR safe); enable
-      # --icf=safe, pack-relative-relocs, and force-unwind-tables=no (stripped
-      # panic=abort release) using rustc's bundled rust-lld (or system ld.lld)
-      # to trim .text, .eh_frame, and .rela.dyn size and startup RssFile.
+      # GNOME 51 has glibc >= 2.40 (DT_RELR safe) and release builds use panic=abort
       - |
         LD_DIR="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/gcc-ld"
         if [ -x "$LD_DIR/ld.lld" ]; then
@@ -150,9 +141,9 @@ modules:
         cargo --offline build --release --locked -p irori -p irori-sign-in
       - install -Dm755 target/release/irori /app/bin/irori
       - install -Dm755 target/release/irori-sign-in /app/bin/irori-sign-in
-      - install -Dm644 packaging/irori.desktop /app/share/applications/irori.desktop
-      - install -Dm644 packaging/irori.svg /app/share/icons/hicolor/scalable/apps/irori.svg
-      - install -Dm644 packaging/irori-symbolic.svg /app/share/icons/hicolor/symbolic/apps/irori-symbolic.svg
+      - install -Dm644 packaging/app.irori.Irori.desktop /app/share/applications/app.irori.Irori.desktop
+      - install -Dm644 packaging/app.irori.Irori.svg /app/share/icons/hicolor/scalable/apps/app.irori.Irori.svg
+      - install -Dm644 packaging/app.irori.Irori-symbolic.svg /app/share/icons/hicolor/symbolic/apps/app.irori.Irori-symbolic.svg
       - install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml /app/share/metainfo/app.irori.Irori.metainfo.xml
     sources:
       - type: dir

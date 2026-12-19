@@ -1,4 +1,4 @@
-//! Build script: Zstandard-compresses `packaging/irori.svg` into
+//! Build script: Zstandard-compresses `packaging/app.irori.Irori.svg` into
 //! `OUT_DIR/irori.svg.zst` and, on Windows, embeds Irori's icon and version
 //! details in `irori.exe`.
 
@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn compress_tray_svg() -> Result<(), Box<dyn std::error::Error>> {
-    let src = Path::new("../../packaging/irori.svg");
+    let src = Path::new("../../packaging/app.irori.Irori.svg");
     println!("cargo:rerun-if-changed={}", src.display());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR not set")?);
     let level = if env::var("PROFILE").as_deref() == Ok("release") {

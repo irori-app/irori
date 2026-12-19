@@ -552,7 +552,7 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         window_bounds: Some(bounds),
         display_id,
         window_min_size: Some(size(px(800.), px(540.))),
-        app_id: Some("irori".into()),
+        app_id: Some("app.irori.Irori".into()),
         // Irori draws its own title bar; ask Wayland compositors not to add one.
         window_decorations: Some(WindowDecorations::Client),
         // The backdrop from the first frame, so a translucent window never
