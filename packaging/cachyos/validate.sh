@@ -24,7 +24,9 @@ for arg in "$@"; do
   esac
 done
 
-WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/irori-cachyos-validate.XXXXXX")
+WORK_BASE="${TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/irori-cachyos-validate}"
+mkdir -p "$WORK_BASE"
+WORK_DIR=$(mktemp -d "$WORK_BASE/run.XXXXXX")
 cleanup() { rm -rf "$WORK_DIR"; }
 trap cleanup EXIT
 
@@ -72,12 +74,12 @@ if [ "$MODE" = "--lint-only" ]; then
 fi
 
 if [ "$MODE" = "--chroot" ]; then
-  if command -v pkgctl >/dev/null 2>&1; then
-    echo "==> Building in clean chroot via pkgctl build"
-    pkgctl build
-  elif command -v extra-x86_64-build >/dev/null 2>&1; then
+  if command -v extra-x86_64-build >/dev/null 2>&1; then
     echo "==> Building in clean chroot via extra-x86_64-build"
     extra-x86_64-build
+  elif command -v pkgctl >/dev/null 2>&1; then
+    echo "==> Building in clean chroot via pkgctl build"
+    pkgctl build
   else
     echo "error: install devtools (sudo pacman -S devtools) for clean chroot builds" >&2
     exit 1

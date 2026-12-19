@@ -1,7 +1,9 @@
 """Regression checks for Flathub, CachyOS/AUR source, and Nobara/Fedora RPM packaging."""
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
 import tomllib
 import unittest
 
@@ -66,6 +68,9 @@ class DistroPackagingTests(unittest.TestCase):
         )
         for script in scripts:
             self.assertTrue(script.is_file(), f"Missing script: {script}")
+        if sys.platform == "win32" or not shutil.which("bash"):
+            self.skipTest("POSIX bash required for bash -n syntax check")
+        for script in scripts:
             result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, f"bash -n failed for {script}: {result.stderr}")
 
