@@ -34,6 +34,7 @@ pub(crate) enum ExternalLauncher {
     Bottles,
     #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
     Playnite,
+    Scummvm,
 }
 
 /// Result of probing one external launcher on disk (computed off the UI thread).
@@ -49,15 +50,20 @@ impl ExternalLauncher {
                 ExternalLauncher::Lutris,
                 ExternalLauncher::Faugus,
                 ExternalLauncher::Bottles,
+                ExternalLauncher::Scummvm,
             ]
         }
         #[cfg(target_os = "windows")]
         {
-            &[ExternalLauncher::Heroic, ExternalLauncher::Playnite]
+            &[
+                ExternalLauncher::Heroic,
+                ExternalLauncher::Playnite,
+                ExternalLauncher::Scummvm,
+            ]
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            &[ExternalLauncher::Heroic]
+            &[ExternalLauncher::Heroic, ExternalLauncher::Scummvm]
         }
     }
 
@@ -68,6 +74,7 @@ impl ExternalLauncher {
             ExternalLauncher::Faugus => ExternalLauncherKind::Faugus,
             ExternalLauncher::Bottles => ExternalLauncherKind::Bottles,
             ExternalLauncher::Playnite => ExternalLauncherKind::Playnite,
+            ExternalLauncher::Scummvm => ExternalLauncherKind::Scummvm,
         }
     }
 
@@ -90,6 +97,7 @@ impl ExternalLauncher {
             ExternalLauncher::Faugus => t("manage.importers.blurb.faugus"),
             ExternalLauncher::Bottles => t("manage.importers.blurb.bottles"),
             ExternalLauncher::Playnite => t("manage.importers.blurb.playnite"),
+            ExternalLauncher::Scummvm => t("manage.importers.blurb.scummvm"),
         }
     }
 
@@ -115,7 +123,7 @@ impl ExternalLauncher {
             ExternalLauncher::Lutris => app.launcher_imports.lutris,
             ExternalLauncher::Faugus => app.launcher_imports.faugus,
             ExternalLauncher::Bottles => app.launcher_imports.bottles,
-            ExternalLauncher::Playnite => false,
+            ExternalLauncher::Playnite | ExternalLauncher::Scummvm => false,
         }
     }
 
@@ -125,7 +133,7 @@ impl ExternalLauncher {
             ExternalLauncher::Lutris => app.launcher_imports.lutris = on,
             ExternalLauncher::Faugus => app.launcher_imports.faugus = on,
             ExternalLauncher::Bottles => app.launcher_imports.bottles = on,
-            ExternalLauncher::Playnite => {}
+            ExternalLauncher::Playnite | ExternalLauncher::Scummvm => {}
         }
     }
 
@@ -167,14 +175,135 @@ impl ExternalLauncher {
                 let task = irori_ui::hooks::import_from_playnite(cx);
                 cx.spawn(async move |_| Ok(task.await?.imported))
             }
+            ExternalLauncher::Scummvm => cx.spawn(async move |_| Ok(0)),
         }
     }
 }
 
-/// Probe every platform-relevant external launcher off the UI thread.
-pub(crate) fn probe_all(paths: &LauncherPaths) -> HashMap<ExternalLauncher, ImporterProbe> {
-    ExternalLauncher::platform_all()
+/// Probe all external launchers plus discovered ScummVM config files off the UI
+/// thread, probing ScummVM on disk only once.
+pub(crate) fn probe_all_with_scummvm(
+    paths: &LauncherPaths,
+) -> (
+    HashMap<ExternalLauncher, ImporterProbe>,
+    Vec<irori_extras::scummvm_import::ScummvmConfigLocation>,
+) {
+    let scummvm_custom = paths.scummvm_path();
+    let scummvm_configs = irori_extras::scummvm_import::discover_with(scummvm_custom.as_deref());
+    let scummvm_probe = ImporterProbe {
+        detected: !scummvm_configs.is_empty(),
+        path: scummvm_configs
+            .first()
+            .and_then(|c| c.path.parent().map(std::path::Path::to_path_buf))
+            .or(scummvm_custom.clone()),
+        is_custom: scummvm_custom.is_some(),
+    };
+    let probes = ExternalLauncher::platform_all()
         .iter()
-        .map(|&l| (l, l.probe(paths)))
-        .collect()
+        .map(|&l| {
+            let probe = if l == ExternalLauncher::Scummvm {
+                scummvm_probe.clone()
+            } else {
+                l.probe(paths)
+            };
+            (l, probe)
+        })
+        .collect();
+    (probes, scummvm_configs)
+}
+
+impl super::AccountsView {
+    /// Trigger a one-click import from an external launcher.
+    pub(super) fn run_importer(
+        &mut self,
+        launcher: ExternalLauncher,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        use irori_ui::i18n::t_args;
+
+        use crate::common::{notify_error, notify_success};
+
+        if !self.importing.insert(launcher) {
+            return;
+        }
+        cx.notify();
+        if launcher == ExternalLauncher::Scummvm {
+            let v = cx.entity().downgrade();
+            crate::scummvm_import::start_scummvm_import_with_toast(
+                Box::new(move |cx| {
+                    if let Err(e) = v.update(cx, |t, cx| {
+                        t.importing.remove(&ExternalLauncher::Scummvm);
+                        cx.notify();
+                    }) {
+                        tracing::debug!(
+                            "AccountsView dropped before ScummVM import finished: {e:#}"
+                        );
+                    }
+                }),
+                window,
+                cx,
+            );
+            return;
+        }
+        let task = launcher.run_import(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(e) = this.update_in(cx, |this, window, cx| {
+                this.importing.remove(&launcher);
+                match result {
+                    Ok(count) if count > 0 => {
+                        notify_success(
+                            t_args(
+                                "manage.importers.imported_summary",
+                                &[
+                                    ("count", &count.to_string()),
+                                    ("launcher", launcher.short_name()),
+                                ],
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                    Ok(_) => {
+                        notify_success(
+                            t_args(
+                                "manage.importers.nothing_new",
+                                &[("launcher", launcher.short_name())],
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        notify_error(
+                            t_args(
+                                "manage.importers.failed",
+                                &[("launcher", launcher.short_name())],
+                            ),
+                            &e,
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            }) {
+                tracing::debug!("AccountsView dropped before importer finished: {e:#}");
+            }
+        })
+        .detach();
+    }
+
+    /// Toggle 15-minute background auto-sync for an external launcher.
+    pub(super) fn toggle_importer_auto_sync(
+        &mut self,
+        launcher: ExternalLauncher,
+        on: bool,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        crate::common::backend_op(cx, move |b| {
+            b.settings.update_app(|s| launcher.set_auto_sync(s, on));
+        });
+    }
 }

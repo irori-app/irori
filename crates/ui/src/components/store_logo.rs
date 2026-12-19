@@ -37,11 +37,12 @@ pub enum StoreLogo {
     Thunderstore,
     GameBanana,
     NexusMods,
+    Scummvm,
 }
 
 impl StoreLogo {
     /// Every mark, for tests.
-    pub const ALL: [StoreLogo; 21] = [
+    pub const ALL: [StoreLogo; 22] = [
         StoreLogo::Steam,
         StoreLogo::EpicGames,
         StoreLogo::Gog,
@@ -63,6 +64,7 @@ impl StoreLogo {
         StoreLogo::Thunderstore,
         StoreLogo::GameBanana,
         StoreLogo::NexusMods,
+        StoreLogo::Scummvm,
     ];
 
     /// A store's mark. Amazon, ZOOM and Xbox have none in Simple Icons,
@@ -97,7 +99,7 @@ impl StoreLogo {
     }
 
     /// An external desktop launcher's mark by its id (`heroic`, `lutris`,
-    /// `bottles`, `faugus`, `playnite`).
+    /// `bottles`, `faugus`, `playnite`, `scummvm`).
     pub fn of_importer(id: &str) -> Option<Self> {
         Some(match id {
             "heroic" => StoreLogo::Heroic,
@@ -105,6 +107,7 @@ impl StoreLogo {
             "bottles" => StoreLogo::Bottles,
             "faugus" => StoreLogo::Faugus,
             "playnite" => StoreLogo::Playnite,
+            "scummvm" => StoreLogo::Scummvm,
             _ => return None,
         })
     }
@@ -114,6 +117,7 @@ impl StoreLogo {
         Some(match id {
             "retroarch" => StoreLogo::RetroArch,
             "dolphin" => StoreLogo::Dolphin,
+            "scummvm" => StoreLogo::Scummvm,
             _ => return None,
         })
     }
@@ -142,6 +146,7 @@ impl StoreLogo {
             StoreLogo::Thunderstore => 18,
             StoreLogo::GameBanana => 19,
             StoreLogo::NexusMods => 20,
+            StoreLogo::Scummvm => 21,
         }
     }
 
@@ -204,6 +209,8 @@ mod tests {
             StoreLogo::of_engine("retroarch"),
             Some(StoreLogo::RetroArch)
         );
+        assert_eq!(StoreLogo::of_engine("scummvm"), Some(StoreLogo::Scummvm));
+        assert_eq!(StoreLogo::of_importer("scummvm"), Some(StoreLogo::Scummvm));
         assert_eq!(StoreLogo::of_engine("duckstation"), None);
     }
 }

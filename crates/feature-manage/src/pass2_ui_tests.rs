@@ -1363,3 +1363,68 @@ fn pass2_onboarding_all_steps_clicks_and_visible_footer_narrow_960x600(cx: &mut 
         let _ = std::fs::remove_file(&marker);
     }
 }
+
+#[gpui_kit::test]
+fn pass2_scummvm_import_dialog_renders_and_fits_steam_deck_and_narrow_viewports(
+    cx: &mut TestAppContext,
+) {
+    crate::ui_tests::setup(cx);
+
+    let mut games = Vec::new();
+    for i in 0..96 {
+        games.push(irori_extras::scummvm_import::ScummvmPlannedGame {
+            target: format!("game-target-{i:03}"),
+            title: format!("Adventure Game {i:03}"),
+            tags: vec!["DOS".into(), "English".into()],
+            stem: format!("Adventure Game {i:03} (DOS/English)"),
+            path: std::path::PathBuf::from(format!("/mnt/games/scummvm/game-{i:03}")),
+            path_exists: i < 90,
+            game_id: Some(format!("game{i}")),
+            engine_id: Some("scumm".into()),
+            config_path: std::path::PathBuf::from("/cfg/scummvm.ini"),
+            source: irori_extras::scummvm_import::ScummvmConfigSource::System,
+        });
+    }
+    let plan = irori_extras::scummvm_import::ScummvmPlan {
+        configs: Vec::new(),
+        games,
+        warnings: Vec::new(),
+    };
+
+    for (w, h) in [
+        (1280., 800.),  // 16:10 Steam Deck
+        (1920., 1080.), // 16:9 desktop
+        (2560., 1080.), // 21:9 ultrawide
+        (960., 600.),   // narrow desktop
+    ] {
+        let mut vcx = open_dialog_host(cx, w, h);
+        let plan_clone = plan.clone();
+        vcx.update(|window, cx| {
+            crate::scummvm_import::open_scummvm_import_dialog(
+                plan_clone,
+                Box::new(|_, _, _| {}),
+                window,
+                cx,
+            );
+        });
+        draw(&mut vcx);
+        assert_within_viewport(&mut vcx, "scummvm-import-dialog", w, h);
+        assert_within_viewport(&mut vcx, "scummvm-import-toggle-all", w, h);
+        assert_within_viewport(&mut vcx, "scummvm-import-confirm", w, h);
+        vcx.update(|window, cx| window.close_dialog(cx));
+        draw(&mut vcx);
+    }
+
+    // Empty config renders the dedicated empty state without crashing.
+    let mut vcx = open_dialog_host(cx, 1280., 800.);
+    vcx.update(|window, cx| {
+        crate::scummvm_import::open_scummvm_import_dialog(
+            irori_extras::scummvm_import::ScummvmPlan::default(),
+            Box::new(|_, _, _| {}),
+            window,
+            cx,
+        );
+    });
+    draw(&mut vcx);
+    assert_within_viewport(&mut vcx, "scummvm-import-empty", 1280., 800.);
+}

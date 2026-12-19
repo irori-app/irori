@@ -121,14 +121,14 @@ impl AccountsView {
     pub(super) fn probe_importers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
         let task = irori_ui::run(cx, async move {
-            irori_core::task::spawn_blocking(move || importers::probe_all(&paths))
+            irori_core::task::spawn_blocking(move || importers::probe_all_with_scummvm(&paths))
                 .await
                 .map_err(anyhow::Error::from)
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(results) = task.await {
+            if let Ok((results, configs)) = task.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.importers = results;
+                    (this.importers, this.scummvm_configs) = (results, configs);
                     cx.notify();
                 });
             }
@@ -361,76 +361,6 @@ impl AccountsView {
             b.settings.update_app(|s| {
                 s.store_install_folders.remove(&key);
             });
-        });
-    }
-
-    /// Trigger a one-click import from an external launcher.
-    pub(super) fn run_importer(
-        &mut self,
-        launcher: ExternalLauncher,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.importing.insert(launcher) {
-            return;
-        }
-        cx.notify();
-        let task = launcher.run_import(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.importing.remove(&launcher);
-                match result {
-                    Ok(count) if count > 0 => {
-                        notify_success(
-                            t_args(
-                                "manage.importers.imported_summary",
-                                &[
-                                    ("count", &count.to_string()),
-                                    ("launcher", launcher.short_name()),
-                                ],
-                            ),
-                            window,
-                            cx,
-                        );
-                    }
-                    Ok(_) => {
-                        notify_success(
-                            t_args(
-                                "manage.importers.nothing_new",
-                                &[("launcher", launcher.short_name())],
-                            ),
-                            window,
-                            cx,
-                        );
-                    }
-                    Err(e) => {
-                        notify_error(
-                            t_args(
-                                "manage.importers.failed",
-                                &[("launcher", launcher.short_name())],
-                            ),
-                            &e,
-                            window,
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Toggle 15-minute background auto-sync for an external launcher.
-    pub(super) fn toggle_importer_auto_sync(
-        &mut self,
-        launcher: ExternalLauncher,
-        on: bool,
-        cx: &mut Context<Self>,
-    ) {
-        backend_op(cx, move |b| {
-            b.settings.update_app(|s| launcher.set_auto_sync(s, on));
         });
     }
 

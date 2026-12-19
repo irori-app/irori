@@ -658,6 +658,8 @@ pub struct LauncherPaths {
     pub faugus: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub playnite: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub scummvm: String,
 }
 
 impl LauncherPaths {
@@ -686,6 +688,10 @@ impl LauncherPaths {
         Self::non_empty(&self.playnite)
     }
 
+    pub fn scummvm_path(&self) -> Option<std::path::PathBuf> {
+        Self::non_empty(&self.scummvm)
+    }
+
     pub fn for_id(&self, id: &str) -> Option<std::path::PathBuf> {
         match id {
             "heroic" => self.heroic_path(),
@@ -693,6 +699,7 @@ impl LauncherPaths {
             "bottles" => self.bottles_path(),
             "faugus" => self.faugus_path(),
             "playnite" => self.playnite_path(),
+            "scummvm" => self.scummvm_path(),
             _ => None,
         }
     }
@@ -705,6 +712,7 @@ impl LauncherPaths {
             "bottles" => self.bottles = next,
             "faugus" => self.faugus = next,
             "playnite" => self.playnite = next,
+            "scummvm" => self.scummvm = next,
             _ => {}
         }
     }

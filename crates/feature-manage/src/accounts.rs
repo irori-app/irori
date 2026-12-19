@@ -60,8 +60,8 @@ pub use detail::aurelia_login::open_aurelia_login_dialog;
 use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
     AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card, classify_romm,
-    connect_steam_one_click, connected_summary_text, set_store_enabled, sort_connected_by_priority,
-    store_cards, store_icon,
+    connect_steam_one_click, connected_summary_text, set_store_enabled, shorten_home_path,
+    sort_connected_by_priority, store_cards, store_icon,
 };
 
 /// Master-Detail Stores & Accounts hub view.
@@ -71,6 +71,7 @@ pub struct AccountsView {
     cards: Vec<StoreCard>,
     selected: Option<SourceSelection>,
     importers: HashMap<ExternalLauncher, ImporterProbe>,
+    scummvm_configs: Vec<irori_extras::scummvm_import::ScummvmConfigLocation>,
     launcher_paths: irori_core::LauncherPaths,
     importing: HashSet<ExternalLauncher>,
     hidden_open: bool,
@@ -175,6 +176,7 @@ impl AccountsView {
             cards: Vec::new(),
             selected: None,
             importers: HashMap::new(),
+            scummvm_configs: Vec::new(),
             launcher_paths: m.settings.read(cx).app.launcher_paths.clone(),
             importing: HashSet::new(),
             hidden_open: false,

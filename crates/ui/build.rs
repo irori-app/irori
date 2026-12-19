@@ -75,6 +75,7 @@ const STORE_LOGO_FILES: &[&str] = &[
     "../../assets/brand/stores/thunderstore.svg",
     "../../assets/brand/stores/gamebanana.svg",
     "../../assets/brand/stores/nexusmods.svg",
+    "../../assets/brand/stores/scummvm.svg",
 ];
 
 const SYSTEM_LOGO_IDS: &[&str] = &[
