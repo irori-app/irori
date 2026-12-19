@@ -10,7 +10,11 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from check_architecture import (  # noqa: E402
+    ALLOCATOR_REL,
+    FEATURE_STORE_DEPS_BASELINE_REL,
+    LARGE_FN_BASELINE_REL,
     LINT_SUPPRESSIONS_BASELINE_REL,
+    SILENT_DISCARD_BASELINE_REL,
     VIEW_IO_BASELINE_REL,
     check_repo,
 )
@@ -181,7 +185,7 @@ class CheckArchitectureTests(unittest.TestCase):
             )
             _write(
                 root / "crates/ui/src/legacy.rs",
-                "pub fn f() { let _ = std::fs::metadata(\"/tmp\"); }\n"
+                "pub fn f() { let _meta = std::fs::metadata(\"/tmp\"); }\n"
                 "#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::fs::metadata(\"/tmp\"); }\n}\n",
             )
             self.assertEqual(check_repo(root), [])
@@ -189,11 +193,11 @@ class CheckArchitectureTests(unittest.TestCase):
             # Exceeding baseline and adding IO to a new file both fail.
             _write(
                 root / "crates/ui/src/legacy.rs",
-                "pub fn f() {\n    let _ = std::fs::metadata(\"a\");\n    let _ = std::fs::metadata(\"b\");\n}\n",
+                "pub fn f() {\n    let _a = std::fs::metadata(\"a\");\n    let _b = std::fs::metadata(\"b\");\n}\n",
             )
             _write(
                 root / "crates/ui/src/new_view.rs",
-                "pub fn g() { let _ = Command::new(\"ls\"); }\n",
+                "pub fn g() { let _c = Command::new(\"ls\"); }\n",
             )
             joined = "\n".join(check_repo(root))
             self.assertIn("exceeds baseline 1", joined)
@@ -212,7 +216,7 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_crate(root, "feature-game", "irori-game")
             _write(
                 root / "crates/feature-game/src/plain.rs",
-                "use std::fs;\npub fn f() { let _ = fs::read(\"a\"); }\n",
+                "use std::fs;\npub fn f() { let _r = fs::read(\"a\"); }\n",
             )
             _write(
                 root / "crates/feature-game/src/grouped.rs",
@@ -220,7 +224,7 @@ class CheckArchitectureTests(unittest.TestCase):
             )
             _write(
                 root / "crates/feature-game/src/async_only.rs",
-                "pub async fn h() { let _ = tokio::fs::read(\"a\").await; }\n",
+                "pub async fn h() { let _r = tokio::fs::read(\"a\").await; }\n",
             )
             joined = "\n".join(check_repo(root))
             self.assertIn("crates/feature-game/src/plain.rs: introduces 1 direct", joined)
@@ -338,6 +342,151 @@ class CheckArchitectureTests(unittest.TestCase):
             (root / "crates/core/src/legacy.rs").unlink()
             joined = "\n".join(check_repo(root))
             self.assertIn("`crates/core/src/legacy.rs` no longer exists", joined)
+
+    def test_enforces_feature_store_deps_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "store-epic", "irori-epic")
+            _write_crate(root, "store-gog", "irori-gog")
+            _write_crate(root, "recomp", "irori-recomp-api")
+            _write_crate(
+                root,
+                "feature-game",
+                "irori-game",
+                '[dependencies]\nirori-epic = { path = "../store-epic" }\n',
+            )
+            _write(
+                root / FEATURE_STORE_DEPS_BASELINE_REL,
+                json.dumps({"crates/feature-game": ["irori-epic"]}),
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Adding a new store or protocol dep fails.
+            _write_crate(
+                root,
+                "feature-game",
+                "irori-game",
+                '[dependencies]\n'
+                'irori-epic = { path = "../store-epic" }\n'
+                'irori-gog = { path = "../store-gog" }\n'
+                'irori-recomp-api = { path = "../recomp" }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("introduces feature-to-store/protocol dependency (irori-gog, irori-recomp-api)", joined)
+
+            # Removing the grandfathered dep requires cleaning the baseline.
+            _write_crate(root, "feature-game", "irori-game")
+            joined = "\n".join(check_repo(root))
+            self.assertIn("`crates/feature-game` no longer depends on irori-epic", joined)
+
+    def test_enforces_large_fn_ratchet(self) -> None:
+        def _make_fn(name: str, body_lines: int) -> str:
+            body = "".join("    let x = 1;\n" for _ in range(body_lines))
+            return f"pub fn {name}() {{\n{body}}}\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write(
+                root / LARGE_FN_BASELINE_REL,
+                json.dumps({"crates/core/src/big.rs::legacy_big": 210}),
+            )
+            _write(
+                root / "crates/core/src/big.rs",
+                _make_fn("ok_fn", 198)
+                + _make_fn("legacy_big", 208)
+                + "#[cfg(test)]\nmod tests {\n"
+                + _make_fn("huge_test_helper", 250)
+                + "}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Growing a grandfathered function and adding a new oversized function both fail.
+            _write(
+                root / "crates/core/src/big.rs",
+                _make_fn("legacy_big", 215)
+                + _make_fn("new_big", 205)
+                + _make_fn("new_big", 206),
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core/src/big.rs::legacy_big: production function grew to 217 lines (baseline 210", joined)
+            self.assertIn("crates/core/src/big.rs::new_big: production function is 207 lines (limit 200)", joined)
+            self.assertIn("crates/core/src/big.rs::new_big#2: production function is 208 lines (limit 200)", joined)
+
+            # Shrinking under the ceiling requires removing the stale baseline entry.
+            _write(root / "crates/core/src/big.rs", _make_fn("legacy_big", 50))
+            joined = "\n".join(check_repo(root))
+            self.assertIn("`crates/core/src/big.rs::legacy_big` is now <= 200 lines or removed", joined)
+
+    def test_enforces_silent_discard_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write(
+                root / SILENT_DISCARD_BASELINE_REL,
+                json.dumps({"crates/core/src/legacy.rs": 1}),
+            )
+            _write(
+                root / "crates/core/src/legacy.rs",
+                'pub fn a() {\n'
+                '    let _ = do_work();\n'
+                '    // let _ = ignored_in_comment();\n'
+                '    let s = "let _ = ignored_in_string();";\n'
+                '    let _typed: () = ();\n'
+                '}\n'
+                '#[cfg(test)]\n'
+                'mod tests {\n'
+                '    fn t() { let _ = do_work(); }\n'
+                '}\n',
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(
+                root / "crates/core/src/legacy.rs",
+                "pub fn a() { let _ = one(); let _ = two(); }\n",
+            )
+            _write(
+                root / "crates/core/src/fresh.rs",
+                "pub fn b() { let _ = three(); }\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core/src/legacy.rs: 2 production `let _ =` silent discard(s) exceeds baseline 1", joined)
+            self.assertIn("crates/core/src/fresh.rs: introduces 1 production `let _ =` silent discard(s)", joined)
+
+            (root / "crates/core/src/fresh.rs").unlink()
+            _write(root / "crates/core/src/legacy.rs", "pub fn a() {}\n")
+            joined = "\n".join(check_repo(root))
+            self.assertIn("now has 0 production `let _ =` discards", joined)
+
+    def test_enforces_mimalloc_abi_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "irori", "irori")
+            _write(
+                root / "Cargo.lock",
+                'version = 4\n\n[[package]]\nname = "libmimalloc-sys"\nversion = "0.1.49"\n',
+            )
+            _write(
+                root / ALLOCATOR_REL,
+                '/// Indices from `libmimalloc-sys` 0.1.49.\n'
+                'const MI_OPTION_ALLOW_THP: i32 = 43;\n',
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(
+                root / "Cargo.lock",
+                'version = 4\n\n[[package]]\nname = "libmimalloc-sys"\nversion = "0.1.50"\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("audited against `libmimalloc-sys` 0.1.49, but Cargo.lock has 0.1.50", joined)
+
+            # Without hardcoded MI_OPTION_* constants, the version check is inactive.
+            _write(root / ALLOCATOR_REL, "//! Safe allocator wrapper.\n")
+            self.assertEqual(check_repo(root), [])
 
 
 if __name__ == "__main__":

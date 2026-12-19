@@ -20,6 +20,15 @@ Checks performed:
 5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
    and ``cfg_attr`` equivalents outside test items) across all active crates
    backed by ``.github/scripts/lint_suppressions_baseline.json``.
+6. Feature-to-store/protocol dependency ratchet on ``crates/feature-*`` crates
+   backed by ``.github/scripts/feature_store_deps_baseline.json``.
+7. Production function length ratchet (200-line ceiling per function outside
+   test items) backed by ``.github/scripts/large_fn_baseline.json``.
+8. Production silent discard ratchet (``let _ =`` outside test items) backed by
+   ``.github/scripts/silent_discard_baseline.json``.
+9. ``libmimalloc-sys`` ABI audit check ensuring ``Cargo.lock`` matches the
+   audited version in ``crates/irori/src/allocator.rs`` while hardcoded
+   ``MI_OPTION_*`` indices remain present.
 """
 
 from __future__ import annotations
@@ -34,6 +43,11 @@ import tomllib
 
 VIEW_IO_BASELINE_REL = ".github/scripts/view_io_baseline.json"
 LINT_SUPPRESSIONS_BASELINE_REL = ".github/scripts/lint_suppressions_baseline.json"
+FEATURE_STORE_DEPS_BASELINE_REL = ".github/scripts/feature_store_deps_baseline.json"
+LARGE_FN_BASELINE_REL = ".github/scripts/large_fn_baseline.json"
+LARGE_FN_CEILING = 200
+SILENT_DISCARD_BASELINE_REL = ".github/scripts/silent_discard_baseline.json"
+ALLOCATOR_REL = "crates/irori/src/allocator.rs"
 
 LAYER_1_ZERO = frozenset({"crates/core", "crates/secrets"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
@@ -724,6 +738,370 @@ def check_lint_suppression_ratchet(
             )
 
 
+FN_DECL_RE = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+SILENT_DISCARD_RE = re.compile(r"\blet\s+_\s*=")
+MIMALLOC_VERSION_RE = re.compile(r"`libmimalloc-sys`\s+([0-9]+\.[0-9]+\.[0-9]+)")
+
+
+def _strip_test_items(cleaned: str) -> str:
+    """Replace ``#[cfg(test)]`` items with matching newlines, preserving line numbers."""
+    n = len(cleaned)
+    i = 0
+    out: list[str] = []
+    pending_outer: list[str] = []
+    pending_start = -1
+    while i < n:
+        ch = cleaned[i]
+        if ch.isspace():
+            if not pending_outer:
+                out.append(ch)
+            i += 1
+            continue
+        if ch == "#" and i + 1 < n and cleaned[i + 1] == "[":
+            if not pending_outer:
+                pending_start = i
+            start = i + 2
+            depth = 1
+            j = start
+            while j < n and depth > 0:
+                if cleaned[j] == "[":
+                    depth += 1
+                elif cleaned[j] == "]":
+                    depth -= 1
+                j += 1
+            pending_outer.append(cleaned[start : j - 1])
+            i = j
+            continue
+        if pending_outer:
+            is_test_item = any(_is_test_cfg(a) for a in pending_outer)
+            if not is_test_item:
+                out.append(cleaned[pending_start:i])
+                pending_outer = []
+                pending_start = -1
+            else:
+                item_start = pending_start
+                pending_outer = []
+                pending_start = -1
+                brace_depth = 0
+                paren_depth = 0
+                while i < n:
+                    c = cleaned[i]
+                    if c == "(":
+                        paren_depth += 1
+                    elif c == ")":
+                        paren_depth = max(0, paren_depth - 1)
+                    elif c == "{":
+                        brace_depth += 1
+                    elif c == "}":
+                        brace_depth -= 1
+                        if brace_depth <= 0:
+                            i += 1
+                            break
+                    elif c == ";" and brace_depth == 0 and paren_depth == 0:
+                        i += 1
+                        break
+                    i += 1
+                out.append("\n" * cleaned[item_start:i].count("\n"))
+                continue
+        out.append(ch)
+        i += 1
+    if pending_outer:
+        if any(_is_test_cfg(a) for a in pending_outer):
+            out.append("\n" * cleaned[pending_start:].count("\n"))
+        else:
+            out.append(cleaned[pending_start:])
+    return "".join(out)
+
+
+def _prod_source(rs_file: Path) -> str:
+    try:
+        raw = rs_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return _strip_test_items(_strip_comments_and_strings(raw))
+
+
+def _measure_prod_large_fns(rs_file: Path, ceiling: int = LARGE_FN_CEILING) -> list[tuple[str, int]]:
+    """Return ``(fn_name, line_count)`` for every production function body exceeding ``ceiling``."""
+    prod = _prod_source(rs_file)
+    if not prod or "fn " not in prod:
+        return []
+    n = len(prod)
+    results: list[tuple[str, int]] = []
+    for match in FN_DECL_RE.finditer(prod):
+        name = match.group(1)
+        fn_start = match.start()
+        j = match.end()
+        paren_depth = 0
+        bracket_depth = 0
+        seen_paren = False
+        body_open = -1
+        while j < n:
+            c = prod[j]
+            if c == "(":
+                paren_depth += 1
+                seen_paren = True
+            elif c == ")":
+                paren_depth = max(0, paren_depth - 1)
+            elif c == "[":
+                bracket_depth += 1
+            elif c == "]":
+                bracket_depth = max(0, bracket_depth - 1)
+            elif c == "{" and paren_depth == 0 and bracket_depth == 0:
+                if seen_paren:
+                    body_open = j
+                break
+            elif c == ";" and paren_depth == 0 and bracket_depth == 0:
+                break
+            j += 1
+        if body_open == -1:
+            continue
+        depth = 1
+        k = body_open + 1
+        while k < n and depth > 0:
+            c = prod[k]
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+            k += 1
+        if depth != 0:
+            continue
+        line_count = prod[fn_start:k].count("\n") + 1
+        if line_count > ceiling:
+            results.append((name, line_count))
+    return results
+
+
+def _collect_feature_store_deps(
+    pkgs: dict[str, str], deps_map: dict[str, set[str]]
+) -> dict[str, list[str]]:
+    store_pkgs = {pkgs[r] for r in pkgs if r.startswith("crates/store-")}
+    protocol_pkgs = {pkgs[r] for r in pkgs if r in LAYER_2_PROTOCOL}
+    observed: dict[str, list[str]] = {}
+    for rel in sorted(pkgs):
+        if not rel.startswith("crates/feature-"):
+            continue
+        # `crates/feature-bigpicture` is already hard-blocked from `store-*` in `check_five_layer_dag`.
+        targets = protocol_pkgs if rel == "crates/feature-bigpicture" else (store_pkgs | protocol_pkgs)
+        hits = sorted(deps_map.get(rel, set()) & targets)
+        if hits:
+            observed[rel] = hits
+    return observed
+
+
+def check_feature_store_deps_ratchet(
+    pkgs: dict[str, str],
+    deps_map: dict[str, set[str]],
+    root: Path,
+    problems: list[str],
+) -> None:
+    """Block new ``crates/feature-*`` dependencies on ``crates/store-*`` or protocol crates."""
+    baseline_path = root / FEATURE_STORE_DEPS_BASELINE_REL
+    baseline: dict[str, list[str]] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{FEATURE_STORE_DEPS_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): sorted(str(v) for v in vs) for k, vs in raw.items() if isinstance(vs, list)}
+
+    observed = _collect_feature_store_deps(pkgs, deps_map)
+    for rel, deps in sorted(observed.items()):
+        allowed = set(baseline.get(rel, []))
+        extra = [d for d in deps if d not in allowed]
+        if extra:
+            problems.append(
+                f"{rel}/Cargo.toml: introduces feature-to-store/protocol dependency ({', '.join(extra)}); route through irori-services or irori-core instead"
+            )
+
+    for rel, allowed_list in sorted(baseline.items()):
+        if rel not in pkgs:
+            problems.append(
+                f"{FEATURE_STORE_DEPS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+            )
+            continue
+        obs_set = set(observed.get(rel, []))
+        stale = [d for d in allowed_list if d not in obs_set]
+        if stale:
+            problems.append(
+                f"{FEATURE_STORE_DEPS_BASELINE_REL}: `{rel}` no longer depends on {', '.join(stale)}; remove from the baseline"
+            )
+
+
+def _collect_large_fns(root: Path, excluded: set[str], ceiling: int = LARGE_FN_CEILING) -> dict[str, int]:
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return {}
+    observed: dict[str, int] = {}
+    for child in sorted(crates_dir.iterdir()):
+        rel_crate = f"crates/{child.name}"
+        src_dir = child / "src"
+        if rel_crate in excluded or not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if _is_test_path(rel):
+                continue
+            hits = _measure_prod_large_fns(rs_file, ceiling=ceiling)
+            if not hits:
+                continue
+            seen_names: dict[str, int] = {}
+            for name, lines in hits:
+                count = seen_names.get(name, 0) + 1
+                seen_names[name] = count
+                key = f"{rel}::{name}" if count == 1 else f"{rel}::{name}#{count}"
+                observed[key] = lines
+    return observed
+
+
+def check_large_fn_ratchet(
+    root: Path, excluded: set[str], problems: list[str]
+) -> None:
+    """Block new production functions over ``LARGE_FN_CEILING`` lines and growth of grandfathered ones."""
+    baseline_path = root / LARGE_FN_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{LARGE_FN_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_large_fns(root, excluded)
+    for key, lines in sorted(observed.items()):
+        limit = baseline.get(key)
+        if limit is None:
+            problems.append(
+                f"{key}: production function is {lines} lines (limit {LARGE_FN_CEILING}); split into smaller helpers"
+            )
+        elif lines > limit:
+            problems.append(
+                f"{key}: production function grew to {lines} lines (baseline {limit} in {LARGE_FN_BASELINE_REL})"
+            )
+
+    for key, limit in sorted(baseline.items()):
+        rel = key.split("::", 1)[0]
+        if not (root / rel).is_file():
+            problems.append(
+                f"{LARGE_FN_BASELINE_REL}: `{key}` no longer exists; remove it from the baseline"
+            )
+        elif key not in observed:
+            problems.append(
+                f"{LARGE_FN_BASELINE_REL}: `{key}` is now <= {LARGE_FN_CEILING} lines or removed (baseline {limit}); remove it from the baseline"
+            )
+
+
+def _collect_silent_discards(root: Path, excluded: set[str]) -> dict[str, int]:
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return {}
+    observed: dict[str, int] = {}
+    for child in sorted(crates_dir.iterdir()):
+        rel_crate = f"crates/{child.name}"
+        src_dir = child / "src"
+        if rel_crate in excluded or not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if _is_test_path(rel):
+                continue
+            prod = _prod_source(rs_file)
+            hits = len(SILENT_DISCARD_RE.findall(prod))
+            if hits > 0:
+                observed[rel] = hits
+    return observed
+
+
+def check_silent_discard_ratchet(
+    root: Path, excluded: set[str], problems: list[str]
+) -> None:
+    """Block new ``let _ =`` silent discards in active production code."""
+    baseline_path = root / SILENT_DISCARD_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{SILENT_DISCARD_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_silent_discards(root, excluded)
+    for rel, hits in sorted(observed.items()):
+        limit = baseline.get(rel, 0)
+        if hits > limit:
+            if limit == 0:
+                problems.append(
+                    f"{rel}: introduces {hits} production `let _ =` silent discard(s); handle or log with `tracing::warn!`/`tracing::debug!`"
+                )
+            else:
+                problems.append(
+                    f"{rel}: {hits} production `let _ =` silent discard(s) exceeds baseline {limit} in {SILENT_DISCARD_BASELINE_REL}"
+                )
+
+    for rel, limit in sorted(baseline.items()):
+        if not (root / rel).is_file():
+            problems.append(
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+            )
+        elif observed.get(rel, 0) == 0:
+            problems.append(
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` now has 0 production `let _ =` discards (baseline {limit}); remove it from the baseline"
+            )
+
+
+def check_mimalloc_abi_version(root: Path, problems: list[str]) -> None:
+    """Ensure ``Cargo.lock``'s ``libmimalloc-sys`` matches the version audited in ``allocator.rs``."""
+    alloc_path = root / ALLOCATOR_REL
+    lock_path = root / "Cargo.lock"
+    if not alloc_path.is_file() or not lock_path.is_file():
+        return
+    try:
+        alloc_text = alloc_path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        problems.append(f"{ALLOCATOR_REL}: failed to read ({exc})")
+        return
+    if "const MI_OPTION_" not in alloc_text:
+        return
+
+    try:
+        lock_data = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        problems.append(f"Cargo.lock: failed to parse TOML ({exc})")
+        return
+
+    locked_versions = sorted(
+        {
+            str(pkg["version"])
+            for pkg in (lock_data.get("package") or [])
+            if isinstance(pkg, dict) and pkg.get("name") == "libmimalloc-sys" and "version" in pkg
+        }
+    )
+    if len(locked_versions) != 1:
+        problems.append(
+            f"Cargo.lock: expected exactly 1 `libmimalloc-sys` version for {ALLOCATOR_REL} ABI audit (found: {', '.join(locked_versions) or 'none'})"
+        )
+        return
+    locked_ver = locked_versions[0]
+
+    audited = sorted(set(MIMALLOC_VERSION_RE.findall(alloc_text)))
+    if not audited:
+        problems.append(
+            f"{ALLOCATOR_REL}: hardcodes `MI_OPTION_*` indices without documenting the audited `libmimalloc-sys` version"
+        )
+        return
+    if audited != [locked_ver]:
+        problems.append(
+            f"{ALLOCATOR_REL}: `MI_OPTION_*` indices were audited against `libmimalloc-sys` {', '.join(audited)}, but Cargo.lock has {locked_ver}; re-verify enum indices in mimalloc.h and update {ALLOCATOR_REL}"
+        )
+
+
 def check_repo(root: Path) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
@@ -736,6 +1114,10 @@ def check_repo(root: Path) -> list[str]:
     check_orphan_i18n_keys(root, excluded, problems)
     check_view_io_ratchet(root, problems)
     check_lint_suppression_ratchet(root, excluded, problems)
+    check_feature_store_deps_ratchet(pkgs, deps_map, root, problems)
+    check_large_fn_ratchet(root, excluded, problems)
+    check_silent_discard_ratchet(root, excluded, problems)
+    check_mimalloc_abi_version(root, problems)
     return problems
 
 
@@ -755,7 +1137,7 @@ def main(argv: list[str]) -> int:
         print(f"{prefix}{problem}")
     if not problems:
         print(
-            f"OK: architecture DAG, Linux invariants, view IO ratchet, lint suppression ratchet, and i18n keys verified in {root}"
+            f"OK: architecture DAG, Linux invariants, view IO, lint suppression, feature-store, large-fn, silent-discard ratchets, mimalloc ABI, and i18n keys verified in {root}"
         )
         return 0
     return 1
