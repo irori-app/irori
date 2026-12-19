@@ -231,6 +231,7 @@ inherits = "dev"
 opt-level = 0
 debug = 0
 incremental = false
+codegen-units = 256
 
 [profile.ci.package."*"]
 opt-level = 0
