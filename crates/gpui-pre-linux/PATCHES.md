@@ -183,6 +183,14 @@ Now:
   `GetCapabilities`, asked once off the UI thread and cached on success),
   `&`, `<` and `>` are escaped (borrowing without allocation when absent) so a
   game called "Ratchet & Clank" or an error naming `<path>` shows as written.
+- Inside sandboxed/Flatpak sessions (`FLATPAK_ID` set or `/.flatpak-info`
+  present), notifications route through `org.freedesktop.portal.Notification`
+  via `ashpd::desktop::notification::NotificationProxy` instead of talking to
+  `org.freedesktop.Notifications` directly, so Flatpak manifests need no
+  `--talk-name=org.freedesktop.Notifications`. Cover images are sent as
+  `Icon::Bytes` (capped at 2 MiB), portal v2 fields (`category`, `display-hint`)
+  are gated on `proxy.version() >= 2`, and a single `ActionInvoked` listener
+  task dispatches body and button clicks back to GPUI.
 
 ### Implement `prompt_for_paths_in_dir` with XDG portal `current_folder` (`src/linux/platform.rs`)
 

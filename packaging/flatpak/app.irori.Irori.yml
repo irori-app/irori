@@ -38,9 +38,8 @@ finish-args:
   - --filesystem=~/.var/app/net.lutris.Lutris:ro
   - --filesystem=~/.var/app/io.github.Faugus.faugus-launcher:ro
   - --filesystem=~/.var/app/com.usebottles.bottles:ro
-  # Desktop notifications (`notify-rust`), system tray (`ksni`), and encrypted
-  # store credential storage (`irori-secrets` via Secret Service).
-  - --talk-name=org.freedesktop.Notifications
+  # System tray (`ksni`) and encrypted store credentials (`irori-secrets` via
+  # Secret Service). Desktop notifications use org.freedesktop.portal.Notification.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.secrets
   # Big Picture power menu and sleep detection
