@@ -512,3 +512,43 @@ mod launch_tests {
         );
     }
 }
+
+#[test]
+fn carrying_a_game_over_moves_its_sessions_with_its_playtime() {
+    crate::tests::isolate_paths();
+    let b = Backend::start_headless(|_, _| Vec::new()).unwrap();
+    let rom = GameId::new(irori_core::Runner::Emulation, "carry-rom");
+    let pc = GameId::new(irori_core::Runner::Sideload, "carry-pc");
+    let other = GameId::new(irori_core::Runner::Gog, "carry-other");
+    let session = |id: &GameId, started: &str| crate::sessions::Session {
+        game: id.key(),
+        started: started.into(),
+        seconds: 600,
+        crashed: false,
+        exit_code: None,
+    };
+    for s in [
+        session(&rom, "2026-12-01T10:00:00Z"),
+        session(&other, "2026-12-01T12:00:00Z"),
+        session(&rom, "2026-12-02T10:00:00Z"),
+    ] {
+        crate::sessions::append(&s).unwrap();
+    }
+    b.userdata.record_session(&rom, 1200);
+
+    b.carry_over_game(&rom, &pc).unwrap();
+
+    let games = |id: &GameId| {
+        crate::sessions::read_all()
+            .into_iter()
+            .filter(|s| s.game == id.key())
+            .count()
+    };
+    assert_eq!((games(&rom), games(&pc), games(&other)), (0, 2, 1));
+    let user = b.userdata.snapshot();
+    assert!(!user.playtime.contains_key(&rom.key()));
+    assert_eq!(
+        user.playtime.get(&pc.key()).map(|p| p.total_minutes),
+        Some(20)
+    );
+}

@@ -415,6 +415,20 @@ impl Backend {
         self.userdata.set_playtime(id, seconds);
     }
 
+    /// Give `to` everything the user kept about `from`, its session history
+    /// included, for one game that now has another library entry (a ROM
+    /// played as a PC game, an added game merged into another). Without
+    /// the sessions, Activity and Stats would still count the old entry's
+    /// play under `from`, apart from the playtime that moved to `to`.
+    /// Writes the library and session files; call off the UI thread.
+    pub fn carry_over_game(&self, from: &GameId, to: &GameId) -> Result<()> {
+        // Sync sees the sessions and the playtime move together.
+        let _playtime = self.sync.playtime_guard();
+        crate::sessions::move_game(&from.key(), &to.key())?;
+        self.userdata.carry_over(from, to);
+        Ok(())
+    }
+
     /// The folder holding most of the screenshots and clips of `id`'s
     /// entry (any of its copies); `None` before any was taken. Lists the
     /// folders; call off the UI thread.
