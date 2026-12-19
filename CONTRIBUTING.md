@@ -109,6 +109,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
 cargo test --locked --workspace --no-fail-fast --profile ci
 python3 .github/scripts/check_agent_docs.py
+python3 .github/scripts/check_architecture.py
 python3 .github/scripts/check_security_domains.py
 python3 .github/scripts/pr_rules.py --check-i18n
 ```
