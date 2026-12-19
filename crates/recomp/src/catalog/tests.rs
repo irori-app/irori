@@ -359,3 +359,27 @@ fn rejects_invalid_or_non_object_json() {
     assert!(parse_bytes(br#"[]"#).is_err());
     assert!(parse_bytes(br#"<html>502 Bad Gateway</html>"#).is_err());
 }
+
+#[test]
+fn accepts_catalog_above_legacy_16_mib_cap() {
+    const TARGET_BYTES: usize = 17 * 1024 * 1024;
+    let prefix = br#"{"apps":[{"id":"large","name":"Large Catalog"}]}"#;
+    let mut payload = Vec::with_capacity(TARGET_BYTES);
+    payload.extend_from_slice(&prefix[..prefix.len() - 1]);
+    payload.resize(TARGET_BYTES - 1, b' ');
+    payload.push(b'}');
+
+    let catalog = parse_bytes(&payload).unwrap();
+    assert_eq!(catalog.apps.len(), 1);
+    assert_eq!(catalog.apps[0].id, "large");
+}
+
+#[test]
+fn rejects_catalog_above_max_catalog_bytes() {
+    let oversized = vec![b' '; MAX_CATALOG_BYTES + 1];
+    let err = parse_bytes(&oversized).unwrap_err();
+    assert!(
+        err.to_string().contains("48 MiB safety limit"),
+        "unexpected error: {err:#}"
+    );
+}
