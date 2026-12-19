@@ -317,6 +317,7 @@ mod tests {
         let game = GameFile {
             path: rom.clone(),
             system: "snes".into(),
+            scummvm: None,
         };
         let installation = Installation {
             engine: "custom-my-emu".into(),

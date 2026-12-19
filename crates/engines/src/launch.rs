@@ -6,6 +6,10 @@
 //! tracks it like any other game, so wrappers, playtime, logs and the
 //! failed-start sheet all apply.
 
+mod scummvm;
+
+pub use scummvm::ScummvmLaunch;
+
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
@@ -228,6 +232,8 @@ pub struct GameFile {
     /// for folder games, the game's folder.
     pub path: PathBuf,
     pub system: String,
+    /// Optional ScummVM target metadata for launching directly by target.
+    pub scummvm: Option<ScummvmLaunch>,
 }
 
 /// Everything [`command`] needs.
@@ -256,14 +262,7 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         own_settings,
     } = *input;
     let os = Os::current();
-    let rom_dir = if game.path.is_dir() {
-        game.path.clone()
-    } else {
-        game.path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default()
-    };
+    let rom_dir = scummvm::rom_dir_for(manifest.kind, game);
     let home = crate::dirs::home(&manifest.id);
     let user_home = dirs::home_dir().unwrap_or_default();
     let (flatpak_app_root, flatpak_data, flatpak_config) =
@@ -397,8 +396,15 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
             }
         }
         EngineKind::Scummvm => {
-            args.push(format!("--path={}", rom_dir.display()).into());
-            args.push("--auto-detect".into());
+            scummvm::append_args(
+                game,
+                &rom_dir,
+                installation,
+                os,
+                &vars,
+                &mut args,
+                &mut shared_rw,
+            );
         }
         EngineKind::Mame => {
             let machine = game
@@ -454,11 +460,7 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         spec = spec.env(k.clone(), vars.expand(v));
     }
     std::fs::create_dir_all(&home).with_context(|| format!("creating {}", home.display()))?;
-    spec.cwd = Some(if game.path.is_dir() {
-        game.path.clone()
-    } else {
-        rom_dir
-    });
+    spec.cwd = Some(scummvm::launch_cwd(manifest.kind, game, rom_dir));
     Ok(spec)
 }
 

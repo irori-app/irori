@@ -164,6 +164,7 @@ impl InstalledRecord {
             is_dosbox: self.is_dosbox,
             sdl: Vec::new(),
             store_prefix: None,
+            scummvm_target: None,
         }
     }
 }

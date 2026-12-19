@@ -4,13 +4,15 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Hsla, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, px, rems,
+    AnyElement, App, ClickEvent, ClipboardItem, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px, rems,
 };
 use irori_ui::i18n::t;
 use irori_ui::surface::icon_halo;
@@ -152,6 +154,48 @@ pub(super) fn path_pill(
         .min_w_0()
         .px_1()
         .child(btn)
+        .child(copy)
+        .into_any_element()
+}
+
+/// Configured ScummVM target in a compact monospace pill with a one-click copy
+/// button and full-name tooltip.
+pub(super) fn scummvm_target_pill(target: &str, text: Hsla, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    let mono = cx.theme().mono_font_family.clone();
+    let full: SharedString = target.to_string().into();
+    let tip = full.clone();
+    let copy_val = full.clone();
+    let label = div()
+        .id("setup-scummvm-target")
+        .debug_selector(|| "setup-scummvm-target".into())
+        .flex_1()
+        .min_w_0()
+        .px_2()
+        .truncate()
+        .text_xs()
+        .font_medium()
+        .font_family(mono)
+        .text_color(text)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(full);
+    let copy = Button::new("setup-copy-scummvm-target")
+        .xsmall()
+        .ghost()
+        .rounded_full()
+        .flex_shrink_0()
+        .icon(IconName::Copy)
+        .accessibility_label(t("game.setup.copy_target"))
+        .tooltip(t("game.setup.copy_target"))
+        .on_click(move |_, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copy_val.to_string()));
+            window.push_notification(Notification::success(t("game.setup.target_copied")), cx);
+        });
+    pill_shell(c.secondary.opacity(0.6), c.hairline)
+        .w_full()
+        .min_w_0()
+        .px_1()
+        .child(label)
         .child(copy)
         .into_any_element()
 }

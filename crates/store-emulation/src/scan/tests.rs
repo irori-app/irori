@@ -711,3 +711,69 @@ fn scans_pce_hucards_and_supergrafx_roms_including_es_de_folder() {
     );
     assert_eq!(found.unrecognized, 0);
 }
+
+#[test]
+fn scans_nested_scummvm_version_folders_and_stops_at_game_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let roms = dir.path().join("roms");
+    let indy = roms.join("scummvm/Indiana Jones and the Fate of Atlantis (Multi-Platform)");
+    touch(&indy.join(".DS_Store"), b"hidden");
+    touch(
+        &indy.join("Indiana Jones and the Fate of Atlantis (DOS CD)/ATLANTIS.000"),
+        b"dos",
+    );
+    touch(
+        &indy.join("Indiana Jones and the Fate of Atlantis (DOS CD)/extras/manual.txt"),
+        b"manual",
+    );
+    touch(
+        &indy.join("Indiana Jones and the Fate of Atlantis (Amiga)/ATLANTIS.000"),
+        b"amiga",
+    );
+    let iceman = roms.join("scummvm/Codename Iceman (Multi-Platform)/Codename Iceman (DOS)");
+    touch(&iceman.join("RESOURCE.001"), b"dos");
+    // Empty grouping folder produces no entry.
+    std::fs::create_dir_all(roms.join("scummvm/Empty (Multi-Platform)/Empty Sub")).unwrap();
+
+    let found = scan(
+        std::slice::from_ref(&roms),
+        &no_overrides(),
+        &ScanCache::new(),
+        &dir.path().join("playlists"),
+        &|_| {},
+    );
+    let mut got: Vec<(&str, Vec<String>, String)> = found
+        .entries
+        .iter()
+        .map(|e| {
+            (
+                e.title.as_str(),
+                e.tags.clone(),
+                e.path.file_name().unwrap().to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            (
+                "Codename Iceman",
+                vec!["DOS".to_string()],
+                "Codename Iceman (DOS)".to_string(),
+            ),
+            (
+                "Indiana Jones and the Fate of Atlantis",
+                vec!["Amiga".to_string()],
+                "Indiana Jones and the Fate of Atlantis (Amiga)".to_string(),
+            ),
+            (
+                "Indiana Jones and the Fate of Atlantis",
+                vec!["DOS CD".to_string()],
+                "Indiana Jones and the Fate of Atlantis (DOS CD)".to_string(),
+            ),
+        ]
+    );
+    // `extras/` inside the DOS CD folder must not appear as a separate game.
+    assert_eq!(found.entries.len(), 3);
+}

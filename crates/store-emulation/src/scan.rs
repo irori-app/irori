@@ -64,6 +64,9 @@ pub struct RomEntry {
     /// Metadata for entries synced from a self-hosted RomM server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub romm: Option<crate::romm::RommMeta>,
+    /// Target metadata for ScummVM entries imported from `scummvm.ini` or Lutris.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scummvm: Option<crate::scummvm::ScummvmMeta>,
 }
 
 /// The version of the detection rules. A file detected under older rules is
@@ -337,6 +340,7 @@ fn scan_dir(
                         root: root.to_path_buf(),
                         exo: None,
                         romm: None,
+                        scummvm: None,
                     });
                 }
             }
@@ -545,6 +549,7 @@ fn scan_files(
             root: root.to_path_buf(),
             exo: None,
             romm: None,
+            scummvm: None,
         });
     }
 }
@@ -554,7 +559,11 @@ fn scan_files(
 /// ([`systems::image_title`]), as it does for folder games.
 fn image_name(system: &System, path: &Path) -> (RomName, String) {
     let mut stem = stem_of(path);
-    let mut name = names::parse(&stem);
+    let mut name = if system.id == "scummvm" {
+        crate::scummvm::parse_name(&stem)
+    } else {
+        names::parse(&stem)
+    };
     if system.takes_disc_image(path)
         && !system.folder_title.is_empty()
         && let Some(title) = systems::image_title(system, path)
@@ -654,7 +663,7 @@ fn folder_games(
         }
         return;
     }
-    if system.folder_main.is_empty() || depth >= NESTED_DEPTH {
+    if (system.folder_main.is_empty() && system.id != "scummvm") || depth >= NESTED_DEPTH {
         return;
     }
     let Ok(read) = std::fs::read_dir(folder) else {
@@ -691,6 +700,7 @@ fn folder_games(
             root: root.to_path_buf(),
             exo: None,
             romm: None,
+            scummvm: None,
         });
     }
     for sub in subs {
@@ -729,8 +739,11 @@ fn folder_game(system: &System, folder: &Path, top: &Path, root: &Path) -> Optio
             .map(|rel| folder.join(rel))
             .find(|p| p.is_file())?
     } else {
-        // ScummVM finds the game itself; an empty folder is not a game.
-        std::fs::read_dir(folder).ok()?.next()?.ok()?;
+        // ScummVM finds the game itself; a folder with only subfolders is a
+        // grouping folder (for example `(Multi-Platform)/`), not a game.
+        if !crate::scummvm::has_regular_file(folder) {
+            return None;
+        }
         folder.to_path_buf()
     };
     let named_by = naming_folder(system, folder, top);
@@ -744,7 +757,11 @@ fn folder_game(system: &System, folder: &Path, top: &Path, root: &Path) -> Optio
     } else {
         systems::folder_title(system, folder)
     };
-    let mut name = names::parse(&stem);
+    let mut name = if system.id == "scummvm" {
+        crate::scummvm::parse_name(&stem)
+    } else {
+        names::parse(&stem)
+    };
     if let Some(title) = own_title {
         // Thumbnails are looked up by name: a folder named like the game
         // (with its region) says more than the title, a title id less.
@@ -765,5 +782,6 @@ fn folder_game(system: &System, folder: &Path, top: &Path, root: &Path) -> Optio
         root: root.to_path_buf(),
         exo: None,
         romm: None,
+        scummvm: None,
     })
 }
