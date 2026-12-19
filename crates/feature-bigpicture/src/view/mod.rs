@@ -281,6 +281,8 @@ impl AchievementSort {
 /// The game page over the tabs.
 pub(crate) struct GamePage {
     pub(crate) id: GameId,
+    /// Where the header logo was laid out, for the launch splash's glide.
+    pub(crate) logo_spot: launch_splash::LogoSpot,
     /// Active view inside the game page (`Hero`, `Options`, `Achievements`, `News`).
     pub(crate) view: PageView,
     /// Active focus zone on [`PageView::Hero`].

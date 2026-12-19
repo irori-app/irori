@@ -24,6 +24,7 @@ use super::{HeroBarButton, PageLayout, hero_bar_buttons};
 use crate::layout::Metrics;
 use crate::model::{GameAction, GameState, click_acts, disabled_reason};
 use crate::text::{self, store_name};
+use crate::view::launch_splash::LogoSpot;
 use crate::view::row_helpers::{bp_dot, bp_h_box};
 use crate::view::tab_rail::{bp_modal_surface, bp_section_cap};
 use crate::view::{BigPictureView, Colors, HeroZone, PageView};
@@ -163,6 +164,29 @@ fn compat_pill_with_lead(
     }
 }
 
+/// The game's logo as the page heading. It reports where it was laid out to
+/// `spot`, so the launch splash can glide the logo out from here.
+fn logo_heading(logo: gpui_kit::Img, title: &str, spot: Option<LogoSpot>) -> AnyElement {
+    div()
+        .on_children_prepainted(move |children, _, _| {
+            if let Some(spot) = &spot {
+                spot.set(children.first().copied());
+            }
+        })
+        .id("bp-page-title")
+        .role(Role::Heading)
+        .aria_label(SharedString::from(title.to_owned()))
+        .h(rems(LOGO_H))
+        .max_w_full()
+        .overflow_hidden()
+        .child(
+            logo.h(rems(LOGO_H))
+                .max_w(rems(LOGO_MAX_W))
+                .object_fit(ObjectFit::Contain),
+        )
+        .into_any_element()
+}
+
 fn stat_text(label: SharedString, value: impl Into<SharedString>, c: Colors) -> AnyElement {
     stat_item(label, div().child(value.into()).into_any_element(), c)
 }
@@ -210,20 +234,11 @@ impl BigPictureView {
             .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
 
         let heading: AnyElement = match logo {
-            Some(logo) => div()
-                .id("bp-page-title")
-                .role(Role::Heading)
-                .aria_label(SharedString::from(game.title.clone()))
-                .h(rems(LOGO_H))
-                .max_w_full()
-                .overflow_hidden()
-                .child(
-                    logo.image_cache(&self.image_cache)
-                        .h(rems(LOGO_H))
-                        .max_w(rems(LOGO_MAX_W))
-                        .object_fit(ObjectFit::Contain),
-                )
-                .into_any_element(),
+            Some(logo) => logo_heading(
+                logo.image_cache(&self.image_cache),
+                &game.title,
+                page_ref.map(|p| p.logo_spot.clone()),
+            ),
             None => div()
                 .id("bp-page-title")
                 .role(Role::Heading)

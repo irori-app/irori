@@ -14,21 +14,36 @@
 //! background), or with an error before or after any status was set; its
 //! end is reported through [`BigPictureView::launch_task_finished`].
 //!
-//! Nothing runs while it is closed: its status subscription and grace timer
-//! live in [`LaunchSplash`] and are dropped with it.
+//! Nothing runs while it is closed: its status subscription, grace timer and
+//! fade-out live in [`LaunchSplash`] and are dropped with it.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use gpui_kit::{Context, SharedString, Subscription, Task};
+use gpui_kit::{Bounds, Context, Pixels, SharedString, Subscription, Task};
 use irori_core::big_picture_prefs::LaunchSplashLayout;
 use irori_core::{GameId, GameInfo, GameStatus, StatusKind};
 use irori_ui::models;
+use irori_ui::style::reduce_motion;
 
-use super::BigPictureView;
+use super::{BigPictureView, PageView};
 use crate::text::status_with_percent;
 
+mod motion;
 mod render;
+
+#[cfg(test)]
+pub(crate) use motion::FADE_OUT;
+
+/// Where a logo was last laid out, in window coordinates: the game page
+/// notes its header logo here so the splash can glide it from there.
+pub(crate) type LogoSpot = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+/// Numbers each splash, so its animations start over every time.
+static OPENED: AtomicU64 = AtomicU64::new(0);
 
 /// How long the splash stays once the game is `Playing`, so the game's
 /// window can appear before Big Picture shows through again.
@@ -71,10 +86,27 @@ pub(crate) struct LaunchSplash {
     pub(crate) game: Arc<GameInfo>,
     /// Read once at Play, so the splash doesn't move while it is up.
     layout: LaunchSplashLayout,
+    /// Keys the animations of this splash.
+    number: u64,
+    /// The page header's logo spot when Play was pressed there, for the
+    /// glide. Kept live: the header can still settle after Play.
+    logo_from: Option<LogoSpot>,
+    /// Where the splash itself and its logo were laid out last frame.
+    root_spot: LogoSpot,
+    logo_spot: LogoSpot,
     seen_launch: bool,
     /// The grace timer, once the game is `Playing`.
     closing: Option<Task<()>>,
+    /// The fade-out, once the splash is on its way out.
+    leaving: Option<Task<()>>,
     _statuses: Subscription,
+}
+
+impl LaunchSplash {
+    /// Whether the splash is fading out: the launch is over for it.
+    pub(crate) fn is_leaving(&self) -> bool {
+        self.leaving.is_some()
+    }
 }
 
 impl BigPictureView {
@@ -85,13 +117,25 @@ impl BigPictureView {
         if layout == LaunchSplashLayout::Off {
             return;
         }
+        // Only the hero view shows the header logo the glide starts from.
+        let logo_from = self
+            .page
+            .as_ref()
+            .filter(|p| p.id == game.id() && p.view == PageView::Hero)
+            .filter(|p| p.logo_spot.get().is_some())
+            .map(|p| p.logo_spot.clone());
         let statuses = models(cx).statuses.clone();
         let subscription = cx.observe(&statuses, |this, _, cx| this.follow_launch_status(cx));
         self.launch_splash = Some(LaunchSplash {
             game,
             layout,
+            number: OPENED.fetch_add(1, Ordering::Relaxed),
+            logo_from,
+            root_spot: LogoSpot::default(),
+            logo_spot: LogoSpot::default(),
             seen_launch: false,
             closing: None,
+            leaving: None,
             _statuses: subscription,
         });
         self.follow_launch_status(cx);
@@ -99,7 +143,7 @@ impl BigPictureView {
     }
 
     fn follow_launch_status(&mut self, cx: &mut Context<Self>) {
-        let Some(splash) = self.launch_splash.as_mut() else {
+        let Some(splash) = self.launch_splash.as_mut().filter(|s| !s.is_leaving()) else {
             return;
         };
         // The registry, not the status model: the model catches up through
@@ -131,7 +175,29 @@ impl BigPictureView {
         }
     }
 
+    /// Fade the splash out, then drop it; at once with reduced motion.
     pub(super) fn close_launch_splash(&mut self, cx: &mut Context<Self>) {
+        let animate = !reduce_motion(cx);
+        let Some(splash) = self.launch_splash.as_mut().filter(|s| !s.is_leaving()) else {
+            return;
+        };
+        if animate {
+            splash.leaving = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(motion::FADE_OUT).await;
+                if this
+                    .update(cx, |this, cx| this.drop_launch_splash(cx))
+                    .is_err()
+                {
+                    tracing::debug!("launch splash: Big Picture closed during the fade-out");
+                }
+            }));
+        } else {
+            self.launch_splash = None;
+        }
+        cx.notify();
+    }
+
+    fn drop_launch_splash(&mut self, cx: &mut Context<Self>) {
         if self.launch_splash.take().is_some() {
             cx.notify();
         }
@@ -167,7 +233,12 @@ impl BigPictureView {
     /// cleared status then closes the splash. Past that point (the game is
     /// already `Playing`) there is nothing to cancel, so just step aside.
     pub(super) fn cancel_from_launch_splash(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.launch_splash.as_ref().map(|s| s.game.id()) else {
+        let Some(id) = self
+            .launch_splash
+            .as_ref()
+            .filter(|s| !s.is_leaving())
+            .map(|s| s.game.id())
+        else {
             return;
         };
         self.emit_cue(crate::nav_sound::Cue::Back, cx);

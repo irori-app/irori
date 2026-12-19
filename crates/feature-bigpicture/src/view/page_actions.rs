@@ -61,6 +61,7 @@ impl BigPictureView {
         let load_task = Self::load_page_extras(id.clone(), game.clone(), related, cx);
         self.page = Some(GamePage {
             id,
+            logo_spot: Default::default(),
             view: PageView::Hero,
             zone: HeroZone::ActionBar,
             bar_ix: 0,

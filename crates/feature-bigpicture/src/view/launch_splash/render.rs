@@ -1,26 +1,31 @@
-//! How the launch splash looks: the game's hero art under a veil, its logo,
-//! the launch status over a thin bar, and the cancel prompt, laid out as
-//! Centred (logo in the middle) or Cinema (bottom-left corner).
+//! How the launch splash looks and moves: the game's hero art under a veil,
+//! its logo, the launch status over a thin bar, and the cancel prompt, laid
+//! out as Centred (logo in the middle) or Cinema (bottom-left corner), and
+//! played in along [`super::motion`]'s timeline.
 //!
 //! Store wordmarks are drawn for dark backdrops, so light themes show the
-//! title instead, as the game page does.
+//! title instead, as the game page does. GPUI has no blur filter: the art
+//! sharpens by fading from the pre-blurred ambient copy the game page's
+//! backdrop already made ([`irori_ui::art::ambient`]) to the sharp one.
 
 use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, BoxShadow, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, linear_color_stop, linear_gradient, point, px, relative, rems,
+    Animation, AnimationExt as _, AnyElement, BoxShadow, Context, Div, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, black, div,
+    linear_color_stop, linear_gradient, point, px, relative, rems,
 };
 use irori_core::big_picture_prefs::LaunchSplashLayout;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::style::visible_size;
+use irori_ui::style::{reduce_motion, visible_size};
 
 use super::super::glyphs::{active_kind, glyph};
 use super::super::{BigPictureView, Colors};
-use super::status_line;
+use super::motion::{self, Span};
+use super::{LaunchSplash, status_line};
 use crate::gamepad::GamepadInput;
 use crate::text::store_name;
 
@@ -47,6 +52,29 @@ const COMPACT_LOGO: f32 = 0.8;
 /// Where the cancel prompt sits above the bottom edge, in rem.
 const CANCEL_BOTTOM: f32 = 3.0;
 
+/// How far into `span` the entry is, `t` into its animation.
+fn entry_at(t: f32, span: Span) -> f32 {
+    motion::progress(motion::at(t, motion::entry()), span)
+}
+
+/// Fades `el` (and lifts it into place, when `rise`) along `span` of the
+/// entry. For elements in normal flow.
+fn enter<E>(el: E, id: (&'static str, u64), span: Span, rise: bool) -> AnyElement
+where
+    E: IntoElement + gpui_kit::Styled + 'static,
+{
+    el.with_animation(id, Animation::new(motion::entry()), move |el, t| {
+        let k = entry_at(t, span);
+        let el = el.opacity(k);
+        if rise {
+            el.relative().top(rems(motion::RISE_REM * (1.0 - k)))
+        } else {
+            el
+        }
+    })
+    .into_any_element()
+}
+
 impl BigPictureView {
     pub(in crate::view) fn render_launch_splash(
         &self,
@@ -55,54 +83,16 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let splash = self.launch_splash.as_ref()?;
-        let game = &splash.game;
-        let layout = splash.layout;
+        let (game, layout, n) = (&splash.game, splash.layout, splash.number);
         let frame = if layout == LaunchSplashLayout::Cinema {
             CINEMA
         } else {
             CENTRED
         };
-        let scale = if self.metrics(window).compact {
-            COMPACT_LOGO
-        } else {
-            1.0
-        };
-        let (logo_h, logo_max_w) = (frame.logo_h * scale, frame.logo_max_w * scale);
+        let animate = !reduce_motion(cx);
+        let (title, gliding) = self.render_splash_title(splash, &frame, animate, c, window, cx);
 
-        // The page's backdrop asks for the hero art at this width, so the
-        // splash reuses the copy already decoded for it.
-        let art_width = (f32::from(visible_size(window).width) * window.scale_factor())
-            .round()
-            .clamp(640.0, 3840.0) as u32;
-        let art = game
-            .hero_art()
-            .and_then(|url| art_img(url, art_width, false, cx));
-        let is_dark = c.background.l < 0.5;
-        let logo = game
-            .art_logo
-            .as_deref()
-            .filter(|url| is_dark && !url.is_empty())
-            .and_then(|url| art_img(url, physical_width(rems(logo_max_w), window), true, cx));
-        let title = match logo {
-            Some(logo) => logo
-                .image_cache(&self.image_cache)
-                .h(rems(logo_h))
-                .max_w(rems(logo_max_w))
-                .object_fit(ObjectFit::Contain)
-                .into_any_element(),
-            None => div()
-                .max_w(rems(logo_max_w + 8.0))
-                .when(layout != LaunchSplashLayout::Cinema, |d| d.text_center())
-                .text_size(rems(3.2 * scale))
-                .line_height(rems(3.6 * scale))
-                .font_extrabold()
-                .line_clamp(2)
-                .text_color(c.foreground)
-                .child(game.title.clone())
-                .into_any_element(),
-        };
-
-        let status = {
+        let (words, percent) = {
             let statuses = models(cx).statuses.read(cx);
             let live = statuses.get(&game.id());
             let percent = live
@@ -111,9 +101,20 @@ impl BigPictureView {
                 .and_then(|p| p.percent);
             (status_line(live), percent)
         };
-        let bar = launch_bar(frame.bar_w, status.1, c);
-        let words = status_words(status.0, store_name(game.runner()), c);
+        let bar = enter(
+            launch_bar(frame.bar_w, percent, n, animate, c),
+            ("bp-launch-splash-bar", n),
+            motion::UI_IN,
+            true,
+        );
+        let words = enter(
+            status_words(words, store_name(game.runner()), c),
+            ("bp-launch-splash-words", n),
+            motion::UI_IN,
+            true,
+        );
 
+        let logo_spot = splash.logo_spot.clone();
         let content = match layout {
             LaunchSplashLayout::Cinema => v_flex()
                 .absolute()
@@ -122,8 +123,8 @@ impl BigPictureView {
                 .bottom(rems(7.2))
                 .items_start()
                 .child(title)
-                .child(words.mt(rems(1.25)))
-                .child(bar.mt(rems(0.875))),
+                .child(div().mt(rems(1.25)).child(words))
+                .child(div().mt(rems(0.875)).child(bar)),
             _ => v_flex()
                 .absolute()
                 .inset_0()
@@ -131,44 +132,213 @@ impl BigPictureView {
                 .items_center()
                 .justify_center()
                 .child(title)
-                .child(bar.mt(rems(1.375)))
-                .child(words.mt(rems(1.0))),
-        };
+                .child(div().mt(rems(1.375)).child(bar))
+                .child(div().mt(rems(1.0)).child(words)),
+        }
+        .on_children_prepainted(move |children, _, _| logo_spot.set(children.first().copied()));
 
-        Some(
-            div()
-                .id("bp-launch-splash")
-                .role(Role::Status)
-                .aria_label(SharedString::from(game.title.clone()))
-                .absolute()
+        let root_spot = splash.root_spot.clone();
+        let root = div()
+            // The first child is an empty layer the size of the splash: its
+            // bounds place the gliding logo, laid out in window coordinates.
+            .on_children_prepainted(move |children, _, _| root_spot.set(children.first().copied()))
+            .id("bp-launch-splash")
+            .role(Role::Status)
+            .aria_label(SharedString::from(game.title.clone()))
+            .absolute()
+            .inset_0()
+            .size_full()
+            .overflow_hidden()
+            .occlude()
+            .bg(c.background)
+            .child(div().absolute().inset_0())
+            .child(self.render_splash_art(splash, window, animate, cx))
+            .map(|d| veil(d, layout, c))
+            .child(content)
+            .child(self.render_splash_cancel(layout, n, c, cx))
+            .children(gliding);
+        Some(if splash.is_leaving() {
+            root.with_animation(
+                ("bp-launch-splash-out", n),
+                Animation::new(motion::FADE_OUT),
+                |el, t| el.opacity(1.0 - t),
+            )
+            .into_any_element()
+        } else {
+            root.with_animation(
+                ("bp-launch-splash-in", n),
+                Animation::new(motion::entry()),
+                |el, t| el.opacity(entry_at(t, motion::FADE_IN)),
+            )
+            .into_any_element()
+        })
+    }
+
+    /// The logo (or the title) where the layout puts it, and, when Play was
+    /// pressed on the page, the copy that glides there from its header.
+    fn render_splash_title(
+        &self,
+        splash: &LaunchSplash,
+        frame: &Frame,
+        animate: bool,
+        c: Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Option<AnyElement>) {
+        let (game, layout, n) = (&splash.game, splash.layout, splash.number);
+        let scale = if self.metrics(window).compact {
+            COMPACT_LOGO
+        } else {
+            1.0
+        };
+        let (logo_h, logo_max_w) = (frame.logo_h * scale, frame.logo_max_w * scale);
+        let is_dark = c.background.l < 0.5;
+        let logo_url = game
+            .art_logo
+            .as_deref()
+            .filter(|url| is_dark && !url.is_empty());
+        let logo_px = physical_width(rems(logo_max_w), window);
+        let Some(logo) = logo_url.and_then(|url| art_img(url, logo_px, true, cx)) else {
+            let title = div()
+                .max_w(rems(logo_max_w + 8.0))
+                .when(layout != LaunchSplashLayout::Cinema, |d| d.text_center())
+                .text_size(rems(3.2 * scale))
+                .line_height(rems(3.6 * scale))
+                .font_extrabold()
+                .line_clamp(2)
+                .text_color(c.foreground)
+                .child(game.title.clone());
+            let id = ("bp-launch-splash-title", n);
+            return (enter(title, id, motion::GLIDE, false), None);
+        };
+        let logo = logo
+            .image_cache(&self.image_cache)
+            .h(rems(logo_h))
+            .max_w(rems(logo_max_w))
+            .object_fit(ObjectFit::Contain);
+        let gliding = (animate && splash.logo_from.is_some())
+            .then(|| logo_url.and_then(|url| art_img(url, logo_px, true, cx)))
+            .flatten()
+            .map(|img| self.render_gliding_logo(splash, img));
+        if gliding.is_none() {
+            let id = ("bp-launch-splash-logo", n);
+            return (enter(logo, id, motion::GLIDE, false), None);
+        }
+        // The gliding copy draws the logo until it lands here.
+        let resting = logo
+            .with_animation(
+                ("bp-launch-splash-logo-rest", n),
+                Animation::new(motion::entry()),
+                |el, t| el.opacity(landed(t)),
+            )
+            .into_any_element();
+        (resting, gliding)
+    }
+
+    /// The hero art, sharpening from its blurred copy and slowly pushing in.
+    fn render_splash_art(
+        &self,
+        splash: &LaunchSplash,
+        window: &Window,
+        animate: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let n = splash.number;
+        let url = splash.game.hero_art();
+        // The page's backdrop asks for the hero art at this width, so the
+        // splash reuses the copy already decoded for it.
+        let art_width = (f32::from(visible_size(window).width) * window.scale_factor())
+            .round()
+            .clamp(640.0, 3840.0) as u32;
+        let sharp = url.and_then(|url| art_img(url, art_width, false, cx));
+        let blurred = url
+            .filter(|_| animate)
+            .and_then(|url| irori_ui::art::ambient(url, cx))
+            .map(|a| gpui_kit::img(a.backdrop));
+        let cover = |img: gpui_kit::Img| {
+            img.absolute()
                 .inset_0()
                 .size_full()
-                .overflow_hidden()
-                .occlude()
-                .bg(c.background)
-                .when_some(art, |d, art| {
-                    d.child(
-                        art.image_cache(&self.hero_image_cache)
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Cover),
-                    )
-                })
-                .map(|d| veil(d, layout, c))
-                .child(content)
-                .child(self.render_splash_cancel(layout, c, cx))
-                .into_any_element(),
+                .object_fit(ObjectFit::Cover)
+        };
+        let dim = div().absolute().inset_0().bg(black()).with_animation(
+            ("bp-launch-splash-dim", n),
+            Animation::new(motion::entry()),
+            |el, t| el.opacity(motion::DIM_START * (1.0 - entry_at(t, motion::SHARPEN))),
+        );
+        let art = div()
+            .absolute()
+            .inset_0()
+            .when_some(blurred, |d, img| d.child(cover(img)))
+            .when_some(sharp, |d, img| {
+                d.child(enter(
+                    cover(img.image_cache(&self.hero_image_cache)),
+                    ("bp-launch-splash-sharp", n),
+                    motion::SHARPEN,
+                    false,
+                ))
+            })
+            .child(dim);
+        if !animate {
+            return art.into_any_element();
+        }
+        art.with_animation(
+            ("bp-launch-splash-push", n),
+            Animation::new(motion::push_in()),
+            |el, t| {
+                let k = motion::progress(motion::at(t, motion::push_in()), motion::PUSH_IN);
+                let grow = motion::PUSH_IN_SCALE * k;
+                el.left(relative(-grow / 2.0))
+                    .top(relative(-grow / 2.0))
+                    .w(relative(1.0 + grow))
+                    .h(relative(1.0 + grow))
+            },
         )
+        .into_any_element()
+    }
+
+    /// A copy of the logo flying from the page header to where the splash
+    /// lays it out, growing on the way. All spots come from the last frame.
+    fn render_gliding_logo(&self, splash: &LaunchSplash, img: gpui_kit::Img) -> AnyElement {
+        let from = splash.logo_from.clone().unwrap_or_default();
+        let (root, to) = (splash.root_spot.clone(), splash.logo_spot.clone());
+        div()
+            .absolute()
+            .child(
+                img.image_cache(&self.image_cache)
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            )
+            .with_animation(
+                ("bp-launch-splash-glide", splash.number),
+                Animation::new(motion::entry()),
+                move |el, t| {
+                    let (Some(from), Some(origin)) = (from.get(), root.get()) else {
+                        return el.opacity(0.0);
+                    };
+                    let to = to.get().unwrap_or(from);
+                    let k = entry_at(t, motion::GLIDE);
+                    let at = |a: gpui_kit::Pixels, b: gpui_kit::Pixels| {
+                        px(motion::lerp(f32::from(a), f32::from(b), k))
+                    };
+                    el.left(at(from.origin.x, to.origin.x) - origin.origin.x)
+                        .top(at(from.origin.y, to.origin.y) - origin.origin.y)
+                        .w(at(from.size.width, to.size.width))
+                        .h(at(from.size.height, to.size.height))
+                        .opacity(1.0 - landed(t))
+                },
+            )
+            .into_any_element()
     }
 
     /// "Ⓑ Cancel", with the glyph of the controller in hand (or the key).
     fn render_splash_cancel(
         &self,
         layout: LaunchSplashLayout,
+        n: u64,
         c: Colors,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let label = t("bigpicture.hint.cancel");
         let prompt = h_flex()
             .id("bp-launch-splash-cancel")
@@ -181,16 +351,32 @@ impl BigPictureView {
             .child(glyph(GamepadInput::Back, active_kind(cx), c, cx))
             .child(div().text_color(c.foreground.opacity(0.85)).child(label))
             .on_click(cx.listener(|this, _, _, cx| this.cancel_from_launch_splash(cx)));
-        let row = h_flex()
-            .absolute()
-            .bottom(rems(CANCEL_BOTTOM))
-            .left_0()
-            .right_0();
+        let row = h_flex().absolute().left_0().right_0();
         match layout {
             LaunchSplashLayout::Cinema => row.px(rems(3.5)).justify_end(),
             _ => row.justify_center(),
         }
         .child(prompt)
+        .with_animation(
+            ("bp-launch-splash-cancel-in", n),
+            Animation::new(motion::entry()),
+            |el, t| {
+                let k = entry_at(t, motion::UI_IN);
+                el.opacity(k)
+                    .bottom(rems(CANCEL_BOTTOM - motion::RISE_REM * (1.0 - k)))
+            },
+        )
+        .into_any_element()
+    }
+}
+
+/// 1 once the glide is over, so the resting logo takes over from the
+/// gliding copy in the same frame.
+fn landed(t: f32) -> f32 {
+    if motion::at(t, motion::entry()) >= motion::GLIDE.to {
+        1.0
+    } else {
+        0.0
     }
 }
 
@@ -251,11 +437,41 @@ fn status_words(status: SharedString, store: SharedString, c: Colors) -> Div {
 }
 
 /// A thin track with the accent segment: as far as the progress when a step
-/// reports it, otherwise a segment that says "working" without a number.
-fn launch_bar(width: f32, percent: Option<f32>, c: Colors) -> Div {
-    let (left, fill) = match percent {
-        Some(p) => (0.0, (p / 100.0).clamp(0.0, 1.0)),
-        None => (0.31, 0.38),
+/// reports it, otherwise a segment sweeping across (standing in the middle
+/// with reduced motion).
+fn launch_bar(width: f32, percent: Option<f32>, n: u64, animate: bool, c: Colors) -> Div {
+    let segment = div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .rounded_full()
+        .bg(c.primary)
+        .shadow(vec![BoxShadow {
+            color: c.primary.opacity(0.65),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(12.),
+            spread_radius: px(0.),
+            inset: false,
+        }]);
+    let segment = match percent {
+        Some(p) => segment
+            .left_0()
+            .w(relative((p / 100.0).clamp(0.0, 1.0)))
+            .into_any_element(),
+        None if animate => segment
+            .w(relative(motion::SWEEP_WIDTH))
+            .with_animation(
+                ("bp-launch-splash-sweep", n),
+                Animation::new(motion::SWEEP)
+                    .repeat()
+                    .with_max_fps(motion::SWEEP_FPS),
+                |el, p| el.left(relative(motion::sweep_left(p))),
+            )
+            .into_any_element(),
+        None => segment
+            .left(relative((1.0 - motion::SWEEP_WIDTH) / 2.0))
+            .w(relative(motion::SWEEP_WIDTH))
+            .into_any_element(),
     };
     div()
         .relative()
@@ -263,22 +479,7 @@ fn launch_bar(width: f32, percent: Option<f32>, c: Colors) -> Div {
         .max_w_full()
         .h(rems(0.25))
         .rounded_full()
+        .overflow_hidden()
         .bg(c.foreground.opacity(0.14))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left(relative(left))
-                .w(relative(fill))
-                .h_full()
-                .rounded_full()
-                .bg(c.primary)
-                .shadow(vec![BoxShadow {
-                    color: c.primary.opacity(0.65),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(12.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }]),
-        )
+        .child(segment)
 }

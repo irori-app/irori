@@ -4210,8 +4210,14 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     draw(cx);
 }
 
+/// Open and following its launch: a splash fading out counts as closed.
 fn splash_open(view: &Entity<BigPictureView>, cx: &TestAppContext) -> bool {
-    cx.read(|cx| view.read(cx).launch_splash.is_some())
+    cx.read(|cx| {
+        view.read(cx)
+            .launch_splash
+            .as_ref()
+            .is_some_and(|s| !s.is_leaving())
+    })
 }
 
 #[gpui_kit::test]
@@ -4232,7 +4238,12 @@ fn play_covers_the_screen_until_the_launch_ends(cx: &mut TestAppContext) {
     })
     .unwrap();
     // The fake store refuses to launch: the failed launch takes the splash away.
-    wait_for(cx, |cx| view.read(cx).launch_splash.is_none());
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .launch_splash
+            .as_ref()
+            .is_none_or(|s| s.is_leaving())
+    });
 
     // With the log in view, the log stays visible instead.
     cx.update_window(handle, |_, window, cx| {
@@ -4379,5 +4390,52 @@ fn b_on_the_splash_cancels_the_launch_and_nothing_else_acts(cx: &mut TestAppCont
     .unwrap();
     assert!(token.is_cancelled(), "B cancels the launch");
     drop(guard);
-    wait_for(cx, |cx| view.read(cx).launch_splash.is_none());
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .launch_splash
+            .as_ref()
+            .is_some_and(|s| s.is_leaving())
+    });
+
+    // It fades out, ignoring input meanwhile, then is gone.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_input(gamepad::GamepadInput::Back, window, cx);
+            v.on_input(gamepad::GamepadInput::NextPage, window, cx);
+        });
+    })
+    .unwrap();
+    assert_eq!(
+        cx.read(|cx| view.read(cx).tab),
+        tab,
+        "no input during the fade"
+    );
+    assert!(cx.read(|cx| view.read(cx).launch_splash.is_some()));
+    cx.executor()
+        .advance_clock(super::launch_splash::FADE_OUT + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(cx.read(|cx| view.read(cx).launch_splash.is_none()));
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_the_splash_leaves_at_once(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let alpha = GameId::new(Runner::Gog, "a");
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, _| {
+            let mut app = (*s.app).clone();
+            app.ui.reduce_motion = true;
+            s.app = std::sync::Arc::new(app);
+        });
+    });
+    view.update(cx, |v, cx| {
+        let game = v.find_game(&alpha).unwrap().clone();
+        v.open_launch_splash(game, cx);
+        v.close_launch_splash(cx);
+    });
+    assert!(
+        cx.read(|cx| view.read(cx).launch_splash.is_none()),
+        "no fade-out to wait for"
+    );
 }
