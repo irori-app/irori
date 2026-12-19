@@ -124,6 +124,24 @@ jobs:
             --settle 5 \
             --no-dt-relr \
             --software-vulkan
+      - name: Record Linux binary size and ELF sections
+        continue-on-error: true
+        run: |
+          bin="target/release/irori"
+          bytes=$(stat -c '%s' "$bin")
+          mib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
+          {
+            echo "### Linux ${{ matrix.arch }} release binary size"
+            echo ""
+            echo "- \`$bin\`: \`$mib MiB\` (\`$bytes\` bytes)"
+            echo ""
+            echo "<details><summary>ELF section sizes (size -A)</summary>"
+            echo ""
+            echo '```text'
+            size -A "$bin" | head -n 40
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
       # Pinned and checked, so a release never packs a runtime nobody reviewed.
       - name: AppImage tools
         env:
