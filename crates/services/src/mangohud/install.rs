@@ -13,7 +13,7 @@ pub const FLATPAK_MANGOHUD_EXTENSION: &str = "org.freedesktop.Platform.VulkanLay
 
 /// Fallback Freedesktop runtime branch matching `packaging/flatpak/app.irori.Irori.yml`
 /// when `/.flatpak-info` does not expose a recognizable branch.
-pub const DEFAULT_FLATPAK_BRANCH: &str = "25.08";
+pub const DEFAULT_FLATPAK_BRANCH: &str = "26.08";
 
 /// How MangoHud can be installed on this Linux system.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub enum MangoHudInstallMethod {
     /// Running inside Flatpak: silent 1-click host `flatpak install` of the
     /// matching Freedesktop VulkanLayer extension.
     FlatpakExtension {
-        /// Freedesktop runtime branch, e.g. `"25.08"`.
+        /// Freedesktop runtime branch, e.g. `"26.08"`.
         branch: String,
         /// Whether Irori itself appears to be installed in `--user` scope.
         prefer_user: bool,

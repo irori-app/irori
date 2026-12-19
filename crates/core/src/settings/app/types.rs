@@ -33,7 +33,7 @@ pub enum TrayIconMode {
     Show,
     /// Desktop icon theme's generic games icon (`applications-games`, Linux only).
     Generic,
-    /// Irori's flat monochrome silhouette (`irori-symbolic.svg`).
+    /// Irori's flat monochrome silhouette (`app.irori.Irori-symbolic.svg`).
     Silhouette,
 }
 

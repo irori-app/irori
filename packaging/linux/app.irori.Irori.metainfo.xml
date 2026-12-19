@@ -23,7 +23,7 @@
       <li>Imports your Heroic and Lutris libraries</li>
     </ul>
   </description>
-  <launchable type="desktop-id">irori.desktop</launchable>
+  <launchable type="desktop-id">app.irori.Irori.desktop</launchable>
   <url type="homepage">https://irori.app</url>
   <url type="bugtracker">https://github.com/irori-app/irori/issues</url>
   <url type="vcs-browser">https://github.com/irori-app/irori</url>

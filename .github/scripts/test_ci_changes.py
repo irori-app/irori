@@ -118,9 +118,9 @@ class CiChangesTests(unittest.TestCase):
             "rust-toolchain.toml",
             "crates/irori/Cargo.toml",
             "crates/store-zoom/Cargo.toml",
-            "packaging/irori.desktop",
-            "packaging/irori.svg",
-            "packaging/irori-symbolic.svg",
+            "packaging/app.irori.Irori.desktop",
+            "packaging/app.irori.Irori.svg",
+            "packaging/app.irori.Irori-symbolic.svg",
             "packaging/linux/app.irori.Irori.metainfo.xml",
             ".github/workflows/release.yml",
         ]:
@@ -157,7 +157,7 @@ class CiChangesTests(unittest.TestCase):
                 "Cargo.toml",
                 "Cargo.lock",
                 "rust-toolchain.toml",
-                "packaging/irori.desktop",
+                "packaging/app.irori.Irori.desktop",
                 "crates/core/src/lib.rs",
             ])
         )
@@ -180,7 +180,7 @@ class CiChangesTests(unittest.TestCase):
                 "Cargo.lock",
                 "rust-toolchain.toml",
                 ".github/workflows/update-flake-lock.yml",
-                "packaging/irori.desktop",
+                "packaging/app.irori.Irori.desktop",
             ])
         )
 

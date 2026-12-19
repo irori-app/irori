@@ -401,19 +401,19 @@ write_desktop_entry() {
     exec_path=$1
     apps_dir="$USER_PREFIX/share/applications"
     mkdir -p "$apps_dir"
-    cat > "$apps_dir/irori.desktop" <<EOF
+    cat > "$apps_dir/app.irori.Irori.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Irori
 GenericName=Game Launcher
 Comment=Play your Epic, GOG, Amazon and ZOOM games on Linux
 Exec="$exec_path" %u
-Icon=irori
+Icon=app.irori.Irori
 Terminal=false
 Categories=Game;
 Keywords=epic;gog;amazon;zoom;launcher;wine;proton;heroic;
 MimeType=x-scheme-handler/irori;application/x-msdownload;application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msi;application/x-bat;text/x-ms-regedit;
-StartupWMClass=irori
+StartupWMClass=app.irori.Irori
 SingleMainWindow=true
 Actions=QuickLaunch;BigPicture;Downloads;Settings;
 
@@ -437,11 +437,12 @@ Name=Settings
 Icon=preferences-system
 Exec="$exec_path" irori://settings
 EOF
+    rm -f "$apps_dir/irori.desktop"
     if have_cmd update-desktop-database; then
         update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
     fi
     if have_cmd xdg-mime; then
-        xdg-mime default irori.desktop x-scheme-handler/irori >/dev/null 2>&1 || true
+        xdg-mime default app.irori.Irori.desktop x-scheme-handler/irori >/dev/null 2>&1 || true
     fi
 }
 
@@ -473,8 +474,12 @@ install_user_tarball() {
         install -m755 "$TMP_DIR/unpacked/Irori/irori-sign-in" "$install_dir/irori-sign-in"
         ln -sf "$install_dir/irori-sign-in" "$bin_dir/irori-sign-in"
     fi
-    if [ -f "$TMP_DIR/unpacked/Irori/irori.svg" ]; then
-        install -m644 "$TMP_DIR/unpacked/Irori/irori.svg" "$icon_dir/irori.svg"
+    if [ -f "$TMP_DIR/unpacked/Irori/app.irori.Irori.svg" ]; then
+        install -m644 "$TMP_DIR/unpacked/Irori/app.irori.Irori.svg" "$icon_dir/app.irori.Irori.svg"
+        rm -f "$icon_dir/irori.svg"
+    elif [ -f "$TMP_DIR/unpacked/Irori/irori.svg" ]; then
+        install -m644 "$TMP_DIR/unpacked/Irori/irori.svg" "$icon_dir/app.irori.Irori.svg"
+        rm -f "$icon_dir/irori.svg"
     fi
     ln -sf "$install_dir/irori" "$bin_dir/irori"
     write_desktop_entry "$install_dir/irori"
@@ -509,11 +514,17 @@ install_user_appimage() {
     mv -f "$TMP_DIR/$asset" "$dest"
     ln -sf "$dest" "$bin_dir/irori"
 
-    icon_src="usr/share/icons/hicolor/scalable/apps/irori.svg"
+    icon_src="usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
+    legacy_icon_src="usr/share/icons/hicolor/scalable/apps/irori.svg"
     mkdir -p "$TMP_DIR/extract"
     if (cd "$TMP_DIR/extract" && "$dest" --appimage-extract "$icon_src" >/dev/null 2>&1) \
         && [ -f "$TMP_DIR/extract/squashfs-root/$icon_src" ]; then
-        install -m644 "$TMP_DIR/extract/squashfs-root/$icon_src" "$icon_dir/irori.svg"
+        install -m644 "$TMP_DIR/extract/squashfs-root/$icon_src" "$icon_dir/app.irori.Irori.svg"
+        rm -f "$icon_dir/irori.svg"
+    elif (cd "$TMP_DIR/extract" && "$dest" --appimage-extract "$legacy_icon_src" >/dev/null 2>&1) \
+        && [ -f "$TMP_DIR/extract/squashfs-root/$legacy_icon_src" ]; then
+        install -m644 "$TMP_DIR/extract/squashfs-root/$legacy_icon_src" "$icon_dir/app.irori.Irori.svg"
+        rm -f "$icon_dir/irori.svg"
     else
         warn "Could not extract application icon from $dest."
     fi
@@ -554,7 +565,9 @@ uninstall_irori() {
         "$USER_PREFIX/bin/Irori.AppImage.irori-old" \
         "$USER_PREFIX/bin/irori" \
         "$USER_PREFIX/bin/irori-sign-in" \
+        "$USER_PREFIX/share/applications/app.irori.Irori.desktop" \
         "$USER_PREFIX/share/applications/irori.desktop" \
+        "$USER_PREFIX/share/icons/hicolor/scalable/apps/app.irori.Irori.svg" \
         "$USER_PREFIX/share/icons/hicolor/scalable/apps/irori.svg"
     do
         if [ -e "$path" ] || [ -L "$path" ]; then

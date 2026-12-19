@@ -59,7 +59,7 @@ impl Launch {
 }
 
 /// Quote one word of a desktop entry's `Exec` line.
-#[cfg(any(not(windows), test))]
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
 fn exec_word(word: &str) -> String {
     let plain = !word.is_empty()
         && word
@@ -81,7 +81,7 @@ fn exec_word(word: &str) -> String {
 }
 
 /// The autostart desktop entry (Linux and other XDG desktops).
-#[cfg(any(not(windows), test))]
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
 pub fn desktop_entry(launch: &Launch) -> String {
     let mut words: Vec<String> = Vec::new();
     if !launch.env.is_empty() {
@@ -96,14 +96,14 @@ pub fn desktop_entry(launch: &Launch) -> String {
     words.push(exec_word(&launch.program.to_string_lossy()));
     words.extend(launch.args.iter().map(|a| exec_word(a)));
     format!(
-        "[Desktop Entry]\nType=Application\nName=Irori\nComment=Start Irori when you log in\nExec={}\nIcon=irori\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Irori\nComment=Start Irori when you log in\nExec={}\nIcon=app.irori.Irori\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         words.join(" ")
     )
 }
 
 /// The login launch agent (macOS). Inside an app bundle the bundle is
 /// opened, so macOS treats it as the app rather than a bare program.
-#[cfg(any(not(windows), test))]
+#[cfg(any(target_os = "macos", test))]
 pub fn launch_agent(launch: &Launch) -> String {
     let escape = |s: &str| {
         s.replace('&', "&amp;")
@@ -166,17 +166,36 @@ pub fn run_value(launch: &Launch) -> String {
 }
 
 /// The launch agent's label and file name.
-#[cfg(any(not(windows), test))]
+#[cfg(any(target_os = "macos", test))]
 const LABEL: &str = "app.irori.Irori.autostart";
 
-/// Where the entry lives on this system (Windows uses the registry instead).
-#[cfg(not(windows))]
+/// Current and legacy Linux autostart entry file names.
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
+const LINUX_DESKTOP_FILE: &str = "app.irori.Irori.desktop";
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
+const LEGACY_LINUX_DESKTOP_FILE: &str = "irori.desktop";
+
+/// Where the entry lives on macOS.
+#[cfg(target_os = "macos")]
 fn entry_path() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        Some(dirs::home_dir()?.join(format!("Library/LaunchAgents/{LABEL}.plist")))
-    } else {
-        Some(irori_core::host::host_autostart_dir()?.join("irori.desktop"))
-    }
+    Some(dirs::home_dir()?.join(format!("Library/LaunchAgents/{LABEL}.plist")))
+}
+
+/// Read the Linux autostart entry under `dir`, falling back to any legacy
+/// `irori.desktop` from before the reverse-DNS rename.
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
+fn read_linux_in(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(LINUX_DESKTOP_FILE))
+        .ok()
+        .or_else(|| std::fs::read_to_string(dir.join(LEGACY_LINUX_DESKTOP_FILE)).ok())
+}
+
+/// Write the Linux autostart entry under `dir` (or remove it for `None`),
+/// and remove any legacy `irori.desktop` entry so login never double-launches.
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
+fn apply_linux_in(dir: &Path, launch: Option<&Launch>) -> Result<()> {
+    write_entry(&dir.join(LINUX_DESKTOP_FILE), launch.map(desktop_entry))?;
+    write_entry(&dir.join(LEGACY_LINUX_DESKTOP_FILE), None)
 }
 
 /// Write the entry for `launch`, or remove it with `None`. Unchanged files
@@ -186,19 +205,15 @@ pub fn apply(launch: Option<&Launch>) -> Result<()> {
     {
         windows_run(launch)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
         let path = entry_path().context("finding the autostart folder")?;
-        write_entry(
-            &path,
-            launch.map(|l| {
-                if cfg!(target_os = "macos") {
-                    launch_agent(l)
-                } else {
-                    desktop_entry(l)
-                }
-            }),
-        )
+        write_entry(&path, launch.map(launch_agent))
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let dir = irori_core::host::host_autostart_dir().context("finding the autostart folder")?;
+        apply_linux_in(&dir, launch)
     }
 }
 
@@ -257,9 +272,13 @@ fn current_entry() -> Option<String> {
             .get_string("Irori")
             .ok()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
         std::fs::read_to_string(entry_path()?).ok()
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        read_linux_in(&irori_core::host::host_autostart_dir()?)
     }
 }
 
@@ -431,7 +450,7 @@ mod tests {
     #[test]
     fn writes_rewrites_and_removes_the_entry() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("autostart/irori.desktop");
+        let path = dir.path().join("autostart/app.irori.Irori.desktop");
         write_entry(&path, Some("one".into())).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "one");
         write_entry(&path, Some("two".into())).unwrap();
@@ -443,13 +462,37 @@ mod tests {
     }
 
     #[test]
+    fn linux_autostart_replaces_legacy_desktop_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(LEGACY_LINUX_DESKTOP_FILE);
+        let current = dir.path().join(LINUX_DESKTOP_FILE);
+        write_entry(&legacy, Some("legacy".into())).unwrap();
+        assert_eq!(read_linux_in(dir.path()).as_deref(), Some("legacy"));
+
+        let launch = Launch {
+            program: PathBuf::from("irori"),
+            args: vec!["--minimized".into()],
+            env: Vec::new(),
+        };
+        apply_linux_in(dir.path(), Some(&launch)).unwrap();
+        assert!(!legacy.exists());
+        let text = read_linux_in(dir.path()).unwrap();
+        assert!(text.contains("Icon=app.irori.Irori\n"), "{text}");
+
+        write_entry(&legacy, Some("legacy".into())).unwrap();
+        apply_linux_in(dir.path(), None).unwrap();
+        assert!(!current.exists());
+        assert!(!legacy.exists());
+    }
+
+    #[test]
     fn nixos_autostart_rewrites_stale_nix_store_entry_to_irori() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("autostart/irori.desktop");
+        let path = dir.path().join("autostart/app.irori.Irori.desktop");
         let stale = "[Desktop Entry]\nType=Application\nName=Irori\n\
                      Comment=Start Irori when you log in\n\
                      Exec=/nix/store/abc-irori-unwrapped-1.5.0/bin/.irori-wrapped --minimized\n\
-                     Icon=irori\nTerminal=false\nX-GNOME-Autostart-enabled=true\n";
+                     Icon=app.irori.Irori\nTerminal=false\nX-GNOME-Autostart-enabled=true\n";
         write_entry(&path, Some(stale.into())).unwrap();
 
         let resolved = irori_core::host::resolve_external_command(

@@ -81,9 +81,9 @@ NIX_INPUT_EXACT = frozenset({
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
-    "packaging/irori.desktop",
-    "packaging/irori.svg",
-    "packaging/irori-symbolic.svg",
+    "packaging/app.irori.Irori.desktop",
+    "packaging/app.irori.Irori.svg",
+    "packaging/app.irori.Irori-symbolic.svg",
     "packaging/linux/app.irori.Irori.metainfo.xml",
     ".github/workflows/release.yml",
 })

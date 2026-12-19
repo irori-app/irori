@@ -14,11 +14,21 @@ WORKSPACE_VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-
 class DistroPackagingTests(unittest.TestCase):
     def test_flatpak_manifest_drops_redundant_permissions_and_installs_symbolic_icon(self):
         manifest = (ROOT / "packaging/flatpak/app.irori.Irori.yml").read_text(encoding="utf-8")
+        self.assertIn("runtime-version: '51'", manifest)
+        self.assertNotIn("rename-desktop-file:", manifest)
+        self.assertNotIn("rename-icon:", manifest)
         self.assertNotIn("--filesystem=xdg-data/applications", manifest)
         self.assertNotIn("--talk-name=org.freedesktop.ScreenSaver", manifest)
         self.assertNotIn("--talk-name=org.freedesktop.PowerManagement.Inhibit", manifest)
+        self.assertNotIn("--talk-name=org.kde.KWin.ScreenShot2", manifest)
+        self.assertNotIn("--env=PATH=", manifest)
+        self.assertIn("--device=dri", manifest)
+        self.assertIn("--device=input", manifest)
+        self.assertIn("--device-if=all:!has-input-device", manifest)
         self.assertIn("--talk-name=org.freedesktop.secrets", manifest)
-        self.assertIn("packaging/irori-symbolic.svg", manifest)
+        self.assertIn("packaging/app.irori.Irori.desktop", manifest)
+        self.assertIn("packaging/app.irori.Irori.svg", manifest)
+        self.assertIn("packaging/app.irori.Irori-symbolic.svg", manifest)
         self.assertIn("CARGO_NET_OFFLINE: 'true'", manifest)
 
     def test_metainfo_declares_donation_url_for_flathub_and_bazzite_curation(self):
@@ -34,7 +44,7 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertIn("cargo build --frozen --release -p irori -p irori-sign-in -p irori-session", pkgbuild)
         self.assertNotIn("target-cpu=native", pkgbuild)
         self.assertNotRegex(pkgbuild, r"(?m)^\s*(export\s+)?(CFLAGS|CXXFLAGS|LDFLAGS|RUSTFLAGS)=")
-        self.assertIn("irori-symbolic.svg", pkgbuild)
+        self.assertIn("app.irori.Irori-symbolic.svg", pkgbuild)
         self.assertIn("app.irori.Irori.metainfo.xml", pkgbuild)
 
         nvchecker = tomllib.loads((ROOT / "packaging/cachyos/.nvchecker.toml").read_text(encoding="utf-8"))
@@ -48,7 +58,7 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertIn(f"Version:        {WORKSPACE_VERSION}\n", spec)
         self.assertIn("Source1:        irori-%{version}-vendor.tar.zst\n", spec)
         self.assertIn("cargo build --offline --locked --release -p irori -p irori-sign-in -p irori-session", spec)
-        self.assertIn("desktop-file-validate %{buildroot}%{_datadir}/applications/irori.desktop", spec)
+        self.assertIn("desktop-file-validate %{buildroot}%{_datadir}/applications/app.irori.Irori.desktop", spec)
         self.assertIn("appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml", spec)
         self.assertIn("find vendor -type f -name '*.rs' -exec chmod a-x {} +", spec)
         self.assertIn("%package sign-in", spec)

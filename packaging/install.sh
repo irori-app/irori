@@ -15,8 +15,9 @@ if cargo build --release --manifest-path "$ROOT/Cargo.toml" -p irori-sign-in; th
 else
     echo "Skipped the sign-in window (WebKitGTK 4.1 development files missing); logins will use the browser."
 fi
-install -Dm644 "$ROOT/packaging/irori.desktop" "$PREFIX/share/applications/irori.desktop"
-install -Dm644 "$ROOT/packaging/irori.svg" "$PREFIX/share/icons/hicolor/scalable/apps/irori.svg"
+install -Dm644 "$ROOT/packaging/app.irori.Irori.desktop" "$PREFIX/share/applications/app.irori.Irori.desktop"
+install -Dm644 "$ROOT/packaging/app.irori.Irori.svg" "$PREFIX/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
+rm -f "$PREFIX/share/applications/irori.desktop" "$PREFIX/share/icons/hicolor/scalable/apps/irori.svg"
 command -v update-desktop-database >/dev/null && update-desktop-database "$PREFIX/share/applications" || true
-command -v xdg-mime >/dev/null && xdg-mime default irori.desktop x-scheme-handler/irori || true
+command -v xdg-mime >/dev/null && xdg-mime default app.irori.Irori.desktop x-scheme-handler/irori || true
 echo "Installed Irori to $PREFIX/bin/irori"
