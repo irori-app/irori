@@ -14,6 +14,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render,
     SharedString, Styled, Subscription, Window, div, rems,
 };
+use irori_core::GameId;
 use irori_mods::nexus::{self, ModFile, ModInfo, NexusUser, NxmLink, SearchPage};
 use irori_ui::backend;
 use irori_ui::components::{ModalShellSpec, Pill, PillTone, open_modal_shell};
@@ -29,8 +30,13 @@ use crate::ops::{notify_error, notify_success};
 const KEY_PAGE: &str = "https://www.nexusmods.com/settings/api-keys";
 
 /// The Nexus Mods dialog of the panel's game.
-pub(super) fn open_nexus_dialog(panel: Entity<ModsPanel>, window: &mut Window, cx: &mut App) {
-    let dialog = cx.new(|cx| NexusDialog::new(panel, window, cx));
+pub(super) fn open_nexus_dialog(
+    panel: Entity<ModsPanel>,
+    game: GameId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let dialog = cx.new(|cx| NexusDialog::new(panel, game, window, cx));
     open_modal_shell(
         ModalShellSpec::new("Nexus Mods".into(), 38.0),
         Rc::new(move |_, _| dialog.clone().into_any_element()),
@@ -42,6 +48,7 @@ pub(super) fn open_nexus_dialog(panel: Entity<ModsPanel>, window: &mut Window, c
 
 struct NexusDialog {
     panel: Entity<ModsPanel>,
+    game: GameId,
     user: Load<Option<NexusUser>>,
     key: Entity<InputState>,
     link: Entity<InputState>,
@@ -96,7 +103,12 @@ fn nexus_row(
 }
 
 impl NexusDialog {
-    fn new(panel: Entity<ModsPanel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        panel: Entity<ModsPanel>,
+        game: GameId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let key = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("game.mods.nexus_key_placeholder"))
@@ -112,9 +124,9 @@ impl NexusDialog {
             on_enter(&query, window, cx, |t, w, cx| t.search(0, w, cx)),
             on_enter(&domain, window, cx, |t, w, cx| t.search(0, w, cx)),
         ];
-        let game = panel.read(cx).id().clone();
+        let domain_game = game.clone();
         let (b1, b2) = (backend(cx), backend(cx));
-        let domain_task = irori_ui::run(cx, async move { b1.mod_nexus_domain(&game).await });
+        let domain_task = irori_ui::run(cx, async move { b1.mod_nexus_domain(&domain_game).await });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(domain) = domain_task.await {
                 let _ = this.update_in(cx, |this, w, cx| {
@@ -134,6 +146,7 @@ impl NexusDialog {
         .detach();
         Self {
             panel,
+            game,
             user: Load::Loading,
             key,
             link,
@@ -234,7 +247,7 @@ impl NexusDialog {
         }
         self.results = Load::Loading;
         cx.notify();
-        let (b, id) = (backend(cx), self.panel.read(cx).id().clone());
+        let (b, id) = (backend(cx), self.game.clone());
         let task = irori_ui::run(cx, async move {
             let page = b.search_nexus(&domain, &query, offset).await?;
             if !page.mods.is_empty() {
