@@ -109,17 +109,6 @@ impl Launcher {
             .unwrap_or_else(|| Icon::new(IconName::Import))
     }
 
-    /// Heading shown for this launcher in onboarding and Getting started.
-    pub fn title(self) -> SharedString {
-        match self {
-            Launcher::Heroic => t("manage.onboarding.import.title"),
-            _ => t_args(
-                "manage.onboarding.launcher.title",
-                &[("launcher", self.name())],
-            ),
-        }
-    }
-
     /// What importing brings over, in a sentence.
     pub fn description(self) -> SharedString {
         match self {
