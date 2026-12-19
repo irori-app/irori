@@ -59,7 +59,7 @@ impl Launch {
 }
 
 /// Quote one word of a desktop entry's `Exec` line.
-#[cfg(any(not(windows), test))]
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
 fn exec_word(word: &str) -> String {
     let plain = !word.is_empty()
         && word
@@ -81,7 +81,7 @@ fn exec_word(word: &str) -> String {
 }
 
 /// The autostart desktop entry (Linux and other XDG desktops).
-#[cfg(any(not(windows), test))]
+#[cfg(any(all(not(windows), not(target_os = "macos")), test))]
 pub fn desktop_entry(launch: &Launch) -> String {
     let mut words: Vec<String> = Vec::new();
     if !launch.env.is_empty() {
@@ -103,7 +103,7 @@ pub fn desktop_entry(launch: &Launch) -> String {
 
 /// The login launch agent (macOS). Inside an app bundle the bundle is
 /// opened, so macOS treats it as the app rather than a bare program.
-#[cfg(any(not(windows), test))]
+#[cfg(any(target_os = "macos", test))]
 pub fn launch_agent(launch: &Launch) -> String {
     let escape = |s: &str| {
         s.replace('&', "&amp;")
@@ -166,7 +166,7 @@ pub fn run_value(launch: &Launch) -> String {
 }
 
 /// The launch agent's label and file name.
-#[cfg(any(not(windows), test))]
+#[cfg(any(target_os = "macos", test))]
 const LABEL: &str = "app.irori.Irori.autostart";
 
 /// Current and legacy Linux autostart entry file names.
