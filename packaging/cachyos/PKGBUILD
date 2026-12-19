@@ -1,0 +1,120 @@
+# Maintainer: Irori developers <https://github.com/irori-app/irori>
+
+pkgbase=irori
+pkgname=(irori irori-sign-in irori-session)
+pkgver=1.6.7
+pkgrel=1
+pkgdesc='Every game you own, around one fire'
+arch=(x86_64 aarch64)
+url='https://irori.app'
+license=('GPL-3.0-or-later')
+makedepends=(
+  cargo
+  fontconfig
+  freetype2
+  gtk3
+  libxcb
+  libxkbcommon
+  libxkbcommon-x11
+  systemd-libs
+  wayland
+  webkit2gtk-4.1
+)
+# Disable makepkg's GCC -flto flags so cc-compiled C crates (libmimalloc-sys,
+# libsqlite3-sys, zstd-sys, lzma-sys) link cleanly; Cargo's own [profile.release]
+# lto = "fat" remains enabled and makepkg.conf RUSTFLAGS (e.g. x86-64-v3/v4)
+# are preserved untouched.
+options=(!lto)
+source=("$pkgbase-$pkgver.tar.gz::https://github.com/irori-app/irori/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('a29d635f8ccb74ab795ba2e1947fd226a0925cd7fa92d4c298fdcbe087eb0754')
+
+prepare() {
+  cd "$pkgbase-$pkgver"
+  export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgbase-$pkgver"
+  export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
+  export CARGO_TARGET_DIR=target
+  # Let makepkg handle stripping and debuginfo extraction instead of Cargo's
+  # profile.release strip = true, without overriding distro CFLAGS/CXXFLAGS/LDFLAGS/RUSTFLAGS.
+  export CARGO_PROFILE_RELEASE_STRIP=false
+  cargo build --frozen --release -p irori -p irori-sign-in -p irori-session
+}
+
+package_irori() {
+  depends=(
+    glibc
+    hicolor-icon-theme
+    libgcc
+    libxcb
+    libxkbcommon
+    libxkbcommon-x11
+    systemd-libs
+    vulkan-icd-loader
+    wayland
+  )
+  optdepends=(
+    'irori-sign-in: sign in to stores in a window instead of the browser'
+    'irori-session: standalone Wayland gaming session at the login screen'
+    'aria2: opt-in BitTorrent downloads'
+    'umu-launcher: run Windows games with umu and Proton'
+    'wine: run Windows games with the system Wine'
+    'gamemode: GameMode while playing'
+    'mangohud: MangoHud overlay'
+    'pipewire: navigation sounds in Big Picture mode (pw-play)'
+    'libpulse: navigation sounds fallback in Big Picture mode (paplay)'
+  )
+  conflicts=(irori-bin)
+
+  cd "$pkgbase-$pkgver"
+  install -Dm755 target/release/irori "$pkgdir/usr/bin/irori"
+  install -Dm644 packaging/irori.desktop "$pkgdir/usr/share/applications/irori.desktop"
+  install -Dm644 packaging/irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/irori.svg"
+  install -Dm644 packaging/irori-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/irori-symbolic.svg"
+  install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml \
+    "$pkgdir/usr/share/metainfo/app.irori.Irori.metainfo.xml"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_irori-sign-in() {
+  pkgdesc="Irori's store sign-in window"
+  depends=(
+    cairo
+    gdk-pixbuf2
+    glib2
+    glibc
+    gtk3
+    libgcc
+    libsoup3
+    webkit2gtk-4.1
+  )
+  conflicts=(irori-sign-in-bin)
+
+  cd "$pkgbase-$pkgver"
+  install -Dm755 target/release/irori-sign-in "$pkgdir/usr/bin/irori-sign-in"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_irori-session() {
+  pkgdesc='Standalone Wayland gaming session for Irori Big Picture'
+  depends=(
+    glibc
+    irori
+    libgcc
+  )
+  optdepends=(
+    'kwin: run the session on KWin Wayland without plasmashell'
+    'sway: lightweight wlroots compositor for the session'
+    'gamescope: fallback KMS compositor for the session'
+  )
+  conflicts=(irori-session-bin)
+
+  cd "$pkgbase-$pkgver"
+  install -Dm755 target/release/irori-session "$pkgdir/usr/bin/irori-session"
+  install -Dm644 packaging/session/irori-session.desktop \
+    "$pkgdir/usr/share/wayland-sessions/irori-session.desktop"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

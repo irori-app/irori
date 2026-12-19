@@ -140,7 +140,7 @@
   "crates/feature-settings/src/winetricks.rs::render": 217,
   "crates/irori/src/app_update.rs::show": 207,
   "crates/irori/src/lutris.rs::apply_game": 208,
-  "crates/irori/src/main.rs::main": 277,
+  "crates/irori/src/main.rs::main": 251,
   "crates/irori/src/palette/commands.rs::items": 339,
   "crates/irori/src/palette/commands_rows.rs::command_rows": 296,
   "crates/irori/src/palette/preview.rs::game": 217,

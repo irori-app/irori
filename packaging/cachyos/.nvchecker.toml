@@ -1,0 +1,5 @@
+[irori]
+source = "github"
+github = "irori-app/irori"
+prefix = "v"
+use_latest_release = true

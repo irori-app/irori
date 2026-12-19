@@ -225,7 +225,6 @@ flowchart TD
     Services --> FeatSettings
     RecompApi --> FeatGame
     RecompApi --> FeatManage
-    RetroApi --> FeatManage
     Domain --> FeatLib
     Domain --> FeatGame
     Domain --> FeatManage

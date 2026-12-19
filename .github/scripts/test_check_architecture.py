@@ -17,6 +17,7 @@ from check_architecture import (  # noqa: E402
     SILENT_DISCARD_BASELINE_REL,
     VIEW_IO_BASELINE_REL,
     check_repo,
+    tighten_baselines,
 )
 
 
@@ -487,6 +488,153 @@ class CheckArchitectureTests(unittest.TestCase):
             # Without hardcoded MI_OPTION_* constants, the version check is inactive.
             _write(root / ALLOCATOR_REL, "//! Safe allocator wrapper.\n")
             self.assertEqual(check_repo(root), [])
+
+    def test_tighten_baselines_only_lowers_and_removes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "store-epic", "irori-epic")
+            _write_crate(root, "store-gog", "irori-gog")
+            _write_crate(
+                root,
+                "feature-game",
+                "irori-game",
+                deps='[dependencies]\nirori-epic = { path = "../store-epic" }\n',
+            )
+            _write(
+                root / VIEW_IO_BASELINE_REL,
+                json.dumps(
+                    {
+                        "crates/feature-game/src/a.rs": 3,
+                        "crates/feature-game/src/gone.rs": 2,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+            )
+            _write(
+                root / SILENT_DISCARD_BASELINE_REL,
+                json.dumps({"crates/core/src/a.rs": 2}, indent=2, sort_keys=True) + "\n",
+            )
+            _write(
+                root / LINT_SUPPRESSIONS_BASELINE_REL,
+                json.dumps({"crates/core/src/a.rs": 2}, indent=2, sort_keys=True) + "\n",
+            )
+            _write(
+                root / LARGE_FN_BASELINE_REL,
+                json.dumps(
+                    {
+                        "crates/core/src/a.rs::big": 220,
+                        "crates/core/src/a.rs::shrunk": 215,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+            )
+            _write(
+                root / FEATURE_STORE_DEPS_BASELINE_REL,
+                json.dumps(
+                    {"crates/feature-game": ["irori-epic", "irori-gog"]},
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+            )
+
+            # `feature-game/src/a.rs` dropped from 3 -> 1 view IO calls, `gone.rs` removed.
+            _write(
+                root / "crates/feature-game/src/a.rs",
+                "pub fn f() { let _x = std::fs::read(\"a\"); }\n",
+            )
+            # `core/src/a.rs` has 3 silent discards (exceeds baseline 2 -> must NOT be raised!),
+            # 1 lint suppression (dropped 2 -> 1), `big` at 210 lines (220 -> 210), `shrunk` <= 200.
+            _write(
+                root / "crates/core/src/a.rs",
+                '#[allow(dead_code, reason = "legacy")]\n'
+                "pub fn big() {\n"
+                "    let _ = one();\n"
+                "    let _ = two();\n"
+                "    let _ = three();\n"
+                + "    let _x = 0;\n" * 204
+                + "}\n"
+                "pub fn shrunk() { let _x = 1; }\n",
+            )
+            # Brand-new offending file must NOT be added to any baseline.
+            _write(
+                root / "crates/core/src/brand_new.rs",
+                "pub fn oops() { let _ = nope(); }\n",
+            )
+
+            changed = tighten_baselines(root)
+            self.assertEqual(changed.get(VIEW_IO_BASELINE_REL), 2)
+            self.assertEqual(changed.get(LINT_SUPPRESSIONS_BASELINE_REL), 1)
+            self.assertEqual(changed.get(LARGE_FN_BASELINE_REL), 2)
+            self.assertEqual(changed.get(FEATURE_STORE_DEPS_BASELINE_REL), 1)
+            self.assertNotIn(SILENT_DISCARD_BASELINE_REL, changed)
+
+            self.assertEqual(
+                json.loads((root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/feature-game/src/a.rs": 1},
+            )
+            self.assertEqual(
+                json.loads((root / LINT_SUPPRESSIONS_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/core/src/a.rs": 1},
+            )
+            self.assertEqual(
+                json.loads((root / LARGE_FN_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/core/src/a.rs::big": 209},
+            )
+            self.assertEqual(
+                json.loads((root / FEATURE_STORE_DEPS_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/feature-game": ["irori-epic"]},
+            )
+            # Silent discard baseline stayed at 2 and brand_new.rs was NOT inserted.
+            self.assertEqual(
+                json.loads((root / SILENT_DISCARD_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/core/src/a.rs": 2},
+            )
+
+            # Regressions still fail check_repo after tightening.
+            problems = "\n".join(check_repo(root))
+            self.assertIn("crates/core/src/a.rs: 3 production `let _ =` silent discard(s) exceeds baseline 2", problems)
+            self.assertIn("crates/core/src/brand_new.rs: introduces 1 production `let _ =` silent discard(s)", problems)
+
+            # Second run is a no-op (idempotent).
+            self.assertEqual(tighten_baselines(root), {})
+
+    def test_tighten_baselines_aborts_on_broken_manifest_or_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write(root / "crates/feature-game/Cargo.toml", "[package\nbroken = true\n")
+            orig_store = json.dumps({"crates/feature-game": ["irori-epic"]}, indent=2) + "\n"
+            _write(root / FEATURE_STORE_DEPS_BASELINE_REL, orig_store)
+            _write(root / VIEW_IO_BASELINE_REL, "{invalid json")
+
+            # Broken Cargo.toml must prevent any baseline deletion.
+            self.assertEqual(tighten_baselines(root), {})
+            self.assertEqual(
+                (root / FEATURE_STORE_DEPS_BASELINE_REL).read_text(encoding="utf-8"),
+                orig_store,
+            )
+
+            # With valid manifests, invalid baseline JSON is skipped without crashing or overwriting.
+            _write_crate(root, "feature-game", "irori-game")
+            _write_crate(root, "store-epic", "irori-epic")
+            _write(
+                root / "crates/feature-game/Cargo.toml",
+                '[package]\nname = "irori-game"\nversion = "0.1.0"\nedition = "2024"\n'
+                '\n[dependencies]\nirori-epic = { path = "../store-epic" }\n',
+            )
+            self.assertEqual(tighten_baselines(root), {})
+            self.assertEqual(
+                (root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8"),
+                "{invalid json",
+            )
 
 
 if __name__ == "__main__":

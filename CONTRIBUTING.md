@@ -52,6 +52,13 @@ Irori is a lightweight, native Rust and GPUI game launcher for Linux, macOS, and
 > [!TIP]
 > Thinking about a big new feature or architectural change? Start a thread in [GitHub Discussions](https://github.com/irori-app/irori/discussions) or chat with us on the [Irori Discord](https://discord.gg/SxqY7ExZxY) first so you do not spend hours building something that clashes with existing plans.
 
+### Store integrations and vendored crates
+
+To keep the workspace maintainable and binary size predictable over time:
+
+- New or secondary store integrations must be wired behind an optional Cargo feature in `crates/irori/Cargo.toml` and route feature-crate access through `irori-services` or `irori-core` instead of adding new dependencies from `crates/feature-*` to store or protocol crates (enforced by `.github/scripts/check_architecture.py`).
+- Vendored forks excluded from workspace lints (`crates/gpui-pre`, `crates/gpui-pre-linux`, `crates/gpui-pre-windows`, `crates/gpui-pre-wgpu`, `crates/gilrs`, `crates/gilrs-core`, and `crates/comet`) must document every local modification in their `PATCHES.md`, keep version parity with `Cargo.lock`, and drop local patches once an upstream release includes the fix.
+
 ## Local Setup
 
 Irori uses Rust edition `2024` with the toolchain version pinned in `rust-toolchain.toml`.

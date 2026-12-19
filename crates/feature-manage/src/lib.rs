@@ -92,7 +92,7 @@ pub use stores::{
 };
 pub use wine::WineManagerView;
 #[cfg(target_os = "linux")]
-pub use xbox::install_xbox_store;
+pub use xbox::{BoxFuture, XboxAccountStore, install_xbox_store};
 pub use xbox::{open_offline_play_dialog, xbox_offline_available};
 
 pub use i18n::CATALOGS;

@@ -1,9 +1,11 @@
 //! The Xbox store's own parts of the accounts screen: the profile with its
 //! Game Pass membership, and "Offline play", which shows and changes whether
-//! this computer is the Microsoft account's designated offline PC
-//! (`irori_xbox::XboxStore::offline_pc`). Microsoft allows one offline PC
-//! per account and a few changes a year, so a change is confirmed first.
+//! this computer is the Microsoft account's designated offline PC. Microsoft
+//! allows one offline PC per account and a few changes a year, so a change is
+//! confirmed first.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -23,21 +25,33 @@ use irori_ui::components::{ModalShellSpec, close_modal_button, modal_footer, ope
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
-use irori_xbox::XboxStore;
 use serde_json::Value;
 
 use crate::common::{info_tip, notify_error, notify_success, status_banner_card};
 
-struct XboxHandle(Arc<XboxStore>);
+/// Boxed `Send` future returned by [`XboxAccountStore`] methods.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Narrow bridge from the shell's concrete Xbox store into the management UI.
+pub trait XboxAccountStore: Send + Sync {
+    /// Whether the Microsoft Store account is signed in.
+    fn signed_in(&self) -> bool;
+    /// Fetch the signed-in profile and Game Pass membership JSON.
+    fn profile(&self) -> BoxFuture<'_, anyhow::Result<Value>>;
+    /// Read (`set = None`) or change the designated offline PC state.
+    fn offline_pc(&self, set: Option<bool>) -> BoxFuture<'_, anyhow::Result<Value>>;
+}
+
+struct XboxHandle(Arc<dyn XboxAccountStore>);
 impl Global for XboxHandle {}
 
-/// Give the management screens the Xbox store (the backend exposes stores
-/// only as `dyn Store`).
-pub fn install_xbox_store(store: Arc<XboxStore>, cx: &mut App) {
+/// Give the management screens the Xbox account bridge (the backend exposes
+/// stores only as `dyn Store`).
+pub fn install_xbox_store(store: Arc<dyn XboxAccountStore>, cx: &mut App) {
     cx.set_global(XboxHandle(store));
 }
 
-pub(crate) fn xbox_store(cx: &App) -> Option<Arc<XboxStore>> {
+pub(crate) fn xbox_store(cx: &App) -> Option<Arc<dyn XboxAccountStore>> {
     cx.try_global::<XboxHandle>().map(|h| h.0.clone())
 }
 
@@ -96,7 +110,7 @@ enum Load {
 }
 
 struct OfflinePlay {
-    store: Arc<XboxStore>,
+    store: Arc<dyn XboxAccountStore>,
     load: Load,
     /// The change being asked for, before the user confirmed it.
     confirming: Option<bool>,
@@ -105,7 +119,7 @@ struct OfflinePlay {
 }
 
 impl OfflinePlay {
-    fn new(store: Arc<XboxStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(store: Arc<dyn XboxAccountStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             store,
             load: Load::Loading,

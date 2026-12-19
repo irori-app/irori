@@ -270,33 +270,7 @@ fn main() -> Result<()> {
         irori_settings::init(cx);
         irori_game::init(cx);
         irori_game::install_hooks(stores::game_hooks(), cx);
-        let epic = stores::EPIC.get().map(|epic| epic.main());
-        irori_manage::install_epic_store(epic.clone(), cx);
-        irori_settings::install_store_handles(stores::STEAM.get().cloned(), cx);
-        irori_game::install_store_handles(epic, stores::GOG.get().cloned(), cx);
-        if let Some(steam) = stores::STEAM.get() {
-            irori_manage::install_steam_store(steam.clone(), cx);
-            irori_manage::install_steam_library_store(steam.clone(), cx);
-        }
-        #[cfg(target_os = "linux")]
-        if let Some(xbox) = stores::XBOX.get() {
-            irori_manage::install_xbox_store(xbox.clone(), cx);
-        }
-        if let Some(recomp) = stores::RECOMP.get() {
-            irori_manage::install_recomp_store(recomp.clone(), cx);
-            irori_game::install_recomp_store(recomp.clone(), cx);
-        }
-        if let Some(sideload) = stores::SIDELOAD.get() {
-            irori_library::install_sideload_store(sideload.clone(), cx);
-            if let Some(launchers) = stores::LAUNCHERS.get() {
-                irori_manage::install_launchers_store(launchers.clone(), cx);
-            }
-            if let Some(emulation) = stores::EMULATION.get() {
-                irori_library::install_emulation_store(emulation.clone(), cx);
-                irori_manage::install_emulation_store(emulation.clone(), cx);
-                irori_settings::install_emulation_store(emulation.clone(), cx);
-            }
-        }
+        install_feature_store_handles(cx);
         actions::bind_keys(cx);
         cx.set_quit_mode(QuitMode::Explicit);
         {
@@ -427,6 +401,36 @@ fn main() -> Result<()> {
     });
     instance::release();
     Ok(())
+}
+
+fn install_feature_store_handles(cx: &mut gpui_kit::App) {
+    let epic = stores::EPIC.get().map(|epic| epic.main());
+    irori_manage::install_epic_store(epic.clone(), cx);
+    irori_settings::install_store_handles(stores::STEAM.get().cloned(), cx);
+    irori_game::install_store_handles(epic, stores::GOG.get().cloned(), cx);
+    if let Some(steam) = stores::STEAM.get() {
+        irori_manage::install_steam_store(steam.clone(), cx);
+        irori_manage::install_steam_library_store(steam.clone(), cx);
+    }
+    #[cfg(all(target_os = "linux", feature = "store-xbox"))]
+    if let Some(xbox) = stores::XBOX.get() {
+        irori_manage::install_xbox_store(stores::xbox_account_store(xbox.clone()), cx);
+    }
+    if let Some(recomp) = stores::RECOMP.get() {
+        irori_manage::install_recomp_store(recomp.clone(), cx);
+        irori_game::install_recomp_store(recomp.clone(), cx);
+    }
+    if let Some(sideload) = stores::SIDELOAD.get() {
+        irori_library::install_sideload_store(sideload.clone(), cx);
+        if let Some(launchers) = stores::LAUNCHERS.get() {
+            irori_manage::install_launchers_store(launchers.clone(), cx);
+        }
+        if let Some(emulation) = stores::EMULATION.get() {
+            irori_library::install_emulation_store(emulation.clone(), cx);
+            irori_manage::install_emulation_store(emulation.clone(), cx);
+            irori_settings::install_emulation_store(stores::launchbox_store(emulation.clone()), cx);
+        }
+    }
 }
 
 /// Limit glibc malloc arenas on Linux/gnu.
