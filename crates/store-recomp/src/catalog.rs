@@ -166,6 +166,7 @@ pub async fn fetch_or_cached(layout: &Layout, url: &str, force: bool) -> Result<
                 tracing::warn!("Recomp catalog refresh failed; using cached copy: {e:#}");
                 Ok(Arc::new(cat))
             } else {
+                tracing::warn!("Recomp catalog fetch failed: {e:#}");
                 Err(e)
             }
         }
