@@ -63,7 +63,8 @@ Always-on rules:
   (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
   `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.
 - Use `anyhow::Context` (`{e:#}`), `tracing::warn!` instead of silent `let _ = ...`, and inline
-  justifications on any `#[allow(...)]`.
+  justifications on any `#[allow(...)]` or `#[expect(...)]` (`check_architecture.py` ratchets
+  production suppressions against `.github/scripts/lint_suppressions_baseline.json`).
 - Never run blocking FS, SQLite, keyring, network, or subprocess work on the GPUI UI thread; dispatch
   via `irori_ui::{run,run_infallible}` (`crates/ui/src/state.rs`).
 - Split `.rs` files before 600 to 800 lines into `<module>.rs` + `<module>/*.rs`

@@ -9,7 +9,11 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from check_architecture import VIEW_IO_BASELINE_REL, check_repo  # noqa: E402
+from check_architecture import (  # noqa: E402
+    LINT_SUPPRESSIONS_BASELINE_REL,
+    VIEW_IO_BASELINE_REL,
+    check_repo,
+)
 
 
 def _write(path: Path, content: str) -> None:
@@ -265,6 +269,75 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("pure UI kit crate must have zero workspace deps", joined)
             self.assertIn("pure UI kit crate may only depend on gpui-kit", joined)
             self.assertIn("crates/ui-kit/src/bad.rs: introduces 1 direct std::fs/Command/reqwest", joined)
+
+    def test_enforces_lint_suppression_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write(
+                root / LINT_SUPPRESSIONS_BASELINE_REL,
+                json.dumps({"crates/core/src/legacy.rs": 2}),
+            )
+            _write(
+                root / "crates/core/src/legacy.rs",
+                '#[expect(clippy::expect_used, reason = "compile-time invariant")]\n'
+                'pub fn a() {}\n'
+                '#[cfg_attr(\n'
+                '    all(unix, not(target_os = "macos")),\n'
+                '    allow(dead_code, reason = "linux helper")\n'
+                ')]\n'
+                'fn b() {}\n'
+                '#[cfg(test)]\n'
+                '#[allow(clippy::unwrap_used, reason = "test helper")]\n'
+                'mod tests {\n'
+                '    #[allow(dead_code, reason = "test only")]\n'
+                '    fn helper() {}\n'
+                '}\n'
+                '#[cfg(all(test, unix))]\n'
+                '#[allow(clippy::unwrap_used, reason = "unix test")]\n'
+                'mod unix_tests;\n'
+                '#[cfg(any(test, feature = "test-support"))]\n'
+                '#[allow(clippy::unwrap_used, reason = "test support")]\n'
+                'pub mod testing {\n'
+                '    #[expect(clippy::expect_used, reason = "test support")]\n'
+                '    pub fn make() {}\n'
+                '}\n'
+                '#[cfg_attr(test, allow(dead_code, reason = "test cfg_attr"))]\n'
+                'pub fn c() {}\n'
+                'pub const S: &str = "#[allow(dead_code)]";\n',
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Exceeding baseline and introducing suppressions in a new file fail.
+            _write(
+                root / "crates/core/src/legacy.rs",
+                '#[expect(clippy::expect_used, reason = "one")]\n'
+                'pub fn a() {}\n'
+                '#[allow(dead_code, reason = "two")]\n'
+                'fn b() {}\n'
+                '#[cfg(not(test))]\n'
+                '#[allow(dead_code, reason = "three in prod")]\n'
+                'fn c() {}\n',
+            )
+            _write(
+                root / "crates/core/src/fresh.rs",
+                '#[allow(dead_code, reason = "shortcut")]\nfn d() {}\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core/src/legacy.rs: 3 production #[allow]/#[expect] attribute(s) exceeds baseline 2", joined)
+            self.assertIn("crates/core/src/fresh.rs: introduces 1 production #[allow]/#[expect] attribute(s)", joined)
+
+            # Dropping to 0 requires removing stale baseline entries.
+            (root / "crates/core/src/fresh.rs").unlink()
+            _write(root / "crates/core/src/legacy.rs", "pub fn a() {}\n")
+            joined = "\n".join(check_repo(root))
+            self.assertIn("now has 0 production #[allow]/#[expect] attributes", joined)
+
+            # Deleted file in baseline also fails.
+            (root / "crates/core/src/legacy.rs").unlink()
+            joined = "\n".join(check_repo(root))
+            self.assertIn("`crates/core/src/legacy.rs` no longer exists", joined)
 
 
 if __name__ == "__main__":

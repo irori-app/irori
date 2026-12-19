@@ -194,6 +194,8 @@ struct Pass2EnvGuard {
     backend: Backend,
     saved_app: irori_core::AppSettings,
     saved_alpha_status: Option<PlayStatus>,
+    _settings_lock: parking_lot::RwLockWriteGuard<'static, ()>,
+    _userdata_lock: parking_lot::RwLockWriteGuard<'static, ()>,
 }
 
 impl Pass2EnvGuard {
@@ -263,6 +265,8 @@ fn open_at_size(
         offers: power_offers,
         done: parking_lot::Mutex::new(Vec::new()),
     });
+    let userdata_lock = super::tests::USERDATA_LOCK.write();
+    let settings_lock = super::tests::SETTINGS_LOCK.write();
     let (backend, power) = start_pass2_backend(dir.path().to_path_buf(), power);
     let saved_app = (*backend.settings.app()).clone();
     let saved_alpha_status = backend
@@ -274,6 +278,8 @@ fn open_at_size(
         backend: backend.clone(),
         saved_app,
         saved_alpha_status,
+        _settings_lock: settings_lock,
+        _userdata_lock: userdata_lock,
     };
     cx.executor().allow_parking();
     cx.update(|cx| {
@@ -498,6 +504,7 @@ fn viewport_1280x800_compact_threshold_and_1920x1080_navigation(cx: &mut TestApp
     cx.read(|cx| assert!(deck_view.read(cx).is_page_open()));
     cx.dispatch_action(deck_handle, gamepad::Back);
     cx.read(|cx| assert!(!deck_view.read(cx).is_page_open()));
+    drop(_dir_deck);
 
     // 2. 10-foot 1920x1080 (16:9) at 1.25x zoom (20px rem -> 96.0 x 54.0 rem, non-compact).
     let (_dir_tv, _power_tv, tv_handle, tv_view) = open_at_size(cx, 1920.0, 1080.0, vec![]);
