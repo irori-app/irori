@@ -348,10 +348,8 @@ fn driver_version(driver: &str) -> Option<String> {
     if driver == "nvidia"
         && let Ok(text) = std::fs::read_to_string("/proc/driver/nvidia/version")
     {
-        #[expect(clippy::expect_used, reason = "valid regex")]
-        static NV: Lazy<Regex> = Lazy::new(|| {
-            Regex::new(r"Kernel Module\s+(?:for \S+\s+)?([\d.]+)").expect("valid regex")
-        });
+        static NV: Lazy<Regex> =
+            lazy_regex::lazy_regex!(r"Kernel Module\s+(?:for \S+\s+)?([\d.]+)");
         if let Some(c) = NV.captures(&text) {
             return Some(c[1].to_string());
         }
@@ -504,9 +502,7 @@ fn vulkan_files() -> (bool, Vec<String>) {
 /// Parse `vulkaninfo --summary`: instance version and `(deviceName,
 /// apiVersion)` pairs.
 pub fn parse_vulkan_summary(text: &str) -> (Option<String>, Vec<(String, String)>) {
-    #[expect(clippy::expect_used, reason = "valid regex")]
-    static INSTANCE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"Vulkan Instance Version:\s*([\d.]+)").expect("valid regex"));
+    static INSTANCE: Lazy<Regex> = lazy_regex::lazy_regex!(r"Vulkan Instance Version:\s*([\d.]+)");
     let instance = INSTANCE.captures(text).map(|c| c[1].to_string());
     let mut devices = Vec::new();
     let mut api: Option<String> = None;
@@ -561,9 +557,8 @@ pub async fn vulkan_api_version() -> Option<(u32, u32)> {
 }
 
 fn first_version(text: &str) -> Option<String> {
-    #[expect(clippy::expect_used, reason = "valid regex")]
     static VERSION: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"v?(\d+\.\d+(?:\.\d+)*(?:[-+.][\w.]+)?)").expect("valid regex"));
+        lazy_regex::lazy_regex!(r"v?(\d+\.\d+(?:\.\d+)*(?:[-+.][\w.]+)?)");
     VERSION.captures(text).map(|c| c[1].to_string())
 }
 

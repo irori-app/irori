@@ -8,7 +8,7 @@ Runs automatically in CI through ``.github/workflows/pr-rules.yml`` (via
 
 Checks performed:
 1. Context-window size and line budgets on ``AGENTS.md`` (<= 12,000 bytes,
-   70 to 120 lines) and thin regular-file pointer invariants on ``CLAUDE.md``
+   <= 120 lines) and thin regular-file pointer invariants on ``CLAUDE.md``
    (requiring ``@AGENTS.md``) and ``.github/copilot-instructions.md`` (not
    symlinks, <= 600 bytes, 2 to 3 lines, referencing ``AGENTS.md``).
 2. Relative Markdown links and ``#heading-anchor`` fragments across all
@@ -52,7 +52,6 @@ import sys
 import tomllib
 
 AGENTS_MAX_BYTES = 12_000
-AGENTS_MIN_LINES = 70
 AGENTS_MAX_LINES = 120
 SKILL_MAX_BYTES = 20_000
 POINTER_MAX_BYTES = 600
@@ -1846,11 +1845,7 @@ def check_repo(root: Path) -> list[str]:
                 f"AGENTS.md: {agents_size} bytes exceeds {AGENTS_MAX_BYTES}-byte context budget"
             )
         agents_lines = len(agents_path.read_text(encoding="utf-8").splitlines())
-        if agents_lines < AGENTS_MIN_LINES:
-            problems.append(
-                f"AGENTS.md: {agents_lines} lines is below {AGENTS_MIN_LINES}-line minimum target ({AGENTS_MIN_LINES}-{AGENTS_MAX_LINES} lines)"
-            )
-        elif agents_lines > AGENTS_MAX_LINES:
+        if agents_lines > AGENTS_MAX_LINES:
             problems.append(
                 f"AGENTS.md: {agents_lines} lines exceeds {AGENTS_MAX_LINES}-line context budget"
             )

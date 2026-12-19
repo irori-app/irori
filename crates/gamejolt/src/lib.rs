@@ -32,13 +32,9 @@ pub const LOGIN_URL: &str = "https://gamejolt.com/login";
 /// unavailable: accepts `frontend=<token>` or a bare session token.
 pub const LOGIN_CAPTURE: &str = r"(?:frontend=)?([A-Za-z0-9_-]{16,128})";
 
-#[expect(clippy::expect_used, reason = "valid regex")]
-static COOKIE_PAIR: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?:^|[;\s])frontend=([A-Za-z0-9_-]{16,128})(?:$|[;\s])").expect("valid regex")
-});
-#[expect(clippy::expect_used, reason = "valid regex")]
-static BARE_TOKEN: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[A-Za-z0-9_-]{16,128}$").expect("valid regex"));
+static COOKIE_PAIR: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"(?:^|[;\s])frontend=([A-Za-z0-9_-]{16,128})(?:$|[;\s])");
+static BARE_TOKEN: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[A-Za-z0-9_-]{16,128}$");
 
 /// Extract a Game Jolt `frontend` session cookie value from `irori-sign-in`
 /// JSON (`{"frontend":"..."}`), a `frontend=...` cookie string, or a bare token.

@@ -436,9 +436,7 @@ struct Feed {
     items: Vec<FeedItem>,
 }
 
-#[expect(clippy::expect_used, reason = "static regex is valid")]
-static SKU_PLATFORM: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r" - ([A-Za-z0-9 +()]+)$").expect("static regex is valid"));
+static SKU_PLATFORM: Lazy<Regex> = lazy_regex::lazy_regex!(r" - ([A-Za-z0-9 +()]+)$");
 
 fn platform_from_sku(sku: &str) -> Vec<String> {
     let Some(c) = SKU_PLATFORM.captures(sku) else {

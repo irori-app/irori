@@ -350,11 +350,14 @@ pub fn parse_env_text(text: &str) -> Result<EnvText, String> {
             read_wrappers(&mut out, before);
             continue;
         }
-        if tokens.len() > 1 && tokens.iter().all(|t| assignment(t).is_some()) {
-            for token in &tokens {
-                if let Some((k, v)) = assignment(token) {
-                    set(&mut out, k, v)?;
-                }
+        if tokens.len() > 1
+            && let Some(pairs) = tokens
+                .iter()
+                .map(|t| assignment(t))
+                .collect::<Option<Vec<_>>>()
+        {
+            for (k, v) in pairs {
+                set(&mut out, k, v)?;
             }
             continue;
         }

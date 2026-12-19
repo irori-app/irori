@@ -11,11 +11,8 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 /// Apps in a game's folder that are never the game.
-#[expect(clippy::expect_used, reason = "app filter regex")]
-static NOT_GAME_APP: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(un)?install|setup|uninstall|crash ?report|launcher ?update")
-        .expect("app filter regex")
-});
+static NOT_GAME_APP: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"(?i)^(un)?install|setup|uninstall|crash ?report|launcher ?update");
 
 /// How deep below the install folder an app is looked for.
 const APP_DEPTH: usize = 3;

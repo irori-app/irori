@@ -69,11 +69,9 @@ async fn get_page(url: &str, referer: Option<&'static str>) -> Result<Option<Str
     Ok(Some(resp.text().await?))
 }
 
-#[expect(clippy::expect_used, reason = "static regex is valid")]
-static NEXT_DATA: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>"#)
-        .expect("static regex is valid")
-});
+static NEXT_DATA: Lazy<Regex> = lazy_regex::lazy_regex!(
+    r#"(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>"#
+);
 
 fn hours(seconds: Option<f64>) -> u32 {
     seconds
@@ -115,13 +113,9 @@ static GOG_TIME: Lazy<[Regex; 3]> = Lazy::new(|| {
         .expect("static regex is valid")
     })
 });
-#[expect(clippy::expect_used, reason = "static regex is valid")]
-static GOG_ID: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r#"<a target="_blank" href="https://howlongtobeat.com/game/(\d+)">HowLongToBeat</a>"#,
-    )
-    .expect("static regex is valid")
-});
+static GOG_ID: Lazy<Regex> = lazy_regex::lazy_regex!(
+    r#"<a target="_blank" href="https://howlongtobeat.com/game/(\d+)">HowLongToBeat</a>"#
+);
 
 /// Parse the HLTB box of a GOG store page. All three times and the link are
 /// required.

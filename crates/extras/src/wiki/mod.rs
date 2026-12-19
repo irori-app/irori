@@ -138,9 +138,7 @@ impl WikiInfo {
     }
 }
 
-#[expect(clippy::expect_used, reason = "static regex is valid")]
-static SPECIAL_CHARS: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"[:|/*?<>\\&{}%$@`!™+'"®]"#).expect("static regex is valid"));
+static SPECIAL_CHARS: Lazy<Regex> = lazy_regex::lazy_regex!(r#"[:|/*?<>\\&{}%$@`!™+'"®]"#);
 
 /// Title with characters that break wiki searches removed (`: | / * ? < > \
 /// & { } % $ @ \` ! ™ + ' " ®`).

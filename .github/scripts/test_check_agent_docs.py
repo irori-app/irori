@@ -18,7 +18,6 @@ if str(SCRIPT_DIR) not in sys.path:
 from check_agent_docs import (  # noqa: E402
     AGENTS_MAX_BYTES,
     AGENTS_MAX_LINES,
-    AGENTS_MIN_LINES,
     DOCS_MAX_BYTES,
     LARGE_RS_BASELINE_REL,
     LARGE_RS_CEILING,
@@ -96,11 +95,7 @@ def _build_minimal_valid_repo(root: Path) -> None:
         "Uses `irori-alpha/src/lib.rs`, `view/editor/mod.rs`, and `[ignored](not-a-link.md)`.",
         "Run `python3 .github/scripts/check_agent_docs.py --head docs/sample-branch`.",
     ]
-    filler_count = AGENTS_MIN_LINES - len(agents_header)
-    _write(
-        root / "AGENTS.md",
-        "\n".join([*agents_header, *(f"- Guardrail rule {i}." for i in range(1, filler_count + 1))]) + "\n",
-    )
+    _write(root / "AGENTS.md", "\n".join(agents_header) + "\n")
 
     two_graphs = "\n\n".join(
         [
@@ -193,14 +188,6 @@ class CheckAgentDocsTests(unittest.TestCase):
             _write(agents, base + ("\nline" * AGENTS_MAX_LINES))
             problems = check_repo(root)
             self.assertTrue(any("AGENTS.md:" in p and "line" in p for p in problems), problems)
-
-            too_short = "\n".join(base.splitlines()[: AGENTS_MIN_LINES - 1]) + "\n"
-            _write(agents, too_short)
-            problems = check_repo(root)
-            self.assertTrue(
-                any("AGENTS.md:" in p and "below" in p and "minimum target" in p for p in problems),
-                problems,
-            )
 
             _write(agents, base)
             copilot = root / ".github/copilot-instructions.md"

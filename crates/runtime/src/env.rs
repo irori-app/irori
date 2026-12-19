@@ -403,10 +403,8 @@ pub struct WineEnvInput<'a> {
 }
 
 /// Old GE builds that misbehave with Steam's virtual gamepad variable.
-#[expect(clippy::expect_used, reason = "valid regex")]
-static OLD_GE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(GE|Wine|Proton)-(Proton[7-8]|[4-7].*-GE|GE-4.[0-9]*)").expect("valid regex")
-});
+static OLD_GE: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"(GE|Wine|Proton)-(Proton[7-8]|[4-7].*-GE|GE-4.[0-9]*)");
 
 /// Wine/Proton specific variables (Heroic's `setupWineEnvVars`).
 pub fn wine_env(input: &WineEnvInput<'_>) -> EnvMap {

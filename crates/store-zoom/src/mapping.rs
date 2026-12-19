@@ -150,9 +150,8 @@ pub fn disk_name(f: &ZoomFile) -> String {
         .unwrap_or_else(|| format!("zoom-file-{}", irori_core::paths::sanitize(&f.id)))
 }
 
-#[expect(clippy::expect_used, reason = "version regex")]
 static VERSION_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)(?:^|[_\-\s(v])v?(\d+(?:\.\d+)+[a-z]?)").expect("version regex"));
+    lazy_regex::lazy_regex!(r"(?i)(?:^|[_\-\s(v])v?(\d+(?:\.\d+)+[a-z]?)");
 
 /// Version label guessed from installer names (`setup_game_1.2.3.exe` → `1.2.3`).
 pub fn guess_version(files: &[ZoomFile]) -> Option<String> {
