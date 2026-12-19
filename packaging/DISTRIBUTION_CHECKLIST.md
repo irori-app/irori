@@ -147,7 +147,7 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 
 | Permission | Technical justification |
 | --- | --- |
-| `--share=ipc`, `--socket=wayland`, `--socket=fallback-x11`, `--socket=pulseaudio` | Native GPUI Vulkan rendering on Wayland/X11 and audio playback for launched games and Big Picture soundscape. |
+| `--share=ipc`, `--socket=wayland`, `--socket=x11`, `--socket=pulseaudio` | Native GPUI Vulkan rendering on Wayland/X11, XWayland access required by Wine/Proton games and third-party Windows launchers on Wayland sessions (matching Heroic, Lutris, Bottles, and Faugus), and audio playback for launched games and Big Picture soundscape. |
 | `--share=network` | Store APIs, game downloads, cloud saves, artwork, and Proton/Wine/emulator updates. |
 | `--device=dri`, `--device=input`, `--device-if=all:!has-input-device` | Vulkan GPU rendering and evdev/hidraw gamepad access (`gilrs`) for Big Picture and launched games, falling back to `all` only on Flatpak versions without `has-input-device`. |
 | `--allow=multiarch`, `--allow=per-app-dev-shm` | Required for 32-bit Wine/Proton prefixes (`Compat.i386` + `GL32`) and shared memory used by games. |
@@ -165,8 +165,8 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 - [x] `desktop-file-validate packaging/app.irori.Irori.desktop` passes
 - [x] `appstreamcli validate --pedantic --explain packaging/linux/app.irori.Irori.metainfo.xml` passes
 - [x] Offline build via `flathub-build` (`org.flatpak.Builder --sandbox`) succeeds with `cargo-sources.json`
-- [x] `flatpak-builder-lint` on `appstream`, `manifest`, and `repo` passes with zero errors (no `org.freedesktop.Flatpak` talk-name; users who want host emulators or host tools can add a manual Flatpak override)
-- [ ] Confirm reviewer sign-off on `org.kde.KWin`
+- [x] `flatpak-builder-lint` on `appstream`, `manifest`, and `repo` passes with zero errors (warning only: `finish-args-contains-both-x11-and-wayland`; no `org.freedesktop.Flatpak` talk-name, and users who want host emulators or host tools can add a manual Flatpak override)
+- [ ] Confirm reviewer sign-off on `finish-args-contains-both-x11-and-wayland` (`--socket=x11` for Wine/Proton XWayland) and `org.kde.KWin`
 ```
 
 #### Flathub verified badge and Bazzite Curated (`ublue-os/flatpak-tracker`)
