@@ -426,14 +426,11 @@ impl BigPictureView {
 /// Which divided group of its tab `row` sits in.
 fn row_group(tab: QuickTab, row: &QuickRow) -> u8 {
     match (tab, row) {
-        (QuickTab::Menu, QuickRow::Menu(_)) => 1,
+        (QuickTab::Menu, QuickRow::Menu(_) | QuickRow::LaunchSplash) => 1,
         (QuickTab::Menu, QuickRow::OfflineMode | QuickRow::RefreshLibrary) => 2,
         (
             QuickTab::Audio,
-            QuickRow::AudioOutput
-            | QuickRow::AudioNavSounds
-            | QuickRow::AudioStartupIntro
-            | QuickRow::AudioLaunchSplash,
+            QuickRow::AudioOutput | QuickRow::AudioNavSounds | QuickRow::AudioStartupIntro,
         ) => 1,
         (QuickTab::Controllers, QuickRow::DisconnectController(_, _)) => 1,
         _ => 0,

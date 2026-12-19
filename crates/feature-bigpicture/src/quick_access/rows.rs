@@ -104,7 +104,7 @@ fn danger_spec(id: String, icon: IconName, label: SharedString) -> RowSpec {
 /// The rows on how Big Picture presents itself: its boot intro and the
 /// splash while a game launches.
 fn presentation_spec(row: &QuickRow, prefs: &BigPicturePrefs) -> RowSpec {
-    if *row == QuickRow::AudioLaunchSplash {
+    if *row == QuickRow::LaunchSplash {
         return stepper_val(
             "bp-qa-launch-splash",
             IconName::Image,
@@ -319,7 +319,7 @@ impl BigPictureView {
                 "sounds",
                 nav_sounds_label(settings.big_picture.sounds),
             ),
-            QuickRow::AudioStartupIntro | QuickRow::AudioLaunchSplash => {
+            QuickRow::AudioStartupIntro | QuickRow::LaunchSplash => {
                 presentation_spec(row, &settings.big_picture)
             }
             QuickRow::GlyphStyle => stepper_val(

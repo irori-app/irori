@@ -4493,11 +4493,21 @@ fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     use crate::quick_access::{QuickRow, QuickTab};
     use irori_core::big_picture_prefs::LaunchSplashLayout;
     let (handle, view) = open(cx);
+    // With the other rows on how Big Picture looks, not under Audio.
     view.update(cx, |v, _| v.quick_tab = QuickTab::Audio);
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
-    let intro = rows.iter().position(|r| *r == QuickRow::AudioStartupIntro);
-    let splash = rows.iter().position(|r| *r == QuickRow::AudioLaunchSplash);
-    assert_eq!(splash, intro.map(|i| i + 1), "right under the boot intro");
+    assert!(!rows.contains(&QuickRow::LaunchSplash));
+    view.update(cx, |v, _| v.quick_tab = QuickTab::Menu);
+    let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
+    let size = rows
+        .iter()
+        .position(|r| matches!(r, QuickRow::Menu(crate::model::MenuItem::InterfaceSize(_))));
+    let splash = rows.iter().position(|r| *r == QuickRow::LaunchSplash);
+    assert_eq!(
+        splash,
+        size.map(|i| i + 1),
+        "right under the interface size"
+    );
 
     let layout = |cx: &TestAppContext| {
         cx.read(|cx| models(cx).settings.read(cx).app.big_picture.launch_splash)
@@ -4515,7 +4525,7 @@ fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| {
-                v.change_quick_row(QuickRow::AudioLaunchSplash, step, window, cx);
+                v.change_quick_row(QuickRow::LaunchSplash, step, window, cx);
             });
         })
         .unwrap();
@@ -4528,7 +4538,7 @@ fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     // Confirm opens the list of the three choices instead.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {
-            v.activate_quick_row(QuickRow::AudioLaunchSplash, window, cx);
+            v.activate_quick_row(QuickRow::LaunchSplash, window, cx);
         });
     })
     .unwrap();

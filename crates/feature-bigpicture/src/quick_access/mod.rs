@@ -81,7 +81,7 @@ pub(crate) enum QuickRow {
     AudioOutput,
     AudioNavSounds,
     AudioStartupIntro,
-    AudioLaunchSplash,
+    LaunchSplash,
     GlyphStyle,
     ConfirmButton,
     HidePointer,
