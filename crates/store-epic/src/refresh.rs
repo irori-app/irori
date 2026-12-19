@@ -683,4 +683,77 @@ mod tests {
         fx.store.refresh(false).await.unwrap();
         assert!(fx.store.game("Beta").unwrap().is_installed);
     }
+
+    /// EGL 2 deletes v1's `.item` records and logs its installs in
+    /// `installations.jsonl`: a game installed there must still show up as
+    /// installed, and Irori must never write into EGL 2's folder.
+    #[tokio::test]
+    async fn linked_egl2_folder_imports_and_drops_installs() {
+        let fx = RefreshFixture::start().await;
+        fx.store.refresh(false).await.unwrap();
+
+        let egl2 = fx.root.join("com.epicgames.eglv2");
+        std::fs::create_dir_all(&egl2).unwrap();
+        let install_dir = fx.root.join("install-Alpha");
+        let egstore = egl::egstore_dir(&install_dir);
+        std::fs::create_dir_all(&egstore).unwrap();
+        let bytes = Manifest::new("Alpha".into(), "1.0".into())
+            .to_bytes()
+            .unwrap();
+        std::fs::write(egstore.join("GUID-ALPHA.manifest"), &bytes).unwrap();
+        let line = |app: &str, version: &str, complete: bool| {
+            json!({
+                "installationId": format!("GUID-{}", app.to_uppercase()),
+                "complete": complete,
+                "dir": fx.root.join(format!("install-{app}")).to_string_lossy(),
+                "platform": "Windows",
+                "namespace": "ns1",
+                "itemId": format!("cat-{}", app.to_lowercase()),
+                "artifactId": app,
+                "version": version,
+                "tags": [""],
+                "launchCommand": "",
+                "launchExecutable": "Game.exe"
+            })
+            .to_string()
+        };
+        let log = egl2.join(egl::V2_INSTALLATIONS);
+        let header = r#"{"version":1,"writtenAt":"2026-12-17T16:52:54Z","entries":3}"#;
+        std::fs::write(
+            &log,
+            [
+                header.to_string(),
+                line("Alpha", "1.0", false),
+                line("Alpha", "1.0", true),
+                line("Beta", "2.0", true),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        fx.settings.lock().egs_linked_path = egl2.to_string_lossy().into_owned();
+
+        fx.store.refresh(false).await.unwrap();
+        let alpha = fx.store.game("Alpha").unwrap();
+        assert!(alpha.is_installed);
+        assert_eq!(
+            alpha.title, "Alpha Game",
+            "EGL 2 has no title: the library's"
+        );
+        assert!(fx.store.game("Beta").is_none(), "Beta is not owned");
+        let written: Vec<_> = std::fs::read_dir(&egl2)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            written,
+            [egl::V2_INSTALLATIONS],
+            "EGL 2's folder is read only"
+        );
+
+        // Uninstalled in EGL 2: gone from the log and from disk.
+        std::fs::write(&log, header).unwrap();
+        std::fs::remove_dir_all(&install_dir).unwrap();
+        fx.store.refresh(false).await.unwrap();
+        assert!(!fx.store.game("Alpha").unwrap().is_installed);
+    }
 }
