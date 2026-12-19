@@ -99,6 +99,7 @@ version = "0.13"
 features = [
     "async-io",
     "inhibit",
+    "notification",
     "open_uri",
     "file_chooser",
     "settings",

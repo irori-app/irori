@@ -155,8 +155,7 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 | `--filesystem=~/.var/app/com.valvesoftware.Steam` | Read and sync Flatpak Steam libraries, shortcuts, playtime, and userdata (`--filesystem=home` excludes `~/.var/app`). |
 | `--filesystem=~/.var/app/{com.heroicgameslauncher.hgl,net.lutris.Lutris,io.github.Faugus.faugus-launcher,com.usebottles.bottles}:ro` | Read-only library import and discovery from other Flatpak game launchers. |
 | `--talk-name=org.freedesktop.Flatpak` | Required by `crates/core/src/host.rs` (`flatpak-spawn --host`) to launch host-installed Steam, Lutris, Ludusavi, system Wine/umu, and native emulators, matching the exception granted to other game launchers (Heroic, Lutris, Bottles). |
-| `--talk-name=org.freedesktop.Notifications` | Desktop notifications sent via `notify-rust` (`crates/gpui-pre-linux/src/linux/system_notifications.rs`). |
-| `--talk-name=org.kde.StatusNotifierWatcher` | System tray icon via `ksni` (`crates/irori/src/tray.rs`). |
+| `--talk-name=org.kde.StatusNotifierWatcher` | System tray icon via `ksni` (`crates/irori/src/tray.rs`). Desktop notifications use `org.freedesktop.portal.Notification` via `ashpd` (`crates/gpui-pre-linux/src/linux/system_notifications.rs`) without extra talk-names. |
 | `--talk-name=org.freedesktop.secrets` | Encrypted storage of store authentication keys via `secret-service` (`crates/secrets/src/os_keyring.rs`). |
 | `--system-talk-name=org.freedesktop.login1` | System power/session queries and Big Picture power actions (`crates/services/src/power/linux.rs`, `crates/gpui-pre-linux/src/linux/platform.rs`). Sleep inhibition uses `org.freedesktop.portal.Inhibit` without extra talk-names. |
 | `--talk-name=org.gnome.SessionManager`, `org.kde.Shutdown`, `org.kde.ksmserver`, `org.xfce.SessionManager` | Big Picture log-out menu integration across GNOME/MATE/Cinnamon, KDE Plasma, and Xfce (`crates/services/src/power/linux.rs`). |

@@ -18,6 +18,7 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertNotIn("rename-desktop-file:", manifest)
         self.assertNotIn("rename-icon:", manifest)
         self.assertNotIn("--filesystem=xdg-data/applications", manifest)
+        self.assertNotIn("--talk-name=org.freedesktop.Notifications", manifest)
         self.assertNotIn("--talk-name=org.freedesktop.ScreenSaver", manifest)
         self.assertNotIn("--talk-name=org.freedesktop.PowerManagement.Inhibit", manifest)
         self.assertNotIn("--talk-name=org.kde.KWin.ScreenShot2", manifest)
