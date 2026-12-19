@@ -164,6 +164,7 @@ impl OverlayPanel {
             HoveredShortcutRow::Screenshot => "screenshot",
             HoveredShortcutRow::Moment => "moment",
             HoveredShortcutRow::Volume => "volume",
+            HoveredShortcutRow::Osk => "osk",
             HoveredShortcutRow::Replay => "replay",
         })
     }
@@ -395,6 +396,11 @@ impl OverlayPanel {
                 "overlay-chord-clip",
                 HoveredShortcutRow::Replay,
             ),
+            OverlayChordAction::Osk => (
+                "overlay-row-osk",
+                "overlay-chord-osk",
+                HoveredShortcutRow::Osk,
+            ),
         };
         let c = UiColors::of(cx);
         let ctrl = render_single_chord_dropdown(chord_id, action, ctx.1, ctx.0, cx);
@@ -560,6 +566,7 @@ impl OverlayPanel {
                     (vol_action, vol_ctrl, muted_dash(c)),
                     cx,
                 ),
+                self.single_chord_row(OverlayChordAction::Osk, muted_dash(c), row_ctx, cx),
             ])
             .opt_row(replay_row)
             .opt_row(commands);

@@ -45,6 +45,7 @@ pub(crate) mod row_helpers;
 mod sound;
 mod spotlight;
 mod system;
+mod system_hub;
 pub(crate) mod tab_rail;
 mod tile;
 mod uninstall_sheet;
@@ -458,6 +459,14 @@ pub(crate) enum Overlay {
     PowerMenu {
         ix: usize,
     },
+    /// 10-foot Display selector sheet.
+    DisplaySheet,
+    /// 10-foot Wi-Fi sheet with docked masked OSK.
+    WifiSheet,
+    /// 10-foot Bluetooth sheet with paired/nearby devices and battery pills.
+    BluetoothSheet,
+    /// Compose & Send in-game OSK modal.
+    GameOsk,
     /// "Power off this computer?" and the like, the same way.
     Power {
         action: irori_services::PowerAction,
@@ -556,6 +565,7 @@ pub struct BigPictureView {
     pub(crate) perf_studio: Option<perf_studio::PerfStudioState>,
     pub(crate) hud_customizer: Option<perf_studio::hud_customizer::HudCustomizerState>,
     pub(crate) picker: Option<picker::PickerState>,
+    pub(crate) system_hub: system_hub::SystemHubState,
     applied_zoom: Option<f32>,
     last_viewport_h: f32,
     rows: Vec<Row>,
@@ -636,94 +646,7 @@ pub struct BigPictureView {
 /// A library revision and the user data it was read with, by identity.
 type ShowKey = (u64, usize, usize);
 
-/// Page focus snapshot inside [`NavKey`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PageNavKey {
-    id: GameId,
-    view: PageView,
-    zone: HeroZone,
-    bar_ix: usize,
-    opt_tab: OptionsTab,
-    opt_focus: OptionsFocus,
-    opt_ix: usize,
-    ach_focus: AchFocus,
-    ach_rail_ix: usize,
-    ach_ix: usize,
-    news_focus: NewsFocus,
-    news_ix: usize,
-    lightbox: Option<usize>,
-}
-
-/// Where the focus is and what is open, for the navigation sounds.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct NavKey {
-    tab: Tab,
-    quick_tab: crate::quick_access::QuickTab,
-    page: Option<PageNavKey>,
-    flags: (bool, bool, bool),
-    overlay: Option<Overlay>,
-    picker_ix: Option<usize>,
-    welcome: Option<welcome::WelcomeState>,
-    empty_ix: usize,
-    grid: FocusGrid,
-    home_focus: HomeFocus,
-    library_focus: LibraryFocus,
-    library_ix: usize,
-}
-
-/// Snapshot of modal/keyboard/tab state for transition-aware tactile cues.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(super) struct NavSnap {
-    pub(super) osk_or_search: bool,
-    pub(super) has_overlay: bool,
-    pub(super) overlay_is_modal: bool,
-    pub(super) perf_tab: Option<perf_studio::PerfTab>,
-}
-
-/// Choose the tactile sound for a gamepad/keyboard input by comparing state
-/// before and after routing:
-/// - opening/closing the virtual keyboard or search bar -> `KeyboardOpen` / `MenuClose`
-/// - opening/closing the sidebar or a modal overlay -> `MenuOpen` / `MenuClose`
-/// - switching tabs or Performance Studio panes -> `Tab`
-/// - moving focus -> `Move`; hitting a boundary/edge -> `Bump`
-/// - closing a page/panel -> `Back`; confirming an item -> `Confirm`
-pub(super) fn resolve_nav_cue(
-    input: GamepadInput,
-    before: &NavSnap,
-    after: &NavSnap,
-    changed: bool,
-    editing: bool,
-) -> Option<crate::nav_sound::Cue> {
-    use crate::nav_sound::Cue;
-    if !before.osk_or_search && after.osk_or_search {
-        return Some(Cue::KeyboardOpen);
-    }
-    if before.osk_or_search && !after.osk_or_search {
-        return Some(Cue::MenuClose);
-    }
-    if (!before.has_overlay && after.has_overlay)
-        || (!before.overlay_is_modal && after.overlay_is_modal)
-    {
-        return Some(Cue::MenuOpen);
-    }
-    if before.has_overlay && !after.has_overlay {
-        return Some(Cue::MenuClose);
-    }
-    if before.perf_tab.is_some() && after.perf_tab.is_some() && before.perf_tab != after.perf_tab {
-        return Some(Cue::Tab);
-    }
-    match input {
-        GamepadInput::Confirm | GamepadInput::Alt => Some(Cue::Confirm),
-        GamepadInput::Search | GamepadInput::Menu | GamepadInput::Guide if changed => {
-            Some(Cue::MenuOpen)
-        }
-        GamepadInput::Back if changed => Some(Cue::Back),
-        GamepadInput::PrevPage | GamepadInput::NextPage if changed => Some(Cue::Tab),
-        input if input.is_directional() && (changed || editing) => Some(Cue::Move),
-        input if input.is_directional() => Some(Cue::Bump),
-        _ => None,
-    }
-}
+use sound::{NavKey, NavSnap, PageNavKey, resolve_nav_cue};
 
 /// The current time in the interface language's usual clock format.
 pub(crate) fn clock_text() -> SharedString {
@@ -888,6 +811,12 @@ impl BigPictureView {
                 intro.cleanup(cx);
             }
             restore_minimized_on_blur(cx);
+            if this.system_hub.bt_scanning {
+                this.system_hub.bt_scanning = false;
+                let b = irori_ui::backend(cx);
+                irori_ui::run(cx, async move { b.bluetooth_set_discovery(false).await }).detach();
+            }
+            this.system_hub.clear_wifi_prompt();
         })
         .detach();
         let mut this = Self {
@@ -912,6 +841,7 @@ impl BigPictureView {
             perf_studio: None,
             hud_customizer: None,
             picker: None,
+            system_hub: system_hub::SystemHubState::default(),
             applied_zoom: Some(initial_zoom),
             last_viewport_h: initial_h,
             rows: Vec::new(),
@@ -1052,6 +982,8 @@ impl BigPictureView {
         self.file_picker = None;
         self.mod_store = None;
         self.media_activity = None;
+        self.system_hub.clear_wifi_prompt();
+        self.system_hub.confirm_close_window = None;
     }
 
     fn focus_game_in_rows(&mut self, id: &GameId) -> bool {
@@ -1469,7 +1401,10 @@ impl Render for BigPictureView {
         if crate::overlay::take_pending_ingame_return(cx) {
             self.intro = None;
             self.menu_guard_until = Some(std::time::Instant::now() + Duration::from_millis(900));
-            if let Some(running_id) = crate::overlay::running_game(cx)
+            if crate::overlay::take_pending_compose_osk(cx) {
+                self.close_all_modals();
+                self.open_game_osk_modal(cx);
+            } else if let Some(running_id) = crate::overlay::running_game(cx)
                 .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
             {
                 self.return_home_for_running_game(running_id, cx);
@@ -1479,6 +1414,14 @@ impl Render for BigPictureView {
                 self.tab = Tab::Home;
                 self.home_focus = HomeFocus::Games;
                 self.after_focus_change(cx);
+            }
+            self.focus.focus(window, cx);
+        } else if crate::overlay::take_pending_compose_osk(cx) {
+            self.intro = None;
+            if self.overlay == Some(Overlay::GameOsk) {
+                self.overlay = None;
+            } else {
+                self.open_game_osk_modal(cx);
             }
             self.focus.focus(window, cx);
         }

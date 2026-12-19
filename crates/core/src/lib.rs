@@ -38,6 +38,7 @@ pub mod program_kind;
 pub mod relocation;
 pub mod review_scores;
 pub mod runner;
+pub mod session_config;
 pub mod settings;
 pub mod status;
 pub mod store;

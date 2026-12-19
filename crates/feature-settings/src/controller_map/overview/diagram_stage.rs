@@ -270,6 +270,10 @@ impl ButtonMapPanel {
                 if hovered { c.fg } else { c.muted },
                 "settings.controller_map.overview.tap_big_picture_guide",
             ))
+            .child(crate::widgets::neutral_pill_tag(
+                t("settings.controller_map.overview.fixed"),
+                cx,
+            ))
     }
 
     fn render_nav_binding_card(

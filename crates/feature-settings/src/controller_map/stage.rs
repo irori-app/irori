@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex};
+use gpui_kit::component::{
+    Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
@@ -230,7 +232,25 @@ impl ButtonMapPanel {
                 r.child(self.render_cal_header_badges(live, selected_pad.is_some(), cx))
             });
 
-        let arena: AnyElement = if is_test {
+        let has_pad = selected_pad.is_some();
+        let arena: AnyElement = if is_test && !has_pad {
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .py_6()
+                .px_4()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .max_w(rems(32.0))
+                        .text_sm()
+                        .text_center()
+                        .text_color(c.muted)
+                        .child(t("settings.controller_map.cal.no_pad")),
+                )
+                .into_any_element()
+        } else if is_test {
             wrap_row()
                 .w_full()
                 .min_w_0()
@@ -253,7 +273,9 @@ impl ButtonMapPanel {
                 .into_any_element()
         };
 
-        let dock = if is_test {
+        let dock = if is_test && !has_pad {
+            div().into_any_element()
+        } else if is_test {
             self.render_cal_buttons_dock(live, shown, cx)
         } else {
             self.render_games_dock(prefs, pad, shown, cx)
@@ -270,7 +292,7 @@ impl ButtonMapPanel {
             .child(arena)
             .child(dock);
 
-        if is_test {
+        if is_test && has_pad {
             col()
                 .gap_3()
                 .child(hero_card)

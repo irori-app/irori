@@ -31,6 +31,7 @@ pub(super) enum HoveredShortcutRow {
     Screenshot,
     Moment,
     Volume,
+    Osk,
     Replay,
 }
 
@@ -42,19 +43,21 @@ pub(super) struct PreviewInput<'a> {
     pub svg_w: f32,
 }
 
-const ALL_ROWS: [HoveredShortcutRow; 6] = [
+const ALL_ROWS: [HoveredShortcutRow; 7] = [
     HoveredShortcutRow::OpenWith,
     HoveredShortcutRow::Switch,
     HoveredShortcutRow::Screenshot,
     HoveredShortcutRow::Moment,
     HoveredShortcutRow::Volume,
+    HoveredShortcutRow::Osk,
     HoveredShortcutRow::Replay,
 ];
 
-const ROW_PRIORITY: [HoveredShortcutRow; 6] = [
+const ROW_PRIORITY: [HoveredShortcutRow; 7] = [
     HoveredShortcutRow::Screenshot,
     HoveredShortcutRow::Moment,
     HoveredShortcutRow::Volume,
+    HoveredShortcutRow::Osk,
     HoveredShortcutRow::Replay,
     HoveredShortcutRow::Switch,
     HoveredShortcutRow::OpenWith,
@@ -88,6 +91,7 @@ fn parts_for_row(row: HoveredShortcutRow, hold: HoldButton, overlay: &OverlayPre
         }
         HoveredShortcutRow::Screenshot => chord(OverlayChordAction::Screenshot),
         HoveredShortcutRow::Moment => chord(OverlayChordAction::Moment),
+        HoveredShortcutRow::Osk => chord(OverlayChordAction::Osk),
         HoveredShortcutRow::Replay => chord(OverlayChordAction::Clip),
         HoveredShortcutRow::Volume => {
             if let Some(mode) = overlay.volume_chord_mode() {
@@ -185,6 +189,7 @@ fn hovered_caption(
         }
         HoveredShortcutRow::Screenshot => chord(OverlayChordAction::Screenshot),
         HoveredShortcutRow::Moment => chord(OverlayChordAction::Moment),
+        HoveredShortcutRow::Osk => chord(OverlayChordAction::Osk),
         HoveredShortcutRow::Replay => chord(OverlayChordAction::Clip),
     }
 }

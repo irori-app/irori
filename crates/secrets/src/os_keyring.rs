@@ -15,14 +15,26 @@ pub(crate) struct OsKeyring;
 
 impl Keyring for OsKeyring {
     fn get(&self) -> Result<Option<String>> {
-        #[cfg(target_os = "linux")]
-        unlock_default_collection()?;
-        map_get_result(entry()?.get_password())
+        self.get_with_prompt(true)
     }
 
     fn set(&self, key: &str) -> Result<()> {
+        self.set_with_prompt(key, true)
+    }
+
+    fn get_with_prompt(&self, allow_prompt: bool) -> Result<Option<String>> {
         #[cfg(target_os = "linux")]
-        unlock_default_collection()?;
+        unlock_default_collection(allow_prompt)?;
+        #[cfg(not(target_os = "linux"))]
+        let _ = allow_prompt;
+        map_get_result(entry()?.get_password())
+    }
+
+    fn set_with_prompt(&self, key: &str, allow_prompt: bool) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        unlock_default_collection(allow_prompt)?;
+        #[cfg(not(target_os = "linux"))]
+        let _ = allow_prompt;
         entry()?.set_password(key).context("saving the key")
     }
 }
@@ -45,7 +57,7 @@ pub(crate) fn map_get_result(result: keyring_core::Result<String>) -> Result<Opt
 /// for locked collections instead of listing locked items, which otherwise
 /// looks like `NoEntry`.
 #[cfg(target_os = "linux")]
-fn unlock_default_collection() -> Result<()> {
+fn unlock_default_collection(allow_prompt: bool) -> Result<()> {
     use secret_service::blocking::SecretService;
     use secret_service::{EncryptionType, Error as SsError};
 
@@ -60,6 +72,9 @@ fn unlock_default_collection() -> Result<()> {
         .is_locked()
         .context("checking whether the default keyring collection is locked")?
     {
+        if !allow_prompt {
+            anyhow::bail!("the default keyring collection is locked (interactive unlock deferred)");
+        }
         collection
             .unlock()
             .context("unlocking the default keyring collection")?;

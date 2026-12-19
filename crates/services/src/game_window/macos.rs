@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use anyhow::{Result, bail};
 use irori_core::process::{self, CommandSpec, RunOptions};
 
-use super::{Minimized, Raised};
+use super::{Minimized, OpenWindow, Raised, WindowRef, parse_macos_windows};
 use crate::audio::{GameProcess, session_pids};
 use crate::follow::Proc;
 
@@ -113,6 +113,64 @@ pub(super) async fn minimize(game: GameProcess) -> Result<Minimized> {
     } else {
         Minimized::NoWindow
     })
+}
+
+pub(super) async fn list_open() -> Vec<OpenWindow> {
+    let script = concat!(
+        "tell application \"System Events\"\n",
+        "set sep to character id 31\n",
+        "set outLines to {}\n",
+        "repeat with p in (every application process whose background only is false)\n",
+        "try\n",
+        "set end of outLines to ((unix id of p as text) & sep & (name of p as text) & sep & (frontmost of p as text))\n",
+        "end try\n",
+        "end repeat\n",
+        "set AppleScript's text item delimiters to linefeed\n",
+        "return outLines as text\n",
+        "end tell"
+    );
+    let spec = CommandSpec::new("/usr/bin/osascript").arg("-e").arg(script);
+    let Ok(out) = process::run(&spec, RunOptions::default()).await else {
+        return Vec::new();
+    };
+    if !out.success() {
+        return Vec::new();
+    }
+    parse_macos_windows(&out.stdout, std::process::id())
+}
+
+pub(super) async fn focus_open(id: &WindowRef) -> Result<()> {
+    let WindowRef::MacApp(pid) = *id else {
+        bail!("unsupported window reference for macOS");
+    };
+    let spec = CommandSpec::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script(&[pid]));
+    let out = process::run(&spec, RunOptions::default()).await?;
+    if !out.success() {
+        bail!("osascript: {}", out.error_summary());
+    }
+    Ok(())
+}
+
+pub(super) async fn close_open(id: &WindowRef) -> Result<()> {
+    let WindowRef::MacApp(pid) = *id else {
+        bail!("unsupported window reference for macOS");
+    };
+    let quit_script = format!(
+        "tell application \"System Events\"\n\
+         set targetName to name of (first process whose unix id is {pid})\n\
+         end tell\n\
+         tell application targetName to quit"
+    );
+    let spec = CommandSpec::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(quit_script);
+    let out = process::run(&spec, RunOptions::default()).await?;
+    if !out.success() {
+        bail!("osascript: {}", out.error_summary());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

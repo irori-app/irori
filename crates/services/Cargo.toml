@@ -64,21 +64,28 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "g
 # in the lockfile through ashpd with the same async-io backend.
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 # The clip and screenshot keys on X11 sessions without the portal (XGrabKey),
-# at the version GPUI already builds; the pure-Rust connection, no libxcb.
-x11rb = { version = "0.13.1", default-features = false }
+# plus XTest key injection for the in-game OSK; pure-Rust connection, no libxcb.
+x11rb = { version = "0.13.1", default-features = false, features = ["xtest"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
+    # Bluetooth device enumeration (`bluetooth`).
+    "Win32_Devices_Bluetooth",
     # Hiding a graphics card from a game (`gpu_hide`): Configuration Manager.
     "Win32_Devices_DeviceAndDriverInstallation",
     # The displays, their modes and HDR (`displays`).
     "Win32_Devices_Display",
     "Win32_Foundation",
+    # Filtering cloaked UWP ghost windows (`game_window`).
+    "Win32_Graphics_Dwm",
     # The in-game overlay's screenshot (GDI, the game's monitor).
     "Win32_Graphics_Gdi",
     # Windows game sandbox (`windows_sandbox`): local account, scoped ACLs,
     # named pipe secret handoff, Job Object + IOCP, WFP firewall, and process launch.
     "Win32_NetworkManagement_NetManagement",
+    # Native Win32 Wi-Fi management (`wifi`, locale-independent, zero subprocesses).
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
     "Win32_NetworkManagement_WindowsFilteringPlatform",
     "Win32_Networking_WinSock",
     "Win32_Security",
@@ -95,6 +102,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Shutdown",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
+    # In-game OSK Unicode key injection (`text_inject`: `SendInput`).
+    "Win32_UI_Input_KeyboardAndMouse",
     # Storage cleanups move items to the Recycle Bin (`trash`).
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

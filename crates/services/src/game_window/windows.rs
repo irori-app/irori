@@ -8,15 +8,17 @@
 
 use std::collections::HashSet;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindow, ShowWindowAsync,
+    EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SW_MINIMIZE, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, ShowWindowAsync, WM_CLOSE,
 };
 
-use super::{Minimized, Raised, first_window_of};
+use super::{Minimized, OpenWindow, Raised, WindowRef, first_window_of};
 use crate::audio::{GameProcess, session_pids};
 use crate::follow::Proc;
 
@@ -130,4 +132,99 @@ pub(super) async fn minimize(game: GameProcess) -> Result<Minimized> {
     irori_core::task::spawn_blocking(move || minimize_now(&game))
         .await
         .context("The game's window couldn't be looked for")
+}
+
+fn is_cloaked(window: HWND) -> bool {
+    let mut cloaked: u32 = 0;
+    // SAFETY: `DwmGetWindowAttribute` writes at most `size_of::<u32>()` bytes
+    // into `cloaked` when `DWMWA_CLOAKED` is queried.
+    let hr = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED as u32,
+            &mut cloaked as *mut u32 as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    hr >= 0 && cloaked != 0
+}
+
+fn window_title(window: HWND) -> String {
+    // SAFETY: `GetWindowTextLengthW` and `GetWindowTextW` only read the
+    // window's title into our owned UTF-16 buffer.
+    unsafe {
+        let len = GetWindowTextLengthW(window);
+        if len <= 0 {
+            return String::new();
+        }
+        let mut buf = vec![0u16; (len as usize) + 1];
+        let copied = GetWindowTextW(window, buf.as_mut_ptr(), buf.len() as i32);
+        if copied <= 0 {
+            return String::new();
+        }
+        let slice = buf.get(..(copied as usize).min(buf.len())).unwrap_or(&[]);
+        String::from_utf16_lossy(slice).trim().to_string()
+    }
+}
+
+fn list_open_now() -> Vec<OpenWindow> {
+    let own_pid = std::process::id();
+    // SAFETY: `GetForegroundWindow` has no preconditions.
+    let front = unsafe { GetForegroundWindow() } as usize;
+    let mut out = Vec::new();
+    for (hwnd_val, pid) in top_windows() {
+        let hwnd = hwnd_val as HWND;
+        if is_cloaked(hwnd) {
+            continue;
+        }
+        let title = window_title(hwnd);
+        if title.is_empty() {
+            continue;
+        }
+        out.push(OpenWindow {
+            id: WindowRef::Win32(hwnd_val),
+            app: title.clone(),
+            title,
+            pid: Some(pid),
+            focused: hwnd_val == front,
+            is_irori: pid == own_pid,
+        });
+    }
+    out
+}
+
+pub(super) async fn list_open() -> Vec<OpenWindow> {
+    irori_core::task::spawn_blocking(list_open_now)
+        .await
+        .unwrap_or_default()
+}
+
+pub(super) async fn focus_open(id: &WindowRef) -> Result<()> {
+    let WindowRef::Win32(hwnd_val) = *id else {
+        bail!("unsupported window reference for Windows");
+    };
+    let ok = irori_core::task::spawn_blocking(move || bring_to_front(hwnd_val as HWND))
+        .await
+        .context("focusing window")?;
+    if !ok {
+        bail!("Windows kept another window in front");
+    }
+    Ok(())
+}
+
+pub(super) async fn close_open(id: &WindowRef) -> Result<()> {
+    let WindowRef::Win32(hwnd_val) = *id else {
+        bail!("unsupported window reference for Windows");
+    };
+    let ok = irori_core::task::spawn_blocking(move || {
+        // SAFETY: `PostMessageW` posts a non-blocking `WM_CLOSE` to the window
+        // handle; invalid handles simply fail with 0.
+        unsafe { PostMessageW(hwnd_val as HWND, WM_CLOSE, 0, 0) != 0 }
+    })
+    .await
+    .context("closing window")?;
+    if !ok {
+        bail!("could not request window close");
+    }
+    Ok(())
 }

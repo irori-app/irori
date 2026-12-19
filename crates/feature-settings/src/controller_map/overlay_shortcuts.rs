@@ -6,7 +6,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, Size, StyledExt as _};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
 use irori_bigpicture::gamepad::bindings::REBINDABLE;
 use irori_bigpicture::gamepad::{ControllerKind, PadButton};
@@ -16,7 +16,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 
-use crate::widgets::{CAPSULE_RADIUS, info_tip_icon};
+use crate::widgets::{CAPSULE_RADIUS, info_tip_icon, neutral_pill_tag};
 
 use super::{
     capsule_dropdown, card_box, guide_label, menu_choice, render_button_badge, render_text_keycap,
@@ -173,6 +173,7 @@ pub(crate) fn chord_action_label(action: OverlayChordAction) -> SharedString {
         OverlayChordAction::Screenshot => "settings.controller_map.overview.action_screenshot",
         OverlayChordAction::Clip => "settings.controller_map.overview.action_replay",
         OverlayChordAction::Moment => "settings.controller_map.overview.action_moment",
+        OverlayChordAction::Osk => "settings.controller_map.overview.action_osk",
     })
 }
 
@@ -205,6 +206,18 @@ fn volume_mode_menu_label(mode: VolumeChordMode, shown: ControllerKind) -> Share
     }
 }
 
+/// Locale key describing how an in-game shortcut is triggered while running
+/// inside Steam Game Mode (`SteamGamepadUI=1`), where Steam intercepts `Guide`.
+pub(crate) fn game_mode_shortcut_key(action: OverlayChordAction) -> &'static str {
+    match action {
+        OverlayChordAction::Osk => "settings.controller_map.overview.steam_osk",
+        OverlayChordAction::Screenshot => "settings.controller_map.overview.steam_screenshot",
+        OverlayChordAction::Clip | OverlayChordAction::Moment => {
+            "settings.controller_map.overview.quick_access"
+        }
+    }
+}
+
 pub(crate) fn render_single_chord_dropdown(
     id: &'static str,
     action: OverlayChordAction,
@@ -212,6 +225,12 @@ pub(crate) fn render_single_chord_dropdown(
     shown: ControllerKind,
     cx: &App,
 ) -> AnyElement {
+    if irori_core::platform::in_steam_game_mode() {
+        return div()
+            .debug_selector(move || id.to_owned())
+            .child(neutral_pill_tag(t(game_mode_shortcut_key(action)), cx))
+            .into_any_element();
+    }
     let cur = overlay
         .chord_button(action)
         .and_then(PadButton::from_any_id);
@@ -242,6 +261,15 @@ pub(crate) fn render_volume_chord_dropdown(
     shown: ControllerKind,
     cx: &App,
 ) -> AnyElement {
+    if irori_core::platform::in_steam_game_mode() {
+        return div()
+            .debug_selector(|| "overlay-chord-volume".into())
+            .child(neutral_pill_tag(
+                t("settings.controller_map.overview.quick_access"),
+                cx,
+            ))
+            .into_any_element();
+    }
     let cur = overlay.volume_chord_mode();
     let content = match cur {
         Some(mode) => guide_chord_preview(
@@ -342,6 +370,26 @@ mod tests {
         assert_eq!(
             volume_mode_glyph(VolumeChordMode::Shoulders, ControllerKind::PlayStation5).as_ref(),
             "L1 / R1"
+        );
+    }
+
+    #[test]
+    fn game_mode_shortcut_keys_point_to_steam_or_quick_access() {
+        assert_eq!(
+            game_mode_shortcut_key(OverlayChordAction::Osk),
+            "settings.controller_map.overview.steam_osk"
+        );
+        assert_eq!(
+            game_mode_shortcut_key(OverlayChordAction::Screenshot),
+            "settings.controller_map.overview.steam_screenshot"
+        );
+        assert_eq!(
+            game_mode_shortcut_key(OverlayChordAction::Clip),
+            "settings.controller_map.overview.quick_access"
+        );
+        assert_eq!(
+            game_mode_shortcut_key(OverlayChordAction::Moment),
+            "settings.controller_map.overview.quick_access"
         );
     }
 }

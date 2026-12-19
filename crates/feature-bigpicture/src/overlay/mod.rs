@@ -11,6 +11,7 @@ mod hotkey;
 pub(crate) mod level;
 pub(crate) mod model;
 mod notice;
+pub(crate) mod osk;
 pub mod support;
 mod window;
 
@@ -36,6 +37,11 @@ struct OverlayState {
     toasts_running: bool,
     toast_turn: u64,
     pending_ingame_return: bool,
+    /// Non-activating live in-game OSK window (Wayland layer-shell / X11 popup).
+    live_osk: Option<osk::LiveOsk>,
+    /// Set when the in-game OSK chord or Quick Access asks Big Picture to open
+    /// the Compose & Send modal (`Overlay::GameOsk`).
+    pending_compose_osk: bool,
 }
 
 impl Global for OverlayState {}
@@ -107,6 +113,15 @@ pub(crate) fn mark_moment(game: GameId, cx: &App) {
 pub(crate) fn take_pending_ingame_return(cx: &mut App) -> bool {
     cx.has_global::<OverlayState>()
         && std::mem::take(&mut cx.global_mut::<OverlayState>().pending_ingame_return)
+}
+
+pub(crate) fn request_compose_osk(cx: &mut App) {
+    state(cx).pending_compose_osk = true;
+}
+
+pub(crate) fn take_pending_compose_osk(cx: &mut App) -> bool {
+    cx.has_global::<OverlayState>()
+        && std::mem::take(&mut cx.global_mut::<OverlayState>().pending_compose_osk)
 }
 
 /// Switch from a running game straight to Big Picture: minimize/mute/cap the

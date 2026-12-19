@@ -1,8 +1,11 @@
 //! Row construction, live MangoHud reload, enhancer actions, and media commands
 //! for the Right Quick Access drawer.
 
+use std::collections::HashSet;
+
 use gpui_kit::{App, Context, Window};
 use irori_core::GameId;
+use irori_services::game_window::OpenWindow;
 use irori_ui::models;
 
 use super::media::{MediaCmd, spawn_media_cmd};
@@ -16,6 +19,83 @@ use crate::nav_sound::Cue;
 use crate::view::perf_studio::PerfTab;
 use crate::view::picker::{PerfSliderRow, PickerKind, QuickChoiceRow};
 use crate::view::{BigPictureView, Overlay, Tab};
+
+/// Pure row order for `QuickTab::Menu` (1D vertical list: Now playing,
+/// Open windows, navigation, appearance when idle, refresh, pinned Power).
+pub(crate) fn build_menu_rows(
+    running: &[GameId],
+    open_windows: &[OpenWindow],
+    running_pids: &HashSet<u32>,
+    running_titles: &[String],
+    has_downloads: bool,
+    appearance_items: Vec<MenuItem>,
+    in_game_mode: bool,
+) -> Vec<QuickRow> {
+    let mut rows = Vec::new();
+    for id in running {
+        rows.push(QuickRow::ResumeGame(id.clone()));
+    }
+    if !running.is_empty() {
+        rows.push(QuickRow::OpenGameOsk);
+        if in_game_mode {
+            rows.push(QuickRow::SaveClip);
+            rows.push(QuickRow::MarkMoment);
+        }
+    }
+    for id in running {
+        rows.push(QuickRow::StopGame(id.clone()));
+    }
+    for win in open_windows {
+        if win.is_irori {
+            continue;
+        }
+        if win.pid.is_some_and(|p| running_pids.contains(&p)) {
+            continue;
+        }
+        let title_lc = win.title.trim().to_lowercase();
+        if !title_lc.is_empty() && running_titles.contains(&title_lc) {
+            continue;
+        }
+        rows.push(QuickRow::OpenWindowRow(win.clone()));
+    }
+    rows.extend([QuickRow::NavHome, QuickRow::NavLibrary, QuickRow::NavMods]);
+    if has_downloads {
+        rows.push(QuickRow::ToggleDownloads);
+    }
+    rows.push(QuickRow::NavMediaActivity);
+    if running.is_empty() {
+        for item in appearance_items {
+            rows.push(QuickRow::Menu(item));
+        }
+    }
+    rows.extend([QuickRow::RefreshLibrary, QuickRow::OpenPower]);
+    rows
+}
+
+/// Pure row list for `QuickTab::System`. Inside Steam Game Mode
+/// (`SteamGamepadUI=1`), Steam owns brightness, Wi-Fi, Bluetooth, and Display.
+pub(crate) fn build_system_rows(
+    unreadable_logins: bool,
+    has_brightness: bool,
+    in_game_mode: bool,
+) -> Vec<QuickRow> {
+    let mut rows = Vec::new();
+    if unreadable_logins {
+        rows.push(QuickRow::UnlockKeyring);
+    }
+    if !in_game_mode {
+        if has_brightness {
+            rows.push(QuickRow::Brightness);
+        }
+        rows.extend([
+            QuickRow::OpenWifi,
+            QuickRow::OpenBluetooth,
+            QuickRow::OpenDisplay,
+        ]);
+    }
+    rows.push(QuickRow::OfflineMode);
+    rows
+}
 
 impl BigPictureView {
     /// Open the right-hand Quick Access drawer on `tab`.
@@ -31,6 +111,10 @@ impl BigPictureView {
         }
         self.refresh_power(cx);
         self.refresh_outputs(cx);
+        self.refresh_open_windows(cx);
+        if tab == QuickTab::System || !was_open {
+            self.refresh_system_hub(cx);
+        }
         cx.notify();
     }
 
@@ -38,32 +122,31 @@ impl BigPictureView {
         let running = irori_ui::backend(cx).running_games();
         match self.quick_tab {
             QuickTab::Menu => {
-                let mut rows = Vec::new();
-                for id in &running {
-                    rows.extend([
-                        QuickRow::ResumeGame(id.clone()),
-                        QuickRow::StopGame(id.clone()),
-                    ]);
-                }
-                rows.extend([QuickRow::NavHome, QuickRow::NavLibrary, QuickRow::NavMods]);
-                if Self::downloads_summary(cx).is_some() {
-                    rows.push(QuickRow::ToggleDownloads);
-                }
-                rows.push(QuickRow::NavMediaActivity);
-                if running.is_empty() {
-                    rows.extend(
-                        self.menu(cx)
-                            .into_iter()
-                            .filter(|i| matches!(i, MenuItem::Themes | MenuItem::InterfaceSize(_)))
-                            .map(QuickRow::Menu),
-                    );
-                }
-                rows.extend([
-                    QuickRow::OfflineMode,
-                    QuickRow::RefreshLibrary,
-                    QuickRow::OpenPower,
-                ]);
-                rows
+                let running_pids = irori_ui::backend(cx).running_game_pids();
+                let running_titles: Vec<String> = running
+                    .iter()
+                    .filter_map(|id| self.find_game(id).map(|g| g.title.trim().to_lowercase()))
+                    .filter(|t| !t.is_empty())
+                    .collect();
+                let appearance_items = if running.is_empty() {
+                    self.menu(cx)
+                        .into_iter()
+                        .filter(|item| {
+                            matches!(item, MenuItem::Themes | MenuItem::InterfaceSize(_))
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                build_menu_rows(
+                    &running,
+                    &self.system_hub.open_windows,
+                    &running_pids,
+                    &running_titles,
+                    Self::downloads_summary(cx).is_some(),
+                    appearance_items,
+                    irori_core::platform::in_steam_game_mode(),
+                )
             }
             QuickTab::Performance => {
                 let mut rows = vec![QuickRow::OpenPerfHud];
@@ -125,6 +208,11 @@ impl BigPictureView {
                 }
                 rows
             }
+            QuickTab::System => build_system_rows(
+                irori_ui::backend(cx).unreadable_logins(),
+                self.system_hub.brightness.is_some(),
+                irori_core::platform::in_steam_game_mode(),
+            ),
         }
     }
 
@@ -207,6 +295,29 @@ impl BigPictureView {
                 self.overlay = None;
                 self.stop_running_game(id, window, cx);
             }
+            QuickRow::OpenWindowRow(win) => {
+                if self.system_hub.confirm_close_window.as_ref() == Some(&win.id) {
+                    self.close_open_window(win.id, cx);
+                } else {
+                    self.focus_open_window(win.id, cx);
+                }
+            }
+            QuickRow::OpenGameOsk => self.open_game_osk_modal(cx),
+            QuickRow::SaveClip => {
+                irori_ui::backend(cx).save_clip();
+                self.emit_cue(crate::nav_sound::Cue::Confirm, cx);
+            }
+            QuickRow::MarkMoment => {
+                if let Some(game) = irori_ui::backend(cx).running_games().into_iter().next() {
+                    crate::overlay::mark_moment(game, cx);
+                    self.emit_cue(crate::nav_sound::Cue::Confirm, cx);
+                }
+            }
+            QuickRow::UnlockKeyring => self.unlock_keyring(window, cx),
+            QuickRow::Brightness => self.step_brightness(1, window, cx),
+            QuickRow::OpenWifi => self.open_wifi_sheet(cx),
+            QuickRow::OpenBluetooth => self.open_bluetooth_sheet(cx),
+            QuickRow::OpenDisplay => self.open_display_sheet(cx),
             QuickRow::ToggleDownloads => {
                 let dl = models(cx).downloads.read(cx);
                 let item = if dl.queue.paused || dl.web.paused {
@@ -323,6 +434,7 @@ impl BigPictureView {
                 },
                 cx,
             ),
+            QuickRow::Brightness => self.step_brightness(step, window, cx),
             _ => {}
         }
     }
@@ -404,5 +516,79 @@ impl BigPictureView {
             b.settings.update_app(mutate);
         });
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_core::Runner;
+
+    use super::*;
+
+    #[test]
+    fn menu_rows_order_now_playing_and_gate_game_mode_actions() {
+        let game = GameId::new(Runner::Gog, "123");
+        let empty_pids = HashSet::new();
+        let desktop = build_menu_rows(
+            std::slice::from_ref(&game),
+            &[],
+            &empty_pids,
+            &[],
+            false,
+            Vec::new(),
+            false,
+        );
+        assert_eq!(desktop[0], QuickRow::ResumeGame(game.clone()));
+        assert_eq!(desktop[1], QuickRow::OpenGameOsk);
+        assert_eq!(desktop[2], QuickRow::StopGame(game.clone()));
+        assert!(!desktop.contains(&QuickRow::SaveClip));
+        assert!(!desktop.contains(&QuickRow::MarkMoment));
+
+        let deck = build_menu_rows(
+            std::slice::from_ref(&game),
+            &[],
+            &empty_pids,
+            &[],
+            false,
+            Vec::new(),
+            true,
+        );
+        assert_eq!(deck[0], QuickRow::ResumeGame(game.clone()));
+        assert_eq!(deck[1], QuickRow::OpenGameOsk);
+        assert_eq!(deck[2], QuickRow::SaveClip);
+        assert_eq!(deck[3], QuickRow::MarkMoment);
+        assert_eq!(deck[4], QuickRow::StopGame(game));
+    }
+
+    #[test]
+    fn system_rows_filter_steam_owned_controls_and_missing_brightness() {
+        assert_eq!(
+            build_system_rows(true, true, false),
+            vec![
+                QuickRow::UnlockKeyring,
+                QuickRow::Brightness,
+                QuickRow::OpenWifi,
+                QuickRow::OpenBluetooth,
+                QuickRow::OpenDisplay,
+                QuickRow::OfflineMode,
+            ]
+        );
+        assert_eq!(
+            build_system_rows(false, false, false),
+            vec![
+                QuickRow::OpenWifi,
+                QuickRow::OpenBluetooth,
+                QuickRow::OpenDisplay,
+                QuickRow::OfflineMode,
+            ]
+        );
+        assert_eq!(
+            build_system_rows(true, true, true),
+            vec![QuickRow::UnlockKeyring, QuickRow::OfflineMode]
+        );
+        assert_eq!(
+            build_system_rows(false, true, true),
+            vec![QuickRow::OfflineMode]
+        );
     }
 }

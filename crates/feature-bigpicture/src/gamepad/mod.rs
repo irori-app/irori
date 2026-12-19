@@ -799,6 +799,10 @@ fn on_message(
                     cx.notify();
                 }
             });
+            if crate::overlay::osk::is_open(cx) {
+                crate::overlay::osk::handle_input(input, cx);
+                return;
+            }
             if forward_webview_pointer(input) {
                 return;
             }
@@ -874,6 +878,9 @@ fn on_chord(chord: Chord, cx: &mut App) {
             if let Some(game) = game {
                 crate::overlay::mark_moment(game, cx);
             }
+        }
+        Chord::Osk => {
+            crate::overlay::osk::toggle(cx);
         }
         Chord::VolumeUp | Chord::VolumeDown => {
             let prefs = crate::overlay::prefs(cx);
