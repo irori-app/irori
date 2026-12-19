@@ -10,6 +10,7 @@ use serde_json::Value;
 pub fn login_url(client_id: &str) -> String {
     let redirect =
         format!("https://www.epicgames.com/id/api/redirect?clientId={client_id}&responseType=code");
+    #[expect(clippy::expect_used, reason = "valid url")]
     let mut url = url::Url::parse("https://www.epicgames.com/id/login").expect("valid url");
     url.query_pairs_mut().append_pair("redirectUrl", &redirect);
     url.to_string()
@@ -19,10 +20,10 @@ pub fn login_url(client_id: &str) -> String {
 /// blob or a `?code=` redirect URL.
 pub const CAPTURE: &str = r#"(?i)(?:"authorizationCode"\s*:\s*"|[?&]code=)([0-9a-f]{32})"#;
 
+#[expect(clippy::expect_used, reason = "regex")]
 static CAPTURE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(CAPTURE).expect("regex"));
-static URL_CODE_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"[?&]code=([^&#\s"']+)"#).expect("regex"));
-static BARE_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[A-Za-z0-9]{16,128}$").expect("regex"));
+static URL_CODE_RE: Lazy<Regex> = lazy_regex::lazy_regex!(r#"[?&]code=([^&#\s"']+)"#);
+static BARE_RE: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[A-Za-z0-9]{16,128}$");
 
 /// The authorization code in a pasted JSON blob, redirect URL or bare code.
 pub fn extract_code(input: &str) -> Result<String> {

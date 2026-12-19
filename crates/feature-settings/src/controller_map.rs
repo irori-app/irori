@@ -1,15 +1,4 @@
-//! Settings -> Controller: Interactive controller views for three sub-tabs:
-//!
-//! 1. **Overview** (`PanelMode::Overview`): connected controller selector strip
-//!    with quick vibration test, `Icons` + `Confirm` preferences, direct-manipulation
-//!    controller diagram with clickable binding cards and inline remap dock.
-//! 2. **In-game remaps** (`PanelMode::Games`): connected controller selector,
-//!    global enable switch, named per-controller remap profiles exported via
-//!    `SDL_GAMECONTROLLERCONFIG` / `SDL_GAMECONTROLLERCONFIG_FILE`, combined
-//!    Steam launch options, and 17-button interactive remap stage.
-//! 3. **Test** (`PanelMode::Test`): live 60Hz stick circularity & rest drift,
-//!    analog trigger travel gauges, 17-button live monitor, polling rate
-//!    (`Hz · ms`), and 2-motor + 5-pattern vibration tester.
+//! Settings -> Controller: Interactive views for `Overview`, `In-game remaps`, and `Test`.
 
 mod calibrate;
 mod games;
@@ -28,15 +17,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Image,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div, rems,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, FocusHandle,
+    Focusable, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
+    Pixels, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
 use irori_bigpicture::gamepad::drawing::{Colours, Part, Shape};
@@ -45,22 +35,22 @@ use irori_bigpicture::gamepad::{
 };
 use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 use irori_ui::art::LruImageCache;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
+use crate::appearance::hex;
 use crate::controllers::{
-    ControllerStripSpec, active_controller, connected_controllers, render_controller_strip,
-    selected_controller_model,
+    ControllerStripSpec, RefreshCallback, active_controller, connected_controllers,
+    render_controller_strip, selected_controller_model,
 };
-use crate::widgets::CAPSULE_RADIUS;
+use crate::widgets::{CAPSULE_RADIUS, group_panel};
 
 use self::calibrate::CalibrateState;
-use self::overview::HoveredShortcut;
+use self::overview::{HoveredShortcut, SETTINGS_CHROME_W_REM};
 pub(crate) use self::overview::{render_button_badge, render_text_keycap};
 
-/// Serializes background SDL profile file writes and coalesces rapid edits so
-/// the GPUI UI thread never performs blocking `std::fs` I/O and concurrent
-/// `.tmp` renames cannot race.
 static PROFILE_SYNC_GEN: AtomicU64 = AtomicU64::new(0);
 static PROFILE_SYNC_LOCK: Mutex<()> = Mutex::new(());
 
@@ -68,11 +58,10 @@ pub(crate) fn sync_profile_files_async(prefs: ControllerPrefs, cx: &App) {
     let seq = PROFILE_SYNC_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let paths = irori_core::Paths::get().clone();
     drop(backend(cx).spawn_blocking_erased(Box::new(move || {
-        let _guard = PROFILE_SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if PROFILE_SYNC_GEN.load(Ordering::SeqCst) != seq {
-            return;
+        let _g = PROFILE_SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if PROFILE_SYNC_GEN.load(Ordering::SeqCst) == seq {
+            prefs.sync_profile_files(&paths);
         }
-        prefs.sync_profile_files(&paths);
     })));
 }
 
@@ -84,38 +73,222 @@ pub(super) fn write_profile_file_async(
     cx: &App,
 ) {
     drop(backend(cx).spawn_blocking_erased(Box::new(move || {
-        let _guard = PROFILE_SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = PROFILE_SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(err) = prefs.write_profile_file(&profile_id, &path) {
-            tracing::warn!(
-                profile = %profile_id,
-                path = %path.display(),
-                error = %err,
-                "{context}"
-            );
+            tracing::warn!(profile = %profile_id, path = %path.display(), error = %err, "{context}");
         }
     })));
 }
 
-/// Which top-level `Settings -> Controller` sub-tab hosts this panel.
+pub(crate) fn row() -> Div {
+    h_flex().items_center()
+}
+pub(crate) fn wrap_row() -> Div {
+    h_flex().flex_wrap().items_center()
+}
+pub(crate) fn row_between() -> Div {
+    h_flex().w_full().min_w_0().items_center().justify_between()
+}
+pub(crate) fn col() -> Div {
+    v_flex().w_full().min_w_0()
+}
+pub(crate) fn txt_xs(text: impl Into<SharedString>, color: Hsla) -> Div {
+    div().text_xs().text_color(color).child(text.into())
+}
+pub(crate) fn txt_xs_bold(text: impl Into<SharedString>, color: Hsla) -> Div {
+    txt_xs(text, color).font_semibold()
+}
+pub(crate) fn dot(size_rem: f32, color: Hsla) -> Div {
+    div()
+        .size(rems(size_rem))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(color)
+}
+pub(crate) fn card_box(radius: Pixels, bg: Hsla, border: Hsla) -> Div {
+    div().rounded(radius).bg(bg).border_1().border_color(border)
+}
+pub(super) fn panel_card(cx: &App) -> Div {
+    group_panel(cx).min_w_0().flex().flex_col()
+}
+pub(super) fn abs_rect(x: f32, y: f32, w: f32, h: f32) -> Div {
+    div()
+        .absolute()
+        .left(rems(x))
+        .top(rems(y))
+        .w(rems(w))
+        .h(rems(h))
+}
+pub(super) fn abs_center(x: f32, y: f32, w: f32, h: f32) -> Div {
+    abs_rect(x, y, w, h).flex().items_center().justify_center()
+}
+pub(super) trait CapBtnExt {
+    fn dbg(self, id: impl Into<SharedString>) -> Self;
+}
+impl CapBtnExt for CapsuleBtn {
+    fn dbg(mut self, id: impl Into<SharedString>) -> Self {
+        self.debug_id = Some(id.into());
+        self
+    }
+}
+
+pub(crate) fn btn_sm(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    label: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        label: Some(label),
+        on_click: Some(Box::new(on_click)),
+        ..CapsuleBtn::new(id.into(), variant)
+    }
+}
+
+pub(crate) fn btn_xs(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    label: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        size: Size::XSmall,
+        ..btn_sm(id, variant, label, on_click)
+    }
+}
+
+pub(crate) fn btn_ic(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    size: Size,
+    icon: IconName,
+    label: Option<SharedString>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        size,
+        icon: Some(icon),
+        label,
+        on_click: Some(Box::new(on_click)),
+        ..CapsuleBtn::new(id.into(), variant)
+    }
+}
+
+pub(super) fn capsule_dropdown(id: impl Into<ElementId>, size: Size) -> Button {
+    Button::new(id)
+        .outline()
+        .with_size(size)
+        .rounded(CAPSULE_RADIUS)
+        .dropdown_caret(true)
+}
+
+pub(super) fn menu_choice(
+    label: impl Into<SharedString>,
+    checked: bool,
+    on_click: impl Fn(&mut App) + 'static,
+) -> PopupMenuItem {
+    PopupMenuItem::new(label.into())
+        .checked(checked)
+        .on_click(move |_, _, cx| on_click(cx))
+}
+
+pub(super) fn notify_refresh(cx: &Context<ButtonMapPanel>) -> RefreshCallback {
+    let this = cx.entity().downgrade();
+    std::rc::Rc::new(move |cx: &mut App| {
+        let _ = this.update(cx, |_, cx| cx.notify());
+    })
+}
+
+pub(super) fn studio_svg_colours(cx: &App) -> Colours {
+    let c = UiColors::of(cx);
+    let body = c.secondary.blend(c.fg.opacity(0.095));
+    Colours {
+        body: hex(body),
+        outline: hex(c.border.blend(c.fg.opacity(0.24))),
+        part: hex(c.muted_bg.blend(c.fg.opacity(0.055))),
+        lit: hex(body.blend(c.primary.opacity(0.26))),
+        lit_stroke: hex(body.blend(c.primary.opacity(0.74))),
+        active: hex(c.primary),
+        ring: hex(cx.theme().ring),
+    }
+}
+
+pub(super) fn studio_halo_backdrop(w: f32, h: f32, cx: &App) -> [AnyElement; 2] {
+    let c = UiColors::of(cx);
+    [
+        abs_rect(-w * 0.08, h * 0.04, w * 1.16, h * 0.88)
+            .rounded_full()
+            .bg(c.fg.opacity(0.026))
+            .into_any_element(),
+        abs_rect(w * 0.08, h * 0.14, w * 0.84, h * 0.66)
+            .rounded_full()
+            .bg(c.primary.opacity(0.045))
+            .into_any_element(),
+    ]
+}
+
+pub(super) fn stage_viewport_rems(window: &Window, min_w: f32) -> (f32, f32) {
+    let vis = irori_ui::style::visible_size(window);
+    let rem = f32::from(window.rem_size()).max(1.0);
+    let avail_w = (f32::from(vis.width) / rem - SETTINGS_CHROME_W_REM)
+        .clamp(min_w, CONTROLLER_MAX_WIDTH_REM - 4.5);
+    (avail_w, f32::from(vis.height) / rem)
+}
+
+pub(super) fn render_glyph_dropdown(
+    id: &'static str,
+    size: Size,
+    tooltip: Option<SharedString>,
+    prefs: &ControllerPrefs,
+    shown: ControllerKind,
+) -> AnyElement {
+    let label = if prefs.glyphs == GlyphStyle::Auto {
+        t_args(
+            "settings.controller_map.overview.automatic_resolved",
+            &[("value", layout_family_name(shown))],
+        )
+    } else {
+        glyph_style_label(prefs.glyphs)
+    };
+    let current = prefs.glyphs;
+    capsule_dropdown(id, size)
+        .when_some(tooltip, |b, tip| b.tooltip(tip))
+        .label(label)
+        .dropdown_menu(move |mut menu, _, _| {
+            for style in [
+                GlyphStyle::Auto,
+                GlyphStyle::Xbox,
+                GlyphStyle::PlayStation,
+                GlyphStyle::Nintendo,
+            ] {
+                menu = menu.item(menu_choice(
+                    glyph_style_label(style),
+                    style == current,
+                    move |cx| {
+                        let mut next = ButtonMapPanel::prefs(cx);
+                        next.glyphs = style;
+                        ButtonMapPanel::save(next, cx);
+                    },
+                ));
+            }
+            menu
+        })
+        .into_any_element()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PanelMode {
-    /// Hardware strip, glyph/confirm preferences, visual diagram, and Irori
-    /// navigation tables (`Big Picture` and `Overlay open`).
     Overview,
-    /// Dedicated `In-game remaps` sub-tab (`SDL_GAMECONTROLLERCONFIG` profiles).
     Games,
-    /// Dedicated `Test` sub-tab (60Hz stick circularity, triggers, polling, rumble).
     Test,
 }
 
-/// What a navigation binding names: a rebindable input or the D-pad + left stick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Job {
     Input(GamepadInput),
     Move,
 }
 
-/// All parts lit at rest on the `In-game remaps` and `Test` stages.
 pub(crate) fn game_and_test_lit_parts() -> Vec<Part> {
     CALIBRATION_ORDER
         .iter()
@@ -163,36 +336,28 @@ pub(super) fn render_keycap(
     cx: &App,
 ) -> AnyElement {
     let t = cx.theme();
-    let (bg, fg, border) = if active {
+    let (bg, fg, bd) = if active {
         (t.primary, t.primary_foreground, t.primary)
     } else {
         (t.background, t.foreground, t.border)
     };
-    let cap = div()
+    let cap = card_box(if round { CAPSULE_RADIUS } else { t.radius }, bg, bd)
         .flex()
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .border_1()
-        .border_color(border)
-        .bg(bg)
         .text_color(fg)
         .text_xs()
         .font_semibold()
         .child(label);
     if round {
-        cap.size_6().rounded(CAPSULE_RADIUS).into_any_element()
+        cap.size_6()
     } else {
-        cap.h_6()
-            .min_w(rems(2.0))
-            .px_1p5()
-            .rounded(t.radius)
-            .into_any_element()
+        cap.h_6().min_w(rems(2.0)).px_1p5()
     }
+    .into_any_element()
 }
 
-/// Short layout family name shown in the controller diagram header and icon badge:
-/// always one of `"Xbox"`, `"PlayStation"`, or `"Nintendo"`.
 pub(crate) fn layout_family_name(kind: ControllerKind) -> &'static str {
     match Shape::of(kind) {
         Shape::PlayStation => "PlayStation",
@@ -201,14 +366,12 @@ pub(crate) fn layout_family_name(kind: ControllerKind) -> &'static str {
     }
 }
 
-/// Inline profile name editor state for the "In games" tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ProfileNameMode {
     Create { clone_from: Option<String> },
     Rename { profile_id: String },
 }
 
-/// Interactive controller panel hosted by `Overview`, `In-game remaps`, and `Test`.
 pub(crate) struct ButtonMapPanel {
     pub(super) mode: PanelMode,
     hovered_shortcut: Option<HoveredShortcut>,
@@ -243,19 +406,19 @@ impl ButtonMapPanel {
     pub(crate) fn new_overview(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new_with_mode(PanelMode::Overview, window, cx)
     }
-
     pub(crate) fn new_games(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new_with_mode(PanelMode::Games, window, cx)
     }
-
     pub(crate) fn new_test(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new_with_mode(PanelMode::Test, window, cx)
     }
 
     fn new_with_mode(mode: PanelMode, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = models(cx).settings.clone();
-        let selected = selected_controller_model(cx);
-        let focus = cx.focus_handle();
+        let (settings, selected, focus) = (
+            models(cx).settings.clone(),
+            selected_controller_model(cx),
+            cx.focus_handle(),
+        );
         let profile_name_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("settings.controller_map.games.profile_name_placeholder"))
@@ -264,14 +427,10 @@ impl ButtonMapPanel {
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&selected, |_, _, cx| cx.notify()),
             cx.on_focus_out(&focus, window, |this, _, _, cx| this.stop_editing(cx)),
-            cx.on_focus_lost(window, |this, _, cx| {
-                this.stop_editing(cx);
-                this.release_calibration_guards();
-            }),
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
-                    this.stop_editing(cx);
-                    this.release_calibration_guards();
+            cx.on_focus_lost(window, |this, _, cx| this.pause_active_session(cx)),
+            cx.observe_window_activation(window, |this, w, cx| {
+                if !w.is_window_active() {
+                    this.pause_active_session(cx);
                 } else if this.mode == PanelMode::Test && this.telemetry_active {
                     this.acquire_calibration_guards(cx);
                 }
@@ -279,9 +438,9 @@ impl ButtonMapPanel {
             cx.subscribe_in(
                 &profile_name_input,
                 window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.commit_profile_name(window, cx);
+                |this, _, ev: &InputEvent, w, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        this.commit_profile_name(w, cx);
                     }
                 },
             ),
@@ -289,24 +448,20 @@ impl ButtonMapPanel {
         if let Some(model) = gamepad::model(cx) {
             subscriptions.push(cx.observe(&model, |this, model, cx| {
                 if this.mode == PanelMode::Test && this.telemetry_active {
-                    let snap = model.read(cx).telemetry().clone();
-                    this.calibrate.absorb(&snap);
+                    this.calibrate.absorb(model.read(cx).telemetry());
                 }
                 cx.notify();
             }));
         }
         if let Some(nav) = cx.try_global::<irori_ui::nav::NavigatorHandle>() {
             let nav = nav.0.clone();
-            subscriptions.push(cx.observe(&nav, |this, _, cx| {
-                this.stop_editing(cx);
-                this.release_calibration_guards();
-            }));
+            subscriptions.push(cx.observe(&nav, |this, _, cx| this.pause_active_session(cx)));
         }
-        let cached_hud_env = irori_runtime::hud::hardware_linux::cached_linux_hud_env_effective();
-        let has_mangohud_bin = cached_hud_env
+        let cached_hud = irori_runtime::hud::hardware_linux::cached_linux_hud_env_effective();
+        let has_mangohud_bin = cached_hud
             .as_ref()
-            .is_some_and(|env| env.mangohud_bin_path.is_some());
-        if cached_hud_env.is_none()
+            .is_some_and(|e| e.mangohud_bin_path.is_some());
+        if cached_hud.is_none()
             && irori_core::HudBackend::current() == irori_core::HudBackend::MangoHud
         {
             let task = irori_ui::run(cx, async {
@@ -360,8 +515,11 @@ impl ButtonMapPanel {
         }
     }
 
-    /// Enable or pause 60Hz telemetry & raw button capture as the `Test` tab
-    /// becomes visible or hidden.
+    fn pause_active_session(&mut self, cx: &mut Context<Self>) {
+        self.stop_editing(cx);
+        self.release_calibration_guards();
+    }
+
     pub(crate) fn set_telemetry_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.telemetry_active == active {
             return;
@@ -380,7 +538,6 @@ impl ButtonMapPanel {
             self.telemetry_guard = gamepad::start_telemetry(cx);
         }
         if self.cal_capture.is_none() {
-            // Suppress Guide / navigation while the user tests all 17 buttons live.
             self.cal_capture = Some(gamepad::capture_buttons_raw(cx, |_, _, _, _| {}));
         }
     }
@@ -388,6 +545,22 @@ impl ButtonMapPanel {
     fn release_calibration_guards(&mut self) {
         self.telemetry_guard = None;
         self.cal_capture = None;
+    }
+
+    fn begin_button_capture(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_btn: impl Fn(&mut Self, PadButton, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let (handle, view) = (window.window_handle(), cx.entity().downgrade());
+        self.capture = Some(gamepad::capture_buttons_raw(cx, move |button, _, _, cx| {
+            let _ = handle.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |this, cx| on_btn(this, button, w, cx));
+            });
+        }));
+        self.focus.focus(window, cx);
+        cx.notify();
     }
 
     pub(super) fn start_editing_nav(
@@ -403,17 +576,15 @@ impl ButtonMapPanel {
         self.editing_nav_input = Some(input);
         self.hovered_shortcut = None;
         self.hovered_part = None;
-        let handle = window.window_handle();
-        let view = cx.entity().downgrade();
-        self.capture = Some(gamepad::capture_buttons_raw(cx, move |button, _, _, cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.on_raw_nav_button(button, window, cx);
-                });
-            });
-        }));
-        self.focus.focus(window, cx);
-        cx.notify();
+        self.begin_button_capture(window, cx, |this, physical, window, cx| {
+            if let Some(inp) = this.editing_nav_input {
+                if REBINDABLE.contains(&physical) {
+                    this.assign_nav_and_stop(inp, physical, Self::actual_kind(cx), window, cx);
+                }
+            } else {
+                this.capture = None;
+            }
+        });
     }
 
     pub(super) fn trigger_overview_rumble(&mut self, cx: &mut Context<Self>) {
@@ -429,7 +600,7 @@ impl ButtonMapPanel {
             let _ = this.update(cx, |this, cx| {
                 if this
                     .overview_rumble_until
-                    .is_some_and(|until| Instant::now() >= until)
+                    .is_some_and(|u| Instant::now() >= u)
                 {
                     this.overview_rumble_until = None;
                     cx.notify();
@@ -441,7 +612,7 @@ impl ButtonMapPanel {
 
     pub(super) fn is_overview_rumbling(&self) -> bool {
         self.overview_rumble_until
-            .is_some_and(|until| Instant::now() < until)
+            .is_some_and(|u| Instant::now() < u)
     }
 
     pub(super) fn start_editing_game(
@@ -451,51 +622,22 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
     ) {
         self.editing_game_btn = Some(logical);
-        let handle = window.window_handle();
-        let view = cx.entity().downgrade();
-        self.capture = Some(gamepad::capture_buttons_raw(cx, move |button, _, _, cx| {
-            let _ = handle.update(cx, |_, _, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.on_raw_game_button(button, cx);
-                });
-            });
-        }));
-        self.focus.focus(window, cx);
-        cx.notify();
+        self.begin_button_capture(window, cx, |this, physical, _, cx| {
+            if let Some(btn) = this.editing_game_btn {
+                this.assign_game_button(btn, physical, cx);
+            } else {
+                this.capture = None;
+            }
+        });
     }
 
     pub(super) fn stop_editing(&mut self, cx: &mut Context<Self>) {
-        let changed = self.editing_nav_input.take().is_some()
+        if self.editing_nav_input.take().is_some()
             | self.editing_game_btn.take().is_some()
-            | self.capture.take().is_some();
-        if changed {
+            | self.capture.take().is_some()
+        {
             cx.notify();
         }
-    }
-
-    fn on_raw_nav_button(
-        &mut self,
-        physical: PadButton,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(input) = self.editing_nav_input else {
-            self.capture = None;
-            return;
-        };
-        if !REBINDABLE.contains(&physical) {
-            return;
-        }
-        let actual = Self::actual_kind(cx);
-        self.assign_nav_and_stop(input, physical, actual, window, cx);
-    }
-
-    fn on_raw_game_button(&mut self, physical: PadButton, cx: &mut Context<Self>) {
-        let Some(logical) = self.editing_game_btn else {
-            self.capture = None;
-            return;
-        };
-        self.assign_game_button(logical, physical, cx);
     }
 
     pub(super) fn assign_game_button(
@@ -505,8 +647,7 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
     ) {
         let prefs = Self::prefs(cx);
-        let map = ButtonMap::from_prefs(&prefs);
-        let shown = map.display_kind(Self::actual_kind(cx));
+        let shown = ButtonMap::from_prefs(&prefs).display_kind(Self::actual_kind(cx));
         let pad = Self::active_game_pad(shown, cx);
         let next = ButtonMap::assigning_game_button(
             &prefs,
@@ -539,11 +680,8 @@ impl ButtonMapPanel {
         models(cx).settings.read(cx).app.controller.clone()
     }
 
-    /// Physical family of the selected (or primary) connected controller, defaulting to Xbox.
     pub(super) fn actual_kind(cx: &App) -> ControllerKind {
-        active_controller(cx)
-            .map(|c| c.kind)
-            .unwrap_or(ControllerKind::Xbox)
+        active_controller(cx).map_or(ControllerKind::Xbox, |c| c.kind)
     }
 
     pub(super) fn save(prefs: ControllerPrefs, cx: &mut App) {
@@ -555,60 +693,11 @@ impl ButtonMapPanel {
         if self.mode != PanelMode::Games {
             return Vec::new();
         }
-        if let Some(btn) = self.editing_game_btn {
-            return vec![Part::Button(btn)];
-        }
-        if let Some(part) = self.hovered_part {
-            return vec![part];
-        }
-        Vec::new()
-    }
-
-    /// Compact glyph-style picker chip rendered inside the stage header on
-    /// `In-game remaps` and `Test`.
-    pub(super) fn render_glyph_chip(
-        &self,
-        prefs: &ControllerPrefs,
-        shown: ControllerKind,
-    ) -> AnyElement {
-        let label: SharedString = if prefs.glyphs == GlyphStyle::Auto {
-            t_args(
-                "settings.controller_map.overview.automatic_resolved",
-                &[("value", layout_family_name(shown))],
-            )
-        } else {
-            glyph_style_label(prefs.glyphs)
-        };
-        Button::new("controller-glyphs")
-            .outline()
-            .xsmall()
-            .rounded(CAPSULE_RADIUS)
-            .dropdown_caret(true)
-            .tooltip(t("settings.controller_map.shown_as"))
-            .label(label)
-            .dropdown_menu({
-                let current = prefs.glyphs;
-                move |mut menu, _, _| {
-                    for style in [
-                        GlyphStyle::Auto,
-                        GlyphStyle::Xbox,
-                        GlyphStyle::PlayStation,
-                        GlyphStyle::Nintendo,
-                    ] {
-                        menu = menu.item(
-                            PopupMenuItem::new(glyph_style_label(style))
-                                .checked(style == current)
-                                .on_click(move |_, _, cx| {
-                                    let mut next = ButtonMapPanel::prefs(cx);
-                                    next.glyphs = style;
-                                    ButtonMapPanel::save(next, cx);
-                                }),
-                        );
-                    }
-                    menu
-                }
-            })
-            .into_any_element()
+        self.editing_game_btn
+            .map(Part::Button)
+            .or(self.hovered_part)
+            .into_iter()
+            .collect()
     }
 }
 
@@ -618,65 +707,80 @@ impl Render for ButtonMapPanel {
             return self.render_overview(window, cx);
         }
         let prefs = Self::prefs(cx);
-        let map = ButtonMap::from_prefs(&prefs);
-        let actual = Self::actual_kind(cx);
-        let shown = map.display_kind(actual);
-        let live_snap = gamepad::model(cx)
+        let shown = ButtonMap::from_prefs(&prefs).display_kind(Self::actual_kind(cx));
+        let live = gamepad::model(cx)
             .map(|m| m.read(cx).telemetry().clone())
             .unwrap_or_default();
+        let (controllers, selected_pad) = (connected_controllers(cx), active_controller(cx));
+        let pad = Self::active_game_pad(shown, cx);
+        let is_games = self.mode == PanelMode::Games;
 
-        let controllers = connected_controllers(cx);
-        let selected_pad = active_controller(cx);
-        let game_pad = Self::active_game_pad(shown, cx);
-
-        let games_controller_strip = (self.mode == PanelMode::Games).then(|| {
-            let this = cx.entity().downgrade();
-            let on_refresh = std::rc::Rc::new(move |cx: &mut App| {
-                let _ = this.update(cx, |_, cx| cx.notify());
-            });
-            render_controller_strip(
-                &controllers,
-                ControllerStripSpec {
-                    id_prefix: "games-controllers",
-                    extra_action: None,
-                    footer: None,
-                },
-                Some(on_refresh),
-                cx,
-            )
+        let games_strip = is_games.then(|| {
+            let spec = ControllerStripSpec {
+                id_prefix: "games-controllers",
+                extra_action: None,
+                footer: None,
+            };
+            render_controller_strip(&controllers, spec, Some(notify_refresh(cx)), cx)
         });
-        let games_toolbar = (self.mode == PanelMode::Games)
-            .then(|| self.render_games_toolbar(&prefs, &game_pad, cx));
-        let steam_card = (self.mode == PanelMode::Games
+        let games_toolbar = is_games.then(|| self.render_games_toolbar(&prefs, &pad, cx));
+        let steam_card = (is_games
             && prefs.profile_has_remaps(
                 prefs.active_game_profile_id(),
-                &game_pad.identity().profile_key(),
+                &pad.identity().profile_key(),
             ))
-        .then(|| self.render_steam_launch_card(&prefs, &game_pad, cx));
+        .then(|| self.render_steam_launch_card(&prefs, &pad, cx));
         let hero_stage = self.render_hero_stage(
             stage::HeroStageCtx {
                 prefs: &prefs,
-                pad: &game_pad,
+                pad: &pad,
                 selected_pad,
                 shown,
-                live: &live_snap,
+                live: &live,
             },
             window,
             cx,
         );
 
-        v_flex()
-            .w_full()
-            .min_w_0()
+        col()
             .gap_3()
             .track_focus(&self.focus)
             .when(self.editing_game_btn.is_some(), |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })
-            .children(games_controller_strip)
+            .children(games_strip)
             .children(games_toolbar)
             .children(steam_card)
             .child(hero_stage)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+impl ButtonMapPanel {
+    pub(crate) fn absorb_calibrate_for_test(
+        &mut self,
+        snap: &gamepad::LivePadSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        self.calibrate.absorb(snap);
+        cx.notify();
+    }
+
+    pub(crate) fn calibrate_triggers_full_travel_for_test(&self) -> bool {
+        self.calibrate.triggers_full_travel()
+    }
+
+    pub(crate) fn calibrate_left_trigger_peak_for_test(&self) -> f32 {
+        self.calibrate.left_trigger_peak()
+    }
+
+    pub(crate) fn calibrate_tested_count_for_test(&self) -> usize {
+        self.calibrate.tested_count()
+    }
+
+    pub(crate) fn reset_calibrate_for_test(&mut self, cx: &mut Context<Self>) {
+        self.calibrate.reset_measurements();
+        cx.notify();
     }
 }

@@ -159,6 +159,7 @@ fn save_device_sts_token(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod tests {
     use super::*;
     use crate::models::{

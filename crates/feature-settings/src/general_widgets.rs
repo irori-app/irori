@@ -10,11 +10,13 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::settings::AchievementToastPrefs;
+use irori_ui::components::label_with_tooltip;
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
 
-use crate::widgets::{CAPSULE_RADIUS, label_with_tooltip};
+use crate::widgets::CAPSULE_RADIUS;
 
 #[derive(Clone, Copy)]
 struct DetailChip {
@@ -78,20 +80,15 @@ impl Render for AchievementDetailsPanel {
             let app = &models(cx).settings.read(cx).app;
             (app.achievement_notices, app.achievement_toast.clone())
         };
-        let theme = cx.theme();
-        let (primary, bg, fg, muted_fg, hover_bg) = (
-            theme.primary,
-            theme.background,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary_hover,
-        );
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let active_fg = legible(primary, &[bg, theme.secondary], TEXT_CONTRAST, cx);
+        let c = UiColors::of(cx);
+        let (hover_bg, radius_lg) = (cx.theme().secondary_hover, cx.theme().radius_lg);
+        let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
 
         let retro_link = h_flex()
             .w_full()
-            .when(notices_on, |r| r.pt_2().border_t_1().border_color(hairline))
+            .when(notices_on, |r| {
+                r.pt_2().border_t_1().border_color(c.hairline)
+            })
             .items_center()
             .justify_between()
             .gap_2()
@@ -99,7 +96,7 @@ impl Render for AchievementDetailsPanel {
             .child(
                 div()
                     .text_xs()
-                    .text_color(muted_fg)
+                    .text_color(c.muted)
                     .child(t("settings.achievement_details.retro_hint")),
             )
             .child(
@@ -123,7 +120,7 @@ impl Render for AchievementDetailsPanel {
                 SharedString::new_static("panel.achievement-details"),
                 t("settings.field.achievement_toast_line.help"),
             )),
-            muted_fg,
+            cx,
         );
 
         let chips = h_flex()
@@ -133,8 +130,7 @@ impl Render for AchievementDetailsPanel {
             .gap_1p5()
             .children(DETAIL_CHIPS.iter().map(|chip| {
                 let on = (chip.get)(&prefs);
-                let set = chip.set;
-                let id = chip.id;
+                let (set, id) = (chip.set, chip.id);
                 h_flex()
                     .id(ElementId::Name(id.into()))
                     .debug_selector(move || id.into())
@@ -148,17 +144,17 @@ impl Render for AchievementDetailsPanel {
                     .border_1()
                     .text_xs()
                     .when(on, |d| {
-                        d.bg(primary.opacity(0.16))
-                            .border_color(primary.opacity(0.55))
+                        d.bg(c.primary.opacity(0.16))
+                            .border_color(c.primary.opacity(0.55))
                             .text_color(active_fg)
                             .font_medium()
                             .child(Icon::new(IconName::Check).xsmall().text_color(active_fg))
                     })
                     .when(!on, |d| {
-                        d.bg(bg)
-                            .border_color(hairline)
-                            .text_color(muted_fg)
-                            .hover(move |s| s.bg(hover_bg).text_color(fg))
+                        d.bg(c.bg)
+                            .border_color(c.hairline)
+                            .text_color(c.muted)
+                            .hover(move |s| s.bg(hover_bg).text_color(c.fg))
                     })
                     .child(t(chip.label_key))
                     .on_click(move |_, _, cx| {
@@ -168,8 +164,14 @@ impl Render for AchievementDetailsPanel {
                     })
             }));
 
-        // Live mini-wireframe preview reflecting which details are enabled.
-        let show_meta = prefs.show_rarity || prefs.show_points;
+        let wire_bar = |w: f32, h: f32, color| {
+            div()
+                .w(rems(w))
+                .max_w_full()
+                .h(rems(h))
+                .rounded_full()
+                .bg(color)
+        };
         let preview = h_flex()
             .w_full()
             .max_w(rems(22.))
@@ -177,10 +179,10 @@ impl Render for AchievementDetailsPanel {
             .py_2()
             .gap_2p5()
             .items_center()
-            .rounded(theme.radius_lg)
-            .bg(bg)
+            .rounded(radius_lg)
+            .bg(c.bg)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .child(
                 div()
                     .flex()
@@ -189,9 +191,9 @@ impl Render for AchievementDetailsPanel {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(primary.opacity(0.16))
+                    .bg(c.primary.opacity(0.16))
                     .border_1()
-                    .border_color(primary.opacity(0.4))
+                    .border_color(c.primary.opacity(0.4))
                     .child(Icon::new(IconName::Trophy).small().text_color(active_fg)),
             )
             .child(
@@ -201,32 +203,11 @@ impl Render for AchievementDetailsPanel {
                     .overflow_hidden()
                     .gap_1()
                     .when(prefs.show_game, |col| {
-                        col.child(
-                            div()
-                                .w(rems(5.5))
-                                .max_w_full()
-                                .h(rems(0.22))
-                                .rounded_full()
-                                .bg(muted_fg.opacity(0.35)),
-                        )
+                        col.child(wire_bar(5.5, 0.22, c.muted.opacity(0.35)))
                     })
-                    .child(
-                        div()
-                            .w(rems(9.5))
-                            .max_w_full()
-                            .h(rems(0.32))
-                            .rounded_full()
-                            .bg(fg.opacity(0.75)),
-                    )
+                    .child(wire_bar(9.5, 0.32, c.fg.opacity(0.75)))
                     .when(prefs.show_description, |col| {
-                        col.child(
-                            div()
-                                .w(rems(12.))
-                                .max_w_full()
-                                .h(rems(0.22))
-                                .rounded_full()
-                                .bg(muted_fg.opacity(0.28)),
-                        )
+                        col.child(wire_bar(12., 0.22, c.muted.opacity(0.28)))
                     })
                     .when(prefs.show_progress, |col| {
                         col.child(
@@ -235,19 +216,19 @@ impl Render for AchievementDetailsPanel {
                                 .h(rems(0.18))
                                 .rounded_full()
                                 .overflow_hidden()
-                                .bg(muted_fg.opacity(0.2))
+                                .bg(c.muted.opacity(0.2))
                                 .child(
                                     div()
                                         .w(rems(8.))
                                         .max_w_full()
                                         .h_full()
                                         .rounded_full()
-                                        .bg(primary.opacity(0.8)),
+                                        .bg(c.primary.opacity(0.8)),
                                 ),
                         )
                     }),
             )
-            .when(show_meta, |row| {
+            .when(prefs.show_rarity || prefs.show_points, |row| {
                 row.child(
                     v_flex()
                         .flex_shrink_0()
@@ -259,14 +240,14 @@ impl Render for AchievementDetailsPanel {
                                     .px_1p5()
                                     .py_0p5()
                                     .rounded_full()
-                                    .bg(primary.opacity(0.14))
+                                    .bg(c.primary.opacity(0.14))
                                     .text_xs()
                                     .text_color(active_fg)
                                     .child("4.2%"),
                             )
                         })
                         .when(prefs.show_points, |col| {
-                            col.child(div().text_xs().text_color(muted_fg).child("50 G"))
+                            col.child(div().text_xs().text_color(c.muted).child("50 G"))
                         }),
                 )
             });

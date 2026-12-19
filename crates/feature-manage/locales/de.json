@@ -868,16 +868,10 @@
   "manage.mod_store.workshop.browse": "Durchsuchen",
   "manage.mod_store.workshop.empty_browse": "Keine Steam-Workshop-Objekte passen zu deiner Suche.",
   "manage.mod_store.workshop.empty_subscribed": "Noch keine abonnierten Steam-Workshop-Objekte für dieses Spiel.",
-  "manage.mod_store.workshop.loading": "Steam-Workshop-Objekte werden geladen…",
   "manage.mod_store.workshop.refresh": "Aktualisieren",
   "manage.mod_store.workshop.retry": "Erneut versuchen",
-  "manage.mod_store.workshop.search_placeholder": "Steam Workshop durchsuchen…",
-  "manage.mod_store.workshop.subscribe_failed": "Workshop-Objekt konnte nicht abonniert werden",
-  "manage.mod_store.workshop.subscribe_install": "Abonnieren & installieren",
   "manage.mod_store.workshop.subscribed": "Abonniert",
-  "manage.mod_store.workshop.subscribed_notice": "{name} abonniert und installiert.",
   "manage.mod_store.workshop.unsubscribe": "Abbestellen",
-  "manage.mod_store.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden",
   "manage.mod_store.workshop.unsubscribed_notice": "{name} wurde abbestellt.",
   "manage.news.action.install": "Installieren",
   "manage.news.action.play": "Spielen",
@@ -1742,5 +1736,8 @@
   "manage.steam_collections.remove_title": "Importierte Steam-Einträge entfernen",
   "manage.steam_collections.select_all": "Alle",
   "manage.steam_collections.select_none": "Keine",
-  "manage.steam_collections.selected_count": "{count} ausgewählt"
+  "manage.steam_collections.selected_count": "{count} ausgewählt",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

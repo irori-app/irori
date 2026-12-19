@@ -301,7 +301,7 @@ pub fn humanize_key(key: &str) -> String {
             let first = chars.next()?;
             let second = chars.next()?;
             if matches!(first, 'b' | 'f' | 'i') && second.is_uppercase() {
-                Some(&key[1..])
+                key.get(1..)
             } else {
                 None
             }
@@ -486,7 +486,7 @@ fn split_inline_comment(rhs: &str) -> (&str, Option<&str>) {
                     while ws_start > 0 && bytes[ws_start - 1].is_ascii_whitespace() {
                         ws_start -= 1;
                     }
-                    return (&rhs[..ws_start], Some(&rhs[ws_start..]));
+                    return (rhs.get(..ws_start).unwrap_or(rhs), rhs.get(ws_start..));
                 }
                 seen_value = true;
             }
@@ -497,7 +497,7 @@ fn split_inline_comment(rhs: &str) -> (&str, Option<&str>) {
                     while ws_start > 0 && bytes[ws_start - 1].is_ascii_whitespace() {
                         ws_start -= 1;
                     }
-                    return (&rhs[..ws_start], Some(&rhs[ws_start..]));
+                    return (rhs.get(..ws_start).unwrap_or(rhs), rhs.get(ws_start..));
                 }
                 seen_value = true;
             }
@@ -529,7 +529,7 @@ fn infer_value(raw: &str, is_toml: bool) -> ConfigValue {
         && t.len() >= 2
         && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
     {
-        return ConfigValue::Text(t[1..t.len() - 1].to_string());
+        return ConfigValue::Text(t.get(1..t.len() - 1).unwrap_or_default().to_string());
     }
     match t.to_ascii_lowercase().as_str() {
         "true" => ConfigValue::Bool(true),
@@ -584,14 +584,14 @@ fn parse_ini_like_sections(raw: &str, is_toml: bool) -> Vec<ConfigSection> {
             }
             continue;
         }
-        if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
+        if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             if !current_entries.is_empty() {
                 sections.push(ConfigSection {
                     name: current_name,
                     entries: std::mem::take(&mut current_entries),
                 });
             }
-            current_name = trimmed[1..trimmed.len() - 1].trim().to_string();
+            current_name = inner.trim().to_string();
             pending_comment.clear();
             continue;
         }
@@ -665,8 +665,8 @@ fn update_ini_like_key(
             out.push(line.to_string());
             continue;
         }
-        if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
-            current_section = trimmed[1..trimmed.len() - 1].trim().to_string();
+        if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            current_section = inner.trim().to_string();
             out.push(line.to_string());
             continue;
         }

@@ -1,8 +1,7 @@
 //! Dedicated top banner for an Irori self-update on the unified Downloads page.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -12,12 +11,13 @@ use irori_services::SelfInstall;
 use irori_ui::app_update::{
     can_install, can_run_in_terminal, install_update, restart_into_update, run_update_in_terminal,
 };
-use irori_ui::components::BrandMark;
+use irori_ui::components::{BrandMark, CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::theme::UiColors;
 
 use super::super::DownloadsView;
-use super::pill_btn;
+use crate::common::cap_btn;
 
 impl DownloadsView {
     /// Dedicated top banner for an Irori self-update (kept apart from
@@ -107,83 +107,107 @@ impl DownloadsView {
 
         let has_primary = command.is_some() || ready || installable;
         let mut actions: Vec<AnyElement> = vec![
-            pill_btn("irori-release-notes")
-                .debug_selector(|| "irori-release-notes".into())
-                .map(|b| if has_primary { b.ghost() } else { b.primary() })
-                .icon(IconName::ExternalLink)
-                .label(t("manage.updates.release_notes"))
-                .on_click(move |_, _, cx| cx.open_url(&url))
-                .into_any_element(),
+            CapsuleBtn {
+                debug_id: Some("irori-release-notes".into()),
+                ..cap_btn(
+                    "irori-release-notes",
+                    if has_primary {
+                        CapsuleBtnVariant::Ghost
+                    } else {
+                        CapsuleBtnVariant::Primary
+                    },
+                    Some(IconName::ExternalLink),
+                    t("manage.updates.release_notes"),
+                    move |_, _, cx| cx.open_url(&url),
+                )
+            }
+            .into_any_element(),
         ];
         if let Some(command) = command {
-            let copy_btn = pill_btn("irori-copy-command")
-                .debug_selector(|| "irori-copy-command".into())
-                .map(|b| {
-                    if run_in_terminal {
-                        b.outline()
-                    } else {
-                        b.primary()
-                    }
-                })
-                .icon(if self.irori_copied {
-                    IconName::Check
-                } else {
-                    IconName::Copy
-                })
-                .label(if self.irori_copied {
-                    t("manage.updates.irori_copied")
-                } else {
-                    t("manage.updates.irori_copy_command")
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.copy_irori_command(command, window, cx)
-                }))
-                .into_any_element();
-            actions.push(copy_btn);
+            actions.push(
+                CapsuleBtn {
+                    debug_id: Some("irori-copy-command".into()),
+                    ..cap_btn(
+                        "irori-copy-command",
+                        if run_in_terminal {
+                            CapsuleBtnVariant::Outline
+                        } else {
+                            CapsuleBtnVariant::Primary
+                        },
+                        Some(if self.irori_copied {
+                            IconName::Check
+                        } else {
+                            IconName::Copy
+                        }),
+                        if self.irori_copied {
+                            t("manage.updates.irori_copied")
+                        } else {
+                            t("manage.updates.irori_copy_command")
+                        },
+                        cx.listener(move |this, _, window, cx| {
+                            this.copy_irori_command(command, window, cx)
+                        }),
+                    )
+                }
+                .into_any_element(),
+            );
             if run_in_terminal {
                 actions.push(
-                    pill_btn("irori-run-in-terminal")
-                        .debug_selector(|| "irori-run-in-terminal".into())
-                        .primary()
-                        .icon(IconName::Terminal)
-                        .label(t("manage.updates.irori_update_terminal"))
-                        .on_click(|_, window, cx| run_update_in_terminal(window, cx))
-                        .into_any_element(),
+                    CapsuleBtn {
+                        debug_id: Some("irori-run-in-terminal".into()),
+                        ..cap_btn(
+                            "irori-run-in-terminal",
+                            CapsuleBtnVariant::Primary,
+                            Some(IconName::Terminal),
+                            t("manage.updates.irori_update_terminal"),
+                            |_, window, cx| run_update_in_terminal(window, cx),
+                        )
+                    }
+                    .into_any_element(),
                 );
             }
         } else if ready {
             actions.push(
-                pill_btn("irori-restart-update")
-                    .debug_selector(|| "irori-restart-update".into())
-                    .primary()
-                    .icon(IconName::RotateCw)
-                    .label(t("manage.updates.irori_restart"))
-                    .loading(restarting)
-                    .disabled(restarting)
-                    .on_click(|_, window, cx| restart_into_update(window, cx).detach())
-                    .into_any_element(),
+                CapsuleBtn {
+                    debug_id: Some("irori-restart-update".into()),
+                    loading: restarting,
+                    disabled: restarting,
+                    ..cap_btn(
+                        "irori-restart-update",
+                        CapsuleBtnVariant::Primary,
+                        Some(IconName::RotateCw),
+                        t("manage.updates.irori_restart"),
+                        |_, window, cx| restart_into_update(window, cx).detach(),
+                    )
+                }
+                .into_any_element(),
             );
         } else if installable {
             let downloading = downloading_percent.is_some();
             actions.push(
-                pill_btn("irori-install-update")
-                    .debug_selector(|| "irori-install-update".into())
-                    .primary()
-                    .icon(IconName::Download)
-                    .label(t("manage.updates.irori_install"))
-                    .loading(downloading)
-                    .disabled(downloading)
-                    .on_click(|_, _, cx| install_update(cx))
-                    .into_any_element(),
+                CapsuleBtn {
+                    debug_id: Some("irori-install-update".into()),
+                    loading: downloading,
+                    disabled: downloading,
+                    ..cap_btn(
+                        "irori-install-update",
+                        CapsuleBtnVariant::Primary,
+                        Some(IconName::Download),
+                        t("manage.updates.irori_install"),
+                        |_, _, cx| install_update(cx),
+                    )
+                }
+                .into_any_element(),
             );
         }
 
+        let c = UiColors::of(cx);
         let accent = if error.is_some() {
-            theme.danger
+            c.danger
         } else if rollback_warning.is_some() {
-            theme.warning
+            c.warning
         } else {
-            theme.primary
+            c.primary
         };
 
         Some(

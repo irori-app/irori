@@ -5,30 +5,30 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement,
-    SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, relative,
-    rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement,
+    SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, rems,
 };
 use irori_core::achievement_sets::SetProgress;
 use irori_core::{Achievement, AchievementKind};
-use irori_ui::components::art_img;
+use irori_ui::components::{Pill, PillTone, art_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 
-use super::render::small_pill;
 use super::{ROW_REMS, RarityTier, SET_REMS};
 use crate::load::format_day;
 use crate::page::GamePage;
+use crate::page::ui::{pill_shell, progress_bar, trunc_sm, trunc_xs, xs};
 
-/// Icon side in rem for achievement row cards.
 pub(super) const ICON_REMS: f32 = 2.6;
 
-fn kind_badge(kind: AchievementKind, cx: &App) -> (SharedString, Hsla) {
-    let theme = cx.theme();
+fn kind_badge(kind: AchievementKind) -> (SharedString, PillTone) {
     match kind {
-        AchievementKind::Progression => (t("game.achievements.kind_progression"), theme.info),
-        AchievementKind::WinCondition => (t("game.achievements.kind_win_condition"), theme.success),
-        AchievementKind::Missable => (t("game.achievements.kind_missable"), theme.danger),
+        AchievementKind::Progression => (t("game.achievements.kind_progression"), PillTone::Info),
+        AchievementKind::WinCondition => {
+            (t("game.achievements.kind_win_condition"), PillTone::Success)
+        }
+        AchievementKind::Missable => (t("game.achievements.kind_missable"), PillTone::Danger),
     }
 }
 
@@ -45,16 +45,11 @@ impl GamePage {
         let hardcore = a.hardcore_unlocked_at.is_some();
         let unearnable = a.is_unearnable();
         let covered = !self.achievement_reveal.shows(a);
-        let theme = cx.theme();
-        let is_dark = theme.mode.is_dark();
-        let (fg, muted, primary, bg) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.primary,
-            theme.background,
-        );
-        let mono = theme.mono_font_family.clone();
-        let hairline = irori_ui::surface::hairline_color(cx);
+        let c = UiColors::of(cx);
+        let (is_dark, mono) = {
+            let t = cx.theme();
+            (t.mode.is_dark(), t.mono_font_family.clone())
+        };
         let hover_bg = irori_ui::surface::hover_wash(cx);
 
         let icon_url = if unlocked || a.image_locked.is_empty() {
@@ -73,17 +68,17 @@ impl GamePage {
             .rounded(rems(0.5))
             .overflow_hidden()
             .bg(if unlocked {
-                primary.opacity(0.16)
+                c.primary.opacity(0.16)
             } else {
-                fg.opacity(0.08)
+                c.fg.opacity(0.08)
             })
             .border_1()
             .border_color(if hardcore {
-                primary.opacity(0.80)
+                c.primary.opacity(0.80)
             } else if unlocked {
-                primary.opacity(0.45)
+                c.primary.opacity(0.45)
             } else {
-                hairline
+                c.hairline
             })
             .map(|d| match image {
                 Some(img) => d.child(
@@ -99,7 +94,7 @@ impl GamePage {
                         IconName::Lock
                     })
                     .small()
-                    .text_color(if unlocked { primary } else { muted }),
+                    .text_color(if unlocked { c.primary } else { c.muted }),
                 ),
             })
             .when(!unlocked, |d| {
@@ -127,31 +122,17 @@ impl GamePage {
         } else {
             (a.name.clone(), a.description.clone())
         };
-        let kind_pill = (!covered)
-            .then_some(a.kind)
-            .flatten()
-            .map(|k| kind_badge(k, cx));
+        let kind_pill = (!covered).then_some(a.kind).flatten().map(kind_badge);
         let progress = a
             .progress
             .filter(|p| p.is_finite() && !unlocked && !covered && !unearnable)
             .map(|p| p.clamp(0.0, 1.0));
         let rarity_pill = (a.rarity > 0.0).then(|| {
-            let tier = RarityTier::classify(a.rarity);
-            let accent = tier.color(cx);
-            div()
-                .flex_shrink_0()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .border_1()
-                .bg(accent.opacity(if is_dark { 0.14 } else { 0.10 }))
-                .border_color(accent.opacity(if is_dark { 0.45 } else { 0.34 }))
-                .text_size(rems(0.68))
-                .font_bold()
-                .font_family(mono.clone())
-                .text_color(accent)
-                .child(format!("{:.1}%", a.rarity))
-                .into_any_element()
+            Pill::tonal(
+                format!("{:.1}%", a.rarity).into(),
+                PillTone::Custom(RarityTier::classify(a.rarity).color(cx)),
+            )
+            .mono()
         });
         let points = (a.points > 0).then(|| {
             let key = if a.points == 1 {
@@ -178,21 +159,11 @@ impl GamePage {
         } else {
             None
         };
-
         let meta_line: Option<SharedString> = match (points, status) {
-            (Some(p), Some(s)) => Some(SharedString::from(format!("{p} · {s}"))),
-            (Some(p), None) => Some(p),
-            (None, Some(s)) => Some(s),
-            (None, None) => None,
+            (Some(p), Some(s)) => Some(format!("{p} · {s}").into()),
+            (p, s) => p.or(s),
         };
-
         let id = a.id.clone();
-        let row_bg = bg.opacity(if is_dark { 0.42 } else { 0.65 });
-        let row_border = if unlocked {
-            primary.opacity(0.28)
-        } else {
-            hairline
-        };
 
         div()
             .w_full()
@@ -209,9 +180,13 @@ impl GamePage {
                     .py_2()
                     .items_center()
                     .rounded(rems(0.75))
-                    .bg(row_bg)
+                    .bg(c.bg.opacity(if is_dark { 0.42 } else { 0.65 }))
                     .border_1()
-                    .border_color(row_border)
+                    .border_color(if unlocked {
+                        c.primary.opacity(0.28)
+                    } else {
+                        c.hairline
+                    })
                     .hover(move |s| s.bg(hover_bg))
                     .when(covered, |r| {
                         r.cursor_pointer()
@@ -233,57 +208,42 @@ impl GamePage {
                                     .min_w_0()
                                     .items_center()
                                     .child(
-                                        div()
-                                            .min_w_0()
-                                            .text_sm()
-                                            .font_bold()
-                                            .truncate()
-                                            .text_color(if unlocked {
-                                                fg
-                                            } else {
-                                                fg.opacity(0.84)
-                                            })
-                                            .child(name),
+                                        trunc_sm(
+                                            name,
+                                            if unlocked { c.fg } else { c.fg.opacity(0.84) },
+                                        )
+                                        .font_bold(),
                                     )
                                     .when(hardcore, |d| {
                                         let tip = t("game.achievements.hardcore_badge");
                                         d.child(
-                                            div()
-                                                .id(("ach-hc", row))
-                                                .flex_shrink_0()
-                                                .size(rems(1.2))
-                                                .rounded_full()
-                                                .bg(primary.opacity(0.16))
-                                                .border_1()
-                                                .border_color(primary.opacity(0.45))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .tooltip(move |w, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(
-                                                        tip.clone(),
-                                                    )
-                                                    .build(w, cx)
-                                                })
-                                                .child(
-                                                    Icon::new(IconName::Flame)
-                                                        .xsmall()
-                                                        .text_color(primary),
-                                                ),
+                                            pill_shell(
+                                                c.primary.opacity(0.16),
+                                                c.primary.opacity(0.45),
+                                            )
+                                            .id(("ach-hc", row))
+                                            .flex_shrink_0()
+                                            .size(rems(1.2))
+                                            .justify_center()
+                                            .tooltip(move |w, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new(
+                                                    tip.clone(),
+                                                )
+                                                .build(w, cx)
+                                            })
+                                            .child(
+                                                Icon::new(IconName::Flame)
+                                                    .xsmall()
+                                                    .text_color(c.primary),
+                                            ),
                                         )
                                     })
-                                    .when_some(kind_pill, |d, (label, accent)| {
-                                        d.child(small_pill(label, accent, is_dark))
+                                    .when_some(kind_pill, |d, (label, tone)| {
+                                        d.child(Pill::tonal(label, tone))
                                     }),
                             )
                             .when(!description.trim().is_empty(), |col| {
-                                col.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(description),
-                                )
+                                col.child(trunc_xs(description, c.muted))
                             })
                             .children(progress.map(|p| {
                                 h_flex()
@@ -297,11 +257,8 @@ impl GamePage {
                                         ),
                                     )
                                     .child(
-                                        div()
-                                            .text_xs()
-                                            .font_family(mono.clone())
-                                            .text_color(muted)
-                                            .child(format!("{}%", (p * 100.0).round() as u32)),
+                                        xs(format!("{}%", (p * 100.0).round() as u32), c.muted)
+                                            .font_family(mono.clone()),
                                     )
                             })),
                     )
@@ -312,9 +269,7 @@ impl GamePage {
                             .items_end()
                             .gap_1()
                             .children(rarity_pill)
-                            .children(meta_line.map(|line| {
-                                div().truncate().text_xs().text_color(muted).child(line)
-                            })),
+                            .children(meta_line.map(|line| trunc_xs(line, c.muted))),
                     ),
             )
             .into_any_element()
@@ -328,31 +283,30 @@ pub(super) fn render_set_heading(
     now: i64,
     cx: &mut Context<GamePage>,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let is_dark = theme.mode.is_dark();
-    let hairline = irori_ui::surface::hairline_color(cx);
+    let c = UiColors::of(cx);
+    let is_dark = cx.theme().mode.is_dark();
     let name: SharedString = match &set.group {
         Some(g) if !g.name.trim().is_empty() => g.name.clone().into(),
         _ => t("game.achievements.set_other"),
     };
     let is_dlc = set.group.as_ref().is_some_and(|g| g.dlc_app_id.is_some());
     let badge = if set.unearnable() {
-        Some((t("game.achievements.set_not_owned"), theme.muted_foreground))
+        Some((t("game.achievements.set_not_owned"), PillTone::Neutral))
     } else {
-        is_dlc.then(|| (t("game.achievements.set_dlc"), theme.info))
+        is_dlc.then(|| (t("game.achievements.set_dlc"), PillTone::Info))
     };
     let complete = set.complete();
     let fraction = if set.total == 0 {
         0.0
     } else {
-        (set.unlocked as f32 / set.total as f32).clamp(0.0, 1.0)
+        set.unlocked as f32 / set.total as f32
     };
     let bar_color = if complete {
-        theme.success
+        c.success
     } else if set.unearnable() {
-        theme.muted_foreground
+        c.muted
     } else {
-        theme.primary
+        c.primary
     };
     let status = match set.completed_at() {
         Some(at) => t_args(
@@ -374,9 +328,9 @@ pub(super) fn render_set_heading(
                 .px_3p5()
                 .items_center()
                 .rounded(rems(0.65))
-                .bg(theme.secondary.opacity(if is_dark { 0.65 } else { 0.80 }))
+                .bg(c.secondary.opacity(if is_dark { 0.65 } else { 0.80 }))
                 .border_1()
-                .border_color(hairline)
+                .border_color(c.hairline)
                 .child(
                     h_flex()
                         .flex_1()
@@ -384,39 +338,18 @@ pub(super) fn render_set_heading(
                         .gap_2()
                         .items_center()
                         .child(div().min_w_0().text_xs().font_bold().truncate().child(name))
-                        .when_some(badge, |d, (label, accent)| {
-                            d.child(small_pill(label, accent, is_dark))
-                        }),
+                        .when_some(badge, |d, (label, tone)| d.child(Pill::tonal(label, tone))),
                 )
                 .child(
-                    div()
+                    trunc_xs(status, if complete { c.success } else { c.muted })
                         .flex_shrink_0()
                         .max_w(rems(14.))
-                        .truncate()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(if complete {
-                            theme.success
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .child(status),
+                        .font_semibold(),
                 )
                 .child(
-                    div()
+                    progress_bar(fraction, rems(0.32), c.fg.opacity(0.14), bar_color)
                         .flex_shrink_0()
-                        .w(rems(5.5))
-                        .h(rems(0.32))
-                        .rounded_full()
-                        .bg(theme.foreground.opacity(0.14))
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .h_full()
-                                .w(relative(fraction))
-                                .rounded_full()
-                                .bg(bar_color),
-                        ),
+                        .w(rems(5.5)),
                 ),
         )
         .into_any_element()

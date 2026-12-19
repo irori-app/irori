@@ -184,3 +184,19 @@ pub struct ChoiceOption {
 pub(crate) const fn opt(value: ChoiceValue, label: Label) -> ChoiceOption {
     ChoiceOption { value, label }
 }
+
+pub(super) const fn str_opt(value: &'static str, key: &'static str) -> ChoiceOption {
+    opt(ChoiceValue::Str(value), Label::Key(key))
+}
+
+pub(super) const fn raw_opt(value: &'static str, label: &'static str) -> ChoiceOption {
+    opt(ChoiceValue::Str(value), Label::Verbatim(label))
+}
+
+pub(super) const fn num_opt(value: u64, key: &'static str) -> ChoiceOption {
+    opt(ChoiceValue::Num(value), Label::Key(key))
+}
+
+pub(super) const fn num_raw(value: u64, label: &'static str) -> ChoiceOption {
+    opt(ChoiceValue::Num(value), Label::Verbatim(label))
+}

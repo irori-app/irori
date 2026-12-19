@@ -118,7 +118,12 @@ impl BigPictureView {
                 if splash.closing.is_none() {
                     splash.closing = Some(cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(PLAYING_GRACE).await;
-                        let _ = this.update(cx, |this, cx| this.close_launch_splash(cx));
+                        if this
+                            .update(cx, |this, cx| this.close_launch_splash(cx))
+                            .is_err()
+                        {
+                            tracing::debug!("launch splash: Big Picture closed during the grace");
+                        }
                     }));
                 }
             }

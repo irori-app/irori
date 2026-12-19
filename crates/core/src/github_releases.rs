@@ -242,12 +242,9 @@ fn record_response_at(
 ///
 /// Accepts `/releases`, `/releases/latest`, and `/releases/tags/<tag>` URLs.
 pub fn feed_url(api_url: &str) -> Option<String> {
-    static API: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(
-            r"^https://([^/]+)/(?:api/v1/)?repos/([^/?#]+)/([^/?#]+)/releases(?:/(?:latest|tags/[^/?#]+))?/?(?:\?.*)?$",
-        )
-        .expect("valid regex")
-    });
+    static API: Lazy<Regex> = lazy_regex::lazy_regex!(
+        r"^https://([^/]+)/(?:api/v1/)?repos/([^/?#]+)/([^/?#]+)/releases(?:/(?:latest|tags/[^/?#]+))?/?(?:\?.*)?$"
+    );
     let c = API.captures(api_url)?;
     let host = match &c[1] {
         "api.github.com" => "github.com",
@@ -259,12 +256,9 @@ pub fn feed_url(api_url: &str) -> Option<String> {
 /// What identifies a feed's newest releases: the id and update time of its
 /// first entries. A new release, or an edited one, changes it.
 pub fn feed_fingerprint(xml: &str) -> Option<String> {
-    static ENTRY: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(?s)<entry\b.*?</entry>").expect("valid regex"));
-    static ID: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(?s)<id>\s*(.*?)\s*</id>").expect("valid regex"));
-    static UPDATED: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(?s)<updated>\s*(.*?)\s*</updated>").expect("valid regex"));
+    static ENTRY: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?s)<entry\b.*?</entry>");
+    static ID: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?s)<id>\s*(.*?)\s*</id>");
+    static UPDATED: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?s)<updated>\s*(.*?)\s*</updated>");
     if !xml.contains("<feed") {
         return None;
     }
@@ -356,7 +350,10 @@ pub async fn fetch_guarded_json(
 
 /// Like [`fetch_guarded_json`], with explicit feed URL, state path, and GitHub
 /// flag so offline unit tests can exercise the full flow against a local server.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn fetch_guarded_json_with(
     api_url: &str,
     feed_override: Option<&str>,

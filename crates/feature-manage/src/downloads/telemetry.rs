@@ -112,20 +112,12 @@ impl DownloadsView {
 
         match (speed_card, storage_card) {
             (None, None) => None,
-            (Some(speed), None) => Some(
+            (Some(single), None) | (None, Some(single)) => Some(
                 div()
                     .id("downloads-telemetry")
                     .debug_selector(|| "downloads-telemetry".into())
                     .w_full()
-                    .child(speed)
-                    .into_any_element(),
-            ),
-            (None, Some(storage)) => Some(
-                div()
-                    .id("downloads-telemetry")
-                    .debug_selector(|| "downloads-telemetry".into())
-                    .w_full()
-                    .child(storage)
+                    .child(single)
                     .into_any_element(),
             ),
             (Some(speed), Some(storage)) => {
@@ -136,44 +128,29 @@ impl DownloadsView {
                     irori_ui::style::visible_size(window).width
                 };
                 let is_narrow = vw > px(0.) && (vw / window.rem_size()) < NARROW_BENTO_REM;
-                if is_narrow {
-                    Some(
-                        v_flex()
-                            .id("downloads-telemetry")
-                            .debug_selector(|| "downloads-telemetry".into())
-                            .w_full()
-                            .gap_3p5()
-                            .child(speed)
-                            .child(storage)
-                            .into_any_element(),
-                    )
+                let col = |grow: f32, el: AnyElement| {
+                    div()
+                        .flex_grow(grow)
+                        .flex_shrink(1.)
+                        .flex_basis(px(0.))
+                        .min_w_0()
+                        .child(el)
+                };
+                let root = if is_narrow {
+                    v_flex().child(speed).child(storage)
                 } else {
-                    Some(
-                        h_flex()
-                            .id("downloads-telemetry")
-                            .debug_selector(|| "downloads-telemetry".into())
-                            .w_full()
-                            .items_stretch()
-                            .gap_3p5()
-                            .child(
-                                div()
-                                    .flex_grow(3.)
-                                    .flex_shrink(1.)
-                                    .flex_basis(px(0.))
-                                    .min_w_0()
-                                    .child(speed),
-                            )
-                            .child(
-                                div()
-                                    .flex_grow(2.)
-                                    .flex_shrink(1.)
-                                    .flex_basis(px(0.))
-                                    .min_w_0()
-                                    .child(storage),
-                            )
-                            .into_any_element(),
-                    )
-                }
+                    h_flex()
+                        .items_stretch()
+                        .child(col(3., speed))
+                        .child(col(2., storage))
+                };
+                Some(
+                    root.id("downloads-telemetry")
+                        .debug_selector(|| "downloads-telemetry".into())
+                        .w_full()
+                        .gap_3p5()
+                        .into_any_element(),
+                )
             }
         }
     }
@@ -265,6 +242,40 @@ impl DownloadsView {
                 .into_any_element()
         };
 
+        let stat_col = |label: gpui_kit::SharedString, val: String| {
+            v_flex()
+                .items_end()
+                .gap_0p5()
+                .child(div().text_xs().text_color(muted).child(label))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .font_family(mono.clone())
+                        .child(val),
+                )
+        };
+        let guide = |top_rem: f32, alpha: f32, label: String| {
+            div()
+                .absolute()
+                .top(rems(top_rem))
+                .left_0()
+                .right_0()
+                .border_t_1()
+                .border_color(border.opacity(alpha))
+                .flex()
+                .justify_end()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted.opacity(0.7))
+                        .bg(card_bg)
+                        .pl_1()
+                        .mt(rems(-0.6))
+                        .child(label),
+                )
+        };
+
         Some(
             card(cx)
                 .id("downloads-telemetry-speed")
@@ -313,42 +324,8 @@ impl DownloadsView {
                             h_flex()
                                 .items_center()
                                 .gap_5()
-                                .child(
-                                    v_flex()
-                                        .items_end()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .child(t("manage.downloads.telemetry.peak")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .font_family(mono.clone())
-                                                .child(peak_text),
-                                        ),
-                                )
-                                .child(
-                                    v_flex()
-                                        .items_end()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .child(t("manage.downloads.telemetry.avg")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .font_family(mono.clone())
-                                                .child(avg_text),
-                                        ),
-                                ),
+                                .child(stat_col(t("manage.downloads.telemetry.peak"), peak_text))
+                                .child(stat_col(t("manage.downloads.telemetry.avg"), avg_text)),
                         ),
                 )
                 .child(
@@ -359,46 +336,8 @@ impl DownloadsView {
                         .pt_2()
                         .when(has_bars, |chart| {
                             chart
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top_2()
-                                        .left_0()
-                                        .right_0()
-                                        .border_t_1()
-                                        .border_color(border.opacity(0.65))
-                                        .flex()
-                                        .justify_end()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted.opacity(0.7))
-                                                .bg(card_bg)
-                                                .pl_1()
-                                                .mt(rems(-0.6))
-                                                .child(max_label),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top(rems(3.75))
-                                        .left_0()
-                                        .right_0()
-                                        .border_t_1()
-                                        .border_color(border.opacity(0.5))
-                                        .flex()
-                                        .justify_end()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted.opacity(0.7))
-                                                .bg(card_bg)
-                                                .pl_1()
-                                                .mt(rems(-0.6))
-                                                .child(mid_label),
-                                        ),
-                                )
+                                .child(guide(0.5, 0.65, max_label))
+                                .child(guide(3.75, 0.5, mid_label))
                         })
                         .child(
                             div()

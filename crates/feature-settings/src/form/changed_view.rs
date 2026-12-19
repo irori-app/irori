@@ -6,26 +6,25 @@
 //! Gamescope child overrides when Gamescope itself is off.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Window, div, rems,
+    AnyElement, Context, Div, ElementId, Hsla, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, rems,
 };
 use irori_core::prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID, resolve_profile};
 use irori_ui::backend;
+use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::surface::icon_halo;
 use serde_json::Value;
 
 use crate::registry::{CustomKind, FieldKind, FieldSection, FieldSpec};
 use crate::value::get_path;
-use crate::widgets::{
-    CAPSULE_RADIUS, RowState, field_row, group_panel, neutral_pill_tag, semantic_pill_tag,
-};
+use crate::widgets::{RowState, field_row, neutral_pill_tag, semantic_pill_tag};
 
 use super::SettingsForm;
 use super::bento::pack_bento_columns;
+use super::render::{capsule_btn, divided_card, viewport_rem};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChangedBucket {
@@ -49,43 +48,49 @@ impl ChangedBucket {
         }
     }
 
-    fn slug(self) -> &'static str {
+    fn meta(self, cx: &Context<SettingsForm>) -> (&'static str, SharedString, IconName, Hsla) {
+        let th = cx.theme();
         match self {
-            Self::Wine => "wine",
-            Self::DisplayPerf => "display-perf",
-            Self::Launch => "launch",
-            Self::CloudSaves => "saves",
-            Self::Artwork => "artwork",
-            Self::Other => "other",
-        }
-    }
-
-    fn label(self) -> SharedString {
-        match self {
-            Self::Wine => FieldSection::Wine.label(),
-            Self::DisplayPerf => {
+            Self::Wine => (
+                "wine",
+                FieldSection::Wine.label(),
+                IconName::Wine,
+                th.magenta,
+            ),
+            Self::DisplayPerf => (
+                "display-perf",
                 if cfg!(windows) {
                     t("settings.game.section.display_gpu")
                 } else {
                     t("settings.game.section.display_perf")
-                }
-            }
-            Self::Launch => FieldSection::Launch.label(),
-            Self::CloudSaves => FieldSection::CloudSaves.label(),
-            Self::Artwork => FieldSection::Artwork.label(),
-            Self::Other => t("settings.page.advanced"),
-        }
-    }
-
-    fn icon_and_tone(self, cx: &Context<SettingsForm>) -> (IconName, Hsla) {
-        let th = cx.theme();
-        match self {
-            Self::Wine => (IconName::Wine, th.magenta),
-            Self::DisplayPerf => (IconName::Gauge, th.cyan),
-            Self::Launch => (IconName::Rocket, th.primary),
-            Self::CloudSaves => (IconName::Cloud, th.blue),
-            Self::Artwork => (IconName::Image, th.green),
-            Self::Other => (IconName::SlidersHorizontal, th.muted_foreground),
+                },
+                IconName::Gauge,
+                th.cyan,
+            ),
+            Self::Launch => (
+                "launch",
+                FieldSection::Launch.label(),
+                IconName::Rocket,
+                th.primary,
+            ),
+            Self::CloudSaves => (
+                "saves",
+                FieldSection::CloudSaves.label(),
+                IconName::Cloud,
+                th.blue,
+            ),
+            Self::Artwork => (
+                "artwork",
+                FieldSection::Artwork.label(),
+                IconName::Image,
+                th.green,
+            ),
+            Self::Other => (
+                "other",
+                t("settings.page.advanced"),
+                IconName::SlidersHorizontal,
+                th.muted_foreground,
+            ),
         }
     }
 }
@@ -96,8 +101,7 @@ impl SettingsForm {
         let raw = get_path(&self.defaults_json, spec.path);
         match spec.kind {
             FieldKind::Toggle => {
-                let b = raw.and_then(Value::as_bool).unwrap_or(false);
-                let shown = if spec.inverted { !b } else { b };
+                let shown = raw.and_then(Value::as_bool).unwrap_or(false) ^ spec.inverted;
                 Some(if shown {
                     t("settings.common.on")
                 } else {
@@ -106,17 +110,16 @@ impl SettingsForm {
             }
             FieldKind::Choice(opts) => {
                 let cur = raw.and_then(Value::as_str).unwrap_or_default();
-                let found = opts
-                    .iter()
+                opts.iter()
                     .find(|o| o.value.key() == cur)
-                    .map(|o| o.label.text());
-                found.or_else(|| {
-                    if cur.is_empty() {
-                        Some(t("settings.gamescope.auto_short"))
-                    } else {
-                        Some(SharedString::from(cur.to_string()))
-                    }
-                })
+                    .map(|o| o.label.text())
+                    .or_else(|| {
+                        Some(if cur.is_empty() {
+                            t("settings.gamescope.auto_short")
+                        } else {
+                            SharedString::from(cur.to_string())
+                        })
+                    })
             }
             FieldKind::Text(_) => {
                 let s = raw
@@ -126,11 +129,11 @@ impl SettingsForm {
                         _ => String::new(),
                     })
                     .unwrap_or_default();
-                if s.is_empty() {
-                    Some(t("settings.gamescope.auto_short"))
+                Some(if s.is_empty() {
+                    t("settings.gamescope.auto_short")
                 } else {
-                    Some(SharedString::from(abbreviate_home(&s)))
-                }
+                    SharedString::from(abbreviate_home(&s))
+                })
             }
             FieldKind::Custom(CustomKind::PrefixProfile) => {
                 let id = raw.and_then(Value::as_str).unwrap_or(PROFILE_NONE_ID);
@@ -149,16 +152,7 @@ impl SettingsForm {
         let disabled_reason = self.disabled_reason(spec);
         let disabled = disabled_reason.is_some();
         let path = spec.path;
-        let reset = Button::new(ElementId::Name(format!("reset-{path}").into()))
-            .debug_selector(move || format!("reset-{path}"))
-            .ghost()
-            .xsmall()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::RotateCcw)
-            .tooltip(t("settings.field.use_default"))
-            .on_click(cx.listener(move |this, _, window, cx| this.reset_field(path, window, cx)))
-            .into_any_element();
-
+        let reset = self.reset_path_btn(path, cx);
         let tooltip = spec.tooltip_text();
         let default_help = self
             .format_default_value(spec, cx)
@@ -170,9 +164,6 @@ impl SettingsForm {
             })
             .unwrap_or_default();
 
-        // Keep Prefix Winetricks profile compact in the Changed inspector:
-        // show active profile pill + Edit jump to Compatibility instead of
-        // embedding the full Custom editor & Winetricks catalog here.
         if matches!(spec.kind, FieldKind::Custom(CustomKind::PrefixProfile)) {
             let active_id = self
                 .value(path)
@@ -186,20 +177,18 @@ impl SettingsForm {
             } else {
                 format!("{active_label} · {}", resolved.verbs.len()).into()
             };
-            let edit_btn = match &self.target {
-                super::FormTarget::Game(_) => Some(
-                    Button::new("changed-edit-prefix-profile")
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::Pencil)
-                        .tooltip(t("settings.common.edit"))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(super::JumpToField(spec));
-                        })),
-                ),
-                _ => None,
-            };
+            let edit_btn = matches!(&self.target, super::FormTarget::Game(_)).then(|| {
+                let mut btn = capsule_btn(
+                    "changed-edit-prefix-profile",
+                    CapsuleBtnVariant::Ghost,
+                    Size::XSmall,
+                    Some(IconName::Pencil),
+                    None,
+                    Box::new(cx.listener(move |_, _, _, cx| cx.emit(super::JumpToField(spec)))),
+                );
+                btn.tooltip = Some(t("settings.common.edit"));
+                btn
+            });
             let control = h_flex()
                 .items_center()
                 .gap_1p5()
@@ -209,16 +198,12 @@ impl SettingsForm {
             let row = RowState {
                 label: spec.label_text(),
                 help: default_help,
-                help_link: None,
                 tooltip: (!tooltip.is_empty()).then(|| (SharedString::new_static(path), tooltip)),
-                tag: None,
-                status: None,
                 reset: Some(reset),
-                changed_from_default: false,
                 hide_overridden_pill: true,
                 disabled_reason,
                 error: self.errors.get(path).cloned(),
-                stacked: false,
+                ..RowState::default()
             };
             return field_row(row, control, cx).into_any_element();
         }
@@ -226,16 +211,14 @@ impl SettingsForm {
         let mut row = RowState {
             label: spec.label_text(),
             help: default_help,
-            help_link: None,
             tooltip: (!tooltip.is_empty()).then(|| (SharedString::new_static(path), tooltip)),
             tag: spec.tag.map(|tag| tag.text()),
-            status: None,
             reset: Some(reset),
-            changed_from_default: false,
             hide_overridden_pill: true,
             disabled_reason,
             error: self.errors.get(path).cloned(),
             stacked: path == "winePrefix" || matches!(spec.kind, FieldKind::Choice(_)),
+            ..RowState::default()
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
         field_row(row, control, cx).into_any_element()
@@ -247,19 +230,13 @@ impl SettingsForm {
         if !gs.window_type.trim().is_empty() && gs.window_type != "fullscreen" {
             parts.push(gs.window_type.clone());
         }
-        if !gs.upscale_width.trim().is_empty() || !gs.upscale_height.trim().is_empty() {
-            parts.push(format!(
-                "{} × {}",
-                gs.upscale_width.trim(),
-                gs.upscale_height.trim()
-            ));
-        }
-        if !gs.game_width.trim().is_empty() || !gs.game_height.trim().is_empty() {
-            parts.push(format!(
-                "{} × {}",
-                gs.game_width.trim(),
-                gs.game_height.trim()
-            ));
+        for (w, h) in [
+            (gs.upscale_width.trim(), gs.upscale_height.trim()),
+            (gs.game_width.trim(), gs.game_height.trim()),
+        ] {
+            if !w.is_empty() || !h.is_empty() {
+                parts.push(format!("{w} × {h}"));
+            }
         }
         if !gs.fps_limiter_no_focus.trim().is_empty() {
             parts.push(
@@ -270,32 +247,35 @@ impl SettingsForm {
                 .to_string(),
             );
         }
-        let summary: SharedString = if parts.is_empty() {
-            SharedString::default()
-        } else {
-            parts.join(" · ").into()
-        };
-        let warning = cx.theme().warning;
-        let reset = Button::new("changed-reset-dormant-gamescope")
-            .ghost()
-            .xsmall()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::RotateCcw)
-            .label(t("settings.game.reset_all.confirm"))
-            .on_click(cx.listener(|this, _, window, cx| {
+        let reset = capsule_btn(
+            "changed-reset-dormant-gamescope",
+            CapsuleBtnVariant::Ghost,
+            Size::XSmall,
+            Some(IconName::RotateCcw),
+            Some(t("settings.game.reset_all.confirm")),
+            Box::new(cx.listener(|this, _, window, cx| {
                 if let super::FormTarget::Game(id) = &this.target {
                     backend(cx).settings.set_game_value(id, "gamescope", None);
                     this.reload(window, cx);
                 }
-            }))
-            .into_any_element();
+            })),
+        )
+        .into_any_element();
 
         let row = RowState {
             label: t("settings.game.section.gamescope"),
-            help: summary,
+            help: if parts.is_empty() {
+                SharedString::default()
+            } else {
+                parts.join(" · ").into()
+            },
             status: Some(
-                semantic_pill_tag(t("settings.game.changed.gamescope_inactive"), warning, cx)
-                    .into_any_element(),
+                semantic_pill_tag(
+                    t("settings.game.changed.gamescope_inactive"),
+                    cx.theme().warning,
+                    cx,
+                )
+                .into_any_element(),
             ),
             hide_overridden_pill: true,
             ..Default::default()
@@ -320,32 +300,29 @@ impl SettingsForm {
             }
         }
 
-        let border = hairline_color(cx);
         let gamescope_dormant = !self.bool_value("gamescope.iroriEnabled");
-
         let mut cards: Vec<(usize, Div)> = Vec::with_capacity(buckets.len());
         for (bucket, list) in buckets {
-            let (icon, tone) = bucket.icon_and_tone(cx);
-            let mut rows: Vec<AnyElement> = Vec::new();
+            let (slug, label, icon, tone) = bucket.meta(cx);
+            let mut body_rows: Vec<AnyElement> = Vec::new();
             let mut dormant_gs_added = false;
             let reset_paths: Vec<&'static str> = list.iter().map(|s| s.path).collect();
 
             for spec in &list {
                 if gamescope_dormant && spec.path.starts_with("gamescope.") {
                     if !dormant_gs_added {
-                        rows.push(self.render_dormant_gamescope_row(cx));
+                        body_rows.push(self.render_dormant_gamescope_row(cx));
                         dormant_gs_added = true;
                     }
                     continue;
                 }
-                rows.push(self.render_changed_row(spec, window, cx));
+                body_rows.push(self.render_changed_row(spec, window, cx));
             }
-            if rows.is_empty() {
+            if body_rows.is_empty() {
                 continue;
             }
 
-            let count = rows.len();
-            let slug = bucket.slug();
+            let count = body_rows.len();
             let header = h_flex()
                 .w_full()
                 .px_4()
@@ -366,41 +343,42 @@ impl SettingsForm {
                                 .font_semibold()
                                 .min_w_0()
                                 .truncate()
-                                .child(bucket.label()),
+                                .child(label),
                         )
                         .child(neutral_pill_tag(count.to_string(), cx)),
                 )
-                .child(
-                    Button::new(ElementId::Name(format!("changed-reset-sec-{slug}").into()))
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::RotateCcw)
-                        .label(t("settings.game.reset_all.confirm"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            for p in &reset_paths {
-                                this.reset_field(p, window, cx);
-                            }
-                        })),
-                );
+                .child(capsule_btn(
+                    ElementId::Name(format!("changed-reset-sec-{slug}").into()),
+                    CapsuleBtnVariant::Ghost,
+                    Size::XSmall,
+                    Some(IconName::RotateCcw),
+                    Some(t("settings.game.reset_all.confirm")),
+                    Box::new(cx.listener(move |this, _, window, cx| {
+                        for p in &reset_paths {
+                            this.reset_field(p, window, cx);
+                        }
+                    })),
+                ))
+                .into_any_element();
 
-            let card = rows
-                .into_iter()
-                .fold(group_panel(cx).child(header), |panel, row| {
-                    panel.child(div().border_t_1().border_color(border).child(row))
-                });
-            cards.push((count + 1, card));
+            let mut all_rows = Vec::with_capacity(count + 1);
+            all_rows.push(header);
+            all_rows.extend(body_rows);
+            cards.push((count + 1, divided_card(all_rows, cx)));
         }
 
-        let viewport_rem =
-            f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        if cards.len() >= 2 && viewport_rem >= 76.0 {
+        if cards.len() >= 2 && viewport_rem(window) >= 76.0 {
             let packed = pack_bento_columns(cards, 2);
-            let mut row = h_flex().w_full().max_w(rems(84.)).gap_5().items_start();
-            for col in packed {
-                row = row.child(v_flex().flex_1().min_w_0().gap_4().children(col));
-            }
-            row
+            h_flex()
+                .w_full()
+                .max_w(rems(84.))
+                .gap_5()
+                .items_start()
+                .children(
+                    packed
+                        .into_iter()
+                        .map(|col| v_flex().flex_1().min_w_0().gap_4().children(col)),
+                )
         } else {
             v_flex()
                 .w_full()
@@ -411,9 +389,7 @@ impl SettingsForm {
     }
 
     pub(crate) fn changed_uses_two_columns(&self, window: &Window) -> bool {
-        let viewport_rem =
-            f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        if viewport_rem < 76.0 {
+        if viewport_rem(window) < 76.0 {
             return false;
         }
         let mut seen: Vec<ChangedBucket> = Vec::new();

@@ -664,52 +664,52 @@ pub fn hold_button(setting: irori_core::settings::HoldButton) -> Option<PadButto
 
 /// XInput's `wButtons` bits used for Windows background game chords.
 // Only Windows reads XInput (`xinput`); the state machines are tested everywhere.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_DPAD_UP: u16 = 0x0001;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_DPAD_DOWN: u16 = 0x0002;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_DPAD_LEFT: u16 = 0x0004;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_DPAD_RIGHT: u16 = 0x0008;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_START: u16 = 0x0010;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_BACK: u16 = 0x0020;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_LEFT_THUMB: u16 = 0x0040;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_RIGHT_THUMB: u16 = 0x0080;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_LEFT_SHOULDER: u16 = 0x0100;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_RIGHT_SHOULDER: u16 = 0x0200;
 /// Xbox Guide bit exposed by `XInputGetStateEx` (ordinal 100).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_GUIDE: u16 = 0x0400;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_A: u16 = 0x1000;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_B: u16 = 0x2000;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_X: u16 = 0x4000;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub const XINPUT_Y: u16 = 0x8000;
 
 /// Analog trigger press threshold in XInput (`0..=255`).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 const XINPUT_TRIGGER_THRESHOLD: u8 = 128;
 
 /// Back + Start pressed together on one of XInput's four controller slots
 /// (see `gamepad::xinput`): it counts once when the second of the two goes
 /// down, and again only after one of them was let go.
 #[derive(Debug, Default)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub struct BackStart {
     held: [bool; 4],
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 impl BackStart {
     /// The buttons `slot` holds now; whether that makes the chord.
     pub fn update(&mut self, slot: usize, buttons: u16) -> bool {
@@ -727,12 +727,12 @@ impl BackStart {
 /// Guide + action button chord tracker over XInput's four slots (used on
 /// Windows while a game has focus and `Windows.Gaming.Input` is silent).
 #[derive(Debug, Default)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 pub struct XInputChords {
     prev_mask: [u32; 4],
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
 impl XInputChords {
     /// Update one XInput slot with its latest button bitmask and triggers,
     /// returning any newly triggered [`Chord`]s (rising edge while Guide is held).

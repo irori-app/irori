@@ -1,6 +1,4 @@
-//! What the journal tab shows for one period: the notes the user wrote on
-//! days in it (those holding the words searched for, when there are some),
-//! newest first, each with the time the game was played that day.
+//! Period- and query-filtered day notes for Memories -> Journal.
 
 use chrono::{Days, NaiveDate};
 use irori_core::GameId;
@@ -9,29 +7,22 @@ use irori_services::{Journal, JournalEntry};
 use super::model::{History, game_id};
 use super::period::Period;
 
-/// One note in the journal tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     pub id: GameId,
     pub day: NaiveDate,
     pub entry: JournalEntry,
-    /// Time the game was played that day.
     pub seconds: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JournalPage {
     pub period: Period,
-    /// Newest day first.
     pub notes: Vec<Note>,
-    /// Games with a note in the period.
     pub games: usize,
-    /// The words searched for, as typed.
     pub query: String,
 }
 
-/// The notes of `period` for games still in the library that hold every
-/// word of `query` (accents and case ignored).
 pub fn compute(
     journal: &Journal,
     history: &History,
@@ -40,12 +31,10 @@ pub fn compute(
     today: NaiveDate,
     query: &str,
 ) -> JournalPage {
-    let end = period.end(today);
-    let folded = irori_services::search::fold(query);
+    let (end, folded) = (period.end(today), irori_services::search::fold(query));
     let mut notes: Vec<Note> = irori_services::journal::all(journal)
         .into_iter()
-        .filter(|(_, day, _)| *day >= period.start && *day < end)
-        .filter(|(_, _, entry)| entry.matches(&folded))
+        .filter(|(_, d, e)| *d >= period.start && *d < end && e.matches(&folded))
         .filter_map(|(key, day, entry)| {
             let id = game_id(key).filter(&is_game)?;
             let next = day.checked_add_days(Days::new(1)).unwrap_or(day);
@@ -63,13 +52,10 @@ pub fn compute(
             })
         })
         .collect();
-    // Newest day first; a day's notes stay in the day's order.
     irori_core::util::sort_by(&mut notes, |a, b| {
         b.day.cmp(&a.day).then_with(|| a.id.key().cmp(&b.id.key()))
     });
-    let mut games: Vec<&GameId> = notes.iter().map(|n| &n.id).collect();
-    irori_core::util::sort_by_key(&mut games, |id| id.key());
-    games.dedup();
+    let games: std::collections::HashSet<&GameId> = notes.iter().map(|n| &n.id).collect();
     JournalPage {
         period,
         games: games.len(),
@@ -78,7 +64,6 @@ pub fn compute(
     }
 }
 
-/// The day of the oldest note, so the period stepper can reach it.
 pub fn first_day(journal: &Journal) -> Option<NaiveDate> {
     journal
         .values()

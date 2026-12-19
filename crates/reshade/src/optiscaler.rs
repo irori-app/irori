@@ -59,8 +59,7 @@ const MAX_ARCHIVE_FILES: usize = 2048;
 const MAX_ARCHIVE_BYTES: u64 = 512 << 20;
 const MAX_INI_BYTES: u64 = 2 << 20;
 
-static SHA256_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("valid sha256 regex"));
+static SHA256_RE: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[0-9a-f]{64}$");
 
 /// OptiScaler release channel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1048,7 +1047,8 @@ pub async fn download_verified_asset(
         bail!("Release names an invalid asset file");
     }
     let assets_dir = cache.join("assets");
-    let cached_path = assets_dir.join(format!("{}-{safe_name}", &release.sha256[..16]));
+    let short_sha = release.sha256.get(..16).unwrap_or(&release.sha256);
+    let cached_path = assets_dir.join(format!("{short_sha}-{safe_name}"));
 
     // Reuse cached file when its SHA-256 still matches.
     let check_path = cached_path.clone();
@@ -1208,7 +1208,7 @@ impl StagingDir {
 
 impl Drop for StagingDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = irori_core::fs_guard::remove_dir_all(&self.0);
     }
 }
 
@@ -1631,7 +1631,10 @@ pub async fn install(
 ///   the affected companion files and surgically patches `OptiScaler.ini`.
 /// - Changing `shortcut_key` patches `[Menu] ShortcutKey` in `OptiScaler.ini`
 ///   in-place with zero network requests.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn reconfigure(
     journal_path: PathBuf,
     manifest: Manifest,
@@ -1658,7 +1661,10 @@ pub async fn reconfigure(
 
 /// Like [`reconfigure`], with explicit overwrite confirmation and global
 /// shortcut-key fallback options.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn reconfigure_with(
     journal_path: PathBuf,
     mut manifest: Manifest,
@@ -1823,7 +1829,10 @@ pub async fn reconfigure_with(
     .context("The OptiScaler reconfiguration stopped")?
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 fn apply_reconfigure_companions(
     dir: &Path,
     cache: &Path,
@@ -2241,14 +2250,11 @@ pub fn sync_wine_user_reg_overrides(
             (raw_line, "")
         };
         let trimmed = line_no_eol.trim_start();
-        if trimmed.starts_with('[')
-            && let Some(end) = trimmed.find(']')
-        {
+        if let Some((sec, _)) = trimmed.strip_prefix('[').and_then(|s| s.split_once(']')) {
             if in_overrides {
                 flush_adds(&mut out_lines, &mut applied_add);
                 in_overrides = false;
             }
-            let sec = &trimmed[1..end];
             if sec.eq_ignore_ascii_case(r"Software\\Wine\\DllOverrides") {
                 in_overrides = true;
                 found_section = true;
@@ -2258,10 +2264,8 @@ pub fn sync_wine_user_reg_overrides(
         }
 
         if in_overrides
-            && let Some(rest) = trimmed.strip_prefix('"')
-            && let Some(end_q) = rest.find('"')
+            && let Some((key, _)) = trimmed.strip_prefix('"').and_then(|s| s.split_once('"'))
         {
-            let key = &rest[..end_q];
             if remove_clean.iter().any(|r| r.eq_ignore_ascii_case(key)) {
                 continue;
             }

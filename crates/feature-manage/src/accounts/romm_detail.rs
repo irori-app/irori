@@ -17,25 +17,23 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, rems,
+    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
+    rems,
 };
 use irori_emulation::{RommConnectInput, RommError, RommPlatformConfig, RommStatusSnapshot};
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::models;
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::hover_wash;
+use irori_ui::theme::UiColors;
 
 use crate::common::{backend_op, card, notify_error, notify_success};
 
 use super::AccountsView;
 use super::model::{SourceSelection, romm_token_expired};
-use super::rail::rail_icon_halo;
+use super::widgets::{RailRowProps, rail_row};
 
 /// Searchable dropdown option mapping a RomM platform to an Irori system.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,7 +56,7 @@ impl SelectItem for SystemChoice {
 
 /// Pending TLS trust confirmation surfaced by a failed `connect_romm` call.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum PendingTls {
+pub(crate) enum PendingTls {
     Untrusted { sha256: String },
     Changed { expected: String, actual: String },
 }
@@ -77,89 +75,34 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_selected = self.selected == Some(SourceSelection::Romm);
-        let expired = romm_token_expired(status);
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let accent = theme.primary;
-
-        let status_dot = if expired {
-            Some(theme.warning)
+        let c = UiColors::of(cx);
+        let dot = if romm_token_expired(status) {
+            Some(c.warning)
         } else if connected {
-            Some(theme.success)
+            Some(c.success)
         } else {
             None
         };
-        let row_bg = if is_selected {
-            accent.opacity(0.16)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let row_hover = if is_selected {
-            accent.opacity(0.22)
-        } else {
-            hover_wash(cx)
-        };
-        let row_border = if is_selected {
-            accent.opacity(0.55)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let active_fg = legible(
-            accent,
-            &[theme.group_box, theme.secondary],
-            TEXT_CONTRAST,
+        rail_row(
+            RailRowProps {
+                id: "account-romm".into(),
+                icon: StoreLogo::Romm.icon(),
+                halo_tone: (connected || is_selected).then_some(c.info),
+                label: t("manage.romm.name"),
+                selected: is_selected,
+                active: connected,
+                muted_label: false,
+                leading: None,
+                dot,
+                count: connected.then_some(status.synced_games),
+                trailing: None,
+                on_click: Box::new(cx.listener(|this, _, _, cx| {
+                    this.select_source(SourceSelection::Romm, cx);
+                })),
+            },
             cx,
-        );
-        let label_fg = if is_selected {
-            active_fg
-        } else {
-            theme.foreground
-        };
-        let halo_tone = (connected || is_selected).then_some(theme.info);
-
-        h_flex()
-            .id("account-romm")
-            .debug_selector(|| "account-romm".into())
-            .keyboard_focusable(cx)
-            .w_full()
-            .items_center()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .rounded_full()
-            .bg(row_bg)
-            .border_1()
-            .border_color(row_border)
-            .cursor_pointer()
-            .hover(move |s| s.bg(row_hover))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.select_source(SourceSelection::Romm, cx);
-            }))
-            .child(rail_icon_halo(StoreLogo::Romm.icon(), halo_tone, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .when(is_selected, |d| d.font_semibold())
-                    .when(!is_selected && connected, |d| d.font_medium())
-                    .text_color(label_fg)
-                    .truncate()
-                    .child(t("manage.romm.name")),
-            )
-            .when_some(status_dot, |row, dot| {
-                row.child(div().w_1p5().h_1p5().rounded_full().bg(dot).flex_shrink_0())
-            })
-            .when(connected && status.synced_games > 0, |row| {
-                row.child(
-                    div()
-                        .text_xs()
-                        .text_color(if is_selected { active_fg } else { muted })
-                        .flex_shrink_0()
-                        .child(status.synced_games.to_string()),
-                )
-            })
-            .into_any_element()
+        )
+        .into_any_element()
     }
 }
 
@@ -167,7 +110,7 @@ type SystemSelectState = Entity<SelectState<SearchableVec<SystemChoice>>>;
 type PlatformSelectEntry = (Option<String>, SystemSelectState, Subscription);
 
 /// Right-hand detail canvas for the opt-in RomM self-hosted library source.
-pub(super) struct RommDetailPanel {
+pub(crate) struct RommDetailPanel {
     pub(super) url_input: Entity<InputState>,
     pub(super) token_input: Entity<InputState>,
     pub(super) platform_selects: HashMap<u64, PlatformSelectEntry>,
@@ -186,7 +129,7 @@ pub(super) struct RommDetailPanel {
 }
 
 impl RommDetailPanel {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let initial_url = crate::emulation_store(cx)
             .map(|s| s.romm_status().server_url)
             .unwrap_or_default();
@@ -378,112 +321,104 @@ impl RommDetailPanel {
         });
     }
 
-    fn disconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disconnecting {
+    fn run_romm_op<T: 'static>(
+        &mut self,
+        flag: fn(&mut Self) -> &mut bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        op: impl FnOnce(
+            std::sync::Arc<irori_emulation::EmulationStore>,
+            &mut Context<Self>,
+        ) -> irori_ui::BackendTask<anyhow::Result<T>>,
+        on_done: impl FnOnce(&mut Self, anyhow::Result<T>, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if *flag(self) {
             return;
         }
         let Some(emu) = crate::emulation_store(cx) else {
             return;
         };
-        self.disconnecting = true;
+        *flag(self) = true;
         cx.notify();
-        let task = irori_ui::run(cx, async move { emu.disconnect_romm().await });
+        let task = op(emu, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.disconnecting = false;
-                match result {
-                    Ok(()) => {
-                        this.editing_credentials = false;
-                        this.pending_tls = None;
-                        this.pending_insecure_remote = false;
-                        this.inline_error = None;
-                        this.platform_selects.clear();
-                        this.expanded_platforms.clear();
-                        this.token_input
-                            .update(cx, |s, cx| s.set_value("", window, cx));
-                        notify_success(t("manage.romm.disconnected_notice"), window, cx);
-                    }
-                    Err(err) => {
-                        notify_error(t("manage.romm.disconnect_failed"), &err, window, cx);
-                    }
-                }
+                *flag(this) = false;
+                on_done(this, result, window, cx);
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn disconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_romm_op(
+            |s| &mut s.disconnecting,
+            window,
+            cx,
+            |emu, cx| irori_ui::run(cx, async move { emu.disconnect_romm().await }),
+            |this, result, window, cx| match result {
+                Ok(()) => {
+                    this.editing_credentials = false;
+                    this.pending_tls = None;
+                    this.pending_insecure_remote = false;
+                    this.inline_error = None;
+                    this.platform_selects.clear();
+                    this.expanded_platforms.clear();
+                    this.token_input
+                        .update(cx, |s, cx| s.set_value("", window, cx));
+                    notify_success(t("manage.romm.disconnected_notice"), window, cx);
+                }
+                Err(err) => notify_error(t("manage.romm.disconnect_failed"), &err, window, cx),
+            },
+        );
     }
 
     pub(super) fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.syncing {
-            return;
-        }
-        let Some(emu) = crate::emulation_store(cx) else {
-            return;
-        };
-        self.syncing = true;
-        cx.notify();
-        let task = irori_ui::run(cx, async move { emu.sync_romm().await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.syncing = false;
-                match result {
-                    Ok(report) => {
-                        let msg = if report.games == 1 {
-                            t("manage.romm.synced_one")
-                        } else {
-                            t_args(
-                                "manage.romm.synced_other",
-                                &[("count", &report.games.to_string())],
-                            )
-                        };
-                        notify_success(msg, window, cx);
-                    }
-                    Err(err) => {
-                        notify_error(t("manage.romm.sync_failed"), &err, window, cx);
-                    }
+        self.run_romm_op(
+            |s| &mut s.syncing,
+            window,
+            cx,
+            |emu, cx| irori_ui::run(cx, async move { emu.sync_romm().await }),
+            |_, result, window, cx| match result {
+                Ok(report) => {
+                    let msg = if report.games == 1 {
+                        t("manage.romm.synced_one")
+                    } else {
+                        t_args(
+                            "manage.romm.synced_other",
+                            &[("count", &report.games.to_string())],
+                        )
+                    };
+                    notify_success(msg, window, cx);
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                Err(err) => notify_error(t("manage.romm.sync_failed"), &err, window, cx),
+            },
+        );
     }
 
     pub(super) fn restore_excluded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.restoring_excluded {
-            return;
-        }
-        let Some(emu) = crate::emulation_store(cx) else {
-            return;
-        };
-        self.restoring_excluded = true;
-        cx.notify();
-        let task = irori_ui::run(cx, async move { emu.restore_romm_excluded().await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.restoring_excluded = false;
-                match result {
-                    Ok(count) => {
-                        let msg = if count == 1 {
-                            t("manage.romm.restored_one")
-                        } else {
-                            t_args(
-                                "manage.romm.restored_other",
-                                &[("count", &count.to_string())],
-                            )
-                        };
-                        notify_success(msg, window, cx);
-                    }
-                    Err(err) => {
-                        notify_error(t("manage.romm.restore_failed"), &err, window, cx);
-                    }
+        self.run_romm_op(
+            |s| &mut s.restoring_excluded,
+            window,
+            cx,
+            |emu, cx| irori_ui::run(cx, async move { emu.restore_romm_excluded().await }),
+            |_, result, window, cx| match result {
+                Ok(count) => {
+                    let msg = if count == 1 {
+                        t("manage.romm.restored_one")
+                    } else {
+                        t_args(
+                            "manage.romm.restored_other",
+                            &[("count", &count.to_string())],
+                        )
+                    };
+                    notify_success(msg, window, cx);
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                Err(err) => notify_error(t("manage.romm.restore_failed"), &err, window, cx),
+            },
+        );
     }
 
     pub(super) fn pick_download_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -608,23 +543,21 @@ impl Render for RommDetailPanel {
         let expired = romm_token_expired(&status);
         let hero = self.render_hero(app.romm, &status, expired, cx);
 
+        let panel = v_flex()
+            .id("romm-detail-panel")
+            .debug_selector(|| "romm-detail-panel".into())
+            .w_full()
+            .max_w(rems(48.0))
+            .gap_4()
+            .pb_4()
+            .child(hero);
+
         if !app.romm {
-            let muted = cx.theme().muted_foreground;
-            return v_flex()
-                .id("romm-detail-panel")
-                .debug_selector(|| "romm-detail-panel".into())
-                .w_full()
-                .max_w(rems(48.0))
-                .gap_4()
-                .pb_4()
-                .child(hero)
+            return panel
                 .child(
-                    card(cx).p_4().child(
-                        div()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(t("manage.romm.turned_off")),
-                    ),
+                    card(cx)
+                        .p_4()
+                        .child(crate::common::muted_sm(t("manage.romm.turned_off"), cx)),
                 )
                 .into_any_element();
         }
@@ -635,17 +568,36 @@ impl Render for RommDetailPanel {
             .connected
             .then(|| self.render_platforms_card(&status.platforms, window, cx));
 
-        v_flex()
-            .id("romm-detail-panel")
-            .debug_selector(|| "romm-detail-panel".into())
-            .w_full()
-            .max_w(rems(48.0))
-            .gap_4()
-            .pb_4()
-            .child(hero)
+        panel
             .child(connection_card)
             .child(folder_card)
             .children(platforms_card)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+impl RommDetailPanel {
+    pub(crate) fn set_pending_tls_for_test(
+        &mut self,
+        tls: Option<PendingTls>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_tls = tls;
+        cx.notify();
+    }
+
+    pub(crate) fn set_pending_insecure_for_test(&mut self, pending: bool, cx: &mut Context<Self>) {
+        self.pending_insecure_remote = pending;
+        cx.notify();
+    }
+
+    pub(crate) fn set_inline_error_for_test(
+        &mut self,
+        err: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.inline_error = err;
+        cx.notify();
     }
 }

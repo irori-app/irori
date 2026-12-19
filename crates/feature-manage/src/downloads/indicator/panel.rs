@@ -3,14 +3,15 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, Window,
     div, rems,
 };
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, navigate};
 
 use super::super::{open_add_download_dialog, when_done};
@@ -41,10 +42,8 @@ impl Render for DownloadsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         sync_tick(&mut self.tick, self.state.countdown.is_some(), cx);
         let s = self.state.clone();
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let primary = theme.primary;
-        let mono_font = theme.mono_font_family.clone();
+        let c = UiColors::of(cx);
+        let mono_font = cx.theme().mono_font_family.clone();
         let facts = [
             s.percent.map(|p| format!("{p}%")),
             s.speed.map(|speed| format::rate(Some(speed))),
@@ -85,7 +84,7 @@ impl Render for DownloadsPanel {
                                 } else {
                                     IconName::Download
                                 },
-                                if paused { muted } else { primary },
+                                if paused { c.muted } else { c.primary },
                                 rems(1.75),
                                 cx,
                             ))
@@ -105,7 +104,7 @@ impl Render for DownloadsPanel {
                                         d.child(
                                             div()
                                                 .text_xs()
-                                                .text_color(muted)
+                                                .text_color(c.muted)
                                                 .child(t("manage.downloads.summary.paused")),
                                         )
                                     })
@@ -114,7 +113,7 @@ impl Render for DownloadsPanel {
                                             div()
                                                 .text_xs()
                                                 .font_family(mono_font.clone())
-                                                .text_color(muted)
+                                                .text_color(c.muted)
                                                 .truncate()
                                                 .child(facts),
                                         )
@@ -130,11 +129,11 @@ impl Render for DownloadsPanel {
                     .into_any_element(),
                 None => div()
                     .text_sm()
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .child(t("manage.downloads.summary.idle"))
                     .into_any_element(),
             })
-            .children(secondary.map(|line| div().text_xs().text_color(muted).child(line)))
+            .children(secondary.map(|line| div().text_xs().text_color(c.muted).child(line)))
             .child(
                 h_flex()
                     .gap_2()
@@ -144,56 +143,54 @@ impl Render for DownloadsPanel {
                         h_flex()
                             .gap_1p5()
                             .when(active, |row| {
-                                row.child(
-                                    Button::new("title-downloads-pause")
-                                        .small()
-                                        .rounded_full()
-                                        .when(paused, |b| b.primary())
-                                        .when(!paused, |b| b.outline())
-                                        .icon(if paused {
-                                            IconName::Play
-                                        } else {
-                                            IconName::Pause
-                                        })
-                                        .label(if paused {
-                                            t("manage.downloads.resume")
-                                        } else {
-                                            t("manage.downloads.pause")
-                                        })
-                                        .on_click(move |_, _, cx| {
-                                            let b = backend(cx);
-                                            if paused {
-                                                b.resume_all_downloads();
-                                            } else {
-                                                b.pause_all_downloads();
-                                            }
-                                        }),
-                                )
-                            })
-                            .child(
-                                Button::new("title-downloads-add")
-                                    .small()
-                                    .primary()
-                                    .rounded_full()
-                                    .icon(IconName::Plus)
-                                    .label(t("manage.downloads.pill.add"))
-                                    .on_click(move |_, window, cx| {
-                                        close_add(cx);
-                                        open_add_download_dialog(None, window, cx);
+                                row.child(CapsuleBtn {
+                                    icon: Some(if paused {
+                                        IconName::Play
+                                    } else {
+                                        IconName::Pause
                                     }),
-                            ),
-                    )
-                    .child(
-                        Button::new("title-downloads-open")
-                            .small()
-                            .ghost()
-                            .rounded_full()
-                            .label(t("manage.downloads.pill.open"))
-                            .on_click(move |_, _, cx| {
-                                close_open(cx);
-                                navigate(Route::Downloads, cx);
+                                    label: Some(if paused {
+                                        t("manage.downloads.resume")
+                                    } else {
+                                        t("manage.downloads.pause")
+                                    }),
+                                    on_click: Some(Box::new(move |_, _, cx| {
+                                        let b = backend(cx);
+                                        if paused {
+                                            b.resume_all_downloads();
+                                        } else {
+                                            b.pause_all_downloads();
+                                        }
+                                    })),
+                                    ..CapsuleBtn::new(
+                                        "title-downloads-pause".into(),
+                                        if paused {
+                                            CapsuleBtnVariant::Primary
+                                        } else {
+                                            CapsuleBtnVariant::Outline
+                                        },
+                                    )
+                                })
+                            })
+                            .child(CapsuleBtn {
+                                icon: Some(IconName::Plus),
+                                on_click: Some(Box::new(move |_, window, cx| {
+                                    close_add(cx);
+                                    open_add_download_dialog(None, window, cx);
+                                })),
+                                ..CapsuleBtn::primary(
+                                    "title-downloads-add",
+                                    t("manage.downloads.pill.add"),
+                                )
                             }),
-                    ),
+                    )
+                    .child(CapsuleBtn {
+                        on_click: Some(Box::new(move |_, _, cx| {
+                            close_open(cx);
+                            navigate(Route::Downloads, cx);
+                        })),
+                        ..CapsuleBtn::ghost("title-downloads-open", t("manage.downloads.pill.open"))
+                    }),
             )
     }
 }

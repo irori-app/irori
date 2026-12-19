@@ -22,7 +22,6 @@ mod engine_problem;
 pub mod exe_picker;
 pub mod file_picker;
 pub mod fix;
-pub mod focus_zones;
 pub mod game_log;
 pub mod game_mode;
 pub mod game_window;
@@ -36,10 +35,8 @@ mod launcher_problem;
 pub mod library_folders;
 pub mod log_viewer;
 pub mod lutris_summary;
-pub mod middle_scroll;
 mod missing_files;
 pub mod models;
-pub mod motion;
 pub mod nav;
 mod omarchy;
 pub mod perf;
@@ -58,7 +55,6 @@ pub mod system_notify;
 mod text_scale;
 pub mod theme;
 pub mod toast;
-pub mod tooltip;
 pub mod tour;
 pub mod trailer;
 pub mod user_actions;
@@ -67,9 +63,11 @@ pub mod wine_choice;
 pub mod wine_installs;
 mod xbox_problem;
 
+pub use irori_ui_kit::{focus_zones, middle_scroll, motion, tooltip};
 pub use models::{Models, models};
 pub use nav::{Route, navigate};
 pub use state::{BackendTask, backend, run};
+pub use theme::UiColors;
 
 /// `url` when it is a web address. Links from stores and community data go
 /// through this: the system opens anything else (`file:`, a network share, a

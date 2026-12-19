@@ -174,7 +174,7 @@ impl Journal {
             let real = fs::canonicalize(&self.game_dir).unwrap_or_else(|_| self.game_dir.clone());
             match irori_core::fs_guard::check_deletable(&real, home, protected) {
                 Ok(()) => {
-                    if let Err(e) = fs::remove_dir_all(&self.game_dir)
+                    if let Err(e) = irori_core::fs_guard::remove_dir_all(&self.game_dir)
                         && e.kind() != io::ErrorKind::NotFound
                     {
                         problems.push(format!("{}: {e}", self.game_dir.display()));
@@ -189,7 +189,7 @@ impl Journal {
                 continue;
             }
             let result = match fs::symlink_metadata(p) {
-                Ok(m) if m.is_dir() => fs::remove_dir_all(p),
+                Ok(m) if m.is_dir() => irori_core::fs_guard::remove_dir_all(p),
                 Ok(_) => fs::remove_file(p),
                 Err(_) => Ok(()),
             };
@@ -425,7 +425,8 @@ impl Fs {
             Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
                 if src.is_dir() {
                     self.merge_dir(src, dst, location)?;
-                    fs::remove_dir_all(src).map_err(|e| io_err(location, "remove", src, e))?;
+                    irori_core::fs_guard::remove_dir_all(src)
+                        .map_err(|e| io_err(location, "remove", src, e))?;
                 } else {
                     fs::copy(src, dst).map_err(|e| io_err(location, "copy to", dst, e))?;
                     fs::remove_file(src).map_err(|e| io_err(location, "remove", src, e))?;
@@ -481,7 +482,8 @@ impl Fs {
         let path = self.sandbox.check(path, location)?;
         if path.is_dir() {
             irori_core::fs_guard::check_deletable(&path, Some(&self.home), &self.protected)?;
-            fs::remove_dir_all(&path).map_err(|e| io_err(location, "remove", &path, e))?;
+            irori_core::fs_guard::remove_dir_all(&path)
+                .map_err(|e| io_err(location, "remove", &path, e))?;
         }
         Ok(())
     }
@@ -551,7 +553,9 @@ pub(crate) fn set_ini(text: &str, section: &str, key: &str, value: &str) -> Stri
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let header = |l: &str| {
         let t = l.trim();
-        (t.starts_with('[') && t.ends_with(']')).then(|| t[1..t.len() - 1].trim().to_string())
+        t.strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .map(|s| s.trim().to_string())
     };
     let start = lines
         .iter()

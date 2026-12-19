@@ -119,9 +119,7 @@ pub(super) fn game_menu(
         .separator();
 
     // 1. Primary actions: Play/Install, Open game page, Game settings…, user actions.
-    for command in plan.primary {
-        menu = menu.item(command_item(view, &id, command, &state, cx));
-    }
+    menu = add_commands(menu, view, &id, &plan.primary, &state, cx);
     if game.is_installed && !irori_ui::user_actions::list(&id, cx).is_empty() {
         let actions_id = id.clone();
         menu = menu.submenu_with_icon(
@@ -221,15 +219,7 @@ pub(super) fn game_menu(
             let can_prepare = super::menu_header::can_prepare_prefix(&manage_game, &manage_state);
             let has_files_group = !manage_files.is_empty() || can_prepare;
             if has_files_group {
-                for cmd in &manage_files {
-                    sub = sub.item(command_item(
-                        &manage_view,
-                        &gid,
-                        cmd.clone(),
-                        &manage_state,
-                        cx,
-                    ));
-                }
+                sub = add_commands(sub, &manage_view, &gid, &manage_files, &manage_state, cx);
                 if can_prepare {
                     sub = sub.item(super::menu_header::prepare_prefix_item(gid.clone(), cx));
                 }
@@ -254,17 +244,8 @@ pub(super) fn game_menu(
                         t("library.menu.shortcuts"),
                         window,
                         cx,
-                        move |mut sc_sub, _, cx| {
-                            for cmd in &sc_cmds {
-                                sc_sub = sc_sub.item(command_item(
-                                    &sc_view,
-                                    &sc_id,
-                                    cmd.clone(),
-                                    &sc_state,
-                                    cx,
-                                ));
-                            }
-                            sc_sub
+                        move |sc_sub, _, cx| {
+                            add_commands(sc_sub, &sc_view, &sc_id, &sc_cmds, &sc_state, cx)
                         },
                     );
                 }
@@ -293,23 +274,22 @@ pub(super) fn game_menu(
                 sub = sub.separator();
             }
             for cmd in &manage_edit {
-                if *cmd == GameCommand::ToggleHidden {
-                    continue;
+                if *cmd != GameCommand::ToggleHidden {
+                    sub = sub.item(command_item(
+                        &manage_view,
+                        &gid,
+                        cmd.clone(),
+                        &manage_state,
+                        cx,
+                    ));
                 }
-                sub = sub.item(manage_command_item(
-                    &manage_view,
-                    &gid,
-                    cmd.clone(),
-                    &manage_state,
-                    cx,
-                ));
             }
             sub = copies_menu(sub, &manage_view, &manage_game, window, cx);
             if let Some(hide_cmd) = manage_edit
                 .iter()
                 .find(|c| **c == GameCommand::ToggleHidden)
             {
-                sub = sub.item(manage_command_item(
+                sub = sub.item(command_item(
                     &manage_view,
                     &gid,
                     hide_cmd.clone(),
@@ -464,35 +444,19 @@ fn toggle_collection_item(
             }
         })
         .detach();
-        let msg = if is_member {
-            t_args(
-                "library.collection.game_removed",
-                &[("title", &game_title), ("name", &collection_name)],
-            )
-        } else {
-            t_args(
-                "library.collection.game_added",
-                &[("title", &game_title), ("name", &collection_name)],
-            )
-        };
-        window.push_notification(
-            Notification::info(msg)
-                .action(move |_, _, cx| {
-                    let note = cx.entity().downgrade();
-                    let before = before.clone();
-                    Button::new("undo-toggle-collection")
-                        .label(t("library.bulk.undo"))
-                        .small()
-                        .on_click(move |_, window, cx| {
-                            let (b, before) = (backend(cx), before.clone());
-                            irori_ui::state::run_infallible(cx, async move {
-                                b.userdata.restore(&before);
-                            })
-                            .detach();
-                            let _ = note.update(cx, |n, cx| n.dismiss(window, cx));
-                        })
-                })
-                .autohide(true),
+        let msg = t_args(
+            if is_member {
+                "library.collection.game_removed"
+            } else {
+                "library.collection.game_added"
+            },
+            &[("title", &game_title), ("name", &collection_name)],
+        );
+        super::bulk::push_undo_notification(
+            "undo-toggle-collection",
+            Notification::info(msg),
+            before,
+            window,
             cx,
         );
     })
@@ -605,14 +569,18 @@ fn collections_menu(
     menu
 }
 
-fn manage_command_item(
+fn add_commands(
+    mut menu: PopupMenu,
     view: &WeakEntity<LibraryView>,
     id: &GameId,
-    command: GameCommand,
+    commands: &[GameCommand],
     state: &GameState,
     cx: &App,
-) -> PopupMenuItem {
-    command_item(view, id, command, state, cx)
+) -> PopupMenu {
+    for cmd in commands {
+        menu = menu.item(command_item(view, id, cmd.clone(), state, cx));
+    }
+    menu
 }
 
 fn command_item(
@@ -659,6 +627,33 @@ fn command_item(
 }
 
 impl LibraryView {
+    fn attach_game_menu(
+        &self,
+        button: Button,
+        game: &Arc<GameInfo>,
+        in_recent: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let open_view = view.clone();
+        let menu_game = game.clone();
+        let open_id = game.id();
+        button
+            .dropdown_menu(move |menu, window, cx| {
+                game_menu(menu, &view, &menu_game, in_recent, window, cx)
+            })
+            .on_open_change(move |open, _, cx| {
+                let id = open_id.clone();
+                let open = *open;
+                open_view
+                    .update(cx, |this, cx| {
+                        this.menu_open = open.then_some(id);
+                        cx.notify();
+                    })
+                    .ok();
+            })
+    }
+
     /// The visible "…" button opening the same menu as a right-click.
     pub(super) fn more_button(
         &self,
@@ -667,33 +662,15 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let key = game.id().key();
-        let view = cx.entity().downgrade();
-        let open_view = view.clone();
-        let menu_game = game.clone();
-        let open_id = game.id();
+        let button = Button::new(ElementId::Name(format!("tile-more:{key}").into()))
+            .small()
+            .icon(IconName::Ellipsis)
+            .tooltip(t("library.tile.more_actions"));
         div()
             .id(ElementId::Name(format!("tile-more-wrap:{key}").into()))
             .flex_shrink_0()
             .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                Button::new(ElementId::Name(format!("tile-more:{key}").into()))
-                    .small()
-                    .icon(IconName::Ellipsis)
-                    .tooltip(t("library.tile.more_actions"))
-                    .dropdown_menu(move |menu, window, cx| {
-                        game_menu(menu, &view, &menu_game, in_recent, window, cx)
-                    })
-                    .on_open_change(move |open, _, cx| {
-                        let id = open_id.clone();
-                        let open = *open;
-                        open_view
-                            .update(cx, |this, cx| {
-                                this.menu_open = open.then_some(id);
-                                cx.notify();
-                            })
-                            .ok();
-                    }),
-            )
+            .child(self.attach_game_menu(button, game, in_recent, cx))
     }
 
     /// Translucent circular "…" button paired with the hover action capsule on
@@ -707,13 +684,7 @@ impl LibraryView {
     ) -> impl IntoElement {
         let key = game.id().key();
         let more_key = key.clone();
-        let view = cx.entity().downgrade();
-        let open_view = view.clone();
-        let menu_game = game.clone();
-        let open_id = game.id();
         let theme = cx.theme();
-        let bg = theme.background.opacity(0.76);
-        let border = theme.foreground.opacity(0.2);
         let button = Button::new(ElementId::Name(format!("tile-more:{key}").into()))
             .ghost()
             .rounded_full()
@@ -732,27 +703,12 @@ impl LibraryView {
             .debug_selector(move || format!("tile-more-wrap:{more_key}"))
             .flex_shrink_0()
             .rounded_full()
-            .bg(bg)
+            .bg(theme.background.opacity(0.76))
             .border_1()
-            .border_color(border)
+            .border_color(theme.foreground.opacity(0.2))
             .shadow_md()
             .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                button
-                    .dropdown_menu(move |menu, window, cx| {
-                        game_menu(menu, &view, &menu_game, in_recent, window, cx)
-                    })
-                    .on_open_change(move |open, _, cx| {
-                        let id = open_id.clone();
-                        let open = *open;
-                        open_view
-                            .update(cx, |this, cx| {
-                                this.menu_open = open.then_some(id);
-                                cx.notify();
-                            })
-                            .ok();
-                    }),
-            )
+            .child(self.attach_game_menu(button, game, in_recent, cx))
     }
 }
 

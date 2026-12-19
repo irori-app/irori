@@ -10,17 +10,23 @@ use gpui_kit::{
 };
 use irori_ui::components::{StoreLogo, art_img};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::motion::{fade_in, rise_in};
+use irori_ui::motion::rise_in;
 
+use super::rail::store_meta_row;
 use super::{InstalledModEntry, ModSourceTab, ModStoreFocus, ModStoreState, sort_label};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::nav_sound::Cue;
-use crate::osk::OskState;
-use crate::text::store_name;
 use crate::theme::CoverShape;
 use crate::view::glyphs::{active_kind, glyph};
-use crate::view::tab_rail::{TabRailItem, bp_toolbar_chip, render_tab_rail};
+use crate::view::row_helpers::{
+    bp_centered_overlay, bp_dialog_btn, bp_empty_state, bp_h_box, bp_muted, bp_muted_xs, bp_tint,
+    bp_title, bp_v_box,
+};
+use crate::view::tab_rail::{
+    TabRailItem, bp_modal_surface, bp_progress_bar, bp_status_banner, bp_toolbar_chip,
+    render_tab_rail,
+};
 use crate::view::{BigPictureView, Colors};
 
 impl BigPictureView {
@@ -38,18 +44,14 @@ impl BigPictureView {
             return self.render_mod_detail(detail, busy, c, m, cx);
         }
 
-        let is_dark = c.background.l < 0.5;
-        let show_games_pane = !m.compact || ms.focus == ModStoreFocus::Games;
-        let show_mods_pane = !m.compact || ms.focus == ModStoreFocus::Mods;
-
-        let games_pane = show_games_pane.then(|| self.render_mod_games_rail(ms, c, m, cx));
-        let mods_pane = show_mods_pane.then(|| self.render_mod_browser_pane(ms, c, m, cx));
-
+        let games_pane = (!m.compact || ms.focus == ModStoreFocus::Games)
+            .then(|| self.render_mod_games_rail(ms, c, m, cx));
+        let mods_pane = (!m.compact || ms.focus == ModStoreFocus::Mods)
+            .then(|| self.render_mod_browser_pane(ms, c, m, cx));
         let confirm_el = ms
             .confirm_remove
             .as_ref()
             .map(|entry| self.render_mod_remove_confirm(entry, ms.confirm_remove_ix, c, cx));
-
         let osk_el = ms
             .osk
             .is_some()
@@ -61,25 +63,24 @@ impl BigPictureView {
         } else {
             78.0_f32.min((m.width - 2.0 * m.gutter).max(40.0))
         };
-        let dialog_h = (m.height - 4.8).max(24.0);
 
-        let dialog = h_flex()
-            .id("bp-mod-store")
-            .role(Role::Dialog)
-            .aria_label(t("bigpicture.drawer.mods"))
-            .relative()
-            .w(rems(dialog_w))
-            .h(rems(dialog_h))
-            .rounded(rems(1.25))
-            .overflow_hidden()
-            .bg(c.popover.opacity(if is_dark { 0.93 } else { 0.96 }))
-            .border_1()
-            .border_color(c.foreground.opacity(if is_dark { 0.11 } else { 0.14 }))
-            .shadow_2xl()
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .when_some(games_pane, |d, rail| d.child(rail))
-            .when_some(mods_pane, |d, pane| d.child(pane))
-            .when_some(confirm_el, |d, modal| d.child(modal));
+        let dialog = bp_h_box(
+            1.25,
+            bp_modal_surface(c, 0.93, 0.96, cx),
+            bp_tint(c.foreground, c, 0.11, 0.14),
+        )
+        .id("bp-mod-store")
+        .role(Role::Dialog)
+        .aria_label(t("bigpicture.drawer.mods"))
+        .relative()
+        .w(rems(dialog_w))
+        .h(rems((m.height - 4.8).max(24.0)))
+        .overflow_hidden()
+        .shadow_2xl()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .when_some(games_pane, |d, rail| d.child(rail))
+        .when_some(mods_pane, |d, pane| d.child(pane))
+        .when_some(confirm_el, |d, modal| d.child(modal));
 
         div()
             .absolute()
@@ -99,7 +100,6 @@ impl BigPictureView {
         m: Metrics,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_dark = c.background.l < 0.5;
         let kind = active_kind(cx);
         let is_steam = ms.is_current_game_steam();
         let mods_focused = ms.focus == ModStoreFocus::Mods;
@@ -107,7 +107,6 @@ impl BigPictureView {
         let installed_count = cur_game
             .and_then(|g| ms.mod_counts.get(&g.id()).copied())
             .unwrap_or(0);
-
         let game_cover = cur_game
             .and_then(|g| CoverShape::Portrait.art(g))
             .and_then(|url| art_img(url, 120, false, cx));
@@ -132,9 +131,7 @@ impl BigPictureView {
                             None,
                             c,
                             Box::new(cx.listener(|this, _, window, cx| {
-                                if let Some(ms) = &mut this.mod_store {
-                                    ms.focus = ModStoreFocus::Games;
-                                }
+                                this.with_mod_store(|ms| ms.focus = ModStoreFocus::Games);
                                 this.emit_cue(Cue::Back, cx);
                                 this.focus.focus(window, cx);
                                 cx.notify();
@@ -157,32 +154,19 @@ impl BigPictureView {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                div()
-                                    .text_xl()
-                                    .font_bold()
-                                    .text_color(c.foreground)
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(
-                                        cur_game
-                                            .map(|g| SharedString::from(g.title.clone()))
-                                            .unwrap_or_else(|| t("bigpicture.drawer.mods")),
+                                bp_title(
+                                    cur_game.map_or_else(
+                                        || t("bigpicture.drawer.mods"),
+                                        |g| SharedString::from(g.title.clone()),
                                     ),
+                                    c,
+                                )
+                                .font_bold()
+                                .min_w_0()
+                                .truncate(),
                             )
                             .when_some(cur_game, |d, g| {
-                                d.child(
-                                    h_flex()
-                                        .gap_1p5()
-                                        .items_center()
-                                        .text_xs()
-                                        .text_color(c.muted_foreground)
-                                        .when_some(StoreLogo::of_runner(g.runner()), |h, logo| {
-                                            h.child(
-                                                logo.icon().xsmall().text_color(c.muted_foreground),
-                                            )
-                                        })
-                                        .child(store_name(g.runner())),
-                                )
+                                d.child(store_meta_row(g.runner(), c.muted_foreground).gap_1p5())
                             }),
                     ),
             )
@@ -217,12 +201,7 @@ impl BigPictureView {
                         mods_focused.then(|| glyph(GamepadInput::Search, kind, c, cx)),
                         c,
                         Box::new(cx.listener(|this, _, window, cx| {
-                            if let Some(ms) = &mut this.mod_store {
-                                ms.focus = ModStoreFocus::Mods;
-                                ms.osk_for_games = false;
-                                ms.osk = Some(OskState::default());
-                            }
-                            this.emit_cue(Cue::KeyboardOpen, cx);
+                            this.open_mod_store_osk(false, cx);
                             this.focus.focus(window, cx);
                             cx.notify();
                         })),
@@ -230,22 +209,27 @@ impl BigPictureView {
                     .when(ms.loading, |d| d.child(Spinner::new())),
             );
 
-        let tabs = ModSourceTab::visible_for_game(is_steam);
-        let tab_items: Vec<TabRailItem> = tabs
+        let tab_items: Vec<TabRailItem> = ModSourceTab::visible_for_game(is_steam)
             .iter()
             .copied()
             .map(|tab| TabRailItem {
                 id: SharedString::from(format!("bp-mod-tab-{tab:?}")),
                 label: tab.label(),
-                icon: None,
+                icon: match tab {
+                    ModSourceTab::Workshop => Some(StoreLogo::Steam.icon()),
+                    ModSourceTab::Thunderstore => Some(StoreLogo::Thunderstore.icon()),
+                    ModSourceTab::GameBanana => Some(StoreLogo::GameBanana.icon()),
+                    ModSourceTab::Nexus => Some(StoreLogo::NexusMods.icon()),
+                    ModSourceTab::All | ModSourceTab::Installed => None,
+                },
                 badge: (tab == ModSourceTab::Installed && installed_count > 0)
                     .then(|| SharedString::from(installed_count.to_string())),
                 active: ms.tab == tab,
                 on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                    if let Some(ms) = &mut this.mod_store {
+                    this.with_mod_store(|ms| {
                         ms.tab = tab;
                         ms.focus = ModStoreFocus::Mods;
-                    }
+                    });
                     this.emit_cue(Cue::Tab, cx);
                     this.reload_mod_store(cx);
                     this.focus.focus(window, cx);
@@ -257,13 +241,11 @@ impl BigPictureView {
             "bp-mods-tabs",
             tab_items,
             2.05,
-            c.foreground.opacity(if is_dark { 0.055 } else { 0.045 }),
+            bp_tint(c.foreground, c, 0.055, 0.045),
             kind,
             c,
             cx,
         );
-
-        let content = self.render_mod_grid_content(ms, c, m, cx);
 
         v_flex()
             .id("bp-mods-browser-pane")
@@ -275,71 +257,40 @@ impl BigPictureView {
             .child(header)
             .child(tab_rail)
             .when_some(ms.nexus_download.clone(), |d, (name, pct)| {
-                d.child(self.render_nexus_progress(name, pct, c))
-            })
-            .when_some(ms.error.clone(), |d, err| {
+                let clamped = pct.min(100);
                 d.child(
-                    h_flex()
-                        .w_full()
-                        .px_3()
-                        .py_2()
-                        .gap_2()
-                        .items_center()
-                        .rounded(rems(0.6))
-                        .bg(c.danger.opacity(0.14))
-                        .border_1()
-                        .border_color(c.danger.opacity(0.45))
-                        .text_sm()
-                        .text_color(c.danger)
-                        .child(Icon::new(IconName::CircleAlert).small())
-                        .child(div().flex_1().min_w_0().child(err)),
+                    bp_v_box(0.7, c.primary.opacity(0.14), c.primary.opacity(0.5))
+                        .px_3p5()
+                        .py_2p5()
+                        .gap_1p5()
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .justify_between()
+                                .text_sm()
+                                .font_semibold()
+                                .child(div().min_w_0().truncate().child(name))
+                                .child(format!("{clamped}%")),
+                        )
+                        .child(bp_progress_bar(
+                            f32::from(clamped) / 100.0,
+                            0.32,
+                            c.primary,
+                            c,
+                        ))
+                        .child(bp_muted_xs(t("bigpicture.mods.nexus_pointer_hint"), c)),
                 )
             })
-            .child(content)
-            .into_any_element()
-    }
-
-    fn render_nexus_progress(&self, name: String, pct: u8, c: Colors) -> AnyElement {
-        let clamped = pct.min(100);
-        v_flex()
-            .w_full()
-            .px_3p5()
-            .py_2p5()
-            .gap_1p5()
-            .rounded(rems(0.7))
-            .bg(c.primary.opacity(0.14))
-            .border_1()
-            .border_color(c.primary.opacity(0.5))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .text_sm()
-                    .font_semibold()
-                    .child(div().min_w_0().truncate().child(name))
-                    .child(format!("{clamped}%")),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .h(rems(0.32))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(c.foreground.opacity(0.12))
-                    .child(
-                        div()
-                            .h_full()
-                            .rounded_full()
-                            .bg(c.primary)
-                            .w(gpui_kit::relative(f32::from(clamped) / 100.0)),
-                    ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(c.muted_foreground)
-                    .child(t("bigpicture.mods.nexus_pointer_hint")),
-            )
+            .when_some(ms.error.clone(), |d, err| {
+                d.child(bp_status_banner(
+                    IconName::CircleAlert,
+                    c.danger,
+                    err,
+                    None,
+                    c,
+                ))
+            })
+            .child(self.render_mod_grid_content(ms, c, m, cx))
             .into_any_element()
     }
 
@@ -354,68 +305,94 @@ impl BigPictureView {
         let mods_focused = ms.focus == ModStoreFocus::Mods;
 
         if ms.current_game().is_none() {
-            return self.render_empty_state(IconName::Gamepad2, t("bigpicture.mods.no_games"), c);
+            return bp_empty_state(IconName::Gamepad2, t("bigpicture.mods.no_games"), c);
         }
 
-        if ms.tab == ModSourceTab::Installed {
-            let installed_indices = ms.filtered_installed_indices();
-            if installed_indices.is_empty() && !ms.loading {
-                return self.render_empty_state(
-                    IconName::Layers,
-                    t("bigpicture.mods.empty_installed"),
-                    c,
-                );
-            }
-            let row_count = installed_indices.len().div_ceil(cols);
-            let indices_rc = std::rc::Rc::new(installed_indices);
-            return gpui_kit::uniform_list(
-                "bp-mod-store-list",
-                row_count,
-                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                    let Some(ms) = this.mod_store.as_ref() else {
-                        return Vec::new();
-                    };
-                    range
-                        .map(|row_idx| {
-                            let start = row_idx * cols;
-                            let end = (start + cols).min(indices_rc.len());
-                            let mut row = h_flex().w_full().pb_3().gap_3().items_stretch();
-                            for (offset, &real_ix) in indices_rc
-                                .get(start..end)
-                                .unwrap_or_default()
-                                .iter()
-                                .enumerate()
-                            {
-                                if let Some(entry) = ms.installed_items.get(real_ix) {
-                                    let item_ix = start + offset;
-                                    let focused = mods_focused && ms.ix == item_ix;
-                                    row =
-                                        row.child(this.render_installed_card(
-                                            entry, item_ix, focused, ms, c, cx,
-                                        ));
-                                }
-                            }
-                            if end - start < cols {
-                                row = row.child(div().flex_1().w_0());
-                            }
-                            row.into_any_element()
+        let is_installed = ms.tab == ModSourceTab::Installed;
+        let installed_indices =
+            is_installed.then(|| std::rc::Rc::new(ms.filtered_installed_indices()));
+        let item_count = installed_indices
+            .as_ref()
+            .map_or(ms.items.len(), |i| i.len());
+        if ms.aurelia_unavailable && ms.tab == ModSourceTab::Workshop {
+            return v_flex()
+                .flex_1()
+                .w_full()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .px_6()
+                .child(Icon::new(IconName::Puzzle).large().text_color(c.primary))
+                .child(
+                    div()
+                        .text_base()
+                        .font_semibold()
+                        .text_color(c.foreground)
+                        .child(t("bigpicture.mods.workshop.aurelia_title")),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(c.muted_foreground)
+                        .text_center()
+                        .max_w(rems(28.0))
+                        .child(t("bigpicture.mods.workshop.aurelia_desc")),
+                )
+                .child(
+                    h_flex()
+                        .id("bp-mods-enable-aurelia")
+                        .role(Role::Button)
+                        .mt_1()
+                        .h(rems(2.5))
+                        .px_4()
+                        .gap_2()
+                        .items_center()
+                        .rounded(rems(0.75))
+                        .bg(if mods_focused {
+                            c.primary
+                        } else {
+                            c.foreground.opacity(0.08)
                         })
-                        .collect()
+                        .border_1()
+                        .border_color(if mods_focused {
+                            c.primary
+                        } else {
+                            c.foreground.opacity(0.14)
+                        })
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(if mods_focused {
+                            c.primary_foreground
+                        } else {
+                            c.foreground
+                        })
+                        .cursor_pointer()
+                        .hover(|s| s.bg(c.primary))
+                        .child(Icon::new(IconName::Settings).xsmall())
+                        .child(t("bigpicture.mods.workshop.enable_aurelia"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.emit_cue(Cue::Confirm, cx);
+                            crate::exit_big_picture(cx);
+                            irori_ui::hooks::open_steam_store(window, cx);
+                        })),
+                )
+                .into_any_element();
+        }
+
+        if item_count == 0 && !ms.loading {
+            return bp_empty_state(
+                IconName::Layers,
+                t(if is_installed {
+                    "bigpicture.mods.empty_installed"
+                } else {
+                    "bigpicture.mods.empty_mods"
                 }),
-            )
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .track_scroll(&ms.mods_scroll.0)
-            .into_any_element();
+                c,
+            );
         }
 
-        if ms.items.is_empty() && !ms.loading {
-            return self.render_empty_state(IconName::Layers, t("bigpicture.mods.empty_mods"), c);
-        }
-
-        let grid_rows = ms.items.len().div_ceil(cols);
-        let has_load_more = ms.has_more && !ms.items.is_empty();
+        let grid_rows = item_count.div_ceil(cols);
+        let has_load_more = !is_installed && ms.has_more && !ms.items.is_empty();
         let total_rows = grid_rows + usize::from(has_load_more);
 
         gpui_kit::uniform_list(
@@ -429,34 +406,31 @@ impl BigPictureView {
                     .map(|row_idx| {
                         if has_load_more && row_idx == grid_rows {
                             let focused = mods_focused && ms.is_load_more_ix(ms.ix);
+                            let (bg, bd, fg) = if focused {
+                                (c.primary, c.primary, c.primary_foreground)
+                            } else {
+                                (
+                                    c.foreground.opacity(0.06),
+                                    c.foreground.opacity(0.10),
+                                    c.foreground,
+                                )
+                            };
                             return div()
                                 .w_full()
                                 .pb_3()
                                 .child(
-                                    h_flex()
+                                    bp_h_box(0.75, bg, bd)
                                         .id("bp-mods-load-more")
                                         .role(Role::Button)
-                                        .w_full()
                                         .h(rems(2.8))
                                         .gap_2()
-                                        .items_center()
                                         .justify_center()
-                                        .rounded(rems(0.75))
-                                        .border_1()
                                         .cursor_pointer()
                                         .text_sm()
                                         .font_semibold()
-                                        .map(|d| {
-                                            if focused {
-                                                d.bg(c.primary)
-                                                    .border_color(c.primary)
-                                                    .text_color(c.primary_foreground)
-                                            } else {
-                                                d.bg(c.foreground.opacity(0.06))
-                                                    .border_color(c.foreground.opacity(0.10))
-                                                    .text_color(c.foreground)
-                                                    .hover(|s| s.bg(c.foreground.opacity(0.10)))
-                                            }
+                                        .text_color(fg)
+                                        .when(!focused, |d| {
+                                            d.hover(|s| s.bg(c.foreground.opacity(0.10)))
                                         })
                                         .when(ms.loading_more, |d| d.child(Spinner::new()))
                                         .child(t("bigpicture.mods.load_more"))
@@ -469,20 +443,24 @@ impl BigPictureView {
                                 .into_any_element();
                         }
                         let start = row_idx * cols;
-                        let end = (start + cols).min(ms.items.len());
+                        let end = (start + cols).min(item_count);
                         let mut row = h_flex().w_full().pb_3().gap_3().items_stretch();
-                        for (offset, entry) in ms
-                            .items
-                            .get(start..end)
-                            .unwrap_or_default()
-                            .iter()
-                            .enumerate()
-                        {
-                            let item_ix = start + offset;
+                        for item_ix in start..end {
                             let focused = mods_focused && ms.ix == item_ix;
-                            row = row.child(
-                                this.render_catalog_card(entry, item_ix, focused, ms, c, cx),
-                            );
+                            if let Some(indices) = installed_indices.as_ref() {
+                                if let Some(&real_ix) = indices.get(item_ix)
+                                    && let Some(entry) = ms.installed_items.get(real_ix)
+                                {
+                                    row =
+                                        row.child(this.render_installed_card(
+                                            entry, item_ix, focused, ms, c, cx,
+                                        ));
+                                }
+                            } else if let Some(entry) = ms.items.get(item_ix) {
+                                row = row.child(
+                                    this.render_catalog_card(entry, item_ix, focused, ms, c, cx),
+                                );
+                            }
                         }
                         if end - start < cols {
                             row = row.child(div().flex_1().w_0());
@@ -499,20 +477,6 @@ impl BigPictureView {
         .into_any_element()
     }
 
-    fn render_empty_state(&self, icon: IconName, message: SharedString, c: Colors) -> AnyElement {
-        v_flex()
-            .flex_1()
-            .w_full()
-            .items_center()
-            .justify_center()
-            .gap_2p5()
-            .text_base()
-            .text_color(c.muted_foreground)
-            .child(Icon::new(icon).large())
-            .child(message)
-            .into_any_element()
-    }
-
     fn render_mod_remove_confirm(
         &self,
         entry: &InstalledModEntry,
@@ -520,113 +484,69 @@ impl BigPictureView {
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_dark = c.background.l < 0.5;
         let remove_entry = entry.clone();
-        let sheet = v_flex()
-            .id("bp-mod-remove-confirm")
-            .role(Role::AlertDialog)
-            .w(rems(30.0))
-            .p_6()
-            .gap_4()
-            .rounded(rems(1.05))
-            .bg(c.popover.opacity(if is_dark { 0.97 } else { 0.98 }))
-            .border_1()
-            .border_color(c.foreground.opacity(0.14))
-            .shadow_2xl()
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .text_xl()
-                    .font_bold()
-                    .text_color(c.foreground)
-                    .child(t_args(
-                        "bigpicture.mods.confirm_remove_title",
-                        &[("name", entry.title())],
-                    )),
+        let sheet = bp_v_box(
+            1.05,
+            bp_modal_surface(c, 0.97, 0.98, cx),
+            c.foreground.opacity(0.14),
+        )
+        .id("bp-mod-remove-confirm")
+        .role(Role::AlertDialog)
+        .w(rems(30.0))
+        .p_6()
+        .gap_4()
+        .shadow_2xl()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(
+            bp_title(
+                t_args(
+                    "bigpicture.mods.confirm_remove_title",
+                    &[("name", entry.title())],
+                ),
+                c,
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(c.muted_foreground)
-                    .child(t("bigpicture.mods.confirm_remove_body")),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_2p5()
-                    .child(
-                        h_flex()
-                            .id("bp-mod-remove-cancel")
-                            .role(Role::Button)
-                            .flex_1()
-                            .h(rems(2.7))
-                            .items_center()
-                            .justify_center()
-                            .rounded(rems(0.65))
-                            .border_1()
-                            .cursor_pointer()
-                            .font_semibold()
-                            .map(|d| {
-                                if cur == 0 {
-                                    d.bg(c.primary)
-                                        .border_color(c.primary)
-                                        .text_color(c.primary_foreground)
-                                } else {
-                                    d.bg(c.foreground.opacity(0.06))
-                                        .border_color(c.border)
-                                        .text_color(c.foreground)
-                                }
-                            })
-                            .child(t("bigpicture.overlay.cancel"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if let Some(ms) = &mut this.mod_store {
-                                    ms.confirm_remove = None;
-                                }
-                                this.emit_cue(Cue::Back, cx);
-                                this.focus.focus(window, cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        h_flex()
-                            .id("bp-mod-remove-confirm-btn")
-                            .role(Role::Button)
-                            .flex_1()
-                            .h(rems(2.7))
-                            .items_center()
-                            .justify_center()
-                            .rounded(rems(0.65))
-                            .border_1()
-                            .cursor_pointer()
-                            .font_semibold()
-                            .map(|d| {
-                                if cur == 1 {
-                                    d.bg(c.danger)
-                                        .border_color(c.danger)
-                                        .text_color(c.primary_foreground)
-                                } else {
-                                    d.bg(c.danger.opacity(0.14))
-                                        .border_color(c.danger.opacity(0.45))
-                                        .text_color(c.danger)
-                                }
-                            })
-                            .child(t("bigpicture.mods.remove"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.emit_cue(Cue::Confirm, cx);
-                                this.remove_installed_mod(remove_entry.clone(), window, cx);
-                                this.focus.focus(window, cx);
-                            })),
-                    ),
-            );
+            .font_bold(),
+        )
+        .child(bp_muted(t("bigpicture.mods.confirm_remove_body"), c))
+        .child(
+            h_flex()
+                .w_full()
+                .gap_2p5()
+                .child(bp_dialog_btn(
+                    "bp-mod-remove-cancel",
+                    t("bigpicture.overlay.cancel"),
+                    cur == 0,
+                    false,
+                    c,
+                    Box::new(cx.listener(|this, _, window, cx| {
+                        this.with_mod_store(|ms| ms.confirm_remove = None);
+                        this.emit_cue(Cue::Back, cx);
+                        this.focus.focus(window, cx);
+                        cx.notify();
+                    })),
+                ))
+                .child(bp_dialog_btn(
+                    "bp-mod-remove-confirm-btn",
+                    t("bigpicture.mods.remove"),
+                    cur == 1,
+                    true,
+                    c,
+                    Box::new(cx.listener(move |this, _, window, cx| {
+                        this.emit_cue(Cue::Confirm, cx);
+                        this.remove_installed_mod(remove_entry.clone(), window, cx);
+                        this.focus.focus(window, cx);
+                    })),
+                )),
+        );
 
         div()
             .absolute()
             .inset_0()
             .bg(c.background.opacity(0.62))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(fade_in("bp-mod-remove-in", sheet))
+            .child(bp_centered_overlay(
+                "bp-mod-remove-in",
+                sheet.into_any_element(),
+            ))
             .into_any_element()
     }
 }

@@ -1,9 +1,9 @@
 //! "ROMs on this computer": the usual ROM folders Irori found (EmuDeck's,
 //! RetroDECK's, a `ROMs` folder, at home and on other disks), offered a
-//! system at a time. Nothing is added until the user says so; systems no
-//! emulator here plays are named instead of offered.
+//! system at a time.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
@@ -12,24 +12,25 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, SharedString, Styled as _, Window, div,
+    Render, SharedString, Styled as _, Window, div,
 };
-use irori_engines::systems;
 use irori_services::{RomPlan, RomSource, RomSourceKind};
 use irori_ui::backend;
+#[cfg(test)]
+use irori_ui::components::clamped_modal_width;
+use irori_ui::components::{ModalShellSpec, PillTone, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::surface::surface_box;
 
-use super::ui::{dialog_scroll_height, dialog_title, dialog_width, scrollable_viewport};
-use crate::common::{PILL, notify_error, notify_success};
+use super::ui::{
+    close_btn, dialog_scroll_height, label_xs, prompt_paths, scrollable_viewport, system_name,
+};
+use crate::common::{PILL, muted_sm, muted_xs, notify_error, notify_success};
 
-/// What the search found, and which of its folders are ticked.
 struct Found {
     sources: Vec<RomSource>,
     plan: RomPlan,
@@ -45,17 +46,17 @@ pub(crate) struct RomSourcesDialog {
 pub fn open_rom_sources_dialog(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let dialog = cx.new(|cx| RomSourcesDialog::new(window, cx));
-    let width = dialog_width(36., window);
-    window.open_dialog(cx, move |d, _, cx| {
-        let title = dialog_title(
-            IconName::FolderSearch,
-            cx.theme().info,
-            t("manage.rom_sources.title"),
-            None,
-            cx,
-        );
-        d.title(title).width(width).child(dialog.clone())
-    });
+    let spec = ModalShellSpec {
+        icon: Some((IconName::FolderSearch, PillTone::Info)),
+        ..ModalShellSpec::new(t("manage.rom_sources.title"), 36.)
+    };
+    open_modal_shell(
+        spec,
+        Rc::new(move |_, _| dialog.clone().into_any_element()),
+        None,
+        window,
+        cx,
+    );
 }
 
 /// The name of who laid a ROM folder out.
@@ -127,24 +128,15 @@ impl RomSourcesDialog {
         if self.adding {
             return;
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: true,
-            prompt: Some(t("manage.emulators.folders.add")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            if paths.is_empty() {
-                return;
-            }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.add_folders(paths, window, cx);
-            });
-        })
-        .detach();
+        prompt_paths(
+            false,
+            true,
+            true,
+            t("manage.emulators.folders.add"),
+            window,
+            cx,
+            |this, paths, window, cx| this.add_folders(paths, window, cx),
+        );
     }
 
     fn add_folders(&mut self, folders: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
@@ -153,8 +145,7 @@ impl RomSourcesDialog {
         }
         self.adding = true;
         cx.notify();
-        let count = folders.len();
-        let b = backend(cx);
+        let (count, b) = (folders.len(), backend(cx));
         let task = irori_ui::run(cx, async move { b.add_rom_folders(folders).await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -187,21 +178,13 @@ impl RomSourcesDialog {
 
 impl Render for RomSourcesDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted, radius, secondary) = (theme.muted_foreground, theme.radius, theme.secondary);
-        let hairline = hairline_color(cx);
         let Some(found) = &self.found else {
             return v_flex()
                 .py_6()
                 .gap_3()
                 .items_center()
                 .child(Spinner::new())
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t("manage.rom_sources.looking")),
-                );
+                .child(muted_sm(t("manage.rom_sources.looking"), cx));
         };
         let picked = found.picked.iter().filter(|on| **on).count();
         let mut list = v_flex().gap_2p5();
@@ -213,7 +196,7 @@ impl Render for RomSourcesDialog {
                 .enumerate()
                 .filter(|(_, (_, folder))| folder.starts_with(&source.root))
                 .map(|(ix, (system, folder))| {
-                    let name = systems::get(system).map_or(system.clone(), |s| s.name.clone());
+                    let name = system_name(system);
                     let folder_name = folder
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -235,28 +218,19 @@ impl Render for RomSourcesDialog {
                                     cx.notify();
                                 })),
                         )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate()
-                                .child(folder_name),
-                        )
+                        .child(muted_xs(folder_name, cx).min_w_0().truncate())
                 })
                 .collect();
             if rows.is_empty() {
                 continue;
             }
             list = list.child(
-                v_flex()
+                surface_box(cx)
+                    .flex()
+                    .flex_col()
                     .p_3()
                     .gap_1p5()
-                    .rounded(radius)
-                    .bg(secondary)
-                    .border_1()
-                    .border_color(hairline)
-                    .child(div().text_xs().font_semibold().truncate().child(t_args(
+                    .child(label_xs(t_args(
                         "manage.rom_sources.source",
                         &[
                             ("source", &source_name(source.kind)),
@@ -270,18 +244,16 @@ impl Render for RomSourcesDialog {
         let needs_emulators = nothing && !found.plan.unplayable.is_empty();
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(if found.sources.is_empty() {
-                        t("manage.rom_sources.none")
-                    } else if nothing {
-                        t("manage.rom_sources.nothing_new")
-                    } else {
-                        t("manage.rom_sources.intro")
-                    }),
-            )
+            .child(muted_xs(
+                if found.sources.is_empty() {
+                    t("manage.rom_sources.none")
+                } else if nothing {
+                    t("manage.rom_sources.nothing_new")
+                } else {
+                    t("manage.rom_sources.intro")
+                },
+                cx,
+            ))
             .when(!nothing, |d| {
                 d.child(scrollable_viewport(
                     "rom-sources-viewport",
@@ -295,19 +267,17 @@ impl Render for RomSourcesDialog {
                 ))
             })
             .when(found.plan.already > 0, |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(if found.plan.already == 1 {
-                            t("manage.rom_sources.already_one")
-                        } else {
-                            t_args(
-                                "manage.rom_sources.already_other",
-                                &[("count", &found.plan.already.to_string())],
-                            )
-                        }),
-                )
+                d.child(muted_xs(
+                    if found.plan.already == 1 {
+                        t("manage.rom_sources.already_one")
+                    } else {
+                        t_args(
+                            "manage.rom_sources.already_other",
+                            &[("count", &found.plan.already.to_string())],
+                        )
+                    },
+                    cx,
+                ))
             })
             .when(!found.plan.unplayable.is_empty(), |d| {
                 d.child(Alert::info(
@@ -322,24 +292,29 @@ impl Render for RomSourcesDialog {
                 DialogFooter::new()
                     .flex_wrap()
                     .child(
-                        Button::new("rom-sources-cancel")
-                            .ghost()
-                            .rounded(PILL)
-                            .label(if nothing {
+                        close_btn(
+                            "rom-sources-cancel",
+                            if nothing {
                                 t("manage.rom_sources.close")
                             } else {
                                 t("manage.rom_sources.cancel")
-                            })
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                            },
+                        )
+                        .ghost(),
                     )
                     .when(nothing, |d| {
                         let setup_btn = Button::new("rom-sources-setup")
                             .debug_selector(|| "rom-sources-setup".into())
                             .rounded(PILL)
+                            .map(|b| {
+                                if needs_emulators {
+                                    b.primary()
+                                } else {
+                                    b.outline()
+                                }
+                            })
                             .label(t("manage.rom_sources.set_up"))
                             .disabled(self.adding)
-                            .when(needs_emulators, |b| b.primary())
-                            .when(!needs_emulators, |b| b.outline())
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
                                 super::open_emulation_setup(window, cx);
@@ -347,12 +322,17 @@ impl Render for RomSourcesDialog {
                         let pick_btn = Button::new("rom-sources-pick-folder")
                             .debug_selector(|| "rom-sources-pick-folder".into())
                             .rounded(PILL)
+                            .map(|b| {
+                                if !needs_emulators {
+                                    b.primary()
+                                } else {
+                                    b.outline()
+                                }
+                            })
                             .icon(IconName::FolderPlus)
                             .label(t("manage.rom_sources.pick_folder"))
                             .loading(self.adding)
                             .disabled(self.adding)
-                            .when(!needs_emulators, |b| b.primary())
-                            .when(needs_emulators, |b| b.outline())
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.pick_folder(window, cx)),
                             );
@@ -363,20 +343,21 @@ impl Render for RomSourcesDialog {
                         }
                     })
                     .when(!nothing, |d| {
+                        let label = if picked == 1 {
+                            t("manage.rom_sources.add_one")
+                        } else {
+                            t_args(
+                                "manage.rom_sources.add_other",
+                                &[("count", &picked.to_string())],
+                            )
+                        };
                         d.child(
                             Button::new("rom-sources-add")
                                 .debug_selector(|| "rom-sources-add".into())
                                 .primary()
                                 .rounded(PILL)
                                 .icon(IconName::FolderPlus)
-                                .label(if picked == 1 {
-                                    t("manage.rom_sources.add_one")
-                                } else {
-                                    t_args(
-                                        "manage.rom_sources.add_other",
-                                        &[("count", &picked.to_string())],
-                                    )
-                                })
+                                .label(label)
                                 .loading(self.adding)
                                 .disabled(picked == 0 || self.adding)
                                 .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
@@ -420,7 +401,7 @@ mod tests {
         let mut vcx = VisualTestContext::from_window(handle, cx);
         vcx.update(|window, cx| {
             let dialog = cx.new(|_| RomSourcesDialog::with_found(sources, plan));
-            let width = dialog_width(36., window);
+            let width = clamped_modal_width(36., window);
             window.open_dialog(cx, move |d, _, _| {
                 d.title(t("manage.rom_sources.title"))
                     .width(width)

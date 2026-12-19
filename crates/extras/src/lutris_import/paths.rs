@@ -251,12 +251,11 @@ pub(crate) fn ini_value(text: &str, section: &str, key: &str) -> Option<String> 
         if !in_section {
             continue;
         }
-        let Some(split) = line.find(['=', ':']) else {
+        let Some((k, v)) = line.split_once(['=', ':']) else {
             continue;
         };
-        let (k, v) = line.split_at(split);
         if k.trim().eq_ignore_ascii_case(key) {
-            let v = v[1..].trim();
+            let v = v.trim();
             return (!v.is_empty()).then(|| v.to_string());
         }
     }
@@ -264,7 +263,7 @@ pub(crate) fn ini_value(text: &str, section: &str, key: &str) -> Option<String> 
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
 mod tests {
     use super::*;
 

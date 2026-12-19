@@ -119,7 +119,8 @@ fn in_prefix(path: &str) -> Option<(String, Option<String>, String)> {
 fn windows_path(path: &str) -> Option<(char, &str)> {
     let mut chars = path.chars();
     let letter = chars.next().filter(char::is_ascii_alphabetic)?;
-    (path.get(1..3) == Some(":/")).then(|| (letter.to_ascii_lowercase(), &path[3..]))
+    let rest = path.get(1..)?.strip_prefix(":/")?;
+    Some((letter.to_ascii_lowercase(), rest))
 }
 
 /// Whether `rest` (a path after `drive_c`'s parent) is a registry file at
@@ -241,8 +242,9 @@ pub fn plan(
                 let mut parts = rest.split('/');
                 if let (Some(users), Some(name)) = (parts.next(), parts.next())
                     && users.eq_ignore_ascii_case("users")
+                    && let Some(prefix) = p.get(..2 + users.len() + 1)
                 {
-                    windows_users.insert(format!("{}/{name}", &p[..2 + users.len() + 1]));
+                    windows_users.insert(format!("{prefix}/{name}"));
                 }
             }
         }
@@ -370,6 +372,7 @@ pub fn configure(config: &str, title: &str, plan: &Plan) -> anyhow::Result<Strin
     if !restore.is_mapping() {
         *restore = Value::Mapping(Mapping::new());
     }
+    #[expect(clippy::expect_used, reason = "a mapping")]
     let restore = restore.as_mapping_mut().expect("a mapping");
     let toggled = restore
         .entry("toggledPaths".into())
@@ -377,6 +380,7 @@ pub fn configure(config: &str, title: &str, plan: &Plan) -> anyhow::Result<Strin
     if !toggled.is_mapping() {
         *toggled = Value::Mapping(Mapping::new());
     }
+    #[expect(clippy::expect_used, reason = "a mapping")]
     let toggled = toggled.as_mapping_mut().expect("a mapping");
     let game = toggled
         .entry(title.into())
@@ -384,6 +388,7 @@ pub fn configure(config: &str, title: &str, plan: &Plan) -> anyhow::Result<Strin
     if !game.is_mapping() {
         *game = Value::Mapping(Mapping::new());
     }
+    #[expect(clippy::expect_used, reason = "a mapping")]
     let game = game.as_mapping_mut().expect("a mapping");
     for path in plan.toggled_off() {
         game.insert(path.into(), false.into());

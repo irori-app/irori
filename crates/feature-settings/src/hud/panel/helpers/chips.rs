@@ -1,21 +1,27 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-};
+use gpui_kit::component::{Icon, Selectable as _, Sizable as _, Size, StyledExt as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, App, ClickEvent, Div, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    rems,
 };
+use irori_ui::components::{CAPSULE_RADIUS, CapsuleBtn, CapsuleBtnVariant};
+use irori_ui::i18n::t;
+use irori_ui::theme::UiColors;
 
-use crate::widgets::CAPSULE_RADIUS;
+/// Two-line tooltip combining a localized title and its help description.
+pub(in crate::hud::panel) fn metric_tip(name_key: &str, help_key: &str) -> SharedString {
+    SharedString::from(format!("{}\n{}", t(name_key), t(help_key)))
+}
 
 pub(in crate::hud::panel) fn choice_button(
     id: &'static str,
     label: SharedString,
     active: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     Button::new(id)
         .outline()
@@ -31,21 +37,11 @@ pub(in crate::hud::panel) fn metric_chip(
     label: SharedString,
     help: SharedString,
     active: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    let btn = if active {
-        Button::new(id)
-            .outline()
-            .selected(true)
-            .icon(IconName::Check)
-    } else {
-        Button::new(id).outline()
-    };
-    btn.small()
-        .rounded(CAPSULE_RADIUS)
-        .label(label)
+    choice_button(id, label, active, on_click)
+        .when(active, |b| b.icon(IconName::Check))
         .tooltip(help)
-        .on_click(on_click)
 }
 
 pub(in crate::hud::panel) fn locked_metric_chip(
@@ -54,10 +50,7 @@ pub(in crate::hud::panel) fn locked_metric_chip(
     reason: SharedString,
     cx: &App,
 ) -> AnyElement {
-    let (primary, fg) = {
-        let theme = cx.theme();
-        (theme.primary, theme.foreground)
-    };
+    let c = UiColors::of(cx);
     h_flex()
         .id(id)
         .max_w_full()
@@ -67,32 +60,48 @@ pub(in crate::hud::panel) fn locked_metric_chip(
         .items_center()
         .rounded_full()
         .border_1()
-        .border_color(primary)
-        .bg(primary.opacity(0.16))
+        .border_color(c.primary)
+        .bg(c.primary.opacity(0.16))
         .text_xs()
         .font_medium()
-        .text_color(fg)
+        .text_color(c.fg)
         .cursor_default()
-        .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
+        .tooltip(move |w, cx| Tooltip::new(reason.clone()).build(w, cx))
         .child(Icon::new(IconName::Lock).xsmall().flex_shrink_0())
         .child(div().min_w_0().truncate().child(label))
         .into_any_element()
 }
 
-/// Focusable info icon that shows `help` in its tooltip.
-pub(in crate::hud::panel) fn info_button(id: &'static str, help: SharedString) -> Button {
-    Button::new(id)
-        .ghost()
-        .xsmall()
-        .rounded(CAPSULE_RADIUS)
-        .icon(IconName::Info)
-        .accessibility_label(help.clone())
-        .tooltip(help)
+fn ghost_icon_btn(id: &'static str, icon: IconName, tip: SharedString) -> CapsuleBtn {
+    CapsuleBtn {
+        size: Size::XSmall,
+        icon: Some(icon),
+        a11y_label: Some(tip.clone()),
+        tooltip: Some(tip),
+        ..CapsuleBtn::new(id.into(), CapsuleBtnVariant::Ghost)
+    }
+}
+
+pub(in crate::hud::panel) fn info_button(id: &'static str, help: SharedString) -> CapsuleBtn {
+    ghost_icon_btn(id, IconName::Info, help)
+}
+
+pub(in crate::hud::panel) fn reset_icon_btn(
+    id: &'static str,
+    tooltip: SharedString,
+    disabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        disabled,
+        on_click: Some(Box::new(on_click)),
+        ..ghost_icon_btn(id, IconName::RotateCcw, tooltip)
+    }
 }
 
 /// Three small color samples (GPU, CPU, RAM) shown inside a palette button.
-pub(in crate::hud::panel) fn palette_dots(colors: [Hsla; 3], border: Hsla) -> gpui_kit::Div {
-    h_flex().gap_0p5().children(colors.into_iter().map(|color| {
+pub(in crate::hud::panel) fn palette_dots(colors: [Hsla; 3], border: Hsla) -> Div {
+    h_flex().gap_0p5().children(colors.map(|color| {
         div()
             .size(rems(0.45))
             .rounded_full()

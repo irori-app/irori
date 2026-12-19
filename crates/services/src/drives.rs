@@ -236,7 +236,9 @@ fn path_on_mount(path: &Path, mount: &Path) -> bool {
         let m_norm = m_norm.replace('/', "\\");
         return p_norm.eq_ignore_ascii_case(&m_norm)
             || (p_norm.len() > m_norm.len()
-                && p_norm[..m_norm.len()].eq_ignore_ascii_case(&m_norm)
+                && p_norm
+                    .get(..m_norm.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(&m_norm))
                 && p_norm.as_bytes().get(m_norm.len()) == Some(&b'\\'));
     }
     if let (Some(pu), Some(mu)) = (unc_share(&p_raw), unc_share(&m_raw)) {

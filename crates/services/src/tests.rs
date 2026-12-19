@@ -21,7 +21,7 @@ pub(crate) fn isolate_paths() {
     static ONCE: Once = Once::new();
     let root = std::env::temp_dir().join(format!("irori-services-{}", std::process::id()));
     ONCE.call_once(|| {
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = irori_core::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     assert!(
@@ -3681,4 +3681,128 @@ fn recent_games_excludes_hidden_games_without_pin() {
         vec![first_visible.clone(), second_visible.clone()]
     );
     assert_eq!(installed_recent, vec![first_visible, second_visible]);
+}
+
+/// An emulation catalog with one game that was never downloaded, like a
+/// RomM entry, recording what it was asked to remove.
+struct CatalogStore {
+    game: Arc<GameInfo>,
+    /// The games removed, and whether their files went too.
+    removed: parking_lot::Mutex<Vec<(String, bool)>>,
+}
+
+#[async_trait]
+impl Store for CatalogStore {
+    fn runner(&self) -> Runner {
+        Runner::Emulation
+    }
+    async fn init(&self) -> Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<UserInfo> {
+        None
+    }
+    fn login_flow(&self) -> LoginFlow {
+        LoginFlow::None
+    }
+    async fn login(&self, _: &str) -> Result<UserInfo> {
+        bail!("not supported")
+    }
+    async fn logout(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        vec![self.game.clone()]
+    }
+    fn game(&self, app: &str) -> Option<Arc<GameInfo>> {
+        (*self.game.app_name == *app).then(|| self.game.clone())
+    }
+    async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+        Ok(ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: InstallPlatform,
+        _: &InstallInfoQuery,
+    ) -> Result<InstallInfo> {
+        bail!("not supported")
+    }
+    async fn updatable_games(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn uninstall(&self, app: &str, args: RemoveArgs) -> Result<()> {
+        self.removed
+            .lock()
+            .push((app.to_string(), args.delete_files));
+        Ok(())
+    }
+    async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+        bail!("not supported")
+    }
+}
+
+/// "Remove from library" on a RomM game that was never downloaded reaches
+/// the store, which excludes it from future syncs; deleting files of a game
+/// that has none is still refused.
+#[test]
+fn removes_an_emulation_game_that_was_never_downloaded() {
+    isolate_paths();
+    let catalog = Arc::new(CatalogStore {
+        game: Arc::new(
+            GameInfo {
+                runner: Some(Runner::Emulation),
+                app_name: "romm:42".into(),
+                title: "Blinx".into(),
+                installable: true,
+                ..Default::default()
+            }
+            .finalize(),
+        ),
+        removed: parking_lot::Mutex::default(),
+    });
+    let store: irori_core::DynStore = catalog.clone();
+    let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
+    let rt = b.runtime();
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+    let id = irori_core::GameId::new(Runner::Emulation, "romm:42");
+
+    let delete = RemoveArgs {
+        delete_files: true,
+        ..Default::default()
+    };
+    let refused = rt.block_on(b.uninstall(&id, delete)).unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("not installed"),
+        "{refused:#}"
+    );
+    assert!(catalog.removed.lock().is_empty());
+
+    let forget = RemoveArgs {
+        delete_files: false,
+        ..Default::default()
+    };
+    rt.block_on(b.uninstall(&id, forget)).unwrap();
+    assert_eq!(
+        *catalog.removed.lock(),
+        vec![("romm:42".to_string(), false)]
+    );
 }

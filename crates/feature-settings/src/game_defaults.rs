@@ -1,22 +1,20 @@
 //! Actionable tab banners and reset action for `Settings -> Game defaults`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    Window, div,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, Window, div,
 };
 use irori_core::settings::{AppSettings, FirewallMode, GameSettings};
 use irori_ui::backend;
+use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 
+use crate::launch_programs::CapsuleBtnExt as _;
 use crate::view::SettingsView;
-use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, group_panel, muted, open_confirm_dialog};
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 /// Whether any setting owned by `Settings -> Game defaults` differs from
 /// Irori's defaults (excluding save-sync and Ludusavi fields owned by
@@ -24,10 +22,12 @@ use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, group_panel, muted, open
 /// firewall mode).
 pub(crate) fn game_defaults_customized(app: &AppSettings) -> bool {
     let default_game = GameSettings::default();
-    let mut effective = app.game.clone();
-    effective.auto_sync_saves = default_game.auto_sync_saves;
-    effective.ludusavi_auto_backup = default_game.ludusavi_auto_backup;
-    effective.ludusavi_interval = default_game.ludusavi_interval;
+    let effective = GameSettings {
+        auto_sync_saves: default_game.auto_sync_saves,
+        ludusavi_auto_backup: default_game.ludusavi_auto_backup,
+        ludusavi_interval: default_game.ludusavi_interval,
+        ..app.game.clone()
+    };
     effective != default_game
         || !app.store_sandbox.is_empty()
         || app.firewall_mode != FirewallMode::default()
@@ -37,13 +37,10 @@ pub(crate) fn game_defaults_customized(app: &AppSettings) -> bool {
 /// `Saves & backup` preferences (`auto_sync_saves`, `ludusavi_auto_backup`,
 /// `ludusavi_interval`).
 pub(crate) fn reset_game_defaults(app: &mut AppSettings) {
-    let auto_sync_saves = app.game.auto_sync_saves;
-    let ludusavi_auto_backup = app.game.ludusavi_auto_backup;
-    let ludusavi_interval = app.game.ludusavi_interval;
     app.game = GameSettings {
-        auto_sync_saves,
-        ludusavi_auto_backup,
-        ludusavi_interval,
+        auto_sync_saves: app.game.auto_sync_saves,
+        ludusavi_auto_backup: app.game.ludusavi_auto_backup,
+        ludusavi_interval: app.game.ludusavi_interval,
         ..GameSettings::default()
     };
     app.store_sandbox.clear();
@@ -68,28 +65,21 @@ impl SettingsView {
         });
         cx.spawn_in(window, async move |this, cx| {
             let _ = task.await;
-            this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
                 if let Some(form) = this.defaults_form() {
                     form.update(cx, |_, cx| cx.notify());
                 }
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }
 
     pub(crate) fn render_game_defaults_header_action(&self, cx: &mut Context<Self>) -> AnyElement {
-        let app = backend(cx).settings.app();
-        let customized = game_defaults_customized(&app);
-        Button::new("game-defaults-reset")
-            .outline()
-            .small()
-            .rounded(CAPSULE_RADIUS)
-            .icon(IconName::RotateCcw)
-            .label(t("settings.game_defaults.reset"))
-            .disabled(!customized)
-            .on_click(
+        CapsuleBtn::outline("game-defaults-reset", t("settings.game_defaults.reset"))
+            .btn_icon(IconName::RotateCcw)
+            .off(!game_defaults_customized(&backend(cx).settings.app()))
+            .on_press(
                 cx.listener(|this, _, window, cx| this.confirm_reset_game_defaults(window, cx)),
             )
             .into_any_element()
@@ -118,19 +108,15 @@ impl SettingsView {
     }
 
     pub(crate) fn render_game_defaults_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        let banner = (self.defaults_tab() == "wine" && !cfg!(windows))
+            .then(|| self.render_wine_prefix_banner(cx))
+            .flatten();
         v_flex()
             .w_full()
             .gap_3()
-            .children(self.render_defaults_tab_banner(cx))
+            .children(banner)
             .children(self.defaults_form().cloned())
             .into_any_element()
-    }
-
-    fn render_defaults_tab_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        match self.defaults_tab() {
-            "wine" if !cfg!(windows) => self.render_wine_prefix_banner(cx),
-            _ => None,
-        }
     }
 
     fn render_wine_prefix_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -139,76 +125,39 @@ impl SettingsView {
         if shared_prefix.is_empty() {
             return None;
         }
-        let warning = irori_ui::style::legible(
-            cx.theme().warning,
-            &[cx.theme().secondary],
-            irori_ui::style::ICON_CONTRAST,
-            cx,
+        let msg = format!(
+            "{}: {}",
+            t("settings.game_defaults.wine.shared_title"),
+            t_args(
+                "settings.game_defaults.wine.shared_help",
+                &[("folder", shared_prefix)],
+            )
         );
-
+        let reset_btn = CapsuleBtn::outline(
+            "defaults-wine-reset-prefix",
+            t("settings.game_defaults.wine.reset_prefix"),
+        )
+        .on_press(|_, window, cx| {
+            backend(cx)
+                .settings
+                .update_app(|s| s.game.wine_prefix.clear());
+            window.push_notification(
+                Notification::success(t("settings.game_defaults.wine.reset_prefix_done")),
+                cx,
+            );
+        });
         Some(
-            group_panel(cx)
-                .id("defaults-wine-shared-prefix")
+            div()
+                .w_full()
                 .debug_selector(|| "defaults-wine-shared-prefix".into())
-                .px_4()
-                .py_3()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .flex_wrap()
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_2p5()
-                                .items_start()
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .small()
-                                        .text_color(warning)
-                                        .mt_0p5(),
-                                )
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_0p5()
-                                        .child(
-                                            div().text_sm().font_medium().child(t(
-                                                "settings.game_defaults.wine.shared_title",
-                                            )),
-                                        )
-                                        .child(muted(
-                                            t_args(
-                                                "settings.game_defaults.wine.shared_help",
-                                                &[("folder", shared_prefix)],
-                                            ),
-                                            cx,
-                                        )),
-                                ),
-                        )
-                        .child(
-                            Button::new("defaults-wine-reset-prefix")
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.game_defaults.wine.reset_prefix"))
-                                .on_click(|_, window, cx| {
-                                    backend(cx)
-                                        .settings
-                                        .update_app(|s| s.game.wine_prefix.clear());
-                                    window.push_notification(
-                                        Notification::success(t(
-                                            "settings.game_defaults.wine.reset_prefix_done",
-                                        )),
-                                        cx,
-                                    );
-                                }),
-                        ),
-                )
+                .child(status_banner(
+                    "defaults-wine-shared-prefix".into(),
+                    IconName::TriangleAlert,
+                    PillTone::Warning,
+                    msg.into(),
+                    Some(reset_btn.into_any_element()),
+                    cx,
+                ))
                 .into_any_element(),
         )
     }

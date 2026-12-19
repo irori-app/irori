@@ -74,6 +74,8 @@ gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "p2p"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Already in the lockfile through gpui-pre; used for Wayland xdg-activation token forwarding.
+gpui_linux = { package = "gpui-pre-linux", version = "=0.3.9", default-features = false }
 # async-io, not tokio: see zbus-secret-service-keyring-store in the root manifest.
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 
@@ -138,15 +140,5 @@ assets = [
 irori-sign-in = "*"
 aria2 = "*"
 
-# This crate contains audited OS FFI calls; unsafe_code is allowed here while
-# mirroring every workspace clippy lint (including unwrap_used = "deny").
-[lints.rust]
-unsafe_code = "allow"
-
-[lints.clippy]
-dbg_macro = "deny"
-todo = "deny"
-unimplemented = "deny"
-unwrap_used = "deny"
-large_futures = "warn"
-needless_collect = "warn"
+[lints]
+workspace = true

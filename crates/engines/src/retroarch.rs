@@ -345,7 +345,7 @@ pub(crate) async fn install_core_from(
     let staging = dest.join(format!(".{core}.partial"));
     let staging2 = staging.clone();
     irori_core::task::spawn_blocking(move || {
-        let _ = std::fs::remove_dir_all(&staging2);
+        let _ = irori_core::fs_guard::remove_dir_all(&staging2);
         crate::archive::unpack(&zip2, "core.zip", &staging2, &cancel)?;
         std::fs::create_dir_all(&dest2)?;
         Ok::<_, anyhow::Error>(())
@@ -362,7 +362,7 @@ pub(crate) async fn install_core_from(
             .context("checking stopped")??
     };
     if format!("{actual:08x}") != entry.crc32 {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         let _ = tokio::fs::remove_file(&zip).await;
         anyhow::bail!("The {core} core is damaged (its checksum does not match); try again");
     }
@@ -370,7 +370,7 @@ pub(crate) async fn install_core_from(
     tokio::fs::rename(&unpacked, &path)
         .await
         .with_context(|| format!("saving {}", path.display()))?;
-    let _ = tokio::fs::remove_dir_all(&staging).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
     let _ = tokio::fs::remove_file(&zip).await;
     let installed = CoreInstall {
         size: tokio::fs::metadata(&path)

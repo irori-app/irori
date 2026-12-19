@@ -1,9 +1,4 @@
-//! The numbers behind the Year in review: one calendar year of the session
-//! history in local time — totals, the most played games and their share,
-//! month by month, the longest session, streak and day, games picked up
-//! again, games started and beaten, when in the day and week the user
-//! plays, and on which stores and systems. Pure functions over plain data,
-//! computed off the UI thread and unit-tested here.
+//! Year in review data computed off-thread from local session history.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -11,18 +6,12 @@ use chrono::{Datelike as _, Duration, NaiveDate, NaiveDateTime, Timelike as _};
 use irori_core::{GameId, Runner};
 use irori_services::{PlayStatus, Session, UserData};
 
-use super::model::{PLAYED_DAY_SECONDS, game_id, rfc3339_day};
+use super::model::{PLAYED_DAY_SECONDS, change_percent, game_id, rfc3339_day};
 
-/// A game counts as picked up again after this many days without it.
 pub const COMEBACK_DAYS: i64 = 60;
-/// Most comebacks the review tells about.
 const MAX_COMEBACKS: usize = 3;
-/// A session's time is spread over the hours it ran up to this long; a
-/// longer one (a clock jump, a game left running for days) counts its
-/// remainder in its last hour.
 const MAX_SPREAD_SECONDS: u64 = 3 * 24 * 3600;
 
-/// One session that ran, with its local start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timed {
     pub game: GameId,
@@ -30,8 +19,6 @@ pub struct Timed {
     pub seconds: u64,
 }
 
-/// The sessions that ran (crashes left out), oldest first. `local` turns an
-/// RFC 3339 start into local time; sessions it cannot read are left out.
 pub fn timed(sessions: Vec<Session>, local: impl Fn(&str) -> Option<NaiveDateTime>) -> Vec<Timed> {
     let mut list: Vec<Timed> = sessions
         .into_iter()
@@ -48,18 +35,15 @@ pub fn timed(sessions: Vec<Session>, local: impl Fn(&str) -> Option<NaiveDateTim
     list
 }
 
-/// The years with any play, newest first.
 pub fn years(sessions: &[Timed]) -> Vec<i32> {
-    let years: BTreeSet<i32> = sessions
+    let set: BTreeSet<i32> = sessions
         .iter()
         .filter(|s| s.seconds > 0)
         .map(|s| s.start.year())
         .collect();
-    years.into_iter().rev().collect()
+    set.into_iter().rev().collect()
 }
 
-/// The year a review opens on: the current one in December, else the last
-/// one that is over, else the current one so far.
 pub fn default_year(today: NaiveDate, years: &[i32]) -> Option<i32> {
     let now = today.year();
     if today.month() == 12 && years.contains(&now) {
@@ -72,8 +56,6 @@ pub fn default_year(today: NaiveDate, years: &[i32]) -> Option<i32> {
         .or_else(|| years.first().copied())
 }
 
-/// Whether the stats page offers `year`'s review on `today`: through
-/// December and January, for a year with play.
 pub fn offered_year(today: NaiveDate, years: &[i32]) -> Option<i32> {
     let year = match today.month() {
         12 => today.year(),
@@ -83,54 +65,33 @@ pub fn offered_year(today: NaiveDate, years: &[i32]) -> Option<i32> {
     years.contains(&year).then_some(year)
 }
 
-/// A game's year.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameYear {
     pub id: GameId,
     pub seconds: u64,
     pub sessions: u32,
-    /// Days it was played on.
     pub days: u32,
 }
 
-/// A run of consecutive days played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Run {
     pub start: NaiveDate,
     pub days: u32,
 }
 
-/// A game played again after a long break.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comeback {
     pub id: GameId,
-    /// Days without it before it came back.
     pub rested: i64,
     pub back: NaiveDate,
 }
 
-/// The part of the day most play falls in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Daypart {
-    /// 05:00–11:59.
     Morning,
-    /// 12:00–16:59.
     Afternoon,
-    /// 17:00–21:59.
     Evening,
-    /// 22:00–04:59.
     Night,
-}
-
-impl Daypart {
-    fn of_hour(hour: usize) -> Self {
-        match hour {
-            5..=11 => Daypart::Morning,
-            12..=16 => Daypart::Afternoon,
-            17..=21 => Daypart::Evening,
-            _ => Daypart::Night,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,48 +99,31 @@ pub struct YearReview {
     pub year: i32,
     pub seconds: u64,
     pub sessions: u32,
-    /// Days with at least [`PLAYED_DAY_SECONDS`] of play.
     pub days_played: u32,
-    /// The year before's total, when it had any play.
     pub previous_seconds: Option<u64>,
-    /// Every game played, most played first.
     pub games: Vec<GameYear>,
-    /// Seconds per month, January first.
     pub months: [u64; 12],
-    /// Seconds per hour of the day, spread over the hours sessions ran.
     pub hours: [u64; 24],
-    /// Seconds per weekday, Monday first, spread like `hours`.
     pub weekdays: [u64; 7],
     pub longest_session: Option<Timed>,
     pub longest_streak: Option<Run>,
-    /// The day with the most play, and its total.
     pub busiest_day: Option<(NaiveDate, u64)>,
-    /// The longest breaks that ended this year, longest first.
     pub comebacks: Vec<Comeback>,
-    /// Games first played this year, most played first.
     pub new_games: Vec<GameId>,
-    /// Games marked beaten this year, in the order they were.
     pub beaten: Vec<(GameId, NaiveDate)>,
-    /// Play time by store, most first.
     pub stores: Vec<(Runner, u64)>,
-    /// Play time of emulated games by system id, most first.
     pub systems: Vec<(String, u64)>,
 }
 
 impl YearReview {
-    /// Whether there is anything to tell.
     pub fn is_empty(&self) -> bool {
         self.seconds == 0
     }
 
-    /// Change against the year before, in percent.
     pub fn change_percent(&self) -> Option<i64> {
-        let previous = self.previous_seconds.filter(|s| *s > 0)?;
-        let change = (self.seconds as f64 - previous as f64) / previous as f64 * 100.0;
-        Some(change.round() as i64)
+        change_percent(self.seconds, self.previous_seconds)
     }
 
-    /// A game's share of the year's play, from 0 to 1.
     pub fn share(&self, game: &GameYear) -> f32 {
         if self.seconds == 0 {
             0.
@@ -188,34 +132,39 @@ impl YearReview {
         }
     }
 
-    /// The month with the most play (0 is January).
     pub fn busiest_month(&self) -> Option<usize> {
         busiest(&self.months)
     }
 
-    /// The weekday with the most play (0 is Monday).
     pub fn busiest_weekday(&self) -> Option<usize> {
         busiest(&self.weekdays)
     }
 
-    /// The part of the day with the most play.
     pub fn daypart(&self) -> Option<Daypart> {
-        let mut parts: Vec<(Daypart, u64)> = Vec::new();
-        for (hour, seconds) in self.hours.iter().enumerate() {
-            let part = Daypart::of_hour(hour);
-            match parts.iter_mut().find(|(p, _)| *p == part) {
-                Some((_, s)) => *s += seconds,
-                None => parts.push((part, *seconds)),
-            }
+        const ORDER: [Daypart; 4] = [
+            Daypart::Night,
+            Daypart::Morning,
+            Daypart::Afternoon,
+            Daypart::Evening,
+        ];
+        let mut totals = [0u64; 4];
+        for (h, &s) in self.hours.iter().enumerate() {
+            let ix = match h {
+                5..=11 => 1,
+                12..=16 => 2,
+                17..=21 => 3,
+                _ => 0,
+            };
+            totals[ix] += s;
         }
-        parts
+        totals
             .into_iter()
+            .enumerate()
             .filter(|(_, s)| *s > 0)
             .max_by_key(|(_, s)| *s)
-            .map(|(p, _)| p)
+            .map(|(i, _)| ORDER[i])
     }
 
-    /// The game most played in `month` (0 is January).
     pub fn top_of_month<'a>(&self, sessions: &'a [Timed], month: usize) -> Option<&'a GameId> {
         let mut by_game: HashMap<&GameId, u64> = HashMap::new();
         for s in sessions
@@ -231,25 +180,20 @@ impl YearReview {
     }
 }
 
-/// The index of the largest non-zero value; the first of equal ones.
 fn busiest(values: &[u64]) -> Option<usize> {
     let max = values.iter().copied().max().filter(|m| *m > 0)?;
     values.iter().position(|v| *v == max)
 }
 
-/// Add `seconds` from `start` to the hour and weekday each part of it ran in.
-fn spread(start: NaiveDateTime, seconds: u64, hours: &mut [u64; 24], weekdays: &mut [u64; 7]) {
-    let mut at = start;
+fn spread(mut at: NaiveDateTime, seconds: u64, hours: &mut [u64; 24], weekdays: &mut [u64; 7]) {
     let mut left = seconds.min(MAX_SPREAD_SECONDS);
     while left > 0 {
-        let into_hour = u64::from(at.minute() * 60 + at.second());
-        let chunk = left.min(3600 - into_hour);
+        let chunk = left.min(3600 - u64::from(at.minute() * 60 + at.second()));
         hours[at.hour() as usize] += chunk;
         weekdays[at.weekday().num_days_from_monday() as usize] += chunk;
         left -= chunk;
         at += Duration::seconds(chunk as i64);
     }
-    // What a session ran beyond the spread counts where it stopped spreading.
     let rest = seconds.saturating_sub(MAX_SPREAD_SECONDS);
     if rest > 0 {
         hours[at.hour() as usize] += rest;
@@ -257,33 +201,28 @@ fn spread(start: NaiveDateTime, seconds: u64, hours: &mut [u64; 24], weekdays: &
     }
 }
 
-/// The longest run of consecutive days in `days`; the earliest of equal ones.
 fn longest_run(days: &BTreeSet<NaiveDate>) -> Option<Run> {
-    let mut best: Option<Run> = None;
-    let mut current: Option<Run> = None;
-    let mut previous: Option<NaiveDate> = None;
-    for day in days {
-        current = match (current, previous) {
-            (Some(run), Some(p)) if p.succ_opt() == Some(*day) => Some(Run {
-                days: run.days + 1,
-                ..run
+    let (mut best, mut cur, mut prev): (Option<Run>, Option<Run>, Option<NaiveDate>) =
+        (None, None, None);
+    for &day in days {
+        cur = match (cur, prev) {
+            (Some(r), Some(p)) if p.succ_opt() == Some(day) => Some(Run {
+                days: r.days + 1,
+                ..r
             }),
             _ => Some(Run {
-                start: *day,
+                start: day,
                 days: 1,
             }),
         };
-        if current.is_some_and(|c| best.is_none_or(|b| c.days > b.days)) {
-            best = current;
+        if cur.is_some_and(|c| best.is_none_or(|b| c.days > b.days)) {
+            best = cur;
         }
-        previous = Some(*day);
+        prev = Some(day);
     }
     best
 }
 
-/// The review of `year`. `sessions` is the whole history (from [`timed`]),
-/// so breaks and first plays can reach back before the year; `system_of`
-/// names an emulated game's system.
 pub fn compute(
     sessions: &[Timed],
     year: i32,
@@ -299,36 +238,32 @@ pub fn compute(
             .sum::<u64>(),
     )
     .filter(|s| *s > 0);
-
-    let mut months = [0u64; 12];
-    let mut hours = [0u64; 24];
-    let mut weekdays = [0u64; 7];
+    let (mut months, mut hours, mut weekdays) = ([0u64; 12], [0u64; 24], [0u64; 7]);
     let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
-    let mut games: HashMap<GameId, (u64, u32, BTreeSet<NaiveDate>)> = HashMap::new();
-    let mut stores: HashMap<Runner, u64> = HashMap::new();
-    let mut systems: HashMap<String, u64> = HashMap::new();
+    let mut by_game: HashMap<GameId, (u64, u32, BTreeSet<NaiveDate>)> = HashMap::new();
+    let mut stores_map: HashMap<Runner, u64> = HashMap::new();
+    let mut systems_map: HashMap<String, u64> = HashMap::new();
     let mut longest_session: Option<&Timed> = None;
     for s in &in_year {
         let day = s.start.date();
         months[s.start.month0() as usize] += s.seconds;
         spread(s.start, s.seconds, &mut hours, &mut weekdays);
         *by_day.entry(day).or_default() += s.seconds;
-        let g = games.entry(s.game.clone()).or_default();
+        let g = by_game.entry(s.game.clone()).or_default();
         g.0 += s.seconds;
         g.1 += 1;
         g.2.insert(day);
-        *stores.entry(s.game.runner).or_default() += s.seconds;
+        *stores_map.entry(s.game.runner).or_default() += s.seconds;
         if longest_session.is_none_or(|l| s.seconds > l.seconds) {
             longest_session = Some(s);
         }
     }
-    for (id, (seconds, _, _)) in &games {
-        if let Some(system) = system_of(id) {
-            *systems.entry(system).or_default() += seconds;
+    for (id, (seconds, _, _)) in &by_game {
+        if let Some(sys) = system_of(id) {
+            *systems_map.entry(sys).or_default() += seconds;
         }
     }
-
-    let mut games: Vec<GameYear> = games
+    let mut games: Vec<GameYear> = by_game
         .into_iter()
         .map(|(id, (seconds, sessions, days))| GameYear {
             id,
@@ -346,21 +281,24 @@ pub fn compute(
     let played_days: BTreeSet<NaiveDate> = by_day
         .iter()
         .filter(|(_, s)| **s >= PLAYED_DAY_SECONDS)
-        .map(|(d, _)| *d)
+        .map(|(&d, _)| d)
         .collect();
     let busiest_day = by_day
         .iter()
         .filter(|(_, s)| **s > 0)
         .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
-        .map(|(d, s)| (*d, *s));
+        .map(|(&d, &s)| (d, s));
 
-    // Breaks: from each game's previous day played, anywhere in the history.
-    let mut last_day: HashMap<&GameId, NaiveDate> = HashMap::new();
+    let (mut last_day, mut first_session): (
+        HashMap<&GameId, NaiveDate>,
+        HashMap<&GameId, NaiveDate>,
+    ) = (HashMap::new(), HashMap::new());
     let mut comebacks: Vec<Comeback> = Vec::new();
     for s in sessions {
         let day = s.start.date();
-        if let Some(previous) = last_day.insert(&s.game, day) {
-            let rested = (day - previous).num_days() - 1;
+        first_session.entry(&s.game).or_insert(day);
+        if let Some(prev) = last_day.insert(&s.game, day) {
+            let rested = (day - prev).num_days() - 1;
             if day.year() == year && rested >= COMEBACK_DAYS {
                 match comebacks.iter_mut().find(|c| c.id == s.game) {
                     Some(c) if c.rested >= rested => {}
@@ -382,12 +320,6 @@ pub fn compute(
     });
     comebacks.truncate(MAX_COMEBACKS);
 
-    // New: the first session ever is this year, and the playtime record
-    // (imports, time before the history) knows of nothing earlier.
-    let mut first_session: HashMap<&GameId, NaiveDate> = HashMap::new();
-    for s in sessions {
-        first_session.entry(&s.game).or_insert(s.start.date());
-    }
     let new_games: Vec<GameId> = games
         .iter()
         .filter(|g| first_session.get(&g.id).is_some_and(|d| d.year() == year))
@@ -400,23 +332,21 @@ pub fn compute(
         })
         .map(|g| g.id.clone())
         .collect();
-
     let mut beaten: Vec<(GameId, NaiveDate)> = user
         .play_status
         .iter()
         .filter(|(_, r)| r.status == PlayStatus::Beaten)
         .filter_map(|(key, r)| Some((game_id(key)?, rfc3339_day(&r.since)?)))
-        .filter(|(_, day)| day.year() == year)
+        .filter(|(_, d)| d.year() == year)
         .collect();
     irori_core::util::sort_by(&mut beaten, |a, b| {
         a.1.cmp(&b.1).then_with(|| a.0.key().cmp(&b.0.key()))
     });
-
-    let mut stores: Vec<(Runner, u64)> = stores.into_iter().collect();
+    let mut stores: Vec<(Runner, u64)> = stores_map.into_iter().collect();
     irori_core::util::sort_by(&mut stores, |a, b| {
         b.1.cmp(&a.1).then_with(|| a.0.id().cmp(b.0.id()))
     });
-    let mut systems: Vec<(String, u64)> = systems.into_iter().collect();
+    let mut systems: Vec<(String, u64)> = systems_map.into_iter().collect();
     irori_core::util::sort_by(&mut systems, |a, b| {
         b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
     });
@@ -442,7 +372,6 @@ pub fn compute(
     }
 }
 
-/// One full-window story of the review, in the order they are told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Story {
     Intro,
@@ -458,34 +387,31 @@ pub enum Story {
     Summary,
 }
 
-/// The stories `review` has something to tell in; none for an empty year.
-pub fn stories(review: &YearReview) -> Vec<Story> {
-    if review.is_empty() {
+pub fn stories(r: &YearReview) -> Vec<Story> {
+    if r.is_empty() {
         return Vec::new();
     }
-    let distinct_months = review.months.iter().filter(|m| **m > 0).count();
     [
         (Story::Intro, true),
         (Story::Numbers, true),
-        (Story::TopGame, !review.games.is_empty()),
-        (Story::TopGames, review.games.len() > 1),
-        (Story::Months, distinct_months > 1),
-        (Story::Records, review.longest_session.is_some()),
-        (Story::Rhythm, review.daypart().is_some()),
-        (Story::Comebacks, !review.comebacks.is_empty()),
+        (Story::TopGame, !r.games.is_empty()),
+        (Story::TopGames, r.games.len() > 1),
+        (
+            Story::Months,
+            r.months.iter().filter(|m| **m > 0).count() > 1,
+        ),
+        (Story::Records, r.longest_session.is_some()),
+        (Story::Rhythm, r.daypart().is_some()),
+        (Story::Comebacks, !r.comebacks.is_empty()),
         (
             Story::NewAndBeaten,
-            !review.new_games.is_empty() || !review.beaten.is_empty(),
+            !r.new_games.is_empty() || !r.beaten.is_empty(),
         ),
-        (
-            Story::Stores,
-            review.stores.len() > 1 || !review.systems.is_empty(),
-        ),
+        (Story::Stores, r.stores.len() > 1 || !r.systems.is_empty()),
         (Story::Summary, true),
     ]
     .into_iter()
-    .filter(|(_, shown)| *shown)
-    .map(|(story, _)| story)
+    .filter_map(|(s, shown)| shown.then_some(s))
     .collect()
 }
 

@@ -19,6 +19,7 @@ rustls-platform-verifier.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true
+lazy-regex.workspace = true
 once_cell.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
@@ -49,15 +50,5 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 tempfile = "3"
 
-# This crate contains audited OS FFI calls; unsafe_code is allowed here while
-# mirroring every workspace clippy lint (including unwrap_used = "deny").
-[lints.rust]
-unsafe_code = "allow"
-
-[lints.clippy]
-dbg_macro = "deny"
-todo = "deny"
-unimplemented = "deny"
-unwrap_used = "deny"
-large_futures = "warn"
-needless_collect = "warn"
+[lints]
+workspace = true

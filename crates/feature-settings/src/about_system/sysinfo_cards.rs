@@ -16,7 +16,7 @@ use irori_runtime::sysinfo::{GpuInfo, SteamDeckModel, SystemInfo, VulkanInfo};
 use irori_services::displays::{Display, DisplayReport};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use super::sysinfo_format::{
     ToolStatus, clean_cpu_model, clean_gpu_name, gpu_driver, host_gaming_tools, memory_percent,
@@ -172,7 +172,6 @@ impl AboutSystemPanel {
             );
             return group_panel(cx).px_4().py_3().child(hdr).into_any_element();
         }
-        let bdr = hairline_color(cx);
         let count = report.displays.len();
         let several = count > 1;
         let count_lbl = if count == 1 {
@@ -183,17 +182,12 @@ impl AboutSystemPanel {
                 &[("count", &count.to_string())],
             )
         };
-        let header = spec_header(
+        let header = card_band_header(
             IconName::Monitor,
             t("settings.display.section"),
             muted_tag(count_lbl, cx),
             cx,
-        )
-        .px_4()
-        .py_2()
-        .bg(header_band_bg(cx))
-        .border_b_1()
-        .border_color(bdr);
+        );
         let rows: Vec<AnyElement> = report
             .displays
             .iter()
@@ -215,7 +209,7 @@ impl AboutSystemPanel {
         narrow: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let bdr = hairline_color(cx);
+        let c = UiColors::of(cx);
         let name = d.label();
         let mode_chip = if !d.enabled {
             t("settings.display.off")
@@ -228,7 +222,7 @@ impl AboutSystemPanel {
         let mut chips = wrap_row().child(muted_tag(mode_chip, cx));
         for (lbl, tone) in [hdr_badge(d), vrr_badge(d)].into_iter().flatten() {
             chips = chips.child(match tone {
-                CapabilityTone::Active => semantic_pill_tag(lbl, cx.theme().success, cx),
+                CapabilityTone::Active => semantic_pill_tag(lbl, c.success, cx),
                 CapabilityTone::Capable => info_tag(lbl, cx),
                 CapabilityTone::Muted => muted_tag(lbl, cx),
             });
@@ -256,7 +250,7 @@ impl AboutSystemPanel {
             .px_4()
             .py_3()
             .gap_2()
-            .when(ix > 0, |r| r.border_t_1().border_color(bdr))
+            .when(ix > 0, |r| r.border_t_1().border_color(c.hairline))
             .child(split_row().child(title).child(chips))
             .children(modes)
             .into_any_element()
@@ -287,36 +281,38 @@ impl AboutSystemPanel {
         let trigger = disclosure_toggle(("display-modes-toggle", ix), open, label, click);
         let mut box_ = Collapsible::new().w_full().open(open).child(trigger);
         if open {
-            let th = cx.theme();
-            let primary_fg = legible(th.primary, &[th.secondary, th.muted], TEXT_CONTRAST, cx);
+            let c = UiColors::of(cx);
+            let primary_fg = legible(c.primary, &[c.secondary, c.muted_bg], TEXT_CONTRAST, cx);
             let cur_lbl = t("settings.display.current_mode");
             let cells = entries.into_iter().map(|(res, hz, cur)| {
                 let (bg, bdr) = if cur {
-                    (th.primary.opacity(0.10), Some(th.primary.opacity(0.40)))
+                    (c.primary.opacity(0.10), Some(c.primary.opacity(0.40)))
                 } else {
-                    (inset_bg(cx), Some(hairline_color(cx)))
+                    (inset_bg(cx), Some(c.hairline))
                 };
-                let cur_el = cur.then(|| {
-                    div()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(primary_fg)
-                        .flex_shrink_0()
-                        .child(cur_lbl.clone())
-                });
-                let top = row_between()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_xs()
-                            .font_semibold()
-                            .truncate()
-                            .child(res),
-                    )
-                    .children(cur_el);
                 inset_box(bg, bdr, cx)
                     .min_w_0()
-                    .child(top)
+                    .child(
+                        row_between()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .truncate()
+                                    .child(res),
+                            )
+                            .when(cur, |r| {
+                                r.child(
+                                    div()
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(primary_fg)
+                                        .flex_shrink_0()
+                                        .child(cur_lbl.clone()),
+                                )
+                            }),
+                    )
                     .when(!hz.is_empty(), |c| c.child(mono_xs(hz, cx)))
             });
             box_ = box_.content(irori_ui::motion::fade_in(
@@ -419,19 +415,19 @@ fn render_gpu_entry(
     pci_expanded: bool,
     cx: &App,
 ) -> Div {
-    let th = cx.theme();
-    let bdr = hairline_color(cx);
+    let c = UiColors::of(cx);
     let row = split_row()
         .child(spec_value(clean_gpu_name(gpu)).flex_1())
         .when(multi_gpu, |r| {
-            let badges = h_flex()
-                .gap_1p5()
-                .flex_shrink_0()
-                .when(gpu.boot_vga, |t_| {
-                    t_.child(info_tag(t("settings.sysinfo.gpu_primary"), cx))
-                })
-                .child(muted_tag(gpu_driver(gpu), cx));
-            r.child(badges)
+            r.child(
+                h_flex()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .when(gpu.boot_vga, |t_| {
+                        t_.child(info_tag(t("settings.sysinfo.gpu_primary"), cx))
+                    })
+                    .child(muted_tag(gpu_driver(gpu), cx)),
+            )
         });
     let pci = pci_expanded.then(|| {
         let raw_name = match (&gpu.vendor_name, &gpu.device_name) {
@@ -440,36 +436,32 @@ fn render_gpu_entry(
             (Some(v), None) => v.clone(),
             (None, None) => format!("PCI {}:{}", gpu.vendor_id, gpu.device_id),
         };
-        let slot = (!gpu.slot.is_empty()).then(|| format!("Slot {}", gpu.slot));
-        let ids = (!gpu.device_id.is_empty() || !gpu.vendor_id.is_empty())
-            .then(|| format!("D={} V={}", gpu.device_id, gpu.vendor_id));
-        let meta = [slot, ids]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
-        inset_box(inset_bg(cx), Some(bdr), cx)
-            .font_family(th.mono_font_family.clone())
+        let meta = [
+            (!gpu.slot.is_empty()).then(|| format!("Slot {}", gpu.slot)),
+            (!gpu.device_id.is_empty() || !gpu.vendor_id.is_empty())
+                .then(|| format!("D={} V={}", gpu.device_id, gpu.vendor_id)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        inset_box(inset_bg(cx), Some(c.hairline), cx)
+            .font_family(cx.theme().mono_font_family.clone())
             .text_xs()
-            .text_color(th.muted_foreground)
+            .text_color(c.muted)
             .child(raw_name)
             .when(!meta.is_empty(), |b| b.child(meta))
     });
     v_flex()
         .gap_1()
-        .when(ix > 0, |d| d.pt_2().border_t_1().border_color(bdr))
+        .when(ix > 0, |d| d.pt_2().border_t_1().border_color(c.hairline))
         .child(row)
         .children(pci)
 }
 
 fn render_tools_card(tools: &[ToolStatus], narrow: bool, cx: &App) -> AnyElement {
-    let th = cx.theme();
-    let bdr = hairline_color(cx);
-    let cols = if narrow {
-        tools.len().clamp(1, 2)
-    } else {
-        tools.len().clamp(1, 5)
-    };
+    let c = UiColors::of(cx);
+    let cols = tools.len().clamp(1, if narrow { 2 } else { 5 });
     let (ready, total) = (
         tools.iter().filter(|tool| tool.installed).count(),
         tools.len(),
@@ -479,73 +471,74 @@ fn render_tools_card(tools: &[ToolStatus], narrow: bool, cx: &App) -> AnyElement
         &[("ready", &ready.to_string()), ("total", &total.to_string())],
     );
     let ready_tag = if ready == total {
-        semantic_pill_tag(ready_lbl, th.success, cx)
+        semantic_pill_tag(ready_lbl, c.success, cx)
     } else {
         muted_tag(ready_lbl, cx)
     };
     let installed = t("settings.sysinfo.installed");
     let missing = t("settings.sysinfo.not_installed");
-    let cells: Vec<Div> = tools
-        .iter()
-        .enumerate()
-        .map(|(ix, tool)| {
-            let ok = tool.installed;
-            let dot = div()
-                .flex_none()
-                .size_2()
-                .rounded_full()
-                .when(ok, |d| d.bg(th.success))
-                .when(!ok, |d| d.border_1().border_color(th.muted_foreground));
-            let detail = if !ok {
-                xs_muted(missing.clone(), cx).truncate()
-            } else if let Some(ver) = &tool.version {
-                mono_xs(ver.clone(), cx)
-            } else {
-                xs_muted(installed.clone(), cx).truncate()
-            };
-            let source = tool.source.as_ref().map(|src| {
+    let missing_bg = c.bg.opacity(if cx.theme().mode.is_dark() {
+        0.38
+    } else {
+        0.44
+    });
+    let cells = tools.iter().enumerate().map(|(ix, tool)| {
+        let ok = tool.installed;
+        let dot = div()
+            .flex_none()
+            .size_2()
+            .rounded_full()
+            .when(ok, |d| d.bg(c.success))
+            .when(!ok, |d| d.border_1().border_color(c.muted));
+        let detail = if !ok {
+            xs_muted(missing.clone(), cx).truncate()
+        } else if let Some(ver) = &tool.version {
+            mono_xs(ver.clone(), cx)
+        } else {
+            xs_muted(installed.clone(), cx).truncate()
+        };
+        let is_odd_tail = narrow && cols == 2 && total % 2 == 1 && ix + 1 == total;
+        v_flex()
+            .min_w_0()
+            .gap_1()
+            .px_3()
+            .py_2p5()
+            .when(!ok, |el| el.bg(missing_bg))
+            .when(ix % cols > 0, |el| el.border_l_1().border_color(c.hairline))
+            .when(ix >= cols, |el| el.border_t_1().border_color(c.hairline))
+            .when(is_odd_tail, |el| el.col_span(2))
+            .child(
                 h_flex()
+                    .items_center()
+                    .gap_1p5()
                     .min_w_0()
-                    .pl_3p5()
-                    .child(muted_tag(src.clone(), cx))
-            });
-            let lbl = trunc_sm(tool.name)
-                .font_medium()
-                .when(!ok, |d| d.text_color(th.muted_foreground));
-            let row = h_flex()
-                .items_center()
-                .gap_1p5()
-                .min_w_0()
-                .child(dot)
-                .child(lbl);
-            let is_odd_tail = narrow && cols == 2 && total % 2 == 1 && ix + 1 == total;
-            v_flex()
-                .min_w_0()
-                .gap_1()
-                .px_3()
-                .py_2p5()
-                .when(!ok, |c| c.bg(missing_cell_bg(cx)))
-                .when(ix % cols > 0, |c| c.border_l_1().border_color(bdr))
-                .when(ix >= cols, |c| c.border_t_1().border_color(bdr))
-                .when(is_odd_tail, |c| c.col_span(2))
-                .child(row)
-                .child(detail.pl_3p5())
-                .children(source)
-        })
-        .collect();
-    let header = spec_header(
+                    .child(dot)
+                    .child(
+                        trunc_sm(tool.name)
+                            .font_medium()
+                            .when(!ok, |d| d.text_color(c.muted)),
+                    ),
+            )
+            .child(detail.pl_3p5())
+            .when_some(tool.source.as_ref(), |el, src| {
+                el.child(
+                    h_flex()
+                        .min_w_0()
+                        .pl_3p5()
+                        .child(muted_tag(src.clone(), cx)),
+                )
+            })
+    });
+    let header = card_band_header(
         IconName::Gamepad2,
         t("settings.sysinfo.gaming_tools"),
         ready_tag,
         cx,
-    )
-    .px_4()
-    .py_2()
-    .bg(header_band_bg(cx))
-    .border_b_1()
-    .border_color(bdr);
-    let grid = div().grid().grid_cols(cols as u16).w_full().children(cells);
-    group_panel(cx).child(header).child(grid).into_any_element()
+    );
+    group_panel(cx)
+        .child(header)
+        .child(div().grid().grid_cols(cols as u16).w_full().children(cells))
+        .into_any_element()
 }
 
 fn render_os_card(info: &SystemInfo, full_span: bool, cx: &App) -> Div {
@@ -588,15 +581,18 @@ fn render_os_card(info: &SystemInfo, full_span: bool, cx: &App) -> Div {
         .children(kernel)
 }
 
-fn header_band_bg(cx: &App) -> Hsla {
-    let th = cx.theme();
-    th.background
-        .opacity(if th.mode.is_dark() { 0.42 } else { 0.52 })
-}
-fn missing_cell_bg(cx: &App) -> Hsla {
-    let th = cx.theme();
-    th.background
-        .opacity(if th.mode.is_dark() { 0.38 } else { 0.44 })
+fn card_band_header(icon: IconName, label: SharedString, right: impl IntoElement, cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    spec_header(icon, label, right, cx)
+        .px_4()
+        .py_2()
+        .bg(c.bg.opacity(if cx.theme().mode.is_dark() {
+            0.42
+        } else {
+            0.52
+        }))
+        .border_b_1()
+        .border_color(c.hairline)
 }
 fn wrap_row() -> Div {
     h_flex().flex_wrap().items_center().gap_1p5()

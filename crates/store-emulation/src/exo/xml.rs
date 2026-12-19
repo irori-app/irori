@@ -178,7 +178,9 @@ fn push_capped(dst: &mut String, src: &str) {
     while end > 0 && !src.is_char_boundary(end) {
         end -= 1;
     }
-    dst.push_str(&src[..end]);
+    if let Some(chunk) = src.get(..end) {
+        dst.push_str(chunk);
+    }
 }
 
 fn non_empty(raw: &str) -> Option<String> {
@@ -218,15 +220,17 @@ fn apply_field(game: &mut XmlGame, field: Field, raw: &str) {
 /// (or a 4-digit year when no full date is present).
 pub fn normalize_release_date(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.len() >= 10
-        && trimmed.as_bytes()[4] == b'-'
-        && trimmed.as_bytes()[7] == b'-'
-        && trimmed[..4].bytes().all(|b| b.is_ascii_digit())
+    if let Some(date) = trimmed.get(..10)
+        && date.as_bytes().get(4) == Some(&b'-')
+        && date.as_bytes().get(7) == Some(&b'-')
+        && date.bytes().take(4).all(|b| b.is_ascii_digit())
     {
-        return Some(trimmed[..10].to_string());
+        return Some(date.to_string());
     }
-    if trimmed.len() >= 4 && trimmed[..4].bytes().all(|b| b.is_ascii_digit()) {
-        return Some(trimmed[..4].to_string());
+    if let Some(year) = trimmed.get(..4)
+        && year.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Some(year.to_string());
     }
     None
 }

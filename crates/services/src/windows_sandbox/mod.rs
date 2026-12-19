@@ -301,7 +301,10 @@ pub fn recover_firewall_rules(sys: &dyn SandboxSystem, journal_path: &Path) -> R
 
 /// Validate status, create isolated sandbox home folders, grant scoped ACLs,
 /// and configure SID-scoped WFP firewall isolation according to `firewall_mode`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub fn prepare_launch(
     sys: &Arc<dyn SandboxSystem>,
     creds_path: &Path,

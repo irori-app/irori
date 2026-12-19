@@ -283,7 +283,7 @@ impl ItchStore {
             )
             .await;
         if created_staging && !installer.starts_with(&staging) {
-            let _ = tokio::fs::remove_dir_all(&staging).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
             if let Some(parent) = staging.parent() {
                 let _ = tokio::fs::remove_dir(parent).await;
             }
@@ -522,7 +522,7 @@ impl ItchStore {
             m.insert(app.to_string(), record);
         })
         .await?;
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         if let Some(parent) = staging.parent() {
             let _ = tokio::fs::remove_dir(parent).await;
         }
@@ -549,7 +549,10 @@ impl ItchStore {
     /// Remove a folder this pipeline created and failed to fill.
     /// Put the downloaded upload into `target`: unpack an archive, copy out
     /// a disk image, run a Windows setup program, or copy the file in.
-    #[allow(clippy::too_many_arguments)] // one step of the pipeline, with its context
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // one step of the pipeline, with its context
     async fn unpack(
         &self,
         app: &str,

@@ -1,15 +1,10 @@
 //! Memories -> Captures view and shared Memories top chrome.
-//!
-//! Renders the optional "A year ago" warm strip, the 1-row Captures / Journal
-//! control bar with media & game filters (or journal search), and a virtualized
-//! 16:9 screenshot & clip gallery that opens the native Lightbox on click.
 
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
@@ -25,32 +20,31 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_services::LibrarySnapshot;
+use irori_ui::UiColors;
 use irori_ui::components::{
-    ArtImage, CapsuleTab, CapsuleTabs, EmptyState, GameCover, art_image, art_img, art_loading,
-    clip_length, physical_width,
+    ArtImage, CapsuleBtnVariant, CapsuleTab, EmptyState, art_image, art_img, art_loading,
+    art_missing, clip_length, physical_width,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::surface::hover_wash;
 use irori_ui::{Route, models, navigate};
 
 use super::album::{Album, Shot};
-use super::period::Span;
+use super::hero::{
+    action_btn, between, capsule_tabs, centered, cover_thumb, game_title, pill_box, row_mid,
+    shot_frame, trunc, wrap_row, xs,
+};
+use super::period::{Period, Span};
 use super::{AlbumMediaFilter, MemoriesMode, StatsView, text};
 
-/// Narrowest a screenshot tile is drawn, in rem.
 const TILE_MIN_REM: f32 = 14.;
-/// Space between screenshot tiles, in rem.
 const GAP_REM: f32 = 1.;
-/// Horizontal page padding, in rem.
 pub(super) const PAD_REM: f32 = 1.5;
 
-/// One entry of the captures virtualized list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AlbumItem {
-    /// A row of 16:9 screenshots/clips.
     Row(usize),
-    /// Breathing room below the last row.
     End,
 }
 
@@ -63,11 +57,9 @@ impl AlbumItem {
     }
 }
 
-/// The grid's columns and tile width derived from the available width.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct GridLayout {
     pub columns: usize,
-    /// Width of one 16:9 tile, in rem.
     pub tile_rem: f32,
 }
 
@@ -80,7 +72,6 @@ impl GridLayout {
         Self { columns, tile_rem }
     }
 
-    /// Height of one 16:9 row plus the vertical gap below it, in rem.
     pub fn row_rem(&self) -> f32 {
         self.tile_rem * 9. / 16. + GAP_REM
     }
@@ -90,9 +81,90 @@ impl GridLayout {
     }
 }
 
+pub(super) fn memories_shell(chrome: AnyElement, body: AnyElement) -> AnyElement {
+    v_flex()
+        .size_full()
+        .min_h_0()
+        .child(
+            div()
+                .flex_shrink_0()
+                .w_full()
+                .px(rems(PAD_REM))
+                .pt(rems(PAD_REM))
+                .pb_4()
+                .child(chrome),
+        )
+        .child(body)
+        .into_any_element()
+}
+
+pub(super) fn dark_scrim_pill(bg_alpha: f32, border_alpha: f32) -> Div {
+    pill_box(
+        gpui_kit::black().opacity(bg_alpha),
+        gpui_kit::white().opacity(border_alpha),
+    )
+    .text_color(gpui_kit::white())
+}
+
+pub(super) fn shot_picture(
+    shot: &Shot,
+    library: &LibrarySnapshot,
+    physical: u32,
+    fit: ObjectFit,
+    show_missing_for_video: bool,
+    cx: &mut App,
+) -> AnyElement {
+    let render_img = |img: gpui_kit::Img| img.size_full().object_fit(fit).into_any_element();
+    match art_image(&shot.url, physical, false, cx) {
+        ArtImage::Ready(img) => render_img(img),
+        ArtImage::Loading => art_loading(),
+        ArtImage::Missing if shot.video => {
+            match game_art(shot, library).and_then(|url| art_img(&url, physical, false, cx)) {
+                Some(img) => render_img(img),
+                None if show_missing_for_video => art_missing(cx),
+                None => div().size_full().into_any_element(),
+            }
+        }
+        ArtImage::Missing => art_missing(cx),
+    }
+}
+
+pub(super) struct PeriodEmptySpec<'a> {
+    pub icon: IconName,
+    pub btn_id: &'static str,
+    pub title_all: &'a str,
+    pub title_period: &'a str,
+    pub description: &'a str,
+    pub period: Period,
+}
+
 impl StatsView {
-    /// Shared Memories top chrome rendered above both Captures and Journal:
-    /// optional "A year ago" strip + 1-row mode switcher and view controls.
+    pub(super) fn render_period_empty(
+        &self,
+        spec: PeriodEmptySpec<'_>,
+        cx: &mut Context<Self>,
+    ) -> EmptyState {
+        let title = if spec.period.span == Span::All {
+            t(spec.title_all)
+        } else {
+            t_args(
+                spec.title_period,
+                &[("period", &text::period(&spec.period))],
+            )
+        };
+        let mut state = EmptyState::new(spec.icon, title).description(t(spec.description));
+        if self.span != Span::All {
+            state = state.action(action_btn(
+                spec.btn_id,
+                CapsuleBtnVariant::Outline,
+                None,
+                t("library.stats.span.all"),
+                Box::new(cx.listener(|this, _, _, cx| this.set_span(Span::All, cx))),
+            ));
+        }
+        state
+    }
+
     pub(super) fn render_memories_chrome(
         &self,
         _window: &mut Window,
@@ -106,112 +178,87 @@ impl StatsView {
             .into_any_element()
     }
 
-    /// 1-row sub-view control bar: Captures/Journal switcher on left,
-    /// context-aware media/game filters or journal search on right.
     fn render_memories_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let captures_count = self.album.as_ref().map_or(0, |a| a.shots.len());
         let journal_count = self.journal.as_ref().map_or(0, |j| j.notes.len());
-        let selected_mode = usize::from(self.memories_mode == MemoriesMode::Journal);
-
-        let mode_tabs = CapsuleTabs::new("memories-mode")
-            .selected_index(selected_mode)
-            .child(
-                CapsuleTab::new(t("library.stats.memories.captures"))
-                    .icon(IconName::Camera)
-                    .badge(captures_count.to_string()),
-            )
-            .child(
-                CapsuleTab::new(t("library.stats.tab.journal"))
-                    .icon(IconName::NotebookPen)
-                    .badge(journal_count.to_string()),
-            )
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                let mode = if *ix == 0 {
-                    MemoriesMode::Captures
-                } else {
-                    MemoriesMode::Journal
-                };
-                this.set_memories_mode(mode, cx);
-            }));
-
-        let right: AnyElement = match self.memories_mode {
+        let mode_tabs = capsule_tabs(
+            "memories-mode",
+            vec![
+                (
+                    CapsuleTab::new(t("library.stats.memories.captures"))
+                        .icon(IconName::Camera)
+                        .badge(captures_count.to_string()),
+                    MemoriesMode::Captures,
+                ),
+                (
+                    CapsuleTab::new(t("library.stats.tab.journal"))
+                        .icon(IconName::NotebookPen)
+                        .badge(journal_count.to_string()),
+                    MemoriesMode::Journal,
+                ),
+            ],
+            self.memories_mode,
+            false,
+            cx,
+            Self::set_memories_mode,
+        );
+        let right = match self.memories_mode {
             MemoriesMode::Captures => self.render_captures_filters(cx),
             MemoriesMode::Journal => self.render_journal_search_capsule(cx),
         };
-
-        h_flex()
-            .w_full()
+        between(mode_tabs, right)
             .flex_wrap()
-            .justify_between()
-            .items_center()
             .gap_3()
-            .child(mode_tabs)
-            .child(right)
             .into_any_element()
     }
 
-    /// Right-hand controls for Captures: media filter tabs (only when clips
-    /// exist) and game filter pills (when > 1 game).
     fn render_captures_filters(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(album) = self.album.as_ref() else {
             return div().into_any_element();
         };
         let media_tabs = (album.clips() > 0).then(|| {
-            let selected = match self.album_media {
-                AlbumMediaFilter::All => 0,
-                AlbumMediaFilter::Photos => 1,
-                AlbumMediaFilter::Clips => 2,
-            };
-            CapsuleTabs::new("memories-media")
-                .selected_index(selected)
-                .child(CapsuleTab::new(t("library.stats.memories.media.all")))
-                .child(
-                    CapsuleTab::new(t("library.stats.memories.media.photos")).icon(IconName::Image),
-                )
-                .child(
-                    CapsuleTab::new(t("library.stats.memories.media.clips")).icon(IconName::Video),
-                )
-                .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                    let filter = match *ix {
-                        1 => AlbumMediaFilter::Photos,
-                        2 => AlbumMediaFilter::Clips,
-                        _ => AlbumMediaFilter::All,
-                    };
-                    this.set_album_media(filter, cx);
-                }))
+            capsule_tabs(
+                "memories-media",
+                vec![
+                    (
+                        CapsuleTab::new(t("library.stats.memories.media.all")),
+                        AlbumMediaFilter::All,
+                    ),
+                    (
+                        CapsuleTab::new(t("library.stats.memories.media.photos"))
+                            .icon(IconName::Image),
+                        AlbumMediaFilter::Photos,
+                    ),
+                    (
+                        CapsuleTab::new(t("library.stats.memories.media.clips"))
+                            .icon(IconName::Video),
+                        AlbumMediaFilter::Clips,
+                    ),
+                ],
+                self.album_media,
+                false,
+                cx,
+                Self::set_album_media,
+            )
         });
-
         let game_pills = (album.games.len() > 1).then(|| {
             let library = models(cx).library.read(cx).snapshot.clone();
             self.render_game_filter_pills(album, &library, cx)
         });
-
-        h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
+        wrap_row(0.5)
             .children(media_tabs)
             .children(game_pills)
             .into_any_element()
     }
 
-    /// Compact game filter pills narrowing Captures to a single game.
     fn render_game_filter_pills(
         &self,
         album: &Album,
         library: &LibrarySnapshot,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (track, active, active_fg, hover, muted, hairline) = (
-            theme.secondary,
-            theme.foreground,
-            theme.background,
-            hover_wash(cx),
-            theme.muted_foreground,
-            hairline_color(cx),
-        );
-
+        let c = UiColors::of(cx);
+        let hover = hover_wash(cx);
         let pill = |id: ElementId,
                     selected: bool,
                     cover: Option<AnyElement>,
@@ -219,22 +266,21 @@ impl StatsView {
                     count: usize,
                     pick: Option<GameId>,
                     cx: &mut Context<Self>| {
-            let base = if selected {
-                h_flex()
-                    .id(id)
-                    .keyboard_focusable(cx)
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_1p5()
-                    .rounded_full()
-                    .text_xs()
-                    .cursor_pointer()
-                    .bg(active)
-                    .text_color(active_fg)
-            } else {
-                capsule_pill(id, track, hover, hairline, cx)
-            };
-            base.max_w(rems(13.5))
+            row_mid(0.375)
+                .id(id)
+                .keyboard_focusable(cx)
+                .flex_shrink_0()
+                .rounded_full()
+                .text_xs()
+                .cursor_pointer()
+                .when(selected, |d| d.bg(c.fg).text_color(c.bg))
+                .when(!selected, |d| {
+                    d.bg(c.secondary)
+                        .border_1()
+                        .border_color(c.hairline)
+                        .hover(move |s| s.bg(hover))
+                })
+                .max_w(rems(13.5))
                 .pl(if cover.is_some() {
                     rems(0.25)
                 } else {
@@ -243,11 +289,11 @@ impl StatsView {
                 .pr_3()
                 .py_1()
                 .children(cover)
-                .child(div().min_w_0().truncate().font_medium().child(label))
+                .child(trunc(label).font_medium())
                 .child(
                     div()
                         .flex_shrink_0()
-                        .when(!selected, |d| d.text_color(muted))
+                        .when(!selected, |d| d.text_color(c.muted))
                         .child(count.to_string()),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_album_game(pick.clone(), cx)))
@@ -267,115 +313,65 @@ impl StatsView {
             let Some(game) = library.get(id) else {
                 continue;
             };
-            let cover = GameCover::new(game.clone())
-                .width(rems(1.1))
-                .radius(px(3.))
-                .into_any_element();
             chips.push(pill(
                 ElementId::Name(format!("stats-album-game:{}", id.key()).into()),
                 self.album_game.as_ref() == Some(id),
-                Some(cover),
+                Some(cover_thumb(game, 1.1, 3.).into_any_element()),
                 game.title.clone().into(),
                 *count,
                 Some(id.clone()),
                 cx,
             ));
         }
-
-        h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1p5()
-            .children(chips)
-            .into_any_element()
+        wrap_row(0.375).children(chips).into_any_element()
     }
 
-    /// Memories -> Captures sub-view: shared chrome pinned above the
-    /// virtualized 16:9 gallery (or empty state with monitored folder pills).
     pub(super) fn render_memories_captures(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let chrome = self.render_memories_chrome(window, cx);
-        let body: AnyElement = match self.album.clone() {
-            None => div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(Spinner::new())
-                .into_any_element(),
+        let body = match self.album.clone() {
+            None => centered(Spinner::new()),
             Some(album) if self.album_shown.is_empty() => self.render_album_empty(&album, cx),
             Some(_) => self.render_album_grid(window, cx),
         };
-
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .w_full()
-                    .px(rems(PAD_REM))
-                    .pt(rems(PAD_REM))
-                    .pb_4()
-                    .child(chrome),
-            )
-            .child(body)
-            .into_any_element()
+        memories_shell(chrome, body)
     }
 
-    /// Centered empty state for Captures: clickable monitored folder pills and
-    /// a quick "All time" button (or filter reset when shots exist in period).
     fn render_album_empty(&self, album: &Album, cx: &mut Context<Self>) -> AnyElement {
         if !album.shots.is_empty() {
             let empty =
                 EmptyState::new(IconName::Camera, t("library.stats.memories.empty_filtered"))
-                    .action(
-                        Button::new("memories-captures-reset-filter")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .label(t("library.stats.memories.media.all"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.album_media = AlbumMediaFilter::All;
-                                this.album_game = None;
-                                this.refresh_album_shown();
-                                cx.notify();
-                            })),
-                    );
+                    .action(action_btn(
+                        "memories-captures-reset-filter",
+                        CapsuleBtnVariant::Outline,
+                        None,
+                        t("library.stats.memories.media.all"),
+                        Box::new(cx.listener(|this, _, _, cx| {
+                            this.album_media = AlbumMediaFilter::All;
+                            this.album_game = None;
+                            this.refresh_album_shown();
+                            cx.notify();
+                        })),
+                    ));
             return div().flex_1().min_h_0().child(empty).into_any_element();
         }
 
-        let theme = cx.theme();
-        let (pill_bg, hover, hairline, muted) = (
-            theme.secondary,
-            hover_wash(cx),
-            hairline_color(cx),
-            theme.muted_foreground,
+        let c = UiColors::of(cx);
+        let hover = hover_wash(cx);
+        let state = self.render_period_empty(
+            PeriodEmptySpec {
+                icon: IconName::Camera,
+                btn_id: "memories-captures-all-time",
+                title_all: "library.stats.album.empty.title_all",
+                title_period: "library.stats.album.empty.title",
+                description: "library.stats.album.empty.description",
+                period: album.period,
+            },
+            cx,
         );
-        let title = if album.period.span == Span::All {
-            t("library.stats.album.empty.title_all")
-        } else {
-            t_args(
-                "library.stats.album.empty.title",
-                &[("period", &text::period(&album.period))],
-            )
-        };
-        let mut state = EmptyState::new(IconName::Camera, title)
-            .description(t("library.stats.album.empty.description"));
-        if self.span != Span::All {
-            state = state.action(
-                Button::new("memories-captures-all-time")
-                    .small()
-                    .outline()
-                    .rounded_full()
-                    .label(t("library.stats.span.all"))
-                    .on_click(cx.listener(|this, _, _, cx| this.set_span(Span::All, cx))),
-            );
-        }
-
         let folder_pills: Vec<AnyElement> = self
             .screenshots
             .as_ref()
@@ -386,21 +382,20 @@ impl StatsView {
                     .enumerate()
                     .map(|(ix, folder)| {
                         let path = folder.clone();
-                        let label: SharedString = folder.display().to_string().into();
                         capsule_pill(
                             ("memories-folder-pill", ix).into(),
-                            pill_bg,
+                            c.secondary,
                             hover,
-                            hairline,
+                            c.hairline,
                             cx,
                         )
                         .max_w(rems(32.))
                         .px_3()
                         .py_1()
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .on_click(move |_, _, cx| cx.reveal_path(&path))
                         .child(Icon::new(IconName::FolderOpen).xsmall().flex_shrink_0())
-                        .child(div().min_w_0().truncate().child(label))
+                        .child(trunc(folder.display().to_string()))
                         .into_any_element()
                     })
                     .collect()
@@ -434,7 +429,6 @@ impl StatsView {
             .into_any_element()
     }
 
-    /// Virtualized 16:9 gallery grid beneath the pinned Memories chrome.
     fn render_album_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let rem = window.rem_size();
         let width = if self.album_width > px(0.) {
@@ -443,12 +437,13 @@ impl StatsView {
             irori_ui::style::visible_size(window).width
         };
         let layout = GridLayout::for_width(f32::from(width) / f32::from(rem) - 2. * PAD_REM);
-        let rows = layout.rows(self.album_shown.len());
-        let mut items: Vec<AlbumItem> = (0..rows).map(AlbumItem::Row).collect();
+        let mut items: Vec<AlbumItem> = (0..layout.rows(self.album_shown.len()))
+            .map(AlbumItem::Row)
+            .collect();
         items.push(AlbumItem::End);
         let sizes: Vec<Size<Pixels>> = items
             .iter()
-            .map(|item| size(px(0.), rem * item.height_rem(&layout)))
+            .map(|i| size(px(0.), rem * i.height_rem(&layout)))
             .collect();
         if *self.album_sizes != sizes {
             self.album_sizes = Rc::new(sizes);
@@ -471,8 +466,7 @@ impl StatsView {
             |_, _, _, _| {},
         )
         .absolute()
-        .top_0()
-        .left_0()
+        .inset_0()
         .size_full();
 
         let list = v_virtual_list(
@@ -500,8 +494,7 @@ impl StatsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let items = self.album_items.clone();
-        let layout = self.album_layout;
+        let (items, layout) = (self.album_items.clone(), self.album_layout);
         let library = models(cx).library.read(cx).snapshot.clone();
         range
             .filter_map(|ix| {
@@ -529,8 +522,7 @@ impl StatsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = self.album_layout;
-        let shots = self.album_shown.clone();
+        let (layout, shots) = (self.album_layout, self.album_shown.clone());
         let physical = physical_width(rems(layout.tile_rem), window);
         let start = row * layout.columns;
         let end = (start + layout.columns).min(shots.len());
@@ -554,150 +546,94 @@ impl StatsView {
         physical: u32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (radius, bg, hairline, mono) = (
-            theme.radius_lg,
-            theme.muted,
-            hairline_color(cx),
-            theme.mono_font_family.clone(),
-        );
-        let title: SharedString = library
-            .get(&shot.id)
-            .map(|g| g.title.clone().into())
-            .unwrap_or_else(|| shot.id.app_name.to_string().into());
-        let cover = |img: gpui_kit::Img| {
-            img.size_full()
-                .object_fit(ObjectFit::Cover)
-                .into_any_element()
-        };
-        let picture = match art_image(&shot.url, physical, false, cx) {
-            ArtImage::Ready(img) => cover(img),
-            ArtImage::Loading => art_loading(),
-            ArtImage::Missing if shot.video => {
-                match game_art(shot, library).and_then(|url| art_img(&url, physical, false, cx)) {
-                    Some(img) => cover(img),
-                    None => div().size_full().into_any_element(),
-                }
-            }
-            ArtImage::Missing => irori_ui::components::art_missing(cx),
-        };
-
+        let (radius, mono) = (cx.theme().radius_lg, cx.theme().mono_font_family.clone());
+        let title = game_title(&shot.id, library);
+        let picture = shot_picture(shot, library, physical, ObjectFit::Cover, false, cx);
         let clip_pill = shot.video.then(|| {
-            h_flex()
+            dark_scrim_pill(0.68, 0.18)
                 .absolute()
                 .top_2()
                 .right_2()
-                .items_center()
                 .gap_1()
                 .px_2()
                 .py_0p5()
-                .rounded_full()
-                .bg(gpui_kit::black().opacity(0.68))
-                .border_1()
-                .border_color(gpui_kit::white().opacity(0.18))
-                .text_color(gpui_kit::white())
                 .text_xs()
                 .font_semibold()
                 .font_family(mono)
                 .child(Icon::new(IconName::Play).xsmall())
                 .children(clip_length(&shot.path))
         });
-
         let scrim = linear_gradient(
             180.,
             linear_color_stop(gpui_kit::black().opacity(0.), 0.),
             linear_color_stop(gpui_kit::black().opacity(0.82), 1.),
         );
-        let date = text::short_date(shot.day);
         let (reveal, id) = (shot.path.clone(), shot.id.clone());
-
-        div()
-            .id(ElementId::Name(format!("stats-shot-{ix}").into()))
-            .keyboard_focusable(cx)
-            .relative()
-            .w(rems(layout.tile_rem))
-            .h(rems(layout.tile_rem * 9. / 16.))
-            .flex_shrink_0()
-            .rounded(radius)
-            .overflow_hidden()
-            .bg(bg)
-            .border_1()
-            .border_color(hairline)
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| this.open_lightbox(ix, window, cx)))
-            .context_menu(move |menu, _, _| {
-                let (open, reveal, id) = (reveal.clone(), reveal.clone(), id.clone());
-                menu.item(
-                    PopupMenuItem::new(t("library.stats.album.open"))
-                        .icon(Icon::new(IconName::ExternalLink))
-                        .on_click(move |_, _, cx| cx.open_with_system(&open)),
-                )
-                .item(
-                    PopupMenuItem::new(t("library.stats.album.show_in_folder"))
-                        .icon(Icon::new(IconName::FolderOpen))
-                        .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
-                )
-                .item(
-                    PopupMenuItem::new(t("library.stats.album.go_to_game"))
-                        .icon(Icon::new(IconName::Gamepad2))
-                        .on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx)),
-                )
-            })
-            .child(picture)
-            .children(clip_pill)
-            .child(
-                h_flex()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .pt_6()
-                    .pb_2p5()
-                    .px_3()
-                    .items_end()
-                    .justify_between()
-                    .gap_2()
-                    .bg(scrim)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(gpui_kit::white())
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(gpui_kit::white().opacity(0.78))
-                            .child(date),
-                    ),
+        shot_frame(
+            ElementId::Name(format!("stats-shot-{ix}").into()),
+            layout.tile_rem,
+            radius,
+            cx,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.open_lightbox(ix, window, cx)))
+        .context_menu(move |menu, _, _| {
+            let (open, reveal, id) = (reveal.clone(), reveal.clone(), id.clone());
+            menu.item(
+                PopupMenuItem::new(t("library.stats.album.open"))
+                    .icon(Icon::new(IconName::ExternalLink))
+                    .on_click(move |_, _, cx| cx.open_with_system(&open)),
             )
-            .into_any_element()
+            .item(
+                PopupMenuItem::new(t("library.stats.album.show_in_folder"))
+                    .icon(Icon::new(IconName::FolderOpen))
+                    .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
+            )
+            .item(
+                PopupMenuItem::new(t("library.stats.album.go_to_game"))
+                    .icon(Icon::new(IconName::Gamepad2))
+                    .on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx)),
+            )
+        })
+        .child(picture)
+        .children(clip_pill)
+        .child(
+            between(
+                trunc(title)
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(gpui_kit::white()),
+                xs(text::short_date(shot.day), gpui_kit::white().opacity(0.78)).flex_shrink_0(),
+            )
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .pt_6()
+            .pb_2p5()
+            .px_3()
+            .items_end()
+            .bg(scrim),
+        )
+        .into_any_element()
     }
 
-    /// Show only `game`'s captures, or all games in the period.
-    pub(super) fn set_album_game(&mut self, game: Option<GameId>, cx: &mut Context<Self>) {
+    fn finish_album_filter(&mut self, cx: &mut Context<Self>) {
+        self.refresh_album_shown();
+        self.album_scroll
+            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    fn set_album_game(&mut self, game: Option<GameId>, cx: &mut Context<Self>) {
         self.album_game = game;
-        self.refresh_album_shown();
-        self.album_scroll
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-        cx.notify();
+        self.finish_album_filter(cx);
     }
 
-    /// Filter Captures by media kind (All / Photos / Clips).
-    pub(super) fn set_album_media(&mut self, media: AlbumMediaFilter, cx: &mut Context<Self>) {
+    fn set_album_media(&mut self, media: AlbumMediaFilter, cx: &mut Context<Self>) {
         self.album_media = media;
-        self.refresh_album_shown();
-        self.album_scroll
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-        cx.notify();
+        self.finish_album_filter(cx);
     }
 
-    /// Recompute `album_shown` from the active game and media filters, clearing
-    /// any out-of-bounds Lightbox index.
     pub(super) fn refresh_album_shown(&mut self) {
         let Some(album) = &self.album else {
             self.album_shown = Arc::default();
@@ -730,8 +666,6 @@ impl StatsView {
     }
 }
 
-/// Interactive hairline capsule pill shared by the year-ago strip, game
-/// filters, and empty-state folder shortcuts.
 pub(super) fn capsule_pill(
     id: ElementId,
     bg: Hsla,
@@ -739,23 +673,16 @@ pub(super) fn capsule_pill(
     hairline: Hsla,
     cx: &App,
 ) -> Stateful<Div> {
-    h_flex()
+    pill_box(bg, hairline)
         .id(id)
         .keyboard_focusable(cx)
         .flex_shrink_0()
-        .items_center()
-        .gap_1p5()
-        .rounded_full()
-        .bg(bg)
-        .border_1()
-        .border_color(hairline)
         .text_xs()
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
 }
 
-/// Fallback artwork for a clip without an extracted poster frame.
-pub(super) fn game_art(shot: &Shot, library: &LibrarySnapshot) -> Option<String> {
+fn game_art(shot: &Shot, library: &LibrarySnapshot) -> Option<String> {
     let game = library.get(&shot.id)?;
     game.art_background
         .clone()

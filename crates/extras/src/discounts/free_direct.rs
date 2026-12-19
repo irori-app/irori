@@ -18,7 +18,7 @@ const CACHE_TTL: Duration = Duration::from_secs(3600);
 const TIMEOUT: Duration = Duration::from_secs(12);
 
 static STEAM_APP_URL_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"store\.steampowered\.com/app/(\d+)").expect("valid regex"));
+    lazy_regex::lazy_regex!(r"store\.steampowered\.com/app/(\d+)");
 
 #[derive(Deserialize)]
 struct SteamFreeSearchResponse {

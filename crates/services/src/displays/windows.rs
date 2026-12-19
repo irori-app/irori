@@ -2,6 +2,11 @@
 //! monitor's name and advanced colour (HDR) state, and the modes its GDI
 //! device offers (`EnumDisplaySettingsW`).
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 display configuration FFI")
+)]
+
 use std::mem::size_of;
 
 use windows_sys::Win32::Devices::Display::{

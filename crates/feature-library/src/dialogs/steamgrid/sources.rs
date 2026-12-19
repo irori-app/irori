@@ -36,22 +36,24 @@ impl ArtKind {
             ArtKind::Background | ArtKind::Logo | ArtKind::Icon => &[],
         };
         ImageFilter {
-            dimensions: dimensions.iter().map(|d| d.to_string()).collect(),
+            dimensions: dimensions.iter().map(|d| (*d).to_owned()).collect(),
             styles: Vec::new(),
         }
     }
 
     /// "No covers found for “Hades”."
     pub fn none_found(self, game: &str) -> SharedString {
-        let key = match self {
-            ArtKind::Cover => "library.art.none_found.cover",
-            ArtKind::Square => "library.art.none_found.square",
-            ArtKind::Wide => "library.art.none_found.wide",
-            ArtKind::Background => "library.art.none_found.background",
-            ArtKind::Logo => "library.art.none_found.logo",
-            ArtKind::Icon => "library.art.none_found.icon",
-        };
-        t_args(key, &[("name", game)])
+        t_args(
+            match self {
+                ArtKind::Cover => "library.art.none_found.cover",
+                ArtKind::Square => "library.art.none_found.square",
+                ArtKind::Wide => "library.art.none_found.wide",
+                ArtKind::Background => "library.art.none_found.background",
+                ArtKind::Logo => "library.art.none_found.logo",
+                ArtKind::Icon => "library.art.none_found.icon",
+            },
+            &[("name", game)],
+        )
     }
 
     /// Dialog title while picking.
@@ -70,11 +72,10 @@ impl ArtKind {
     pub(super) fn thumb_rem(self) -> (f32, f32) {
         match self {
             ArtKind::Cover => (6.0, 9.0),
-            ArtKind::Square => (6.0, 6.0),
+            ArtKind::Square | ArtKind::Icon => (6.0, 6.0),
             ArtKind::Wide => (10.0, 4.67),
             ArtKind::Background => (12.5, 4.0),
             ArtKind::Logo => (9.0, 4.0),
-            ArtKind::Icon => (6.0, 6.0),
         }
     }
 }
@@ -109,6 +110,19 @@ impl ArtSource {
             ArtSource::Web => t("library.art.source_web"),
         }
     }
+
+    /// Stable element-id and debug-selector slug (`art-source-{slug}`, `art-filter-{slug}`).
+    pub(super) fn slug(self) -> &'static str {
+        match self {
+            ArtSource::All => "all",
+            ArtSource::Steam => "steam",
+            ArtSource::SteamGridDb => "sgdb",
+            ArtSource::Igdb => "igdb",
+            ArtSource::LaunchBox => "launchbox",
+            ArtSource::Vndb => "vndb",
+            ArtSource::Web => "web",
+        }
+    }
 }
 
 /// Auto-appended Web image style hint when `query` doesn't already name one.
@@ -118,7 +132,7 @@ pub(super) fn web_search_suffix(query: &str, kind: ArtKind) -> Option<&'static s
         return None;
     }
     let lower = q.to_ascii_lowercase();
-    let has_hint = [
+    const HINTS: &[&str] = &[
         "cover",
         "box art",
         "boxart",
@@ -128,10 +142,8 @@ pub(super) fn web_search_suffix(query: &str, kind: ArtKind) -> Option<&'static s
         "hero",
         "logo",
         "icon",
-    ]
-    .iter()
-    .any(|word| lower.contains(word));
-    if has_hint {
+    ];
+    if HINTS.iter().any(|word| lower.contains(word)) {
         return None;
     }
     Some(match kind {
@@ -152,7 +164,17 @@ pub fn web_search_query(query: &str, kind: ArtKind) -> String {
     }
     match web_search_suffix(q, kind) {
         Some(suffix) => format!("\"{q}\" {suffix}"),
-        None => q.to_string(),
+        None => q.to_owned(),
+    }
+}
+
+fn sized_image(id: u64, url: &str, width: u32, height: u32) -> SgdbImage {
+    SgdbImage {
+        id,
+        url: url.to_owned(),
+        thumb: url.to_owned(),
+        width: Some(width),
+        height: Some(height),
     }
 }
 
@@ -160,35 +182,11 @@ pub fn web_search_query(query: &str, kind: ArtKind) -> String {
 /// (460×215), or hero + header backgrounds. Steam doesn't supply square grids or logos here.
 pub fn steam_images(kind: ArtKind, m: &SteamArtMatch) -> Vec<SgdbImage> {
     match kind {
-        ArtKind::Cover => vec![SgdbImage {
-            id: m.app_id,
-            url: m.cover_url.clone(),
-            thumb: m.cover_url.clone(),
-            width: Some(600),
-            height: Some(900),
-        }],
-        ArtKind::Wide => vec![SgdbImage {
-            id: m.app_id,
-            url: m.header_url.clone(),
-            thumb: m.header_url.clone(),
-            width: Some(460),
-            height: Some(215),
-        }],
+        ArtKind::Cover => vec![sized_image(m.app_id, &m.cover_url, 600, 900)],
+        ArtKind::Wide => vec![sized_image(m.app_id, &m.header_url, 460, 215)],
         ArtKind::Background => vec![
-            SgdbImage {
-                id: m.app_id,
-                url: m.hero_url.clone(),
-                thumb: m.hero_url.clone(),
-                width: Some(1920),
-                height: Some(620),
-            },
-            SgdbImage {
-                id: m.app_id,
-                url: m.header_url.clone(),
-                thumb: m.header_url.clone(),
-                width: Some(460),
-                height: Some(215),
-            },
+            sized_image(m.app_id, &m.hero_url, 1920, 620),
+            sized_image(m.app_id, &m.header_url, 460, 215),
         ],
         ArtKind::Square | ArtKind::Logo | ArtKind::Icon => Vec::new(),
     }

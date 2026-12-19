@@ -69,10 +69,8 @@ impl Credentials {
 /// Pull the authorization code out of what the sign-in produced: the
 /// redirect URL, a query fragment or the bare code.
 pub fn extract_login_code(input: &str) -> Option<String> {
-    static QUERY_CODE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(?:^|[?&#\s])code=([^&#\s]+)").expect("valid regex"));
-    static BARE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"^[A-Za-z0-9._~-]{8,}$").expect("valid regex"));
+    static QUERY_CODE: Lazy<Regex> = lazy_regex::lazy_regex!(r"(?:^|[?&#\s])code=([^&#\s]+)");
+    static BARE: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[A-Za-z0-9._~-]{8,}$");
     let input = input.trim().trim_matches(|c| c == '"' || c == '\'');
     if input.is_empty() {
         return None;
@@ -114,6 +112,7 @@ impl TokenStore {
     }
 
     /// A store talking to another token endpoint (tests).
+    #[expect(clippy::expect_used, reason = "http client")]
     pub fn with_endpoint(file: PathBuf, token_url: String) -> Self {
         Self {
             file,

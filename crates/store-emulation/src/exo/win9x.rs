@@ -244,8 +244,8 @@ pub fn translate_dosbox_x_conf(raw: &str, host_base: &Path, fullscreen: bool) ->
     let mut section = String::new();
     for line in rewritten.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            section = trimmed[1..trimmed.len() - 1].trim().to_ascii_lowercase();
+        if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = inner.trim().to_ascii_lowercase();
             out.push_str(line);
             out.push('\n');
             continue;

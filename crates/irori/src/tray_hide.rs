@@ -350,12 +350,38 @@ async fn run_tokio_worker_sweep(
     done_rx.await.unwrap_or(0)
 }
 
+async fn sweep_background_pools(
+    bg: &BackgroundExecutor,
+    backend: &irori_services::Backend,
+    label: &'static str,
+) {
+    let (gpui_swept, tokio_swept) = futures::join!(
+        run_worker_sweep(
+            bg,
+            worker_sweep_count(),
+            WORKER_RENDEZVOUS_TIMEOUT,
+            irori_core::util::release_freed_memory,
+        ),
+        run_tokio_worker_sweep(
+            backend,
+            irori_services::IO_WORKER_THREADS,
+            WORKER_RENDEZVOUS_TIMEOUT,
+            irori_core::util::release_freed_memory,
+        ),
+    );
+    crate::allocator::advise_nohugepage();
+    tracing::debug!(
+        label,
+        gpui_workers_swept = gpui_swept,
+        tokio_workers_swept = tokio_swept,
+        "completed executor memory reclaim"
+    );
+    crate::allocator::log_stats(label);
+}
+
 /// Sweep freed `mimalloc` v3 pages across every active executor immediately
 /// (main UI thread, GPUI background workers, Tokio async workers, and Tokio
 /// blocking pool) with zero timers and zero UI-thread blocking.
-///
-/// Uses a single-flight task slot in [`TrayReclaim`] so rapid navigations or
-/// window reopens cancel any prior in-flight rendezvous immediately.
 pub fn sweep_executors(cx: &mut App, label: &'static str) {
     cancel_reclaim(cx);
     irori_core::util::release_freed_memory();
@@ -366,43 +392,13 @@ pub fn sweep_executors(cx: &mut App, label: &'static str) {
         return;
     };
     let bg = cx.background_executor().clone();
-    let task = cx.spawn(async move |_cx| {
-        let gpui_fut = run_worker_sweep(
-            &bg,
-            worker_sweep_count(),
-            WORKER_RENDEZVOUS_TIMEOUT,
-            irori_core::util::release_freed_memory,
-        );
-        let tokio_fut = run_tokio_worker_sweep(
-            &backend,
-            irori_services::IO_WORKER_THREADS,
-            WORKER_RENDEZVOUS_TIMEOUT,
-            irori_core::util::release_freed_memory,
-        );
-        let (gpui_swept, tokio_swept) = futures::join!(gpui_fut, tokio_fut);
-        crate::allocator::advise_nohugepage();
-        tracing::debug!(
-            label,
-            gpui_workers_swept = gpui_swept,
-            tokio_workers_swept = tokio_swept,
-            "completed full executor memory reclaim"
-        );
-        crate::allocator::log_stats(label);
-    });
+    let task = cx.spawn(async move |_cx| sweep_background_pools(&bg, &backend, label).await);
     cx.set_global(TrayReclaim(Some(task)));
 }
 
-/// Reclaim freed allocator pages after the main window closes to the tray.
-///
-/// Runs once on the main thread right after the close update finishes dropping
-/// `Window` and `AppShell`, and after ~150 ms (if still hidden in the tray)
-/// runs again on the main thread, across Tokio's async and blocking pools, and
-/// across idle GPUI `background_executor` workers so `mimalloc` v3 drains their
-/// per-thread heaps and catches deferred drops and C-side driver allocations.
-///
-/// Keeps a single active task handle in [`TrayReclaim`] so a rapid
-/// close/reopen/close cycle or window reopen cancels any prior timer or active
-/// worker rendezvous immediately.
+/// Reclaim freed allocator pages after the main window closes to the tray:
+/// once right after the close drops `Window`/`AppShell`, and again after ~150 ms
+/// across all executors if still hidden.
 fn reclaim_after_tray_hide(cx: &mut App) {
     cancel_reclaim(cx);
     let bg = cx.background_executor().clone();
@@ -421,28 +417,8 @@ fn reclaim_after_tray_hide(cx: &mut App) {
         if !cx.update(|cx| cx.windows().is_empty()) {
             return;
         }
-
         irori_core::util::release_freed_memory();
-        let gpui_fut = run_worker_sweep(
-            &bg,
-            worker_sweep_count(),
-            WORKER_RENDEZVOUS_TIMEOUT,
-            irori_core::util::release_freed_memory,
-        );
-        let tokio_fut = run_tokio_worker_sweep(
-            &backend,
-            irori_services::IO_WORKER_THREADS,
-            WORKER_RENDEZVOUS_TIMEOUT,
-            irori_core::util::release_freed_memory,
-        );
-        let (gpui_swept, tokio_swept) = futures::join!(gpui_fut, tokio_fut);
-        crate::allocator::advise_nohugepage();
-        tracing::debug!(
-            workers_swept = gpui_swept,
-            tokio_workers_swept = tokio_swept,
-            "completed tray-hide worker memory reclaim"
-        );
-        crate::allocator::log_stats("tray_hide_workers");
+        sweep_background_pools(&bg, &backend, "tray_hide_workers").await;
     });
     cx.set_global(TrayReclaim(Some(task)));
 }

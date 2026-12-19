@@ -92,7 +92,7 @@ impl Store for XboxStore {
                 .remove_all_accounts_and_device()
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             irori_msstore_api::ops::subscription::clear();
-            match std::fs::remove_dir_all(&licenses) {
+            match irori_core::fs_guard::remove_dir_all(&licenses) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(e).context("Could not remove the offline licences"),

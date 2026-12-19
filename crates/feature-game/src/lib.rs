@@ -35,6 +35,8 @@ mod manage;
 mod mods;
 pub mod ops;
 mod page;
+#[cfg(test)]
+mod pass2_ui_tests;
 mod play_with;
 mod playtime_edit;
 mod prepare_sheet;

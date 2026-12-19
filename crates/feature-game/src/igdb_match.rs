@@ -13,6 +13,8 @@ use irori_ui::components::match_dialog::{
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, run};
 
+use crate::ops::match_save_fn;
+
 /// Called once the user chose, so the page reads the game's details again.
 pub type OnChosen = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -64,16 +66,7 @@ pub fn open_igdb_match_dialog(
                     .collect())
             })
         }),
-        on_save: Rc::new(move |choice, cx| {
-            let b = backend(cx);
-            let id = save_id.clone();
-            run(cx, async move {
-                let saver = b.clone();
-                b.spawn_blocking(move || saver.set_igdb_match(&id, choice))
-                    .await
-                    .map_err(anyhow::Error::from)
-            })
-        }),
+        on_save: match_save_fn(save_id, irori_services::Backend::set_igdb_match),
         on_saved: Some(on_chosen),
     };
     open_match_dialog(spec, window, cx);

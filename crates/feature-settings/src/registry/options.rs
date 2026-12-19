@@ -1,3 +1,4 @@
+use super::primitives::{num_opt, num_raw, raw_opt, str_opt};
 use super::types::{
     ChoiceOption, ChoiceValue, Condition,
     Label::{Key, Verbatim},
@@ -11,7 +12,7 @@ pub(super) const LANGUAGES: [ChoiceOption; UI_LANGUAGES.len()] = {
     let mut i = 0;
     while i < UI_LANGUAGES.len() {
         let lang = UI_LANGUAGES[i];
-        out[i] = opt(ChoiceValue::Str(lang.code), Verbatim(lang.native_name));
+        out[i] = raw_opt(lang.code, lang.native_name);
         i += 1;
     }
     out
@@ -19,209 +20,104 @@ pub(super) const LANGUAGES: [ChoiceOption; UI_LANGUAGES.len()] = {
 
 /// `iroriGogLaunchMode`: Windows GOG launch mode (direct vs GOG Galaxy handoff).
 pub(super) const GOG_LAUNCH_MODE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.gog_launch_mode.auto"),
-    ),
-    opt(
-        ChoiceValue::Str("direct"),
-        Key("settings.option.gog_launch_mode.direct"),
-    ),
-    opt(
-        ChoiceValue::Str("galaxy"),
-        Key("settings.option.gog_launch_mode.galaxy"),
-    ),
+    str_opt("auto", "settings.option.gog_launch_mode.auto"),
+    str_opt("direct", "settings.option.gog_launch_mode.direct"),
+    str_opt("galaxy", "settings.option.gog_launch_mode.galaxy"),
 ];
 
 /// `iroriAureliaSteamMode`: Steam client integration mode for optional Aurelia launches.
 pub(super) const AURELIA_STEAM_MODE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.aurelia_steam_mode.auto"),
-    ),
-    opt(
-        ChoiceValue::Str("host"),
-        Key("settings.option.aurelia_steam_mode.host"),
-    ),
-    opt(
-        ChoiceValue::Str("none"),
-        Key("settings.option.aurelia_steam_mode.none"),
-    ),
-    opt(
-        ChoiceValue::Str("wine"),
-        Key("settings.option.aurelia_steam_mode.wine"),
-    ),
+    str_opt("auto", "settings.option.aurelia_steam_mode.auto"),
+    str_opt("host", "settings.option.aurelia_steam_mode.host"),
+    str_opt("none", "settings.option.aurelia_steam_mode.none"),
+    str_opt("wine", "settings.option.aurelia_steam_mode.wine"),
 ];
 
 /// `iroriWindowsGpu`: Windows' graphics preference for the game's program.
 pub(super) const WINDOWS_GPU: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str(""),
-        Key("settings.option.windows_gpu.unset"),
-    ),
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.windows_gpu.auto"),
-    ),
-    opt(
-        ChoiceValue::Str("powerSaving"),
-        Key("settings.option.windows_gpu.power_saving"),
-    ),
-    opt(
-        ChoiceValue::Str("highPerformance"),
-        Key("settings.option.windows_gpu.high_performance"),
+    str_opt("", "settings.option.windows_gpu.unset"),
+    str_opt("auto", "settings.option.windows_gpu.auto"),
+    str_opt("powerSaving", "settings.option.windows_gpu.power_saving"),
+    str_opt(
+        "highPerformance",
+        "settings.option.windows_gpu.high_performance",
     ),
 ];
 
 pub(crate) const NETWORK_MODE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.network_mode.auto"),
-    ),
-    opt(
-        ChoiceValue::Str("online"),
-        Key("settings.option.network_mode.online"),
-    ),
-    opt(
-        ChoiceValue::Str("offline"),
-        Key("settings.option.network_mode.offline"),
-    ),
+    str_opt("auto", "settings.option.network_mode.auto"),
+    str_opt("online", "settings.option.network_mode.online"),
+    str_opt("offline", "settings.option.network_mode.offline"),
 ];
 
 pub(super) const THEME_MODE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("system"),
-        Key("settings.option.theme_mode.system"),
-    ),
-    opt(
-        ChoiceValue::Str("dark"),
-        Key("settings.option.theme_mode.dark"),
-    ),
-    opt(
-        ChoiceValue::Str("light"),
-        Key("settings.option.theme_mode.light"),
-    ),
+    str_opt("system", "settings.option.theme_mode.system"),
+    str_opt("dark", "settings.option.theme_mode.dark"),
+    str_opt("light", "settings.option.theme_mode.light"),
 ];
 
 pub(super) const TRANSLUCENCY: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.translucency.auto"),
-    ),
-    opt(
-        ChoiceValue::Str("off"),
-        Key("settings.option.translucency.off"),
-    ),
-    opt(
-        ChoiceValue::Str("subtle"),
-        Key("settings.option.translucency.subtle"),
-    ),
-    opt(
-        ChoiceValue::Str("strong"),
-        Key("settings.option.translucency.strong"),
-    ),
+    str_opt("auto", "settings.option.translucency.auto"),
+    str_opt("off", "settings.option.translucency.off"),
+    str_opt("subtle", "settings.option.translucency.subtle"),
+    str_opt("strong", "settings.option.translucency.strong"),
 ];
 
 pub(super) const BIG_PICTURE_SCALE: &[ChoiceOption] = &[
-    opt(ChoiceValue::Num(100), Verbatim("100%")),
-    opt(ChoiceValue::Num(125), Verbatim("125%")),
-    opt(ChoiceValue::Num(150), Verbatim("150%")),
-    opt(ChoiceValue::Num(175), Verbatim("175%")),
-    opt(ChoiceValue::Num(200), Verbatim("200%")),
+    num_raw(100, "100%"),
+    num_raw(125, "125%"),
+    num_raw(150, "150%"),
+    num_raw(175, "175%"),
+    num_raw(200, "200%"),
 ];
 
 pub(super) const NAV_SOUNDS: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("off"),
-        Key("settings.option.nav_sounds.off"),
-    ),
-    opt(
-        ChoiceValue::Str("soft"),
-        Key("settings.option.nav_sounds.soft"),
-    ),
-    opt(
-        ChoiceValue::Str("classic"),
-        Key("settings.option.nav_sounds.classic"),
-    ),
+    str_opt("off", "settings.option.nav_sounds.off"),
+    str_opt("soft", "settings.option.nav_sounds.soft"),
+    str_opt("classic", "settings.option.nav_sounds.classic"),
 ];
 
 pub(super) const IDLE_SCREEN: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("slideshow"),
-        Key("settings.option.idle_screen.slideshow"),
-    ),
-    opt(
-        ChoiceValue::Str("dim"),
-        Key("settings.option.idle_screen.dim"),
-    ),
+    str_opt("slideshow", "settings.option.idle_screen.slideshow"),
+    str_opt("dim", "settings.option.idle_screen.dim"),
 ];
 
 /// The board shown first (`ageRatingBoard`): the region's, or one by name.
 pub(super) const AGE_RATING_BOARDS: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str(""),
-        Key("settings.option.age_rating_board.auto"),
-    ),
-    opt(ChoiceValue::Str("PEGI"), Verbatim("PEGI")),
-    opt(ChoiceValue::Str("ESRB"), Verbatim("ESRB")),
-    opt(ChoiceValue::Str("USK"), Verbatim("USK")),
-    opt(ChoiceValue::Str("ACB"), Verbatim("ACB")),
-    opt(ChoiceValue::Str("CERO"), Verbatim("CERO")),
-    opt(ChoiceValue::Str("ClassInd"), Verbatim("ClassInd")),
-    opt(ChoiceValue::Str("GRAC"), Verbatim("GRAC")),
-    opt(ChoiceValue::Str("CSRR"), Verbatim("CSRR")),
-    opt(ChoiceValue::Str("GOG"), Verbatim("GOG")),
+    str_opt("", "settings.option.age_rating_board.auto"),
+    raw_opt("PEGI", "PEGI"),
+    raw_opt("ESRB", "ESRB"),
+    raw_opt("USK", "USK"),
+    raw_opt("ACB", "ACB"),
+    raw_opt("CERO", "CERO"),
+    raw_opt("ClassInd", "ClassInd"),
+    raw_opt("GRAC", "GRAC"),
+    raw_opt("CSRR", "CSRR"),
+    raw_opt("GOG", "GOG"),
 ];
 
 pub(super) const COVER_HOVER: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("lift"),
-        Key("settings.option.cover_hover.lift"),
-    ),
-    opt(
-        ChoiceValue::Str("outline"),
-        Key("settings.option.cover_hover.outline"),
-    ),
+    str_opt("lift", "settings.option.cover_hover.lift"),
+    str_opt("outline", "settings.option.cover_hover.outline"),
 ];
 
 pub(super) const FOCUS_COLUMNS: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Num(0),
-        Key("settings.option.focus_columns.auto"),
-    ),
-    opt(ChoiceValue::Num(1), Verbatim("1")),
-    opt(ChoiceValue::Num(2), Verbatim("2")),
-    opt(ChoiceValue::Num(3), Verbatim("3")),
+    num_opt(0, "settings.option.focus_columns.auto"),
+    num_raw(1, "1"),
+    num_raw(2, "2"),
+    num_raw(3, "3"),
 ];
 
 pub(super) const DENSITY: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("compact"),
-        Key("settings.option.density.compact"),
-    ),
-    opt(
-        ChoiceValue::Str("comfortable"),
-        Key("settings.option.density.comfortable"),
-    ),
-    opt(
-        ChoiceValue::Str("spacious"),
-        Key("settings.option.density.spacious"),
-    ),
+    str_opt("compact", "settings.option.density.compact"),
+    str_opt("comfortable", "settings.option.density.comfortable"),
+    str_opt("spacious", "settings.option.density.spacious"),
 ];
 
 pub(super) const LIBRARY_BACKGROUND: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("none"),
-        Key("settings.option.library_background.none"),
-    ),
-    opt(
-        ChoiceValue::Str("game_art"),
-        Key("settings.option.library_background.game_art"),
-    ),
-    opt(
-        ChoiceValue::Str("picture"),
-        Key("settings.option.library_background.picture"),
-    ),
+    str_opt("none", "settings.option.library_background.none"),
+    str_opt("game_art", "settings.option.library_background.game_art"),
+    str_opt("picture", "settings.option.library_background.picture"),
 ];
 
 pub(super) const STEAM_RUNTIME: &[ChoiceOption] = &[
@@ -229,335 +125,204 @@ pub(super) const STEAM_RUNTIME: &[ChoiceOption] = &[
         ChoiceValue::False,
         Key("settings.option.steam_runtime.none"),
     ),
-    opt(
-        ChoiceValue::Str("umu-scout"),
-        Verbatim("Steam Linux Runtime 1.0 (scout)"),
-    ),
-    opt(
-        ChoiceValue::Str("umu-soldier"),
-        Verbatim("Steam Linux Runtime 2.0 (soldier)"),
-    ),
-    opt(
-        ChoiceValue::Str("umu-sniper"),
-        Verbatim("Steam Linux Runtime 3.0 (sniper)"),
-    ),
-    opt(
-        ChoiceValue::Str("umu-steamrt4"),
-        Verbatim("Steam Linux Runtime 4.0"),
-    ),
+    raw_opt("umu-scout", "Steam Linux Runtime 1.0 (scout)"),
+    raw_opt("umu-soldier", "Steam Linux Runtime 2.0 (soldier)"),
+    raw_opt("umu-sniper", "Steam Linux Runtime 3.0 (sniper)"),
+    raw_opt("umu-steamrt4", "Steam Linux Runtime 4.0"),
 ];
 
 pub(super) const SHARPNESS: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Num(1),
-        Key("settings.option.sharpness.softest"),
-    ),
-    opt(ChoiceValue::Num(2), Verbatim("2")),
-    opt(ChoiceValue::Num(3), Verbatim("3")),
-    opt(ChoiceValue::Num(4), Verbatim("4")),
-    opt(
-        ChoiceValue::Num(5),
-        Key("settings.option.sharpness.sharpest"),
-    ),
+    num_opt(1, "settings.option.sharpness.softest"),
+    num_raw(2, "2"),
+    num_raw(3, "3"),
+    num_raw(4, "4"),
+    num_opt(5, "settings.option.sharpness.sharpest"),
 ];
 
 pub(super) const UPDATE_HOURS: &[ChoiceOption] = &[
-    opt(ChoiceValue::Str(""), Key("settings.option.update_hour.any")),
-    opt(ChoiceValue::Str("0"), Verbatim("00:00")),
-    opt(ChoiceValue::Str("1"), Verbatim("01:00")),
-    opt(ChoiceValue::Str("2"), Verbatim("02:00")),
-    opt(ChoiceValue::Str("3"), Verbatim("03:00")),
-    opt(ChoiceValue::Str("4"), Verbatim("04:00")),
-    opt(ChoiceValue::Str("5"), Verbatim("05:00")),
-    opt(ChoiceValue::Str("6"), Verbatim("06:00")),
-    opt(ChoiceValue::Str("7"), Verbatim("07:00")),
-    opt(ChoiceValue::Str("8"), Verbatim("08:00")),
-    opt(ChoiceValue::Str("9"), Verbatim("09:00")),
-    opt(ChoiceValue::Str("10"), Verbatim("10:00")),
-    opt(ChoiceValue::Str("11"), Verbatim("11:00")),
-    opt(ChoiceValue::Str("12"), Verbatim("12:00")),
-    opt(ChoiceValue::Str("13"), Verbatim("13:00")),
-    opt(ChoiceValue::Str("14"), Verbatim("14:00")),
-    opt(ChoiceValue::Str("15"), Verbatim("15:00")),
-    opt(ChoiceValue::Str("16"), Verbatim("16:00")),
-    opt(ChoiceValue::Str("17"), Verbatim("17:00")),
-    opt(ChoiceValue::Str("18"), Verbatim("18:00")),
-    opt(ChoiceValue::Str("19"), Verbatim("19:00")),
-    opt(ChoiceValue::Str("20"), Verbatim("20:00")),
-    opt(ChoiceValue::Str("21"), Verbatim("21:00")),
-    opt(ChoiceValue::Str("22"), Verbatim("22:00")),
-    opt(ChoiceValue::Str("23"), Verbatim("23:00")),
+    str_opt("", "settings.option.update_hour.any"),
+    raw_opt("0", "00:00"),
+    raw_opt("1", "01:00"),
+    raw_opt("2", "02:00"),
+    raw_opt("3", "03:00"),
+    raw_opt("4", "04:00"),
+    raw_opt("5", "05:00"),
+    raw_opt("6", "06:00"),
+    raw_opt("7", "07:00"),
+    raw_opt("8", "08:00"),
+    raw_opt("9", "09:00"),
+    raw_opt("10", "10:00"),
+    raw_opt("11", "11:00"),
+    raw_opt("12", "12:00"),
+    raw_opt("13", "13:00"),
+    raw_opt("14", "14:00"),
+    raw_opt("15", "15:00"),
+    raw_opt("16", "16:00"),
+    raw_opt("17", "17:00"),
+    raw_opt("18", "18:00"),
+    raw_opt("19", "19:00"),
+    raw_opt("20", "20:00"),
+    raw_opt("21", "21:00"),
+    raw_opt("22", "22:00"),
+    raw_opt("23", "23:00"),
 ];
 
 pub(super) const UPSCALE_METHOD: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("fsr"),
-        Verbatim("AMD FidelityFX Super Resolution 1.0 (FSR)"),
-    ),
-    opt(
-        ChoiceValue::Str("nis"),
-        Verbatim("NVIDIA Image Scaling (NIS)"),
-    ),
-    opt(
-        ChoiceValue::Str("integer"),
-        Key("settings.option.upscale_method.integer"),
-    ),
-    opt(
-        ChoiceValue::Str("stretch"),
-        Key("settings.option.upscale_method.stretch"),
-    ),
+    raw_opt("fsr", "AMD FidelityFX Super Resolution 1.0 (FSR)"),
+    raw_opt("nis", "NVIDIA Image Scaling (NIS)"),
+    str_opt("integer", "settings.option.upscale_method.integer"),
+    str_opt("stretch", "settings.option.upscale_method.stretch"),
 ];
 
 pub(super) const WINDOW_TYPE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("fullscreen"),
-        Key("settings.option.window_type.fullscreen"),
-    ),
-    opt(
-        ChoiceValue::Str("borderless"),
-        Key("settings.option.window_type.borderless"),
-    ),
-    opt(
-        ChoiceValue::Str("windowed"),
-        Key("settings.option.window_type.windowed"),
-    ),
+    str_opt("fullscreen", "settings.option.window_type.fullscreen"),
+    str_opt("borderless", "settings.option.window_type.borderless"),
+    str_opt("windowed", "settings.option.window_type.windowed"),
 ];
 
 pub(super) const LSFG_MULTIPLIER: &[ChoiceOption] = &[
-    opt(ChoiceValue::Num(2), Verbatim("2×")),
-    opt(ChoiceValue::Num(3), Verbatim("3×")),
-    opt(ChoiceValue::Num(4), Verbatim("4×")),
-    opt(ChoiceValue::Num(6), Verbatim("6×")),
-    opt(ChoiceValue::Num(8), Verbatim("8×")),
+    num_raw(2, "2×"),
+    num_raw(3, "3×"),
+    num_raw(4, "4×"),
+    num_raw(6, "6×"),
+    num_raw(8, "8×"),
 ];
 
 pub(super) const LSFG_LAYER: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str(irori_core::LAYER_LSFG_VK),
-        Verbatim("lsfg-vk"),
-    ),
-    opt(ChoiceValue::Str(irori_core::LAYER_MAKO), Verbatim("MAKO")),
+    raw_opt(irori_core::LAYER_LSFG_VK, "lsfg-vk"),
+    raw_opt(irori_core::LAYER_MAKO, "MAKO"),
 ];
 
 pub(super) const LSFG_FLOW_SCALE: &[ChoiceOption] = &[
-    opt(ChoiceValue::Num(25), Verbatim("25%")),
-    opt(ChoiceValue::Num(50), Verbatim("50%")),
-    opt(ChoiceValue::Num(75), Verbatim("75%")),
-    opt(ChoiceValue::Num(85), Verbatim("85%")),
-    opt(ChoiceValue::Num(100), Verbatim("100%")),
+    num_raw(25, "25%"),
+    num_raw(50, "50%"),
+    num_raw(75, "75%"),
+    num_raw(85, "85%"),
+    num_raw(100, "100%"),
 ];
 
 pub(super) const LUDUSAVI_INTERVAL: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Num(0),
-        Key("settings.option.ludusavi_interval.0"),
-    ),
-    opt(
-        ChoiceValue::Num(15),
-        Key("settings.option.ludusavi_interval.15"),
-    ),
-    opt(
-        ChoiceValue::Num(30),
-        Key("settings.option.ludusavi_interval.30"),
-    ),
-    opt(
-        ChoiceValue::Num(60),
-        Key("settings.option.ludusavi_interval.60"),
-    ),
-    opt(
-        ChoiceValue::Num(120),
-        Key("settings.option.ludusavi_interval.120"),
-    ),
+    num_opt(0, "settings.option.ludusavi_interval.0"),
+    num_opt(15, "settings.option.ludusavi_interval.15"),
+    num_opt(30, "settings.option.ludusavi_interval.30"),
+    num_opt(60, "settings.option.ludusavi_interval.60"),
+    num_opt(120, "settings.option.ludusavi_interval.120"),
 ];
 
 pub(super) const LUDUSAVI_FULL_LIMIT: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Num(0),
-        Key("settings.option.ludusavi_limit.ludusavi"),
-    ),
-    opt(ChoiceValue::Num(1), Verbatim("1")),
-    opt(ChoiceValue::Num(2), Verbatim("2")),
-    opt(ChoiceValue::Num(3), Verbatim("3")),
-    opt(ChoiceValue::Num(5), Verbatim("5")),
-    opt(ChoiceValue::Num(10), Verbatim("10")),
+    num_opt(0, "settings.option.ludusavi_limit.ludusavi"),
+    num_raw(1, "1"),
+    num_raw(2, "2"),
+    num_raw(3, "3"),
+    num_raw(5, "5"),
+    num_raw(10, "10"),
 ];
 
 pub(super) const LUDUSAVI_DIFFERENTIAL_LIMIT: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str(""),
-        Key("settings.option.ludusavi_limit.ludusavi"),
-    ),
-    opt(
-        ChoiceValue::Str("0"),
-        Key("settings.option.ludusavi_limit.none"),
-    ),
-    opt(ChoiceValue::Str("1"), Verbatim("1")),
-    opt(ChoiceValue::Str("3"), Verbatim("3")),
-    opt(ChoiceValue::Str("5"), Verbatim("5")),
-    opt(ChoiceValue::Str("10"), Verbatim("10")),
+    str_opt("", "settings.option.ludusavi_limit.ludusavi"),
+    str_opt("0", "settings.option.ludusavi_limit.none"),
+    raw_opt("1", "1"),
+    raw_opt("3", "3"),
+    raw_opt("5", "5"),
+    raw_opt("10", "10"),
 ];
 
 pub(super) const ART_CACHE_LIMIT: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Num(0),
-        Key("settings.option.art_cache_limit.0"),
-    ),
-    opt(
-        ChoiceValue::Num(512),
-        Key("settings.option.art_cache_limit.512"),
-    ),
-    opt(
-        ChoiceValue::Num(1024),
-        Key("settings.option.art_cache_limit.1024"),
-    ),
-    opt(
-        ChoiceValue::Num(2048),
-        Key("settings.option.art_cache_limit.2048"),
-    ),
-    opt(
-        ChoiceValue::Num(5120),
-        Key("settings.option.art_cache_limit.5120"),
-    ),
-    opt(
-        ChoiceValue::Num(10240),
-        Key("settings.option.art_cache_limit.10240"),
-    ),
+    num_opt(0, "settings.option.art_cache_limit.0"),
+    num_opt(512, "settings.option.art_cache_limit.512"),
+    num_opt(1024, "settings.option.art_cache_limit.1024"),
+    num_opt(2048, "settings.option.art_cache_limit.2048"),
+    num_opt(5120, "settings.option.art_cache_limit.5120"),
+    num_opt(10240, "settings.option.art_cache_limit.10240"),
 ];
 
 pub(super) const REPLAY_SECONDS: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Num(15),
-        Key("settings.option.replay_seconds.15"),
-    ),
-    opt(
-        ChoiceValue::Num(30),
-        Key("settings.option.replay_seconds.30"),
-    ),
-    opt(
-        ChoiceValue::Num(60),
-        Key("settings.option.replay_seconds.60"),
-    ),
-    opt(
-        ChoiceValue::Num(120),
-        Key("settings.option.replay_seconds.120"),
-    ),
-    opt(
-        ChoiceValue::Num(300),
-        Key("settings.option.replay_seconds.300"),
-    ),
-    opt(
-        ChoiceValue::Num(600),
-        Key("settings.option.replay_seconds.600"),
-    ),
+    num_opt(15, "settings.option.replay_seconds.15"),
+    num_opt(30, "settings.option.replay_seconds.30"),
+    num_opt(60, "settings.option.replay_seconds.60"),
+    num_opt(120, "settings.option.replay_seconds.120"),
+    num_opt(300, "settings.option.replay_seconds.300"),
+    num_opt(600, "settings.option.replay_seconds.600"),
 ];
 
 pub(super) const REPLAY_QUALITY: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("medium"),
-        Key("settings.option.replay_quality.medium"),
-    ),
-    opt(
-        ChoiceValue::Str("high"),
-        Key("settings.option.replay_quality.high"),
-    ),
-    opt(
-        ChoiceValue::Str("very_high"),
-        Key("settings.option.replay_quality.very_high"),
-    ),
-    opt(
-        ChoiceValue::Str("ultra"),
-        Key("settings.option.replay_quality.ultra"),
-    ),
+    str_opt("medium", "settings.option.replay_quality.medium"),
+    str_opt("high", "settings.option.replay_quality.high"),
+    str_opt("very_high", "settings.option.replay_quality.very_high"),
+    str_opt("ultra", "settings.option.replay_quality.ultra"),
 ];
 
 pub(super) const REPLAY_AUDIO: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("desktop"),
-        Key("settings.option.replay_audio.desktop"),
+    str_opt("desktop", "settings.option.replay_audio.desktop"),
+    str_opt(
+        "desktop_and_mic",
+        "settings.option.replay_audio.desktop_and_mic",
     ),
-    opt(
-        ChoiceValue::Str("desktop_and_mic"),
-        Key("settings.option.replay_audio.desktop_and_mic"),
-    ),
-    opt(
-        ChoiceValue::Str("game"),
-        Key("settings.option.replay_audio.game"),
-    ),
-    opt(
-        ChoiceValue::Str("none"),
-        Key("settings.option.replay_audio.none"),
-    ),
+    str_opt("game", "settings.option.replay_audio.game"),
+    str_opt("none", "settings.option.replay_audio.none"),
 ];
 
 pub(super) const REPLAY_FPS: &[ChoiceOption] = &[
-    opt(ChoiceValue::Num(30), Key("settings.option.replay_fps.30")),
-    opt(ChoiceValue::Num(60), Key("settings.option.replay_fps.60")),
-    opt(ChoiceValue::Num(120), Key("settings.option.replay_fps.120")),
-    opt(ChoiceValue::Num(144), Key("settings.option.replay_fps.144")),
+    num_opt(30, "settings.option.replay_fps.30"),
+    num_opt(60, "settings.option.replay_fps.60"),
+    num_opt(120, "settings.option.replay_fps.120"),
+    num_opt(144, "settings.option.replay_fps.144"),
 ];
 
 pub(super) const REPLAY_CODEC: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.replay_codec.auto"),
-    ),
-    opt(
-        ChoiceValue::Str("h264"),
-        Key("settings.option.replay_codec.h264"),
-    ),
-    opt(
-        ChoiceValue::Str("hevc"),
-        Key("settings.option.replay_codec.hevc"),
-    ),
-    opt(
-        ChoiceValue::Str("av1"),
-        Key("settings.option.replay_codec.av1"),
-    ),
+    str_opt("auto", "settings.option.replay_codec.auto"),
+    str_opt("h264", "settings.option.replay_codec.h264"),
+    str_opt("hevc", "settings.option.replay_codec.hevc"),
+    str_opt("av1", "settings.option.replay_codec.av1"),
 ];
 
 pub(super) const REPLAY_RESOLUTION: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("native"),
-        Key("settings.option.replay_resolution.native"),
-    ),
-    opt(
-        ChoiceValue::Str("3840x2160"),
-        Key("settings.option.replay_resolution.2160"),
-    ),
-    opt(
-        ChoiceValue::Str("2560x1440"),
-        Key("settings.option.replay_resolution.1440"),
-    ),
-    opt(
-        ChoiceValue::Str("1920x1080"),
-        Key("settings.option.replay_resolution.1080"),
-    ),
-    opt(
-        ChoiceValue::Str("1280x720"),
-        Key("settings.option.replay_resolution.720"),
-    ),
+    str_opt("native", "settings.option.replay_resolution.native"),
+    str_opt("3840x2160", "settings.option.replay_resolution.2160"),
+    str_opt("2560x1440", "settings.option.replay_resolution.1440"),
+    str_opt("1920x1080", "settings.option.replay_resolution.1080"),
+    str_opt("1280x720", "settings.option.replay_resolution.720"),
 ];
 
 pub(super) const REPLAY_CAPTURE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("screen"),
-        Key("settings.option.replay_capture.screen"),
-    ),
-    opt(
-        ChoiceValue::Str("portal"),
-        Key("settings.option.replay_capture.portal"),
-    ),
+    str_opt("screen", "settings.option.replay_capture.screen"),
+    str_opt("portal", "settings.option.replay_capture.portal"),
 ];
 
 pub(super) const REPLAY_STORAGE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("ram"),
-        Key("settings.option.replay_storage.ram"),
-    ),
-    opt(
-        ChoiceValue::Str("disk"),
-        Key("settings.option.replay_storage.disk"),
-    ),
+    str_opt("ram", "settings.option.replay_storage.ram"),
+    str_opt("disk", "settings.option.replay_storage.disk"),
+];
+
+pub(super) const FPS_LIMITER: &[ChoiceOption] = &[
+    str_opt("auto", "settings.option.fps_limiter.auto"),
+    raw_opt("gamescope", "gamescope"),
+    raw_opt("mangohud", "MangoHud"),
+    raw_opt("dxvk", "DXVK"),
+];
+
+pub(super) const FPS_LIMIT_METHOD: &[ChoiceOption] = &[
+    str_opt("late", "settings.hud.fps_limit_method.late_short"),
+    str_opt("early", "settings.hud.fps_limit_method.early_short"),
+];
+
+pub(super) const VSYNC_MODES: &[ChoiceOption] = &[
+    str_opt("default", "settings.hud.vsync.default"),
+    str_opt("off", "settings.hud.vsync.off"),
+    str_opt("mailbox", "settings.hud.vsync.mailbox"),
+    str_opt("adaptive", "settings.hud.vsync.adaptive"),
+    str_opt("on", "settings.hud.vsync.on"),
+];
+
+pub(super) const PROTON_CPU_LEVEL: &[ChoiceOption] = &[
+    str_opt("auto", "settings.option.proton_cpu_level.auto"),
+    str_opt("baseline", "settings.option.proton_cpu_level.baseline"),
+    str_opt("v3", "settings.option.proton_cpu_level.v3"),
+];
+
+pub(super) const SUNSHINE_GAMES: &[ChoiceOption] = &[
+    str_opt("installed", "settings.option.sunshine_games.installed"),
+    str_opt("favourites", "settings.option.sunshine_games.favourites"),
 ];
 
 pub(super) const NEEDS_AGE_RATINGS: &[Condition] = &[when(
@@ -595,56 +360,6 @@ pub(super) const NEEDS_FPS_LIMIT: &[Condition] = &[when(
 )];
 pub(super) const NEEDS_MANGOHUD: &[Condition] =
     &[when("showMangohud", true, "settings.requires.mangohud")];
-
-pub(super) const FPS_LIMITER: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.fps_limiter.auto"),
-    ),
-    opt(ChoiceValue::Str("gamescope"), Verbatim("gamescope")),
-    opt(ChoiceValue::Str("mangohud"), Verbatim("MangoHud")),
-    opt(ChoiceValue::Str("dxvk"), Verbatim("DXVK")),
-];
-pub(super) const FPS_LIMIT_METHOD: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("late"),
-        Key("settings.hud.fps_limit_method.late_short"),
-    ),
-    opt(
-        ChoiceValue::Str("early"),
-        Key("settings.hud.fps_limit_method.early_short"),
-    ),
-];
-pub(super) const VSYNC_MODES: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("default"),
-        Key("settings.hud.vsync.default"),
-    ),
-    opt(ChoiceValue::Str("off"), Key("settings.hud.vsync.off")),
-    opt(
-        ChoiceValue::Str("mailbox"),
-        Key("settings.hud.vsync.mailbox"),
-    ),
-    opt(
-        ChoiceValue::Str("adaptive"),
-        Key("settings.hud.vsync.adaptive"),
-    ),
-    opt(ChoiceValue::Str("on"), Key("settings.hud.vsync.on")),
-];
-pub(super) const PROTON_CPU_LEVEL: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("auto"),
-        Key("settings.option.proton_cpu_level.auto"),
-    ),
-    opt(
-        ChoiceValue::Str("baseline"),
-        Key("settings.option.proton_cpu_level.baseline"),
-    ),
-    opt(
-        ChoiceValue::Str("v3"),
-        Key("settings.option.proton_cpu_level.v3"),
-    ),
-];
 pub(super) const NEEDS_NVAPI: &[Condition] = &[when(
     "autoInstallDxvkNvapi",
     true,
@@ -655,7 +370,6 @@ pub(super) const NEEDS_ACHIEVEMENT_NOTICES: &[Condition] = &[when(
     true,
     "settings.requires.achievement_notices",
 )];
-
 pub(super) const NEEDS_LSFG: &[Condition] =
     &[when("iroriLsfg.enabled", true, "settings.requires.lsfg")];
 pub(super) const NEEDS_VKD3D: &[Condition] =
@@ -667,16 +381,6 @@ pub(super) const NEEDS_SUNSHINE: &[Condition] = &[when(
 )];
 pub(super) const NEEDS_DISCORD: &[Condition] =
     &[when("discordRPC", true, "settings.requires.discord")];
-pub(super) const SUNSHINE_GAMES: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("installed"),
-        Key("settings.option.sunshine_games.installed"),
-    ),
-    opt(
-        ChoiceValue::Str("favourites"),
-        Key("settings.option.sunshine_games.favourites"),
-    ),
-];
 pub(super) const NEEDS_REPLAY: &[Condition] = &[when(
     "iroriReplay.enabled",
     true,
@@ -711,13 +415,11 @@ pub(super) const NEEDS_LIMITER: &[Condition] = &[
         "settings.requires.gamescope_limiter",
     ),
 ];
-
 pub(super) const NEEDS_WALLPAPER_COLORS: &[Condition] = &[when(
     "iroriUi.wallpaperColors",
     true,
     "settings.requires.wallpaper_colors",
 )];
-
 pub(super) const NEEDS_AUTO_EXTRACT: &[Condition] = &[when(
     "iroriWebDownloads.autoExtract",
     true,

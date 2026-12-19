@@ -1,9 +1,7 @@
-//! The stretch of time the stats page looks at: a calendar week (Monday to
-//! Sunday), month or year, or all time, and how to step between them.
+//! Calendar week, month, year, or all-time periods and stepping helpers.
 
 use chrono::{Datelike as _, Days, Months, NaiveDate};
 
-/// How long a period is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Span {
     Week,
@@ -13,10 +11,9 @@ pub enum Span {
 }
 
 impl Span {
-    pub const ALL: [Span; 4] = [Span::Week, Span::Month, Span::Year, Span::All];
+    pub const ALL: [Span; 4] = [Self::Week, Self::Month, Self::Year, Self::All];
 }
 
-/// What one bar of the period's chart covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
     Day,
@@ -25,39 +22,32 @@ pub enum Unit {
 }
 
 impl Unit {
-    /// Start of the bar holding `day`.
     pub fn start_of(self, day: NaiveDate) -> NaiveDate {
         match self {
-            Unit::Day => day,
-            Unit::Month => day.with_day(1).unwrap_or(day),
-            Unit::Year => NaiveDate::from_ymd_opt(day.year(), 1, 1).unwrap_or(day),
+            Self::Day => day,
+            Self::Month => day.with_day(1).unwrap_or(day),
+            Self::Year => NaiveDate::from_ymd_opt(day.year(), 1, 1).unwrap_or(day),
         }
     }
 
-    /// Start of the bar after the one starting at `start`.
     pub fn next(self, start: NaiveDate) -> NaiveDate {
         match self {
-            Unit::Day => start + Days::new(1),
-            Unit::Month => start + Months::new(1),
-            Unit::Year => start + Months::new(12),
+            Self::Day => start + Days::new(1),
+            Self::Month => start + Months::new(1),
+            Self::Year => start + Months::new(12),
         }
     }
 }
 
-/// One period. `start` is its first day; all time starts on the first day
-/// with a recorded session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Period {
     pub span: Span,
     pub start: NaiveDate,
 }
 
-/// All time spans longer than this many months are charted by year.
 const ALL_TIME_MONTHS: i32 = 24;
 
 impl Period {
-    /// The period of `span` holding `day`. `first` is the first day of the
-    /// history, where all time starts (`day` without one).
     pub fn containing(span: Span, day: NaiveDate, first: Option<NaiveDate>) -> Self {
         let start = match span {
             Span::Week => day - Days::new(u64::from(day.weekday().num_days_from_monday())),
@@ -68,7 +58,6 @@ impl Period {
         Self { span, start }
     }
 
-    /// The day after the period's last day. All time runs through `today`.
     pub fn end(&self, today: NaiveDate) -> NaiveDate {
         match self.span {
             Span::Week => self.start + Days::new(7),
@@ -82,7 +71,6 @@ impl Period {
         (self.start..self.end(today)).contains(&day)
     }
 
-    /// The period before this one; all time has none.
     pub fn previous(&self) -> Option<Self> {
         let start = match self.span {
             Span::Week => self.start - Days::new(7),
@@ -93,7 +81,6 @@ impl Period {
         Some(Self { start, ..*self })
     }
 
-    /// The period after this one; all time has none.
     pub fn next(&self, today: NaiveDate) -> Option<Self> {
         (self.span != Span::All).then(|| Self {
             start: self.end(today),
@@ -101,19 +88,15 @@ impl Period {
         })
     }
 
-    /// Whether `today` falls in it, so it is still going on.
     pub fn is_current(&self, today: NaiveDate) -> bool {
         self.contains(today, today)
     }
 
-    /// Days of the period that have begun: all of a past period, up to and
-    /// including today for the current one, none of a future one.
     pub fn days_elapsed(&self, today: NaiveDate) -> u32 {
         let end = self.end(today).min(today.succ_opt().unwrap_or(today));
         (end - self.start).num_days().max(0) as u32
     }
 
-    /// What one bar of its chart covers.
     pub fn unit(&self, today: NaiveDate) -> Unit {
         match self.span {
             Span::Week | Span::Month => Unit::Day,
@@ -130,12 +113,9 @@ impl Period {
         }
     }
 
-    /// Start of each bar of its chart, in order.
     pub fn bars(&self, today: NaiveDate) -> Vec<NaiveDate> {
-        let unit = self.unit(today);
-        let end = self.end(today);
-        let mut bars = Vec::new();
-        let mut at = unit.start_of(self.start);
+        let (unit, end) = (self.unit(today), self.end(today));
+        let (mut bars, mut at) = (Vec::new(), unit.start_of(self.start));
         while at < end {
             bars.push(at);
             at = unit.next(at);

@@ -1083,5 +1083,8 @@
   "game.windows_file.uri_failed": "无法打开“{link}”",
   "game.windows_file.uri_no_games": "未找到 Wine 前缀。安装一款 Windows 游戏，或通过“添加游戏”添加一款，即可在其前缀中打开链接。",
   "game.windows_file.uri_started": "已在 {prefix} 中打开“{link}”",
-  "game.windows_file.uri_title": "打开链接"
+  "game.windows_file.uri_title": "打开链接",
+  "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

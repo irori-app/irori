@@ -1,32 +1,11 @@
-//! The Activity page (formerly Stats), in four focused tabs beneath a pinned
-//! 1-row hub header:
-//!
-//! - **Overview**: play time in a week, month, year or all time, against the
-//!   period before; days played, streak and sessions; a chart stacked by game
-//!   with an interactive 365-day hearth heatmap view; pulse chips & next
-//!   milestones; a ranked podium of the most played games; and the library's
-//!   achievements showcase.
-//! - **Journeys**: a lane per game over the period (days played, where it
-//!   started, beaten or abandoned), aligned daily concurrency strip, days to
-//!   beat and pace; a week shows its month.
-//! - **Backlog**: the games beaten and abandoned in a year on a visual cover
-//!   timeline, the yearly goal ring and pace, the library status bar, and a
-//!   2×2 Bento of Up next, Quiet on the shelf, The pile and How Long To Beat.
-//! - **Memories**: unified Captures (screenshots & clips with native Lightbox)
-//!   and Journal (searchable day notes), anchored by a compact "A year ago"
-//!   strip when history reaches back a year.
-//!
-//! The Year in review opens from the hub header; it is its own full-window
-//! route (`year_view`, `year_stories`, `year_card`).
-//!
-//! Any game on the page opens its breakdown sheet (`sheet`, `sheet_view`).
+//! Activity hub in four tabs (Overview, Journeys, Backlog, Memories), plus the
+//! Year in review route (`year_view`) and game breakdown sheet (`sheet_view`).
 
 mod achievements_view;
 pub(crate) mod album;
 mod album_view;
 pub(crate) mod backlog;
 mod backlog_extras_view;
-mod backlog_timeline;
 mod backlog_view;
 pub(crate) mod discoveries;
 mod heatmap_view;
@@ -34,12 +13,10 @@ mod hero;
 pub(crate) mod journal;
 mod journal_view;
 pub(crate) mod journeys;
-mod journeys_lane;
 mod journeys_view;
 mod lightbox_view;
 pub(crate) mod model;
 pub(crate) mod overview;
-mod overview_podium;
 mod overview_pulse;
 mod overview_view;
 pub(crate) mod period;
@@ -63,9 +40,9 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{VirtualListScrollHandle, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ListAlignment, ListState, ParentElement as _, Pixels, Render, Size,
-    Styled as _, Subscription, Window, div, px,
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ListAlignment, ListState, ParentElement as _, Pixels, Render, Size, Styled as _,
+    Subscription, Window, div, px,
 };
 use irori_core::GameId;
 use irori_services::{LibrarySnapshot, ScreenshotIndex, UserData};
@@ -82,7 +59,6 @@ use model::History;
 use overview::Overview;
 use period::{Period, Span};
 
-/// Top-level tabs of the Activity hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tab {
     Overview,
@@ -100,7 +76,6 @@ impl Tab {
     ];
 }
 
-/// Active sub-view inside the Memories tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum MemoriesMode {
     #[default]
@@ -108,7 +83,6 @@ pub(super) enum MemoriesMode {
     Journal,
 }
 
-/// Media type filter inside Memories -> Captures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum AlbumMediaFilter {
     #[default]
@@ -128,62 +102,38 @@ pub struct StatsView {
     tab: Tab,
     memories_mode: MemoriesMode,
     span: Span,
-    /// The period picked with ‹ ›; `None` shows the current one of `span`,
-    /// which moves on by itself as days pass.
     picked: Option<Period>,
-    /// The backlog's year; `None` is the current one.
     year: Option<i32>,
-    /// `None` until the history is first read.
     history: Option<Arc<History>>,
     overview: Option<Overview>,
-    /// Toggle between stacked bars and 365-day hearth heatmap on Overview.
     overview_heatmap: bool,
-    /// Series index spotlighted in the Overview stacked bar chart.
     overview_highlight: Option<usize>,
-    /// Whether the `#7..#12` expansion row under the Most played podium is open.
     overview_show_all_top: bool,
     backlog: Option<Backlog>,
-    /// The period's journeys; `None` until the history is first read.
     journeys: Option<Arc<journeys::Journeys>>,
     lane_filter: journeys::LaneFilter,
     lane_sort: journeys::LaneSort,
     journey_sizes: Rc<Vec<Size<Pixels>>>,
     journey_scroll: VirtualListScrollHandle,
-    /// What stood out in the period, its milestones and a year ago.
     discoveries: Option<Arc<discoveries::Discoveries>>,
-    /// The backlog's queue, shelf, pile and How Long To Beat cards.
     backlog_extras: Option<backlog::Extras>,
-    /// The user's screenshots; `None` until first read.
     screenshots: Option<Arc<ScreenshotIndex>>,
     album: Option<Album>,
-    /// The game the album shows alone.
     album_game: Option<GameId>,
-    /// Media filter (All / Photos / Clips) inside Memories -> Captures.
     album_media: AlbumMediaFilter,
-    /// The screenshots the album's grid shows.
     album_shown: Arc<Vec<Shot>>,
-    /// What the album's list holds, and each entry's size.
     album_items: Rc<Vec<AlbumItem>>,
     album_sizes: Rc<Vec<Size<Pixels>>>,
     album_layout: GridLayout,
-    /// The album's width, measured while drawing.
     album_width: Pixels,
     album_scroll: VirtualListScrollHandle,
-    /// Open native lightbox index into `album_shown`.
     lightbox: Option<usize>,
-    /// The journal sub-view's notes; `None` until the history is first read.
     journal: Option<Arc<journal::JournalPage>>,
-    /// The journal sub-view's search field.
     journal_query: Entity<InputState>,
-    /// Measured-height list state for Memories -> Journal.
     journal_list_state: ListState,
-    /// Years with play, newest first, for the Year in review.
     years: Vec<i32>,
-    /// Every game's achievements, summed up; `None` until first read.
     achievements: Option<Arc<irori_services::AchievementIndex>>,
-    /// "Check played games" is asking the stores.
     achievements_scanning: bool,
-    /// Library revision and user data the numbers were derived from.
     seen: Option<(u64, Arc<UserData>)>,
     images: Entity<LruImageCache>,
     _subscriptions: Vec<Subscription>,
@@ -201,15 +151,11 @@ impl StatsView {
                     this.derive_journal(cx);
                 }
             }),
-            // A finished session adds to the history.
             cx.observe_in(&sessions, window, |this, _, _, cx| this.reload(cx)),
-            // A library refresh (which games count), playtime synced from the
-            // stores and play statuses change the numbers too; the model
-            // notifies for much else.
             cx.observe_in(&library, window, |this, library, _, cx| {
                 let l = library.read(cx);
-                let same = this.seen.as_ref().is_some_and(|(revision, user)| {
-                    *revision == l.snapshot.revision && Arc::ptr_eq(user, &l.user)
+                let same = this.seen.as_ref().is_some_and(|(rev, user)| {
+                    *rev == l.snapshot.revision && Arc::ptr_eq(user, &l.user)
                 });
                 if !same {
                     this.derive(cx);
@@ -265,11 +211,13 @@ impl StatsView {
         Local::now().date_naive()
     }
 
-    /// The period the active view shows.
     pub(crate) fn period(&self) -> Period {
         self.picked.unwrap_or_else(|| {
-            let first = self.history.as_ref().and_then(|h| h.first_day());
-            Period::containing(self.span, Self::today(), first)
+            Period::containing(
+                self.span,
+                Self::today(),
+                self.history.as_ref().and_then(|h| h.first_day()),
+            )
         })
     }
 
@@ -277,89 +225,49 @@ impl StatsView {
         self.year.unwrap_or_else(|| Self::today().year())
     }
 
-    /// Read the history and the screenshots (off the UI thread), then derive
-    /// the numbers.
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.reload_achievements(cx);
+        spawn_blocking_load(
+            cx,
+            |b| Arc::new(b.screenshots()),
+            |this, index, cx| {
+                this.screenshots = Some(index);
+                this.derive_album(cx);
+            },
+        );
         let b = backend(cx);
-        let shots = irori_ui::state::run_infallible(cx, {
-            let b = b.clone();
-            async move {
-                let task = b.spawn_blocking({
-                    let b = b.clone();
-                    move || b.screenshots()
-                });
-                task.await.ok().map(Arc::new)
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            if let Some(Some(index)) = shots.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.screenshots = Some(index);
-                    this.derive_album(cx);
-                });
-            }
-        })
-        .detach();
-        let task = irori_ui::state::run_infallible(cx, async move {
-            Arc::new(History::new(b.visible_sessions(), model::local_start))
-        });
-        cx.spawn(async move |this, cx| {
-            if let Some(history) = task.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.history = Some(history);
-                    this.derive(cx);
-                });
-            }
-        })
-        .detach();
+        spawn_load(
+            cx,
+            async move { Arc::new(History::new(b.visible_sessions(), model::local_start)) },
+            |this, history, cx| {
+                this.history = Some(history);
+                this.derive(cx);
+            },
+        );
     }
 
-    /// Derive every tab's numbers for the chosen period and year.
+    pub(super) fn library_data(cx: &gpui_kit::App) -> (Arc<LibrarySnapshot>, Arc<UserData>) {
+        let l = models(cx).library.read(cx);
+        (l.snapshot.clone(), l.user.clone())
+    }
+
     fn derive(&mut self, cx: &mut Context<Self>) {
-        let (snapshot, user) = {
-            let library = models(cx).library.read(cx);
-            (library.snapshot.clone(), library.user.clone())
-        };
+        let (snapshot, user) = Self::library_data(cx);
         self.seen = Some((snapshot.revision, user.clone()));
         let Some(history) = self.history.clone() else {
             return;
         };
-        let today = Self::today();
-        self.overview = Some(overview::compute(
-            &history,
-            self.period(),
-            &user.playtime,
-            |id| snapshot.get(id).is_some(),
-            today,
-        ));
+        let (today, period) = (Self::today(), self.period());
+        let is_game = |id: &GameId| snapshot.get(id).is_some();
+        let overview = overview::compute(&history, period, &user.playtime, is_game, today);
         self.journeys = Some(Arc::new(journeys::compute(
-            &history,
-            self.period(),
-            &user,
-            |id| snapshot.get(id).is_some(),
-            today,
+            &history, period, &user, is_game, today,
         )));
-        self.discoveries = self.overview.as_ref().map(|o| {
-            Arc::new(discoveries::compute(
-                &history,
-                o,
-                &user,
-                |id| snapshot.get(id).is_some(),
-                today,
-            ))
-        });
-        let query = self.journal_query.read(cx).value().to_string();
-        let journal_page = Arc::new(journal::compute(
-            &user.journal,
-            &history,
-            self.period(),
-            |id| snapshot.get(id).is_some(),
-            today,
-            &query,
-        ));
-        self.journal = Some(journal_page);
-        self.sync_journal_list_state();
+        self.discoveries = Some(Arc::new(discoveries::compute(
+            &history, &overview, &user, is_game, today,
+        )));
+        self.overview = Some(overview);
+        self.recompute_journal(&history, &snapshot, &user, today, cx);
         let mut years: Vec<i32> = history.sessions.iter().map(|p| p.day.year()).collect();
         years.dedup();
         years.reverse();
@@ -372,7 +280,6 @@ impl StatsView {
             self.year(),
             today,
         );
-        // Main-story hours learned with games' wiki info, kept in memory.
         let hltb = backend(cx).hltb_times();
         self.backlog_extras = Some(backlog::extras(
             &history,
@@ -384,56 +291,56 @@ impl StatsView {
             today,
         ));
         self.backlog = Some(backlog);
-        if let Some(index) = &self.screenshots {
-            self.album = Some(album::compute(
-                index,
-                self.period(),
-                |id| snapshot.get(id).is_some(),
-                album::local_day,
-                today,
-            ));
-            self.refresh_album_shown();
-        }
+        self.recompute_album(&snapshot, today);
         cx.notify();
     }
 
-    /// Recompute only the Memories -> Journal search results so typing in the
-    /// search box does not recompute Overview, Journeys, or Backlog.
-    fn derive_journal(&mut self, cx: &mut Context<Self>) {
-        let Some(history) = self.history.clone() else {
-            return;
-        };
-        let (snapshot, user) = {
-            let library = models(cx).library.read(cx);
-            (library.snapshot.clone(), library.user.clone())
-        };
+    fn recompute_journal(
+        &mut self,
+        history: &History,
+        snapshot: &LibrarySnapshot,
+        user: &UserData,
+        today: NaiveDate,
+        cx: &Context<Self>,
+    ) {
         let query = self.journal_query.read(cx).value().to_string();
         self.journal = Some(Arc::new(journal::compute(
             &user.journal,
-            &history,
+            history,
             self.period(),
             |id| snapshot.get(id).is_some(),
-            Self::today(),
+            today,
             &query,
         )));
         self.sync_journal_list_state();
-        cx.notify();
     }
 
-    /// Recompute only the Memories -> Captures album when the screenshot index arrives.
-    fn derive_album(&mut self, cx: &mut Context<Self>) {
+    fn recompute_album(&mut self, snapshot: &LibrarySnapshot, today: NaiveDate) {
         let Some(index) = &self.screenshots else {
             return;
         };
-        let snapshot = models(cx).library.read(cx).snapshot.clone();
         self.album = Some(album::compute(
             index,
             self.period(),
             |id| snapshot.get(id).is_some(),
             album::local_day,
-            Self::today(),
+            today,
         ));
         self.refresh_album_shown();
+    }
+
+    fn derive_journal(&mut self, cx: &mut Context<Self>) {
+        let Some(history) = self.history.clone() else {
+            return;
+        };
+        let (snapshot, user) = Self::library_data(cx);
+        self.recompute_journal(&history, &snapshot, &user, Self::today(), cx);
+        cx.notify();
+    }
+
+    fn derive_album(&mut self, cx: &mut Context<Self>) {
+        let snapshot = models(cx).library.read(cx).snapshot.clone();
+        self.recompute_album(&snapshot, Self::today());
         cx.notify();
     }
 
@@ -443,7 +350,6 @@ impl StatsView {
         cx.notify();
     }
 
-    /// Cycle top-level Activity tabs via gamepad `LB` / `RB` (`PrevTab` / `NextTab`).
     fn step_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
         let ix = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0) as isize;
         let next = (ix + delta).rem_euclid(Tab::ALL.len() as isize) as usize;
@@ -452,7 +358,6 @@ impl StatsView {
         }
     }
 
-    /// Jump directly to a specific period (used by chart bar and heatmap day drill-down).
     pub(super) fn focus_period(
         &mut self,
         span: Span,
@@ -460,9 +365,19 @@ impl StatsView {
         heatmap: bool,
         cx: &mut Context<Self>,
     ) {
-        let today = Self::today();
+        let picked = (!period.is_current(Self::today())).then_some(period);
+        self.apply_span(span, picked, heatmap, cx);
+    }
+
+    fn apply_span(
+        &mut self,
+        span: Span,
+        picked: Option<Period>,
+        heatmap: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.span = span;
-        self.picked = (!period.is_current(today)).then_some(period);
+        self.picked = picked;
         self.overview_highlight = None;
         self.overview_heatmap = heatmap;
         self.album_media = AlbumMediaFilter::All;
@@ -470,7 +385,6 @@ impl StatsView {
         self.derive(cx);
     }
 
-    /// Period stepped by `<` / `>` in the active tab (`Journeys` promotes `Week` to `Month`).
     fn active_period(&self) -> Period {
         if self.tab == Tab::Journeys {
             journeys::shown_period(self.period())
@@ -487,16 +401,9 @@ impl StatsView {
     }
 
     pub(crate) fn set_span(&mut self, span: Span, cx: &mut Context<Self>) {
-        self.span = span;
-        self.picked = None;
-        self.overview_highlight = None;
-        self.overview_heatmap = span == Span::Year;
-        self.album_media = AlbumMediaFilter::All;
-        self.lightbox = None;
-        self.derive(cx);
+        self.apply_span(span, None, span == Span::Year, cx);
     }
 
-    /// Show the period or year before (`-1`) or after (`1`).
     pub(crate) fn step(&mut self, by: i32, cx: &mut Context<Self>) {
         let today = Self::today();
         self.overview_highlight = None;
@@ -521,9 +428,6 @@ impl StatsView {
         self.derive(cx);
     }
 
-    /// Whether ‹ and › lead anywhere: back while the history (or a status
-    /// date, or a screenshot, or a journal entry) reaches further, forward up
-    /// to today.
     pub(super) fn can_step(&self, cx: &Context<Self>) -> (bool, bool) {
         let today = Self::today();
         let mut first = self.history.as_ref().and_then(|h| h.first_day());
@@ -546,7 +450,7 @@ impl StatsView {
                 let back = period
                     .previous()
                     .zip(first)
-                    .is_some_and(|(before, first)| before.end(today) > first);
+                    .is_some_and(|(b, f)| b.end(today) > f);
                 let forward = period.next(today).is_some_and(|after| after.start <= today);
                 (back, forward)
             }
@@ -565,8 +469,6 @@ impl StatsView {
         }
     }
 
-    /// Whether there is nothing to show at all: no play, no statuses, no
-    /// screenshots, no journal entries.
     fn is_blank(&self, cx: &Context<Self>) -> bool {
         let user = &models(cx).library.read(cx).user;
         self.history.as_ref().is_some_and(|h| h.sessions.is_empty())
@@ -588,51 +490,45 @@ impl StatsView {
         }
         cx.stop_propagation();
     }
+    #[cfg(test)]
+    pub(crate) fn open_game_sheet_for_test(
+        &mut self,
+        id: GameId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_game_sheet(id, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn memories_mode_is_journal(&self) -> bool {
+        self.memories_mode == MemoriesMode::Journal
+    }
 }
 
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         register_zone(ZoneSlot::Content, &self.focus, window, cx);
         let header = self.render_hub_header(cx);
-        let content: AnyElement = if self.history.is_none() {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(Spinner::new())
-                .into_any_element()
+        let content = if self.history.is_none() {
+            hero::centered(Spinner::new())
         } else if self.is_blank(cx) {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_6()
-                .child(
+            hero::centered(
+                div().p_6().child(
                     EmptyState::new(IconName::ChartColumn, t("library.stats.empty.title"))
                         .description(t("library.stats.empty.description")),
-                )
-                .into_any_element()
+                ),
+            )
         } else {
             match self.tab {
-                Tab::Journeys => div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.render_journeys(window, cx))
-                    .into_any_element(),
-                Tab::Memories => match self.memories_mode {
-                    MemoriesMode::Captures => div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.render_memories_captures(window, cx))
-                        .into_any_element(),
-                    MemoriesMode::Journal => div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.render_memories_journal(window, cx))
-                        .into_any_element(),
-                },
+                Tab::Journeys | Tab::Memories => {
+                    let inner = match (self.tab, self.memories_mode) {
+                        (Tab::Journeys, _) => self.render_journeys(window, cx),
+                        (_, MemoriesMode::Captures) => self.render_memories_captures(window, cx),
+                        (_, MemoriesMode::Journal) => self.render_memories_journal(window, cx),
+                    };
+                    div().flex_1().min_h_0().child(inner).into_any_element()
+                }
                 Tab::Overview | Tab::Backlog => {
                     let body = if self.tab == Tab::Overview {
                         self.render_overview(window, cx)
@@ -668,9 +564,40 @@ impl Render for StatsView {
     }
 }
 
-/// Pick one representative `GameId::key()` per unique entry in `snapshot.games`
-/// so cross-store duplicate copies (`other_copies`) never double-count in Backlog
-/// totals, Unplayed counts, or The pile.
+pub(super) fn spawn_load<V: 'static, T: Send + 'static>(
+    cx: &mut Context<V>,
+    fut: impl std::future::Future<Output = T> + Send + 'static,
+    apply: impl FnOnce(&mut V, T, &mut Context<V>) + 'static,
+) {
+    let task = irori_ui::state::run_infallible(cx, fut);
+    cx.spawn(async move |this, cx| {
+        if let Some(val) = task.await {
+            let _ = this.update(cx, |this, cx| apply(this, val, cx));
+        }
+    })
+    .detach();
+}
+
+pub(super) fn spawn_blocking_load<V: 'static, T: Send + 'static>(
+    cx: &mut Context<V>,
+    work: impl FnOnce(irori_services::Backend) -> T + Send + 'static,
+    apply: impl FnOnce(&mut V, T, &mut Context<V>) + 'static,
+) {
+    let b = backend(cx);
+    spawn_load(
+        cx,
+        async move {
+            let b2 = b.clone();
+            b.spawn_blocking(move || work(b2)).await.ok()
+        },
+        move |this, val, cx| {
+            if let Some(val) = val {
+                apply(this, val, cx);
+            }
+        },
+    );
+}
+
 fn deduplicated_library_keys(
     snapshot: &LibrarySnapshot,
     user: &UserData,
@@ -696,9 +623,6 @@ fn deduplicated_library_keys(
         .collect()
 }
 
-/// Rank duplicate copies of the same game so the copy with an explicit
-/// `PlayStatus` (most recently updated), else playtime or latest session,
-/// represents the entry in Backlog.
 fn copy_priority<'a>(
     id: &GameId,
     user: &'a UserData,
@@ -706,10 +630,13 @@ fn copy_priority<'a>(
 ) -> (u8, &'a str, u64, Option<NaiveDate>) {
     let key = id.key();
     let status_since = user.play_status.get(&key).map(|r| r.since.as_str());
-    let has_status = u8::from(status_since.is_some());
     let minutes = user.playtime.get(&key).map_or(0, |r| r.total_minutes);
-    let last_day = history.last_session.get(id).copied();
-    (has_status, status_since.unwrap_or(""), minutes, last_day)
+    (
+        u8::from(status_since.is_some()),
+        status_since.unwrap_or(""),
+        minutes,
+        history.last_session.get(id).copied(),
+    )
 }
 
 #[cfg(test)]

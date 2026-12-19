@@ -93,9 +93,9 @@ pub struct ZoomStore {
 /// `li_token` as a parameter of the address the login redirects to. Anchored
 /// so the login page's own `return_li_token=true` does not count.
 const LI_TOKEN_CAPTURE: &str = r"(?:^|[?&#])li_token=([^&#\s]+)";
+#[expect(clippy::expect_used, reason = "token regex")]
 static LI_TOKEN_RE: Lazy<Regex> = Lazy::new(|| Regex::new(LI_TOKEN_CAPTURE).expect("token regex"));
-static BARE_TOKEN_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[A-Za-z0-9._~+/=-]{16,}$").expect("bare token regex"));
+static BARE_TOKEN_RE: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[A-Za-z0-9._~+/=-]{16,}$");
 
 /// Pull the `li_token` out of what the user pasted: the redirect URL (or any
 /// text containing it), or the bare token.
@@ -444,7 +444,7 @@ impl Store for ZoomStore {
                     _ => {}
                 }
             }
-            let _ = std::fs::remove_dir_all(layout.files_cache_dir());
+            let _ = irori_core::fs_guard::remove_dir_all(layout.files_cache_dir());
             Ok(())
         })
         .await
@@ -461,7 +461,7 @@ impl Store for ZoomStore {
         let api = self.api()?;
         if full {
             let dir = self.layout().files_cache_dir();
-            let _ = tokio::fs::remove_dir_all(dir).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(dir).await;
         }
         let games = match self.fetch_library(&api).await {
             Ok(g) => g,

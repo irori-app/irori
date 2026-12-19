@@ -112,12 +112,9 @@ const SKIP_DIRS: &[&str] = &[
 ];
 
 /// Programs that are not the game.
-static SKIP_EXE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"(?i)^(unins\d*|setup.*|install.*|.*redist.*|dxsetup|dxwebsetup|.*crash.*|.*report.*|cef.*|.*helper.*|.*launcher.*|.*updater.*|.*_be|.*_eac|easyanticheat.*|start_protected_game|.*prereq.*|.*benchmark.*|.*config.*|.*settings.*|.*editor.*|.*server.*)\.exe$",
-    )
-    .expect("valid regex")
-});
+static SKIP_EXE: Lazy<Regex> = lazy_regex::lazy_regex!(
+    r"(?i)^(unins\d*|setup.*|install.*|.*redist.*|dxsetup|dxwebsetup|.*crash.*|.*report.*|cef.*|.*helper.*|.*launcher.*|.*updater.*|.*_be|.*_eac|easyanticheat.*|start_protected_game|.*prereq.*|.*benchmark.*|.*config.*|.*settings.*|.*editor.*|.*server.*)\.exe$"
+);
 
 /// Engine runtime DLLs that carry the render API imports for a thin stub
 /// executable (for example Unity 2018+ games, where `<Game>.exe` imports only

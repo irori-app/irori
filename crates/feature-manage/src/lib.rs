@@ -144,4 +144,6 @@ pub fn init(cx: &mut gpui_kit::App) {
 }
 
 #[cfg(test)]
+mod pass2_ui_tests;
+#[cfg(test)]
 mod ui_tests;

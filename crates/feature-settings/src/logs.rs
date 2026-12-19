@@ -18,7 +18,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    Anchor, AnyElement, AppContext as _, Context, ElementId, Entity, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, rems,
 };
@@ -26,11 +26,8 @@ use irori_core::{GameId, Paths, task::spawn_blocking};
 use irori_ui::components::PageHeader;
 use irori_ui::i18n::t;
 pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
-use irori_ui::style::{
-    ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible, visible_size,
-};
-use irori_ui::surface::hairline_color;
-use irori_ui::{backend, models};
+use irori_ui::style::{KeyboardFocusable as _, visible_size};
+use irori_ui::{UiColors, backend, models};
 
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog};
 use sources::{LogSource, SourceKind, scan_sources, severity_badge};
@@ -45,6 +42,19 @@ const MIN_RAIL_PANEL_REM: f32 = 58.;
 /// Whether the left sources rail should appear beside [`LogViewer`].
 pub(crate) fn should_show_sources_rail(visible_width: Pixels, rem_size: Pixels) -> bool {
     visible_width - rem_size * SETTINGS_SIDEBAR_REM >= rem_size * MIN_RAIL_PANEL_REM
+}
+
+fn severity_pill((text, bg, fg): (SharedString, Hsla, Hsla)) -> gpui_kit::Div {
+    div()
+        .flex_shrink_0()
+        .px_1p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(bg.opacity(0.15))
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+        .child(text)
 }
 
 /// Settings -> Logs page: diagnostic hub with sources rail and unified viewer.
@@ -162,9 +172,8 @@ impl LogsHubView {
         let Some(src) = self.sources.get(self.active) else {
             return;
         };
-        let path = src.path.clone();
-        let upload_name = src.upload_name.clone();
-        let game_id = src.game_id();
+        let (path, upload_name, game_id) =
+            (src.path.clone(), src.upload_name.clone(), src.game_id());
         self.viewer.update(cx, |v, cx| {
             v.set_source(path, upload_name, game_id, window, cx);
         });
@@ -211,28 +220,15 @@ impl LogsHubView {
     }
 
     fn render_source_picker_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (muted_fg, danger, warning) = (theme.muted_foreground, theme.danger, theme.warning);
-        let danger_fg = legible(
-            danger,
-            &[theme.secondary, theme.background],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let warning_fg = legible(
-            warning,
-            &[theme.secondary, theme.background],
-            TEXT_CONTRAST,
-            cx,
-        );
+        let c = UiColors::of(cx);
         let active = self.sources.get(self.active);
         let active_icon = active.map_or(IconName::Terminal, LogSource::icon);
         let active_title = active
             .map(|s| s.title.clone())
             .unwrap_or_else(|| t("settings.logs.source.app_current"));
         let active_sub = active.and_then(|s| s.subtitle.clone());
-        let active_badge =
-            active.and_then(|s| severity_badge(&s.summary, danger, danger_fg, warning, warning_fg));
+        let active_badge = active
+            .and_then(|s| severity_badge(&s.summary, c.danger, c.danger_fg, c.warning, c.warn_fg));
 
         let hub = cx.entity().clone();
         h_flex()
@@ -257,7 +253,7 @@ impl LogsHubView {
                                 Icon::new(active_icon)
                                     .xsmall()
                                     .flex_shrink_0()
-                                    .text_color(muted_fg),
+                                    .text_color(c.muted),
                             )
                             .child(
                                 div()
@@ -272,29 +268,16 @@ impl LogsHubView {
                                     div()
                                         .flex_shrink_0()
                                         .text_xs()
-                                        .text_color(muted_fg)
+                                        .text_color(c.muted)
                                         .child(sub),
                                 )
                             })
-                            .when_some(active_badge, |row, (text, bg, fg)| {
-                                row.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(bg.opacity(0.15))
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(fg)
-                                        .child(text),
-                                )
-                            })
+                            .when_some(active_badge, |row, b| row.child(severity_pill(b)))
                             .child(
                                 Icon::new(IconName::ChevronDown)
                                     .xsmall()
                                     .flex_shrink_0()
-                                    .text_color(muted_fg),
+                                    .text_color(c.muted),
                             ),
                     )
                     .dropdown_menu(move |mut menu, _, cx| {
@@ -324,11 +307,8 @@ impl LogsHubView {
     }
 
     fn render_log_settings_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (logs_enabled, warning, muted_fg) = {
-            let app = &models(cx).settings.read(cx).app;
-            let theme = cx.theme();
-            (!app.disable_logs, theme.warning, theme.muted_foreground)
-        };
+        let logs_enabled = !models(cx).settings.read(cx).app.disable_logs;
+        let c = UiColors::of(cx);
         let label = t("settings.logs.logging_button");
         Button::new("hub-log-settings")
             .debug_selector(|| "hub-log-settings".into())
@@ -337,7 +317,7 @@ impl LogsHubView {
             .rounded(CAPSULE_RADIUS)
             .accessibility_label(label.clone())
             .tooltip(t("settings.group.logging"))
-            .when(!logs_enabled, |b| b.border_color(warning.opacity(0.55)))
+            .when(!logs_enabled, |b| b.border_color(c.warning.opacity(0.55)))
             .child(
                 h_flex()
                     .items_center()
@@ -345,12 +325,12 @@ impl LogsHubView {
                     .child(Icon::new(IconName::SlidersHorizontal).xsmall())
                     .child(div().text_xs().font_medium().child(label))
                     .when(!logs_enabled, |r| {
-                        r.child(div().flex_none().size_1p5().rounded_full().bg(warning))
+                        r.child(div().flex_none().size_1p5().rounded_full().bg(c.warning))
                     })
                     .child(
                         Icon::new(IconName::ChevronDown)
                             .xsmall()
-                            .text_color(muted_fg),
+                            .text_color(c.muted),
                     ),
             )
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
@@ -392,44 +372,19 @@ impl LogsHubView {
         let actions = self
             .viewer
             .update(cx, |v, cx| v.render_header_actions("hub", cx));
-        let log_opts = self.render_log_settings_menu(cx);
-
         PageHeader::new(t("settings.page.logs"))
-            .action(log_opts)
+            .action(self.render_log_settings_menu(cx))
             .action(actions)
     }
 
     fn render_sources_rail(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = hairline_color(cx);
-        let (muted_bg, muted_fg, active_bg, hover_bg, danger, warning, radius, radius_lg) = {
-            let theme = cx.theme();
-            (
-                theme.muted.opacity(0.55),
-                theme.muted_foreground,
-                theme.list_active,
-                theme.list_hover,
-                theme.danger,
-                theme.warning,
-                theme.radius,
-                theme.radius_lg,
-            )
+        let c = UiColors::of(cx);
+        let (active_bg, hover_bg, radius, radius_lg) = {
+            let th = cx.theme();
+            (th.list_active, th.list_hover, th.radius, th.radius_lg)
         };
-        let danger_fg = legible(
-            danger,
-            &[cx.theme().secondary, cx.theme().background],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let warning_fg = legible(
-            warning,
-            &[cx.theme().secondary, cx.theme().background],
-            TEXT_CONTRAST,
-            cx,
-        );
 
-        let mut app_items = Vec::new();
-        let mut crash_items = Vec::new();
-        let mut game_items = Vec::new();
+        let (mut app_items, mut crash_items, mut game_items) = (Vec::new(), Vec::new(), Vec::new());
         for (ix, src) in self.sources.iter().enumerate() {
             match src.kind {
                 SourceKind::AppCurrent | SourceKind::AppPrevious => app_items.push((ix, src)),
@@ -438,6 +393,21 @@ impl LogsHubView {
             }
         }
 
+        let groups = [
+            (IconName::Terminal, t("settings.logs.group.app"), app_items),
+            (
+                IconName::TriangleAlert,
+                t("settings.logs.group.crashes"),
+                crash_items,
+            ),
+            (
+                IconName::Gamepad2,
+                t("settings.logs.group.games"),
+                game_items,
+            ),
+        ];
+
+        let mut first = true;
         let mut rail = v_flex()
             .id("logs-sources-rail")
             .debug_selector(|| "logs-sources-rail".into())
@@ -449,114 +419,81 @@ impl LogsHubView {
             .gap_1()
             .rounded(radius_lg)
             .border_1()
-            .border_color(border)
-            .bg(muted_bg)
+            .border_color(c.hairline)
+            .bg(c.muted_bg.opacity(0.55))
             .overflow_y_scrollbar();
 
-        let render_group = |icon: IconName,
-                            title: SharedString,
-                            items: Vec<(usize, &LogSource)>,
-                            first: bool,
-                            cx: &mut Context<Self>|
-         -> AnyElement {
-            v_flex()
-                .gap_0p5()
-                .when(!first, |v| v.pt_2())
-                .child(
-                    h_flex()
-                        .px_2()
-                        .pb_0p5()
-                        .gap_1p5()
-                        .items_center()
-                        .child(Icon::new(icon).xsmall().text_color(muted_fg))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(muted_fg)
-                                .child(title),
-                        ),
-                )
-                .children(items.into_iter().map(|(ix, src)| {
-                    let is_active = ix == self.active;
-                    let badge =
-                        severity_badge(&src.summary, danger, danger_fg, warning, warning_fg);
-                    h_flex()
-                        .id(ElementId::Name(format!("log-src-{}", src.id).into()))
-                        .w_full()
-                        .px_2()
-                        .py_1p5()
-                        .gap_2()
-                        .items_center()
-                        .rounded(radius)
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .when(is_active, |d| d.bg(active_bg))
-                        .hover(move |s| s.bg(hover_bg))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_source(ix, window, cx);
-                        }))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_medium()
-                                        .truncate()
-                                        .child(src.title.clone()),
-                                )
-                                .when_some(src.subtitle.clone(), |col, sub| {
-                                    col.child(
-                                        div().text_xs().text_color(muted_fg).truncate().child(sub),
-                                    )
-                                }),
-                        )
-                        .when_some(badge, |r, (badge_text, badge_bg, badge_fg)| {
-                            r.child(
+        for (icon, title, items) in groups {
+            if items.is_empty() {
+                continue;
+            }
+            let is_first = std::mem::replace(&mut first, false);
+            rail = rail.child(
+                v_flex()
+                    .gap_0p5()
+                    .when(!is_first, |v| v.pt_2())
+                    .child(
+                        h_flex()
+                            .px_2()
+                            .pb_0p5()
+                            .gap_1p5()
+                            .items_center()
+                            .child(Icon::new(icon).xsmall().text_color(c.muted))
+                            .child(
                                 div()
-                                    .flex_shrink_0()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(badge_bg.opacity(0.15))
                                     .text_xs()
                                     .font_semibold()
-                                    .text_color(badge_fg)
-                                    .child(badge_text),
+                                    .text_color(c.muted)
+                                    .child(title),
+                            ),
+                    )
+                    .children(items.into_iter().map(|(ix, src)| {
+                        let badge = severity_badge(
+                            &src.summary,
+                            c.danger,
+                            c.danger_fg,
+                            c.warning,
+                            c.warn_fg,
+                        );
+                        h_flex()
+                            .id(ElementId::Name(format!("log-src-{}", src.id).into()))
+                            .w_full()
+                            .px_2()
+                            .py_1p5()
+                            .gap_2()
+                            .items_center()
+                            .rounded(radius)
+                            .cursor_pointer()
+                            .keyboard_focusable(cx)
+                            .when(ix == self.active, |d| d.bg(active_bg))
+                            .hover(move |s| s.bg(hover_bg))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.select_source(ix, window, cx);
+                            }))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_medium()
+                                            .truncate()
+                                            .child(src.title.clone()),
+                                    )
+                                    .when_some(src.subtitle.clone(), |col, sub| {
+                                        col.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(c.muted)
+                                                .truncate()
+                                                .child(sub),
+                                        )
+                                    }),
                             )
-                        })
-                }))
-                .into_any_element()
-        };
-
-        if !app_items.is_empty() {
-            rail = rail.child(render_group(
-                IconName::Terminal,
-                t("settings.logs.group.app"),
-                app_items,
-                true,
-                cx,
-            ));
-        }
-        if !crash_items.is_empty() {
-            rail = rail.child(render_group(
-                IconName::TriangleAlert,
-                t("settings.logs.group.crashes"),
-                crash_items,
-                false,
-                cx,
-            ));
-        }
-        if !game_items.is_empty() {
-            rail = rail.child(render_group(
-                IconName::Gamepad2,
-                t("settings.logs.group.games"),
-                game_items,
-                false,
-                cx,
-            ));
+                            .when_some(badge, |r, b| r.child(severity_pill(b)))
+                    })),
+            );
         }
         rail.into_any_element()
     }
@@ -566,10 +503,9 @@ impl LogsHubView {
         let SourceKind::Crash = src.kind else {
             return None;
         };
-        let theme = cx.theme();
-        let warning_icon = legible(theme.warning, &[theme.background], ICON_CONTRAST, cx);
-        let review_path = src.path.clone();
-        let delete_path = src.path.clone();
+        let c = UiColors::of(cx);
+        let radius = cx.theme().radius;
+        let (review_path, delete_path) = (src.path.clone(), src.path.clone());
         Some(
             h_flex()
                 .w_full()
@@ -577,14 +513,14 @@ impl LogsHubView {
                 .py_1p5()
                 .gap_2()
                 .items_center()
-                .rounded(theme.radius)
+                .rounded(radius)
                 .border_1()
-                .border_color(theme.warning.opacity(0.4))
-                .bg(theme.warning.opacity(0.1))
+                .border_color(c.warning.opacity(0.4))
+                .bg(c.warning.opacity(0.1))
                 .child(
                     Icon::new(IconName::TriangleAlert)
                         .small()
-                        .text_color(warning_icon),
+                        .text_color(c.warn_fg),
                 )
                 .child(
                     div()

@@ -12,11 +12,12 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div,
 };
 use irori_services::hex_patch::{HexBackupState, HexGameStatus, HexPatchMode, HexPatchRecord};
+use irori_ui::UiColors;
+use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
+use irori_ui::style::KeyboardFocusable as _;
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel, neutral_pill_tag, plain_tooltip};
+use crate::widgets::{CAPSULE_RADIUS, group_panel, plain_tooltip};
 
 use super::{BusyOp, HexPatchesPanel, has_restorable_backup};
 
@@ -27,21 +28,8 @@ impl HexPatchesPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let busy = self.busy.is_some();
-        let (muted_fg, primary, success, warning, bg, secondary, mono_font) = {
-            let th = cx.theme();
-            (
-                th.muted_foreground,
-                th.primary,
-                th.success,
-                th.warning,
-                th.background,
-                th.secondary,
-                th.mono_font_family.clone(),
-            )
-        };
-        let border = hairline_color(cx);
-        let warning_fg = legible(warning, &[bg, secondary], TEXT_CONTRAST, cx);
-        let success_fg = legible(success, &[bg, secondary], ICON_CONTRAST, cx);
+        let c = UiColors::of(cx);
+        let mono_font = cx.theme().mono_font_family.clone();
 
         let restorable_count = status
             .entries
@@ -69,11 +57,11 @@ impl HexPatchesPanel {
                 .py_2()
                 .gap_2()
                 .items_center()
-                .bg(warning.opacity(0.12))
+                .bg(c.warning.opacity(0.12))
                 .border_t_1()
-                .border_color(warning.opacity(0.35))
+                .border_color(c.warning.opacity(0.35))
                 .text_xs()
-                .text_color(warning_fg)
+                .text_color(c.warn_fg)
                 .child(Icon::new(IconName::TriangleAlert).xsmall().flex_shrink_0())
                 .child(div().flex_1().min_w_0().child(msg))
         });
@@ -142,9 +130,11 @@ impl HexPatchesPanel {
 
             div()
                 .w_full()
-                .when(ix > 0, |row| row.border_t_1().border_color(border))
-                .when(is_ext, |row| row.bg(warning.opacity(0.06)))
-                .when(!is_ext && is_selected, |row| row.bg(primary.opacity(0.05)))
+                .when(ix > 0, |row| row.border_t_1().border_color(c.hairline))
+                .when(is_ext, |row| row.bg(c.warning.opacity(0.06)))
+                .when(!is_ext && is_selected, |row| {
+                    row.bg(c.primary.opacity(0.05))
+                })
                 .px_3p5()
                 .py_3()
                 .child(
@@ -191,9 +181,9 @@ impl HexPatchesPanel {
                                                     })
                                                     .xsmall()
                                                     .text_color(if is_ext {
-                                                        warning_fg
+                                                        c.warn_fg
                                                     } else {
-                                                        success_fg
+                                                        c.success_fg
                                                     }),
                                                 ),
                                         )
@@ -214,7 +204,7 @@ impl HexPatchesPanel {
                                 fs.entry
                                     .patches
                                     .iter()
-                                    .map(move |p| render_patch_record(p, mono.clone(), muted_fg)),
+                                    .map(move |p| render_patch_record(p, mono.clone(), c.muted)),
                             ),
                         ),
                 )
@@ -222,7 +212,7 @@ impl HexPatchesPanel {
 
         let mut panel = group_panel(cx).overflow_hidden();
         if ext_count > 0 {
-            panel = panel.border_color(warning.opacity(0.55));
+            panel = panel.border_color(c.warning.opacity(0.55));
         }
 
         panel
@@ -242,7 +232,7 @@ impl HexPatchesPanel {
                             .child(
                                 Icon::new(IconName::ShieldCheck)
                                     .small()
-                                    .text_color(if ext_count > 0 { warning_fg } else { primary }),
+                                    .text_color(if ext_count > 0 { c.warn_fg } else { c.primary }),
                             )
                             .child(
                                 div()
@@ -250,7 +240,7 @@ impl HexPatchesPanel {
                                     .font_semibold()
                                     .child(t("settings.hex.backup.title")),
                             )
-                            .child(neutral_pill_tag(status.entries.len().to_string(), cx)),
+                            .child(Pill::neutral(status.entries.len().to_string().into())),
                     )
                     .when(restorable_count > 1, |row| {
                         row.child(
@@ -272,9 +262,9 @@ impl HexPatchesPanel {
             .child(
                 v_flex()
                     .w_full()
-                    .bg(bg.opacity(0.6))
+                    .bg(c.bg.opacity(0.6))
                     .border_t_1()
-                    .border_color(border)
+                    .border_color(c.hairline)
                     .children(rows),
             )
             .into_any_element()

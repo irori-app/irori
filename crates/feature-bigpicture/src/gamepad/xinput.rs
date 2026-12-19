@@ -13,6 +13,11 @@
 //!
 //! When no game is running, the thread parks on its `Condvar` at 0% CPU.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 XInput dynamic library FFI")
+)]
+
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::Arc;
@@ -74,7 +79,10 @@ const XINPUT_1_3: [u16; 14] = [
 
 #[repr(C)]
 #[derive(Default)]
-#[allow(dead_code)] // C ABI layout for `XInputGetStateEx` (ordinal 100).
+#[allow(
+    dead_code,
+    reason = "FFI struct fields match Windows XInput ABI layout"
+)] // C ABI layout for `XInputGetStateEx` (ordinal 100).
 struct XInputGamepadEx {
     w_buttons: u16,
     b_left_trigger: u8,
@@ -87,7 +95,10 @@ struct XInputGamepadEx {
 
 #[repr(C)]
 #[derive(Default)]
-#[allow(dead_code)] // C ABI layout for `XInputGetStateEx` (ordinal 100).
+#[allow(
+    dead_code,
+    reason = "FFI struct fields match Windows XInput ABI layout"
+)] // C ABI layout for `XInputGetStateEx` (ordinal 100).
 struct XInputStateEx {
     dw_packet_number: u32,
     gamepad: XInputGamepadEx,
@@ -204,6 +215,7 @@ fn read_standard() -> [Option<(u16, u8, u8)>; 4] {
     for (slot, entry) in out.iter_mut().enumerate() {
         // SAFETY: XInputGetState writes one XINPUT_STATE into the local.
         let mut state: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        // SAFETY: `slot` is 0..4 and `state` is a valid aligned local pointer for this call.
         if unsafe { XInputGetState(slot as u32, &mut state) } == 0 {
             *entry = Some((
                 state.Gamepad.wButtons,

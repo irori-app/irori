@@ -28,6 +28,7 @@ pub use when_done::{
     DownloadCommand, download_command_keywords, download_commands, keep_on, run_download_command,
 };
 
+use std::sync::Arc;
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 use gpui_kit::assets::IconName;
@@ -35,15 +36,19 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, ExternalPaths, FocusHandle, Focusable,
+    AnyElement, App, Context, Div, ElementId, Entity, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    Styled as _, Subscription, Task, Window, canvas, div, px, rems,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas,
+    div, px, rems,
 };
 use irori_core::util::unix_now;
+use irori_core::{GameId, GameInfo};
 use irori_services::{AppUpdateStatus, SelfInstall, WebDownloadId, WebDownloadState};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
+use irori_ui::components::{GameCover, StoreBadge};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models};
+use irori_ui::theme::UiColors;
+use irori_ui::{Route, backend, models, navigate};
 
 use crate::{DOWNLOADS_CONTEXT, format};
 pub(crate) use queue::{Estimates, HistoryFilter, QueuePresentation, Step};
@@ -51,14 +56,68 @@ use speed::{SPEED_SAMPLES, SpeedHistory};
 
 /// Bordered card container without inner padding so list rows can stretch
 /// flush with full-width hairlines between them.
-pub(super) fn list_card(cx: &App) -> gpui_kit::Div {
-    let theme = cx.theme();
+pub(super) fn list_card(cx: &App) -> Div {
+    let c = UiColors::of(cx);
     v_flex()
-        .rounded(theme.radius_lg)
+        .rounded(cx.theme().radius_lg)
         .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
-        .bg(theme.secondary)
+        .border_color(c.hairline)
+        .bg(c.secondary)
         .overflow_hidden()
+}
+
+/// Shared hairline-separated list row shell with hover wash.
+pub(super) fn list_row(id: ElementId, ix: usize, c: &UiColors) -> Stateful<Div> {
+    let hover = c.muted_bg.opacity(0.35);
+    h_flex()
+        .id(id)
+        .gap_3()
+        .px_4()
+        .py_3()
+        .items_center()
+        .when(ix > 0, |d| d.border_t_1().border_color(c.hairline))
+        .hover(move |s| s.bg(hover))
+}
+
+/// Clickable game cover + title + store badge + subtitle body shared across
+/// queue, game-updates, and store-history rows.
+pub(super) fn game_row_body(
+    open_id: ElementId,
+    debug_sel: Option<String>,
+    game_id: GameId,
+    game: Arc<GameInfo>,
+    title: String,
+    subtitle: AnyElement,
+    extra: Option<AnyElement>,
+) -> AnyElement {
+    let runner = game_id.runner;
+    h_flex()
+        .id(open_id)
+        .when_some(debug_sel, |el, sel| el.debug_selector(move || sel.clone()))
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap_3()
+        .cursor_pointer()
+        .on_click(move |_, _, cx| navigate(Route::Game(game_id.clone()), cx))
+        .child(GameCover::new(game).width(rems(3.5)))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .min_w_0()
+                        .child(div().text_base().font_semibold().truncate().child(title))
+                        .child(StoreBadge::new(runner).medium()),
+                )
+                .child(subtitle)
+                .children(extra),
+        )
+        .into_any_element()
 }
 
 /// Uniform-height wrapper for Downloads section headers so side-by-side Bento

@@ -7,7 +7,35 @@ body:
     attributes:
       value: |
         Start with the real friction you hit, not an implementation spec.
-        Skim [`CONTRIBUTING.md`](https://github.com/irori-app/irori/blob/main/CONTRIBUTING.md) and [`AGENTS.md`](https://github.com/irori-app/irori/blob/main/AGENTS.md) so the idea fits Irori's native GPUI design and scope.
+        Skim [`docs/FEATURE_MAP.md`](https://github.com/irori-app/irori/blob/main/docs/FEATURE_MAP.md), [`CONTRIBUTING.md`](https://github.com/irori-app/irori/blob/main/CONTRIBUTING.md), and [`AGENTS.md`](https://github.com/irori-app/irori/blob/main/AGENTS.md) first so the request names the right screen/store and does not duplicate existing behavior.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Store or component
+      options:
+        - Steam
+        - Epic Games
+        - GOG
+        - Amazon Games
+        - itch.io
+        - Xbox / Microsoft Store
+        - PlayStation Network
+        - ZOOM Platform
+        - PC Recompilations (Recomp)
+        - Emulators / ROM library
+        - Third-party launchers (Battle.net / EA / Ubisoft / Rockstar)
+        - Lutris scripts / Launcher imports
+        - Sideloaded apps
+        - Mods / PC Mod Store / OptiScaler / ReShade
+        - Game Sandbox (Linux / Windows)
+        - Saves / Cloud Sync / Sunshine
+        - Downloads / Direct links / BitTorrent
+        - News / Deals
+        - Library / UI / Big Picture / Controller / Settings
+        - Performance / Memory / CPU
+        - Other
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:
@@ -22,6 +50,16 @@ body:
       description: Cover desktop and Big Picture (mouse/keyboard and gamepad) across `16:10`, `16:9`, `21:9`, and `32:9` screens.
     validations:
       required: true
+  - type: textarea
+    id: acceptance_and_scope
+    attributes:
+      label: Verifiable acceptance criteria and non-goals (optional)
+      description: Concrete ways to verify the feature works and what this request should not change. Helpful if a contributor or AI coding agent picks this up.
+      placeholder: |
+        Acceptance criteria:
+        - ...
+        Out of scope:
+        - ...
   - type: textarea
     id: alternatives
     attributes:

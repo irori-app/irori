@@ -1,41 +1,34 @@
 //! The LaunchBox panel of Advanced -> Artwork & metadata, directly under the
 //! `iroriLaunchBox` toggle: displays the stored game list size as a compact
 //! status strip and, while the switch is off with a list still on disk, offers
-//! a confirmed 1-click remove button. When the switch is off and nothing is
-//! stored, the parent form hides this row so no empty box wastes space.
+//! a confirmed 1-click remove button.
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex,
-};
+use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div,
 };
 use irori_core::util::format_bytes;
 use irori_emulation::EmulationStore;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::surface::surface_inset;
+use irori_ui::theme::UiColors;
 
-use crate::widgets::{
-    CAPSULE_RADIUS, ConfirmDialogSpec, muted, neutral_pill_tag, open_confirm_dialog,
-    semantic_pill_tag,
-};
+use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, muted, open_confirm_dialog};
 
-/// Whether the LaunchBox storage row should be shown in compact App Settings.
-/// Turning the switch off with no stored list leaves nothing to manage.
 pub(crate) fn should_show_row(enabled: bool, stored: Option<Option<u64>>) -> bool {
     enabled || matches!(stored, Some(Some(_)))
 }
 
 pub(crate) struct LaunchBoxPanel {
     store: Arc<EmulationStore>,
-    /// `None` until measured off the UI thread; `Some(None)` when nothing is
-    /// stored.
     stored: Option<Option<u64>>,
     removing: bool,
     _subscriptions: Vec<Subscription>,
@@ -48,17 +41,14 @@ impl LaunchBoxPanel {
             store,
             stored: None,
             removing: false,
-            // The switch above the panel reaches the settings model.
             _subscriptions: vec![cx.observe(&settings, |this, _, cx| this.measure(cx))],
         };
         this.measure(cx);
         this
     }
 
-    /// Whether this panel currently has actionable or active status to display.
     pub(crate) fn has_visible_content(&self, cx: &App) -> bool {
-        let on = models(cx).settings.read(cx).app.launchbox;
-        should_show_row(on, self.stored)
+        should_show_row(models(cx).settings.read(cx).app.launchbox, self.stored)
     }
 
     fn measure(&mut self, cx: &mut Context<Self>) {
@@ -76,8 +66,7 @@ impl LaunchBoxPanel {
     }
 
     fn confirm_remove(&mut self, size: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let this = cx.entity().downgrade();
-        let size = format_bytes(size);
+        let (this, size) = (cx.entity().downgrade(), format_bytes(size));
         open_confirm_dialog(
             ConfirmDialogSpec {
                 id_prefix: "launchbox-remove",
@@ -88,7 +77,7 @@ impl LaunchBoxPanel {
                 danger: true,
             },
             move |window, cx| {
-                this.update(cx, |this, cx| this.remove(window, cx)).ok();
+                let _ = this.update(cx, |this, cx| this.remove(window, cx));
             },
             window,
             cx,
@@ -122,42 +111,34 @@ impl LaunchBoxPanel {
 
 impl Render for LaunchBoxPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let on = models(cx).settings.read(cx).app.launchbox;
-        let theme = cx.theme();
-        let subpanel = || {
-            irori_ui::surface::surface_inset(cx)
-                .flex()
-                .flex_col()
-                .w_full()
-                .px_3()
-                .py_2p5()
-                .gap_2()
-        };
+        let (on, c) = (models(cx).settings.read(cx).app.launchbox, UiColors::of(cx));
+        let box_panel = surface_inset(cx)
+            .flex()
+            .flex_col()
+            .w_full()
+            .px_3()
+            .py_2p5()
+            .gap_2();
         let Some(stored) = self.stored else {
-            return subpanel().child(muted(t("settings.launchbox.looking"), cx));
+            return box_panel.child(muted(t("settings.launchbox.looking"), cx));
         };
-        let badge = match stored {
-            Some(size) => semantic_pill_tag(
-                t_args(
-                    "settings.launchbox.stored_badge",
-                    &[("size", &format_bytes(size))],
-                ),
-                theme.info,
-                cx,
-            )
-            .into_any_element(),
-            None => {
-                neutral_pill_tag(t("settings.launchbox.not_stored_badge"), cx).into_any_element()
+        let (badge, text) = match stored {
+            Some(size) => {
+                let sz = format_bytes(size);
+                (
+                    Pill::tonal(
+                        t_args("settings.launchbox.stored_badge", &[("size", &sz)]),
+                        PillTone::Info,
+                    ),
+                    t_args("settings.launchbox.stored", &[("size", &sz)]),
+                )
             }
-        };
-        let text = match stored {
-            Some(size) => t_args(
-                "settings.launchbox.stored",
-                &[("size", &format_bytes(size))],
+            None => (
+                Pill::neutral(t("settings.launchbox.not_stored_badge")),
+                t("settings.launchbox.none"),
             ),
-            None => t("settings.launchbox.none"),
         };
-        subpanel()
+        box_panel
             .child(
                 h_flex()
                     .gap_2()
@@ -186,7 +167,7 @@ impl Render for LaunchBoxPanel {
                 body.child(
                     div()
                         .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .text_color(c.muted)
                         .child(t("settings.launchbox.off_hint")),
                 )
             })

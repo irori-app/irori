@@ -2,6 +2,11 @@
 //! Explorer and the file's properties show them, and signing services can
 //! read who the program is from.
 
+#![cfg_attr(
+    windows,
+    expect(clippy::expect_used, reason = "build.rs fails fast on icon embed")
+)]
+
 fn main() {
     #[cfg(windows)]
     windows::embed("irori-sign-in.exe", "Irori store sign-in window");

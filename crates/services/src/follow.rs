@@ -216,7 +216,10 @@ pub(crate) struct Handoff {
     /// Unix time a second before the program started; descendants started
     /// earlier are other programs that reused a pid.
     // Only Windows looks for descendants; Unix has the process group.
-    #[cfg_attr(unix, allow(dead_code))]
+    #[cfg_attr(
+        unix,
+        allow(dead_code, reason = "used only under the complementary cfg target")
+    )]
     since: u64,
     /// Every pid known to belong to the game, alive or not, so the children
     /// of a step that already exited are still found.
@@ -379,7 +382,10 @@ pub(crate) fn pid_or_group_wait(pid: u32, handoff: &Arc<Handoff>) -> Option<Wait
 /// A process as the descendant search sees it.
 #[derive(Debug, Clone, Copy)]
 // Used on Windows; the selection itself is tested everywhere.
-#[cfg_attr(unix, allow(dead_code))]
+#[cfg_attr(
+    unix,
+    allow(dead_code, reason = "used only under the complementary cfg target")
+)]
 pub(crate) struct Proc {
     pub pid: u32,
     pub parent: Option<u32>,
@@ -394,7 +400,10 @@ pub(crate) struct Proc {
 /// that has since exited are still found, and a pid another program reuses
 /// later doesn't count.
 // Used on Windows; the selection itself is tested everywhere.
-#[cfg_attr(unix, allow(dead_code))]
+#[cfg_attr(
+    unix,
+    allow(dead_code, reason = "used only under the complementary cfg target")
+)]
 pub(crate) fn descendants(
     table: &[Proc],
     known: &mut HashMap<u32, Option<u64>>,

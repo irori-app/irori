@@ -131,7 +131,11 @@ impl Registry {
                 if rest.is_empty() || rest.contains('\\') {
                     return None;
                 }
-                Some(k.path[k.path.len() - rest.len()..].to_string())
+                Some(
+                    k.path
+                        .get(k.path.len().checked_sub(rest.len())?..)?
+                        .to_string(),
+                )
             })
             .collect();
         names.sort_by_key(|n| n.to_ascii_lowercase());
@@ -259,7 +263,7 @@ fn parse_quoted(s: &str) -> Option<(String, &str)> {
     let mut chars = s.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
         match c {
-            '"' => return Some((out, &s[i + 1..])),
+            '"' => return Some((out, s.get(i + 1..)?)),
             '\\' => {
                 let (_, e) = chars.next()?;
                 match e {

@@ -2,21 +2,354 @@
 
 use super::*;
 
+impl SetupGuide {
+    fn render_pending_emulators(
+        &self,
+        choices: &[(String, usize, Option<EngineRef>, bool)],
+        host: Host,
+        has_fp: bool,
+        c: &UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let pending: Vec<_> = choices
+            .iter()
+            .filter(|(_, _, ch, ready)| !*ready || self.choice_progress(ch.as_ref(), cx).is_some())
+            .collect();
+        if pending.is_empty() {
+            return None;
+        }
+        let rows: Vec<AnyElement> = pending
+            .into_iter()
+            .map(|(system, count, choice, ready)| {
+                let name = system_name(system);
+                let progress = self.choice_progress(choice.as_ref(), cx);
+                let row_install = (!*ready && progress.is_none())
+                    .then(|| {
+                        let ch = choice.as_ref()?;
+                        let st = self
+                            .statuses
+                            .as_ref()?
+                            .iter()
+                            .find(|s| s.manifest.id == ch.engine)?;
+                        can_install_choice(ch, st, host, has_fp)
+                            .then(|| (ch.clone(), st.is_installed()))
+                    })
+                    .flatten();
+                let state: AnyElement = if let Some(pct) = progress {
+                    h_flex()
+                        .gap_1p5()
+                        .items_center()
+                        .child(Spinner::new().xsmall())
+                        .when_some(pct, |r, p| {
+                            r.child(muted_xs(
+                                t_args(
+                                    "manage.emulators.progress.percent",
+                                    &[("percent", &format!("{p:.0}"))],
+                                ),
+                                cx,
+                            ))
+                        })
+                        .into_any_element()
+                } else if *ready {
+                    semantic_pill(t("manage.emulators.system.ready"), c.success, cx)
+                        .into_any_element()
+                } else if let Some((ch, eng_inst)) = row_install {
+                    btn(
+                        ElementId::Name(format!("setup-install-{system}").into()),
+                        t("manage.emulators.install"),
+                    )
+                    .outline()
+                    .icon(IconName::Download)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        install_choice(&ch, eng_inst, cx);
+                        this.ensure_ticker(window, cx);
+                    }))
+                    .into_any_element()
+                } else {
+                    neutral_pill(t("manage.setup.emulators.to_install"), cx).into_any_element()
+                };
+                let engine = choice.as_ref().map(choice_name).unwrap_or_default();
+                let closed_source = choice
+                    .as_ref()
+                    .and_then(|ch| irori_engines::engine(&ch.engine))
+                    .is_some_and(|m| m.is_closed_source());
+                let meta = if *count == 1 {
+                    t_args("manage.setup.emulators.row_one", &[("engine", &engine)])
+                } else {
+                    t_args(
+                        "manage.setup.emulators.row_other",
+                        &[("count", &count.to_string()), ("engine", &engine)],
+                    )
+                };
+                h_flex()
+                    .id(ElementId::Name(format!("setup-{system}").into()))
+                    .gap_3()
+                    .py_2()
+                    .px_3()
+                    .items_center()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .gap_1p5()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .child(div().text_sm().font_medium().truncate().child(name))
+                                    .when(closed_source, |r| {
+                                        r.child(neutral_pill(
+                                            t("manage.emulators.tag.closed_source"),
+                                            cx,
+                                        ))
+                                    }),
+                            )
+                            .child(muted_xs(meta, cx).truncate()),
+                    )
+                    .child(state)
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            v_flex()
+                .pt_2p5()
+                .border_t_1()
+                .border_color(c.hairline)
+                .child(
+                    SectionCard::new()
+                        .first(true)
+                        .title(t("manage.setup.emulators.heading"))
+                        .header_trailing(info_tip(
+                            "setup-emulators-tip",
+                            t("manage.setup.emulators.intro"),
+                            cx,
+                        ))
+                        .rows(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_bios_section(
+        &self,
+        counts: &BTreeMap<String, usize>,
+        c: &UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let bios_rows: Vec<AnyElement> = counts
+            .keys()
+            .filter_map(|system| {
+                let status = self.bios.get(system)?;
+                if !matches!(
+                    status.state,
+                    SystemState::Missing | SystemState::Unrecognized
+                ) {
+                    return None;
+                }
+                let (_, text) = bios_line(status)?;
+                let name = system_name(system);
+                let open_btn = btn(
+                    ElementId::Name(format!("setup-bios-open-{system}").into()),
+                    t("manage.emulators.card.bios"),
+                )
+                .outline()
+                .icon(IconName::Cpu)
+                .disabled(self.scanning)
+                .on_click(|_, window, cx| {
+                    close_then_open(window, cx, |w, cx| {
+                        crate::emulators::bios_dialog::open_bios_dialog(w, cx);
+                    });
+                });
+                Some(
+                    h_flex()
+                        .id(ElementId::Name(format!("setup-bios-{system}").into()))
+                        .gap_2()
+                        .py_2()
+                        .px_3()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(label_xs(name))
+                                .child(
+                                    div().text_xs().text_color(c.warn_fg).truncate().child(text),
+                                ),
+                        )
+                        .child(open_btn)
+                        .into_any_element(),
+                )
+            })
+            .collect();
+        if bios_rows.is_empty() {
+            return None;
+        }
+        let detected = self
+            .detected_bios
+            .iter()
+            .find(|det| {
+                counts.keys().any(|sys_id| {
+                    det.systems.contains(sys_id)
+                        && self
+                            .bios
+                            .get(sys_id)
+                            .is_some_and(|b| b.state != SystemState::Ready)
+                })
+            })
+            .cloned();
+        Some(
+            v_flex()
+                .gap_2()
+                .pt_2p5()
+                .border_t_1()
+                .border_color(c.hairline)
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(caption(t("manage.emulators.bios.dialog_title"), cx))
+                        .child(info_tip(
+                            "setup-bios-tip",
+                            t("manage.emulators.bios.description"),
+                            cx,
+                        )),
+                )
+                .when_some(detected, |col, det| {
+                    let label = detected_bios_label(&det, 3);
+                    let action = btn(
+                        "setup-use-detected-bios",
+                        t("manage.emulators.bios.use_detected"),
+                    )
+                    .primary()
+                    .disabled(self.scanning)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.apply_detected_bios(det.clone(), window, cx)
+                    }))
+                    .into_any_element();
+                    col.child(status_banner_card(
+                        "setup-detected-bios-banner",
+                        IconName::FolderSearch,
+                        c.info,
+                        None,
+                        label,
+                        Some(action),
+                        cx,
+                    ))
+                })
+                .child(SectionCard::new().rows(bios_rows))
+                .into_any_element(),
+        )
+    }
+
+    fn render_found_box(
+        &self,
+        entries: &[(String, PathBuf)],
+        selected_paths: Vec<PathBuf>,
+        c: &UiColors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut sys_counts: HashMap<&str, usize> = HashMap::new();
+        for (sys_id, _) in entries {
+            *sys_counts.entry(sys_id.as_str()).or_insert(0) += 1;
+        }
+        let checkboxes: Vec<AnyElement> = entries
+            .iter()
+            .enumerate()
+            .map(|(ix, (sys_id, path))| {
+                let base = system_name(sys_id);
+                let src_lbl = self.found_source_label(path);
+                let label = if sys_counts.get(sys_id.as_str()).copied().unwrap_or(0) > 1 {
+                    let tag = src_lbl
+                        .as_ref()
+                        .map(|s| s.to_string())
+                        .or_else(|| {
+                            path.parent()
+                                .and_then(|p| p.file_name())
+                                .map(|n| n.to_string_lossy().into_owned())
+                        })
+                        .unwrap_or_else(|| path.display().to_string());
+                    format!("{base} ({tag})")
+                } else {
+                    base
+                };
+                let tip: SharedString = match src_lbl {
+                    Some(src) => format!("{src} · {}", path.display()).into(),
+                    None => path.display().to_string().into(),
+                };
+                let toggle_path = path.clone();
+                div()
+                    .id(ElementId::Name(format!("setup-found-wrap-{ix}").into()))
+                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                    .child(
+                        Checkbox::new(SharedString::from(format!("setup-found-sys-{ix}")))
+                            .label(label)
+                            .checked(!self.excluded_found.contains(path))
+                            .disabled(self.scanning)
+                            .on_change(cx.listener(move |this, on: &bool, _, cx| {
+                                if *on {
+                                    this.excluded_found.remove(&toggle_path);
+                                } else {
+                                    this.excluded_found.insert(toggle_path.clone());
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let found_systems = entries.len();
+        let add_btn = btn("setup-add-found", t("manage.setup.folders.add_found"))
+            .debug_selector(|| "setup-add-found".into())
+            .primary()
+            .disabled(self.scanning || self.selected_found_paths().is_empty())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.add_folders(selected_paths.clone(), window, cx);
+            }));
+
+        v_flex()
+            .gap_2()
+            .p_3()
+            .rounded(cx.theme().radius)
+            .bg(c.info.opacity(0.09))
+            .border_1()
+            .border_color(c.info.opacity(0.32))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .items_center()
+                            .child(Icon::new(IconName::FolderSearch).small().text_color(c.info))
+                            .child(
+                                label_xs(if found_systems == 1 {
+                                    t("manage.rom_sources.found_one")
+                                } else {
+                                    t_args(
+                                        "manage.rom_sources.found_other",
+                                        &[("count", &found_systems.to_string())],
+                                    )
+                                })
+                                .flex_1()
+                                .min_w_0(),
+                            ),
+                    )
+                    .child(add_btn),
+            )
+            .child(h_flex().gap_3().flex_wrap().children(checkboxes))
+            .into_any_element()
+    }
+}
+
 impl Render for SetupGuide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let radius = theme.radius;
-        let radius_lg = theme.radius_lg;
-        let bg = theme.background;
-        let secondary = theme.secondary;
-        let warning = theme.warning;
-        let success = theme.success;
-        let info = theme.info;
-        let warn_fg = legible(warning, &[secondary, bg], TEXT_CONTRAST, cx);
-        let success_fg = legible(success, &[secondary, bg], TEXT_CONTRAST, cx);
-
+        let c = UiColors::of(cx);
         if self.language.changed() {
             self.folder_selects.clear();
         }
@@ -36,10 +369,10 @@ impl Render for SetupGuide {
         let choices = self.choices(cx);
         let missing_count = choices
             .iter()
-            .filter(|(_, _, c, ready)| c.is_some() && !*ready)
+            .filter(|(_, _, ch, ready)| ch.is_some() && !*ready)
             .count();
         let any_installing = !self.ops.read(cx).running.is_empty();
-        let found_add_entries = self
+        let found_add = self
             .found
             .as_ref()
             .map(|f| f.add.clone())
@@ -49,423 +382,49 @@ impl Render for SetupGuide {
             .as_ref()
             .map(|f| f.unplayable.clone())
             .unwrap_or_default();
-        let found_systems = found_add_entries.len();
         let selected_found = self.selected_found_paths();
-        let host = Host::current();
-        let has_fp = irori_engines::flatpak::is_available();
+        let emulators_section = self.render_pending_emulators(
+            &choices,
+            Host::current(),
+            irori_engines::flatpak::is_available(),
+            &c,
+            cx,
+        );
+        let bios_section = self.render_bios_section(&counts, &c, cx);
 
-        let bios_rows: Vec<AnyElement> = counts
-            .keys()
-            .filter_map(|system| {
-                let status = self.bios.get(system)?;
-                if !matches!(
-                    status.state,
-                    SystemState::Missing | SystemState::Unrecognized
-                ) {
-                    return None;
-                }
-                let (_, text) = bios_line(status)?;
-                let name = systems::get(system).map_or(system.clone(), |s| s.name.clone());
-                Some(
-                    h_flex()
-                        .id(ElementId::Name(format!("setup-bios-{system}").into()))
-                        .gap_2()
-                        .py_2()
-                        .px_3()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(div().text_xs().font_semibold().truncate().child(name))
-                                .child(div().text_xs().text_color(warn_fg).truncate().child(text)),
-                        )
-                        .child(
-                            Button::new(ElementId::Name(
-                                format!("setup-bios-open-{system}").into(),
-                            ))
-                            .outline()
-                            .xsmall()
-                            .rounded(PILL)
-                            .icon(IconName::Cpu)
-                            .label(t("manage.emulators.card.bios"))
-                            .disabled(self.scanning)
-                            .on_click(|_, window, cx| {
-                                let handle = window.window_handle();
-                                window.close_dialog(cx);
-                                cx.defer(move |cx| {
-                                    let _ = handle.update(cx, |_, window, cx| {
-                                        crate::emulators::bios_dialog::open_bios_dialog(window, cx);
-                                    });
-                                });
-                            }),
-                        )
-                        .into_any_element(),
-                )
-            })
-            .collect();
-
-        let rem = window.rem_size();
-        let max_body_h = (visible_size(window).height - rem * 15.).max(rem * 12.);
-
-        let pending_choices: Vec<&(String, usize, Option<EngineRef>, bool)> = choices
-            .iter()
-            .filter(|(_, _, choice, ready)| {
-                !*ready || self.choice_progress(choice.as_ref(), cx).is_some()
-            })
-            .collect();
-        let emulators_section = (!pending_choices.is_empty()).then(|| {
-            let rows: Vec<AnyElement> = pending_choices
-                .into_iter()
-                .map(|(system, count, choice, ready)| {
-                    let name = systems::get(system).map_or(system.clone(), |s| s.name.clone());
-                    let progress = self.choice_progress(choice.as_ref(), cx);
-                    let row_install: Option<(EngineRef, bool)> = (!*ready && progress.is_none())
-                        .then(|| {
-                            let c = choice.as_ref()?;
-                            let st = self
-                                .statuses
-                                .as_ref()?
-                                .iter()
-                                .find(|s| s.manifest.id == c.engine)?;
-                            let can_dl = can_install_engine(&st.manifest, host, has_fp)
-                                || (c.core.is_some() && st.is_installed());
-                            can_dl.then(|| (c.clone(), st.is_installed()))
-                        })
-                        .flatten();
-                    let state: AnyElement = if let Some(pct) = progress {
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .child(Spinner::new().xsmall())
-                            .when_some(pct, |r, p| {
-                                r.child(div().text_xs().text_color(muted).child(t_args(
-                                    "manage.emulators.progress.percent",
-                                    &[("percent", &format!("{p:.0}"))],
-                                )))
-                            })
-                            .into_any_element()
-                    } else if *ready {
-                        semantic_pill(t("manage.emulators.system.ready"), success, cx)
-                            .into_any_element()
-                    } else if let Some((c, eng_inst)) = row_install {
-                        Button::new(ElementId::Name(format!("setup-install-{system}").into()))
-                            .outline()
-                            .xsmall()
-                            .rounded(PILL)
-                            .icon(IconName::Download)
-                            .label(t("manage.emulators.install"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                install_choice(&c, eng_inst, cx);
-                                this.ensure_ticker(window, cx);
-                            }))
-                            .into_any_element()
-                    } else {
-                        neutral_pill(t("manage.setup.emulators.to_install"), cx).into_any_element()
-                    };
-                    let engine = choice.as_ref().map(choice_name).unwrap_or_default();
-                    let closed_source = choice
-                        .as_ref()
-                        .and_then(|c| irori_engines::engine(&c.engine))
-                        .is_some_and(|m| m.is_closed_source());
-                    let meta = if *count == 1 {
-                        t_args("manage.setup.emulators.row_one", &[("engine", &engine)])
-                    } else {
-                        t_args(
-                            "manage.setup.emulators.row_other",
-                            &[("count", &count.to_string()), ("engine", &engine)],
-                        )
-                    };
-                    h_flex()
-                        .id(ElementId::Name(format!("setup-{system}").into()))
-                        .gap_3()
-                        .py_2()
-                        .px_3()
-                        .items_center()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    h_flex()
-                                        .gap_1p5()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .child(div().text_sm().font_medium().truncate().child(name))
-                                        .when(closed_source, |r| {
-                                            r.child(neutral_pill(
-                                                t("manage.emulators.tag.closed_source"),
-                                                cx,
-                                            ))
-                                        }),
-                                )
-                                .child(div().text_xs().text_color(muted).truncate().child(meta)),
-                        )
-                        .child(state)
-                        .into_any_element()
-                })
-                .collect();
-            let list = crate::common::divided_list(rows, cx);
-            v_flex()
-                .gap_2()
-                .pt_2p5()
-                .border_t_1()
-                .border_color(hairline)
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(caption(t("manage.setup.emulators.heading"), cx))
-                        .child(info_tip(
-                            "setup-emulators-tip",
-                            t("manage.setup.emulators.intro"),
-                            cx,
-                        )),
-                )
-                .child(list)
-        });
-
-        let matching_detected_bios: Option<DetectedBiosFolder> = self
-            .detected_bios
-            .iter()
-            .find(|det| {
-                counts.keys().any(|sys_id| {
-                    det.systems.contains(sys_id)
-                        && self
-                            .bios
-                            .get(sys_id)
-                            .is_some_and(|b| b.state != SystemState::Ready)
-                })
-            })
-            .cloned();
-
-        let bios_section = (!bios_rows.is_empty()).then(|| {
-            let list = crate::common::divided_list(bios_rows, cx);
-            v_flex()
-                .gap_2()
-                .pt_2p5()
-                .border_t_1()
-                .border_color(hairline)
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(caption(t("manage.emulators.bios.dialog_title"), cx))
-                        .child(info_tip(
-                            "setup-bios-tip",
-                            t("manage.emulators.bios.description"),
-                            cx,
-                        )),
-                )
-                .when_some(matching_detected_bios, |col, det| {
-                    let sys_names: Vec<String> = det
-                        .systems
-                        .iter()
-                        .take(3)
-                        .map(|id| {
-                            systems::get(id)
-                                .map(|s| s.short.clone())
-                                .unwrap_or_else(|| id.clone())
-                        })
-                        .collect();
-                    let label = t_args(
-                        "manage.emulators.bios.detected_found",
-                        &[("source", &det.label), ("systems", &sys_names.join(", "))],
-                    );
-                    let action = Button::new("setup-use-detected-bios")
-                        .primary()
-                        .xsmall()
-                        .rounded(PILL)
-                        .label(t("manage.emulators.bios.use_detected"))
-                        .disabled(self.scanning)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.apply_detected_bios(det.clone(), window, cx)
-                        }))
-                        .into_any_element();
-                    col.child(crate::common::status_banner_card(
-                        "setup-detected-bios-banner",
-                        IconName::FolderSearch,
-                        info,
-                        None,
-                        label,
-                        Some(action),
-                        cx,
-                    ))
-                })
-                .child(list)
-        });
-
-        let add_folder_primary = games == 0 && found_add_entries.is_empty();
-        let is_empty_state = folder_rows.is_empty()
-            && found_add_entries.is_empty()
+        let is_empty = folder_rows.is_empty()
+            && found_add.is_empty()
             && found_unplayable.is_empty()
             && choices.is_empty()
             && !self.scanning;
+        let scanning = self.scanning;
+        let add_folder_btn = |primary: bool, small: bool, cx: &mut Context<Self>| {
+            btn("setup-add-folder", t("manage.emulators.folders.add"))
+                .debug_selector(|| "setup-add-folder".into())
+                .map(|b| if primary { b.primary() } else { b.outline() })
+                .when(small, |b| b.small())
+                .icon(IconName::FolderPlus)
+                .disabled(scanning)
+                .on_click(cx.listener(|this, _, window, cx| this.pick_rom_folders(window, cx)))
+        };
 
-        let folders_body: AnyElement = if is_empty_state {
-            v_flex()
+        let folders_body: AnyElement = if is_empty {
+            let add_btn = add_folder_btn(true, true, cx).into_any_element();
+            surface_box(cx)
                 .w_full()
-                .items_center()
-                .gap_3()
-                .py_6()
-                .px_5()
-                .rounded(radius_lg)
-                .border_1()
-                .border_color(hairline)
-                .bg(secondary)
-                .child(
-                    div()
-                        .size_10()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(bg)
-                        .border_1()
-                        .border_color(hairline)
-                        .child(Icon::new(IconName::Joystick).small().text_color(muted)),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .text_center()
-                        .child(t("manage.setup.folders.intro")),
-                )
-                .child(
-                    Button::new("setup-add-folder")
-                        .debug_selector(|| "setup-add-folder".into())
-                        .small()
-                        .primary()
-                        .rounded(PILL)
-                        .icon(IconName::FolderPlus)
-                        .label(t("manage.emulators.folders.add"))
-                        .disabled(self.scanning)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.pick_rom_folders(window, cx)),
-                        ),
-                )
+                .child(inline_empty_state(
+                    IconName::Joystick,
+                    t("manage.setup.folders.intro"),
+                    Some(add_btn),
+                    cx,
+                ))
                 .into_any_element()
         } else {
-            let has_folders = !folder_rows.is_empty();
-            let folders_list = has_folders.then(|| crate::common::divided_list(folder_rows, cx));
-            let mut sys_occurrences: HashMap<&str, usize> = HashMap::new();
-            for (sys_id, _) in &found_add_entries {
-                *sys_occurrences.entry(sys_id.as_str()).or_insert(0) += 1;
-            }
-            let found_checkboxes: Vec<AnyElement> = found_add_entries
-                .iter()
-                .enumerate()
-                .map(|(ix, (sys_id, path))| {
-                    let base_name = systems::get(sys_id)
-                        .map(|s| s.name.clone())
-                        .unwrap_or_else(|| sys_id.clone());
-                    let source_lbl = self.found_source_label(path);
-                    let label = if sys_occurrences.get(sys_id.as_str()).copied().unwrap_or(0) > 1 {
-                        let tag = source_lbl
-                            .as_ref()
-                            .map(|s| s.to_string())
-                            .or_else(|| {
-                                path.parent()
-                                    .and_then(|p| p.file_name())
-                                    .map(|n| n.to_string_lossy().into_owned())
-                            })
-                            .unwrap_or_else(|| path.display().to_string());
-                        format!("{base_name} ({tag})")
-                    } else {
-                        base_name
-                    };
-                    let tip: SharedString = match source_lbl {
-                        Some(src) => format!("{src} · {}", path.display()).into(),
-                        None => path.display().to_string().into(),
-                    };
-                    let checked = !self.excluded_found.contains(path);
-                    let toggle_path = path.clone();
-                    div()
-                        .id(ElementId::Name(format!("setup-found-wrap-{ix}").into()))
-                        .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
-                        .child(
-                            Checkbox::new(SharedString::from(format!("setup-found-sys-{ix}")))
-                                .label(label)
-                                .checked(checked)
-                                .disabled(self.scanning)
-                                .on_change(cx.listener(move |this, on: &bool, _, cx| {
-                                    if *on {
-                                        this.excluded_found.remove(&toggle_path);
-                                    } else {
-                                        this.excluded_found.insert(toggle_path.clone());
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                        .into_any_element()
-                })
-                .collect();
-
+            let add_primary = games == 0 && found_add.is_empty();
             v_flex()
                 .gap_3()
-                .when(!found_add_entries.is_empty(), |d| {
-                    let paths = selected_found.clone();
-                    d.child(
-                        v_flex()
-                            .gap_2()
-                            .p_3()
-                            .rounded(radius)
-                            .bg(info.opacity(0.09))
-                            .border_1()
-                            .border_color(info.opacity(0.32))
-                            .child(
-                                h_flex()
-                                    .gap_3()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        h_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_2()
-                                            .items_center()
-                                            .child(
-                                                Icon::new(IconName::FolderSearch)
-                                                    .small()
-                                                    .text_color(info),
-                                            )
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .text_xs()
-                                                    .font_semibold()
-                                                    .child(if found_systems == 1 {
-                                                        t("manage.rom_sources.found_one")
-                                                    } else {
-                                                        t_args(
-                                                            "manage.rom_sources.found_other",
-                                                            &[(
-                                                                "count",
-                                                                &found_systems.to_string(),
-                                                            )],
-                                                        )
-                                                    }),
-                                            ),
-                                    )
-                                    .child(
-                                        Button::new("setup-add-found")
-                                            .debug_selector(|| "setup-add-found".into())
-                                            .xsmall()
-                                            .primary()
-                                            .rounded(PILL)
-                                            .label(t("manage.setup.folders.add_found"))
-                                            .disabled(self.scanning || paths.is_empty())
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.add_folders(paths.clone(), window, cx);
-                                            })),
-                                    ),
-                            )
-                            .child(h_flex().gap_3().flex_wrap().children(found_checkboxes)),
-                    )
+                .when(!found_add.is_empty(), |d| {
+                    d.child(self.render_found_box(&found_add, selected_found, &c, cx))
                 })
                 .when(!found_unplayable.is_empty(), |d| {
                     d.child(Alert::info(
@@ -476,39 +435,19 @@ impl Render for SetupGuide {
                         ),
                     ))
                 })
-                .when_some(folders_list, |d, list| {
+                .when(!folder_rows.is_empty(), |d| {
                     d.child(
-                        v_flex()
-                            .gap_1p5()
-                            .child(caption(t("manage.setup.active_folders"), cx))
-                            .child(list),
+                        SectionCard::new()
+                            .first(true)
+                            .title(t("manage.setup.active_folders"))
+                            .rows(folder_rows),
                     )
                 })
                 .child(
-                    h_flex()
+                    row_between()
                         .gap_2p5()
-                        .items_center()
-                        .justify_between()
                         .flex_wrap()
-                        .child(
-                            Button::new("setup-add-folder")
-                                .debug_selector(|| "setup-add-folder".into())
-                                .xsmall()
-                                .rounded(PILL)
-                                .map(|b| {
-                                    if add_folder_primary {
-                                        b.primary()
-                                    } else {
-                                        b.outline()
-                                    }
-                                })
-                                .icon(IconName::FolderPlus)
-                                .label(t("manage.emulators.folders.add"))
-                                .disabled(self.scanning)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.pick_rom_folders(window, cx)
-                                })),
-                        )
+                        .child(add_folder_btn(add_primary, false, cx))
                         .when(self.scanning || has_configured_folders, |row| {
                             row.child(
                                 h_flex()
@@ -516,9 +455,9 @@ impl Render for SetupGuide {
                                     .items_center()
                                     .text_xs()
                                     .text_color(if games > 0 && !self.scanning {
-                                        success_fg
+                                        c.success_fg
                                     } else {
-                                        muted
+                                        c.muted
                                     })
                                     .when(self.scanning, |d| d.child(Spinner::new().xsmall()))
                                     .child(if self.scanning {
@@ -542,6 +481,41 @@ impl Render for SetupGuide {
                 .into_any_element()
         };
 
+        let rem = window.rem_size();
+        let max_body_h = (visible_size(window).height - rem * 15.).max(rem * 12.);
+        let primary_cta: Option<Button> = if games > 0 && missing_count > 0 && !any_installing {
+            let label = if missing_count == 1 {
+                t("manage.setup.emulators.install_one")
+            } else {
+                t_args(
+                    "manage.setup.emulators.install_other",
+                    &[("count", &missing_count.to_string())],
+                )
+            };
+            Some(
+                btn("setup-install-all", label)
+                    .debug_selector(|| "setup-install-all".into())
+                    .primary()
+                    .small()
+                    .icon(IconName::Download)
+                    .on_click(cx.listener(|this, _, window, cx| this.install_missing(window, cx))),
+            )
+        } else if games > 0 {
+            Some(
+                btn("setup-play", t("manage.setup.done.open_library"))
+                    .debug_selector(|| "setup-play".into())
+                    .primary()
+                    .small()
+                    .icon(IconName::Play)
+                    .on_click(|_, window, cx| {
+                        window.close_dialog(cx);
+                        irori_ui::hooks::open_emulated_library(None, cx);
+                    }),
+            )
+        } else {
+            None
+        };
+
         v_flex()
             .id("emulation-setup-dialog")
             .debug_selector(|| "emulation-setup-dialog".into())
@@ -560,13 +534,11 @@ impl Render for SetupGuide {
                     .children(bios_section),
             ))
             .child(
-                h_flex()
+                row_between()
                     .pt_2p5()
                     .border_t_1()
-                    .border_color(hairline)
+                    .border_color(c.hairline)
                     .gap_2()
-                    .items_center()
-                    .justify_between()
                     .flex_wrap()
                     .child(discrete_link(
                         "setup-launchbox-link",
@@ -585,50 +557,8 @@ impl Render for SetupGuide {
                         h_flex()
                             .gap_2()
                             .items_center()
-                            .child(
-                                Button::new("setup-close")
-                                    .outline()
-                                    .small()
-                                    .rounded(PILL)
-                                    .label(t("manage.emulators.close"))
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
-                            )
-                            .when(games > 0 && missing_count > 0 && !any_installing, |d| {
-                                d.child(
-                                    Button::new("setup-install-all")
-                                        .debug_selector(|| "setup-install-all".into())
-                                        .primary()
-                                        .small()
-                                        .rounded(PILL)
-                                        .icon(IconName::Download)
-                                        .label(if missing_count == 1 {
-                                            t("manage.setup.emulators.install_one")
-                                        } else {
-                                            t_args(
-                                                "manage.setup.emulators.install_other",
-                                                &[("count", &missing_count.to_string())],
-                                            )
-                                        })
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.install_missing(window, cx)
-                                        })),
-                                )
-                            })
-                            .when(games > 0 && (missing_count == 0 || any_installing), |d| {
-                                d.child(
-                                    Button::new("setup-play")
-                                        .debug_selector(|| "setup-play".into())
-                                        .primary()
-                                        .small()
-                                        .rounded(PILL)
-                                        .icon(IconName::Play)
-                                        .label(t("manage.setup.done.open_library"))
-                                        .on_click(|_, window, cx| {
-                                            window.close_dialog(cx);
-                                            irori_ui::hooks::open_emulated_library(None, cx);
-                                        }),
-                                )
-                            }),
+                            .child(close_btn("setup-close", t("manage.emulators.close")).small())
+                            .children(primary_cta),
                     ),
             )
     }

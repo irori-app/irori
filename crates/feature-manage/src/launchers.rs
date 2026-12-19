@@ -47,8 +47,39 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use crate::common::{
-    backend_op, capsule_input, card, info_tip, notify_error, notify_success, wrapped_tooltip,
+    backend_op, capsule_input, card, heading_xs, info_tip, muted_sm, muted_xs, notify_error,
+    notify_success, row_between, wrapped_tooltip,
 };
+
+pub(crate) fn about_launcher(launcher: Launcher) -> SharedString {
+    match launcher {
+        Launcher::BattleNet => t("manage.launchers.about.battlenet"),
+        Launcher::EaApp => t("manage.launchers.about.ea"),
+        Launcher::Ubisoft => t("manage.launchers.about.ubisoft"),
+        Launcher::Rockstar => t("manage.launchers.about.rockstar"),
+    }
+}
+
+pub(crate) fn wine_choices_from_found(
+    found: Vec<(WineInstallation, Option<irori_runtime::WineSource>)>,
+    selected_bin: &str,
+    fallback_first: bool,
+) -> (Vec<WineInstallation>, Vec<WineChoice>, Option<IndexPath>) {
+    let items = found
+        .iter()
+        .map(|(w, source)| WineChoice {
+            value: w.bin.clone().into(),
+            title: irori_ui::wine_choice::build_label(w, *source),
+        })
+        .collect();
+    let wines: Vec<_> = found.into_iter().map(|(w, _)| w).collect();
+    let ix = wines
+        .iter()
+        .position(|w| w.bin == selected_bin)
+        .or((fallback_first && !wines.is_empty()).then_some(0))
+        .map(|row| IndexPath::default().row(row));
+    (wines, items, ix)
+}
 
 struct LaunchersHandle(Arc<LaunchersStore>);
 impl Global for LaunchersHandle {}
@@ -283,19 +314,7 @@ impl LaunchersSection {
             let Ok(found) = task.await else { return };
             let _ = this.update_in(cx, |this, window, cx| {
                 let default = backend(cx).settings.app().game.wine_version.bin.clone();
-                let items: Vec<WineChoice> = found
-                    .iter()
-                    .map(|(w, source)| WineChoice {
-                        value: w.bin.clone().into(),
-                        title: irori_ui::wine_choice::build_label(w, *source),
-                    })
-                    .collect();
-                let wines: Vec<_> = found.into_iter().map(|(w, _)| w).collect();
-                let ix = wines
-                    .iter()
-                    .position(|w| w.bin == default)
-                    .or((!wines.is_empty()).then_some(0))
-                    .map(|row| IndexPath::default().row(row));
+                let (wines, items, ix) = wine_choices_from_found(found, &default, true);
                 this.wine_select.update(cx, |s, cx| {
                     s.set_items(items, window, cx);
                     s.set_selected_index(ix, window, cx);
@@ -387,6 +406,25 @@ impl LaunchersSection {
         }));
     }
 
+    fn finish_store_op(
+        &mut self,
+        task: irori_ui::BackendTask<anyhow::Result<()>>,
+        err_title: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(e) = result {
+                    notify_error(err_title.clone(), &e, window, cx);
+                }
+                this.refresh_statuses(cx);
+            });
+        })
+        .detach();
+    }
+
     fn act(
         &mut self,
         launcher: Launcher,
@@ -406,23 +444,14 @@ impl LaunchersSection {
             }
         });
         let name = launcher.display_name();
-        let failed = move || match action {
+        let err_title = match action {
             Action::Open | Action::Scan => {
                 t_args("manage.launchers.open_failed", &[("launcher", name)])
             }
             Action::Close => t_args("manage.launchers.close_failed", &[("launcher", name)]),
             Action::Forget => t_args("manage.launchers.remove_failed", &[("launcher", name)]),
         };
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Err(e) = result {
-                    notify_error(failed(), &e, window, cx);
-                }
-                this.refresh_statuses(cx);
-            });
-        })
-        .detach();
+        self.finish_store_op(task, err_title, window, cx);
     }
 
     /// Close the launcher, first asking when one of its games is running,
@@ -487,26 +516,19 @@ impl LaunchersSection {
             let Some(prefix) = paths.into_iter().next() else {
                 return;
             };
-            let Ok(task) = this.update(cx, |_, cx| {
-                ensure_third_party_launchers_enabled(cx);
-                irori_ui::run(cx, async move { store.adopt(launcher, prefix, wine).await })
-            }) else {
-                return;
-            };
-            let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Err(e) = result {
-                    notify_error(
-                        t_args(
-                            "manage.launchers.adopt_failed",
-                            &[("launcher", launcher.display_name())],
-                        ),
-                        &e,
-                        window,
-                        cx,
-                    );
-                }
-                this.refresh_statuses(cx);
+                ensure_third_party_launchers_enabled(cx);
+                let task =
+                    irori_ui::run(cx, async move { store.adopt(launcher, prefix, wine).await });
+                this.finish_store_op(
+                    task,
+                    t_args(
+                        "manage.launchers.adopt_failed",
+                        &[("launcher", launcher.display_name())],
+                    ),
+                    window,
+                    cx,
+                );
             });
         })
         .detach();
@@ -526,24 +548,15 @@ impl LaunchersSection {
                 irori_core::Store::refresh(store.as_ref(), false).await
             }
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Err(e) = result {
-                    notify_error(
-                        t_args(
-                            "manage.launchers.open_failed",
-                            &[("launcher", irori_launchers::XBOX_APP)],
-                        ),
-                        &e,
-                        window,
-                        cx,
-                    );
-                }
-                this.refresh_statuses(cx);
-            });
-        })
-        .detach();
+        self.finish_store_op(
+            task,
+            t_args(
+                "manage.launchers.open_failed",
+                &[("launcher", irori_launchers::XBOX_APP)],
+            ),
+            window,
+            cx,
+        );
     }
 
     /// Sign out of the Xbox account.

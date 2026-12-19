@@ -28,6 +28,7 @@ use irori_core::GameId;
 use irori_ui::game_log::{self, LineLevel, LogStamp, LogTail, visible_lines};
 use irori_ui::i18n::{t, t_args};
 
+use super::row_helpers::{bp_h_box, bp_trunc};
 use super::{BigPictureView, Colors};
 use crate::layout::{CHIPS, Metrics, page_offset};
 
@@ -234,16 +235,11 @@ impl BigPictureView {
             .items_center()
             .bg(c.background.opacity(0.9))
             .child(
-                h_flex()
-                    .w_full()
+                bp_h_box(0.0, c.foreground.opacity(0.08), c.border)
                     .max_w(rems(40.))
                     .h(rems(2.6))
                     .px_3p5()
-                    .items_center()
                     .rounded_full()
-                    .bg(c.foreground.opacity(0.08))
-                    .border_1()
-                    .border_color(c.border)
                     .child(
                         Input::new(&self.log_filter.input)
                             .appearance(false)
@@ -376,13 +372,8 @@ impl BigPictureView {
                     .gap_4()
                     .text_sm()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_semibold()
-                            .text_color(c.foreground.opacity(0.6))
-                            .child(t("bigpicture.log.title")),
+                        bp_trunc(t("bigpicture.log.title"), c.foreground.opacity(0.6))
+                            .font_semibold(),
                     )
                     .when_some(count, |d, count| {
                         d.child(

@@ -7,6 +7,11 @@
 //! can only be named on the connection that made it, so the requests go over
 //! GPUI's own connection, through the window's raw handles.
 
+#![cfg_attr(
+    not(any(target_os = "macos", target_os = "windows")),
+    expect(unsafe_code, reason = "Linux Wayland foreign wl_display FFI")
+)]
+
 use std::env;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
@@ -71,7 +76,12 @@ pub(super) fn request(on: bool, window: &Window, cx: &mut App) {
     if !matches!(*BLUR, Blur::BackgroundEffect { .. } | Blur::KwinHint) {
         return;
     }
-    let frame = on.then(|| visible_frame(window.viewport_size(), window_paddings(window)));
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "visible_frame subtracts Linux CSD paddings from raw viewport_size"
+    )]
+    let viewport = window.viewport_size();
+    let frame = on.then(|| visible_frame(viewport, window_paddings(window)));
     let wanted = Requested(window.window_handle().window_id(), frame);
     if cx.try_global::<Requested>() == Some(&wanted) {
         return;

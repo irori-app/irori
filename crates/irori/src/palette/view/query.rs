@@ -35,16 +35,7 @@ const SCORED_KINDS: [GroupKind; 8] = [
 ];
 
 fn bucket_index(kind: GroupKind) -> usize {
-    match kind {
-        GroupKind::Live => 0,
-        GroupKind::CurrentGame => 1,
-        GroupKind::Pages => 2,
-        GroupKind::Settings => 3,
-        GroupKind::Games => 4,
-        GroupKind::Collections => 5,
-        GroupKind::SavedViews => 6,
-        GroupKind::Commands | GroupKind::Recent | GroupKind::QuickActions => 7,
-    }
+    SCORED_KINDS.iter().position(|&k| k == kind).unwrap_or(7)
 }
 
 fn filter_empty(commands: &[Row], kind: EntryKind, quick_only: bool) -> Vec<Row> {

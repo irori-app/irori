@@ -5,22 +5,21 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Subscription, Window, div, rems,
+    ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::AppSettings;
 use irori_emulation::FolderScanSummary;
 use irori_engines::systems::{self, System};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
 use super::SetupGuide;
-use crate::common::PILL;
+use crate::emulators::ui::icon_btn;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct FolderSystemChoice {
@@ -30,11 +29,9 @@ pub(super) struct FolderSystemChoice {
 
 impl SelectItem for FolderSystemChoice {
     type Value = SharedString;
-
     fn title(&self) -> SharedString {
         self.title.clone()
     }
-
     fn value(&self) -> &SharedString {
         &self.value
     }
@@ -66,9 +63,13 @@ impl FolderRowData {
     }
 }
 
+fn auto_system_for(path: &std::path::Path) -> Option<&'static System> {
+    path.file_name()
+        .and_then(|n| systems::by_folder(&n.to_string_lossy()))
+}
+
 /// Build the ordered list of folder rows (configured roots plus any subfolders
-/// with unrecognized files or active user overrides). Pure in-memory; never
-/// touches the filesystem.
+/// with unrecognized files or active user overrides). Pure in-memory.
 pub(super) fn collect_folder_rows(
     app: &AppSettings,
     report: &[FolderScanSummary],
@@ -81,49 +82,36 @@ pub(super) fn collect_folder_rows(
     };
 
     let mut rows = Vec::new();
-    for raw in &app.rom_folders {
-        if raw.trim().is_empty() {
-            continue;
-        }
+    for raw in app.rom_folders.iter().filter(|r| !r.trim().is_empty()) {
         let expanded = irori_core::paths::expand_home(raw);
         let root_summary = report.iter().find(|s| s.path == expanded);
-        let auto_system = expanded
-            .file_name()
-            .and_then(|n| systems::by_folder(&n.to_string_lossy()));
-        let override_system = find_override(&expanded);
         rows.push(FolderRowData {
             display_path: raw.clone(),
             key_path: expanded.clone(),
             remove_key: Some(raw.clone()),
             is_subfolder: false,
-            auto_system,
-            override_system,
+            auto_system: auto_system_for(&expanded),
+            override_system: find_override(&expanded),
             unrecognized_no_folder: root_summary.map_or(0, |s| s.unrecognized_no_folder_system),
             unrecognized_ambiguous: root_summary.map_or(0, |s| s.unrecognized_ambiguous),
         });
 
-        for sub in report {
-            if sub.root != expanded || sub.path == expanded {
-                continue;
-            }
-            if sub.unrecognized() == 0 && !sub.overridden {
-                continue;
-            }
-            let rel = sub
+        for sub in report.iter().filter(|sub| {
+            sub.root == expanded
+                && sub.path != expanded
+                && (sub.unrecognized() > 0 || sub.overridden)
+        }) {
+            let display_path = sub
                 .path
                 .strip_prefix(&expanded)
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|_| sub.path.display().to_string());
-            let sub_auto = sub
-                .path
-                .file_name()
-                .and_then(|n| systems::by_folder(&n.to_string_lossy()));
             rows.push(FolderRowData {
-                display_path: rel,
+                display_path,
                 key_path: sub.path.clone(),
                 remove_key: None,
                 is_subfolder: true,
-                auto_system: sub_auto,
+                auto_system: auto_system_for(&sub.path),
                 override_system: find_override(&sub.path),
                 unrecognized_no_folder: sub.unrecognized_no_folder_system,
                 unrecognized_ambiguous: sub.unrecognized_ambiguous,
@@ -148,12 +136,10 @@ pub(super) fn system_choices(auto_system: Option<&'static System>) -> Vec<Folder
     });
     let mut all_sys: Vec<&'static System> = systems::all().iter().collect();
     irori_core::util::sort_by_key(&mut all_sys, |s| s.name.to_lowercase());
-    for sys in all_sys {
-        items.push(FolderSystemChoice {
-            value: SharedString::from(sys.id.clone()),
-            title: SharedString::from(sys.name.clone()),
-        });
-    }
+    items.extend(all_sys.into_iter().map(|sys| FolderSystemChoice {
+        value: SharedString::from(sys.id.clone()),
+        title: SharedString::from(sys.name.clone()),
+    }));
     items
 }
 
@@ -214,15 +200,14 @@ impl SetupGuide {
             .or_else(|| Some(IndexPath::default().row(0)));
         let select = cx.new(|cx| SelectState::new(items, selected_ix, window, cx));
         let folder_path = row.key_path.clone();
-        let sub: Subscription = cx.subscribe_in(
+        let sub = cx.subscribe_in(
             &select,
             window,
             move |this, _, event: &SelectEvent<Vec<FolderSystemChoice>>, window, cx| {
-                let SelectEvent::Confirm(Some(value)) = event else {
-                    return;
-                };
-                let next = (!value.is_empty()).then(|| value.to_string());
-                this.set_folder_system(folder_path.clone(), next, window, cx);
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    let next = (!value.is_empty()).then(|| value.to_string());
+                    this.set_folder_system(folder_path.clone(), next, window, cx);
+                }
             },
         );
         self.folder_selects
@@ -241,15 +226,7 @@ impl SetupGuide {
         self.folder_selects
             .retain(|path, _| active_paths.contains(path));
 
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let warning = theme.warning;
-        let warn_fg = legible(
-            warning,
-            &[theme.secondary, theme.background],
-            TEXT_CONTRAST,
-            cx,
-        );
+        let c = UiColors::of(cx);
         let scanning = self.scanning;
 
         rows.iter()
@@ -258,16 +235,25 @@ impl SetupGuide {
                 let select = self.ensure_folder_select(row, window, cx);
                 let unrec_msg =
                     unrecognized_summary(row.unrecognized_no_folder, row.unrecognized_ambiguous);
-                let remove_path = row.remove_key.clone();
-                let is_sub = row.is_subfolder;
                 let has_warn = row.unrecognized_total() > 0;
+                let remove_btn = row.remove_key.clone().map(|path| {
+                    icon_btn(
+                        ElementId::Name(format!("setup-remove-folder-{ix}").into()),
+                        IconName::X,
+                        t("manage.setup.folders.remove"),
+                    )
+                    .disabled(scanning)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.remove_folder(path.clone(), window, cx);
+                    }))
+                });
                 v_flex()
                     .id(ElementId::Name(format!("setup-folder-row-{ix}").into()))
                     .gap_1()
                     .px_3()
                     .py_2()
-                    .when(is_sub, |d| d.pl_6())
-                    .when(has_warn, |d| d.bg(warning.opacity(0.06)))
+                    .when(row.is_subfolder, |d| d.pl_6())
+                    .when(has_warn, |d| d.bg(c.warning.opacity(0.06)))
                     .child(
                         h_flex()
                             .gap_2()
@@ -280,14 +266,14 @@ impl SetupGuide {
                                     .gap_2()
                                     .items_center()
                                     .child(
-                                        Icon::new(if is_sub {
+                                        Icon::new(if row.is_subfolder {
                                             IconName::FolderOpen
                                         } else {
                                             IconName::Folder
                                         })
                                         .small()
                                         .flex_shrink_0()
-                                        .text_color(if has_warn { warning } else { muted }),
+                                        .text_color(if has_warn { c.warning } else { c.muted }),
                                     )
                                     .child(
                                         div()
@@ -309,22 +295,7 @@ impl SetupGuide {
                                             .max_w_full()
                                             .child(Select::new(&select).small().disabled(scanning)),
                                     )
-                                    .when_some(remove_path, |r, path| {
-                                        r.child(
-                                            Button::new(ElementId::Name(
-                                                format!("setup-remove-folder-{ix}").into(),
-                                            ))
-                                            .xsmall()
-                                            .ghost()
-                                            .rounded(PILL)
-                                            .icon(IconName::X)
-                                            .tooltip(t("manage.setup.folders.remove"))
-                                            .disabled(scanning)
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.remove_folder(path.clone(), window, cx);
-                                            })),
-                                        )
-                                    }),
+                                    .children(remove_btn),
                             ),
                     )
                     .when_some(unrec_msg, |col, msg| {
@@ -337,14 +308,14 @@ impl SetupGuide {
                                     Icon::new(IconName::TriangleAlert)
                                         .xsmall()
                                         .flex_shrink_0()
-                                        .text_color(warning),
+                                        .text_color(c.warning),
                                 )
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
                                         .text_xs()
-                                        .text_color(warn_fg)
+                                        .text_color(c.warn_fg)
                                         .child(msg),
                                 ),
                         )

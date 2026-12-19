@@ -290,3 +290,74 @@ fn money_formatting() {
     assert_eq!(format_money(999.0, "GBP"), "£999.00");
     assert_eq!(format_money(3.0, "XYZ"), "XYZ 3.00");
 }
+
+#[test]
+fn steam_search_suggestions_keeps_hashed_headers_and_types() {
+    let body = br#"{
+        "response": {
+            "store_items": [
+                {
+                    "appid": 3717340,
+                    "type": 0,
+                    "name": "Yakuza Kiwami 2",
+                    "assets": {
+                        "asset_url_format": "steam/apps/3717340/${FILENAME}?t=1",
+                        "header": "894621031b664c828e8114c42934a098e38d182b/header.jpg"
+                    },
+                    "best_purchase_option": {
+                        "final_price_in_cents": "909",
+                        "original_price_in_cents": "9090",
+                        "discount_pct": 90
+                    }
+                },
+                {
+                    "appid": 3948220,
+                    "type": 1,
+                    "name": "Yakuza Kiwami 3 Demo",
+                    "best_purchase_option": { "final_price_in_cents": "0", "discount_pct": 0 }
+                },
+                {
+                    "appid": 379590,
+                    "type": 4,
+                    "name": "Mission Collection 1-3",
+                    "assets": {
+                        "asset_url_format": "steam/apps/379590/${FILENAME}?t=2",
+                        "header": "header.jpg"
+                    },
+                    "best_purchase_option": {
+                        "final_price_in_cents": "214",
+                        "original_price_in_cents": "429",
+                        "discount_pct": 50
+                    }
+                },
+                {
+                    "appid": 1234560,
+                    "type": 11,
+                    "name": "Original Soundtrack",
+                    "best_purchase_option": {
+                        "final_price_in_cents": "999",
+                        "original_price_in_cents": "999",
+                        "discount_pct": 0
+                    }
+                }
+            ]
+        }
+    }"#;
+    let items = search::parse_steam_search_suggestions(body, "BRL").unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].title, "Yakuza Kiwami 2");
+    assert!(!items[0].is_dlc);
+    assert_eq!(items[0].product_type, "game");
+    assert_eq!(
+        items[0].cover_horizontal.as_deref(),
+        Some(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3717340/894621031b664c828e8114c42934a098e38d182b/header.jpg?t=1"
+        )
+    );
+    assert_eq!(items[1].title, "Mission Collection 1-3");
+    assert!(items[1].is_dlc);
+    assert_eq!(items[1].product_type, "dlc");
+    assert_eq!(items[2].title, "Original Soundtrack");
+    assert!(!items[2].is_dlc);
+    assert_eq!(items[2].product_type, "game");
+}

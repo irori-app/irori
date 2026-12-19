@@ -868,16 +868,10 @@
   "manage.mod_store.workshop.browse": "Göz at",
   "manage.mod_store.workshop.empty_browse": "Aramanızla eşleşen Steam Atölyesi öğesi bulunamadı.",
   "manage.mod_store.workshop.empty_subscribed": "Bu oyun için henüz abone olunan Steam Atölyesi öğesi yok.",
-  "manage.mod_store.workshop.loading": "Steam Atölyesi öğeleri yükleniyor…",
   "manage.mod_store.workshop.refresh": "Yenile",
   "manage.mod_store.workshop.retry": "Tekrar dene",
-  "manage.mod_store.workshop.search_placeholder": "Steam Atölyesi'nde ara…",
-  "manage.mod_store.workshop.subscribe_failed": "Atölye öğesine abone olunamadı",
-  "manage.mod_store.workshop.subscribe_install": "Abone ol ve kur",
   "manage.mod_store.workshop.subscribed": "Abone olunan",
-  "manage.mod_store.workshop.subscribed_notice": "{name} abone olundu ve kuruldu.",
   "manage.mod_store.workshop.unsubscribe": "Abonelikten çık",
-  "manage.mod_store.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı",
   "manage.mod_store.workshop.unsubscribed_notice": "{name} aboneliğinden çıkıldı.",
   "manage.news.action.install": "Yükle",
   "manage.news.action.play": "Oyna",
@@ -1742,5 +1736,8 @@
   "manage.steam_collections.remove_title": "İçe aktarılan Steam öğelerini kaldır",
   "manage.steam_collections.select_all": "Tümü",
   "manage.steam_collections.select_none": "Hiçbiri",
-  "manage.steam_collections.selected_count": "{count} seçili"
+  "manage.steam_collections.selected_count": "{count} seçili",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

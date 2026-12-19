@@ -11,12 +11,14 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, Window, div, relative, rems,
+    AnyElement, Context, IntoElement, ParentElement, Role, StatefulInteractiveElement as _, Styled,
+    Window, div, rems,
 };
 use irori_core::util::unix_now;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 
 use super::rows::{ICON_REMS, icon_px, render_set_heading};
 use super::{
@@ -24,22 +26,7 @@ use super::{
     achievement_list_frame,
 };
 use crate::page::GamePage;
-
-pub(super) fn small_pill(label: SharedString, accent: Hsla, is_dark: bool) -> AnyElement {
-    div()
-        .flex_shrink_0()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .border_1()
-        .bg(accent.opacity(if is_dark { 0.16 } else { 0.11 }))
-        .border_color(accent.opacity(if is_dark { 0.42 } else { 0.30 }))
-        .text_size(rems(0.66))
-        .font_bold()
-        .text_color(accent)
-        .child(label)
-        .into_any_element()
-}
+use crate::page::ui::{between_row, filter_chip, pill_shell, progress_bar, sm, xs};
 
 impl GamePage {
     pub(crate) fn render_achievements(
@@ -65,16 +52,7 @@ impl GamePage {
         let list_rems = self.achievement_view.visible_rems;
         let summary = Summary::of(&list);
         let locked_count = summary.total.saturating_sub(summary.unlocked);
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let theme = cx.theme();
-        let is_dark = theme.mode.is_dark();
-        let (primary, fg, muted, sec_bg, hover_bg) = (
-            theme.primary,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary,
-            irori_ui::surface::hover_wash(cx),
-        );
+        let c = UiColors::of(cx);
 
         let page = cx.entity();
         let sort = self.achievement_sort;
@@ -82,7 +60,7 @@ impl GamePage {
             .small()
             .ghost()
             .rounded_full()
-            .icon(Icon::new(IconName::ArrowDownUp))
+            .icon(IconName::ArrowDownUp)
             .label(sort.label())
             .accessibility_label(t_args(
                 "game.achievements.sort_by",
@@ -106,15 +84,11 @@ impl GamePage {
                 menu
             });
 
-        let search = div()
+        let search = pill_shell(c.secondary.opacity(0.65), c.hairline)
             .flex_1()
             .min_w(rems(11.))
             .max_w(rems(18.))
             .px_2p5()
-            .rounded_full()
-            .bg(sec_bg.opacity(0.65))
-            .border_1()
-            .border_color(hairline)
             .child(
                 Input::new(&self.achievement_query)
                     .appearance(false)
@@ -125,41 +99,20 @@ impl GamePage {
 
         let state_pills = h_flex().gap_1p5().flex_wrap().items_center().children(
             AchievementFilter::ALL.into_iter().map(|target| {
-                let count = match target {
-                    AchievementFilter::All => summary.total,
-                    AchievementFilter::Unlocked => summary.unlocked,
-                    AchievementFilter::Locked => locked_count,
+                let (id, count) = match target {
+                    AchievementFilter::All => ("ach-filter-all", summary.total),
+                    AchievementFilter::Unlocked => ("ach-filter-unlocked", summary.unlocked),
+                    AchievementFilter::Locked => ("ach-filter-locked", locked_count),
                 };
                 let active = self.achievement_filter == target;
-                let id = match target {
-                    AchievementFilter::All => "ach-filter-all",
-                    AchievementFilter::Unlocked => "ach-filter-unlocked",
-                    AchievementFilter::Locked => "ach-filter-locked",
-                };
-                div()
-                    .id(id)
+                filter_chip(id, active, c.primary, cx)
                     .role(Role::Tab)
                     .aria_selected(active)
                     .keyboard_focusable(cx)
-                    .cursor_pointer()
                     .px_3()
                     .py_1()
-                    .rounded_full()
-                    .border_1()
                     .text_xs()
                     .font_bold()
-                    .map(|d| {
-                        if active {
-                            d.bg(primary.opacity(if is_dark { 0.20 } else { 0.14 }))
-                                .border_color(primary.opacity(0.55))
-                                .text_color(fg)
-                        } else {
-                            d.bg(sec_bg.opacity(0.5))
-                                .border_color(hairline)
-                                .text_color(muted)
-                                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                        }
-                    })
                     .child(target.count_label(count))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.achievement_filter = target;
@@ -174,11 +127,7 @@ impl GamePage {
                 .small()
                 .ghost()
                 .rounded_full()
-                .icon(Icon::new(if all {
-                    IconName::EyeOff
-                } else {
-                    IconName::Eye
-                }))
+                .icon(if all { IconName::EyeOff } else { IconName::Eye })
                 .label(if all {
                     t("game.achievements.cover_hidden")
                 } else {
@@ -194,25 +143,18 @@ impl GamePage {
                 }))
         });
 
-        let toolbar = h_flex()
-            .w_full()
-            .gap_3()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .child(state_pills)
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w(rems(16.))
-                    .gap_2()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_end()
-                    .child(search)
-                    .child(sort_menu)
-                    .children(reveal_button),
-            );
+        let toolbar = between_row().gap_3().flex_wrap().child(state_pills).child(
+            h_flex()
+                .flex_1()
+                .min_w(rems(16.))
+                .gap_2()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .child(search)
+                .child(sort_menu)
+                .children(reveal_button),
+        );
 
         let sizes = self.achievement_view.sizes.clone();
         let rows = v_virtual_list(
@@ -229,11 +171,14 @@ impl GamePage {
             .py_6()
             .gap_2p5()
             .items_center()
-            .child(div().text_sm().text_color(muted).child(if has_filters {
-                t("game.achievements.empty_filtered")
-            } else {
-                t("game.achievements.empty")
-            }))
+            .child(sm(
+                t(if has_filters {
+                    "game.achievements.empty_filtered"
+                } else {
+                    "game.achievements.empty"
+                }),
+                c.muted,
+            ))
             .when(has_filters, |col| {
                 col.child(
                     Button::new("achievements-clear-filter")
@@ -256,39 +201,28 @@ impl GamePage {
             .gap_4()
             .child(self.render_achievement_summary(&summary, cx))
             .child(toolbar)
-            .when(rows_total == 0, |col| col.child(empty_state))
-            .when(rows_total > 0, |col| {
-                col.child(achievement_list_frame(
-                    list_rems,
-                    rows_total > VISIBLE_ROWS,
-                    rows,
-                    cx,
-                ))
-            })
+            .when_else(
+                rows_total == 0,
+                |col| col.child(empty_state),
+                |col| {
+                    col.child(achievement_list_frame(
+                        list_rems,
+                        rows_total > VISIBLE_ROWS,
+                        rows,
+                        cx,
+                    ))
+                },
+            )
             .into_any_element()
     }
 
-    /// Flat Big Picture-inspired summary header separated by a bottom hairline
-    /// (avoiding card-in-card nesting inside the tab panel): percentage,
-    /// unlocked count, points/hardcore, progress bar, and clickable rarity
-    /// filter chips.
+    /// Flat Big Picture-inspired summary header separated by a bottom hairline.
     fn render_achievement_summary(&self, s: &Summary, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let is_dark = theme.mode.is_dark();
-        let (fg, muted, primary, success, sec_bg) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.primary,
-            theme.success,
-            theme.secondary,
-        );
-        let mono = theme.mono_font_family.clone();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let hover_bg = irori_ui::surface::hover_wash(cx);
+        let c = UiColors::of(cx);
+        let mono = cx.theme().mono_font_family.clone();
         let complete = s.total > 0 && s.unlocked == s.total;
         let percent = s.percent();
-        let fraction = (percent / 100.0).clamp(0.0, 1.0);
-        let bar_color = if complete { success } else { primary };
+        let bar_color = if complete { c.success } else { c.primary };
         let active_rarity = self.achievement_rarity;
 
         let rarity_chips: Vec<AnyElement> = s
@@ -299,50 +233,30 @@ impl GamePage {
             .map(|(ix, (tier, u, tot))| {
                 let accent = tier.color(cx);
                 let selected = active_rarity == Some(tier);
-                h_flex()
-                    .id(("ach-rarity-chip", ix))
+                filter_chip(("ach-rarity-chip", ix), selected, accent, cx)
                     .role(Role::Button)
                     .aria_selected(selected)
                     .keyboard_focusable(cx)
-                    .cursor_pointer()
-                    .gap_1p5()
+                    .flex()
                     .items_center()
+                    .gap_1p5()
                     .px_2p5()
                     .py_1()
-                    .rounded_full()
-                    .border_1()
-                    .map(|d| {
-                        if selected {
-                            d.bg(accent.opacity(if is_dark { 0.20 } else { 0.14 }))
-                                .border_color(accent.opacity(0.65))
-                        } else {
-                            d.bg(sec_bg.opacity(0.5))
-                                .border_color(hairline)
-                                .hover(move |s| s.bg(hover_bg))
-                        }
-                    })
                     .child(Icon::new(IconName::Trophy).xsmall().text_color(accent))
                     .child(
-                        div()
-                            .text_xs()
+                        xs(format!("{u}/{tot}"), c.fg)
                             .font_bold()
-                            .font_family(mono.clone())
-                            .text_color(fg)
-                            .child(format!("{u}/{tot}")),
+                            .font_family(mono.clone()),
                     )
                     .child(
                         div()
                             .text_size(rems(0.68))
                             .font_medium()
-                            .text_color(if selected { fg } else { muted })
+                            .text_color(if selected { c.fg } else { c.muted })
                             .child(tier.label()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.achievement_rarity = if this.achievement_rarity == Some(tier) {
-                            None
-                        } else {
-                            Some(tier)
-                        };
+                        this.achievement_rarity = (!selected).then_some(tier);
                         cx.notify();
                     }))
                     .into_any_element()
@@ -354,7 +268,7 @@ impl GamePage {
             .pb_4()
             .gap_2p5()
             .border_b_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .child(
                 h_flex()
                     .w_full()
@@ -370,11 +284,8 @@ impl GamePage {
                             .child(format!("{}%", percent.round() as u32)),
                     )
                     .child(
-                        div()
-                            .text_sm()
-                            .font_bold()
-                            .text_color(fg)
-                            .child(if complete {
+                        sm(
+                            if complete {
                                 t("game.achievements.complete")
                             } else {
                                 t_args(
@@ -384,32 +295,34 @@ impl GamePage {
                                         ("total", &s.total.to_string()),
                                     ],
                                 )
-                            }),
+                            },
+                            c.fg,
+                        )
+                        .font_bold(),
                     )
                     .when(s.points_total > 0, |r| {
                         r.child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .font_family(mono.clone())
-                                .text_color(muted)
-                                .child(t_args(
+                            xs(
+                                t_args(
                                     "game.achievements.summary_points",
                                     &[
                                         ("unlocked", &s.points_unlocked.to_string()),
                                         ("total", &s.points_total.to_string()),
                                     ],
-                                )),
+                                ),
+                                c.muted,
+                            )
+                            .font_semibold()
+                            .font_family(mono.clone()),
                         )
                     })
                     .when(s.hardcore > 0, |r| {
-                        r.child(small_pill(
+                        r.child(Pill::tonal(
                             t_args(
                                 "game.achievements.summary_hardcore",
                                 &[("count", &s.hardcore.to_string())],
                             ),
-                            primary,
-                            is_dark,
+                            PillTone::Primary,
                         ))
                     })
                     .when(s.unearnable > 0, |r| {
@@ -418,7 +331,7 @@ impl GamePage {
                                 .gap_1()
                                 .items_center()
                                 .text_xs()
-                                .text_color(muted)
+                                .text_color(c.muted)
                                 .child(Icon::new(IconName::Lock).xsmall())
                                 .child(t_args(
                                     "game.achievements.unearnable",
@@ -428,19 +341,7 @@ impl GamePage {
                     }),
             )
             .child(
-                div()
-                    .w_full()
-                    .h(rems(0.38))
-                    .rounded_full()
-                    .bg(fg.opacity(0.12))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(fraction))
-                            .rounded_full()
-                            .bg(bar_color),
-                    ),
+                progress_bar(percent / 100.0, rems(0.38), c.fg.opacity(0.12), bar_color).w_full(),
             )
             .when(!rarity_chips.is_empty(), |col| {
                 col.child(
@@ -464,8 +365,10 @@ impl GamePage {
         let Some(list) = self.achievements.ready().cloned() else {
             return Vec::new();
         };
-        let rows = self.achievement_view.rows.clone();
-        let sets = self.achievement_view.sets.clone();
+        let (rows, sets) = (
+            self.achievement_view.rows.clone(),
+            self.achievement_view.sets.clone(),
+        );
         let icon_px = icon_px(window, ICON_REMS);
         let now = unix_now() as i64;
         range

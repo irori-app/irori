@@ -1,6 +1,8 @@
 //! Tests for multi-chunk pause/resume checkpoints, cooperative cancellation,
 //! journal compaction, partial free-space credit, and mixed-file concurrency.
 
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::Path;

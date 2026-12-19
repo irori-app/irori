@@ -12,7 +12,7 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, InteractiveElement as _,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Hsla, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px, rems,
 };
@@ -23,8 +23,10 @@ use irori_ui::models;
 use irori_ui::motion::rise_in;
 
 use super::glyphs::{active_kind, glyph};
+use super::row_helpers::bp_dot;
 use super::{BigPictureView, Colors, HomeFocus, uses_shelf_rail};
 use crate::gamepad::GamepadInput;
+use crate::layout::home::RAIL_GAP;
 use crate::layout::{
     FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start, strip_tiles,
 };
@@ -37,6 +39,21 @@ use crate::view::tile::{Cover, CoverSlot};
 /// slower than focus feedback so the motion reads as travel.
 pub(super) const SCROLL_SPRING: gpui_kit::SpringConfig =
     gpui_kit::SpringConfig::new(400.0, 40.0, 1.0);
+
+pub(super) fn spring_scroll_y(
+    id: &'static str,
+    target: f32,
+    top_fn: impl Fn(f32) -> f32 + 'static,
+    inner: Div,
+) -> AnyElement {
+    inner
+        .with_spring(
+            id,
+            SpringAnimation::new(SCROLL_SPRING).to(target),
+            move |el, v: f32| el.top(rems(top_fn(v))),
+        )
+        .into_any_element()
+}
 /// Height of the focused game's logo on the Shelves layout, in rem.
 const LOGO_H: f32 = 5.0;
 /// A logo's widest extent next to its height.
@@ -57,14 +74,12 @@ pub(super) struct InfoStyle {
 }
 
 impl BigPictureView {
-    /// "Steam · Installed · 3 h 12 min played", the facts under a title;
-    /// without the store where a caption above already names it.
-    pub(super) fn meta_line(
+    /// Localized `(installed_label, playtime_label)` pair for a game.
+    pub(super) fn game_facts_labels(
         game: &GameInfo,
         state: GameState,
-        with_store: bool,
         cx: &App,
-    ) -> SharedString {
+    ) -> (SharedString, SharedString) {
         let library = models(cx).library.read(cx);
         let minutes = library.playtime_minutes(&game.id());
         let played = minutes > 0 || library.last_played(&game.id()).is_some();
@@ -76,11 +91,143 @@ impl BigPictureView {
         } else {
             t("bigpicture.info.never_played")
         };
-        let installed = if state.installed {
-            t("bigpicture.state.installed")
+        let installed = t(if state.installed {
+            "bigpicture.state.installed"
         } else {
-            t("bigpicture.state.not_installed")
+            "bigpicture.state.not_installed"
+        });
+        (installed, playtime)
+    }
+
+    /// Translucent bordered capsule pill for game facts on Home and Library headers.
+    pub(super) fn meta_pill(
+        label: SharedString,
+        accent: Option<Hsla>,
+        icon: Option<(IconName, Hsla)>,
+        small: bool,
+        c: Colors,
+    ) -> Div {
+        let (bg, border, fg) = match accent {
+            Some(color) => (
+                color.opacity(0.16),
+                color.opacity(if small { 0.36 } else { 0.38 }),
+                c.foreground,
+            ),
+            None => (
+                c.foreground.opacity(if small { 0.09 } else { 0.1 }),
+                c.foreground.opacity(if small { 0.12 } else { 0.14 }),
+                c.foreground.opacity(if small { 0.8 } else { 0.88 }),
+            ),
         };
+        h_flex()
+            .flex_shrink_0()
+            .px_2p5()
+            .py_0p5()
+            .when(icon.is_some(), |d| d.gap_1p5().items_center())
+            .rounded_full()
+            .border_1()
+            .bg(bg)
+            .border_color(border)
+            .text_color(fg)
+            .map(|d| if small { d.text_xs() } else { d.text_sm() })
+            .font_semibold()
+            .when_some(icon, |d, (ic, color)| {
+                d.child(Icon::new(ic).xsmall().text_color(color))
+            })
+            .child(label)
+    }
+
+    /// Green live-dot "Playing" capsule pill shared by game headers and cover tiles.
+    pub(super) fn playing_badge(
+        label: SharedString,
+        bg: Hsla,
+        border_alpha: f32,
+        small: bool,
+        green: Hsla,
+        fg: Hsla,
+    ) -> AnyElement {
+        h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .px_2p5()
+            .py_0p5()
+            .rounded_full()
+            .bg(bg)
+            .border_1()
+            .border_color(green.opacity(border_alpha))
+            .map(|d| if small { d.text_xs() } else { d.text_sm() })
+            .font_bold()
+            .text_color(fg)
+            .child(bp_dot(0.5, green))
+            .child(label)
+            .into_any_element()
+    }
+
+    /// Shelf title row (icon, bold name, muted `· count`) shared by Shelves and Wall.
+    pub(super) fn shelf_heading(
+        icon: IconName,
+        tint: Option<Hsla>,
+        title: SharedString,
+        count: usize,
+        active: bool,
+        c: Colors,
+    ) -> Div {
+        let fg = c.foreground.opacity(if active { 1.0 } else { 0.6 });
+        let ic_fg = match tint {
+            Some(color) if active => color,
+            Some(color) => color.opacity(0.65),
+            None => fg,
+        };
+        h_flex()
+            .gap_2()
+            .items_center()
+            .text_xl()
+            .min_w_0()
+            .child(Icon::new(icon).small().text_color(ic_fg))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_bold()
+                    .text_color(fg)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(c.foreground.opacity(if active { 0.7 } else { 0.45 }))
+                    .child(SharedString::from(format!("· {count}"))),
+            )
+    }
+
+    pub(super) fn select_shelf(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_home_search(window, cx);
+        let lens = self.lens();
+        let col = self.grid.column(row);
+        self.grid.set(row, col, &lens);
+        self.home_focus = HomeFocus::Games;
+        self.after_focus_change(cx);
+        self.focus.focus(window, cx);
+    }
+
+    pub(super) fn home_osk_height(&self, m: Metrics) -> f32 {
+        if self.home_search.osk.is_some() {
+            super::osk::dock_height(m)
+        } else {
+            0.0
+        }
+    }
+
+    /// "Steam · Installed · 3 h 12 min played", the facts under a title;
+    /// without the store where a caption above already names it.
+    pub(super) fn meta_line(
+        game: &GameInfo,
+        state: GameState,
+        with_store: bool,
+        cx: &App,
+    ) -> SharedString {
+        let (installed, playtime) = Self::game_facts_labels(game, state, cx);
         let mut parts: Vec<SharedString> = Vec::with_capacity(4);
         if with_store {
             parts.push(store_name(game.runner()));
@@ -109,26 +256,15 @@ impl BigPictureView {
     pub(super) fn status_pill(game: &GameInfo, state: GameState, cx: &App) -> Option<AnyElement> {
         if state.playing {
             let theme = cx.theme();
-            let green = theme.green;
             let live_label = Self::live_playing_label(&game.id(), cx);
-            return Some(
-                h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_1p5()
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(green.opacity(0.20))
-                    .border_1()
-                    .border_color(green.opacity(0.68))
-                    .text_sm()
-                    .font_bold()
-                    .text_color(theme.foreground)
-                    .child(div().size_2().rounded_full().flex_shrink_0().bg(green))
-                    .child(live_label)
-                    .into_any_element(),
-            );
+            return Some(Self::playing_badge(
+                live_label,
+                theme.green.opacity(0.20),
+                0.68,
+                false,
+                theme.green,
+                theme.foreground,
+            ));
         }
         if let Some(kind) = state.busy {
             let pct = models(cx)
@@ -175,43 +311,13 @@ impl BigPictureView {
             });
         let state = Self::game_state(game, cx);
         let description = (style.lines > 0).then(|| text::description(game)).flatten();
-        let library = models(cx).library.read(cx);
-        let minutes = library.playtime_minutes(&game.id());
-        let played = minutes > 0 || library.last_played(&game.id()).is_some();
-        let playtime = if played {
-            t_args(
-                "bigpicture.info.played",
-                &[("playtime", text::playtime(minutes).as_str())],
-            )
-        } else {
-            t("bigpicture.info.never_played")
-        };
-        let installed_label = if state.installed {
-            t("bigpicture.state.installed")
-        } else {
-            t("bigpicture.state.not_installed")
-        };
-        let pill = |text: SharedString, accent: Option<gpui_kit::Hsla>| {
-            div()
-                .flex_shrink_0()
-                .px_2p5()
-                .py_0p5()
-                .rounded_full()
-                .border_1()
-                .text_sm()
-                .font_semibold()
-                .map(|d| match accent {
-                    Some(color) => d
-                        .bg(color.opacity(0.16))
-                        .border_color(color.opacity(0.38))
-                        .text_color(c.foreground),
-                    None => d
-                        .bg(c.foreground.opacity(0.1))
-                        .border_color(c.foreground.opacity(0.14))
-                        .text_color(c.foreground.opacity(0.88)),
-                })
-                .child(text)
-        };
+        let (installed_label, playtime) = Self::game_facts_labels(game, state, cx);
+        let pill = |label, accent| Self::meta_pill(label, accent, None, false, c);
+        let system = game
+            .system
+            .as_deref()
+            .and_then(irori_engines::systems::get)
+            .map(|s| SharedString::from(s.name.clone()));
         let meta_row = h_flex()
             .max_w_full()
             .min_w_0()
@@ -220,13 +326,7 @@ impl BigPictureView {
             .flex_wrap()
             .when(style.centered, |d| d.justify_center())
             .child(pill(store_name(game.runner()), None))
-            .when_some(
-                game.system
-                    .as_deref()
-                    .and_then(irori_engines::systems::get)
-                    .map(|s| SharedString::from(s.name.clone())),
-                |d, sys| d.child(pill(sys, None)),
-            )
+            .when_some(system, |d, sys| d.child(pill(sys, None)))
             .child(pill(installed_label, state.installed.then_some(c.green)))
             .child(pill(playtime, None))
             .when_some(Self::status_pill(game, state, cx), |d, p| {
@@ -327,16 +427,11 @@ impl BigPictureView {
         let start = strip_start(focus_row, self.rows.len(), shown);
         let range = strip_range(start, self.rows.len(), shown + 1, 1);
         let first = range.start;
-        let mut shelves = Vec::with_capacity(range.len());
         let shape = self.look.theme().covers.shape;
-        for row_ix in range {
-            shelves.push(self.render_strip(row_ix, focused, m.tile, shape, c, m, window, cx));
-        }
-        let osk_h = if self.home_search.osk.is_some() {
-            super::osk::dock_height(m)
-        } else {
-            0.0
-        };
+        let shelves: Vec<AnyElement> = range
+            .map(|row_ix| self.render_strip(row_ix, focused, m.tile, shape, c, m, window, cx))
+            .collect();
+        let osk_h = self.home_osk_height(m);
         v_flex()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
@@ -351,25 +446,52 @@ impl BigPictureView {
                     .w_full()
                     .relative()
                     .overflow_hidden()
-                    .child(
-                        v_flex()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .children(shelves)
-                            .with_spring(
-                                "bp-shelves-scroll",
-                                SpringAnimation::new(SCROLL_SPRING).to(start as f32),
-                                move |el, v: f32| el.top(rems((first as f32 - v) * shelf_h)),
-                            ),
-                    ),
+                    .child(spring_scroll_y(
+                        "bp-shelves-scroll",
+                        start as f32,
+                        move |v| (first as f32 - v) * shelf_h,
+                        v_flex().absolute().left_0().right_0().children(shelves),
+                    )),
             )
+            .into_any_element()
+    }
+
+    /// Shared bottom shelf switcher + single-row cover strip used by Spotlight and Cinema.
+    pub(super) fn single_shelf_strip(
+        &self,
+        row: usize,
+        focused: Option<(usize, usize)>,
+        (strip_h, tile, shape): (f32, f32, CoverShape),
+        (c, m): (Colors, Metrics),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        v_flex()
+            .w_full()
+            .h(rems(strip_h))
+            .flex_shrink_0()
+            .gap(rems(RAIL_GAP))
+            .child(
+                div()
+                    .px(rems(m.gutter))
+                    .child(self.shelf_switcher(row, false, c, cx)),
+            )
+            .when(!self.rows.is_empty(), |d| {
+                d.child(
+                    div().flex_1().min_h_0().overflow_hidden().child(
+                        self.render_strip_covers(row, focused, tile, shape, c, m, window, cx),
+                    ),
+                )
+            })
             .into_any_element()
     }
 
     /// A shelf: its heading over a strip of covers `tile` wide that glides
     /// to keep the focused cover leading.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(super) fn render_strip(
         &self,
         row_ix: usize,
@@ -381,14 +503,11 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let row = &self.rows[row_ix];
-        let kind = row.kind.clone();
+        let kind = self.rows[row_ix].kind.clone();
         let is_row = focused.is_some_and(|(r, _)| r == row_ix);
         let height = SHELF_HEADING + tile * shape.ratio() * FOCUS_SCALE + TILE_GAP;
         let count = self.home_games(row_ix).len();
         let user = models(cx).library.read(cx).user.clone();
-        let row_icon = kind.icon(&user);
-        let row_tint = kind.colour(&user, cx);
         v_flex()
             .id(SharedString::from(format!("bp-shelf-{}", kind.id())))
             .role(Role::Group)
@@ -396,37 +515,16 @@ impl BigPictureView {
             .w_full()
             .h(rems(height))
             .child(
-                h_flex()
-                    .h(rems(SHELF_HEADING))
-                    .px(rems(m.gutter))
-                    .gap_2()
-                    .items_center()
-                    .text_xl()
-                    .min_w_0()
-                    .child(Icon::new(row_icon).small().text_color(match row_tint {
-                        Some(tint) if is_row => tint,
-                        Some(tint) => tint.opacity(0.65),
-                        None if is_row => c.foreground,
-                        None => c.foreground.opacity(0.6),
-                    }))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_bold()
-                            .text_color(if is_row {
-                                c.foreground
-                            } else {
-                                c.foreground.opacity(0.6)
-                            })
-                            .child(kind.title()),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(c.foreground.opacity(if is_row { 0.7 } else { 0.45 }))
-                            .child(SharedString::from(format!("· {count}"))),
-                    ),
+                Self::shelf_heading(
+                    kind.icon(&user),
+                    kind.colour(&user, cx),
+                    kind.title(),
+                    count,
+                    is_row,
+                    c,
+                )
+                .h(rems(SHELF_HEADING))
+                .px(rems(m.gutter)),
             )
             .child(self.render_strip_covers(row_ix, focused, tile, shape, c, m, window, cx))
             .into_any_element()
@@ -434,7 +532,10 @@ impl BigPictureView {
 
     /// A shelf's covers in a strip that glides to keep the focused one
     /// leading; only the covers in view and a few beside them are built.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(super) fn render_strip_covers(
         &self,
         row_ix: usize,
@@ -470,27 +571,34 @@ impl BigPictureView {
         let start = strip_start(col, games.len(), shown);
         let range = strip_range(start, games.len(), shown, 2);
         let first = range.start;
-        let mut tiles = Vec::with_capacity(range.len());
         let games_focused =
             !(uses_shelf_rail(self.look.layout()) && self.home_focus == HomeFocus::ShelfBar);
-        for ix in range {
-            let game = games[ix].clone();
-            let key = game.id().key();
-            let cover = Cover {
-                game,
-                id: SharedString::from(format!("bp-tile-{}-{key}", kind.id())),
-                width: tile,
-                scale: FOCUS_SCALE,
-                shape,
-                gap: TILE_GAP,
-                focused: games_focused && focused == Some((row_ix, ix)) && self.overlay.is_none(),
-                slot: CoverSlot::Shelf {
-                    row: row_ix,
-                    col: ix,
-                },
-            };
-            tiles.push(self.render_cover(cover, c, window, cx));
-        }
+        let tiles: Vec<AnyElement> = range
+            .map(|ix| {
+                let game = games[ix].clone();
+                let key = game.id().key();
+                self.render_cover(
+                    Cover {
+                        game,
+                        id: SharedString::from(format!("bp-tile-{}-{key}", kind.id())),
+                        width: tile,
+                        scale: FOCUS_SCALE,
+                        shape,
+                        gap: TILE_GAP,
+                        focused: games_focused
+                            && focused == Some((row_ix, ix))
+                            && self.overlay.is_none(),
+                        slot: CoverSlot::Shelf {
+                            row: row_ix,
+                            col: ix,
+                        },
+                    },
+                    c,
+                    window,
+                    cx,
+                )
+            })
+            .collect();
         div()
             .flex_1()
             .min_h_0()
@@ -515,16 +623,13 @@ impl BigPictureView {
             )
             .into_any_element()
     }
-}
 
-impl BigPictureView {
     /// Horizontal strip of Home shelves and user collections with their icons,
     /// accent tints, and game counts. Reached by pressing Up from the games
     /// row, then Left/Right along the rail, and Down/Confirm/Back to return.
     pub(super) fn shelf_switcher(
         &self,
         row_ix: usize,
-        _arrows: (IconName, IconName),
         centered: bool,
         c: Colors,
         cx: &mut Context<Self>,
@@ -539,9 +644,25 @@ impl BigPictureView {
         let mut saw_builtin = false;
         let mut divider_added = false;
 
+        let rail_pill = |id: SharedString, bg: Hsla, border: Hsla, fg: Hsla| {
+            h_flex()
+                .id(id)
+                .flex_shrink_0()
+                .h(rems(2.0))
+                .px_3()
+                .gap_1p5()
+                .items_center()
+                .rounded_full()
+                .border_1()
+                .bg(bg)
+                .border_color(border)
+                .text_sm()
+                .text_color(fg)
+                .cursor_pointer()
+        };
+
         for (i, row) in self.rows.iter().enumerate().skip(first) {
-            let is_collection = row.kind.is_collection();
-            if !is_collection {
+            if !row.kind.is_collection() {
                 saw_builtin = true;
             } else if saw_builtin && !divider_added {
                 divider_added = true;
@@ -557,7 +678,6 @@ impl BigPictureView {
             }
             let active = i == row_ix;
             let focused_pill = active && rail_focused;
-            let icon = row.kind.icon(&user);
             let tint = row.kind.colour(&user, cx);
             let count = if active
                 && self.active_home_search_row() == Some(i)
@@ -568,109 +688,89 @@ impl BigPictureView {
                 row.games.len()
             };
             let title = row.kind.title();
-
+            let (bg, border, fg, icon_fg) = if focused_pill {
+                (
+                    c.foreground,
+                    tint.unwrap_or(c.foreground),
+                    c.background,
+                    c.background,
+                )
+            } else if active {
+                (
+                    c.foreground.opacity(0.14),
+                    tint.unwrap_or(c.foreground).opacity(0.55),
+                    c.foreground,
+                    tint.unwrap_or(c.foreground),
+                )
+            } else {
+                (
+                    c.foreground.opacity(0.06),
+                    c.foreground.opacity(0.08),
+                    c.foreground.opacity(0.72),
+                    tint.unwrap_or_else(|| c.foreground.opacity(0.65)),
+                )
+            };
             items.push(
-                h_flex()
-                    .id(SharedString::from(format!(
-                        "bp-shelf-pill-{}",
-                        row.kind.id()
-                    )))
-                    .role(Role::Tab)
-                    .aria_label(title.clone())
-                    .aria_selected(active)
-                    .when(focused_pill, |d| d.aria_active_descendant())
-                    .flex_shrink_0()
-                    .h(rems(2.0))
-                    .px_3()
-                    .gap_1p5()
-                    .items_center()
-                    .rounded_full()
-                    .border_1()
-                    .cursor_pointer()
-                    .text_sm()
-                    .map(|d| {
-                        if focused_pill {
-                            d.bg(c.foreground)
-                                .border_color(tint.unwrap_or(c.foreground))
-                                .text_color(c.background)
-                                .font_bold()
-                        } else if active {
-                            d.bg(c.foreground.opacity(0.14))
-                                .border_color(tint.unwrap_or(c.foreground).opacity(0.55))
-                                .text_color(c.foreground)
-                                .font_bold()
-                        } else {
-                            d.bg(c.foreground.opacity(0.06))
-                                .border_color(c.foreground.opacity(0.08))
-                                .text_color(c.foreground.opacity(0.72))
-                                .font_semibold()
-                                .hover(|s| {
-                                    s.bg(c.foreground.opacity(0.12)).text_color(c.foreground)
-                                })
-                        }
-                    })
-                    .child(Icon::new(icon).xsmall().text_color(if focused_pill {
-                        c.background
-                    } else if let Some(color) = tint {
-                        color
-                    } else if active {
-                        c.foreground
+                rail_pill(
+                    format!("bp-shelf-pill-{}", row.kind.id()).into(),
+                    bg,
+                    border,
+                    fg,
+                )
+                .role(Role::Tab)
+                .aria_label(title.clone())
+                .aria_selected(active)
+                .when(focused_pill, |d| d.aria_active_descendant())
+                .map(|d| {
+                    if active {
+                        d.font_bold()
                     } else {
-                        c.foreground.opacity(0.65)
-                    }))
-                    .child(title)
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .opacity(if focused_pill { 0.75 } else { 0.6 })
-                            .child(count.to_string()),
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.clear_home_search(window, cx);
-                        let lens = this.lens();
-                        let col = this.grid.column(i);
-                        this.grid.set(i, col, &lens);
-                        this.home_focus = HomeFocus::Games;
-                        this.after_focus_change(cx);
-                        this.focus.focus(window, cx);
-                    }))
-                    .into_any_element(),
+                        d.font_semibold()
+                            .hover(|s| s.bg(c.foreground.opacity(0.12)).text_color(c.foreground))
+                    }
+                })
+                .child(Icon::new(row.kind.icon(&user)).xsmall().text_color(icon_fg))
+                .child(title)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .opacity(if focused_pill { 0.75 } else { 0.6 })
+                        .child(count.to_string()),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.select_shelf(i, window, cx);
+                }))
+                .into_any_element(),
             );
         }
 
         let active_query = (!self.home_search.query.is_empty()).then(|| {
-            let query = self.home_search.query.clone();
-            h_flex()
-                .id("bp-home-search-badge")
-                .role(Role::Button)
-                .aria_label(t("bigpicture.osk.clear"))
-                .flex_shrink_0()
-                .h(rems(2.0))
-                .px_3()
-                .gap_1p5()
-                .items_center()
-                .rounded_full()
-                .bg(c.primary.opacity(0.2))
-                .border_1()
-                .border_color(c.primary.opacity(0.55))
-                .text_sm()
-                .font_semibold()
-                .text_color(c.foreground)
-                .cursor_pointer()
-                .hover(|s| s.bg(c.primary.opacity(0.3)))
-                .child(Icon::new(IconName::Search).xsmall().text_color(c.primary))
-                .child(SharedString::from(format!("\"{query}\"")))
-                .child(
-                    Icon::new(IconName::Close)
-                        .xsmall()
-                        .text_color(c.muted_foreground),
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.clear_home_search(window, cx);
-                    this.focus.focus(window, cx);
-                }))
-                .into_any_element()
+            rail_pill(
+                "bp-home-search-badge".into(),
+                c.primary.opacity(0.2),
+                c.primary.opacity(0.55),
+                c.foreground,
+            )
+            .role(Role::Button)
+            .aria_label(t("bigpicture.osk.clear"))
+            .font_semibold()
+            .hover(|s| s.bg(c.primary.opacity(0.3)))
+            .child(Icon::new(IconName::Search).xsmall().text_color(c.primary))
+            .child(SharedString::from(format!(
+                "\"{}\"",
+                self.home_search.query
+            )))
+            .child(
+                Icon::new(IconName::Close)
+                    .xsmall()
+                    .text_color(c.muted_foreground),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.clear_home_search(window, cx);
+                this.focus.focus(window, cx);
+            }))
+            .into_any_element()
         });
 
         let show_triggers = self.rows.len() > 1;

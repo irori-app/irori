@@ -124,6 +124,18 @@ fn format_score_value(score: u8, provider: irori_services::ScoreProvider) -> Opt
 /// and for games without the value (never played, size unknown).
 /// `last_played` and `added` are RFC 3339 times (`added` may be a bare
 /// `YYYY-MM-DD`).
+struct SortInput<'a> {
+    sort: irori_services::LibrarySort,
+    score_provider: irori_services::ScoreProvider,
+    game: &'a GameInfo,
+    release_date: Option<&'a str>,
+    score: Option<u8>,
+    minutes: u64,
+    last_played: Option<&'a str>,
+    added: Option<&'a str>,
+    now: i64,
+}
+
 pub fn sort_value(
     sort: irori_services::LibrarySort,
     score_provider: irori_services::ScoreProvider,
@@ -133,22 +145,25 @@ pub fn sort_value(
     added: Option<&str>,
     now: i64,
 ) -> Option<(gpui_kit::assets::IconName, String)> {
-    sort_value_with(
+    sort_value_with(SortInput {
         sort,
         score_provider,
         game,
-        game.release_date.as_deref(),
-        score_provider.score_of(game),
+        release_date: game.release_date.as_deref(),
+        score: score_provider.score_of(game),
         minutes,
         last_played,
         added,
         now,
-    )
+    })
 }
 
 /// [`sort_value`] reading enriched release dates and review scores from `library`.
 // Mirrors `sort_value`'s existing signature plus the snapshot reference.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub fn sort_value_in(
     library: &irori_services::LibrarySnapshot,
     sort: irori_services::LibrarySort,
@@ -159,34 +174,33 @@ pub fn sort_value_in(
     added: Option<&str>,
     now: i64,
 ) -> Option<(gpui_kit::assets::IconName, String)> {
-    sort_value_with(
+    sort_value_with(SortInput {
         sort,
         score_provider,
         game,
-        library.release_date(game),
-        score_provider.score_in(library, game),
+        release_date: library.release_date(game),
+        score: score_provider.score_in(library, game),
         minutes,
         last_played,
         added,
         now,
-    )
+    })
 }
 
-// Shared internal helper taking pre-resolved enriched release_date and score.
-#[allow(clippy::too_many_arguments)]
-fn sort_value_with(
-    sort: irori_services::LibrarySort,
-    score_provider: irori_services::ScoreProvider,
-    game: &GameInfo,
-    release_date: Option<&str>,
-    score: Option<u8>,
-    minutes: u64,
-    last_played: Option<&str>,
-    added: Option<&str>,
-    now: i64,
-) -> Option<(gpui_kit::assets::IconName, String)> {
+fn sort_value_with(input: SortInput<'_>) -> Option<(gpui_kit::assets::IconName, String)> {
     use gpui_kit::assets::IconName;
     use irori_services::LibrarySort;
+    let SortInput {
+        sort,
+        score_provider,
+        game,
+        release_date,
+        score,
+        minutes,
+        last_played,
+        added,
+        now,
+    } = input;
     match sort {
         LibrarySort::LastPlayed => {
             self::last_played(last_played, now).map(|when| (IconName::CalendarClock, when))
@@ -211,7 +225,10 @@ fn sort_value_with(
         )
         .map(|when| (IconName::CalendarClock, relative_time(when, now))),
         // Orders added later show nothing until they say what to show.
-        #[allow(unreachable_patterns)]
+        #[allow(
+            unreachable_patterns,
+            reason = "explicit fallback arm kept for clarity"
+        )]
         _ => None,
     }
 }

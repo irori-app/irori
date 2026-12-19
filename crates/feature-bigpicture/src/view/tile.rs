@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla,
@@ -27,6 +27,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::{HOVER_SPRING, fade_in};
 
+use super::row_helpers::bp_subtext;
 use super::{BigPictureView, Colors, LibraryFocus};
 use crate::model::{click_acts, cover_action};
 use crate::text::status_with_percent;
@@ -145,13 +146,7 @@ impl BigPictureView {
                 if playing && f < 0.5 {
                     frame
                         .border_color(c.green.opacity(0.92))
-                        .shadow(vec![BoxShadow {
-                            color: c.green.opacity(0.32),
-                            offset: point(px(0.), px(0.)),
-                            blur_radius: px(12.),
-                            spread_radius: px(1.),
-                            inset: false,
-                        }])
+                        .shadow(vec![drop_shadow(c.green.opacity(0.32), 0., 12., 1.)])
                 } else {
                     frame
                 }
@@ -207,25 +202,14 @@ impl BigPictureView {
             .flatten();
 
         let badge: Option<AnyElement> = if state.playing {
-            let live_label = Self::live_playing_label(&game.id(), cx);
-            Some(
-                h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_1p5()
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(c.background.opacity(0.84))
-                    .border_1()
-                    .border_color(c.green.opacity(0.85))
-                    .text_xs()
-                    .font_bold()
-                    .text_color(c.foreground)
-                    .child(div().size_2().rounded_full().flex_shrink_0().bg(c.green))
-                    .child(live_label)
-                    .into_any_element(),
-            )
+            Some(Self::playing_badge(
+                Self::live_playing_label(&game.id(), cx),
+                c.background.opacity(0.84),
+                0.85,
+                true,
+                c.green,
+                c.foreground,
+            ))
         } else if state.has_update {
             Some(
                 Tag::secondary()
@@ -307,12 +291,8 @@ impl BigPictureView {
             })
             .when_some(badge, |d, badge| {
                 d.child(
-                    h_flex()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .p_2()
+                    cover_band(true)
+                        .flex()
                         .min_w_0()
                         .overflow_hidden()
                         .child(badge),
@@ -320,22 +300,12 @@ impl BigPictureView {
             })
             .when_some(progress, |d, (label, pct)| {
                 d.child(
-                    v_flex()
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .right_0()
-                        .p_2()
+                    cover_band(false)
+                        .flex()
+                        .flex_col()
                         .gap_1()
                         .bg(c.background.opacity(0.85))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(c.foreground)
-                                .child(label),
-                        )
+                        .child(bp_subtext(label, c.foreground))
                         .child(irori_ui::motion::gliding_progress(
                             SharedString::from(format!("{id}-progress")),
                             pct,
@@ -350,8 +320,7 @@ impl BigPictureView {
                     .icon(action.icon())
                     .label(action.label())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        // The cover under the button must not take this
-                        // click too.
+                        // The cover under the button must not take this click too.
                         cx.stop_propagation();
                         if let Some(game) = this.select_cover_game(slot, &game_id, cx) {
                             this.cover_command(game, window, cx);
@@ -362,12 +331,7 @@ impl BigPictureView {
                 // the cover: the hover callback doesn't fire for a cover that
                 // scrolled away or was hidden by the page while hovered.
                 d.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .right_0()
-                        .p_2()
+                    cover_band(false)
                         .invisible()
                         .group_hover(id.clone(), |s| s.visible())
                         .child(fade_in(
@@ -387,27 +351,29 @@ impl BigPictureView {
     }
 }
 
+fn cover_band(top: bool) -> Div {
+    let base = div().absolute().left_0().right_0().p_2();
+    if top { base.top_0() } else { base.bottom_0() }
+}
+
+pub(super) fn drop_shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    }
+}
+
 /// The focused cover's edge and crisp elevation shadow, `f` of the way in
 /// (0 at rest, so a cover at rest draws no shadow).
 pub(super) fn focus_frame(el: Stateful<Div>, c: Colors, f: f32) -> Stateful<Div> {
-    let (ring, edge): (Hsla, Hsla) = (c.ring, c.foreground);
-    el.border_color(edge.opacity(0.95 * f))
+    el.border_color(c.foreground.opacity(0.95 * f))
         .when(f > 0.01, |el| {
             el.shadow(vec![
-                BoxShadow {
-                    color: c.background.opacity(0.65 * f),
-                    offset: point(px(0.), px(10.)),
-                    blur_radius: px(22.),
-                    spread_radius: px(0.),
-                    inset: false,
-                },
-                BoxShadow {
-                    color: ring.opacity(0.45 * f),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(10.),
-                    spread_radius: px(1.),
-                    inset: false,
-                },
+                drop_shadow(c.background.opacity(0.65 * f), 10., 22., 0.),
+                drop_shadow(c.ring.opacity(0.45 * f), 0., 10., 1.),
             ])
         })
 }

@@ -9,9 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex, v_virtual_list,
@@ -19,24 +17,27 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, Window, div, px, rems, size,
+    IntoElement, ParentElement, Render, StatefulInteractiveElement as _, Styled, Subscription,
+    Task, Window, div, rems,
 };
 use irori_mods::ModSource;
 use irori_mods::thunderstore::{Community, PackageSummary};
 use irori_services::InstallOutcome;
 use irori_ui::backend;
+use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
-use super::{Busy, ModsPanel};
+use super::{
+    ModsPanel, btn_ghost, btn_outline, load_error_retry, muted_sm, muted_xs, spawn_update,
+    vlist_sizes,
+};
 use crate::load::Load;
 
 const RESULT_ROW_REMS: f32 = 4.5;
 const COMMUNITY_ROW_REMS: f32 = 2.5;
-/// Rows shown before a list scrolls.
 const VISIBLE_RESULTS: usize = 8;
 const VISIBLE_COMMUNITIES: usize = 12;
-/// Wait this long after typing before searching.
 const SEARCH_DELAY: Duration = Duration::from_millis(350);
 
 /// Open the Thunderstore browser for the panel's game.
@@ -58,7 +59,6 @@ pub(super) fn open_browser(
 struct Browser {
     panel: Entity<ModsPanel>,
     community: Option<Community>,
-    /// Every community, for choosing one.
     communities: Load<Arc<Vec<Community>>>,
     query: Entity<InputState>,
     results: Load<Vec<PackageSummary>>,
@@ -81,15 +81,11 @@ impl Browser {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(t("game.mods.ts_search")));
         let art = irori_ui::art::art_store(cx);
         let subscriptions = vec![
-            cx.subscribe_in(
-                &query,
-                window,
-                |this: &mut Self, _, event, window, cx| match event {
-                    InputEvent::Change => this.schedule_search(window, cx),
-                    InputEvent::PressEnter { .. } => this.search_now(window, cx),
-                    _ => {}
-                },
-            ),
+            cx.subscribe_in(&query, window, |this: &mut Self, _, e, w, cx| match e {
+                InputEvent::Change => this.schedule_search(w, cx),
+                InputEvent::PressEnter { .. } => this.search_now(w, cx),
+                _ => {}
+            }),
             cx.observe(&art, |_, _, cx| cx.notify()),
         ];
         let mut this = Self {
@@ -118,15 +114,9 @@ impl Browser {
         self.communities = Load::Loading;
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { b.thunderstore_ecosystem().await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.communities =
-                    Load::from_result(result.map(|eco| Arc::new(eco.communities.clone())));
-                cx.notify();
-            });
-        })
-        .detach();
+        spawn_update(task, window, cx, |this, res, _| {
+            this.communities = Load::from_result(res.map(|eco| Arc::new(eco.communities.clone())));
+        });
     }
 
     fn schedule_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -136,7 +126,7 @@ impl Browser {
         }
         self.search = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(SEARCH_DELAY).await;
-            let _ = this.update_in(cx, |this, window, cx| this.search_now(window, cx));
+            let _ = this.update_in(cx, |this, w, cx| this.search_now(w, cx));
         }));
     }
 
@@ -150,9 +140,11 @@ impl Browser {
         let Some(community) = self.community.clone() else {
             return;
         };
-        let query = self.query.read(cx).value().to_string();
-        let page = self.page;
-        let b = backend(cx);
+        let (query, page, b) = (
+            self.query.read(cx).value().to_string(),
+            self.page,
+            backend(cx),
+        );
         let task = irori_ui::run(cx, async move {
             b.search_thunderstore(&community.id, &query, page).await
         });
@@ -207,27 +199,20 @@ impl Browser {
         let (namespace, name) = (package.namespace.clone(), package.name.clone());
         let label = t_args("game.mods.installing", &[("name", &package.display_name())]);
         self.panel.update(cx, |panel, cx| {
-            let b = backend(cx);
-            let id = panel.id().clone();
-            let progress = irori_services::ModProgress::default();
-            let busy = Busy {
-                label,
-                progress: Some(progress.clone()),
-            };
-            let task = irori_ui::run(cx, async move {
-                let names = b
-                    .install_thunderstore(&id, &community, &namespace, &name, progress)
-                    .await?;
-                Ok(InstallOutcome::Installed {
-                    name: names.join(", "),
+            panel.start_download(label, window, cx, move |b, id, progress| {
+                Box::pin(async move {
+                    let names = b
+                        .install_thunderstore(&id, &community, &namespace, &name, progress)
+                        .await?;
+                    Ok(InstallOutcome::Installed {
+                        name: names.join(", "),
+                    })
                 })
             });
-            panel.run_install(busy, task, window, cx);
         });
         cx.notify();
     }
 
-    /// Lower-cased `Namespace-Name` of every installed package.
     fn installed(&self, cx: &App) -> HashSet<String> {
         self.panel
             .read(cx)
@@ -261,13 +246,13 @@ impl Browser {
                     .icon_url
                     .as_deref()
                     .and_then(|u| irori_ui::components::art_img(u, 96, true, cx));
-                let theme = cx.theme();
+                let (c, radius) = (UiColors::of(cx), cx.theme().radius);
                 let icon: AnyElement = match art {
-                    Some(img) => img.size(rems(3.)).rounded(theme.radius).into_any_element(),
+                    Some(img) => img.size(rems(3.)).rounded(radius).into_any_element(),
                     None => div()
                         .size(rems(3.))
-                        .rounded(theme.radius)
-                        .bg(theme.secondary)
+                        .rounded(radius)
+                        .bg(c.secondary)
                         .into_any_element(),
                 };
                 let meta = t_args(
@@ -278,6 +263,14 @@ impl Browser {
                     ],
                 );
                 let package = p.clone();
+                let action = if is_installed {
+                    btn_ghost(("ts-update", ix), t("game.mods.ts_reinstall"))
+                        .icon(IconName::RefreshCw)
+                } else {
+                    btn_outline(("ts-install", ix), t("game.mods.install")).icon(IconName::Download)
+                }
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, w, cx| this.install(&package, w, cx)));
                 Some(
                     h_flex()
                         .id(ElementId::Name(format!("ts-{}", p.full_name()).into()))
@@ -285,7 +278,7 @@ impl Browser {
                         .px_2()
                         .gap_3()
                         .items_center()
-                        .when(ix > 0, |r| r.border_t_1().border_color(theme.border))
+                        .when(ix > 0, |r| r.border_t_1().border_color(c.hairline))
                         .child(div().flex_shrink_0().child(icon))
                         .child(
                             v_flex()
@@ -304,51 +297,16 @@ impl Browser {
                                                 .child(p.display_name()),
                                         )
                                         .when(p.is_deprecated, |r| {
-                                            r.child(
-                                                Tag::warning()
-                                                    .xsmall()
-                                                    .child(t("game.mods.ts_deprecated")),
-                                            )
+                                            r.child(Pill::tonal(
+                                                t("game.mods.ts_deprecated"),
+                                                PillTone::Warning,
+                                            ))
                                         }),
                                 )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(meta),
-                                )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(p.description.clone()),
-                                ),
+                                .child(muted_xs(meta, cx).truncate())
+                                .child(muted_xs(p.description.clone(), cx).truncate()),
                         )
-                        .child(if is_installed {
-                            Button::new(("ts-update", ix))
-                                .small()
-                                .ghost()
-                                .icon(IconName::RefreshCw)
-                                .label(t("game.mods.ts_reinstall"))
-                                .disabled(busy)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.install(&package, window, cx)
-                                }))
-                                .into_any_element()
-                        } else {
-                            Button::new(("ts-install", ix))
-                                .small()
-                                .outline()
-                                .icon(IconName::Download)
-                                .label(t("game.mods.install"))
-                                .disabled(busy)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.install(&package, window, cx)
-                                }))
-                                .into_any_element()
-                        })
+                        .child(action)
                         .into_any_element(),
                 )
             })
@@ -370,25 +328,20 @@ impl Browser {
     }
 
     fn render_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
         let found = Rc::new(self.matching_communities(cx));
         let body: AnyElement = match &self.communities {
-            Load::Ready(_) if found.is_empty() => div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(t("game.mods.ts_no_community"))
-                .into_any_element(),
+            Load::Ready(_) if found.is_empty() => {
+                muted_sm(t("game.mods.ts_no_community"), cx).into_any_element()
+            }
             Load::Ready(_) => {
                 let shown = found.len().min(VISIBLE_COMMUNITIES) as f32;
-                let row_h = window.rem_size() * COMMUNITY_ROW_REMS;
-                let sizes = Rc::new(vec![size(px(0.), row_h); found.len()]);
                 let rows = found.clone();
                 v_virtual_list(
                     cx.entity(),
                     "ts-communities",
-                    sizes,
+                    vlist_sizes(found.len(), COMMUNITY_ROW_REMS, window),
                     move |_, range, _, cx| {
-                        let theme = cx.theme();
+                        let (radius, muted_bg) = (cx.theme().radius, UiColors::of(cx).muted_bg);
                         range
                             .filter_map(|ix| {
                                 let c = rows.get(ix)?.clone();
@@ -398,15 +351,13 @@ impl Browser {
                                         .h(rems(COMMUNITY_ROW_REMS))
                                         .px_3()
                                         .items_center()
-                                        .rounded(theme.radius)
-                                        .hover(|s| s.bg(theme.muted))
+                                        .rounded(radius)
+                                        .hover(move |s| s.bg(muted_bg))
                                         .cursor_pointer()
                                         .child(div().truncate().text_sm().child(c.name.clone()))
-                                        .on_click(cx.listener(
-                                            move |this: &mut Self, _, window, cx| {
-                                                this.choose(c.clone(), window, cx)
-                                            },
-                                        ))
+                                        .on_click(cx.listener(move |this: &mut Self, _, w, cx| {
+                                            this.choose(c.clone(), w, cx)
+                                        }))
                                         .into_any_element(),
                                 )
                             })
@@ -417,26 +368,16 @@ impl Browser {
                 .h(rems(COMMUNITY_ROW_REMS * shown))
                 .into_any_element()
             }
-            Load::Failed(e) => div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(t_args("game.mods.ts_failed", &[("error", e.as_ref())]))
-                .into_any_element(),
-            _ => div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(t("game.mods.loading"))
-                .into_any_element(),
+            Load::Failed(e) => {
+                muted_sm(t_args("game.mods.ts_failed", &[("error", e.as_ref())]), cx)
+                    .into_any_element()
+            }
+            _ => muted_sm(t("game.mods.loading"), cx).into_any_element(),
         };
         v_flex()
             .image_cache(self.images.clone())
             .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(t("game.mods.ts_pick_community")),
-            )
+            .child(muted_sm(t("game.mods.ts_pick_community"), cx))
             .child(Input::new(&self.query).prefix(Icon::new(IconName::Search).small()))
             .child(body)
             .into_any_element()
@@ -457,62 +398,52 @@ impl Render for Browser {
         let Some(community) = self.community.clone() else {
             return div().child(self.render_picker(window, cx));
         };
-        let theme = cx.theme();
-        let header =
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .font_semibold()
-                                .truncate()
-                                .child(community.name.clone()),
-                        )
-                        .when(self.total > 0, |col| {
-                            col.child(div().text_xs().text_color(theme.muted_foreground).child(
-                                t_args("game.mods.ts_count", &[("count", &self.total.to_string())]),
-                            ))
-                        }),
-                )
-                .child(
-                    Button::new("ts-change")
-                        .xsmall()
-                        .ghost()
-                        .label(t("game.mods.ts_change_game"))
-                        .on_click(cx.listener(|this, _, window, cx| this.change_game(window, cx))),
-                );
+        let header = h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .font_semibold()
+                            .truncate()
+                            .child(community.name.clone()),
+                    )
+                    .when(self.total > 0, |col| {
+                        col.child(muted_xs(
+                            t_args("game.mods.ts_count", &[("count", &self.total.to_string())]),
+                            cx,
+                        ))
+                    }),
+            )
+            .child(
+                btn_ghost("ts-change", t("game.mods.ts_change_game"))
+                    .xsmall()
+                    .on_click(cx.listener(|this, _, w, cx| this.change_game(w, cx))),
+            );
         let body: AnyElement = if !community.supported() {
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(t_args(
+            muted_sm(
+                t_args(
                     "game.mods.ts_unsupported",
                     &[("game", &community.name), ("loader", &community.loader)],
-                ))
-                .into_any_element()
+                ),
+                cx,
+            )
+            .into_any_element()
         } else {
             match &self.results {
-                Load::Ready(list) if list.is_empty() => div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(t("game.mods.ts_no_results"))
-                    .into_any_element(),
+                Load::Ready(list) if list.is_empty() => {
+                    muted_sm(t("game.mods.ts_no_results"), cx).into_any_element()
+                }
                 Load::Ready(list) => {
-                    let row_h = window.rem_size() * RESULT_ROW_REMS;
-                    let sizes = Rc::new(vec![size(px(0.), row_h); list.len()]);
                     let more = self.has_more.then(|| {
-                        Button::new("ts-more")
-                            .small()
-                            .ghost()
+                        btn_ghost("ts-more", t("game.mods.ts_more"))
                             .w_full()
-                            .label(t("game.mods.ts_more"))
                             .loading(self.loading_more)
                             .disabled(self.loading_more)
-                            .on_click(cx.listener(|this, _, window, cx| this.load_more(window, cx)))
+                            .on_click(cx.listener(|this, _, w, cx| this.load_more(w, cx)))
                     });
                     let shown = list.len().min(VISIBLE_RESULTS) as f32;
                     v_flex()
@@ -522,7 +453,7 @@ impl Render for Browser {
                                 v_virtual_list(
                                     cx.entity(),
                                     "ts-results",
-                                    sizes,
+                                    vlist_sizes(list.len(), RESULT_ROW_REMS, window),
                                     |this, range, _, cx| this.render_results(range, cx),
                                 )
                                 .size_full(),
@@ -531,45 +462,21 @@ impl Render for Browser {
                         .children(more)
                         .into_any_element()
                 }
-                Load::Failed(e) => v_flex()
-                    .gap_2()
-                    .items_start()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(t_args("game.mods.ts_failed", &[("error", e.as_ref())])),
-                    )
-                    .child(
-                        Button::new("ts-retry")
-                            .small()
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label(t("game.common.retry"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.search_now(window, cx)),
-                            ),
-                    )
-                    .into_any_element(),
-                _ => div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(t("game.mods.loading"))
-                    .into_any_element(),
+                Load::Failed(e) => load_error_retry(
+                    "ts-retry",
+                    t_args("game.mods.ts_failed", &[("error", e.as_ref())]),
+                    cx.listener(|this, _, w, cx| this.search_now(w, cx)),
+                    cx,
+                ),
+                _ => muted_sm(t("game.mods.loading"), cx).into_any_element(),
             }
         };
-        let note: SharedString = t("game.mods.ts_note");
         v_flex()
             .image_cache(self.images.clone())
             .gap_3()
             .child(header)
             .child(Input::new(&self.query).prefix(Icon::new(IconName::Search).small()))
             .child(body)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(note),
-            )
+            .child(muted_xs(t("game.mods.ts_note"), cx))
     }
 }

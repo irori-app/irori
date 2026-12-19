@@ -5,29 +5,48 @@ use super::options::{
 };
 use super::types::{
     ActionKind, CustomKind,
-    FieldKind::{Action, Choice, Custom, Panel, Text, Toggle},
+    FieldKind::{self, Action, Choice, Custom, Panel, Text, Toggle},
     FieldSection::{Advanced, Appearance, Saves},
     FieldSpec,
     Label::{Key, Verbatim},
     PanelKind, TextKind, app,
 };
 
+const G_THEME: &str = "settings.group.theme";
+const G_UI: &str = "settings.group.interface";
+const G_BG: &str = "settings.group.background";
+const G_LOOK: &str = "settings.group.library_look";
+const G_ART: &str = "settings.group.artwork_sources";
+const G_PATHS: &str = "settings.group.paths_system";
+const G_DIAG: &str = "settings.group.diagnostics";
+const G_LUDU: &str = "settings.group.ludusavi";
+
+const fn ui(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    app(p, l, Appearance, g, k)
+}
+
+const fn adv(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    app(p, l, Advanced, g, k)
+}
+
+const fn save(p: &'static str, l: &'static str, g: &'static str, k: FieldKind) -> FieldSpec {
+    app(p, l, Saves, g, k)
+}
+
 pub(super) const APPEARANCE: &[FieldSpec] = &[
     // ---- Appearance ----
-    app(
+    ui(
         "iroriUi.theme",
         "settings.field.ui_theme.label",
-        Appearance,
-        "settings.group.theme",
+        G_THEME,
         Choice(THEME_MODE),
     )
     .tooltip("settings.field.ui_theme.tip")
     .keywords(&["dark", "light", "system", "mode"]),
-    app(
+    ui(
         "iroriUi.themeName",
         "settings.field.ui_theme_name.label",
-        Appearance,
-        "settings.group.theme",
+        G_THEME,
         Custom(CustomKind::ThemeName),
     )
     .tooltip("settings.field.ui_theme_name.tip")
@@ -44,11 +63,10 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "cosmic",
         "kde",
     ]),
-    app(
+    ui(
         "iroriUi.accentColor",
         "settings.field.ui_accent_color.label",
-        Appearance,
-        "settings.group.theme",
+        G_THEME,
         Custom(CustomKind::AccentColor),
     )
     .tooltip("settings.field.ui_accent_color.tip")
@@ -65,11 +83,10 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "wheel",
         "custom",
     ]),
-    app(
+    ui(
         "iroriUi.translucency",
         "settings.field.ui_translucency.label",
-        Appearance,
-        "settings.group.theme",
+        G_THEME,
         Choice(TRANSLUCENCY),
     )
     .tooltip("settings.field.ui_translucency.tip")
@@ -82,11 +99,10 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "mica",
         "acrylic",
     ]),
-    app(
+    ui(
         "iroriUi.wallpaperColors",
         "settings.field.ui_wallpaper_colors.label",
-        Appearance,
-        "settings.group.theme",
+        G_THEME,
         Toggle,
     )
     .tag(Verbatim("pywal · wallust · matugen"))
@@ -102,11 +118,10 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "color",
         "palette",
     ]),
-    app(
+    ui(
         "iroriUi.wallpaperColorsFile",
         "settings.field.ui_wallpaper_colors_file.label",
-        Appearance,
-        "settings.group.theme",
+        G_THEME,
         Text(TextKind::File),
     )
     .tooltip("settings.field.ui_wallpaper_colors_file.tip")
@@ -120,40 +135,36 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "file",
     ])
     .requires(NEEDS_WALLPAPER_COLORS),
-    app(
+    ui(
         "iroriUi.fontFamily",
         "settings.field.ui_font_family.label",
-        Appearance,
-        "settings.group.interface",
+        G_UI,
         Custom(CustomKind::FontFamily),
     )
     .tooltip("settings.field.ui_font_family.tip")
     .keywords(&["font", "typeface", "manrope", "text", "family"]),
-    app(
+    ui(
         "iroriUi.fontSize",
         "settings.field.ui_font_size.label",
-        Appearance,
-        "settings.group.interface",
+        G_UI,
         Custom(CustomKind::FontSize),
     )
     .tooltip("settings.field.ui_font_size.tip")
     .keywords(&["zoom", "font", "scale", "text size"]),
-    app(
+    ui(
         "iroriUi.density",
         "settings.field.ui_density.label",
-        Appearance,
-        "settings.group.interface",
+        G_UI,
         Choice(DENSITY),
     )
     .tooltip("settings.field.ui_density.tip")
     .keywords(&[
         "density", "compact", "spacious", "spacing", "padding", "dense",
     ]),
-    app(
+    ui(
         "iroriUi.reduceMotion",
         "settings.field.ui_reduce_motion.label",
-        Appearance,
-        "settings.group.interface",
+        G_UI,
         Toggle,
     )
     .tooltip("settings.field.ui_reduce_motion.tip")
@@ -165,11 +176,10 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "accessibility",
         "motion",
     ]),
-    app(
+    ui(
         "iroriUi.libraryBackground",
         "settings.field.ui_library_background.label",
-        Appearance,
-        "settings.group.background",
+        G_BG,
         Choice(LIBRARY_BACKGROUND),
     )
     .tooltip("settings.field.ui_library_background.tip")
@@ -181,38 +191,34 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "picture",
         "image",
     ]),
-    app(
+    ui(
         "iroriUi.libraryBackgroundPicture",
         "settings.field.ui_library_background_picture.label",
-        Appearance,
-        "settings.group.background",
+        G_BG,
         Text(TextKind::File),
     )
     .tooltip("settings.field.ui_library_background_picture.tip")
     .keywords(&["background", "wallpaper", "picture", "image"]),
-    app(
+    ui(
         "iroriUi.libraryBackgroundStrength",
         "settings.field.ui_library_background_strength.label",
-        Appearance,
-        "settings.group.background",
+        G_BG,
         Custom(CustomKind::Percent),
     )
     .tooltip("settings.field.ui_library_background_strength.tip")
     .keywords(&["background", "strength", "opacity", "intensity"]),
-    app(
+    ui(
         "iroriUi.libraryBackgroundDim",
         "settings.field.ui_library_background_dim.label",
-        Appearance,
-        "settings.group.background",
+        G_BG,
         Custom(CustomKind::Percent),
     )
     .tooltip("settings.field.ui_library_background_dim.tip")
     .keywords(&["background", "dim", "darken", "fade"]),
-    app(
+    ui(
         "panel.library-look-shortcut",
         "settings.appearance.look_shortcut_title",
-        Appearance,
-        "settings.group.library_look",
+        G_LOOK,
         Panel(PanelKind::LibraryLookShortcut),
     )
     .tooltip("settings.appearance.look_shortcut_help")
@@ -255,11 +261,10 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "aspect",
         "one store",
     ]),
-    app(
+    ui(
         "iroriUi.libraryQuickControls",
         "settings.field.ui_library_quick_controls.label",
-        Appearance,
-        "settings.group.library_look",
+        G_LOOK,
         Toggle,
     )
     .tooltip("settings.field.ui_library_quick_controls.tip")
@@ -276,29 +281,26 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "header",
         "toolbar",
     ]),
-    app(
+    ui(
         "iroriUi.coverHover",
         "settings.field.ui_cover_hover.label",
-        Appearance,
-        "settings.group.library_look",
+        G_LOOK,
         Choice(COVER_HOVER),
     )
     .tooltip("settings.field.ui_cover_hover.tip")
     .keywords(&["cover", "hover", "lift", "pointer", "focus", "animation"]),
-    app(
+    ui(
         "iroriUi.libraryFocusColumns",
         "settings.field.ui_focus_columns.label",
-        Appearance,
-        "settings.group.library_look",
+        G_LOOK,
         Choice(FOCUS_COLUMNS),
     )
     .tooltip("settings.field.ui_focus_columns.help")
     .keywords(&["focus", "column", "covers", "row", "width", "resize"]),
-    app(
+    ui(
         "iroriUi.libraryAutoLayout",
         "settings.field.ui_auto_layout.label",
-        Appearance,
-        "settings.group.library_look",
+        G_LOOK,
         Toggle,
     )
     .tooltip("settings.field.ui_auto_layout.help")
@@ -315,85 +317,68 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
 
 pub(super) const ADVANCED: &[FieldSpec] = &[
     // ---- Advanced -> Artwork & metadata ----
-    app(
+    adv(
         "steamGridDbApiKey",
         "settings.field.steam_grid_db_api_key.label",
-        Advanced,
-        "settings.group.artwork_sources",
+        G_ART,
         Text(TextKind::Secret),
     )
     .tooltip("settings.field.steam_grid_db_api_key.tip")
     .placeholder(Key("settings.field.steam_grid_db_api_key.placeholder"))
     .keywords(&["steamgriddb", "artwork", "cover", "key"]),
-    app(
-        "iroriIgdb",
-        "settings.field.igdb.label",
-        Advanced,
-        "settings.group.artwork_sources",
-        Toggle,
-    )
-    .tooltip("settings.field.igdb.tip")
-    .keywords(&[
-        "igdb",
-        "twitch",
-        "metadata",
-        "description",
-        "genres",
-        "artwork",
-        "cover",
-        "screenshots",
-    ]),
-    app(
+    adv("iroriIgdb", "settings.field.igdb.label", G_ART, Toggle)
+        .tooltip("settings.field.igdb.tip")
+        .keywords(&[
+            "igdb",
+            "twitch",
+            "metadata",
+            "description",
+            "genres",
+            "artwork",
+            "cover",
+            "screenshots",
+        ]),
+    adv(
         "panel.igdb",
         "settings.field.panel_igdb.label",
-        Advanced,
-        "settings.group.artwork_sources",
+        G_ART,
         Panel(PanelKind::Igdb),
     )
     .tooltip("settings.field.panel_igdb.tip")
     .keywords(&["igdb", "twitch", "client id", "client secret"]),
-    app(
+    adv(
         "iroriSteamTitleMatch",
         "settings.field.steam_title_match.label",
-        Advanced,
-        "settings.group.artwork_sources",
+        G_ART,
         Toggle,
     )
     .tooltip("settings.field.steam_title_match.tip")
     .keywords(&[
         "steam", "app id", "link", "match", "tags", "protondb", "metadata",
     ]),
-    app(
+    adv(
         "iroriSteamTagLimit",
         "settings.field.steam_tag_limit.label",
-        Advanced,
-        "settings.group.artwork_sources",
+        G_ART,
         Text(TextKind::Number { min: 5, max: 20 }),
     )
     .tooltip("settings.field.steam_tag_limit.tip")
     .keywords(&["steam", "tags", "limit", "metadata"]),
-    app(
-        "iroriVndb",
-        "settings.field.vndb.label",
-        Advanced,
-        "settings.group.artwork_sources",
-        Toggle,
-    )
-    .tooltip("settings.field.vndb.tip")
-    .keywords(&[
-        "vndb",
-        "visual novel",
-        "metadata",
-        "description",
-        "developer",
-        "cover",
-        "screenshots",
-    ]),
-    app(
+    adv("iroriVndb", "settings.field.vndb.label", G_ART, Toggle)
+        .tooltip("settings.field.vndb.tip")
+        .keywords(&[
+            "vndb",
+            "visual novel",
+            "metadata",
+            "description",
+            "developer",
+            "cover",
+            "screenshots",
+        ]),
+    adv(
         "iroriLaunchBox",
         "settings.field.launchbox.label",
-        Advanced,
-        "settings.group.artwork_sources",
+        G_ART,
         Toggle,
     )
     .tooltip("settings.field.launchbox.tip")
@@ -406,19 +391,17 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "region",
         "download",
     ]),
-    app(
+    adv(
         "panel.launchbox",
         "settings.field.panel_launchbox.label",
-        Advanced,
-        "settings.group.artwork_sources",
+        G_ART,
         Panel(PanelKind::LaunchBox),
     )
     .keywords(&["launchbox", "game list", "remove", "disk", "space"]),
-    app(
+    adv(
         "iroriUi.programIconArt",
         "settings.field.ui_program_icon_art.label",
-        Advanced,
-        "settings.group.artwork_sources",
+        G_ART,
         Toggle,
     )
     .tooltip("settings.field.ui_program_icon_art.help")
@@ -432,10 +415,9 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "placeholder",
         "lutris",
     ]),
-    app(
+    adv(
         "iroriArtCacheLimit",
         "settings.field.art_cache_limit.label",
-        Advanced,
         "settings.group.artwork_cache",
         Choice(ART_CACHE_LIMIT),
     )
@@ -453,10 +435,9 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "thumbnail",
     ]),
     // ---- Advanced -> Wine & system ----
-    app(
+    adv(
         "githubApiToken",
         "settings.field.github_api_token.label",
-        Advanced,
         "settings.group.github",
         Text(TextKind::Secret),
     )
@@ -474,50 +455,45 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "emulators",
         "updates",
     ]),
-    app(
+    adv(
         "iroriCompatToolsPath",
         "settings.field.compat_tools_path.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Text(TextKind::Directory),
     )
     .tooltip("settings.field.compat_tools_path.tip")
     .placeholder(Key("settings.field.compat_tools_path.placeholder"))
     .keywords(&["proton", "wine", "download", "folder", "path", "ge-proton"]),
-    app(
+    adv(
         "defaultWinePrefixDir",
         "settings.field.default_wine_prefix_dir.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Text(TextKind::Directory),
     )
     .tooltip("settings.field.default_wine_prefix_dir.tip")
     .keywords(&["prefix", "path", "wineprefix"]),
-    app(
+    adv(
         "iroriCrossoverBottlesPath",
         "settings.field.crossover_bottles_path.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Text(TextKind::Directory),
     )
     .tag(Verbatim("CrossOver"))
     .tooltip("settings.field.crossover_bottles_path.tip")
     .placeholder(Verbatim("~/Library/Application Support/CrossOver/Bottles"))
     .keywords(&["crossover", "bottle", "bottles", "path", "mac"]),
-    app(
+    adv(
         "defaultSteamPath",
         "settings.field.default_steam_path.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Text(TextKind::Directory),
     )
     .tooltip("settings.field.default_steam_path.tip")
     .keywords(&["steam", "proton", "path"]),
-    app(
+    adv(
         "iroriProtonCpuLevel",
         "settings.field.proton_cpu_level.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Choice(PROTON_CPU_LEVEL),
     )
     .tooltip("settings.field.proton_cpu_level.tip")
@@ -531,20 +507,18 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "cpu",
         "processor",
     ]),
-    app(
+    adv(
         "showValveProton",
         "settings.field.show_valve_proton.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Toggle,
     )
     .tooltip("settings.field.show_valve_proton.tip")
     .keywords(&["proton", "valve", "steam"]),
-    app(
+    adv(
         "action.open-windows-files",
         "settings.field.action_open_windows_files.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Action(ActionKind::OpenWindowsFiles),
     )
     .tooltip("settings.field.action_open_windows_files.tip")
@@ -559,21 +533,19 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "wine",
         "default",
     ]),
-    app(
+    adv(
         "allowInstallationBrokenAnticheat",
         "settings.field.allow_installation_broken_anticheat.label",
-        Advanced,
-        "settings.group.paths_system",
+        G_PATHS,
         Toggle,
     )
     .tag(Verbatim("Linux"))
     .tooltip("settings.field.allow_installation_broken_anticheat.tip")
     .keywords(&["anticheat", "eac", "battleye", "denied"]),
-    app(
+    adv(
         "disableLogs",
         "settings.logs.write_diagnostic",
-        Advanced,
-        "settings.group.diagnostics",
+        G_DIAG,
         Toggle,
     )
     .inverted()
@@ -585,11 +557,10 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "write diagnostic logs",
         "logging",
     ]),
-    app(
+    adv(
         "iroriShowLogOnLaunch",
         "settings.field.show_log_on_launch.label",
-        Advanced,
-        "settings.group.diagnostics",
+        G_DIAG,
         Toggle,
     )
     .tooltip("settings.field.show_log_on_launch.tip")
@@ -601,10 +572,9 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "game starts",
         "output",
     ]),
-    app(
+    adv(
         "action.reset-settings",
         "settings.field.action_reset_settings.label",
-        Advanced,
         "settings.group.danger_zone",
         Action(ActionKind::ResetSettings),
     )
@@ -614,10 +584,9 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
 
 pub(super) const SAVES: &[FieldSpec] = &[
     // ---- Saves ----
-    app(
+    save(
         "iroriSaveSnapshots",
         "settings.field.save_snapshots.label",
-        Saves,
         "settings.group.save_sync",
         Text(TextKind::Number { min: 0, max: 50 }),
     )
@@ -625,49 +594,44 @@ pub(super) const SAVES: &[FieldSpec] = &[
     .keywords(&[
         "save", "snapshot", "cloud", "sync", "restore", "undo", "keep",
     ]),
-    app(
+    save(
         "panel.ludusavi",
         "settings.field.panel_ludusavi.label",
-        Saves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Panel(PanelKind::Ludusavi),
     )
     .tooltip("settings.field.panel_ludusavi.tip")
     .keywords(&["ludusavi", "backup", "save", "install"]),
-    app(
+    save(
         "iroriLudusaviPath",
         "settings.field.ludusavi_path.label",
-        Saves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Text(TextKind::File),
     )
     .tooltip("settings.field.ludusavi_path.tip")
     .placeholder(Key("settings.field.ludusavi_path.placeholder"))
     .keywords(&["ludusavi", "program", "path", "flatpak"]),
-    app(
+    save(
         "iroriLudusaviBackupPath",
         "settings.field.ludusavi_backup_path.label",
-        Saves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Text(TextKind::Directory),
     )
     .tooltip("settings.field.ludusavi_backup_path.tip")
     .placeholder(Key("settings.field.ludusavi_backup_path.placeholder"))
     .keywords(&["ludusavi", "backup", "folder", "path"]),
-    app(
+    save(
         "iroriLudusaviFullLimit",
         "settings.field.ludusavi_full_limit.label",
-        Saves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Choice(LUDUSAVI_FULL_LIMIT),
     )
     .tooltip("settings.field.ludusavi_full_limit.tip")
     .keywords(&["ludusavi", "backup", "retention", "keep", "full", "limit"]),
-    app(
+    save(
         "iroriLudusaviDifferentialLimit",
         "settings.field.ludusavi_differential_limit.label",
-        Saves,
-        "settings.group.ludusavi",
+        G_LUDU,
         Choice(LUDUSAVI_DIFFERENTIAL_LIMIT),
     )
     .tooltip("settings.field.ludusavi_differential_limit.tip")

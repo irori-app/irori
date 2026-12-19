@@ -163,6 +163,7 @@ pub fn release_freed_memory() {
     }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: `malloc_trim(0)` only releases free pages back to the OS and is thread-safe.
+    #[expect(unsafe_code, reason = "Unix libc FFI call")]
     unsafe {
         nix::libc::malloc_trim(0);
     }

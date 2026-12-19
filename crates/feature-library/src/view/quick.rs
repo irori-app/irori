@@ -24,9 +24,10 @@ use irori_services::CategoryRef;
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
 use super::LibraryView;
-use super::tabs_manager::{DraggedTab, collection_tab_menu, simple_tab_menu};
+use super::tabs_manager::{DraggedTab, collection_tab_menu, preset_for_tab, simple_tab_menu};
 use crate::chips::{self, PresetChip};
 use crate::dialogs::collection::{is_simple_tag_collection, open_collection_dialog};
 use crate::filter::ViewFilter;
@@ -94,26 +95,18 @@ fn render_view_tab_pill(
     col_tabs: Arc<Vec<TabKey>>,
     cx: &mut Context<LibraryView>,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let fg = theme.foreground;
-    let bg = theme.background;
-    let primary = theme.primary;
-    let muted = theme.muted_foreground;
-    let mono = theme.mono_font_family.clone();
-    let hover_bg = irori_ui::surface::hover_wash(cx);
+    let c = UiColors::of(cx);
+    let mono = cx.theme().mono_font_family.clone();
 
-    let tone = spec.tint.unwrap_or(primary);
-    let tone_fg = legible(tone, &[bg], TEXT_CONTRAST, cx);
-    let icon_color = if spec.tint.is_some() {
+    let tone = spec.tint.unwrap_or(c.primary);
+    let tone_fg = legible(tone, &[c.bg], TEXT_CONTRAST, cx);
+    let icon_color = spec.tint.map(|colour| {
         if spec.selected {
-            Some(tone_fg)
+            tone_fg
         } else {
-            spec.tint
-                .map(|colour| legible(colour, &[bg], ICON_CONTRAST, cx))
+            legible(colour, &[c.bg], ICON_CONTRAST, cx)
         }
-    } else {
-        None
-    };
+    });
     let count_el = spec.count.filter(|&n| n > 0).map(|count| {
         div()
             .flex_shrink_0()
@@ -124,7 +117,7 @@ fn render_view_tab_pill(
             .text_color(if spec.selected {
                 tone_fg.opacity(0.85)
             } else {
-                muted.opacity(0.75)
+                c.muted.opacity(0.75)
             })
             .child(count.to_string())
     });
@@ -163,10 +156,11 @@ fn render_view_tab_pill(
                     .text_color(tone_fg)
                     .font_semibold()
             } else {
+                let hover_bg = irori_ui::surface::hover_wash(cx);
                 el.border_color(transparent_black())
-                    .text_color(muted)
+                    .text_color(c.muted)
                     .font_medium()
-                    .hover(move |s| s.bg(hover_bg).text_color(fg))
+                    .hover(move |s| s.bg(hover_bg).text_color(c.fg))
             }
         })
         .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
@@ -196,6 +190,15 @@ fn render_view_tab_pill(
         }))
         .context_menu(move |menu, window, cx| menu_fn(menu, window, cx))
         .into_any_element()
+}
+
+fn tabs_overflow_state(scroll: &gpui_kit::ScrollHandle) -> (bool, bool) {
+    let max_x = scroll.max_offset().x;
+    let scroll_x = (-scroll.offset().x).clamp(px(0.), max_x.max(px(0.)));
+    (
+        scroll_x > px(1.),
+        max_x > px(1.) && (max_x - scroll_x) > px(1.),
+    )
 }
 
 fn render_tab_scroll_btn(forward: bool, muted: Hsla, cx: &mut Context<LibraryView>) -> Button {
@@ -304,9 +307,13 @@ impl LibraryView {
         let active = chips::active_tab_for_collections(filter, self.active_tab.as_ref(), &col_tabs);
         let can_hide_tab = visible.len() > 1;
         let view_weak = cx.entity().downgrade();
-        let bg = cx.theme().background;
-        let primary = cx.theme().primary;
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
+        let simple_menu = |key: TabKey| -> TabMenuFn {
+            let v = view_weak.clone();
+            Box::new(move |m, w, cx| {
+                simple_tab_menu(m, key.clone(), can_hide_tab, v.clone(), w, cx)
+            })
+        };
 
         // Collect tab specs while borrowing `models(cx).library` once instead of
         // cloning `UserData` on every render.
@@ -315,26 +322,13 @@ impl LibraryView {
             let user = &lib.user;
             visible
                 .into_iter()
-                .filter_map(|tab_key| match tab_key {
-                    TabKey::All
-                    | TabKey::Installed
-                    | TabKey::Favorites
-                    | TabKey::Emulated
-                    | TabKey::RecentlyAdded => {
-                        let preset = match tab_key {
-                            TabKey::All => PresetChip::All,
-                            TabKey::Installed => PresetChip::Installed,
-                            TabKey::Favorites => PresetChip::Favourites,
-                            TabKey::Emulated => PresetChip::Emulated,
-                            TabKey::RecentlyAdded => PresetChip::RecentlyAdded,
-                            _ => return None,
-                        };
-                        let selected = active.as_ref() == Some(&tab_key);
-                        let ctx_key = tab_key.clone();
-                        let ctx_view = view_weak.clone();
-                        Some(ViewTabSpec {
+                .filter_map(|tab_key| {
+                    let selected = active.as_ref() == Some(&tab_key);
+                    if let Some(preset) = preset_for_tab(&tab_key) {
+                        return Some(ViewTabSpec {
                             id: ElementId::Name(preset.id().into()),
                             debug_id: Some(preset.id().into()),
+                            menu: simple_menu(tab_key.clone()),
                             tab_key,
                             label: preset.label(),
                             icon: preset.icon(),
@@ -344,132 +338,103 @@ impl LibraryView {
                             selected_border_alpha: 0.65,
                             count: self.frame.chip_counts.preset(preset),
                             trailing: None,
-                            menu: Box::new(move |menu, window, cx| {
-                                simple_tab_menu(
-                                    menu,
-                                    ctx_key.clone(),
-                                    can_hide_tab,
-                                    ctx_view.clone(),
-                                    window,
-                                    cx,
-                                )
-                            }),
-                        })
-                    }
-                    TabKey::Collection(id) => {
-                        let cat = user.smart_categories.get(&id)?;
-                        let is_simple = is_simple_tag_collection(cat);
-                        let tint = irori_ui::categories::colour(cat.look.colour.as_deref(), cx);
-                        let tone = tint.unwrap_or(primary);
-                        let tone_fg = legible(tone, &[bg], TEXT_CONTRAST, cx);
-                        let icon = irori_ui::categories::icon_for(
-                            &CategoryRef::Smart(id.clone()),
-                            cat.look.icon.as_deref(),
-                        );
-                        let tab_key = TabKey::Collection(id.clone());
-                        let selected = active.as_ref() == Some(&tab_key);
-                        let count = self.frame.chip_counts.collection(&id);
-                        let menu_id = id.clone();
-                        let ctx_id = id.clone();
-                        let menu_view = view_weak.clone();
-                        let ctx_view = view_weak.clone();
-                        let trailing = selected.then(|| {
-                            let dbg_id = id.clone();
-                            div()
-                                .id(SharedString::from(format!("collection-tab-more-wrap:{id}")))
-                                .flex_shrink_0()
-                                .on_click(|_, _, cx| cx.stop_propagation())
-                                .child(
-                                    Button::new(SharedString::from(format!(
-                                        "collection-tab-more:{id}"
-                                    )))
-                                    .debug_selector(move || format!("collection-tab-more:{dbg_id}"))
-                                    .xsmall()
-                                    .ghost()
-                                    .rounded_full()
-                                    .text_color(tone_fg)
-                                    .icon(IconName::Ellipsis)
-                                    .tooltip(t("library.views.tab_menu"))
-                                    .dropdown_menu(
-                                        move |menu, window, cx| {
-                                            collection_tab_menu(
-                                                menu,
-                                                menu_id.clone(),
-                                                is_simple,
-                                                can_hide_tab,
-                                                menu_view.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        },
-                                    ),
-                                )
-                                .into_any_element()
                         });
-                        let tab_id: SharedString = format!("collection-tab:{id}").into();
-                        Some(ViewTabSpec {
-                            id: ElementId::Name(tab_id.clone()),
-                            debug_id: Some(tab_id),
-                            tab_key,
-                            label: cat.name.clone().into(),
-                            icon,
-                            tint,
-                            selected,
-                            selected_bg_alpha: 0.18,
-                            selected_border_alpha: 0.68,
-                            count: Some(count),
-                            trailing,
-                            menu: Box::new(move |menu, window, cx| {
-                                collection_tab_menu(
-                                    menu,
-                                    ctx_id.clone(),
-                                    is_simple,
-                                    can_hide_tab,
-                                    ctx_view.clone(),
-                                    window,
-                                    cx,
-                                )
-                            }),
-                        })
                     }
-                    TabKey::ManualCollection(name) => {
-                        if !user.categories.contains_key(&name) {
-                            return None;
+                    match tab_key {
+                        TabKey::Collection(id) => {
+                            let cat = user.smart_categories.get(&id)?;
+                            let is_simple = is_simple_tag_collection(cat);
+                            let tint = irori_ui::categories::colour(cat.look.colour.as_deref(), cx);
+                            let tone_fg =
+                                legible(tint.unwrap_or(c.primary), &[c.bg], TEXT_CONTRAST, cx);
+                            let icon = irori_ui::categories::icon_for(
+                                &CategoryRef::Smart(id.clone()),
+                                cat.look.icon.as_deref(),
+                            );
+                            let count = self.frame.chip_counts.collection(&id);
+                            let col_menu = || {
+                                let (mid, v) = (id.clone(), view_weak.clone());
+                                move |m, w: &mut Window, cx: &mut Context<PopupMenu>| {
+                                    collection_tab_menu(
+                                        m,
+                                        mid.clone(),
+                                        is_simple,
+                                        can_hide_tab,
+                                        v.clone(),
+                                        w,
+                                        cx,
+                                    )
+                                }
+                            };
+                            let trailing = selected.then(|| {
+                                let dbg_id = id.clone();
+                                div()
+                                    .id(SharedString::from(format!(
+                                        "collection-tab-more-wrap:{id}"
+                                    )))
+                                    .flex_shrink_0()
+                                    .on_click(|_, _, cx| cx.stop_propagation())
+                                    .child(
+                                        Button::new(SharedString::from(format!(
+                                            "collection-tab-more:{id}"
+                                        )))
+                                        .debug_selector(move || {
+                                            format!("collection-tab-more:{dbg_id}")
+                                        })
+                                        .xsmall()
+                                        .ghost()
+                                        .rounded_full()
+                                        .text_color(tone_fg)
+                                        .icon(IconName::Ellipsis)
+                                        .tooltip(t("library.views.tab_menu"))
+                                        .dropdown_menu(col_menu()),
+                                    )
+                                    .into_any_element()
+                            });
+                            let tab_id: SharedString = format!("collection-tab:{id}").into();
+                            Some(ViewTabSpec {
+                                id: ElementId::Name(tab_id.clone()),
+                                debug_id: Some(tab_id),
+                                tab_key: TabKey::Collection(id.clone()),
+                                label: cat.name.clone().into(),
+                                icon,
+                                tint,
+                                selected,
+                                selected_bg_alpha: 0.18,
+                                selected_border_alpha: 0.68,
+                                count: Some(count),
+                                trailing,
+                                menu: Box::new(col_menu()),
+                            })
                         }
-                        let cat_ref = CategoryRef::Manual(name.clone());
-                        let look = user.category_look(&cat_ref);
-                        let tint = irori_ui::categories::colour(look.colour.as_deref(), cx);
-                        let icon = irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
-                        let tab_key = TabKey::ManualCollection(name.clone());
-                        let selected = active.as_ref() == Some(&tab_key);
-                        let count = self.frame.chip_counts.manual_collection(&name);
-                        let ctx_key = tab_key.clone();
-                        let ctx_view = view_weak.clone();
-                        Some(ViewTabSpec {
-                            id: ElementId::Name(format!("manual-collection-tab:{name}").into()),
-                            debug_id: None,
-                            tab_key,
-                            label: SharedString::from(name),
-                            icon,
-                            tint,
-                            selected,
-                            selected_bg_alpha: 0.18,
-                            selected_border_alpha: 0.68,
-                            count: Some(count),
-                            trailing: None,
-                            menu: Box::new(move |menu, window, cx| {
-                                simple_tab_menu(
-                                    menu,
-                                    ctx_key.clone(),
-                                    can_hide_tab,
-                                    ctx_view.clone(),
-                                    window,
-                                    cx,
-                                )
-                            }),
-                        })
+                        TabKey::ManualCollection(name) => {
+                            if !user.categories.contains_key(&name) {
+                                return None;
+                            }
+                            let cat_ref = CategoryRef::Manual(name.clone());
+                            let look = user.category_look(&cat_ref);
+                            let tint = irori_ui::categories::colour(look.colour.as_deref(), cx);
+                            let icon =
+                                irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
+                            let tab_key = TabKey::ManualCollection(name.clone());
+                            let count = self.frame.chip_counts.manual_collection(&name);
+                            Some(ViewTabSpec {
+                                id: ElementId::Name(format!("manual-collection-tab:{name}").into()),
+                                debug_id: None,
+                                menu: simple_menu(tab_key.clone()),
+                                tab_key,
+                                label: SharedString::from(name),
+                                icon,
+                                tint,
+                                selected,
+                                selected_bg_alpha: 0.18,
+                                selected_border_alpha: 0.68,
+                                count: Some(count),
+                                trailing: None,
+                            })
+                        }
+                        _ => None,
                     }
-                    TabKey::View(_) => None,
                 })
                 .collect()
         };
@@ -479,19 +444,14 @@ impl LibraryView {
             .map(|spec| render_view_tab_pill(spec, Arc::clone(&col_tabs), cx))
             .collect();
 
-        let max_x = self.tabs_scroll.max_offset().x;
-        let scroll_x = (-self.tabs_scroll.offset().x).clamp(px(0.), max_x.max(px(0.)));
-        let can_scroll_left = scroll_x > px(1.);
-        let can_scroll_right = max_x > px(1.) && (max_x - scroll_x) > px(1.);
+        let (can_scroll_left, can_scroll_right) = tabs_overflow_state(&self.tabs_scroll);
         self.tabs_overflow = (can_scroll_left, can_scroll_right);
 
         let watch_scroll = self.tabs_scroll.clone();
         let watch_view = view_weak;
         let overflow_watch = canvas(
             move |_, window, cx| {
-                let mx = watch_scroll.max_offset().x;
-                let sx = (-watch_scroll.offset().x).clamp(px(0.), mx.max(px(0.)));
-                let next = (sx > px(1.), mx > px(1.) && (mx - sx) > px(1.));
+                let next = tabs_overflow_state(&watch_scroll);
                 let changed = watch_view
                     .update(cx, |this, _| this.tabs_overflow != next)
                     .unwrap_or(false);
@@ -506,8 +466,8 @@ impl LibraryView {
         .absolute()
         .inset_0();
 
-        let scroll_left_btn = can_scroll_left.then(|| render_tab_scroll_btn(false, muted, cx));
-        let scroll_right_btn = can_scroll_right.then(|| render_tab_scroll_btn(true, muted, cx));
+        let scroll_left_btn = can_scroll_left.then(|| render_tab_scroll_btn(false, c.muted, cx));
+        let scroll_right_btn = can_scroll_right.then(|| render_tab_scroll_btn(true, c.muted, cx));
 
         let tabs_strip = h_flex()
             .relative()
@@ -571,15 +531,9 @@ impl LibraryView {
             let lib = models(cx).library.read(cx);
             crate::filter::present_systems(&lib.snapshot)
         };
-        let theme = cx.theme();
-        let fg = theme.foreground;
-        let bg = theme.background;
-        let primary = theme.primary;
-        let active_fg = legible(primary, &[bg], TEXT_CONTRAST, cx);
-        let muted = theme.muted_foreground;
-        let border = irori_ui::surface::hairline_color(cx);
-        let idle_bg = theme.secondary.opacity(0.42);
-        let hover_bg = irori_ui::surface::hover_wash(cx);
+        let c = UiColors::of(cx);
+        let active_fg = legible(c.primary, &[c.bg], TEXT_CONTRAST, cx);
+        let idle_bg = c.secondary.opacity(0.42);
         let all_selected = filter.systems.is_empty();
 
         let make_chip = |id: SharedString, label: SharedString, selected: bool| {
@@ -597,16 +551,17 @@ impl LibraryView {
                 .text_xs()
                 .map(|el| {
                     if selected {
-                        el.bg(primary.opacity(0.16))
-                            .border_color(primary.opacity(0.65))
+                        el.bg(c.primary.opacity(0.16))
+                            .border_color(c.primary.opacity(0.65))
                             .text_color(active_fg)
                             .font_semibold()
                     } else {
+                        let hover_bg = irori_ui::surface::hover_wash(cx);
                         el.bg(idle_bg)
-                            .border_color(border)
-                            .text_color(muted)
+                            .border_color(c.hairline)
+                            .text_color(c.muted)
                             .font_medium()
-                            .hover(move |s| s.bg(hover_bg).text_color(fg))
+                            .hover(move |s| s.bg(hover_bg).text_color(c.fg))
                     }
                 })
                 .child(label)

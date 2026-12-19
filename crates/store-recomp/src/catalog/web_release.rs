@@ -507,13 +507,14 @@ fn parse_expanded_assets_html(
     // GitHub renders each release asset inside its own `<li ...>...</li>` row
     // along with its optional `sha256:<64 hex>` digest.
     let mut cursor = html;
-    while let Some(li_start) = find_li_open(cursor) {
-        let after_open = &cursor[li_start..];
+    while let Some(after_open) = find_li_open(cursor).and_then(|s| cursor.get(s..)) {
         let Some(li_end_rel) = find_ascii_case_insensitive(after_open, "</li>") else {
             break;
         };
-        let row = &after_open[..li_end_rel];
-        cursor = &after_open[li_end_rel + 5..];
+        let Some(row) = after_open.get(..li_end_rel) else {
+            break;
+        };
+        cursor = after_open.get(li_end_rel + 5..).unwrap_or("");
 
         if let Some(asset) = extract_row_asset(row, base_url, owner, repo, effective_repo)
             && seen.insert(asset.browser_download_url.clone())
@@ -545,7 +546,10 @@ fn parse_expanded_assets_html(
 
 fn find_li_open(s: &str) -> Option<usize> {
     let mut offset = 0;
-    while let Some(pos) = find_ascii_case_insensitive(&s[offset..], "<li") {
+    while let Some(pos) = s
+        .get(offset..)
+        .and_then(|tail| find_ascii_case_insensitive(tail, "<li"))
+    {
         let abs = offset + pos;
         let next = s.as_bytes().get(abs + 3).copied();
         if matches!(next, Some(b'>' | b' ' | b'\t' | b'\n' | b'\r')) {
@@ -587,15 +591,16 @@ fn iter_hrefs(html: &str) -> impl Iterator<Item = &str> {
     let mut rest = html;
     std::iter::from_fn(move || {
         while let Some(pos) = find_ascii_case_insensitive(rest, "href=") {
-            let after_eq = &rest[pos + 5..];
+            let after_eq = rest.get(pos + 5..).unwrap_or("");
             let trimmed = after_eq.trim_start();
-            let quote = trimmed.as_bytes().first().copied();
-            if matches!(quote, Some(b'"' | b'\'')) {
-                let q = quote.unwrap_or(b'"') as char;
-                let inner = &trimmed[1..];
-                if let Some(end) = inner.find(q) {
-                    rest = &inner[end + 1..];
-                    return Some(&inner[..end]);
+            if let Some((q, inner)) = trimmed
+                .strip_prefix('"')
+                .map(|s| ('"', s))
+                .or_else(|| trimmed.strip_prefix('\'').map(|s| ('\'', s)))
+            {
+                if let Some((href, tail)) = inner.split_once(q) {
+                    rest = tail;
+                    return Some(href);
                 }
                 rest = "";
                 return None;
@@ -662,12 +667,11 @@ fn resolve_download_href(
 fn extract_sha256_in_fragment(fragment: &str) -> Option<String> {
     let mut rest = fragment;
     while let Some(pos) = find_ascii_case_insensitive(rest, "sha256:") {
-        let after = &rest[pos + 7..];
-        if after.len() >= 64 {
-            let candidate = &after.as_bytes()[..64];
+        let after = rest.get(pos + 7..).unwrap_or("");
+        if let Some(candidate) = after.get(..64) {
             let next_is_hex = after.as_bytes().get(64).is_some_and(u8::is_ascii_hexdigit);
-            if !next_is_hex && candidate.iter().all(u8::is_ascii_hexdigit) {
-                return Some(after[..64].to_ascii_lowercase());
+            if !next_is_hex && candidate.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Some(candidate.to_ascii_lowercase());
             }
         }
         rest = after;

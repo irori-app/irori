@@ -868,16 +868,10 @@
   "manage.mod_store.workshop.browse": "Bladeren",
   "manage.mod_store.workshop.empty_browse": "Geen Steam Workshop-items gevonden voor je zoekopdracht.",
   "manage.mod_store.workshop.empty_subscribed": "Nog geen geabonneerde Steam Workshop-items voor deze game.",
-  "manage.mod_store.workshop.loading": "Steam Workshop-items laden…",
   "manage.mod_store.workshop.refresh": "Vernieuwen",
   "manage.mod_store.workshop.retry": "Opnieuw proberen",
-  "manage.mod_store.workshop.search_placeholder": "Zoeken in Steam Workshop…",
-  "manage.mod_store.workshop.subscribe_failed": "Kon niet abonneren op Workshop-item",
-  "manage.mod_store.workshop.subscribe_install": "Abonneren en installeren",
   "manage.mod_store.workshop.subscribed": "Geabonneerd",
-  "manage.mod_store.workshop.subscribed_notice": "Geabonneerd op en geïnstalleerd: {name}.",
   "manage.mod_store.workshop.unsubscribe": "Afmelden",
-  "manage.mod_store.workshop.unsubscribe_failed": "Kon niet afmelden voor Workshop-item",
   "manage.mod_store.workshop.unsubscribed_notice": "Afgemeld voor {name}.",
   "manage.news.action.install": "Installeren",
   "manage.news.action.play": "Spelen",
@@ -1742,5 +1736,8 @@
   "manage.steam_collections.remove_title": "Geïmporteerde Steam-items verwijderen",
   "manage.steam_collections.select_all": "Alles",
   "manage.steam_collections.select_none": "Geen",
-  "manage.steam_collections.selected_count": "{count} geselecteerd"
+  "manage.steam_collections.selected_count": "{count} geselecteerd",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

@@ -84,6 +84,7 @@ pub fn get_xsts_auth_header(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod ticket_tests {
     use super::*;
     use crate::models::{secrets::Token, soap};

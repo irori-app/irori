@@ -81,7 +81,10 @@ impl Drop for SandboxCredentials {
 pub(super) fn zeroize_bytes(buf: &mut [u8]) {
     for slot in buf.iter_mut() {
         // SAFETY: `slot` is a valid, aligned, exclusively borrowed mutable reference.
-        unsafe { std::ptr::write_volatile(slot, 0) };
+        #[expect(unsafe_code, reason = "volatile zeroize of in-memory secret bytes")]
+        unsafe {
+            std::ptr::write_volatile(slot, 0)
+        };
     }
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
@@ -89,6 +92,7 @@ pub(super) fn zeroize_bytes(buf: &mut [u8]) {
 /// Overwrite sensitive UTF-8 string storage in memory without dead-store elimination.
 pub(super) fn zeroize_string(s: &mut String) {
     // SAFETY: writing ASCII NUL bytes (`0x00`) preserves valid UTF-8.
+    #[expect(unsafe_code, reason = "volatile zeroize of in-memory secret bytes")]
     let bytes = unsafe { s.as_bytes_mut() };
     zeroize_bytes(bytes);
     s.clear();
@@ -386,10 +390,9 @@ pub(crate) fn windows_drive_and_path(path: &Path) -> Option<(String, String)> {
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/')
+        && let Some((drive, rest)) = clean.split_at_checked(2)
     {
-        let drive = clean[..2].to_ascii_uppercase();
-        let rest = clean[2..].replace('/', r"\");
-        return Some((drive, rest));
+        return Some((drive.to_ascii_uppercase(), rest.replace('/', r"\")));
     }
     None
 }

@@ -7,11 +7,11 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Task, div, rems,
+    Styled as _, Task, div,
 };
 use irori_core::LauncherPaths;
 use irori_extras::launchers_detect::{self, ExternalLauncherKind};
@@ -19,10 +19,48 @@ use irori_ui::components::StoreLogo;
 use irori_ui::hooks::{self, ImportSummary, LutrisSummary};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
-use super::import_summary_lines;
+use super::{outline_pill, success_dot_pill, tonal_accent};
 use crate::common::PILL;
+
+/// One line per kind of data the import brought over; empty when nothing
+/// needed importing.
+pub(super) fn import_summary_lines(s: &ImportSummary) -> Vec<SharedString> {
+    let mut lines = Vec::new();
+    if !s.stores.is_empty() {
+        lines.push(t_args(
+            "manage.onboarding.import.summary.stores",
+            &[("stores", &s.stores.join(", "))],
+        ));
+    }
+    let count = |n: usize| n.to_string();
+    match s.games_with_settings {
+        0 => {}
+        1 => lines.push(t("manage.onboarding.import.summary.settings_one")),
+        n => lines.push(t_args(
+            "manage.onboarding.import.summary.settings_other",
+            &[("count", &count(n))],
+        )),
+    }
+    match s.favourites {
+        0 => {}
+        1 => lines.push(t("manage.onboarding.import.summary.favourites_one")),
+        n => lines.push(t_args(
+            "manage.onboarding.import.summary.favourites_other",
+            &[("count", &count(n))],
+        )),
+    }
+    match s.categories {
+        0 => {}
+        1 => lines.push(t("manage.onboarding.import.summary.categories_one")),
+        n => lines.push(t_args(
+            "manage.onboarding.import.summary.categories_other",
+            &[("count", &count(n))],
+        )),
+    }
+    lines
+}
 
 /// A launcher Irori imports games from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -94,28 +132,17 @@ impl Launcher {
     }
 
     fn import(self, cx: &mut App) -> Task<anyhow::Result<ImportOutcome>> {
-        match self {
+        let task = match self {
             Launcher::Heroic => {
                 let task = hooks::import_from_heroic(cx);
-                cx.spawn(async move |_| Ok(ImportOutcome::Heroic(task.await?)))
+                return cx.spawn(async move |_| Ok(ImportOutcome::Heroic(task.await?)));
             }
-            Launcher::Lutris => {
-                let task = hooks::import_from_lutris(cx);
-                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
-            }
-            Launcher::Bottles => {
-                let task = hooks::import_from_bottles(cx);
-                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
-            }
-            Launcher::Faugus => {
-                let task = hooks::import_from_faugus(cx);
-                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
-            }
-            Launcher::Playnite => {
-                let task = hooks::import_from_playnite(cx);
-                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
-            }
-        }
+            Launcher::Lutris => hooks::import_from_lutris(cx),
+            Launcher::Bottles => hooks::import_from_bottles(cx),
+            Launcher::Faugus => hooks::import_from_faugus(cx),
+            Launcher::Playnite => hooks::import_from_playnite(cx),
+        };
+        cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
     }
 }
 
@@ -146,11 +173,36 @@ pub enum ImportOutcome {
 }
 
 /// Refresh the library and open the summary dialog for launchers that use it.
-pub(crate) fn on_import_ok(outcome: &ImportOutcome, window: &mut gpui_kit::Window, cx: &mut App) {
+fn on_import_ok(outcome: &ImportOutcome, window: &mut gpui_kit::Window, cx: &mut App) {
     irori_ui::models::refresh_library(false, cx);
     if let ImportOutcome::Launcher(summary) = outcome {
         irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
     }
+}
+
+/// Start `launcher` import on `this`'s `Imports` state and apply the outcome when done.
+pub(crate) fn spawn_import<V: 'static>(
+    imports: impl Fn(&mut V) -> &mut Imports + Copy + 'static,
+    launcher: Launcher,
+    this: &mut V,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::Context<V>,
+) {
+    let Some(task) = imports(this).start(launcher, cx) else {
+        return;
+    };
+    cx.notify();
+    cx.spawn_in(window, async move |this, cx| {
+        let result = task.await;
+        let _ = this.update_in(cx, |this, window, cx| {
+            if let Ok(outcome) = &result {
+                on_import_ok(outcome, window, cx);
+            }
+            imports(this).finish(launcher, result);
+            cx.notify();
+        });
+    })
+    .detach();
 }
 
 /// Where one import stands.
@@ -254,17 +306,8 @@ fn import_status_styled(
     run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let id = launcher.id();
-    let name = launcher.name();
-    let theme = cx.theme();
-    let (muted, primary, success, secondary) = (
-        theme.muted_foreground,
-        theme.primary,
-        theme.success,
-        theme.secondary,
-    );
-    let success_fg = legible(success, &[secondary], TEXT_CONTRAST, cx);
-    let accent_fg = legible(primary, &[secondary], TEXT_CONTRAST, cx);
+    let (id, name) = (launcher.id(), launcher.name());
+    let c = UiColors::of(cx);
     match state {
         ImportState::Idle | ImportState::Running => {
             let label = match launcher {
@@ -275,14 +318,12 @@ fn import_status_styled(
                 .debug_selector(move || format!("import-{id}"))
                 .small()
                 .rounded(PILL)
-                .when(primary_cta, |b| b.primary())
-                .when(!primary_cta, |b| {
-                    b.ghost()
-                        .bg(primary.opacity(0.15))
-                        .border_1()
-                        .border_color(primary.opacity(0.45))
-                        .text_color(accent_fg)
-                        .font_semibold()
+                .map(|b| {
+                    if primary_cta {
+                        b.primary()
+                    } else {
+                        tonal_accent(b, c.secondary, cx)
+                    }
                 })
                 .icon(IconName::Import)
                 .label(label)
@@ -299,23 +340,12 @@ fn import_status_styled(
             };
             v_flex()
                 .gap_1()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .px_2p5()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(success.opacity(0.14))
-                        .border_1()
-                        .border_color(success.opacity(0.32))
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(success_fg)
-                        .child(div().size(rems(0.35)).rounded_full().bg(success))
-                        .child(t("manage.onboarding.import.done")),
-                )
-                .child(div().text_xs().text_color(muted).child(text))
+                .child(success_dot_pill(
+                    t("manage.onboarding.import.done"),
+                    c.secondary,
+                    cx,
+                ))
+                .child(div().text_xs().text_color(c.muted).child(text))
                 .into_any_element()
         }
         ImportState::Done(ImportOutcome::Launcher(summary)) => {
@@ -334,18 +364,17 @@ fn import_status_styled(
                 )
                 .child(
                     div().child(
-                        Button::new(SharedString::from(format!("import-{id}-details")))
-                            .small()
-                            .outline()
-                            .rounded(PILL)
-                            .label(t("manage.onboarding.lutris.details"))
-                            .on_click(move |_, window, cx| {
-                                irori_ui::lutris_summary::open_lutris_summary(
-                                    summary.clone(),
-                                    window,
-                                    cx,
-                                )
-                            }),
+                        outline_pill(
+                            SharedString::from(format!("import-{id}-details")),
+                            t("manage.onboarding.lutris.details"),
+                        )
+                        .on_click(move |_, window, cx| {
+                            irori_ui::lutris_summary::open_lutris_summary(
+                                summary.clone(),
+                                window,
+                                cx,
+                            )
+                        }),
                     ),
                 )
                 .into_any_element()
@@ -366,12 +395,11 @@ fn import_status_styled(
                 )
                 .child(
                     div().child(
-                        Button::new(SharedString::from(format!("import-{id}-retry")))
-                            .small()
-                            .outline()
-                            .rounded(PILL)
-                            .label(t("manage.onboarding.import.retry"))
-                            .on_click(move |_, window, cx| run(window, cx)),
+                        outline_pill(
+                            SharedString::from(format!("import-{id}-retry")),
+                            t("manage.onboarding.import.retry"),
+                        )
+                        .on_click(move |_, window, cx| run(window, cx)),
                     ),
                 )
                 .into_any_element()

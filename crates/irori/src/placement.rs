@@ -17,26 +17,15 @@
 use gpui_kit::{App, Bounds, DisplayId, Pixels, Size, Window, WindowBounds, point, px, size};
 use irori_core::settings::UiPrefs;
 
-/// The smallest window Irori opens (its content's minimum is smaller).
 const MIN: (f32, f32) = (960.0, 600.0);
-/// Hard window minimum matching `WindowOptions::window_min_size`.
 const WINDOW_MIN: (f32, f32) = (800.0, 540.0);
-/// Default uncustomized window size from `UiPrefs::default()`.
 const DEFAULT_SIZE: (f32, f32) = (1440.0, 900.0);
-/// Minimum logical display size to open a larger first-run window (QHD,
-/// ultrawide, 4K) while keeping 1080p at `DEFAULT_SIZE`.
 const LARGE_DISPLAY_MIN: (f32, f32) = (2200.0, 1100.0);
-/// Comfortable first-run window size on large displays so onboarding and the
-/// library open spaciously without crowding panels or triggering auto-maximize.
 const LARGE_DISPLAY_INITIAL: (f32, f32) = (1600.0, 1000.0);
-/// Maximum fraction of a Wayland display's area an unmaximized launch may
-/// request. GNOME Mutter auto-maximizes newly mapped windows whose area is at
-/// least 80% of the monitor work area, and Wayland reports the full output
-/// size including panels and docks, so capping at 68% keeps windowed launches
-/// safely below that threshold.
+/// Cap unmaximized Wayland launches at 68% of output area so GNOME Mutter
+/// never auto-maximizes (>= 80% of work area).
 const WAYLAND_MAX_WINDOWED_AREA: f32 = 0.68;
 
-/// Saved placement, as `UiPrefs` keeps it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Saved {
     pub size: (f32, f32),
@@ -56,14 +45,12 @@ impl Saved {
     }
 }
 
-/// A display as placement needs it: its UUID and visible area.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Screen {
     pub uuid: String,
     pub visible: Rect,
 }
 
-/// A rectangle in global logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: f32,

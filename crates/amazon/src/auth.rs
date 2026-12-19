@@ -22,9 +22,9 @@ pub const CODE_PARAM: &str = "openid.oa2.authorization_code";
 /// Regex (one capture group) that finds the code in the redirect address.
 pub const CODE_CAPTURE: &str = r"openid\.oa2\.authorization_code=([^&#\s]+)";
 
+#[expect(clippy::expect_used, reason = "valid regex")]
 static CODE_IN_TEXT: Lazy<Regex> = Lazy::new(|| Regex::new(CODE_CAPTURE).expect("valid regex"));
-static BARE_CODE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[A-Za-z0-9._~\-]{8,}$").expect("valid regex"));
+static BARE_CODE: Lazy<Regex> = lazy_regex::lazy_regex!(r"^[A-Za-z0-9._~\-]{8,}$");
 
 /// A pending sign-in: the page to open and the secrets needed to register
 /// the device with the code it returns. Kept in memory only.
@@ -56,6 +56,7 @@ impl LoginRequest {
         let code_verifier = URL_SAFE_NO_PAD.encode(secret);
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
         let client_id = hex::encode(format!("{serial}#{DEVICE_TYPE}"));
+        #[expect(clippy::expect_used, reason = "compile-time invariant")]
         let url = url::Url::parse_with_params(
             "https://amazon.com/ap/signin",
             [

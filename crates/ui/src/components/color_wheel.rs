@@ -392,7 +392,7 @@ pub struct ColorWheel {
 }
 
 impl ColorWheel {
-    #[allow(clippy::too_many_arguments)] // Explicit view config avoids opaque builder state.
+    #[allow(clippy::too_many_arguments, reason = "explicit view config")]
     pub fn new(
         initial_hex: &str,
         fallback_hex: &str,
@@ -507,7 +507,7 @@ impl ColorWheel {
     }
 
     /// Rebind a shared wheel instance to a new target (another HUD slot or category).
-    #[allow(clippy::too_many_arguments)] // Rebinding updates every target-owned field atomically.
+    #[allow(clippy::too_many_arguments, reason = "atomic field rebind")]
     pub fn rebind(
         &mut self,
         title: SharedString,

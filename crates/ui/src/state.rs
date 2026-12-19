@@ -12,18 +12,39 @@ use gpui_kit::{App, Global};
 use irori_core::task::TaskJoinError;
 use irori_services::Backend;
 use parking_lot::Mutex;
+use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::task::JoinHandle;
+
+type SerializedFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+
+fn spawn_serialized_queue(rt: &tokio::runtime::Handle) -> UnboundedSender<SerializedFuture> {
+    let (tx, mut rx) = mpsc::unbounded_channel::<SerializedFuture>();
+    drop(irori_core::task::spawn_erased_on(
+        rt,
+        Box::pin(async move {
+            while let Some(fut) = rx.recv().await {
+                fut.await;
+            }
+        }),
+    ));
+    tx
+}
 
 /// The backend handle, installed once at startup.
 pub struct AppState {
     backend: Backend,
+    mutation_tx: UnboundedSender<SerializedFuture>,
 }
 
 impl Global for AppState {}
 
 impl AppState {
     pub fn install(backend: Backend, cx: &mut App) {
-        cx.set_global(AppState { backend });
+        let mutation_tx = spawn_serialized_queue(backend.runtime().handle());
+        cx.set_global(AppState {
+            backend,
+            mutation_tx,
+        });
     }
 }
 
@@ -211,6 +232,23 @@ where
     run_infallible_on(backend(cx).runtime().handle(), fut)
 }
 
+/// Enqueue a backend future to run in strict FIFO order on the backend
+/// runtime.
+///
+/// Use for UI-initiated state and settings mutations (such as rapid slider
+/// steps, cancel-after-step, or drag-reorder followed by reset) where detached
+/// concurrent tasks could otherwise complete out of order and overwrite newer
+/// state with stale values.
+pub fn enqueue<F>(cx: &App, fut: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let state = cx.global::<AppState>();
+    if state.mutation_tx.send(Box::pin(fut)).is_err() {
+        tracing::warn!("failed to enqueue serialized backend task: worker stopped");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -251,7 +289,10 @@ mod tests {
 
         let panic_task = run_on(rt.handle(), async {
             panic!("backend panic");
-            #[allow(unreachable_code)]
+            #[allow(
+                unreachable_code,
+                reason = "branch kept for platform/control-flow exhaustiveness"
+            )]
             Ok::<(), anyhow::Error>(())
         });
         let panic_err = futures::executor::block_on(panic_task).unwrap_err();
@@ -272,7 +313,10 @@ mod tests {
 
         let panic_task = run_infallible_on(rt.handle(), async {
             panic!("infallible panic");
-            #[allow(unreachable_code)]
+            #[allow(
+                unreachable_code,
+                reason = "branch kept for platform/control-flow exhaustiveness"
+            )]
             123u32
         });
         assert_eq!(futures::executor::block_on(panic_task), None);
@@ -354,5 +398,37 @@ mod tests {
         gate_tx.send(41).expect("send value");
         let value = fg.await.expect("backend task ok");
         assert_eq!(value, 42);
+    }
+
+    #[test]
+    fn enqueue_preserves_fifo_order_despite_slower_earlier_tasks() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(3)
+            .enable_all()
+            .build()
+            .expect("build multi-threaded test runtime");
+        let tx = spawn_serialized_queue(rt.handle());
+        let log = Arc::new(Mutex::new(Vec::<u32>::new()));
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+
+        for (id, delay_ms) in [(1u32, 40u64), (2, 15), (3, 0)] {
+            let log = Arc::clone(&log);
+            let done_tx = (id == 3).then(|| done_tx.clone());
+            tx.send(Box::pin(async move {
+                if delay_ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                }
+                log.lock().push(id);
+                if let Some(done) = done_tx {
+                    let _ = done.send(());
+                }
+            }))
+            .expect("enqueue serialized job");
+        }
+
+        done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("serialized queue finished all jobs");
+        assert_eq!(*log.lock(), vec![1, 2, 3]);
     }
 }

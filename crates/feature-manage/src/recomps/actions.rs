@@ -8,8 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::{
-    AnyElement, App, ElementId, Global, Hsla, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div,
+    AnyElement, App, ElementId, Global, Hsla, IntoElement, SharedString, Styled as _, Window,
 };
 use irori_core::settings::{RecompLayout, RecompSortPref};
 use irori_core::{GameId, HostPlatform, Runner};
@@ -18,9 +17,10 @@ use irori_recomp_api::CatalogEntry;
 use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, MenuItemTone, danger_menu_item, legible, styled_menu_item};
+use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate, web_url};
 
-use crate::common::{backend_op, notify_error, notify_success};
+use crate::common::{backend_op, muted_xs, notify_error, notify_success};
 
 use super::detail::open_detail_dialog;
 use super::query::GroupState;
@@ -37,95 +37,32 @@ pub(crate) fn recomp_store(cx: &App) -> Option<Arc<RecompStore>> {
     cx.try_global::<RecompHandle>().map(|h| h.0.clone())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum RecompSort {
-    #[default]
-    Popular,
-    Downloads,
-    Rating,
-    Updated,
-    Alpha,
-}
+pub(crate) type RecompSort = RecompSortPref;
+pub(crate) type ViewMode = RecompLayout;
 
-impl RecompSort {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Popular,
-        Self::Rating,
-        Self::Downloads,
-        Self::Updated,
-        Self::Alpha,
-    ];
+pub(crate) const ALL_SORTS: [RecompSort; 5] = [
+    RecompSort::Popular,
+    RecompSort::Rating,
+    RecompSort::Downloads,
+    RecompSort::Updated,
+    RecompSort::Alpha,
+];
 
-    pub(crate) fn label(self) -> SharedString {
-        match self {
-            Self::Popular => t("manage.recomps.sort.popular"),
-            Self::Downloads => t("manage.recomps.sort.downloads"),
-            Self::Rating => t("manage.recomps.sort.rating"),
-            Self::Updated => t("manage.recomps.sort.updated"),
-            Self::Alpha => t("manage.recomps.sort.alpha"),
-        }
+pub(crate) fn sort_label(sort: RecompSort) -> SharedString {
+    match sort {
+        RecompSort::Popular => t("manage.recomps.sort.popular"),
+        RecompSort::Downloads => t("manage.recomps.sort.downloads"),
+        RecompSort::Rating => t("manage.recomps.sort.rating"),
+        RecompSort::Updated => t("manage.recomps.sort.updated"),
+        RecompSort::Alpha => t("manage.recomps.sort.alpha"),
     }
 }
 
-impl From<RecompSortPref> for RecompSort {
-    fn from(pref: RecompSortPref) -> Self {
-        match pref {
-            RecompSortPref::Popular => Self::Popular,
-            RecompSortPref::Downloads => Self::Downloads,
-            RecompSortPref::Rating => Self::Rating,
-            RecompSortPref::Updated => Self::Updated,
-            RecompSortPref::Alpha => Self::Alpha,
-        }
-    }
-}
-
-impl From<RecompSort> for RecompSortPref {
-    fn from(sort: RecompSort) -> Self {
-        match sort {
-            RecompSort::Popular => Self::Popular,
-            RecompSort::Downloads => Self::Downloads,
-            RecompSort::Rating => Self::Rating,
-            RecompSort::Updated => Self::Updated,
-            RecompSort::Alpha => Self::Alpha,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum ViewMode {
-    #[default]
-    Grid,
-    Wide,
-    List,
-}
-
-impl ViewMode {
-    pub(crate) fn label(self) -> SharedString {
-        match self {
-            Self::Grid => t("manage.recomps.layout.grid"),
-            Self::Wide => t("manage.recomps.layout.wide"),
-            Self::List => t("manage.recomps.layout.list"),
-        }
-    }
-}
-
-impl From<RecompLayout> for ViewMode {
-    fn from(layout: RecompLayout) -> Self {
-        match layout {
-            RecompLayout::Grid => Self::Grid,
-            RecompLayout::Wide => Self::Wide,
-            RecompLayout::List => Self::List,
-        }
-    }
-}
-
-impl From<ViewMode> for RecompLayout {
-    fn from(mode: ViewMode) -> Self {
-        match mode {
-            ViewMode::Grid => Self::Grid,
-            ViewMode::Wide => Self::Wide,
-            ViewMode::List => Self::List,
-        }
+pub(crate) fn layout_label(mode: ViewMode) -> SharedString {
+    match mode {
+        ViewMode::Grid => t("manage.recomps.layout.grid"),
+        ViewMode::Wide => t("manage.recomps.layout.wide"),
+        ViewMode::List => t("manage.recomps.layout.list"),
     }
 }
 
@@ -167,9 +104,10 @@ pub(crate) fn card_status(app_id: &str, cx: &App) -> CardStatus {
         return CardStatus::Busy;
     }
     if is_recomp_installed(app_id, cx) {
-        return CardStatus::Installed;
+        CardStatus::Installed
+    } else {
+        CardStatus::Available
     }
-    CardStatus::Available
 }
 
 pub(crate) fn host_system() -> &'static str {
@@ -192,8 +130,6 @@ pub(crate) fn host_playable(entry: &CatalogEntry) -> bool {
     }
 }
 
-/// Translucent tonal capsule badge with legible foreground ink in both dark and
-/// light themes.
 pub(crate) fn badge_pill(
     tone: Hsla,
     icon: Option<IconName>,
@@ -203,56 +139,44 @@ pub(crate) fn badge_pill(
     pill_div(label, PillTone::Custom(tone), icon, false, cx).into_any_element()
 }
 
-/// Hairline neutral capsule badge for console origin, version, star count, or
-/// feature metadata.
 pub(crate) fn neutral_pill(label: impl Into<SharedString>, cx: &App) -> AnyElement {
     pill_div(label.into(), PillTone::Neutral, None, false, cx).into_any_element()
 }
 
-/// Host-adaptive compatibility capsule with soft tinted contrast that stays
-/// legible on both dark and light themes. Windows stays clean with no clutter.
-pub(crate) fn compat_tag(entry: &CatalogEntry, cx: &App) -> Option<AnyElement> {
-    let (success, warning) = {
-        let theme = cx.theme();
-        (theme.success, theme.warning)
+fn host_compat_info(entry: &CatalogEntry, require_windows: bool) -> Option<(bool, SharedString)> {
+    let (native_label, compat_label) = match HostPlatform::current() {
+        HostPlatform::Windows => return None,
+        HostPlatform::Linux => (
+            t("manage.recomps.badge.linux_native"),
+            t("manage.recomps.badge.windows_proton"),
+        ),
+        HostPlatform::Mac => (
+            t("manage.recomps.badge.macos_native"),
+            t("manage.recomps.badge.windows_wine"),
+        ),
     };
-    match HostPlatform::current() {
-        HostPlatform::Windows => None,
-        HostPlatform::Linux => {
-            if entry.supports_system("linux") {
-                Some(badge_pill(
-                    success,
-                    Some(IconName::Check),
-                    t("manage.recomps.badge.linux_native"),
-                    cx,
-                ))
-            } else {
-                Some(badge_pill(
-                    warning,
-                    Some(IconName::Layers),
-                    t("manage.recomps.badge.windows_proton"),
-                    cx,
-                ))
-            }
-        }
-        HostPlatform::Mac => {
-            if entry.supports_system("macos") {
-                Some(badge_pill(
-                    success,
-                    Some(IconName::Check),
-                    t("manage.recomps.badge.macos_native"),
-                    cx,
-                ))
-            } else {
-                Some(badge_pill(
-                    warning,
-                    Some(IconName::Layers),
-                    t("manage.recomps.badge.windows_wine"),
-                    cx,
-                ))
-            }
-        }
+    if is_native_on_host(entry) {
+        Some((true, native_label))
+    } else if !require_windows || entry.supports_system("windows") {
+        Some((false, compat_label))
+    } else {
+        None
     }
+}
+
+pub(crate) fn runtime_dot_label(entry: &CatalogEntry) -> Option<(bool, SharedString)> {
+    host_compat_info(entry, true)
+}
+
+pub(crate) fn compat_tag(entry: &CatalogEntry, cx: &App) -> Option<AnyElement> {
+    let c = UiColors::of(cx);
+    let (native, label) = host_compat_info(entry, false)?;
+    let (tone, icon) = if native {
+        (c.success, IconName::Check)
+    } else {
+        (c.warning, IconName::Layers)
+    };
+    Some(badge_pill(tone, Some(icon), label, cx))
 }
 
 pub(crate) fn format_stars(stars: u64) -> String {
@@ -263,31 +187,6 @@ pub(crate) fn format_stars(stars: u64) -> String {
     }
 }
 
-pub(crate) fn runtime_dot_label(entry: &CatalogEntry) -> Option<(bool, SharedString)> {
-    match HostPlatform::current() {
-        HostPlatform::Windows => None,
-        HostPlatform::Linux => {
-            if is_native_on_host(entry) {
-                Some((true, t("manage.recomps.badge.linux_native")))
-            } else if entry.supports_system("windows") {
-                Some((false, t("manage.recomps.badge.windows_proton")))
-            } else {
-                None
-            }
-        }
-        HostPlatform::Mac => {
-            if is_native_on_host(entry) {
-                Some((true, t("manage.recomps.badge.macos_native")))
-            } else if entry.supports_system("windows") {
-                Some((false, t("manage.recomps.badge.windows_wine")))
-            } else {
-                None
-            }
-        }
-    }
-}
-
-/// Toggle whether `app_id` is bookmarked in `ui.recomps.favorites`.
 pub(crate) fn toggle_recomp_favorite(app_id: String, cx: &App) {
     backend_op(cx, move |b| {
         b.settings.update_app(|s| {
@@ -301,7 +200,6 @@ pub(crate) fn toggle_recomp_favorite(app_id: String, cx: &App) {
     });
 }
 
-/// Whether `app_id` is currently saved in `ui.recomps.favorites`.
 pub(crate) fn is_recomp_favorite(app_id: &str, cx: &App) -> bool {
     models(cx)
         .settings
@@ -312,6 +210,42 @@ pub(crate) fn is_recomp_favorite(app_id: &str, cx: &App) -> bool {
         .favorites
         .iter()
         .any(|id| id == app_id)
+}
+
+/// Shared inline ghost star button used by wide cards, list rows, and the detail modal footer.
+pub(crate) fn inline_fav_button(
+    id: ElementId,
+    fav_id: String,
+    is_favorite: bool,
+    small: bool,
+    stop_prop: bool,
+    cx: &App,
+) -> Button {
+    let c = UiColors::of(cx);
+    let fav_icon = if is_favorite {
+        Icon::new(IconName::StarFill).text_color(c.warning)
+    } else {
+        Icon::new(IconName::Star).text_color(c.muted)
+    };
+    let fav_tip = if is_favorite {
+        t("manage.recomps.action.unfavorite")
+    } else {
+        t("manage.recomps.action.favorite")
+    };
+    let btn = Button::new(id)
+        .ghost()
+        .compact()
+        .rounded_full()
+        .icon(fav_icon)
+        .tooltip(fav_tip.clone())
+        .accessibility_label(fav_tip)
+        .on_click(move |_, _, cx| {
+            if stop_prop {
+                cx.stop_propagation();
+            }
+            toggle_recomp_favorite(fav_id.clone(), cx);
+        });
+    if small { btn.small() } else { btn.xsmall() }
 }
 
 fn entry_needs_copy(entry: &CatalogEntry) -> bool {
@@ -327,13 +261,10 @@ pub(crate) fn status_indicator(
     state: GroupState<'_>,
     cx: &App,
 ) -> AnyElement {
-    let (muted, success, warning) = {
-        let theme = cx.theme();
-        (theme.muted_foreground, theme.success, theme.warning)
-    };
+    let c = UiColors::of(cx);
     if entry.soon {
         return badge_pill(
-            warning,
+            c.warning,
             Some(IconName::Clock),
             t("manage.recomps.badge.coming_soon"),
             cx,
@@ -341,7 +272,7 @@ pub(crate) fn status_indicator(
     }
     if state.status == CardStatus::Installed && state.pending_setup {
         return badge_pill(
-            warning,
+            c.warning,
             Some(IconName::TriangleAlert),
             t("manage.recomps.badge.setup_needed"),
             cx,
@@ -349,7 +280,7 @@ pub(crate) fn status_indicator(
     }
     if !entry_needs_copy(entry) {
         return badge_pill(
-            success,
+            c.success,
             Some(IconName::CircleCheck),
             t("manage.recomps.badge.standalone"),
             cx,
@@ -357,34 +288,37 @@ pub(crate) fn status_indicator(
     }
     if let Some(copy) = state.detected_copy {
         return badge_pill(
-            success,
+            c.success,
             Some(IconName::Check),
             SharedString::from(copy.source_badge()),
             cx,
         );
     }
-    div()
-        .text_xs()
-        .text_color(muted)
-        .child(t("manage.recomps.badge.needs_copy"))
-        .into_any_element()
+    muted_xs(t("manage.recomps.badge.needs_copy"), cx).into_any_element()
 }
 
-pub(crate) fn action_button(
+/// Unified CTA button for poster overlays, hero showcase cards, wide cards, and list rows.
+pub(crate) fn recomp_cta_button(
     state: GroupState<'_>,
     id_prefix: &str,
     primary_install: bool,
+    overlay_full_width: bool,
+    setup_aware: bool,
 ) -> AnyElement {
     let entry = state.active_entry;
     let btn_id = ElementId::Name(format!("{id_prefix}-act-{}", entry.id).into());
+    let style = |b: Button| {
+        if overlay_full_width {
+            b.w_full().px_4().rounded_full().shadow_md()
+        } else {
+            b.small().rounded_full()
+        }
+    };
     if entry.soon {
         let url = entry
             .repo_url()
             .or_else(|| entry.about.as_ref().and_then(|a| a.url.clone()));
-        return Button::new(btn_id)
-            .outline()
-            .small()
-            .rounded_full()
+        return style(Button::new(btn_id).outline())
             .icon(IconName::ExternalLink)
             .label(t("manage.recomps.action.repository"))
             .disabled(url.is_none())
@@ -399,81 +333,89 @@ pub(crate) fn action_button(
     match state.status {
         CardStatus::Installed => {
             let gid = GameId::new(Runner::Recomp, entry.id.clone());
-            Button::new(btn_id)
-                .primary()
-                .small()
-                .rounded_full()
+            let label = if setup_aware && state.pending_setup {
+                t("manage.recomps.action.set_up_files")
+            } else {
+                t("manage.recomps.action.play")
+            };
+            style(Button::new(btn_id).primary())
                 .icon(IconName::Play)
-                .label(t("manage.recomps.action.play"))
+                .label(label)
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     irori_ui::hooks::play_game(gid.clone(), window, cx);
                 })
                 .into_any_element()
         }
-        CardStatus::Busy => Button::new(btn_id)
-            .outline()
-            .small()
-            .rounded_full()
+        CardStatus::Busy => style(Button::new(btn_id).outline())
             .disabled(true)
             .loading(true)
             .label(t("manage.recomps.action.installing"))
             .into_any_element(),
         CardStatus::Available => {
             let e = entry.clone();
-            let mut btn = Button::new(btn_id)
-                .small()
-                .rounded_full()
+            let base = if primary_install {
+                Button::new(btn_id).primary()
+            } else {
+                Button::new(btn_id).outline()
+            };
+            style(base)
                 .icon(IconName::Download)
                 .label(t("manage.recomps.action.install"))
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     trigger_one_click_install(e.clone(), window, cx);
-                });
-            btn = if primary_install {
-                btn.primary()
-            } else {
-                btn.outline()
-            };
-            btn.into_any_element()
+                })
+                .into_any_element()
         }
     }
 }
 
+fn notify_install_result(res: anyhow::Result<()>, title: &str, window: &mut Window, cx: &mut App) {
+    match res {
+        Ok(()) => notify_success(
+            t_args("manage.recomps.queued", &[("title", title)]),
+            window,
+            cx,
+        ),
+        Err(e) => notify_error(
+            t_args("manage.recomps.install_failed", &[("title", title)]),
+            &e,
+            window,
+            cx,
+        ),
+    }
+}
+
+fn run_default_install(
+    b: irori_services::Backend,
+    id: GameId,
+    title: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let task = irori_ui::run(cx, async move { b.install_with_defaults(&id).await });
+    window
+        .spawn(cx, async move |cx| {
+            let res = task.await;
+            let _ = cx.update(|w, cx| notify_install_result(res, &title, w, cx));
+        })
+        .detach();
+}
+
 /// Smart 1-click install: queues immediately with defaults when native or when
-/// Wine/Proton is already present on Linux/macOS; opens `InstallSheet` (with
-/// 1-click GE-Proton install) only if a Windows-only port lacks a Wine runtime.
+/// Wine/Proton is already present on Linux/macOS; opens `InstallSheet` only if
+/// a Windows-only port lacks a Wine runtime.
 pub(crate) fn trigger_one_click_install(entry: CatalogEntry, window: &mut Window, cx: &mut App) {
     let id = GameId::new(Runner::Recomp, entry.id.clone());
     let title = entry.name.clone();
-    let needs_wine = !is_native_on_host(&entry) && !cfg!(windows);
     let b = backend(cx);
 
-    if !needs_wine {
-        let id_c = id.clone();
-        let task = irori_ui::run(cx, async move { b.install_with_defaults(&id_c).await });
-        window
-            .spawn(cx, async move |cx| {
-                let res = task.await;
-                let _ = cx.update(|window, cx| match res {
-                    Ok(()) => notify_success(
-                        t_args("manage.recomps.queued", &[("title", &title)]),
-                        window,
-                        cx,
-                    ),
-                    Err(e) => notify_error(
-                        t_args("manage.recomps.install_failed", &[("title", &title)]),
-                        &e,
-                        window,
-                        cx,
-                    ),
-                });
-            })
-            .detach();
+    if is_native_on_host(&entry) || cfg!(windows) {
+        run_default_install(b, id, title, window, cx);
         return;
     }
 
-    // Windows-only port on Linux/macOS: check installed Wine/Proton asynchronously.
     let app = b.settings.app();
     let probe = irori_ui::run(cx, async move {
         let wines = irori_runtime::wine_installations_with_sources(&app).await;
@@ -481,168 +423,103 @@ pub(crate) fn trigger_one_click_install(entry: CatalogEntry, window: &mut Window
     });
     window
         .spawn(cx, async move |cx| {
-            let best_wine = probe.await.ok().flatten();
-            let Some(wine) = best_wine else {
-                let _ = cx.update(|window, cx| {
-                    irori_ui::hooks::install_game(id.clone(), window, cx);
-                });
+            let Some(wine) = probe.await.ok().flatten() else {
+                let _ = cx.update(|w, cx| irori_ui::hooks::install_game(id.clone(), w, cx));
                 return;
             };
-            let b_install = b.clone();
-            let id_install = id.clone();
-            let res = cx
-                .update(|_, cx| {
-                    if b.settings.app().game.wine_version.bin.is_empty()
-                        && let Ok(val) = serde_json::to_value(&wine)
-                    {
-                        b.settings.set_game_value(&id, "wineVersion", Some(val));
-                    }
-                    irori_ui::run(cx, async move {
-                        b_install.install_with_defaults(&id_install).await
-                    })
-                })
-                .ok();
-            let Some(task) = res else {
-                return;
-            };
-            let outcome = task.await;
-            let _ = cx.update(|window, cx| match outcome {
-                Ok(()) => notify_success(
-                    t_args("manage.recomps.queued", &[("title", &title)]),
-                    window,
-                    cx,
-                ),
-                Err(e) => notify_error(
-                    t_args("manage.recomps.install_failed", &[("title", &title)]),
-                    &e,
-                    window,
-                    cx,
-                ),
+            let _ = cx.update(|w, cx| {
+                if b.settings.app().game.wine_version.bin.is_empty()
+                    && let Ok(val) = serde_json::to_value(&wine)
+                {
+                    b.settings.set_game_value(&id, "wineVersion", Some(val));
+                }
+                run_default_install(b, id, title, w, cx);
             });
         })
         .detach();
 }
 
+pub(crate) struct CardMenuSpec {
+    pub group: DisplayGroup,
+    pub origin_label: Option<String>,
+    pub active_entry: CatalogEntry,
+    pub status: CardStatus,
+    pub pending_setup: bool,
+    pub detected_copy: Option<DetectedCopy>,
+    pub is_favorite: bool,
+}
+
 /// Build the right-click context menu for any storefront card or list row.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_card_menu(
-    mut menu: PopupMenu,
-    group: DisplayGroup,
-    origin_label: Option<String>,
-    active_entry: CatalogEntry,
-    status: CardStatus,
-    pending_setup: bool,
-    detected_copy: Option<DetectedCopy>,
-    is_favorite: bool,
-    cx: &App,
-) -> PopupMenu {
-    let id = GameId::new(Runner::Recomp, active_entry.id.clone());
-    let detail_group = group.clone();
-    let detail_origin = origin_label.clone();
-    let detail_copy = detected_copy.clone();
-    let fav_id = group.primary.id.clone();
-    let repo_url = active_entry.repo_url().and_then(|u| web_url(&u));
+pub(crate) fn build_card_menu(mut menu: PopupMenu, spec: CardMenuSpec, cx: &App) -> PopupMenu {
+    let id = GameId::new(Runner::Recomp, spec.active_entry.id.clone());
+    let fav_id = spec.group.primary.id.clone();
+    let repo_url = spec.active_entry.repo_url().and_then(|u| web_url(&u));
 
     let theme = cx.theme();
     let popover_bg = [theme.popover];
     let tint = |c: Hsla| legible(c, &popover_bg, ICON_CONTRAST, cx);
-    let primary_ic = tint(theme.primary);
-    let info_ic = tint(theme.info);
-    let warning_ic = tint(theme.warning);
-    let danger_ic = tint(theme.danger);
-    let muted_ic = theme.muted_foreground;
-    let fav_label = if is_favorite {
+    let (primary_ic, info_ic, warning_ic, danger_ic, muted_ic) = (
+        tint(theme.primary),
+        tint(theme.info),
+        tint(theme.warning),
+        tint(theme.danger),
+        theme.muted_foreground,
+    );
+
+    let fav_item = PopupMenuItem::new(if spec.is_favorite {
         t("manage.recomps.action.unfavorite")
     } else {
         t("manage.recomps.action.favorite")
-    };
-    let fav_icon = if is_favorite {
+    })
+    .icon(if spec.is_favorite {
         Icon::new(IconName::StarFill).text_color(warning_ic)
     } else {
         Icon::new(IconName::Star).text_color(muted_ic)
-    };
+    })
+    .on_click(move |_, _, cx| toggle_recomp_favorite(fav_id.clone(), cx));
 
-    match status {
+    let (d_group, d_origin, d_copy) = (spec.group, spec.origin_label, spec.detected_copy);
+    let details_item = PopupMenuItem::new(t("manage.recomps.menu.details"))
+        .icon(Icon::new(IconName::Info).text_color(muted_ic))
+        .on_click(move |_, window, cx| {
+            open_detail_dialog(
+                d_group.clone(),
+                d_origin.clone(),
+                d_copy.clone(),
+                window,
+                cx,
+            );
+        });
+
+    match spec.status {
         CardStatus::Installed => {
-            let play_id = id.clone();
-            let play_label = if pending_setup {
-                t("manage.recomps.action.set_up_files")
+            let (play_id, page_id) = (id.clone(), id.clone());
+            let (play_label, play_icon) = if spec.pending_setup {
+                (
+                    t("manage.recomps.action.set_up_files"),
+                    Icon::new(IconName::FolderOpen).text_color(warning_ic),
+                )
             } else {
-                t("manage.recomps.action.play")
+                (
+                    t("manage.recomps.action.play"),
+                    Icon::new(IconName::Play).text_color(primary_ic),
+                )
             };
-            let play_icon = if pending_setup {
-                Icon::new(IconName::FolderOpen).text_color(warning_ic)
-            } else {
-                Icon::new(IconName::Play).text_color(primary_ic)
-            };
-            let page_id = id.clone();
-            let uninstall_id = id.clone();
-            let install_dir = recomp_store(cx).and_then(|s| s.install_dir(&active_entry.id));
-
             menu = menu
                 .item(
                     styled_menu_item(play_label, play_icon, MenuItemTone::Primary, None, false)
-                        .on_click(move |_, window, cx| {
-                            irori_ui::hooks::play_game(play_id.clone(), window, cx);
+                        .on_click(move |_, w, cx| {
+                            irori_ui::hooks::play_game(play_id.clone(), w, cx);
                         }),
                 )
                 .item(
                     PopupMenuItem::new(t("manage.recomps.detail.open_page"))
                         .icon(Icon::new(IconName::Gamepad2).text_color(info_ic))
-                        .on_click(move |_, _, cx| {
-                            navigate(Route::Game(page_id.clone()), cx);
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(fav_label)
-                        .icon(fav_icon)
-                        .on_click(move |_, _, cx| {
-                            toggle_recomp_favorite(fav_id.clone(), cx);
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(t("manage.recomps.menu.details"))
-                        .icon(Icon::new(IconName::Info).text_color(muted_ic))
-                        .on_click(move |_, window, cx| {
-                            open_detail_dialog(
-                                detail_group.clone(),
-                                detail_origin.clone(),
-                                detail_copy.clone(),
-                                window,
-                                cx,
-                            );
-                        }),
-                )
-                .separator();
-
-            if let Some(dir) = install_dir {
-                menu = menu.item(
-                    PopupMenuItem::new(t("manage.recomps.menu.open_folder"))
-                        .icon(Icon::new(IconName::FolderOpen).text_color(warning_ic))
-                        .on_click(move |_, _, cx| cx.reveal_path(&dir)),
+                        .on_click(move |_, _, cx| navigate(Route::Game(page_id.clone()), cx)),
                 );
-            }
-            if let Some(url) = repo_url {
-                menu = menu.item(
-                    PopupMenuItem::new(t("manage.recomps.detail.source_repo"))
-                        .icon(Icon::new(IconName::ExternalLink).text_color(info_ic))
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                );
-            }
-            menu = menu.item(
-                danger_menu_item(
-                    t("manage.recomps.menu.uninstall"),
-                    Icon::new(IconName::Trash).text_color(danger_ic),
-                    false,
-                )
-                .on_click(move |_, window, cx| {
-                    irori_ui::hooks::uninstall(uninstall_id.clone(), window, cx);
-                }),
-            );
         }
         CardStatus::Available => {
-            let entry_install = active_entry.clone();
-            let opts_id = id.clone();
+            let (entry_install, opts_id) = (spec.active_entry.clone(), id.clone());
             menu = menu
                 .item(
                     styled_menu_item(
@@ -652,73 +529,52 @@ pub(crate) fn build_card_menu(
                         None,
                         false,
                     )
-                    .on_click(move |_, window, cx| {
-                        trigger_one_click_install(entry_install.clone(), window, cx);
+                    .on_click(move |_, w, cx| {
+                        trigger_one_click_install(entry_install.clone(), w, cx);
                     }),
                 )
                 .item(
                     PopupMenuItem::new(t("manage.recomps.detail.install_options"))
                         .icon(Icon::new(IconName::SlidersHorizontal).text_color(muted_ic))
-                        .on_click(move |_, window, cx| {
-                            irori_ui::hooks::install_game(opts_id.clone(), window, cx);
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(fav_label)
-                        .icon(fav_icon)
-                        .on_click(move |_, _, cx| {
-                            toggle_recomp_favorite(fav_id.clone(), cx);
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(t("manage.recomps.menu.details"))
-                        .icon(Icon::new(IconName::Info).text_color(muted_ic))
-                        .on_click(move |_, window, cx| {
-                            open_detail_dialog(
-                                detail_group.clone(),
-                                detail_origin.clone(),
-                                detail_copy.clone(),
-                                window,
-                                cx,
-                            );
+                        .on_click(move |_, w, cx| {
+                            irori_ui::hooks::install_game(opts_id.clone(), w, cx);
                         }),
                 );
-            if let Some(url) = repo_url {
-                menu = menu.separator().item(
-                    PopupMenuItem::new(t("manage.recomps.detail.source_repo"))
-                        .icon(Icon::new(IconName::ExternalLink).text_color(info_ic))
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                );
-            }
         }
-        CardStatus::Busy => {
-            menu =
-                menu.item(PopupMenuItem::new(fav_label).icon(fav_icon).on_click(
-                    move |_, _, cx| {
-                        toggle_recomp_favorite(fav_id.clone(), cx);
-                    },
-                ))
-                .item(
-                    PopupMenuItem::new(t("manage.recomps.menu.details"))
-                        .icon(Icon::new(IconName::Info).text_color(muted_ic))
-                        .on_click(move |_, window, cx| {
-                            open_detail_dialog(
-                                detail_group.clone(),
-                                detail_origin.clone(),
-                                detail_copy.clone(),
-                                window,
-                                cx,
-                            );
-                        }),
-                );
-            if let Some(url) = repo_url {
-                menu = menu.separator().item(
-                    PopupMenuItem::new(t("manage.recomps.detail.source_repo"))
-                        .icon(Icon::new(IconName::ExternalLink).text_color(info_ic))
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                );
-            }
-        }
+        CardStatus::Busy => {}
+    }
+
+    menu = menu.item(fav_item).item(details_item);
+
+    let is_installed = spec.status == CardStatus::Installed;
+    if is_installed || repo_url.is_some() {
+        menu = menu.separator();
+    }
+    if is_installed
+        && let Some(dir) = recomp_store(cx).and_then(|s| s.install_dir(&spec.active_entry.id))
+    {
+        menu = menu.item(
+            PopupMenuItem::new(t("manage.recomps.menu.open_folder"))
+                .icon(Icon::new(IconName::FolderOpen).text_color(warning_ic))
+                .on_click(move |_, _, cx| cx.reveal_path(&dir)),
+        );
+    }
+    if let Some(url) = repo_url {
+        menu = menu.item(
+            PopupMenuItem::new(t("manage.recomps.detail.source_repo"))
+                .icon(Icon::new(IconName::ExternalLink).text_color(info_ic))
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+        );
+    }
+    if is_installed {
+        menu = menu.item(
+            danger_menu_item(
+                t("manage.recomps.menu.uninstall"),
+                Icon::new(IconName::Trash).text_color(danger_ic),
+                false,
+            )
+            .on_click(move |_, w, cx| irori_ui::hooks::uninstall(id.clone(), w, cx)),
+        );
     }
     menu
 }

@@ -366,7 +366,7 @@ async fn download_build(
     .await
     .with_context(|| format!("Error installing {}! Check your connection!", tool.label()))?;
     let staging = root.join(format!(".{version}.extracting"));
-    let _ = tokio::fs::remove_dir_all(&staging).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
     let (a, s, strip, cancel, progress) = (
         archive.clone(),
         staging.clone(),
@@ -382,10 +382,10 @@ async fn download_build(
     .and_then(|r| r);
     let _ = tokio::fs::remove_file(&archive).await;
     if let Err(e) = res {
-        let _ = tokio::fs::remove_dir_all(&staging).await;
+        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("extracting {}", tool.label()));
     }
-    let _ = tokio::fs::remove_dir_all(&dest).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&dest).await;
     tokio::fs::rename(&staging, &dest).await?;
     Ok(())
 }
@@ -450,9 +450,12 @@ async fn dll_names(dir: &Path) -> Vec<String> {
 }
 
 fn dll_stem(name: &str) -> &str {
-    let n = name.len();
-    if n > 4 && name[n - 4..].eq_ignore_ascii_case(".dll") {
-        &name[..n - 4]
+    if let Some(split) = name.len().checked_sub(4)
+        && split > 0
+        && let Some((stem, ext)) = name.split_at_checked(split)
+        && ext.eq_ignore_ascii_case(".dll")
+    {
+        stem
     } else {
         name
     }

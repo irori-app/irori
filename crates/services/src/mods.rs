@@ -453,7 +453,7 @@ impl Backend {
             let dir = lib.written_dir();
             if dir.exists() {
                 irori_core::fs_guard::ensure_deletable(&dir, &app)?;
-                std::fs::remove_dir_all(&dir)
+                irori_core::fs_guard::remove_dir_all(&dir)
                     .with_context(|| format!("removing {}", dir.display()))?;
             }
             Ok(())
@@ -583,7 +583,10 @@ impl Backend {
         Ok(InstallOutcome::Installed { name })
     }
 
-    #[allow(clippy::too_many_arguments)] // one install's parts, used once
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )] // one install's parts, used once
     async fn add_fomod(
         &self,
         id: &GameId,

@@ -42,9 +42,13 @@ mod imp {
 
     fn uid() -> u32 {
         // SAFETY: `getuid` takes nothing and can't fail.
-        unsafe { libc_getuid() }
+        #[expect(unsafe_code, reason = "OS trash and uid lookup FFI")]
+        unsafe {
+            libc_getuid()
+        }
     }
 
+    #[expect(unsafe_code, reason = "OS trash and uid lookup FFI")]
     unsafe extern "C" {
         #[link_name = "getuid"]
         fn libc_getuid() -> u32;
@@ -164,6 +168,7 @@ mod imp {
 
     use anyhow::{Context as _, Result};
 
+    #[expect(unsafe_code, reason = "OS trash and uid lookup FFI")]
     unsafe extern "C" {
         #[link_name = "getuid"]
         fn libc_getuid() -> u32;
@@ -180,6 +185,7 @@ mod imp {
             .ancestors()
             .find(|a| a.parent() == Some(Path::new("/Volumes")))?;
         // SAFETY: `getuid` takes nothing and can't fail.
+        #[expect(unsafe_code, reason = "OS trash and uid lookup FFI")]
         let uid = unsafe { libc_getuid() };
         let own = volume.join(".Trashes").join(uid.to_string());
         own.is_dir().then_some(own)
@@ -241,6 +247,7 @@ mod imp {
         };
         // SAFETY: `op` and the path it points at live across the call, and
         // the path list ends with two NULs as the API requires.
+        #[expect(unsafe_code, reason = "OS trash and uid lookup FFI")]
         let code = unsafe { SHFileOperationW(&mut op) };
         if code != 0 || op.fAnyOperationsAborted != 0 {
             anyhow::bail!(
@@ -266,7 +273,7 @@ mod imp {
 /// `stem` for the first try, then `stem<sep>2`, `stem<sep>3`… (keeping a
 /// file's extension at the end), so an item never replaces another in the
 /// trash.
-#[cfg_attr(not(unix), allow(dead_code))] // Windows names its own.
+#[cfg_attr(not(unix), allow(dead_code, reason = "used only on Unix"))] // Windows names its own.
 fn numbered(stem: &str, n: u32, sep: &str) -> String {
     if n == 1 {
         return stem.to_string();
@@ -278,7 +285,10 @@ fn numbered(stem: &str, n: u32, sep: &str) -> String {
 }
 
 /// A path as a `.trashinfo` file records it: percent-encoded, keeping `/`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Only Linux writes it.
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "used only on Linux")
+)] // Only Linux writes it.
 fn encode_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for byte in path.bytes() {

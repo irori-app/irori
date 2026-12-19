@@ -1083,5 +1083,8 @@
   "game.windows_file.uri_failed": "‘{link}’ kon niet worden geopend",
   "game.windows_file.uri_no_games": "Geen Wine-prefixes gevonden. Installeer een Windows-game, of voeg er een toe met Game toevoegen, om links in de prefix ervan te openen.",
   "game.windows_file.uri_started": "“{link}” geopend in {prefix}",
-  "game.windows_file.uri_title": "Een link openen"
+  "game.windows_file.uri_title": "Een link openen",
+  "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

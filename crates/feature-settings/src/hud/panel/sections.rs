@@ -1,144 +1,150 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::switch::Switch;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Selectable as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div, rems,
+    AnyElement, App, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
+    rems,
 };
 use irori_core::{GameHudMode, GlobalHudMode, HudBackend, HudPreset};
-use irori_ui::components::{CapsuleTab, CapsuleTabs};
-
-use crate::widgets::{
-    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, field_row, group_heading,
-    group_panel, muted,
+use irori_ui::components::{
+    CAPSULE_RADIUS, CapsuleBtn, CapsuleTab, CapsuleTabs, SectionCard, SettingRow,
 };
+use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
-use super::helpers::{info_button, render_divided_group};
-use super::labels::HudLabels;
+use crate::hud::preview::preset_name;
+use crate::widgets::{capsule_choice, muted};
+
+use super::helpers::{info_button, metric_switch_row, seg_opt};
 use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
-struct PresetSpec {
-    id: &'static str,
-    icon: IconName,
-    label: fn(&HudLabels) -> &SharedString,
-    preset: HudPreset,
-}
-
-const PRESET_SPECS: [PresetSpec; 6] = [
-    PresetSpec {
-        id: "hud-preset-minimal",
-        icon: IconName::Gauge,
-        label: |l| &l.preset_minimal_fps,
-        preset: HudPreset::MinimalFps,
-    },
-    PresetSpec {
-        id: "hud-preset-horizontal",
-        icon: IconName::PanelTop,
-        label: |l| &l.preset_horizontal_compact,
-        preset: HudPreset::HorizontalCompact,
-    },
-    PresetSpec {
-        id: "hud-preset-balanced",
-        icon: IconName::Gamepad2,
-        label: |l| &l.preset_balanced_gaming,
-        preset: HudPreset::BalancedGaming,
-    },
-    PresetSpec {
-        id: "hud-preset-full",
-        icon: IconName::Activity,
-        label: |l| &l.preset_full_diagnostics,
-        preset: HudPreset::FullDiagnostics,
-    },
-    PresetSpec {
-        id: "hud-preset-custom",
-        icon: IconName::SlidersVertical,
-        label: |l| &l.preset_custom,
-        preset: HudPreset::Custom,
-    },
-    PresetSpec {
-        id: "hud-preset-custom-horizontal",
-        icon: IconName::SlidersHorizontal,
-        label: |l| &l.preset_custom_horizontal,
-        preset: HudPreset::CustomHorizontal,
-    },
+const PRESET_SPECS: [(&str, IconName, HudPreset); 6] = [
+    ("hud-preset-minimal", IconName::Gauge, HudPreset::MinimalFps),
+    (
+        "hud-preset-horizontal",
+        IconName::PanelTop,
+        HudPreset::HorizontalCompact,
+    ),
+    (
+        "hud-preset-balanced",
+        IconName::Gamepad2,
+        HudPreset::BalancedGaming,
+    ),
+    (
+        "hud-preset-full",
+        IconName::Activity,
+        HudPreset::FullDiagnostics,
+    ),
+    (
+        "hud-preset-custom",
+        IconName::SlidersVertical,
+        HudPreset::Custom,
+    ),
+    (
+        "hud-preset-custom-horizontal",
+        IconName::SlidersHorizontal,
+        HudPreset::CustomHorizontal,
+    ),
 ];
 
 impl HudPanel {
-    fn render_mode_group(&self, _id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+    fn is_custom_per_game(&self) -> bool {
+        matches!(self.scope, HudPanelScope::PerGame { .. }) && self.game.mode == GameHudMode::Custom
+    }
+
+    fn restore_from_global_btn(&self, compact: bool, cx: &mut Context<Self>) -> CapsuleBtn {
+        let lbl = t("settings.hud.restore_from_global");
+        let base = if compact {
+            CapsuleBtn::ghost("hud-restore-from-global", lbl)
+        } else {
+            CapsuleBtn::outline("hud-restore-from-global", lbl)
+        };
+        CapsuleBtn {
+            size: if compact { Size::XSmall } else { base.size },
+            icon: Some(IconName::RotateCcw),
+            tooltip: compact.then(|| t("settings.hud.restore_from_global_help")),
+            on_click: Some(Box::new(
+                cx.listener(|this, _, w, cx| this.restore_game_from_global(w, cx)),
+            )),
+            ..base
+        }
+    }
+
+    fn mode_help(&self) -> SharedString {
+        t(match &self.scope {
+            HudPanelScope::Global => "settings.hud.mode.global_help",
+            HudPanelScope::PerGame { .. } => "settings.hud.mode.game_help",
+        })
+    }
+
+    fn render_mode_group(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.scope {
             HudPanelScope::Global => {
-                let current = self.effective_global_mode();
-                let irori_label = if self.backend == HudBackend::MangoHud {
-                    self.labels.mode_irori_profile_linux.clone()
+                let cur = self.effective_global_mode();
+                let irori_key = if self.backend == HudBackend::MangoHud {
+                    "settings.hud.mode.irori_profile_linux"
                 } else {
-                    self.labels.mode_irori_profile.clone()
+                    "settings.hud.mode.irori_profile"
                 };
-                let mut entries: Vec<(&'static str, SharedString, GlobalHudMode)> = vec![
-                    (
-                        "hud-mode-off",
-                        self.labels.mode_off.clone(),
-                        GlobalHudMode::Off,
-                    ),
-                    ("hud-mode-irori", irori_label, GlobalHudMode::IroriProfile),
+                let mut entries = vec![
+                    ("hud-mode-off", "settings.hud.mode.off", GlobalHudMode::Off),
+                    ("hud-mode-irori", irori_key, GlobalHudMode::IroriProfile),
                 ];
                 if self.backend == HudBackend::MangoHud {
                     entries.push((
                         "hud-mode-user-config",
-                        self.labels.mode_user_config.clone(),
+                        "settings.hud.mode.user_config",
                         GlobalHudMode::MangoHudUserConfig,
                     ));
                 }
-                let options = entries
-                    .into_iter()
-                    .map(|(id, label, mode)| SegmentedOption {
-                        id: ElementId::Name(id.into()),
-                        debug_id: id.into(),
-                        label,
-                        tooltip: None,
-                        selected: current == mode,
-                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                            this.set_global_mode(mode, window, cx);
-                        })),
-                    })
-                    .collect::<Vec<_>>();
-                capsule_choice(options, false, cx)
+                capsule_choice(
+                    entries.into_iter().map(|(id, key, mode)| {
+                        seg_opt(
+                            id,
+                            t(key),
+                            cur == mode,
+                            cx.listener(move |this, _, w, cx| this.set_global_mode(mode, w, cx)),
+                        )
+                    }),
+                    false,
+                    cx,
+                )
             }
             HudPanelScope::PerGame { .. } => {
-                let current = self.game.mode;
-                let entries: [(&'static str, &SharedString, GameHudMode); 3] = [
+                let cur = self.game.mode;
+                let entries = [
                     (
                         "hud-game-mode-inherit",
-                        &self.labels.mode_inherit_global,
+                        "settings.hud.mode.inherit_global",
                         GameHudMode::InheritGlobal,
                     ),
                     (
                         "hud-game-mode-custom",
-                        &self.labels.mode_custom,
+                        "settings.hud.mode.custom",
                         GameHudMode::Custom,
                     ),
                     (
                         "hud-game-mode-disabled",
-                        &self.labels.mode_disabled,
+                        "settings.hud.mode.disabled",
                         GameHudMode::Disabled,
                     ),
                 ];
-                let options = entries.map(|(id, label, mode)| SegmentedOption {
-                    id: ElementId::Name(id.into()),
-                    debug_id: id.into(),
-                    label: label.clone(),
-                    tooltip: None,
-                    selected: current == mode,
-                    on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                        this.set_game_mode(mode, window, cx);
-                    })),
-                });
-                capsule_choice(options, false, cx)
+                capsule_choice(
+                    entries.map(|(id, key, mode)| {
+                        seg_opt(
+                            id,
+                            t(key),
+                            cur == mode,
+                            cx.listener(move |this, _, w, cx| this.set_game_mode(mode, w, cx)),
+                        )
+                    }),
+                    false,
+                    cx,
+                )
             }
         }
     }
@@ -152,306 +158,257 @@ impl HudPanel {
     }
 
     pub(super) fn render_mode_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = irori_ui::surface::hairline_color(cx);
-        let mode_control = self.render_mode_group("hud-mode-section-group", cx);
-        let changed = self.global_hud_changed_highlight(cx);
+        let mut mode_row =
+            SettingRow::new(t("settings.hud.mode.label"), self.render_mode_group(cx))
+                .tooltip(SharedString::new_static("hud-mode-help"), self.mode_help());
+        mode_row.changed_from_default = self.global_hud_changed_highlight(cx);
 
-        let tip = match &self.scope {
-            HudPanelScope::Global => self.labels.mode_global_help.clone(),
-            HudPanelScope::PerGame { .. } => self.labels.mode_game_help.clone(),
-        };
-
-        let mut panel = group_panel(cx).child(field_row(
-            RowState {
-                label: self.labels.mode_label.clone(),
-                tooltip: Some((SharedString::new_static("hud-mode-help"), tip)),
-                changed_from_default: changed,
-                ..Default::default()
-            },
-            mode_control,
-            cx,
-        ));
-
-        let mut status_notes: Vec<SharedString> = Vec::new();
+        let mut rows = vec![mode_row.into_any_element()];
+        let mut notes: Vec<SharedString> = Vec::new();
         match &self.scope {
             HudPanelScope::Global => match self.effective_global_mode() {
                 GlobalHudMode::IroriProfile => {}
                 GlobalHudMode::MangoHudUserConfig => {
-                    status_notes.push(self.display.user_config_note.clone());
+                    notes.push(self.display.user_config_note.clone())
                 }
-                GlobalHudMode::Off => {
-                    status_notes.push(self.labels.mode_off_note.clone());
-                }
+                GlobalHudMode::Off => notes.push(t("settings.hud.mode.off_note")),
             },
             HudPanelScope::PerGame { .. } => match self.game.mode {
                 GameHudMode::InheritGlobal => {
-                    status_notes.push(self.display.inherit_summary.clone());
+                    notes.push(self.display.inherit_summary.clone());
                     if self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig {
-                        status_notes.push(self.display.user_config_note.clone());
+                        notes.push(self.display.user_config_note.clone());
                     }
                 }
-                GameHudMode::Disabled => {
-                    status_notes.push(self.labels.mode_disabled_note.clone());
-                }
+                GameHudMode::Disabled => notes.push(t("settings.hud.mode.disabled_note")),
                 GameHudMode::Custom => {}
             },
         }
-
-        if !status_notes.is_empty() {
-            panel = panel.child(
+        if !notes.is_empty() {
+            rows.push(
                 v_flex()
                     .gap_1()
-                    .border_t_1()
-                    .border_color(border)
                     .px_4()
                     .py_3()
-                    .children(status_notes.into_iter().map(|note| muted(note, cx))),
+                    .children(notes.into_iter().map(|n| muted(n, cx)))
+                    .into_any_element(),
+            );
+        }
+        if self.is_custom_per_game() {
+            rows.push(
+                SettingRow::new(
+                    t("settings.hud.restore_from_global"),
+                    self.restore_from_global_btn(false, cx).into_any_element(),
+                )
+                .help(t("settings.hud.restore_from_global_help"))
+                .into_any_element(),
             );
         }
 
-        if matches!(self.scope, HudPanelScope::PerGame { .. })
-            && self.game.mode == GameHudMode::Custom
-        {
-            let restore_btn = Button::new("hud-restore-from-global")
-                .outline()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RotateCcw)
-                .label(self.labels.restore_from_global.clone())
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.restore_game_from_global(window, cx);
-                }))
-                .into_any_element();
-            panel = panel.child(div().border_t_1().border_color(border).child(field_row(
-                RowState {
-                    label: self.labels.restore_from_global.clone(),
-                    help: self.labels.restore_from_global_help.clone(),
-                    ..Default::default()
-                },
-                restore_btn,
-                cx,
-            )));
-        }
-
-        v_flex()
-            .w_full()
-            .child(group_heading(self.labels.group_mode.clone(), cx))
-            .child(panel)
+        SectionCard::new()
+            .title(t("settings.hud.group.mode"))
+            .rows(rows)
             .into_any_element()
     }
 
-    pub(super) fn render_top_quick_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (border, muted_fg, primary, warning, radius) = {
-            let theme = cx.theme();
-            (
-                irori_ui::surface::hairline_color(cx),
-                theme.muted_foreground,
-                theme.primary,
-                theme.warning,
-                theme.radius,
-            )
-        };
-        let p = self.active_mangohud();
-        let global_changed = self.global_hud_changed_highlight(cx);
-
-        // Row 1: Header with HUD mode + (i) + right-aligned action, then full-width capsule rail
-        let mode_group = self.render_mode_group("hud-mode-quick-group", cx);
-        let inheriting_per_game = matches!(self.scope, HudPanelScope::PerGame { .. })
+    fn render_quick_mode_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        let inheriting = matches!(self.scope, HudPanelScope::PerGame { .. })
             && self.game.mode == GameHudMode::InheritGlobal;
-        let mode_row = v_flex()
+        let gs = match &self.scope {
+            HudPanelScope::PerGame { id, .. } => irori_ui::backend(cx).settings.game(id),
+            HudPanelScope::Global => irori_ui::backend(cx).settings.app().game.clone(),
+        };
+        let cap_label = match gs
+            .enable_dxvk_fps_limit
+            .then(|| irori_runtime::frame_limit::parse_fps(&gs.dxvk_fps_cap))
+            .flatten()
+        {
+            Some(fps) => t_args("settings.hud.fps_cap_on", &[("fps", &fps.to_string())]),
+            None => t("settings.hud.fps_cap_off"),
+        };
+        let restore_btn = self
+            .is_custom_per_game()
+            .then(|| self.restore_from_global_btn(true, cx));
+        let actions = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .child(CapsuleBtn {
+                size: Size::XSmall,
+                icon: Some(IconName::Gauge),
+                tooltip: Some(t("settings.hud.fps_cap_tip")),
+                on_click: Some(Box::new(
+                    cx.listener(|_, _, _, cx| cx.emit(super::OpenFpsCap)),
+                )),
+                ..CapsuleBtn::outline("hud-fps-cap-shortcut", cap_label)
+            })
+            .children(restore_btn);
+        let header = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .child(t("settings.hud.mode.label")),
+                    )
+                    .child(info_button("hud-mode-info", self.mode_help())),
+            )
+            .child(actions);
+
+        v_flex()
             .w_full()
             .gap_2()
             .px_4()
             .py_3()
-            .when(global_changed, |d| {
-                d.rounded(radius)
-                    .bg(warning.opacity(0.08))
+            .when(self.global_hud_changed_highlight(cx), |d| {
+                d.rounded(cx.theme().radius)
+                    .bg(c.warning.opacity(0.08))
                     .border_1()
-                    .border_color(warning.opacity(0.55))
+                    .border_color(c.warning.opacity(0.55))
             })
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(self.labels.mode_label.clone()),
-                            )
-                            .child(info_button(
-                                "hud-mode-info",
-                                match &self.scope {
-                                    HudPanelScope::Global => self.labels.mode_global_help.clone(),
-                                    HudPanelScope::PerGame { .. } => {
-                                        self.labels.mode_game_help.clone()
-                                    }
-                                },
-                            )),
-                    )
-                    .child({
-                        let gs = match &self.scope {
-                            HudPanelScope::PerGame { id, .. } => {
-                                irori_ui::backend(cx).settings.game(id)
-                            }
-                            HudPanelScope::Global => {
-                                irori_ui::backend(cx).settings.app().game.clone()
-                            }
-                        };
-                        let fps_cap = if gs.enable_dxvk_fps_limit {
-                            irori_runtime::frame_limit::parse_fps(&gs.dxvk_fps_cap)
-                        } else {
-                            None
-                        };
-                        let cap_label = match fps_cap {
-                            Some(fps) => irori_ui::i18n::t_args(
-                                "settings.hud.fps_cap_on",
-                                &[("fps", &fps.to_string())],
-                            ),
-                            None => irori_ui::i18n::t("settings.hud.fps_cap_off"),
-                        };
-                        let cap_tip = irori_ui::i18n::t("settings.hud.fps_cap_tip");
-                        let restore_btn = (matches!(self.scope, HudPanelScope::PerGame { .. })
-                            && self.game.mode == GameHudMode::Custom)
-                            .then(|| {
-                                Button::new("hud-restore-from-global")
-                                    .ghost()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::RotateCcw)
-                                    .tooltip(self.labels.restore_from_global_help.clone())
-                                    .label(self.labels.restore_from_global.clone())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.restore_game_from_global(window, cx);
-                                    }))
-                            });
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                Button::new("hud-fps-cap-shortcut")
-                                    .outline()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::Gauge)
-                                    .label(cap_label)
-                                    .tooltip(cap_tip)
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        cx.emit(super::OpenFpsCap);
-                                    })),
-                            )
-                            .children(restore_btn)
-                    }),
-            )
-            .child(mode_group)
-            .when(inheriting_per_game, |col| {
+            .child(header)
+            .child(self.render_mode_group(cx))
+            .when(inheriting, |col| {
                 col.child(
                     h_flex()
                         .flex_wrap()
                         .gap_x_1()
                         .text_xs()
-                        .text_color(muted_fg)
+                        .text_color(c.muted)
                         .child(self.display.inherit_summary.clone())
-                        .child(self.labels.mode_inherit_edit_hint.clone()),
+                        .child(t("settings.hud.mode.inherit_edit_hint")),
                 )
-            });
+            })
+            .into_any_element()
+    }
 
-        // Row 2: 6 Quick Presets with semantic Lucide icons + saved-slot indicator dot
-        let current_preset = p.preset;
-        let has_custom_v = p.has_custom_preset();
-        let has_custom_h = p.has_custom_horizontal_preset();
-        let preset_buttons =
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .gap_1p5()
-                .children(PRESET_SPECS.iter().map(|spec| {
-                    let preset = spec.preset;
-                    let saved_dot = match preset {
-                        HudPreset::Custom => has_custom_v,
-                        HudPreset::CustomHorizontal => has_custom_h,
-                        _ => false,
-                    };
-                    Button::new(spec.id)
-                        .outline()
-                        .selected(current_preset == preset)
-                        .small()
-                        .compact()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(spec.icon)
-                        .label((spec.label)(&self.labels).clone())
-                        .when(saved_dot, |b| {
-                            b.child(div().size(rems(0.35)).rounded_full().bg(primary))
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| p.apply_preset(preset));
-                        }))
-                }));
+    pub(super) fn render_top_quick_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        let p = self.active_mangohud();
+        let (cur, has_v, has_h) = (
+            p.preset,
+            p.has_custom_preset(),
+            p.has_custom_horizontal_preset(),
+        );
+        let cycle_str = p.preset_cycle().len().to_string();
+
+        let preset_title = h_flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .child(t("settings.hud.presets.label")),
+            )
+            .child(info_button(
+                "hud-preset-info",
+                t("settings.hud.presets.help"),
+            ));
+        let cycle_note = div().text_xs().text_color(c.muted).child(t_args(
+            "settings.hud.presets.in_cycle",
+            &[("count", &cycle_str)],
+        ));
+        let preset_header = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(preset_title)
+            .child(cycle_note);
+
+        let preset_btns = h_flex()
+            .w_full()
+            .flex_wrap()
+            .gap_1p5()
+            .children(PRESET_SPECS.map(|(id, icon, preset)| {
+                let dot = matches!(
+                    (preset, has_v, has_h),
+                    (HudPreset::Custom, true, _) | (HudPreset::CustomHorizontal, _, true)
+                );
+                Button::new(id)
+                    .outline()
+                    .selected(cur == preset)
+                    .small()
+                    .compact()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(icon)
+                    .label(preset_name(preset))
+                    .when(dot, |b| {
+                        b.child(div().size(rems(0.35)).rounded_full().bg(c.primary))
+                    })
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.edit_mangohud(w, cx, |p| p.apply_preset(preset));
+                    }))
+            }));
 
         let preset_section = v_flex()
             .w_full()
             .px_4()
             .py_2p5()
             .gap_1p5()
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(self.labels.presets_label.clone()),
-                            )
-                            .child(info_button(
-                                "hud-preset-info",
-                                self.labels.presets_help.clone(),
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(self.display.in_cycle_summary.clone()),
-                    ),
-            )
-            .child(preset_buttons);
+            .child(preset_header)
+            .child(preset_btns)
+            .into_any_element();
 
-        group_panel(cx)
-            .child(mode_row)
-            .child(
-                div()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(preset_section),
-            )
+        SectionCard::new()
+            .rows(vec![self.render_quick_mode_row(cx), preset_section])
             .into_any_element()
     }
 
     pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (muted_fg, mono_font) = {
-            let t = cx.theme();
-            (t.muted_foreground, t.mono_font_family.clone())
-        };
+        let c = UiColors::of(cx);
         let selected = match self.active_tab {
             HudTab::Metrics => 0,
             HudTab::Layout => 1,
             HudTab::Appearance => 2,
         };
+        let total = self
+            .display
+            .band_counts
+            .iter()
+            .map(|(on, _)| *on)
+            .sum::<usize>()
+            .to_string();
+        let tabs = CapsuleTabs::new("hud-tabs")
+            .selected_index(selected)
+            .child(CapsuleTab::new(t("settings.hud.tab.metrics")).icon(IconName::Activity))
+            .child(CapsuleTab::new(t("settings.hud.tab.layout")).icon(IconName::LayoutDashboard))
+            .child(CapsuleTab::new(t("settings.hud.tab.appearance")).icon(IconName::Palette))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                let next = match ix {
+                    1 => HudTab::Layout,
+                    2 => HudTab::Appearance,
+                    _ => HudTab::Metrics,
+                };
+                if next != HudTab::Appearance {
+                    this.open_color_slot = None;
+                }
+                this.active_tab = next;
+                cx.notify();
+            }));
+        let count_el = (self.active_tab == HudTab::Metrics).then(|| {
+            div()
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .px_1()
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(c.muted)
+                .child(t_args(
+                    "settings.hud.metrics.active_count",
+                    &[("count", &total)],
+                ))
+        });
         h_flex()
             .w_full()
             .flex_wrap()
@@ -459,154 +416,75 @@ impl HudPanel {
             .justify_between()
             .gap_2()
             .pt_1()
-            .child(
-                CapsuleTabs::new("hud-tabs")
-                    .selected_index(selected)
-                    .child(
-                        CapsuleTab::new(self.labels.tab_metrics.clone()).icon(IconName::Activity),
-                    )
-                    .child(
-                        CapsuleTab::new(self.labels.tab_layout.clone())
-                            .icon(IconName::LayoutDashboard),
-                    )
-                    .child(
-                        CapsuleTab::new(self.labels.tab_appearance.clone()).icon(IconName::Palette),
-                    )
-                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                        let next = match ix {
-                            1 => HudTab::Layout,
-                            2 => HudTab::Appearance,
-                            _ => HudTab::Metrics,
-                        };
-                        if next != HudTab::Appearance {
-                            this.open_color_slot = None;
-                        }
-                        this.active_tab = next;
-                        cx.notify();
-                    })),
-            )
-            .when(self.active_tab == HudTab::Metrics, |row| {
-                row.child(
-                    div()
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .px_1()
-                        .text_xs()
-                        .font_family(mono_font)
-                        .text_color(muted_fg)
-                        .child(self.display.metrics_total_active.clone()),
-                )
-            })
+            .child(tabs)
+            .children(count_el)
             .into_any_element()
     }
 
     pub(super) fn render_opengl_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.show_opengl_compat() || !self.is_editing_profile() {
-            return None;
-        }
-        if self.game.mode == GameHudMode::Disabled {
+        if !self.show_opengl_compat()
+            || !self.is_editing_profile()
+            || self.game.mode == GameHudMode::Disabled
+        {
             return None;
         }
         let p = self.active_mangohud();
-        let wrapper_enabled = p.uses_opengl_wrapper();
-
-        let rows = vec![
-            field_row(
-                RowState {
-                    label: self.labels.opengl_wrapper_label.clone(),
-                    tooltip: Some((
-                        SharedString::new_static("hud-opengl-wrapper-help"),
-                        self.labels.opengl_wrapper_help.clone(),
-                    )),
-                    ..Default::default()
-                },
-                Switch::new("hud-opengl-wrapper")
-                    .checked(wrapper_enabled)
-                    .accessibility_label(self.labels.opengl_wrapper_label.clone())
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        this.edit_mangohud(window, cx, |p| p.disable_opengl_wrapper = !*on);
-                    }))
-                    .into_any_element(),
-                cx,
-            )
-            .into_any_element(),
-            field_row(
-                RowState {
-                    label: self.labels.mangohud_dlsym_label.clone(),
-                    tooltip: Some((
-                        SharedString::new_static("hud-mangohud-dlsym-help"),
-                        self.labels.mangohud_dlsym_help.clone(),
-                    )),
-                    ..Default::default()
-                },
-                Switch::new("hud-mangohud-dlsym")
-                    .checked(p.mangohud_dlsym)
-                    .disabled(!wrapper_enabled)
-                    .accessibility_label(self.labels.mangohud_dlsym_label.clone())
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        this.edit_mangohud(window, cx, |p| p.mangohud_dlsym = *on);
-                    }))
-                    .into_any_element(),
-                cx,
-            )
-            .into_any_element(),
-        ];
-
-        Some(render_divided_group(
-            self.labels.group_opengl.clone(),
-            rows,
-            cx,
-        ))
+        let wrapper_on = p.uses_opengl_wrapper();
+        Some(
+            SectionCard::new()
+                .title(t("settings.hud.group.opengl"))
+                .rows(vec![
+                    metric_switch_row(
+                        "hud-opengl-wrapper",
+                        "hud-opengl-wrapper-help",
+                        t("settings.hud.opengl_wrapper.label"),
+                        t("settings.hud.opengl_wrapper.help"),
+                        wrapper_on,
+                        false,
+                        cx.listener(|this, on: &bool, w, cx| {
+                            this.edit_mangohud(w, cx, |p| p.disable_opengl_wrapper = !*on)
+                        }),
+                    ),
+                    metric_switch_row(
+                        "hud-mangohud-dlsym",
+                        "hud-mangohud-dlsym-help",
+                        t("settings.hud.mangohud_dlsym.label"),
+                        t("settings.hud.mangohud_dlsym.help"),
+                        p.mangohud_dlsym,
+                        !wrapper_on,
+                        cx.listener(|this, on: &bool, w, cx| {
+                            this.edit_mangohud(w, cx, |p| p.mangohud_dlsym = *on)
+                        }),
+                    ),
+                ])
+                .into_any_element(),
+        )
     }
 
     pub(super) fn render_metal_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = irori_ui::surface::hairline_color(cx);
-        let current = self.active_metal().alignment;
         let weak = cx.entity().downgrade();
         let grid = render_metal_position_grid(
-            current,
-            &self.labels.position_labels,
+            self.active_metal().alignment,
             move |align, _, _, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    this.edit_metal(cx, |m| m.alignment = align);
-                });
+                let _ = weak.update(cx, |this, cx| this.edit_metal(cx, |m| m.alignment = align));
             },
             cx,
         );
-
-        let mut panel = group_panel(cx);
-        if self.is_editing_profile() {
-            panel = panel.child(field_row(
-                RowState {
-                    label: self.labels.metal_alignment_label.clone(),
-                    help: self.labels.metal_alignment_help.clone(),
-                    stacked: true,
-                    ..Default::default()
-                },
-                grid,
-                cx,
-            ));
-            panel = panel.child(
-                div()
-                    .border_t_1()
-                    .border_color(border)
-                    .px_4()
-                    .py_3()
-                    .child(muted(self.labels.metal_note.clone(), cx)),
-            );
-        } else {
-            panel = panel.child(
+        SectionCard::new()
+            .title(t("settings.hud.group.metal"))
+            .opt_row(self.is_editing_profile().then(|| {
+                SettingRow::new(t("settings.hud.metal.alignment.label"), grid)
+                    .help(t("settings.hud.metal.alignment.help"))
+                    .stacked(true)
+                    .into_any_element()
+            }))
+            .row(
                 div()
                     .px_4()
                     .py_3()
-                    .child(muted(self.labels.metal_note.clone(), cx)),
-            );
-        }
-
-        v_flex()
-            .w_full()
-            .child(group_heading(self.labels.group_metal.clone(), cx))
-            .child(panel)
+                    .child(muted(t("settings.hud.metal.note"), cx))
+                    .into_any_element(),
+            )
             .into_any_element()
     }
 }

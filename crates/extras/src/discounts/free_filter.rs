@@ -23,7 +23,7 @@ fn contains_ascii_word(haystack: &str, needle: &str) -> bool {
     let bytes = haystack.as_bytes();
     let nlen = needle.len();
     let mut start = 0;
-    while let Some(pos) = haystack[start..].find(needle) {
+    while let Some(pos) = haystack.get(start..).and_then(|s| s.find(needle)) {
         let abs = start + pos;
         let left_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
         let right_ok = abs + nlen == bytes.len() || !bytes[abs + nlen].is_ascii_alphanumeric();

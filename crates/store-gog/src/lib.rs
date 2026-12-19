@@ -169,6 +169,7 @@ impl GogStore {
         paths: GogPaths,
         endpoints: irori_gog_api::content::Endpoints,
     ) -> Arc<Self> {
+        #[expect(clippy::expect_used, reason = "the HTTP client can be built")]
         let content =
             irori_gog_api::content::Client::new(endpoints).expect("the HTTP client can be built");
         Arc::new_cyclic(|me| Self {
@@ -506,7 +507,9 @@ impl Store for GogStore {
         let _ = tokio::fs::remove_file(self.paths.user_file()).await;
         let _ = tokio::fs::remove_file(self.paths.private_branches_file()).await;
         let cache = self.paths.cache.clone();
-        let _ = irori_core::task::spawn_blocking(move || std::fs::remove_dir_all(cache)).await;
+        let _ =
+            irori_core::task::spawn_blocking(move || irori_core::fs_guard::remove_dir_all(cache))
+                .await;
         {
             let mut st = self.state.write();
             st.user = None;

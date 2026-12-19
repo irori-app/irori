@@ -151,7 +151,11 @@ pub fn foreign_path(path: &str, windows: bool) -> bool {
     if windows {
         path.starts_with('/')
     } else {
-        looks_like_drive(path) && path[2..].starts_with(['\\', '/']) || path.starts_with("\\\\")
+        looks_like_drive(path)
+            && path
+                .get(2..)
+                .is_some_and(|rest| rest.starts_with(['\\', '/']))
+            || path.starts_with("\\\\")
     }
 }
 

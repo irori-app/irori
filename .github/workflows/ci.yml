@@ -29,6 +29,7 @@ jobs:
       cargo_scope_args: ${{ steps.filter.outputs.cargo_scope_args }}
       has_lib_targets: ${{ steps.filter.outputs.has_lib_targets }}
       nix_changed: ${{ steps.filter.outputs.nix_changed }}
+      nix_macos_changed: ${{ steps.filter.outputs.nix_macos_changed }}
       nix_lint_changed: ${{ steps.filter.outputs.nix_lint_changed }}
     steps:
       - name: Checkout git history for path classification
@@ -49,12 +50,14 @@ jobs:
             echo "cargo_scope_args=--workspace" >> "$GITHUB_OUTPUT"
             echo "has_lib_targets=true" >> "$GITHUB_OUTPUT"
             echo "nix_changed=true" >> "$GITHUB_OUTPUT"
+            echo "nix_macos_changed=true" >> "$GITHUB_OUTPUT"
             echo "nix_lint_changed=true" >> "$GITHUB_OUTPUT"
             echo "code_changed=true"
             echo "packaging_changed=true"
             echo "cargo_scope_args=--workspace"
             echo "has_lib_targets=true"
             echo "nix_changed=true"
+            echo "nix_macos_changed=true"
             echo "nix_lint_changed=true"
           else
             python3 .github/scripts/ci_changes.py
@@ -140,6 +143,34 @@ jobs:
         run: nix build --print-build-logs .#default
       - name: Check the dev shell
         if: needs.changes.outputs.nix_changed == 'true'
+        run: |
+          nix develop --command sh -euc '
+            cargo --version
+            rustc --version
+            cargo clippy --version
+            rustfmt --version
+            rust-analyzer --version
+            cargo deny --version
+            cargo machete --version
+            cargo nextest --version
+          '
+
+  nix-macos:
+    needs: [changes]
+    # On PRs, build the Apple Silicon flake only when Nix or macOS packaging
+    # files change (avoiding ~74 min macOS builds on Cargo-only PRs). On main,
+    # scheduled runs, and manual dispatch, build whenever any Nix input changes.
+    if: needs.changes.outputs.nix_macos_changed == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true')
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Build the default package
+        run: nix build --print-build-logs .#default
+      - name: Check the dev shell
         run: |
           nix develop --command sh -euc '
             cargo --version

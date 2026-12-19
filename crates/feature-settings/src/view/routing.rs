@@ -10,6 +10,29 @@ use crate::registry::FieldSection;
 use super::{SettingsSection, SettingsView};
 
 impl SettingsView {
+    fn open_storage_cleanup(
+        &mut self,
+        art_cache: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(SettingsSection::Storage, false, window, cx);
+        let focus = art_cache.then_some(irori_services::storage::CleanupKind::ArtCache);
+        let storage = self.ensure_storage(window, cx);
+        storage.update(cx, |s, cx| s.open_cleanup_focus(focus, window, cx));
+    }
+
+    fn open_wine_tab(&mut self, tab: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !SettingsSection::WineManager.supported_on_host() {
+            return false;
+        }
+        self.open(SettingsSection::WineManager, false, window, cx);
+        if let Some(view) = self.wine_view.clone() {
+            irori_ui::hooks::set_wine_manager_tab(&view, tab, window, cx);
+        }
+        true
+    }
+
     pub(super) fn open_route_id(
         &mut self,
         id: &str,
@@ -18,10 +41,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         if let Some(path) = id.strip_prefix("field:") {
-            if self.open_field(path, window, cx) {
-                return;
+            if !self.open_field(path, window, cx) {
+                self.open(SettingsSection::General, false, window, cx);
             }
-            self.open(SettingsSection::General, false, window, cx);
             return;
         }
         if matches!(id, "accounts" | "account" | "login") {
@@ -34,29 +56,20 @@ impl SettingsView {
             return;
         }
         if let Some((sec, sub)) = id.split_once('/') {
-            let mut target = SettingsSection::from_id(sec);
-            // Legacy deep link `controller/big-picture` moved to `general/app`.
+            let target = SettingsSection::from_id(sec);
             if target == SettingsSection::Controller
                 && matches!(sub, "big-picture" | "big_picture" | "bigpicture")
             {
-                target = SettingsSection::General;
                 self.general_tab = "app";
-                self.open(target, false, window, cx);
+                self.open(SettingsSection::General, false, window, cx);
                 return;
             }
             if target == SettingsSection::WineManager {
-                self.open(target, false, window, cx);
-                if let Some(view) = self.wine_view.clone() {
-                    irori_ui::hooks::set_wine_manager_tab(&view, sub, window, cx);
-                }
+                let _ = self.open_wine_tab(sub, window, cx);
                 return;
             }
             if target == SettingsSection::Storage && matches!(sub, "cleanup" | "caches") {
-                self.open(target, false, window, cx);
-                let focus =
-                    (sub == "caches").then_some(irori_services::storage::CleanupKind::ArtCache);
-                let storage = self.ensure_storage(window, cx);
-                storage.update(cx, |s, cx| s.open_cleanup_focus(focus, window, cx));
+                self.open_storage_cleanup(sub == "caches", window, cx);
                 return;
             }
             if target == SettingsSection::PerformanceHud {
@@ -81,15 +94,11 @@ impl SettingsView {
             self.open(SettingsSection::Backup, false, window, cx);
             return;
         }
-        let target = SettingsSection::from_id(id);
         if matches!(id, "storage-caches" | "cleanup") {
-            self.open(target, false, window, cx);
-            let focus =
-                (id == "storage-caches").then_some(irori_services::storage::CleanupKind::ArtCache);
-            let storage = self.ensure_storage(window, cx);
-            storage.update(cx, |s, cx| s.open_cleanup_focus(focus, window, cx));
+            self.open_storage_cleanup(id == "storage-caches", window, cx);
             return;
         }
+        let target = SettingsSection::from_id(id);
         if !force
             && target == self.section
             && self.query.is_empty()
@@ -197,15 +206,17 @@ impl SettingsView {
             self.open(SettingsSection::About, false, window, cx);
             return true;
         }
-        if path == crate::search_catalog::SHARE_PROTON_STEAM_PATH {
-            if !SettingsSection::WineManager.supported_on_host() {
-                return false;
-            }
-            self.open(SettingsSection::WineManager, false, window, cx);
-            if let Some(view) = self.wine_view.clone() {
-                irori_ui::hooks::set_wine_manager_tab(&view, "settings", window, cx);
-            }
-            return true;
+        if path == crate::search_catalog::SHARE_PROTON_STEAM_PATH
+            || matches!(
+                path,
+                "iroriCompatToolsPath"
+                    | "defaultWinePrefixDir"
+                    | "iroriCrossoverBottlesPath"
+                    | "iroriProtonCpuLevel"
+                    | "showValveProton"
+            )
+        {
+            return self.open_wine_tab("settings", window, cx);
         }
         if path == crate::search_catalog::HUD_ENABLED_PATH {
             if !SettingsSection::PerformanceHud.supported_on_host() {
@@ -228,32 +239,7 @@ impl SettingsView {
             return true;
         }
         if path == "iroriArtCacheLimit" {
-            self.open(SettingsSection::Storage, false, window, cx);
-            let storage = self.ensure_storage(window, cx);
-            storage.update(cx, |s, cx| {
-                s.open_cleanup_focus(
-                    Some(irori_services::storage::CleanupKind::ArtCache),
-                    window,
-                    cx,
-                )
-            });
-            return true;
-        }
-        if matches!(
-            path,
-            "iroriCompatToolsPath"
-                | "defaultWinePrefixDir"
-                | "iroriCrossoverBottlesPath"
-                | "iroriProtonCpuLevel"
-                | "showValveProton"
-        ) {
-            if !SettingsSection::WineManager.supported_on_host() {
-                return false;
-            }
-            self.open(SettingsSection::WineManager, false, window, cx);
-            if let Some(view) = self.wine_view.clone() {
-                irori_ui::hooks::set_wine_manager_tab(&view, "settings", window, cx);
-            }
+            self.open_storage_cleanup(true, window, cx);
             return true;
         }
         let Some(spec) = crate::registry::find(path) else {

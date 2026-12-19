@@ -1,23 +1,14 @@
-//! Unified `Settings -> Controller -> Overview` screen:
-//!
-//! 1. Compact connected-controller selector strip with quick `Test vibration`
-//!    action plus `Icons`, `Confirm`, and conditional `Reset buttons` controls
-//!    inside one unified top card.
-//! 2. Single-card direct-manipulation controller stage with dynamically sorted
-//!    clickable binding cards, precision leader lines, clickable SVG buttons,
-//!    inline remap picker dock, and a slim live footer (no redundant table).
+//! Unified `Settings -> Controller -> Overview` screen.
 
 mod diagram_stage;
-mod diagram_views;
-mod table_nav;
-mod top_card;
 
 #[cfg(test)]
 pub(super) use diagram_stage::{arrange_pill_tops, stage_height_for_pills};
-#[cfg(test)]
-pub(super) use top_card::{apply_confirm_choice, is_custom_confirm};
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::DropdownMenu as _;
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{Size, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -25,46 +16,43 @@ use gpui_kit::{
 };
 use irori_bigpicture::gamepad::bindings::{ButtonMap, REBINDABLE};
 use irori_bigpicture::gamepad::drawing::{self, Part, Shape};
-use irori_bigpicture::gamepad::{self, ControllerKind, GamepadInput, PadButton};
+use irori_bigpicture::gamepad::{self, ControllerInfo, ControllerKind, GamepadInput, PadButton};
+use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs};
+use irori_ui::components::CapsuleBtnVariant;
+use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::theme::UiColors;
 
-use crate::controllers::connected_controllers;
-use crate::widgets::{CAPSULE_RADIUS, group_panel};
+use crate::controllers::{
+    ControllerStripSpec, active_controller, connected_controllers, render_controller_strip,
+};
+use crate::widgets::{CAPSULE_RADIUS, label_with_tooltip};
 
-use super::{ButtonMapPanel, Job};
+use super::{
+    ButtonMapPanel, CapBtnExt as _, Job, btn_ic, btn_xs, capsule_dropdown, card_box, col,
+    confirm_label, dot, menu_choice, notify_refresh, panel_card, render_glyph_dropdown, row,
+    row_between, stage_viewport_rems, txt_xs, txt_xs_bold, wrap_row,
+};
 
-/// Which navigation binding is currently hovered or edited in Overview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HoveredShortcut {
     SwitchTop,
     Nav(Job),
 }
 
-/// Family-appropriate label for the `Select + Start` in-game Big Picture switch chord.
 pub(super) fn select_start_label(shown: ControllerKind) -> SharedString {
     format!(
         "{} + {}",
         shown.button_label(PadButton::Select),
-        shown.button_label(PadButton::Start),
+        shown.button_label(PadButton::Start)
     )
     .into()
 }
 
-/// Maximum width (in rem) for the Controller studio tabs (`Overview`, `Remaps`, `Test`)
-/// so the controller diagram breathes comfortably on 16:9 and 21:9 ultrawide displays.
 pub(crate) const CONTROLLER_MAX_WIDTH_REM: f32 = 128.0;
-
-/// Minimum inner card width (in rem) for the side-by-side direct-callout diagram;
-/// narrower viewports switch to the stacked compact layout.
 const MIN_STAGE_W_REM: f32 = 49.0;
-
-/// Combined width (in rem) of the outer collapsed icon rail (4.25), Settings nav
-/// sidebar (15.0), content padding (2.5), card padding (1.75), and scrollbar/borders (1.5).
 pub(super) const SETTINGS_CHROME_W_REM: f32 = 25.0;
 
-/// Responsive stage geometry (in rem) computed from the active viewport size so
-/// the controller scales smoothly from 1280px laptops up to 21:9 ultrawides while
-/// fitting vertically without scrolling.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct StageMetrics {
     pub(super) stage_w: f32,
@@ -85,205 +73,189 @@ impl StageMetrics {
         let stage_w = avail_w_rem.clamp(MIN_STAGE_W_REM, 114.0);
         let pill_w = (stage_w * 0.23).clamp(13.8, 22.0);
         let leader_gap = (stage_w * 0.045).clamp(2.2, 5.2);
-        let max_svg_w_from_w = (stage_w - 2.0 * (pill_w + leader_gap)).max(20.0);
-        let avail_svg_h = (vis_h_rem - 23.0).clamp(15.0, 34.0);
-        let max_svg_w_from_h = avail_svg_h * drawing::WIDTH / drawing::HEIGHT;
-        let svg_w = max_svg_w_from_w.min(max_svg_w_from_h).clamp(21.0, 44.0);
+        let max_svg_w = (stage_w - 2.0 * (pill_w + leader_gap)).max(20.0);
+        let max_svg_h = (vis_h_rem - 23.0).clamp(15.0, 34.0) * drawing::WIDTH / drawing::HEIGHT;
+        let svg_w = max_svg_w.min(max_svg_h).clamp(21.0, 44.0);
         let svg_h = svg_w * drawing::HEIGHT / drawing::WIDTH;
-        let svg_x = (stage_w - svg_w) * 0.5;
         let svg_y = (3.15 + (svg_w - 22.0) * 0.032).clamp(3.0, 3.85);
-        let stage_h = svg_y + svg_h + 0.90;
-        let pill_h = (2.35 + (svg_w - 22.0) * 0.028).clamp(2.30, 2.95);
-        let top_pill_w = (svg_w * 0.96).clamp(24.0, 34.0);
-        let top_pill_y = 0.30;
-        let right_pill_x = stage_w - pill_w;
         Self {
             stage_w,
             svg_w,
             svg_h,
-            svg_x,
+            svg_x: (stage_w - svg_w) * 0.5,
             svg_y,
-            stage_h,
+            stage_h: svg_y + svg_h + 0.90,
             pill_w,
-            pill_h,
-            right_pill_x,
-            top_pill_w,
-            top_pill_y,
+            pill_h: (2.35 + (svg_w - 22.0) * 0.028).clamp(2.30, 2.95),
+            right_pill_x: stage_w - pill_w,
+            top_pill_w: (svg_w * 0.96).clamp(24.0, 34.0),
+            top_pill_y: 0.30,
         }
     }
 }
 
-/// Semantic accent color for a face button according to controller family.
 fn face_button_accent(button: PadButton, shown: ControllerKind) -> Option<(Hsla, Hsla)> {
-    let dark_fg: Hsla = rgb(0x0b1016).into();
-    let light_fg: Hsla = rgb(0xf8fafc).into();
-    match Shape::of(shown) {
-        Shape::Offset => match button {
-            PadButton::South => Some((rgb(0x22c55e).into(), dark_fg)),
-            PadButton::East => Some((rgb(0xef4444).into(), light_fg)),
-            PadButton::West => Some((rgb(0x3b82f6).into(), light_fg)),
-            PadButton::North => Some((rgb(0xeab308).into(), dark_fg)),
-            _ => None,
-        },
-        Shape::PlayStation => match button {
-            PadButton::South => Some((rgb(0x60a5fa).into(), dark_fg)),
-            PadButton::East => Some((rgb(0xf87171).into(), dark_fg)),
-            PadButton::West => Some((rgb(0xe879f9).into(), dark_fg)),
-            PadButton::North => Some((rgb(0x34d399).into(), dark_fg)),
-            _ => None,
-        },
-        Shape::Nintendo => None,
-    }
+    let (dark, light): (Hsla, Hsla) = (rgb(0x0b1016).into(), rgb(0xf8fafc).into());
+    let (hex, fg) = match (Shape::of(shown), button) {
+        (Shape::Offset, PadButton::South) => (0x22c55e, dark),
+        (Shape::Offset, PadButton::East) => (0xef4444, light),
+        (Shape::Offset, PadButton::West) => (0x3b82f6, light),
+        (Shape::Offset, PadButton::North) => (0xeab308, dark),
+        (Shape::PlayStation, PadButton::South) => (0x60a5fa, dark),
+        (Shape::PlayStation, PadButton::East) => (0xf87171, dark),
+        (Shape::PlayStation, PadButton::West) => (0xe879f9, dark),
+        (Shape::PlayStation, PadButton::North) => (0x34d399, dark),
+        _ => return None,
+    };
+    Some((rgb(hex).into(), fg))
 }
 
-/// Compact badge for any physical button: colored circle for Xbox/PlayStation
-/// face buttons, crisp rounded keycap for shoulders, system buttons, or D-pad.
+fn badge_shell(bg: Hsla, bd: Hsla, fg: Hsla, label: SharedString) -> gpui_kit::Div {
+    card_box(CAPSULE_RADIUS, bg, bd)
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .text_xs()
+        .text_color(fg)
+        .child(label)
+}
+
 pub(crate) fn render_button_badge(
     button: PadButton,
     shown: ControllerKind,
     cx: &App,
 ) -> AnyElement {
     let label = shown.button_label(button);
-    let is_face = matches!(
+    if matches!(
         button,
         PadButton::South | PadButton::East | PadButton::West | PadButton::North
-    );
-    if is_face {
-        let theme = cx.theme();
-        let (bg, fg, border) = match face_button_accent(button, shown) {
-            Some((bg, fg)) => (bg, fg, bg),
-            None => (theme.secondary, theme.foreground, theme.border),
-        };
-        return div()
+    ) {
+        let c = UiColors::of(cx);
+        let (bg, fg, bd) = face_button_accent(button, shown)
+            .map(|(bg, fg)| (bg, fg, bg))
+            .unwrap_or((c.secondary, c.fg, c.border));
+        return badge_shell(bg, bd, fg, label.into())
             .size_5()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .rounded(CAPSULE_RADIUS)
-            .bg(bg)
-            .border_1()
-            .border_color(border)
-            .text_xs()
             .font_bold()
-            .text_color(fg)
-            .child(label)
             .into_any_element();
     }
     render_text_keycap(label, cx)
 }
 
-/// Compact dark rounded keycap pill (`Guide`, `RB`, `↑↓`, `Ctrl+Shift+O`, etc.).
 pub(crate) fn render_text_keycap(label: impl Into<SharedString>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    div()
+    let c = UiColors::of(cx);
+    badge_shell(c.muted_bg.opacity(0.85), c.border, c.fg, label.into())
         .h_5()
         .min_w(rems(1.45))
         .px_1p5()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(CAPSULE_RADIUS)
-        .bg(theme.muted.opacity(0.85))
-        .border_1()
-        .border_color(theme.border)
-        .text_xs()
         .font_semibold()
-        .text_color(theme.foreground)
-        .child(label.into())
         .into_any_element()
 }
 
-/// One Big Picture navigation binding shown in Overview.
-#[derive(Clone, Copy)]
-pub(super) struct NavBindingRow {
-    pub(super) id: &'static str,
-    pub(super) job: Job,
-    pub(super) label_key: &'static str,
-    pub(super) fixed: bool,
-    pub(super) tip_key: Option<&'static str>,
+fn preset_confirm_pair(
+    choice: ConfirmButton,
+    display_kind: ControllerKind,
+) -> (PadButton, PadButton) {
+    let swapped = match choice {
+        ConfirmButton::Auto => display_kind.swaps_face_buttons(),
+        ConfirmButton::South => false,
+        ConfirmButton::East => true,
+    };
+    if swapped {
+        (PadButton::East, PadButton::South)
+    } else {
+        (PadButton::South, PadButton::East)
+    }
 }
 
-pub(super) const BIG_PICTURE_NAV_ROWS: &[NavBindingRow] = &[
-    NavBindingRow {
-        id: "prev-collection",
-        job: Job::Input(GamepadInput::PrevTrigger),
-        label_key: "settings.controller_map.job.prev_collection",
-        fixed: true,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "prev-page",
-        job: Job::Input(GamepadInput::PrevPage),
-        label_key: "settings.controller_map.job.prev",
-        fixed: false,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "move",
-        job: Job::Move,
-        label_key: "settings.controller_map.job.move",
-        fixed: true,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "next-collection",
-        job: Job::Input(GamepadInput::NextTrigger),
-        label_key: "settings.controller_map.job.next_collection",
-        fixed: true,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "next-page",
-        job: Job::Input(GamepadInput::NextPage),
-        label_key: "settings.controller_map.job.next",
-        fixed: false,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "search",
-        job: Job::Input(GamepadInput::Search),
-        label_key: "settings.controller_map.job.search",
-        fixed: false,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "alt",
-        job: Job::Input(GamepadInput::Alt),
-        label_key: "settings.controller_map.job.alt",
-        fixed: false,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "back",
-        job: Job::Input(GamepadInput::Back),
-        label_key: "settings.controller_map.job.back",
-        fixed: false,
-        tip_key: None,
-    },
-    NavBindingRow {
-        id: "confirm",
-        job: Job::Input(GamepadInput::Confirm),
-        label_key: "settings.controller_map.job.confirm",
-        fixed: false,
-        tip_key: Some("settings.controller_map.job.confirm_tip"),
-    },
-    NavBindingRow {
-        id: "menu",
-        job: Job::Input(GamepadInput::Menu),
-        label_key: "settings.controller_map.job.menu",
-        fixed: false,
-        tip_key: None,
-    },
+pub(in crate::controller_map) fn is_custom_confirm(
+    prefs: &ControllerPrefs,
+    map: &ButtonMap,
+    actual: ControllerKind,
+) -> bool {
+    let (exp_c, exp_b) = preset_confirm_pair(prefs.confirm_button, map.display_kind(actual));
+    map.button_for(GamepadInput::Confirm, actual) != Some(exp_c)
+        || map.button_for(GamepadInput::Back, actual) != Some(exp_b)
+}
+
+pub(in crate::controller_map) fn apply_confirm_choice(
+    prefs: &ControllerPrefs,
+    choice: ConfirmButton,
+    actual: ControllerKind,
+) -> ControllerPrefs {
+    let mut next = prefs.clone();
+    next.confirm_button = choice;
+    let (c_btn, b_btn) =
+        preset_confirm_pair(choice, ButtonMap::from_prefs(&next).display_kind(actual));
+    for (input, btn) in [(GamepadInput::Confirm, c_btn), (GamepadInput::Back, b_btn)] {
+        if let Some(updated) = ButtonMap::assigning(&next, input, btn, actual) {
+            next = updated;
+        }
+    }
+    next
+}
+
+pub(super) type NavRow = (&'static str, Job, &'static str, bool);
+
+use GamepadInput as G;
+use Job::Input as I;
+pub(super) const BIG_PICTURE_NAV_ROWS: &[NavRow] = &[
+    (
+        "prev-collection",
+        I(G::PrevTrigger),
+        "settings.controller_map.job.prev_collection",
+        true,
+    ),
+    (
+        "prev-page",
+        I(G::PrevPage),
+        "settings.controller_map.job.prev",
+        false,
+    ),
+    ("move", Job::Move, "settings.controller_map.job.move", true),
+    (
+        "next-collection",
+        I(G::NextTrigger),
+        "settings.controller_map.job.next_collection",
+        true,
+    ),
+    (
+        "next-page",
+        I(G::NextPage),
+        "settings.controller_map.job.next",
+        false,
+    ),
+    (
+        "search",
+        I(G::Search),
+        "settings.controller_map.job.search",
+        false,
+    ),
+    ("alt", I(G::Alt), "settings.controller_map.job.alt", false),
+    (
+        "back",
+        I(G::Back),
+        "settings.controller_map.job.back",
+        false,
+    ),
+    (
+        "confirm",
+        I(G::Confirm),
+        "settings.controller_map.job.confirm",
+        false,
+    ),
+    (
+        "menu",
+        I(G::Menu),
+        "settings.controller_map.job.menu",
+        false,
+    ),
 ];
 
 impl ButtonMapPanel {
-    /// Resolve the active highlight for `Overview` from active inline editing,
-    /// card hover (`hovered_shortcut`), or direct SVG button hover (`hovered_part`).
     pub(super) fn resolved_overview_hover(
         &self,
-        rows: &[NavBindingRow],
         map: &ButtonMap,
         actual: ControllerKind,
     ) -> Option<HoveredShortcut> {
@@ -294,39 +266,33 @@ impl ButtonMapPanel {
             return self.hovered_shortcut;
         }
         let part = self.hovered_part?;
-        for &row in rows {
-            match row.job {
-                Job::Move => {
-                    if matches!(
-                        part,
-                        Part::LeftStick
-                            | Part::Button(
-                                PadButton::DPadUp
-                                    | PadButton::DPadDown
-                                    | PadButton::DPadLeft
-                                    | PadButton::DPadRight
-                            )
-                    ) {
-                        return Some(HoveredShortcut::Nav(Job::Move));
-                    }
-                }
+        for &(_, job, _, _) in BIG_PICTURE_NAV_ROWS {
+            let matched = match job {
+                Job::Move => matches!(
+                    part,
+                    Part::LeftStick
+                        | Part::Button(
+                            PadButton::DPadUp
+                                | PadButton::DPadDown
+                                | PadButton::DPadLeft
+                                | PadButton::DPadRight
+                        )
+                ),
                 Job::Input(input) => {
-                    if map
-                        .button_for(input, actual)
-                        .is_some_and(|b| Part::Button(b) == part)
-                    {
-                        return Some(HoveredShortcut::Nav(row.job));
-                    }
+                    map.button_for(input, actual)
+                        == match part {
+                            Part::Button(b) => Some(b),
+                            _ => None,
+                        }
                 }
+            };
+            if matched {
+                return Some(HoveredShortcut::Nav(job));
             }
         }
-        if part == Part::Button(PadButton::Select) {
-            return Some(HoveredShortcut::SwitchTop);
-        }
-        None
+        (part == Part::Button(PadButton::Select)).then_some(HoveredShortcut::SwitchTop)
     }
 
-    /// Handle direct clicks on a physical button overlay inside the `Overview` SVG.
     pub(in crate::controller_map) fn on_overview_svg_button_click(
         &mut self,
         button: PadButton,
@@ -340,13 +306,10 @@ impl ButtonMapPanel {
             }
             return;
         }
-        let prefs = Self::prefs(cx);
-        let map = ButtonMap::from_prefs(&prefs);
-        for &row in BIG_PICTURE_NAV_ROWS {
-            if row.fixed {
-                continue;
-            }
-            if let Job::Input(input) = row.job
+        let map = ButtonMap::from_prefs(&Self::prefs(cx));
+        for &(_, job, _, fixed) in BIG_PICTURE_NAV_ROWS {
+            if !fixed
+                && let Job::Input(input) = job
                 && map.button_for(input, actual) == Some(button)
             {
                 self.start_editing_nav(input, window, cx);
@@ -355,7 +318,6 @@ impl ButtonMapPanel {
         }
     }
 
-    /// Assign `button` to Big Picture navigation `input` and exit remap mode.
     pub(in crate::controller_map) fn assign_nav_and_stop(
         &mut self,
         input: GamepadInput,
@@ -364,27 +326,249 @@ impl ButtonMapPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        table_nav::assign_nav_button(input, button, actual, window, cx);
+        match ButtonMap::assigning(&Self::prefs(cx), input, button, actual) {
+            Some(next) => Self::save(next, cx),
+            None => window.push_notification(
+                Notification::error(t("settings.controller_map.stranded"))
+                    .title(t("settings.controller_map.not_changed")),
+                cx,
+            ),
+        }
         self.stop_editing(cx);
     }
 
-    /// Render the complete `Settings -> Controller -> Overview` view.
-    pub(super) fn render_overview(
-        &mut self,
-        window: &gpui_kit::Window,
+    fn render_overview_top_card(
+        &self,
+        prefs: &ControllerPrefs,
+        map: &ButtonMap,
+        controllers: &[ControllerInfo],
+        actual: ControllerKind,
+        shown: ControllerKind,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let vis = irori_ui::style::visible_size(window);
-        let rem = f32::from(window.rem_size()).max(1.0);
-        let vis_w_rem = f32::from(vis.width) / rem;
-        let vis_h_rem = f32::from(vis.height) / rem;
-        let avail_w_rem =
-            (vis_w_rem - SETTINGS_CHROME_W_REM).clamp(0.0, CONTROLLER_MAX_WIDTH_REM - 4.5);
+        let muted = UiColors::of(cx).muted;
+        let rumble_btn = active_controller(cx)
+            .is_some_and(|p| p.rumble_supported)
+            .then(|| {
+                let lbl = t(if self.is_overview_rumbling() {
+                    "settings.controller_map.cal.rumble_vibrating"
+                } else {
+                    "settings.controller_map.overview.test_rumble"
+                });
+                btn_ic(
+                    "overview-test-rumble",
+                    CapsuleBtnVariant::Outline,
+                    Size::XSmall,
+                    IconName::Vibrate,
+                    Some(lbl),
+                    cx.listener(|this, _, _, cx| this.trigger_overview_rumble(cx)),
+                )
+                .dbg("overview-test-rumble")
+                .into_any_element()
+            });
+
+        let resolved_btn = map
+            .button_for(GamepadInput::Confirm, actual)
+            .unwrap_or(PadButton::South);
+        let custom_confirm = is_custom_confirm(prefs, map, actual);
+        let confirm_pos = t(if resolved_btn == PadButton::East {
+            "settings.controller_map.overview.position_east"
+        } else {
+            "settings.controller_map.overview.position_south"
+        });
+        let confirm_text = if custom_confirm {
+            t("settings.controller_map.overview.custom_confirm")
+        } else if prefs.confirm_button == ConfirmButton::Auto {
+            t_args(
+                "settings.controller_map.overview.automatic_resolved",
+                &[("value", confirm_pos.as_ref())],
+            )
+        } else {
+            confirm_label(prefs.confirm_button)
+        };
+        let cur_confirm = (!custom_confirm).then_some(prefs.confirm_button);
+        let confirm_dropdown = capsule_dropdown("overview-confirm", Size::Small)
+            .child(
+                row()
+                    .gap_1p5()
+                    .child(render_button_badge(resolved_btn, shown, cx))
+                    .child(div().text_xs().font_medium().child(confirm_text)),
+            )
+            .dropdown_menu(move |mut menu, _, _| {
+                for choice in [
+                    ConfirmButton::Auto,
+                    ConfirmButton::South,
+                    ConfirmButton::East,
+                ] {
+                    menu = menu.item(menu_choice(
+                        confirm_label(choice),
+                        cur_confirm == Some(choice),
+                        move |cx| {
+                            let cur = ButtonMapPanel::prefs(cx);
+                            ButtonMapPanel::save(apply_confirm_choice(&cur, choice, actual), cx);
+                        },
+                    ));
+                }
+                menu
+            })
+            .into_any_element();
+
+        let picker = |key: &'static str, lbl: &'static str, tip: &'static str, ctrl: AnyElement| {
+            row()
+                .gap_1p5()
+                .child(label_with_tooltip(
+                    t(lbl),
+                    Some((SharedString::new_static(key), t(tip))),
+                    muted,
+                ))
+                .child(ctrl)
+        };
+        let reset_btn = (!prefs.buttons.is_empty()).then(|| {
+            btn_ic(
+                "overview-nav-reset",
+                CapsuleBtnVariant::Outline,
+                Size::XSmall,
+                IconName::RotateCcw,
+                Some(t("settings.controller_map.reset")),
+                cx.listener(|this, _, _, cx| {
+                    ButtonMapPanel::save(ButtonMap::reset(&ButtonMapPanel::prefs(cx)), cx);
+                    this.stop_editing(cx);
+                }),
+            )
+            .dbg("overview-nav-reset")
+        });
+        let pickers = wrap_row()
+            .gap_4()
+            .child(picker(
+                "overview-glyphs",
+                "settings.controller_map.overview.icons_short",
+                "settings.controller_map.overview.buttons_drawn_as_desc",
+                render_glyph_dropdown("overview-glyphs", Size::Small, None, prefs, shown),
+            ))
+            .child(picker(
+                "overview-confirm",
+                "settings.controller_map.overview.confirm_short",
+                "settings.controller_map.overview.confirm_button_desc",
+                confirm_dropdown,
+            ));
+        let footer = row_between()
+            .px_3p5()
+            .py_2()
+            .gap_3()
+            .flex_wrap()
+            .child(pickers)
+            .children(reset_btn)
+            .into_any_element();
+
+        render_controller_strip(
+            controllers,
+            ControllerStripSpec {
+                id_prefix: "overview-controllers",
+                extra_action: rumble_btn,
+                footer: Some(footer),
+            },
+            Some(notify_refresh(cx)),
+            cx,
+        )
+    }
+
+    fn render_overview_dock_and_footer(
+        &self,
+        map: &ButtonMap,
+        actual: ControllerKind,
+        shown: ControllerKind,
+        has_controller: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let edit_dock = self.editing_nav_input.map(|editing_input| {
+            let job_label = BIG_PICTURE_NAV_ROWS
+                .iter()
+                .find(|r| r.1 == Job::Input(editing_input))
+                .map(|r| t(r.2))
+                .unwrap_or_default();
+            let cur_btn = map.button_for(editing_input, actual);
+            let picks = REBINDABLE.into_iter().enumerate().map(|(ix, btn)| {
+                let v = if cur_btn == Some(btn) {
+                    CapsuleBtnVariant::Primary
+                } else {
+                    CapsuleBtnVariant::Outline
+                };
+                btn_xs(
+                    ("overview-nav-pick", ix),
+                    v,
+                    shown.button_label(btn).into(),
+                    cx.listener(move |this, _, w, cx| {
+                        this.assign_nav_and_stop(editing_input, btn, actual, w, cx)
+                    }),
+                )
+                .dbg(format!("overview-nav-pick-{}", btn.id()))
+            });
+            let cancel = btn_xs(
+                "overview-nav-cancel",
+                CapsuleBtnVariant::Ghost,
+                t("settings.common.cancel"),
+                cx.listener(|this, _, _, cx| this.stop_editing(cx)),
+            )
+            .dbg("overview-nav-cancel");
+            let prompt = txt_xs_bold(
+                t_args(
+                    "settings.controller_map.overview.remapping_short",
+                    &[("job", job_label.as_ref())],
+                ),
+                c.fg,
+            )
+            .min_w_0();
+            row_between()
+                .debug_selector(|| "overview-remap-dock".into())
+                .px_3p5()
+                .py_2p5()
+                .gap_2p5()
+                .flex_wrap()
+                .border_t_1()
+                .border_color(c.primary.opacity(0.45))
+                .bg(c.primary.opacity(0.10))
+                .child(
+                    row()
+                        .gap_2()
+                        .min_w_0()
+                        .child(dot(0.5, c.primary))
+                        .child(prompt),
+                )
+                .child(wrap_row().gap_1().children(picks).child(cancel))
+        });
+
+        let footer_text = t(if has_controller {
+            "settings.controller_map.overview.connected_hint"
+        } else {
+            "settings.controller_map.overview.click_to_remap_hint"
+        });
+        let footer = row()
+            .debug_selector(|| "overview-stage-footer".into())
+            .w_full()
+            .min_w_0()
+            .px_3p5()
+            .py_2()
+            .gap_2()
+            .border_t_1()
+            .border_color(c.hairline)
+            .bg(c.muted_bg.opacity(0.65))
+            .when(has_controller, |r| r.child(dot(0.5, c.success)))
+            .child(txt_xs(footer_text, c.muted).flex_1().min_w_0());
+
+        col().children(edit_dock).child(footer).into_any_element()
+    }
+
+    pub(super) fn render_overview(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (avail_w_rem, vis_h_rem) = stage_viewport_rems(window, 0.0);
         let compact_stage = avail_w_rem < MIN_STAGE_W_REM;
         let metrics = StageMetrics::compute(avail_w_rem, vis_h_rem);
         let app_settings = models(cx).settings.read(cx).app.clone();
         let prefs = &app_settings.controller;
-
         let map = ButtonMap::from_prefs(prefs);
         let actual = Self::actual_kind(cx);
         let shown = map.display_kind(actual);
@@ -395,41 +579,24 @@ impl ButtonMapPanel {
 
         let top_card = self.render_overview_top_card(prefs, &map, &controllers, actual, shown, cx);
         let stage_el = self.render_nav_diagram(
-            BIG_PICTURE_NAV_ROWS,
-            "settings.controller_map.overview.tap_big_picture_guide",
             &map,
-            actual,
-            shown,
+            (actual, shown),
             &live_snap,
             compact_stage,
             metrics,
             cx,
         );
-        let dock_and_footer = self.render_overview_dock_and_footer(
-            BIG_PICTURE_NAV_ROWS,
-            &map,
-            actual,
-            shown,
-            !controllers.is_empty(),
-            cx,
-        );
-
+        let dock =
+            self.render_overview_dock_and_footer(&map, actual, shown, !controllers.is_empty(), cx);
         let editing = self.editing_nav_input.is_some();
-        let primary = cx.theme().primary;
-
-        let hero_card = group_panel(cx)
+        let hero_card = panel_card(cx)
             .debug_selector(|| "overview-stage-card".into())
-            .min_w_0()
             .overflow_hidden()
-            .flex()
-            .flex_col()
-            .when(editing, |d| d.border_color(primary))
+            .when(editing, |d| d.border_color(UiColors::of(cx).primary))
             .child(div().w_full().min_w_0().px_3p5().py_3().child(stage_el))
-            .child(dock_and_footer);
+            .child(dock);
 
-        v_flex()
-            .w_full()
-            .min_w_0()
+        col()
             .gap_3()
             .track_focus(&self.focus)
             .when(editing, |el| {

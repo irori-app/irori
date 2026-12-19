@@ -60,7 +60,10 @@ pub struct TrayMenuIcons {
     pub library: TrayIconBitmap,
     pub settings: TrayIconBitmap,
     pub big_picture: TrayIconBitmap,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "used only on Linux")
+    )]
     pub save_clip: TrayIconBitmap,
     pub favorites: TrayIconBitmap,
     pub exit: TrayIconBitmap,
@@ -89,63 +92,16 @@ impl TrayMenuIcons {
         };
         let usvg_opts = resvg::usvg::Options::default();
         let mut svg_buf = String::with_capacity(1024);
+        let mut render =
+            |icon, color, bg| render_lucide(icon, color, bg, &mut pixmap, &usvg_opts, &mut svg_buf);
         Self {
-            library: render_lucide(
-                IconName::LibraryBig,
-                ink,
-                None,
-                &mut pixmap,
-                &usvg_opts,
-                &mut svg_buf,
-            ),
-            settings: render_lucide(
-                IconName::Settings,
-                ink,
-                None,
-                &mut pixmap,
-                &usvg_opts,
-                &mut svg_buf,
-            ),
-            big_picture: render_lucide(
-                IconName::Gamepad2,
-                ink,
-                None,
-                &mut pixmap,
-                &usvg_opts,
-                &mut svg_buf,
-            ),
-            save_clip: render_lucide(
-                IconName::Clapperboard,
-                accent,
-                None,
-                &mut pixmap,
-                &usvg_opts,
-                &mut svg_buf,
-            ),
-            favorites: render_lucide(
-                IconName::Heart,
-                heart,
-                None,
-                &mut pixmap,
-                &usvg_opts,
-                &mut svg_buf,
-            ),
-            exit: render_lucide(
-                IconName::LogOut,
-                danger,
-                None,
-                &mut pixmap,
-                &usvg_opts,
-                &mut svg_buf,
-            ),
-            game_fallback: render_lucide(
-                IconName::Gamepad2,
-                ink,
-                Some(badge_bg),
-                &mut pixmap,
-                &usvg_opts,
-                &mut svg_buf,
-            ),
+            library: render(IconName::LibraryBig, ink, None),
+            settings: render(IconName::Settings, ink, None),
+            big_picture: render(IconName::Gamepad2, ink, None),
+            save_clip: render(IconName::Clapperboard, accent, None),
+            favorites: render(IconName::Heart, heart, None),
+            exit: render(IconName::LogOut, danger, None),
+            game_fallback: render(IconName::Gamepad2, ink, Some(badge_bg)),
         }
     }
 }

@@ -1,4 +1,4 @@
-//! Pure helper types and parsers for the add/edit sideload app dialog.
+//! Pure helper types, parsers, and shared UI builders for the add/edit sideload app dialog.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -6,16 +6,72 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{App, Hsla, SharedString};
+use gpui_kit::component::input::InputState;
+use gpui_kit::{AnyElement, App, ElementId, Entity, Hsla, SharedString, Window};
 use irori_core::process::CancellationToken;
-use irori_core::{EnvVar, GameMode, GameOverrides};
-use irori_services::InstallerFailure;
+use irori_core::{EnvVar, GameId, GameMode, GameOverrides};
+use irori_services::{Backend, InstallerFailure};
 use irori_sideload::scan::{InstalledCandidate, PrefixSnapshot};
 use irori_sideload::{SideloadApp, SideloadPlatform};
+use irori_ui::components::{HeroStatusCard, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 
-/// Name of an app type choice.
+pub(super) fn set_input(input: &Entity<InputState>, val: String, w: &mut Window, cx: &mut App) {
+    input.update(cx, |s, cx| s.set_value(val, w, cx));
+}
+
+pub(super) fn cap_input(state: &Entity<InputState>, w: &Window, cx: &App) -> AnyElement {
+    crate::dialogs::collection_look::capsule_input(state, None, false, false, w, cx)
+}
+
+pub(super) fn path_str(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+pub(super) fn hero_card(
+    debug_id: &'static str,
+    icon: IconName,
+    tone: PillTone,
+    title: SharedString,
+    subtitle: SharedString,
+) -> HeroStatusCard {
+    let mut card = HeroStatusCard::new(icon, title);
+    card.debug_id = Some(debug_id.into());
+    card.tone = tone;
+    card.subtitle = Some(subtitle);
+    card
+}
+
+pub(super) fn danger_banner(id: &'static str, msg: SharedString, cx: &App) -> AnyElement {
+    status_banner(
+        ElementId::Name(id.into()),
+        IconName::CircleAlert,
+        PillTone::Danger,
+        msg,
+        None,
+        cx,
+    )
+}
+
+pub(super) fn game_overrides(b: &Backend, id: &GameId) -> Option<GameOverrides> {
+    b.userdata.snapshot().overrides.get(&id.key()).cloned()
+}
+
+pub(super) fn apply_pending_links(
+    b: &Backend,
+    id: &GameId,
+    steam_link: Option<u32>,
+    igdb_id: Option<u64>,
+) {
+    if let Some(app_id) = steam_link {
+        b.set_steam_link(id, Some(app_id.to_string()));
+    }
+    if let Some(igdb_id) = igdb_id {
+        b.set_igdb_match(id, Some(igdb_id.to_string()));
+    }
+}
+
 pub(super) fn platform_label(platform: SideloadPlatform) -> SharedString {
     match platform {
         SideloadPlatform::Windows => t("library.sideload.platform.pc_windows"),
@@ -46,7 +102,6 @@ pub(super) fn active_accent(cx: &App) -> Hsla {
     legible(theme.primary, &[theme.background], TEXT_CONTRAST, cx)
 }
 
-/// Which artwork slot currently has its inline URL/path input open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ArtUrlTarget {
     Cover,
@@ -56,7 +111,6 @@ pub(super) enum ArtUrlTarget {
 
 pub(super) const FIND_ONLINE_FLASH_DURATION: Duration = Duration::from_millis(1300);
 
-/// Smooth two-pulse curve in `0.0..=1.0` (peaks at `0.25` and `0.75`, `0.0` at `1.0`).
 pub(super) fn double_flash_strength(t: f32) -> f32 {
     (t.clamp(0.0, 1.0) * std::f32::consts::TAU).sin().powi(2)
 }
@@ -65,25 +119,20 @@ pub(super) fn double_flash_strength(t: f32) -> f32 {
 pub(crate) fn parse_env_vars(raw: &str) -> Result<Vec<EnvVar>, SharedString> {
     let mut out: Vec<EnvVar> = Vec::new();
     for token in irori_core::process::split_args(raw) {
-        let Some((key, value)) = token.split_once('=') else {
+        let Some((key, value)) = token.split_once('=').filter(|(k, _)| {
+            !k.is_empty()
+                && !k.starts_with(|c: char| c.is_ascii_digit())
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }) else {
             return Err(t_args(
                 "library.sideload.error.invalid_env_var",
                 &[("token", &token)],
             ));
         };
-        let valid_key = !key.is_empty()
-            && !key.starts_with(|c: char| c.is_ascii_digit())
-            && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if !valid_key {
-            return Err(t_args(
-                "library.sideload.error.invalid_env_var",
-                &[("token", &token)],
-            ));
-        }
-        out.retain(|existing| existing.key != key);
+        out.retain(|e| e.key != key);
         out.push(EnvVar {
-            key: key.to_string(),
-            value: value.to_string(),
+            key: key.into(),
+            value: value.into(),
         });
     }
     Ok(out)
@@ -94,10 +143,10 @@ pub(crate) fn format_env_vars(vars: &[EnvVar]) -> String {
     vars.iter()
         .filter(|v| !v.key.trim().is_empty())
         .map(|v| {
-            let needs_quotes = v.value.chars().any(char::is_whitespace)
-                || v.value.contains('"')
-                || v.value.contains('\'');
-            if needs_quotes {
+            if v.value
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '"' | '\''))
+            {
                 let escaped = v.value.replace('\\', "\\\\").replace('"', "\\\"");
                 format!("{}=\"{escaped}\"", v.key)
             } else {
@@ -108,18 +157,13 @@ pub(crate) fn format_env_vars(vars: &[EnvVar]) -> String {
         .join(" ")
 }
 
-/// Title suggested from an executable's file name (`/x/Hollow_Knight.exe` →
-/// `Hollow Knight`), or from its parent folder when the executable has a
-/// generic installer name (`/x/Void Reaver [FitGirl Repack]/setup.exe` →
-/// `Void Reaver`).
+/// Title suggested from an executable's file name, or from its parent folder for generic installers.
 pub fn title_from_executable(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_str()?;
-    let lower = stem.trim().to_ascii_lowercase();
-    let generic = matches!(
-        lower.as_str(),
+    let raw = if matches!(
+        stem.trim().to_ascii_lowercase().as_str(),
         "setup" | "install" | "installer" | "autorun"
-    );
-    let raw = if generic {
+    ) {
         path.parent()
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
@@ -134,12 +178,14 @@ pub fn title_from_executable(path: &Path) -> Option<String> {
     } else {
         &stripped
     };
-    let title = source.replace(['_', '.'], " ");
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = source
+        .replace(['_', '.'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     (!title.is_empty()).then_some(title)
 }
 
-/// Remove `[FitGirl Repack]`-style bracketed tags from a folder name.
 pub(super) fn strip_bracket_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut depth = 0usize;
@@ -154,7 +200,6 @@ pub(super) fn strip_bracket_tags(s: &str) -> String {
     out
 }
 
-/// Prefix and baseline snapshot for an installer started from this dialog.
 #[derive(Debug, Clone)]
 pub(crate) struct InstallerRun {
     pub(crate) prefix: PathBuf,
@@ -164,30 +209,23 @@ pub(crate) struct InstallerRun {
     pub(crate) log_file: Option<PathBuf>,
 }
 
-/// Progress of "Run installer…".
 #[derive(Debug, Clone)]
 pub(super) enum InstallerState {
     Idle,
-    /// Preparing the prefix and starting the setup program.
     Starting,
-    /// The installer is running; Irori waits for it to exit and then scans.
     Running {
         run: InstallerRun,
         cancel: CancellationToken,
     },
-    /// One executable was auto-filled (or chosen by the user from a list).
     Picked {
         run: InstallerRun,
         picked: InstalledCandidate,
         alternatives: Vec<InstalledCandidate>,
     },
-    /// Multiple executables were found; ask the user to choose one.
     Choose {
         run: InstallerRun,
         candidates: Vec<InstalledCandidate>,
     },
-    /// No executable was detected; show either the failure alert or manual
-    /// Browse guidance alongside recovery actions.
     Manual {
         run: InstallerRun,
         exit_error: Option<InstallerFailure>,
@@ -200,18 +238,13 @@ impl InstallerState {
     }
 }
 
-/// How saving the form applies to the sideload store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveMode {
-    /// Add a new app.
     Add,
-    /// Turn the entry created for an installer into the new app.
     Finish(String),
-    /// Change an existing app.
     Edit(String),
 }
 
-/// Pick the save mode from the dialog's state.
 pub fn save_mode(editing: Option<&str>, provisional: Option<&str>) -> SaveMode {
     match (editing, provisional) {
         (Some(name), _) => SaveMode::Edit(name.to_string()),
@@ -220,53 +253,46 @@ pub fn save_mode(editing: Option<&str>, provisional: Option<&str>) -> SaveMode {
     }
 }
 
-/// Effective cover, background, and icon art when editing an existing sideloaded
-/// app: per-game overrides (written by Game Settings) take precedence over the
-/// values stored in `SideloadStore`.
+/// Effective cover, background, and icon art when editing an existing sideloaded app.
 pub(super) fn effective_sideload_art(
     existing: &SideloadApp,
     overrides: Option<&GameOverrides>,
 ) -> (Option<String>, Option<String>, Option<String>) {
-    let non_empty = |value: Option<&str>| {
-        value
+    let pick = |ov: Option<&str>, base: Option<&str>| {
+        [ov, base]
+            .into_iter()
+            .flatten()
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .find(|s| !s.is_empty())
             .map(str::to_string)
     };
-    let cover = overrides
-        .and_then(|o| non_empty(o.art_cover.as_deref()))
-        .or_else(|| non_empty(existing.cover_art.as_deref()));
-    let background = overrides
-        .and_then(|o| non_empty(o.art_background.as_deref()))
-        .or_else(|| non_empty(existing.background_art.as_deref()));
-    let icon = overrides
-        .and_then(|o| non_empty(o.art_icon.as_deref()))
-        .or_else(|| non_empty(existing.icon_art.as_deref()));
-    (cover, background, icon)
+    (
+        pick(
+            overrides.and_then(|o| o.art_cover.as_deref()),
+            existing.cover_art.as_deref(),
+        ),
+        pick(
+            overrides.and_then(|o| o.art_background.as_deref()),
+            existing.background_art.as_deref(),
+        ),
+        pick(
+            overrides.and_then(|o| o.art_icon.as_deref()),
+            existing.icon_art.as_deref(),
+        ),
+    )
 }
 
-/// Reconcile `UserData::overrides` after saving a sideloaded app in "Edit app":
-/// apply `modes` and clear `art_cover`, `art_background`, and `art_icon` so the
-/// freshly saved `SideloadStore` artwork takes effect immediately without being
-/// shadowed by stale overrides. Keeps unrelated overrides (`art_wide`,
-/// `art_logo`, etc.) intact. Returns `true` if `overrides` changed.
+/// Reconcile `UserData::overrides` after saving a sideloaded app in "Edit app".
 pub(super) fn sync_saved_sideload_overrides(
     overrides: &mut GameOverrides,
     modes: Option<Vec<GameMode>>,
 ) -> bool {
-    let mut changed = false;
-    if overrides.game_modes != modes {
+    let mut changed = overrides.game_modes != modes;
+    if changed {
         overrides.game_modes = modes;
-        changed = true;
     }
-    if overrides.art_cover.take().is_some() {
-        changed = true;
-    }
-    if overrides.art_background.take().is_some() {
-        changed = true;
-    }
-    if overrides.art_icon.take().is_some() {
-        changed = true;
-    }
+    changed |= overrides.art_cover.take().is_some();
+    changed |= overrides.art_background.take().is_some();
+    changed |= overrides.art_icon.take().is_some();
     changed
 }

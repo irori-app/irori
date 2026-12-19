@@ -100,7 +100,7 @@ pub async fn install(
             "The downloaded ffmpeg doesn't match its checksum, so it wasn't used"
         ))
     };
-    let _ = tokio::fs::remove_dir_all(dest.join(".download")).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(dest.join(".download")).await;
     result.map(|()| program)
 }
 

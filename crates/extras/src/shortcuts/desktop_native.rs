@@ -270,7 +270,7 @@ pub async fn remove(game: &GameInfo) -> Result<Vec<PathBuf>> {
         #[cfg(windows)]
         let result = tokio::fs::remove_file(&path).await;
         #[cfg(target_os = "macos")]
-        let result = tokio::fs::remove_dir_all(&path).await;
+        let result = irori_core::fs_guard::remove_dir_all_async(&path).await;
         if result.is_ok() {
             removed.push(path);
         } else {
@@ -386,7 +386,7 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
 }
 
 #[cfg(all(test, target_os = "macos"))]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
 mod tests {
     use super::*;
     #[tokio::test]

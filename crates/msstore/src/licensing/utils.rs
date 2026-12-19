@@ -62,7 +62,9 @@ pub fn parse_bcrypt_rsa_private(blob: &BCryptRsaBlock) -> rsa::errors::Result<Rs
             let p1 = &p_nb - &one;
             let p2 = &q_nb - &one;
             let lambda = p1.lcm(&p2);
+            #[expect(clippy::expect_used, reason = "e not invertible")]
             let d_nb = e_nb.clone().mod_inverse(&lambda).expect("e not invertible");
+            #[expect(clippy::expect_used, reason = "inverse should be positive")]
             let d_rsa = RsaBigUint::from_bytes_be(
                 &d_nb
                     .to_biguint()

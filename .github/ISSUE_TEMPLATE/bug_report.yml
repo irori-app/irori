@@ -92,6 +92,12 @@ body:
       label: Game and runtime (if applicable)
       description: Game name and runtime (Native, Proton, Wine, umu, Sikarugir, DXMT, CrossOver, GPTK, or emulator).
       placeholder: "Control (GE-Proton)"
+  - type: input
+    id: regression
+    attributes:
+      label: Worked in an earlier version? (optional)
+      description: Helps narrow down regressions.
+      placeholder: "Worked in irori 1.6.5, broke in 1.6.7 / never worked / not sure"
   - type: textarea
     id: reproduction
     attributes:

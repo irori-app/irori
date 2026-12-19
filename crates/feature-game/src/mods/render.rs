@@ -7,24 +7,28 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, Context, IntoElement, ParentElement, Styled, div};
+use gpui_kit::{
+    AnyElement, App, Context, ElementId, IntoElement, ParentElement, Styled, Window, div,
+};
 use irori_mods::DeployMethod;
 use irori_services::{ModsView, ScriptExtender};
+use irori_ui::components::{CAPSULE_RADIUS, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{surface, surface_box, surface_inset};
+use irori_ui::theme::UiColors;
 
-use super::ModsPanel;
+use super::{ModsPanel, btn_ghost, btn_outline, btn_primary, icon_note, muted_sm, muted_xs};
 use crate::ops::{notify_success, open_path, run_reporting};
 
 impl ModsPanel {
     pub(super) fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let running = self.running(cx);
-        let busy = self.is_busy();
-        let theme = cx.theme();
+        let (running, busy) = (self.running(cx), self.is_busy());
         let (total, on) = self
             .view
             .ready()
@@ -44,50 +48,64 @@ impl ModsPanel {
             )
         };
         let community_name = self.community().map(|c| c.name.clone());
-        let entity = cx.entity();
-        let browse_id = self.id.clone();
-        let browse_store = Button::new("mods-browse-store")
-            .primary()
-            .small()
+        let (entity, browse_id) = (cx.entity(), self.id.clone());
+        let browse_store = btn_primary("mods-browse-store", t("game.mods.browse_store"))
             .icon(IconName::Store)
-            .label(t("game.mods.browse_store"))
-            .on_click(move |_, window, cx| {
-                irori_ui::hooks::open_mod_store(browse_id.clone(), window, cx);
-            });
-        let add = Button::new("mods-add")
-            .outline()
-            .small()
+            .on_click(move |_, w, cx| irori_ui::hooks::open_mod_store(browse_id.clone(), w, cx));
+        let add = btn_outline("mods-add", t("game.mods.add"))
             .icon(IconName::Plus)
-            .label(t("game.mods.add"))
             .disabled(running || busy)
             .dropdown_menu(move |menu, _, _| {
-                let (file, store, nexus) = (entity.clone(), entity.clone(), entity.clone());
-                menu.item(
-                    PopupMenuItem::new(t("game.mods.add_file"))
-                        .icon(IconName::FileArchive)
-                        .on_click(move |_, window, cx| {
-                            file.update(cx, |p, cx| p.add_from_file(window, cx))
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(match &community_name {
-                        Some(name) => t_args("game.mods.add_thunderstore_for", &[("game", name)]),
-                        None => t("game.mods.add_thunderstore"),
-                    })
-                    .icon(IconName::Globe)
-                    .on_click(move |_, window, cx| {
-                        store.update(cx, |p, cx| p.open_thunderstore(window, cx))
-                    }),
-                )
-                .item(
-                    PopupMenuItem::new(t("game.mods.add_nexus"))
-                        .icon(IconName::Link)
-                        .on_click(move |_, window, cx| {
-                            nexus.update(cx, |p, cx| p.open_nexus(window, cx))
-                        }),
-                )
+                let item =
+                    |label, icon, f: fn(&mut ModsPanel, &mut Window, &mut Context<ModsPanel>)| {
+                        let e = entity.clone();
+                        PopupMenuItem::new(label)
+                            .icon(icon)
+                            .on_click(move |_, w, cx| e.update(cx, |p, cx| f(p, w, cx)))
+                    };
+                let ts_label = match &community_name {
+                    Some(name) => t_args("game.mods.add_thunderstore_for", &[("game", name)]),
+                    None => t("game.mods.add_thunderstore"),
+                };
+                menu.item(item(
+                    t("game.mods.add_file"),
+                    IconName::FileArchive,
+                    ModsPanel::add_from_file,
+                ))
+                .item(item(
+                    ts_label,
+                    IconName::Globe,
+                    ModsPanel::open_thunderstore,
+                ))
+                .item(item(
+                    t("game.mods.add_nexus"),
+                    IconName::Link,
+                    ModsPanel::open_nexus,
+                ))
             });
-        let folder = self.view.ready().map(|v| v.folder.clone());
+        let folder_btn = self.view.ready().map(|v| {
+            let dir = v.folder.clone();
+            Button::new("mods-folder")
+                .ghost()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::FolderOpen)
+                .tooltip(t("game.mods.open_folder"))
+                .on_click(move |_, w, cx| {
+                    let (dir, make) = (dir.clone(), dir.clone());
+                    run_reporting(
+                        w,
+                        cx,
+                        t("game.ops.open_failed"),
+                        async move {
+                            tokio::fs::create_dir_all(&make).await?;
+                            Ok(())
+                        },
+                        move |(), w, cx| open_path(dir, w, cx),
+                    )
+                    .detach();
+                })
+        });
         v_flex()
             .gap_2()
             .child(
@@ -101,12 +119,7 @@ impl ModsPanel {
                             .min_w_0()
                             .gap_0p5()
                             .child(div().text_lg().font_semibold().child(t("game.mods.title")))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(summary),
-                            ),
+                            .child(muted_sm(summary, cx)),
                     )
                     .child(
                         h_flex()
@@ -114,43 +127,14 @@ impl ModsPanel {
                             .flex_shrink_0()
                             .child(browse_store)
                             .child(add)
-                            .when_some(folder, |row, dir| {
-                                row.child(
-                                    Button::new("mods-folder")
-                                        .ghost()
-                                        .small()
-                                        .icon(IconName::FolderOpen)
-                                        .tooltip(t("game.mods.open_folder"))
-                                        .on_click(move |_, window, cx| {
-                                            let dir = dir.clone();
-                                            let make = dir.clone();
-                                            run_reporting(
-                                                window,
-                                                cx,
-                                                t("game.ops.open_failed"),
-                                                async move {
-                                                    tokio::fs::create_dir_all(&make).await?;
-                                                    Ok(())
-                                                },
-                                                move |(), window, cx| open_path(dir, window, cx),
-                                            )
-                                            .detach();
-                                        }),
-                                )
-                            }),
+                            .children(folder_btn),
                     ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(t("game.mods.help")),
-            )
+            .child(muted_xs(t("game.mods.help"), cx))
             .into_any_element()
     }
 
     pub(super) fn render_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = cx.theme();
         if let Some(busy) = &self.busy {
             let fraction = busy.progress.as_ref().and_then(|p| p.fraction());
             let done = busy
@@ -159,17 +143,14 @@ impl ModsPanel {
                 .map(|p| p.done.load(Ordering::Relaxed))
                 .unwrap_or(0);
             return Some(
-                v_flex()
-                    .gap_2()
+                surface(cx)
                     .p_3()
-                    .rounded(theme.radius_lg)
-                    .border_1()
-                    .border_color(theme.border)
+                    .gap_2()
                     .child(
                         h_flex()
                             .gap_2()
                             .items_center()
-                            .child(gpui_kit::component::spinner::Spinner::new().small())
+                            .child(Spinner::new().small())
                             .child(
                                 div()
                                     .flex_1()
@@ -180,11 +161,8 @@ impl ModsPanel {
                             )
                             .when(done > 0, |row| {
                                 row.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(irori_core::util::format_bytes(done)),
+                                    muted_xs(irori_core::util::format_bytes(done), cx)
+                                        .flex_shrink_0(),
                                 )
                             }),
                     )
@@ -195,27 +173,14 @@ impl ModsPanel {
             );
         }
         if self.running(cx) && self.view.ready().is_some_and(|v| v.list.any_enabled()) {
-            return Some(
-                h_flex()
-                    .gap_2()
-                    .p_3()
-                    .rounded(theme.radius_lg)
-                    .bg(theme.secondary)
-                    .items_center()
-                    .child(
-                        Icon::new(IconName::Play)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .child(t("game.mods.applied_while_playing")),
-                    )
-                    .into_any_element(),
-            );
+            return Some(status_banner(
+                ElementId::Name("mods-running-banner".into()),
+                IconName::Play,
+                PillTone::Info,
+                t("game.mods.applied_while_playing"),
+                None,
+                cx,
+            ));
         }
         None
     }
@@ -226,36 +191,35 @@ impl ModsPanel {
             .script_extender
             .clone()
             .map(|e| self.render_extender(e, running, cx));
-        let theme = cx.theme();
         let links = view.list.method == DeployMethod::Links;
         let method_text = if view.overlay_available && !links {
             t("game.mods.method_overlay")
         } else {
             t("game.mods.method_links")
         };
+        let clear_row = (view.written_files > 0).then(|| {
+            let label = t_args(
+                "game.mods.written_files",
+                &[("count", &view.written_files.to_string())],
+            );
+            h_flex()
+                .gap_2()
+                .flex_wrap()
+                .items_center()
+                .child(muted_xs(label, cx).flex_1().min_w_0())
+                .child(
+                    btn_ghost("mods-clear-written", t("game.mods.clear_written"))
+                        .xsmall()
+                        .disabled(running)
+                        .on_click(cx.listener(|this, _, w, cx| this.confirm_clear_written(w, cx))),
+                )
+        });
         v_flex()
             .gap_3()
             .pt_4()
             .border_t_1()
-            .border_color(theme.border)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_start()
-                    .child(
-                        Icon::new(IconName::ShieldCheck)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(method_text),
-                    ),
-            )
+            .border_color(UiColors::of(cx).hairline)
+            .child(icon_note(IconName::ShieldCheck, method_text, cx))
             .when(view.overlay_available, |col| {
                 col.child(
                     Switch::new("mods-links")
@@ -263,56 +227,25 @@ impl ModsPanel {
                         .label(t("game.mods.use_links"))
                         .checked(links)
                         .disabled(running)
-                        .on_change(cx.listener(|this, on: &bool, window, cx| {
-                            this.set_method(*on, window, cx)
-                        })),
+                        .on_change(
+                            cx.listener(|this, on: &bool, w, cx| this.set_method(*on, w, cx)),
+                        ),
                 )
             })
             .children(extender)
             .when(view.rar_missing, |col| {
                 col.child(render_rar_hint(view.seven_zip_command, cx))
             })
-            .when(view.written_files > 0, |col| {
-                col.child(
-                    h_flex()
-                        .gap_2()
-                        .flex_wrap()
-                        .items_center()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(t_args(
-                                    "game.mods.written_files",
-                                    &[("count", &view.written_files.to_string())],
-                                )),
-                        )
-                        .child(
-                            Button::new("mods-clear-written")
-                                .xsmall()
-                                .ghost()
-                                .label(t("game.mods.clear_written"))
-                                .disabled(running)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.confirm_clear_written(window, cx)
-                                })),
-                        ),
-                )
-            })
+            .children(clear_row)
             .into_any_element()
     }
 
-    /// A Bethesda game: what Irori does with its plugin list, and starting
-    /// it through its script extender.
     fn render_extender(
         &self,
         extender: ScriptExtender,
         running: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
         let name = extender.name;
         let status = if extender.steam {
             (extender.available || extender.in_use)
@@ -329,37 +262,19 @@ impl ModsPanel {
         };
         let button = (!extender.steam && (extender.available || extender.in_use)).then(|| {
             let on = !extender.in_use;
-            Button::new("mods-extender")
+            let label = if on {
+                t_args("game.mods.extender_use", &[("name", name)])
+            } else {
+                t("game.mods.extender_stop")
+            };
+            btn_outline("mods-extender", label)
                 .xsmall()
-                .outline()
-                .label(if on {
-                    t_args("game.mods.extender_use", &[("name", name)])
-                } else {
-                    t("game.mods.extender_stop")
-                })
                 .disabled(running)
-                .on_click(cx.listener(move |this, _, window, cx| this.set_extender(on, window, cx)))
+                .on_click(cx.listener(move |this, _, w, cx| this.set_extender(on, w, cx)))
         });
         v_flex()
             .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_start()
-                    .child(
-                        Icon::new(IconName::Puzzle)
-                            .small()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(t("game.mods.plugins_note")),
-                    ),
-            )
+            .child(icon_note(IconName::Puzzle, t("game.mods.plugins_note"), cx))
             .when_some(status, |col, status| {
                 col.child(
                     h_flex()
@@ -374,60 +289,39 @@ impl ModsPanel {
     }
 
     pub(super) fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let community = self
-            .community()
-            .filter(|c| c.supported())
-            .map(|c| c.name.clone());
-        v_flex()
+        let ts_btn = self.community().filter(|c| c.supported()).map(|c| {
+            btn_primary(
+                "mods-empty-thunderstore",
+                t_args("game.mods.browse_community", &[("game", &c.name)]),
+            )
+            .icon(IconName::Globe)
+            .on_click(cx.listener(|this, _, w, cx| this.open_thunderstore(w, cx)))
+        });
+        let file_btn = btn_outline("mods-empty-file", t("game.mods.add_file"))
+            .icon(IconName::FileArchive)
+            .on_click(cx.listener(|this, _, w, cx| this.add_from_file(w, cx)));
+        surface_box(cx)
+            .flex()
+            .flex_col()
             .items_center()
             .gap_3()
             .py_8()
             .px_4()
-            .rounded(theme.radius_lg)
-            .border_1()
             .border_dashed()
-            .border_color(theme.border)
             .child(
                 Icon::new(IconName::Puzzle)
                     .large()
-                    .text_color(theme.muted_foreground),
+                    .text_color(UiColors::of(cx).muted),
             )
             .child(div().font_medium().child(t("game.mods.empty_title")))
-            .child(
-                div()
-                    .text_sm()
-                    .text_center()
-                    .text_color(theme.muted_foreground)
-                    .child(t("game.mods.empty_body")),
-            )
+            .child(muted_sm(t("game.mods.empty_body"), cx).text_center())
             .child(
                 h_flex()
                     .gap_2()
                     .flex_wrap()
                     .justify_center()
-                    .when_some(community, |row, name| {
-                        row.child(
-                            Button::new("mods-empty-thunderstore")
-                                .primary()
-                                .small()
-                                .icon(IconName::Globe)
-                                .label(t_args("game.mods.browse_community", &[("game", &name)]))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_thunderstore(window, cx)
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new("mods-empty-file")
-                            .outline()
-                            .small()
-                            .icon(IconName::FileArchive)
-                            .label(t("game.mods.add_file"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.add_from_file(window, cx)),
-                            ),
-                    ),
+                    .children(ts_btn)
+                    .child(file_btn),
             )
             .into_any_element()
     }
@@ -436,67 +330,40 @@ impl ModsPanel {
 /// Rar mods need a program Irori doesn't ship: say which, and how to get it
 /// here when the system is known.
 fn render_rar_hint(command: Option<&'static str>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .gap_2()
-        .p_3()
-        .rounded(theme.radius_lg)
-        .border_1()
-        .border_color(theme.border)
-        .child(
-            h_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    Icon::new(IconName::Info)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(if command.is_some() {
-                            t("game.mods.rar_missing")
-                        } else {
-                            t("game.mods.rar_missing_generic")
-                        }),
-                ),
-        )
-        .when_some(command, |col, command| {
-            col.child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .px_2()
-                            .py_1()
-                            .rounded(theme.radius)
-                            .bg(theme.muted)
-                            .font_family(theme.mono_font_family.clone())
-                            .text_xs()
-                            .child(command),
-                    )
-                    .child(
-                        Button::new("mods-copy-7zip")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::Copy)
-                            .label(t("game.mods.copy_command"))
-                            .on_click(move |_, window, cx| {
-                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                                    command.to_string(),
-                                ));
-                                notify_success(window, cx, t("game.mods.command_copied"));
-                            }),
-                    ),
+    let mono = cx.theme().mono_font_family.clone();
+    let msg = if command.is_some() {
+        t("game.mods.rar_missing")
+    } else {
+        t("game.mods.rar_missing_generic")
+    };
+    let copy_row = command.map(|cmd| {
+        let btn = btn_ghost("mods-copy-7zip", t("game.mods.copy_command"))
+            .xsmall()
+            .icon(IconName::Copy)
+            .on_click(move |_, w, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(cmd.to_string()));
+                notify_success(w, cx, t("game.mods.command_copied"));
+            });
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                surface_inset(cx)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .px_2()
+                    .py_1()
+                    .font_family(mono)
+                    .text_xs()
+                    .child(cmd),
             )
-        })
+            .child(btn)
+    });
+    surface(cx)
+        .p_3()
+        .gap_2()
+        .child(icon_note(IconName::Info, msg, cx))
+        .children(copy_row)
         .into_any_element()
 }

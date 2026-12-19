@@ -6,33 +6,35 @@
 mod render;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, ParentElement as _,
-    SharedString, Styled as _, Subscription, Window,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, Subscription, Window,
 };
 use irori_core::Runner;
 use irori_emulation::retro::{self, EmulatorSignIn};
 use irori_engines::cheevos;
 use irori_engines::{Host, systems};
 use irori_services::EngineStatus;
+use irori_ui::components::PillTone;
 use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::{backend, models};
 
 use super::open;
 use super::ops::{EngineOps, engine_ops};
 use super::ui::{
-    dialog_scroll_height, dialog_title, dialog_width, discrete_link, muted_xs, preview_names,
-    scrollable_viewport,
+    TitledDialog, close_btn, dialog_scroll_height, discrete_link, open_titled_dialog,
+    preview_names, scrollable_viewport,
 };
-use crate::common::{PILL, notify_error, notify_success};
+use crate::common::{PILL, muted_xs, notify_error, notify_success};
 
 #[derive(Debug, Clone)]
 pub(super) struct SupportedEngine {
@@ -47,52 +49,52 @@ pub(super) struct SupportedEngine {
 
 /// Open the RetroAchievements configuration modal.
 pub(crate) fn open_retro_dialog(retro: Entity<RetroView>, window: &mut Window, cx: &mut App) {
-    crate::i18n::register();
-    let width = dialog_width(50., window);
-    window.open_dialog(cx, move |d, window, cx| {
-        let retro = retro.clone();
-        let account = retro.read(cx).account().map(str::to_string);
-        let max_h = dialog_scroll_height(38., 11., window);
-        let title = dialog_title(
-            IconName::Trophy,
-            cx.theme().primary,
-            t("manage.emulators.tab.achievements"),
-            Some(("retro-dialog-tip", t("manage.retro.description"))),
-            cx,
-        );
-        let body = scrollable_viewport(
-            "retro-achievements-viewport",
-            max_h,
-            v_flex()
-                .id("retro-achievements-dialog")
-                .debug_selector(|| "retro-achievements-dialog".into())
-                .size_full()
-                .overflow_y_scrollbar()
-                .pr_2()
-                .gap_3()
-                .child(retro),
-        );
-        let notifications_link = h_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_1p5()
-            .items_center()
-            .flex_wrap()
-            .child(muted_xs(t("manage.retro.notifications_label"), cx))
-            .child(discrete_link(
-                "retro-integrations-link",
-                t("manage.retro.notifications_link"),
-                Some(IconName::ArrowRight),
-                |_, window, cx| {
-                    window.close_dialog(cx);
-                    irori_ui::navigate(
-                        irori_ui::Route::Settings("general/integrations".into()),
-                        cx,
-                    );
-                },
-                cx,
-            ));
-        d.title(title).width(width).child(body).footer(
+    let retro_body = retro.clone();
+    open_titled_dialog(
+        TitledDialog {
+            width_rem: 50.,
+            icon: IconName::Trophy,
+            tone: PillTone::Primary,
+            title: t("manage.emulators.tab.achievements"),
+            tip: Some(("retro-dialog-tip", t("manage.retro.description"))),
+        },
+        Rc::new(move |window, _| {
+            scrollable_viewport(
+                "retro-achievements-viewport",
+                dialog_scroll_height(38., 11., window),
+                v_flex()
+                    .id("retro-achievements-dialog")
+                    .debug_selector(|| "retro-achievements-dialog".into())
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .pr_2()
+                    .gap_3()
+                    .child(retro_body.clone()),
+            )
+            .into_any_element()
+        }),
+        Some(Rc::new(move |_, cx| {
+            let account = retro.read(cx).account().map(str::to_string);
+            let notifications_link = h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1p5()
+                .items_center()
+                .flex_wrap()
+                .child(muted_xs(t("manage.retro.notifications_label"), cx))
+                .child(discrete_link(
+                    "retro-integrations-link",
+                    t("manage.retro.notifications_link"),
+                    Some(IconName::ArrowRight),
+                    |_, window, cx| {
+                        window.close_dialog(cx);
+                        irori_ui::navigate(
+                            irori_ui::Route::Settings("general/integrations".into()),
+                            cx,
+                        );
+                    },
+                    cx,
+                ));
             DialogFooter::new()
                 .child(notifications_link)
                 .when_some(account, |f, name| {
@@ -107,20 +109,16 @@ pub(crate) fn open_retro_dialog(retro: Entity<RetroView>, window: &mut Window, c
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                     )
                 })
-                .child(
-                    Button::new("retro-dialog-close")
-                        .outline()
-                        .rounded(PILL)
-                        .label(t("manage.emulators.close"))
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
-        )
-    });
+                .child(close_btn("retro-dialog-close", t("manage.emulators.close")))
+                .into_any_element()
+        })),
+        window,
+        cx,
+    );
 }
 
 /// The RetroAchievements account and emulator sign-in.
 pub struct RetroView {
-    /// The signed-in username.
     pub(super) account: Option<String>,
     pub(super) engines: Vec<SupportedEngine>,
     pub(super) username: Entity<InputState>,
@@ -149,7 +147,7 @@ fn current_account(cx: &App) -> Option<String> {
 }
 
 fn build_supported_engines(statuses: Option<&[EngineStatus]>) -> Vec<SupportedEngine> {
-    let host = Host::current();
+    let (host, has_fp) = (Host::current(), irori_engines::flatpak::is_available());
     cheevos::SUPPORTED
         .iter()
         .filter_map(|id| {
@@ -167,8 +165,7 @@ fn build_supported_engines(statuses: Option<&[EngineStatus]>) -> Vec<SupportedEn
                 name: m.name.clone(),
                 systems_hint: preview_names(&shorts, 3),
                 installed: status.is_some_and(EngineStatus::is_installed),
-                downloadable: m.downloadable_on(host)
-                    || m.installable_via_flatpak(host, irori_engines::flatpak::is_available()),
+                downloadable: m.downloadable_on(host) || m.installable_via_flatpak(host, has_fp),
                 can_open: irori_engines::open::can_open(&m),
                 manual_login: *id == "duckstation",
             })
@@ -190,10 +187,12 @@ impl RetroView {
                 .masked(true)
                 .placeholder(t("manage.retro.password"))
         });
-        let accounts = models(cx).accounts.clone();
-        let settings = models(cx).settings.clone();
-        let ops = engine_ops(cx);
-        let openable = open::openable(cx);
+        let (accounts, settings, ops, openable) = (
+            models(cx).accounts.clone(),
+            models(cx).settings.clone(),
+            engine_ops(cx),
+            open::openable(cx),
+        );
         let mut subscriptions = vec![
             cx.observe(&accounts, |this, _, cx| {
                 let now = current_account(cx);

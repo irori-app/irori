@@ -43,6 +43,7 @@ impl PeerMonitor {
                 return Err(io::Error::other("synthetic poll failure"));
             }
         }
+        #[expect(clippy::expect_used, reason = "enabled peer monitor always holds fd")]
         let fd = self.fd.as_ref().expect("enabled peer monitor");
         let mut fds = [PollFd::new(fd.as_fd(), PollFlags::empty())];
         match poll(&mut fds, PollTimeout::ZERO) {
@@ -114,6 +115,6 @@ pub(super) async fn run_request(
 }
 
 #[cfg(all(test, target_os = "linux"))]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
 #[path = "peer_tests.rs"]
 mod tests;

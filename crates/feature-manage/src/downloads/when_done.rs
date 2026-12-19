@@ -11,16 +11,14 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
-use gpui_kit::{
-    AnyElement, App, Global, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div,
-};
+use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::{AnyElement, App, Global, IntoElement, SharedString, Window};
 use irori_services::{
     DownloadQueueSnapshot, PowerAction, PowerCountdown, WebDownloadSnapshot, WebDownloadState,
 };
+use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -214,41 +212,24 @@ pub(crate) fn power_menu_button(
 
 /// The countdown with its Cancel, while one runs.
 pub(crate) fn countdown_banner(countdown: &PowerCountdown, cx: &App) -> AnyElement {
-    let warning = cx.theme().warning;
-    h_flex()
-        .id("power-countdown")
-        .items_center()
-        .gap_2p5()
-        .px_3()
-        .py_2()
-        .rounded(gpui_kit::rems(0.75))
-        .bg(warning.opacity(0.12))
-        .border_1()
-        .border_color(warning.opacity(0.35))
-        .child(irori_ui::surface::icon_halo(
-            IconName::Power,
-            warning,
-            gpui_kit::rems(1.55),
-            cx,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_xs()
-                .font_semibold()
-                .child(countdown_text(countdown, Instant::now())),
-        )
-        .child(
-            Button::new("power-countdown-cancel")
-                .xsmall()
-                .primary()
-                .rounded_full()
-                .label(t("manage.downloads.when_done.cancel"))
-                .on_click(|_, _, cx| keep_on(cx)),
-        )
-        .into_any_element()
+    status_banner(
+        "power-countdown".into(),
+        IconName::Power,
+        PillTone::Warning,
+        countdown_text(countdown, Instant::now()),
+        Some(
+            CapsuleBtn {
+                size: Size::XSmall,
+                on_click: Some(Box::new(|_, _, cx| keep_on(cx))),
+                ..CapsuleBtn::primary(
+                    "power-countdown-cancel",
+                    t("manage.downloads.when_done.cancel"),
+                )
+            }
+            .into_any_element(),
+        ),
+        cx,
+    )
 }
 
 /// Whether "Turn the screen off" is offered: downloads run, and this

@@ -2,20 +2,18 @@
 //! 16:9 trailer stage for Focus mode (`GamePanel::Focus`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Selectable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use irori_ui::components::{ArtImage, art_image, art_loading, art_missing};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 
 use super::GamePage;
 use super::focus_body::header_pill;
+use super::ui::{art_cover_tile, between_row, chip_btn, xs};
 
 impl GamePage {
     /// Glanceable single-row Screenshots filmstrip with an on-demand expandable
@@ -33,12 +31,9 @@ impl GamePage {
             return None;
         }
         let ink = self.ink;
-        let (rad, muted_bg) = {
-            let theme = cx.theme();
-            (theme.radius, theme.muted)
-        };
+        let c = UiColors::of(cx);
+        let rad = cx.theme().radius;
         let cols = cols.max(1);
-        let hairline = irori_ui::surface::hairline_color(cx);
         let expanded = self.focus_trailer_expanded;
 
         let count_pill = (!shots.is_empty())
@@ -52,25 +47,24 @@ impl GamePage {
             } else {
                 t("game.focus.watch_trailer")
             };
-            Button::new("focus-toggle-trailer")
-                .debug_selector(|| "focus-toggle-trailer".into())
-                .xsmall()
-                .outline()
-                .rounded_full()
-                .selected(expanded)
-                .icon(if expanded {
+            chip_btn(
+                "focus-toggle-trailer",
+                Some(if expanded {
                     IconName::ChevronUp
                 } else {
                     IconName::Play
-                })
-                .label(label)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.focus_trailer_expanded = !this.focus_trailer_expanded;
-                    if !this.focus_trailer_expanded {
-                        this.pause_trailer(cx);
-                    }
-                    cx.notify();
-                }))
+                }),
+                label,
+            )
+            .debug_selector(|| "focus-toggle-trailer".into())
+            .selected(expanded)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.focus_trailer_expanded = !this.focus_trailer_expanded;
+                if !this.focus_trailer_expanded {
+                    this.pause_trailer(cx);
+                }
+                cx.notify();
+            }))
         });
 
         let trailer_stage = (expanded && !videos.is_empty())
@@ -85,12 +79,8 @@ impl GamePage {
                             } else {
                                 v.name.clone().into()
                             };
-                            Button::new(("focus-trailer-pick", ix))
-                                .xsmall()
-                                .outline()
-                                .rounded_full()
+                            chip_btn(("focus-trailer-pick", ix), None, title)
                                 .selected(ix == cur)
-                                .label(title)
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     this.select_trailer(ix, Some(w), cx);
                                 }))
@@ -117,17 +107,9 @@ impl GamePage {
                 .take(visible_shots)
                 .enumerate()
                 .map(|(ix, url)| {
-                    let art: AnyElement = match art_image(url, 480, false, cx) {
-                        ArtImage::Ready(img) => img
-                            .image_cache(&self.image_cache)
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                            .into_any_element(),
-                        ArtImage::Loading => art_loading(),
-                        ArtImage::Missing => art_missing(cx),
-                    };
+                    let art = art_cover_tile(url, 480, &self.image_cache, cx);
                     let badge = (ix + 1 == visible_shots && overflow > 0).then(|| {
-                        div()
+                        xs(format!("+{overflow}"), gpui_kit::white())
                             .absolute()
                             .bottom_1p5()
                             .right_1p5()
@@ -135,10 +117,7 @@ impl GamePage {
                             .py(px(1.))
                             .rounded_full()
                             .bg(gpui_kit::black().opacity(0.72))
-                            .text_xs()
                             .font_bold()
-                            .text_color(gpui_kit::white())
-                            .child(format!("+{overflow}"))
                     });
                     div()
                         .id(("focus-shot", ix))
@@ -151,9 +130,9 @@ impl GamePage {
                         .aspect_ratio(16. / 9.)
                         .rounded(rad)
                         .overflow_hidden()
-                        .bg(muted_bg)
+                        .bg(c.muted_bg)
                         .border_1()
-                        .border_color(hairline)
+                        .border_color(c.hairline)
                         .cursor_pointer()
                         .child(art)
                         .children(badge)
@@ -177,11 +156,7 @@ impl GamePage {
                 .p_4()
                 .gap_3()
                 .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
+                    between_row()
                         .flex_wrap()
                         .child(
                             h_flex()

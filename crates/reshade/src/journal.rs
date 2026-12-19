@@ -498,8 +498,7 @@ pub fn update_staged(
                     _ => bail!(ReshadeError::DllTaken { name }),
                 }
             }
-        } else if prev_is_disabled_switch {
-            let prev = prev_rec.expect("disabled switch exists in previous.files");
+        } else if prev_is_disabled_switch && let Some(prev) = prev_rec {
             let unmodified_prev = std::fs::symlink_metadata(&disabled)
                 .ok()
                 .is_some_and(|m| m.is_file() && m.len() == prev.size)

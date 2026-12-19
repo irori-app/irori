@@ -238,7 +238,10 @@ struct Candidate {
     stem: String,
 }
 
-#[allow(clippy::too_many_arguments)] // one call site; a struct would only rename them
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // one call site; a struct would only rename them
 fn scan_dir(
     dir: &Path,
     root: &Path,
@@ -391,7 +394,10 @@ fn marked_disc_folder(folder: &Path) -> Option<&'static System> {
 }
 
 /// The games among the files of one folder.
-#[allow(clippy::too_many_arguments)] // single internal caller from scan_dir
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // single internal caller from scan_dir
 fn scan_files(
     files: Vec<(PathBuf, u64, u64)>,
     dir: &Path,

@@ -18,7 +18,6 @@ if str(SCRIPT_DIR) not in sys.path:
 from check_agent_docs import (  # noqa: E402
     AGENTS_MAX_BYTES,
     AGENTS_MAX_LINES,
-    AGENTS_MIN_LINES,
     DOCS_MAX_BYTES,
     LARGE_RS_BASELINE_REL,
     LARGE_RS_CEILING,
@@ -96,11 +95,7 @@ def _build_minimal_valid_repo(root: Path) -> None:
         "Uses `irori-alpha/src/lib.rs`, `view/editor/mod.rs`, and `[ignored](not-a-link.md)`.",
         "Run `python3 .github/scripts/check_agent_docs.py --head docs/sample-branch`.",
     ]
-    filler_count = AGENTS_MIN_LINES - len(agents_header)
-    _write(
-        root / "AGENTS.md",
-        "\n".join([*agents_header, *(f"- Guardrail rule {i}." for i in range(1, filler_count + 1))]) + "\n",
-    )
+    _write(root / "AGENTS.md", "\n".join(agents_header) + "\n")
 
     two_graphs = "\n\n".join(
         [
@@ -131,6 +126,10 @@ def _build_minimal_valid_repo(root: Path) -> None:
             ]
         )
         + "\n",
+    )
+    _write(
+        root / "docs/FEATURE_MAP.md",
+        "# Feature Map\n\nSee [Architecture](ARCHITECTURE.md) and `crates/alpha/src/lib.rs`.\n",
     )
     _write(
         root / "docs/RELEASING.md",
@@ -190,14 +189,6 @@ class CheckAgentDocsTests(unittest.TestCase):
             problems = check_repo(root)
             self.assertTrue(any("AGENTS.md:" in p and "line" in p for p in problems), problems)
 
-            too_short = "\n".join(base.splitlines()[: AGENTS_MIN_LINES - 1]) + "\n"
-            _write(agents, too_short)
-            problems = check_repo(root)
-            self.assertTrue(
-                any("AGENTS.md:" in p and "below" in p and "minimum target" in p for p in problems),
-                problems,
-            )
-
             _write(agents, base)
             copilot = root / ".github/copilot-instructions.md"
             _write(copilot, "Read AGENTS.md\n" + ("c" * POINTER_MAX_BYTES))
@@ -250,17 +241,63 @@ class CheckAgentDocsTests(unittest.TestCase):
                 problems,
             )
 
-    def test_rejects_reintroduced_fragmented_skill_docs(self) -> None:
+    def test_validates_structured_agent_skills(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _build_minimal_valid_repo(root)
 
-            _write(root / ".agents/skills/legacy-skill/SKILL.md", "# Legacy\n")
+            # Unindexed skill without frontmatter must fail.
+            skill = root / ".agents/skills/sample-skill/SKILL.md"
+            _write(skill, "# Sample\n")
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("missing YAML frontmatter", joined)
+            self.assertIn("skill must be indexed from AGENTS.md", joined)
+
+            # Valid frontmatter + indexed in AGENTS.md passes.
+            _write(
+                skill,
+                "---\nname: sample-skill\ndescription: Sample skill.\n---\n\n# Sample\n\nUses `crates/alpha/src/lib.rs`.\n",
+            )
+            agents = root / "AGENTS.md"
+            agents.write_text(
+                agents.read_text(encoding="utf-8")
+                + "- [sample](.agents/skills/sample-skill/SKILL.md)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Stray markdown file under .agents/skills/ must fail.
+            _write(root / ".agents/skills/sample-skill/notes.md", "# Stray\n")
             problems = check_repo(root)
             self.assertTrue(
-                any("fragmented skill docs are disallowed" in p for p in problems),
+                any("skill files must use '.agents/skills/<kebab-slug>/SKILL.md' layout" in p for p in problems),
                 problems,
             )
+
+    def test_enforces_feature_map_route_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(
+                root / "crates/ui/src/nav.rs",
+                "pub enum Route {\n    /// Home\n    Library,\n    Game(u32),\n    Settings { id: u8 },\n}\n",
+            )
+            _write(
+                root / "docs/FEATURE_MAP.md",
+                "# Feature Map\n\n- `Route::Library`\n- `Route::Game`\n- `Route::Settings`\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(
+                root / "docs/FEATURE_MAP.md",
+                "# Feature Map\n\n- `Route::Library`\n- `Route::Ghost`\n",
+            )
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("missing Route::Game", joined)
+            self.assertIn("missing Route::Settings", joined)
+            self.assertIn("documents unknown Route::Ghost", joined)
 
     def test_detects_stale_path_in_inline_fenced_and_relative_rs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

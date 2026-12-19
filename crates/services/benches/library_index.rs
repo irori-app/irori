@@ -1,3 +1,5 @@
+#![expect(clippy::expect_used, reason = "benchmark fixture setup")]
+
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 

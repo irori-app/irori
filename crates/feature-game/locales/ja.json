@@ -1083,5 +1083,8 @@
   "game.windows_file.uri_failed": "「{link}」を開けませんでした",
   "game.windows_file.uri_no_games": "Wine プレフィックスが見つかりません。Windows ゲームをインストールするか「ゲームを追加」で追加すると、そのプレフィックスでリンクを開けます。",
   "game.windows_file.uri_started": "{prefix} で「{link}」を開きました",
-  "game.windows_file.uri_title": "リンクを開く"
+  "game.windows_file.uri_title": "リンクを開く",
+  "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

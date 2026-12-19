@@ -347,8 +347,8 @@ fn chain_has_dns_error(err: &anyhow::Error) -> bool {
 }
 
 fn extract_http_status_label(lower: &str) -> Option<String> {
-    let idx = lower.find("http status ")?;
-    let digits: String = lower[idx..]
+    let (_, after) = lower.split_once("http status ")?;
+    let digits: String = after
         .chars()
         .skip_while(|c| !c.is_ascii_digit())
         .take_while(char::is_ascii_digit)

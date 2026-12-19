@@ -201,6 +201,7 @@ impl LiteDb {
             .with_context(|| format!("index node {}:{} is missing", at.page, at.index))
     }
 
+    #[expect(clippy::expect_used, reason = "levels > 0")]
     fn index_page(&self, id: u32) -> Result<HashMap<u16, Node>> {
         let page = self.page(id, INDEX_PAGE)?;
         let mut c = Cursor::new(page);

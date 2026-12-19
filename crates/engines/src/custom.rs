@@ -49,12 +49,10 @@ pub fn parse_args(line: &str) -> Result<Vec<String>> {
     let args = irori_core::process::split_args(line);
     for arg in &args {
         let mut rest = arg.as_str();
-        while let Some(open) = rest.find('{') {
-            let after = &rest[open + 1..];
-            let close = after.find('}').with_context(|| {
+        while let Some((_, after)) = rest.split_once('{') {
+            let (name, tail) = after.split_once('}').with_context(|| {
                 format!("“{arg}” opens a placeholder with {{ but never closes it")
             })?;
-            let name = &after[..close];
             ensure!(
                 PLACEHOLDERS.contains(&name),
                 "{{{name}}} is not a placeholder Irori fills in; use {}",
@@ -64,7 +62,7 @@ pub fn parse_args(line: &str) -> Result<Vec<String>> {
                     .collect::<Vec<_>>()
                     .join(", ")
             );
-            rest = &after[close + 1..];
+            rest = tail;
         }
     }
     Ok(args)
@@ -89,6 +87,7 @@ fn quote(arg: &str) -> String {
 }
 
 /// A new id for an emulator named `name`, one `taken` doesn't hold.
+#[expect(clippy::expect_used, reason = "some suffix is free")]
 pub fn new_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let mut slug = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {

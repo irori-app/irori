@@ -289,7 +289,10 @@ impl SteamStore {
         Ok(())
     }
 
-    #[allow(clippy::type_complexity)]
+    #[allow(
+        clippy::type_complexity,
+        reason = "internal type kept inline to avoid single-use alias noise"
+    )]
     pub(crate) async fn scan_local_blocking(
         &self,
         dir: std::path::PathBuf,

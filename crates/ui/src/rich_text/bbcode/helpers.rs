@@ -103,15 +103,14 @@ pub(super) fn unescape_known_bbcode_tags(input: &str) -> String {
     ];
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
-    while let Some(pos) = rest.find("\\[") {
-        out.push_str(&rest[..pos]);
-        let after_bracket = &rest[pos + 2..];
+    while let Some((before, after_bracket)) = rest.split_once("\\[") {
+        out.push_str(before);
         let trimmed = after_bracket.strip_prefix('/').unwrap_or(after_bracket);
         let name_end = trimmed
             .bytes()
             .take_while(|b| b.is_ascii_alphanumeric() || *b == b'*')
             .count();
-        let name = &trimmed[..name_end];
+        let name = trimmed.get(..name_end).unwrap_or_default();
         let next_byte = trimmed.as_bytes().get(name_end).copied();
         let is_known_tag = !name.is_empty()
             && next_byte.is_some_and(|b| matches!(b, b']' | b'=' | b' ' | b'\t' | b'/'))
@@ -145,7 +144,7 @@ pub(super) fn extract_attr(attrs: &str, name: &str) -> Option<String> {
         while i < len && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'-' | b'_')) {
             i += 1;
         }
-        let key = &attrs[key_start..i];
+        let key = attrs.get(key_start..i).unwrap_or_default();
         while i < len && bytes[i].is_ascii_whitespace() {
             i += 1;
         }
@@ -164,7 +163,7 @@ pub(super) fn extract_attr(attrs: &str, name: &str) -> Option<String> {
                 while i < len && bytes[i] != quote {
                     i += 1;
                 }
-                let v = &attrs[start..i];
+                let v = attrs.get(start..i).unwrap_or_default();
                 if i < len {
                     i += 1;
                 }
@@ -174,7 +173,7 @@ pub(super) fn extract_attr(attrs: &str, name: &str) -> Option<String> {
                 while i < len && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
                     i += 1;
                 }
-                &attrs[start..i]
+                attrs.get(start..i).unwrap_or_default()
             };
             if key.eq_ignore_ascii_case(name) {
                 let trimmed = val.trim();
@@ -183,7 +182,10 @@ pub(super) fn extract_attr(attrs: &str, name: &str) -> Option<String> {
                 }
             }
         } else if i == key_start {
-            i += attrs[i..].chars().next().map_or(1, char::len_utf8);
+            i += attrs
+                .get(i..)
+                .and_then(|s| s.chars().next())
+                .map_or(1, char::len_utf8);
         }
     }
     None
@@ -368,9 +370,9 @@ pub(super) fn format_inline_style(body: &str, marker: &str) -> String {
     // CommonMark forbids whitespace immediately inside `**...**` / `*...*`.
     let lead_len = body.len() - body.trim_start().len();
     let trail_len = body.len() - body.trim_end().len();
-    let leading = &body[..lead_len];
+    let leading = body.get(..lead_len).unwrap_or_default();
     let inner = body.trim();
-    let trailing = &body[body.len() - trail_len..];
+    let trailing = body.get(body.len() - trail_len..).unwrap_or_default();
     format!("{leading}{marker}{inner}{marker}{trailing}")
 }
 
@@ -465,8 +467,8 @@ pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
     while i < len {
         if bytes.get(i) == Some(&b'[')
             && let Some(rel_end) = find_closing_tag_bracket(bytes, i)
+            && let Some(tag) = input.get(i + 1..i + rel_end)
         {
-            let tag = &input[i + 1..i + rel_end];
             let lower = tag.trim().to_ascii_lowercase();
             let head = lower
                 .split(|c: char| c.is_ascii_whitespace() || c == '=')
@@ -612,12 +614,15 @@ pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
             }
         }
 
-        let step = input[i..].chars().next().map_or(1, char::len_utf8);
-        let next_bracket = input[i + step..]
-            .find('[')
-            .map(|rel| i + step + rel)
-            .unwrap_or(len);
-        let chunk = &input[i..next_bracket];
+        let step = input
+            .get(i..)
+            .and_then(|s| s.chars().next())
+            .map_or(1, char::len_utf8);
+        let next_bracket = input
+            .get(i + step..)
+            .and_then(|s| s.find('['))
+            .map_or(len, |rel| i + step + rel);
+        let chunk = input.get(i..next_bracket).unwrap_or_default();
         if in_p {
             p_buf.push_str(chunk);
         } else {

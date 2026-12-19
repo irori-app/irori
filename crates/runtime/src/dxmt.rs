@@ -240,7 +240,7 @@ pub(crate) async fn install_tarball_asset(
         .await
         .with_context(|| format!("Error downloading {label}"))?;
     (ctx.step)(&format!("Extracting {label}"));
-    let _ = fs::remove_dir_all(&stg).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&stg).await;
     let (a, s) = (arc.clone(), stg.clone());
     let (c, p) = (ctx.cancel.clone(), ctx.progress.clone());
     let res = irori_core::task::spawn_blocking(move || {
@@ -253,15 +253,15 @@ pub(crate) async fn install_tarball_asset(
     let src = match res {
         Ok(p) => p,
         Err(e) => {
-            let _ = fs::remove_dir_all(&stg).await;
+            let _ = irori_core::fs_guard::remove_dir_all_async(&stg).await;
             return Err(e).with_context(|| format!("extracting {label}"));
         }
     };
     sikarugir::prepare_macos_runtime_dir(&src).await;
     fs::create_dir_all(dest.parent().unwrap_or(root)).await?;
-    let _ = fs::remove_dir_all(dest).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(dest).await;
     fs::rename(&src, dest).await?;
-    let _ = fs::remove_dir_all(&stg).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&stg).await;
     Ok(())
 }
 

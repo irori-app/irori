@@ -2,6 +2,8 @@
 //! `GetMessageW` until the shortcut is pressed or the registration is
 //! dropped, so it costs no CPU meanwhile.
 
+#![cfg_attr(windows, expect(unsafe_code, reason = "Win32 RegisterHotKey FFI"))]
+
 use anyhow::{Context as _, Result};
 use futures::channel::mpsc::UnboundedSender;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;

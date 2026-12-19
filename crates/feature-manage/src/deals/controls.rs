@@ -1,23 +1,78 @@
-//! Less-is-More single-row command bar controls (5 scope tabs with semantic
-//! icons, Sort popover, and removable active filter chips).
+//! Command-bar controls for `Stores -> Deals`: scope tabs, Sort popover,
+//! Filters popover (region, max-price slider, store pills, boolean switches),
+//! region choices, and removable active filter chips.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::select::SelectItem;
+use gpui_kit::component::slider::Slider;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, rems,
+    Anchor, AnyElement, App, ClickEvent, Context, Div, ElementId, Hsla, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, rems,
 };
-use irori_extras::discounts::DealsRegion;
+use irori_extras::discounts::{self, DEALS_REGIONS, DealsRegion};
+use irori_ui::components::{CapsuleBtnVariant, StoreLogo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
-use irori_ui::surface::hover_wash;
+use irori_ui::surface::{icon_halo, surface_inset};
+use irori_ui::theme::UiColors;
 
-use crate::common::tonal_pill_surface;
+use crate::common::{
+    backend_op, cap_btn_xs, capsule_select, heading_xs, row_between, segmented_pill, title_sm,
+    tonal_pill_surface,
+};
 use crate::popovers::{popover_trigger_pill, sort_popover_row};
 
-use super::*;
+use super::{
+    DealFilters, DealsSection, PRICE_SLIDER_STEPS, PROTONDB_SVG, price_step_to_major,
+    store_display_for_key, store_key_hidden,
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct SelectChoice {
+    pub(super) value: SharedString,
+    pub(super) title: SharedString,
+}
+
+impl SelectItem for SelectChoice {
+    type Value = SharedString;
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+    fn value(&self) -> &SharedString {
+        &self.value
+    }
+}
+
+pub(super) fn region_items(system_locale: Option<&str>) -> Vec<SelectChoice> {
+    let code = discounts::resolve_region("", system_locale).code;
+    std::iter::once(SelectChoice {
+        value: "".into(),
+        title: t_args("manage.deals.region.auto", &[("code", code)]),
+    })
+    .chain(DEALS_REGIONS.iter().map(|r| SelectChoice {
+        value: r.code.into(),
+        title: r.label.into(),
+    }))
+    .collect()
+}
+
+pub(super) fn region_selected_index(setting: &str) -> IndexPath {
+    let norm = setting.trim();
+    let row = if norm.is_empty() || norm.eq_ignore_ascii_case("auto") {
+        0
+    } else {
+        discounts::find_region(norm)
+            .and_then(|t| DEALS_REGIONS.iter().position(|r| r.code == t.code))
+            .map_or(0, |i| i + 1)
+    };
+    IndexPath::default().row(row)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum DealsScopeTab {
@@ -66,66 +121,163 @@ impl DealSort {
     }
 }
 
+fn format_money_clean(amount_major: u64, currency: &str) -> String {
+    discounts::format_money(amount_major as f64, currency)
+        .trim_end_matches(",00")
+        .trim_end_matches(".00")
+        .to_string()
+}
+
+fn format_cap_label(cap_major: u64, currency: &str) -> SharedString {
+    t_args(
+        "manage.deals.price_cap.under",
+        &[("price", &format_money_clean(cap_major, currency))],
+    )
+}
+
+fn store_chip_icon(key: &str) -> Option<Icon> {
+    let logo = match key {
+        "steam" => StoreLogo::Steam,
+        "gog" => StoreLogo::Gog,
+        "epic" => StoreLogo::EpicGames,
+        "ubisoft" => StoreLogo::Ubisoft,
+        _ => return None,
+    };
+    Some(logo.icon().xsmall())
+}
+
+fn removable_chip(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    tone: Hsla,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<Div> {
+    tonal_pill_surface(id, true, tone, cx)
+        .child(label.into())
+        .child(Icon::new(IconName::Close).xsmall())
+        .on_click(on_click)
+}
+
+fn section_heading(icon: IconName, tone: Hsla, label: SharedString, cx: &App) -> Div {
+    h_flex()
+        .gap_1p5()
+        .items_center()
+        .child(Icon::new(icon).xsmall().text_color(tone))
+        .child(heading_xs(label, cx))
+}
+
+fn popover_section(cx: &App) -> Div {
+    v_flex()
+        .pt_2()
+        .border_t_1()
+        .border_color(UiColors::of(cx).hairline)
+}
+
 impl DealsSection {
-    pub(super) fn render_scope_tabs(
+    fn filter_switch(
         &self,
-        free_count: usize,
-        wishlist_count: usize,
-        bundles_count: usize,
+        ids: (&'static str, &'static str),
+        icon: Icon,
+        tone_checked: (Hsla, bool),
+        label: SharedString,
+        toggle: fn(&mut Self, &mut App),
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (primary, success, warning, info, muted) = {
-            let theme = cx.theme();
-            (
-                theme.primary,
-                theme.success,
-                theme.warning,
-                theme.info,
-                theme.muted_foreground,
+        let c = UiColors::of(cx);
+        let ((row_id, sw_id), (tone, checked)) = (ids, tone_checked);
+        let halo = h_flex()
+            .size(rems(1.45))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(tone.opacity(if checked { 0.18 } else { 0.11 }))
+            .text_color(tone)
+            .child(icon.xsmall());
+        let sw = Switch::new(sw_id)
+            .small()
+            .checked(checked)
+            .on_click(cx.listener(move |this, _, w, cx| {
+                toggle(this, cx);
+                this.apply_filter_change(w, cx);
+            }));
+        row_between()
+            .id(row_id)
+            .gap_3()
+            .px_2p5()
+            .py_1p5()
+            .rounded(cx.theme().radius)
+            .bg(if checked {
+                tone.opacity(0.08)
+            } else {
+                c.secondary.opacity(0.55)
+            })
+            .border_1()
+            .border_color(if checked {
+                tone.opacity(0.36)
+            } else {
+                c.hairline
+            })
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .min_w_0()
+                    .child(halo)
+                    .child(div().text_xs().font_medium().truncate().child(label)),
             )
-        };
-        let hover = hover_wash(cx);
-        let active_tab = self.scope_tab;
+            .child(div().debug_selector(move || sw_id.to_string()).child(sw))
+            .into_any_element()
+    }
 
+    pub(super) fn render_scope_tabs(
+        &self,
+        counts: (usize, usize, usize),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let active_tab = self.scope_tab;
+        let (free_n, wish_n, bundle_n) = counts;
+        let wish_icon = if active_tab == DealsScopeTab::Wishlist {
+            IconName::StarFill
+        } else {
+            IconName::Star
+        };
         let tabs = [
             (
                 DealsScopeTab::Sales,
                 IconName::Tag,
-                primary,
+                c.primary,
                 t("manage.deals.tab.sales"),
-                None,
+                0,
                 "deals-tab-sales",
             ),
             (
                 DealsScopeTab::Free,
                 IconName::Sparkles,
-                success,
+                c.success,
                 t("manage.deals.tab.free"),
-                (free_count > 0).then_some(free_count),
+                free_n,
                 "deals-tab-free",
             ),
             (
                 DealsScopeTab::Wishlist,
-                if active_tab == DealsScopeTab::Wishlist {
-                    IconName::StarFill
-                } else {
-                    IconName::Star
-                },
-                warning,
+                wish_icon,
+                c.warning,
                 t("manage.deals.tab.wishlist"),
-                (wishlist_count > 0).then_some(wishlist_count),
+                wish_n,
                 "deals-tab-wishlist",
             ),
             (
                 DealsScopeTab::Bundles,
                 IconName::Package,
-                info,
+                c.info,
                 t("manage.deals.tab.bundles"),
-                (bundles_count > 0).then_some(bundles_count),
+                bundle_n,
                 "deals-tab-bundles",
             ),
         ];
-
         h_flex()
             .id("deals-scope-tabs")
             .gap_1()
@@ -133,38 +285,28 @@ impl DealsSection {
             .flex_wrap()
             .children(
                 tabs.into_iter()
-                    .map(|(tab, icon, icon_tone, label, count, sel_id)| {
+                    .map(|(tab, icon, tone, label, count, sel_id)| {
                         let selected = tab == active_tab;
-                        let highlight_free =
-                            tab == DealsScopeTab::Free && !selected && count.is_some();
-                        let active_fg = legible(
-                            icon_tone,
-                            &[cx.theme().background, cx.theme().secondary],
-                            TEXT_CONTRAST,
-                            cx,
-                        );
-                        h_flex()
-                            .id(ElementId::Name(sel_id.into()))
+                        let hl_free = tab == DealsScopeTab::Free && !selected && count > 0;
+                        let active_fg = legible(tone, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
+                        let badge = (count > 0).then(|| {
+                            div()
+                                .px_1p5()
+                                .rounded_full()
+                                .text_xs()
+                                .when(hl_free, |b| {
+                                    b.bg(c.success.opacity(0.16))
+                                        .border_1()
+                                        .border_color(c.success.opacity(0.45))
+                                        .text_color(c.success)
+                                })
+                                .when(!hl_free, |b| b.opacity(0.75))
+                                .child(count.to_string())
+                        });
+                        segmented_pill(sel_id, selected, tone, cx)
                             .debug_selector(move || sel_id.into())
-                            .items_center()
-                            .gap_1p5()
                             .px_3()
-                            .py_1()
-                            .rounded_full()
-                            .border_1()
-                            .text_xs()
                             .font_semibold()
-                            .cursor_pointer()
-                            .when(selected, |el| {
-                                el.bg(icon_tone.opacity(0.16))
-                                    .border_color(icon_tone.opacity(0.58))
-                                    .text_color(active_fg)
-                            })
-                            .when(!selected, |el| {
-                                el.border_color(gpui_kit::transparent_black())
-                                    .text_color(muted)
-                                    .hover(move |s| s.bg(hover))
-                            })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if this.scope_tab != tab {
                                     this.scope_tab = tab;
@@ -175,25 +317,10 @@ impl DealsSection {
                             .child(Icon::new(icon).xsmall().text_color(if selected {
                                 active_fg
                             } else {
-                                icon_tone.opacity(0.85)
+                                tone.opacity(0.85)
                             }))
                             .child(label)
-                            .when_some(count, |row, n| {
-                                row.child(
-                                    div()
-                                        .px_1p5()
-                                        .rounded_full()
-                                        .text_xs()
-                                        .when(highlight_free, |b| {
-                                            b.bg(success.opacity(0.16))
-                                                .border_1()
-                                                .border_color(success.opacity(0.45))
-                                                .text_color(success)
-                                        })
-                                        .when(!highlight_free, |b| b.opacity(0.75))
-                                        .child(n.to_string()),
-                                )
-                            })
+                            .children(badge)
                     }),
             )
             .into_any_element()
@@ -201,56 +328,51 @@ impl DealsSection {
 
     pub(super) fn render_sort_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
-        let current = self.sort;
-        let current_lbl = current.label();
-        let (primary, success, info, warning) = {
-            let theme = cx.theme();
-            (theme.primary, theme.success, theme.info, theme.warning)
-        };
-
+        let trigger = popover_trigger_pill(
+            "deals-sort-trigger",
+            IconName::ArrowDownUp,
+            Some(self.filters.sort.label()),
+            self.filters.sort != DealSort::Featured,
+            cx,
+        )
+        .debug_selector(|| "deals-sort-trigger".into());
         Popover::new("deals-sort-popover")
             .anchor(Anchor::TopRight)
-            .trigger(
-                popover_trigger_pill(
-                    "deals-sort-trigger",
-                    IconName::ArrowDownUp,
-                    Some(current_lbl),
-                    current != DealSort::Featured,
-                    cx,
-                )
-                .debug_selector(|| "deals-sort-trigger".into()),
-            )
+            .trigger(trigger)
             .content(move |_, _, cx| {
-                let items = [
-                    (DealSort::Featured, IconName::Flame, primary),
-                    (DealSort::Discount, IconName::Tag, success),
-                    (DealSort::LowestPrice, IconName::ArrowDown, info),
-                    (DealSort::HighestPrice, IconName::ArrowUp, info),
-                    (DealSort::TopRated, IconName::Star, warning),
-                ];
-                v_flex()
-                    .w(rems(13.5))
-                    .gap_1()
-                    .children(items.into_iter().map(|(sort, icon, tone)| {
-                        let v = view.clone();
-                        sort_popover_row(
-                            ElementId::Name(format!("deals-sort-opt-{}", sort.id()).into()),
-                            icon,
-                            tone,
-                            sort.label(),
-                            current == sort,
-                            move |_, w, cx| {
-                                let _ = v.update(cx, |this, cx| {
-                                    if this.sort != sort {
-                                        this.sort = sort;
+                let Some(e) = view.upgrade() else {
+                    return div().into_any_element();
+                };
+                e.update(cx, |this, cx| {
+                    let c = UiColors::of(cx);
+                    let items = [
+                        (DealSort::Featured, IconName::Flame, c.primary),
+                        (DealSort::Discount, IconName::Tag, c.success),
+                        (DealSort::LowestPrice, IconName::ArrowDown, c.info),
+                        (DealSort::HighestPrice, IconName::ArrowUp, c.info),
+                        (DealSort::TopRated, IconName::Star, c.warning),
+                    ];
+                    v_flex()
+                        .w(rems(13.5))
+                        .gap_1()
+                        .children(items.into_iter().map(|(sort, icon, tone)| {
+                            sort_popover_row(
+                                ElementId::Name(format!("deals-sort-opt-{}", sort.id()).into()),
+                                icon,
+                                tone,
+                                sort.label(),
+                                this.filters.sort == sort,
+                                cx.listener(move |this, _, w, cx| {
+                                    if this.filters.sort != sort {
+                                        this.filters.sort = sort;
                                         this.apply_filter_change(w, cx);
                                     }
-                                });
-                            },
-                            cx,
-                        )
-                    }))
-                    .into_any_element()
+                                }),
+                                cx,
+                            )
+                        }))
+                        .into_any_element()
+                })
             })
             .into_any_element()
     }
@@ -260,102 +382,349 @@ impl DealsSection {
         region: &'static DealsRegion,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let primary = cx.theme().primary;
-        let mut chips: Vec<AnyElement> = Vec::new();
-
-        let mut sorted_stores: Vec<String> = self.selected_stores.iter().cloned().collect();
+        let primary = UiColors::of(cx).primary;
+        let mut sorted_stores: Vec<String> = self.filters.selected_stores.iter().cloned().collect();
         sorted_stores.sort();
-        for store_key in sorted_stores {
-            let label = store_display_for_key(&store_key);
-            let rm_key = store_key.clone();
-            chips.push(
-                tonal_pill_surface(
+        let mut chips: Vec<AnyElement> = sorted_stores
+            .into_iter()
+            .map(|store_key| {
+                let (label, rm_key) = (store_display_for_key(&store_key), store_key.clone());
+                removable_chip(
                     ElementId::Name(format!("deals-chip-store-{store_key}").into()),
-                    true,
+                    label,
                     primary,
+                    cx.listener(move |this, _, w, cx| {
+                        this.filters.selected_stores.remove(&rm_key);
+                        this.apply_filter_change(w, cx);
+                    }),
                     cx,
                 )
-                .child(label)
-                .child(Icon::new(IconName::Close).xsmall())
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    this.selected_stores.remove(&rm_key);
-                    this.apply_filter_change(w, cx);
-                }))
+                .into_any_element()
+            })
+            .collect();
+
+        if let Some(amt) = price_step_to_major(self.filters.max_price_step, region) {
+            chips.push(
+                removable_chip(
+                    "deals-chip-cap",
+                    format_cap_label(amt, region.currency_code),
+                    primary,
+                    cx.listener(|this, _, w, cx| this.set_max_price_step(0, w, cx)),
+                    cx,
+                )
                 .into_any_element(),
             );
         }
-        if let Some(amt) = price_step_to_major(self.max_price_step, region) {
-            let lbl = filters_popover::format_cap_label(amt, region.currency_code);
-            chips.push(
-                tonal_pill_surface("deals-chip-cap", true, primary, cx)
-                    .child(lbl)
-                    .child(Icon::new(IconName::Close).xsmall())
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        this.set_max_price_step(0, w, cx);
-                    }))
+        struct BoolChip(bool, &'static str, SharedString, fn(&mut DealFilters));
+        for BoolChip(on, id, label, clear) in [
+            BoolChip(
+                self.filters.historical_lows_only,
+                "deals-chip-lows",
+                t("manage.deals.filter.historical_lows"),
+                |f| f.historical_lows_only = false,
+            ),
+            BoolChip(
+                self.filters.proton_only,
+                "deals-chip-proton",
+                t("manage.deals.proton_only"),
+                |f| f.proton_only = false,
+            ),
+            BoolChip(
+                self.filters.include_dlcs,
+                "deals-chip-dlc",
+                t("manage.deals.including_dlcs"),
+                |f| f.include_dlcs = false,
+            ),
+        ] {
+            if on {
+                chips.push(
+                    removable_chip(
+                        id,
+                        label,
+                        primary,
+                        cx.listener(move |this, _, w, cx| {
+                            clear(&mut this.filters);
+                            this.apply_filter_change(w, cx);
+                        }),
+                        cx,
+                    )
                     .into_any_element(),
+                );
+            }
+        }
+        if !self.filters.hidden_stores.is_empty() {
+            let n = self.filters.hidden_stores.len().to_string();
+            chips.push(
+                removable_chip(
+                    "deals-chip-hidden",
+                    t_args("manage.deals.hidden_stores_chip", &[("count", &n)]),
+                    primary,
+                    cx.listener(|this, _, w, cx| this.show_all_stores(w, cx)),
+                    cx,
+                )
+                .into_any_element(),
             );
         }
-        if self.historical_lows_only {
-            chips.push(
-                tonal_pill_surface("deals-chip-lows", true, primary, cx)
-                    .child(t("manage.deals.filter.historical_lows"))
-                    .child(Icon::new(IconName::Close).xsmall())
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        this.historical_lows_only = false;
-                        this.apply_filter_change(w, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if self.proton_only {
-            chips.push(
-                tonal_pill_surface("deals-chip-proton", true, primary, cx)
-                    .child(t("manage.deals.proton_only"))
-                    .child(Icon::new(IconName::Close).xsmall())
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        this.proton_only = false;
-                        this.apply_filter_change(w, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if !self.base_only {
-            chips.push(
-                tonal_pill_surface("deals-chip-dlc", true, primary, cx)
-                    .child(t("manage.deals.including_dlcs"))
-                    .child(Icon::new(IconName::Close).xsmall())
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        this.base_only = true;
-                        this.apply_filter_change(w, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if !self.hidden_stores.is_empty() {
-            let n = self.hidden_stores.len().to_string();
-            chips.push(
-                tonal_pill_surface("deals-chip-hidden", true, primary, cx)
-                    .child(t_args("manage.deals.hidden_stores_chip", &[("count", &n)]))
-                    .child(Icon::new(IconName::Close).xsmall())
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        this.show_all_stores(w, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-
-        if chips.is_empty() {
-            return None;
-        }
-        Some(
+        (!chips.is_empty()).then(|| {
             h_flex()
                 .w_full()
                 .flex_wrap()
                 .items_center()
                 .gap_1p5()
                 .children(chips)
-                .into_any_element(),
+                .into_any_element()
+        })
+    }
+
+    fn render_filters_body(
+        &self,
+        region: &'static DealsRegion,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let mono = cx.theme().mono_font_family.clone();
+        let mid_step = PRICE_SLIDER_STEPS / 2;
+        let cap_lbl = |step| {
+            format_money_clean(
+                price_step_to_major(step, region).unwrap_or(1),
+                region.currency_code,
+            )
+            .into()
+        };
+        let marks: [(&'static str, u32, SharedString); 3] = [
+            ("deals-slider-mark-any", 0, t("manage.deals.price_cap.any")),
+            ("deals-slider-mark-mid", mid_step, cap_lbl(mid_step)),
+            (
+                "deals-slider-mark-max",
+                PRICE_SLIDER_STEPS,
+                cap_lbl(PRICE_SLIDER_STEPS),
+            ),
+        ];
+
+        let reset_btn = (self.filters.active_count() > 0).then(|| {
+            cap_btn_xs(
+                "deals-pop-reset",
+                CapsuleBtnVariant::Ghost,
+                Some(IconName::RotateCcw),
+                t("manage.deals.clear_filters"),
+                cx.listener(|this, _, w, cx| {
+                    this.clear_filters(w, cx);
+                    this.show_all_stores(w, cx);
+                }),
+            )
+        });
+        let header = row_between()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(icon_halo(
+                        IconName::SlidersHorizontal,
+                        c.primary,
+                        rems(1.5),
+                        cx,
+                    ))
+                    .child(title_sm(t("manage.deals.filters_title"))),
+            )
+            .children(reset_btn);
+        let region_row = row_between()
+            .gap_2()
+            .child(heading_xs(t("manage.deals.region.label"), cx))
+            .child(capsule_select(
+                &self.region_select,
+                IconName::Globe,
+                Some(rems(11.5)),
+                window,
+                cx,
+            ));
+
+        let active_badge = price_step_to_major(self.filters.max_price_step, region).map(|amt| {
+            removable_chip(
+                "deals-pop-cap-live",
+                format_cap_label(amt, region.currency_code),
+                c.primary,
+                cx.listener(|this, _, w, cx| this.set_max_price_step(0, w, cx)),
+                cx,
+            )
+            .h(rems(1.5))
+            .px_2()
+            .font_family(mono.clone())
+        });
+        let price_section = popover_section(cx)
+            .gap_2()
+            .child(
+                row_between()
+                    .gap_2()
+                    .child(section_heading(
+                        IconName::Tag,
+                        c.primary,
+                        t("manage.deals.price_cap.title"),
+                        cx,
+                    ))
+                    .children(active_badge),
+            )
+            .child(
+                surface_inset(cx)
+                    .px_3()
+                    .py_2()
+                    .gap_1p5()
+                    .child(Slider::new(&self.price_slider))
+                    .child(row_between().text_xs().font_family(mono).children(
+                        marks.into_iter().map(|(id, step, lbl)| {
+                            div()
+                                .id(id)
+                                .cursor_pointer()
+                                .text_color(if self.filters.max_price_step == step {
+                                    c.primary
+                                } else {
+                                    c.muted
+                                })
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.set_max_price_step(step, w, cx)
+                                }))
+                                .child(lbl)
+                        }),
+                    )),
+            );
+
+        let all_pill = tonal_pill_surface(
+            "deals-pop-st-all",
+            self.filters.selected_stores.is_empty(),
+            c.primary,
+            cx,
         )
+        .child(Icon::new(IconName::Layers).xsmall())
+        .child(t("manage.deals.stores_all"))
+        .on_click(cx.listener(|this, _, w, cx| {
+            if !this.filters.selected_stores.is_empty() {
+                this.filters.selected_stores.clear();
+                this.apply_filter_change(w, cx);
+            }
+        }));
+        let stores_section = popover_section(cx)
+            .gap_1p5()
+            .child(section_heading(
+                IconName::ShoppingBag,
+                c.info,
+                t("manage.deals.stores_official_title"),
+                cx,
+            ))
+            .child(h_flex().flex_wrap().gap_1p5().child(all_pill).children(
+                self.cached.available_stores.iter().map(|(key, label)| {
+                    let selected = self.filters.selected_stores.contains(key);
+                    let is_hidden = store_key_hidden(&self.filters.hidden_stores, key);
+                    let brand_icon = store_chip_icon(key);
+                    let has_brand = brand_icon.is_some();
+                    let k_click = key.clone();
+                    tonal_pill_surface(
+                        ElementId::Name(format!("deals-pop-st-{key}").into()),
+                        selected,
+                        c.primary,
+                        cx,
+                    )
+                    .when(is_hidden, |el| el.opacity(0.45))
+                    .when_some(brand_icon, |el, ic| el.child(ic))
+                    .when(selected && !has_brand, |el| {
+                        el.child(Icon::new(IconName::Check).xsmall())
+                    })
+                    .child(label.clone())
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        if !this.filters.selected_stores.remove(&k_click) {
+                            this.filters.selected_stores.insert(k_click.clone());
+                            if !this.scope_tab.is_deal_tab() {
+                                this.scope_tab = DealsScopeTab::Sales;
+                            }
+                        }
+                        this.apply_filter_change(w, cx);
+                    }))
+                }),
+            ));
+
+        let switches_section = popover_section(cx)
+            .gap_1p5()
+            .child(self.filter_switch(
+                ("deals-pop-owned-row", "deals-pop-owned-sw"),
+                Icon::new(IconName::CircleCheck),
+                (c.success, self.filters.hide_owned),
+                t("manage.deals.hide_owned"),
+                |this, cx| {
+                    this.filters.hide_owned = !this.filters.hide_owned;
+                    let next = this.filters.hide_owned;
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.deals_hide_owned = next)
+                    });
+                },
+                cx,
+            ))
+            .child(self.filter_switch(
+                ("deals-pop-base-row", "deals-pop-base-sw"),
+                Icon::new(IconName::Gamepad2),
+                (c.primary, !self.filters.include_dlcs),
+                t("manage.deals.base_games_only"),
+                |this, _| this.filters.include_dlcs = !this.filters.include_dlcs,
+                cx,
+            ))
+            .child(self.filter_switch(
+                ("deals-pop-lows-row", "deals-pop-lows-sw"),
+                Icon::new(IconName::TrendingDown),
+                (c.warning, self.filters.historical_lows_only),
+                t("manage.deals.filter.historical_lows"),
+                |this, _| this.filters.historical_lows_only = !this.filters.historical_lows_only,
+                cx,
+            ))
+            .child(self.filter_switch(
+                ("deals-pop-proton-row", "deals-pop-proton-sw"),
+                Icon::empty().data(PROTONDB_SVG),
+                (c.warning, self.filters.proton_only),
+                t("manage.deals.proton_only"),
+                |this, _| this.filters.proton_only = !this.filters.proton_only,
+                cx,
+            ));
+
+        v_flex()
+            .w(rems(22.5))
+            .gap_3()
+            .child(header)
+            .child(region_row)
+            .child(price_section)
+            .child(stores_section)
+            .child(switches_section)
+            .into_any_element()
+    }
+
+    pub(super) fn render_filters_popover(
+        &self,
+        region: &'static DealsRegion,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let active_count = self.filters.active_count();
+        let trigger_label = if active_count > 0 {
+            t_args(
+                "manage.deals.more_filters_active",
+                &[("count", &active_count.to_string())],
+            )
+        } else {
+            t("manage.deals.filters_btn")
+        };
+        let trigger = popover_trigger_pill(
+            "deals-stores-menu",
+            IconName::SlidersHorizontal,
+            Some(trigger_label),
+            active_count > 0,
+            cx,
+        )
+        .debug_selector(|| "deals-stores-menu".into());
+        Popover::new("deals-filters-popover")
+            .anchor(Anchor::TopRight)
+            .trigger(trigger)
+            .content(move |_, window, cx| {
+                view.upgrade()
+                    .map(|e| e.update(cx, |this, cx| this.render_filters_body(region, window, cx)))
+                    .unwrap_or_else(|| div().into_any_element())
+            })
+            .into_any_element()
     }
 }

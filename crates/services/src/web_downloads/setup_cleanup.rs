@@ -52,7 +52,7 @@ pub(crate) async fn move_dir_across_fs(src: &Path, dst: &Path) -> Result<()> {
             let (s, d) = (src.to_path_buf(), dst.to_path_buf());
             irori_core::task::spawn_blocking(move || -> Result<()> {
                 copy_dir_recursive(&s, &d)?;
-                std::fs::remove_dir_all(&s)?;
+                irori_core::fs_guard::remove_dir_all(&s)?;
                 Ok(())
             })
             .await
@@ -211,7 +211,10 @@ async fn dir_has_entries(dir: &Path) -> bool {
     entries.next_entry().await.ok().flatten().is_some()
 }
 
-#[allow(clippy::too_many_arguments)] // keeps setup/runtime logs and prefix context explicit without a one-off struct
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // keeps setup/runtime logs and prefix context explicit without a one-off struct
 async fn run_setup_process(
     backend: &Backend,
     item: &WebDownload,
@@ -325,7 +328,7 @@ pub(crate) fn delete_download_files(item: &WebDownload, app: &AppSettings) -> Re
         let permanent = is_partial || !crate::trash::trash(&path)?;
         if permanent {
             if path.is_dir() {
-                std::fs::remove_dir_all(&path)?;
+                irori_core::fs_guard::remove_dir_all(&path)?;
             } else {
                 std::fs::remove_file(&path)?;
             }

@@ -66,7 +66,9 @@ pub fn find(mods: &[(&str, &[String])], game_has: impl Fn(&str) -> bool) -> Conf
     let mut out = Conflicts::default();
     let mut won = vec![0usize; mods.len()];
     for (path, owners) in providers.values() {
-        let winner = *owners.last().expect("every path has a provider");
+        let Some(&winner) = owners.last() else {
+            continue;
+        };
         won[winner] += 1;
         if game_has(path) {
             out.by_mod

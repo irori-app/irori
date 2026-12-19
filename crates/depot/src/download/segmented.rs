@@ -385,7 +385,10 @@ impl Ctx {
         Ok(fresh)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(super) async fn stream_segment_worker(
         &self,
         idx: usize,
@@ -425,7 +428,10 @@ impl Ctx {
         res
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     async fn stream_segment_worker_inner(
         &self,
         idx: usize,
@@ -668,7 +674,10 @@ impl Ctx {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     async fn flush_segment_chunk(
         &self,
         file: &Arc<std::fs::File>,

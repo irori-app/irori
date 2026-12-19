@@ -1,59 +1,59 @@
 //! File/folder picker rows and executable path auto-detection for `SideloadDialog`.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{Context, Entity, ParentElement as _, Styled as _, Window, div};
 use irori_ui::i18n::t;
 use irori_ui::wine_choice::WineChoice;
 
-use crate::dialogs::{pick_file_in_dir, pick_path, text};
+use crate::dialogs::{CapsuleBtnExt as _, outline_btn, pick_file_in_dir, pick_path, text};
 
 use super::SideloadDialog;
-use super::helpers::{InstallerState, title_from_executable};
+use super::helpers::{InstallerState, cap_input, path_str, set_input, title_from_executable};
 use super::openers::new_app_prefix;
 
 impl SideloadDialog {
-    /// Keep an untouched `install_folder` aligned when the user moves
-    /// `executable` to another directory in the edit dialog.
+    fn fill_title_from_path(&self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if text(&self.title, cx).is_empty()
+            && let Some(title) = title_from_executable(path)
+        {
+            set_input(&self.title, title, window, cx);
+        }
+    }
+
     pub(super) fn sync_install_folder_for_executable(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.initial_install_folder.is_none() {
-            return;
-        }
-        let current_folder = text(&self.install_folder, cx);
-        if current_folder != self.last_synced_install_folder {
-            return;
-        }
-        let raw_exe = text(&self.executable, cx);
-        if raw_exe.is_empty() {
+        let (current, raw_exe) = (text(&self.install_folder, cx), text(&self.executable, cx));
+        if self.initial_install_folder.is_none()
+            || current != self.last_synced_install_folder
+            || raw_exe.is_empty()
+        {
             return;
         }
         let expanded = irori_core::paths::expand_home(&raw_exe);
         if !expanded.is_absolute() || expanded.file_name().is_none() {
             return;
         }
-        let next = irori_sideload::reconcile_install_folder(
+        let next_text = irori_sideload::reconcile_install_folder(
             self.initial_executable.as_deref(),
             Some(&expanded),
             self.initial_install_folder.as_deref(),
             self.launch_link.is_some(),
-        );
-        let next_text = next
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if next_text != current_folder {
+        )
+        .as_deref()
+        .map(path_str)
+        .unwrap_or_default();
+        if next_text != current {
             self.last_synced_install_folder = next_text.clone();
-            self.install_folder
-                .update(cx, |s, cx| s.set_value(next_text, window, cx));
+            set_input(&self.install_folder, next_text, window, cx);
         }
     }
 
@@ -66,13 +66,12 @@ impl SideloadDialog {
         cx: &mut Context<Self>,
     ) {
         if matches!(event, InputEvent::Change)
-            && self.provisional.is_none()
+            && self.s.provisional.is_none()
             && self.created_prefix.is_none()
-            && !self.prefix_state.is_busy()
+            && !self.s.prefix_state.is_busy()
             && !self.installer.is_busy()
         {
-            let title = state.read(cx).value().trim().to_string();
-            let prefix = new_app_prefix(&title, cx);
+            let prefix = new_app_prefix(state.read(cx).value().trim(), cx);
             wine.update(cx, |w, cx| w.set_default_prefix(&prefix, window, cx));
         }
     }
@@ -87,11 +86,12 @@ impl SideloadDialog {
         let start_dir = (!directories && std::ptr::eq(target(self), &self.executable))
             .then(|| self.created_prefix.as_ref().map(|c| c.games_dir.clone()))
             .flatten();
+        let prompt = t("library.sideload.picker.select");
         if let Some(dir) = start_dir {
-            let picked = pick_file_in_dir(dir, t("library.sideload.picker.select"), cx);
+            let picked = pick_file_in_dir(dir, prompt, cx);
             self.finish_browse(target, picked, window, cx);
         } else {
-            let picked = pick_path(directories, t("library.sideload.picker.select"), cx);
+            let picked = pick_path(directories, prompt, cx);
             self.finish_browse(target, picked, window, cx);
         }
     }
@@ -124,34 +124,22 @@ impl SideloadDialog {
                     return;
                 };
                 match task.await {
-                    Ok(png) => png.to_string_lossy().into_owned(),
+                    Ok(png) => path_str(&png),
                     Err(e) => {
-                        this.update_in(cx, |_, window, cx| {
-                            crate::notify_error(
-                                t("library.sideload.picker.select"),
-                                &e,
-                                window,
-                                cx,
-                            );
-                        })
-                        .ok();
+                        let _ = this.update_in(cx, |_, w, cx| {
+                            crate::notify_error(t("library.sideload.picker.select"), &e, w, cx);
+                        });
                         return;
                     }
                 }
             } else {
-                path.to_string_lossy().into_owned()
+                path_str(&path)
             };
-            this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 let input = target(this).clone();
-                input.update(cx, |s, cx| s.set_value(value, window, cx));
-                // Suggest a title from the executable when none was entered.
+                set_input(&input, value, window, cx);
                 if std::ptr::eq(target(this), &this.executable) {
-                    if text(&this.title, cx).is_empty()
-                        && let Some(title) = title_from_executable(&path)
-                    {
-                        this.title
-                            .update(cx, |s, cx| s.set_value(title, window, cx));
-                    }
+                    this.fill_title_from_path(&path, window, cx);
                     if this.editing.is_none()
                         && this.created_prefix.is_none()
                         && let Some(wine) = &this.wine
@@ -166,22 +154,17 @@ impl SideloadDialog {
                     ) {
                         this.installer = InstallerState::Idle;
                     }
-                    this.prefix_found_exe = None;
+                    this.s.prefix_found_exe = None;
                     this.sync_install_folder_for_executable(window, cx);
                     this.schedule_rom_detection(window, cx);
                 }
                 this.error = None;
                 cx.notify();
-            })
-            .ok();
+            });
         })
         .detach();
     }
 
-    /// Pick a folder in `Emulator` mode: if it is a single game folder
-    /// (PS3/PS4/PS5/DOS), fill it into this dialog; if it contains games
-    /// (such as `Downloads` or `ROMs`), switch seamlessly to the folder
-    /// scanner so the user can pick which games to add.
     pub(super) fn browse_rom_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = pick_path(true, t("library.sideload.picker.select"), cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -190,48 +173,40 @@ impl SideloadDialog {
                 .read_with(cx, |_, cx| crate::emulation_store(cx))
                 .ok()
                 .flatten();
-            let check_path = path.clone();
-            let (detected, has_nested_games) = cx
+            let check = path.clone();
+            let (detected, has_nested) = cx
                 .background_executor()
                 .spawn(async move {
-                    if let Some(sys) = super::sections::detect_emulated_path(&check_path) {
+                    if let Some(sys) = super::sections::detect_emulated_path(&check) {
                         return (Some(sys), false);
                     }
                     let has_roms = emulation
                         .as_ref()
-                        .is_some_and(|e| !e.scan_folder_preview(&check_path).is_empty());
-                    let has_pc =
-                        !has_roms && !irori_sideload::scan::scan_folder(&check_path).is_empty();
-                    (None, has_roms || has_pc)
+                        .is_some_and(|e| !e.scan_folder_preview(&check).is_empty());
+                    (
+                        None,
+                        has_roms || !irori_sideload::scan::scan_folder(&check).is_empty(),
+                    )
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if detected.is_none() && has_nested_games {
+                if detected.is_none() && has_nested {
                     this.discard_provisional(cx);
                     let handle = window.window_handle();
                     window.close_dialog(cx);
                     cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            crate::dialogs::folder::open_add_dropped_folder_dialog(
-                                path, window, cx,
-                            );
+                        let _ = handle.update(cx, |_, w, cx| {
+                            crate::dialogs::folder::open_add_dropped_folder_dialog(path, w, cx);
                         });
                     });
                     return;
                 }
-                let value = path.to_string_lossy().into_owned();
-                this.executable
-                    .update(cx, |s, cx| s.set_value(value, window, cx));
-                if text(&this.title, cx).is_empty()
-                    && let Some(title) = title_from_executable(&path)
-                {
-                    this.title
-                        .update(cx, |s, cx| s.set_value(title, window, cx));
-                }
+                set_input(&this.executable, path_str(&path), window, cx);
+                this.fill_title_from_path(&path, window, cx);
                 if let Some(sys) = detected {
-                    let sys_id = sys.id.clone();
+                    let id = sys.id.clone();
                     this.rom_system_select
-                        .update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
+                        .update(cx, |s, cx| s.set_selected_value(&id, window, cx));
                 }
                 this.error = None;
                 cx.notify();
@@ -248,17 +223,12 @@ impl SideloadDialog {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
-        self.path_row_inner(id, target, directories, window, cx)
-    }
-
-    pub(super) fn path_row_inner(
-        &self,
-        id: &'static str,
-        target: fn(&Self) -> &Entity<InputState>,
-        directories: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
+        let browse = outline_btn(
+            id,
+            t("library.common.browse"),
+            cx.listener(move |this, _, w, cx| this.browse(target, directories, w, cx)),
+        )
+        .with_icon(IconName::FolderOpen);
         h_flex()
             .w_full()
             .items_center()
@@ -267,24 +237,8 @@ impl SideloadDialog {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(crate::dialogs::collection_look::capsule_input(
-                        target(self),
-                        None,
-                        false,
-                        false,
-                        window,
-                        cx,
-                    )),
+                    .child(cap_input(target(self), window, cx)),
             )
-            .child(
-                Button::new(id)
-                    .outline()
-                    .rounded_full()
-                    .icon(IconName::FolderOpen)
-                    .label(t("library.common.browse"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.browse(target, directories, window, cx)
-                    })),
-            )
+            .child(browse)
     }
 }

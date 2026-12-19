@@ -568,9 +568,15 @@ impl Ctx {
         // Decoding and hashing are CPU-bound: keep them off the async workers.
         let (codec, size, hash) = (chunk.codec.clone(), chunk.size, chunk.hash.clone());
         let decoded = irori_core::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-            let data = decode(&codec, raw).map_err(|e| format!("{e:#}"))?;
-            if data.len() as u64 != size {
-                return Err(format!("{} bytes instead of {size}", data.len()));
+            let mut data = decode(&codec, raw).map_err(|e| format!("{e:#}"))?;
+            let len = data.len() as u64;
+            if len > size && codec.pads() {
+                // Padding past the window: drop it so the cache holds only
+                // bytes that files reference.
+                data.truncate(size as usize);
+                data.shrink_to_fit();
+            } else if len != size {
+                return Err(format!("{len} bytes instead of {size}"));
             }
             if hash.is_some_and(|h| !h.matches(&data)) {
                 return Err("does not match its checksum".into());

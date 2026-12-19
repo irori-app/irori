@@ -13,6 +13,11 @@
 //! so `[anon:mimalloc]` never faults THPs without calling `PR_SET_THP_DISABLE`
 //! (which Linux would inherit into launched games).
 
+#![allow(
+    unsafe_code,
+    reason = "mimalloc allocator configuration and OS memory management FFI"
+)]
+
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -74,40 +79,38 @@ fn env_is_set(name: &str) -> bool {
     std::env::var_os(name).is_some()
 }
 
-/// Configure `mimalloc` options idempotently unless explicitly overridden by
-/// `MIMALLOC_*` environment variables.
+/// Configure `mimalloc` options idempotently unless overridden by `MIMALLOC_*`.
 #[cfg(feature = "mimalloc")]
 fn configure_mimalloc_options() {
     #[cfg(unix)]
-    let (env_allow_thp, env_purge_delay, env_purge_decommits, env_arena_reserve) = (
-        env_is_set(c"MIMALLOC_ALLOW_THP"),
-        env_is_set(c"MIMALLOC_PURGE_DELAY"),
-        env_is_set(c"MIMALLOC_PURGE_DECOMMITS"),
-        env_is_set(c"MIMALLOC_ARENA_RESERVE"),
-    );
+    let opts = [
+        (c"MIMALLOC_ALLOW_THP", MI_OPTION_ALLOW_THP, 0),
+        (c"MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 0),
+        (c"MIMALLOC_PURGE_DECOMMITS", MI_OPTION_PURGE_DECOMMITS, 1),
+        (
+            c"MIMALLOC_ARENA_RESERVE",
+            MI_OPTION_ARENA_RESERVE,
+            ARENA_RESERVE_KIB,
+        ),
+    ];
     #[cfg(not(unix))]
-    let (env_allow_thp, env_purge_delay, env_purge_decommits, env_arena_reserve) = (
-        env_is_set("MIMALLOC_ALLOW_THP"),
-        env_is_set("MIMALLOC_PURGE_DELAY"),
-        env_is_set("MIMALLOC_PURGE_DECOMMITS"),
-        env_is_set("MIMALLOC_ARENA_RESERVE"),
-    );
-
-    // SAFETY: All option indices are verified against `libmimalloc-sys` 0.1.49
-    // (`v3/include/mimalloc.h`) and bounded below `_mi_option_last` (47).
-    // `mi_option_set` updates static option descriptors without allocating.
+    let opts = [
+        ("MIMALLOC_ALLOW_THP", MI_OPTION_ALLOW_THP, 0),
+        ("MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 0),
+        ("MIMALLOC_PURGE_DECOMMITS", MI_OPTION_PURGE_DECOMMITS, 1),
+        (
+            "MIMALLOC_ARENA_RESERVE",
+            MI_OPTION_ARENA_RESERVE,
+            ARENA_RESERVE_KIB,
+        ),
+    ];
+    // SAFETY: Option indices are verified against `libmimalloc-sys` 0.1.49 and
+    // bounded below `_mi_option_last`; `mi_option_set` does not allocate.
     unsafe {
-        if !env_allow_thp {
-            libmimalloc_sys::mi_option_set(MI_OPTION_ALLOW_THP, 0);
-        }
-        if !env_purge_delay {
-            libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DELAY, 0);
-        }
-        if !env_purge_decommits {
-            libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DECOMMITS, 1);
-        }
-        if !env_arena_reserve {
-            libmimalloc_sys::mi_option_set(MI_OPTION_ARENA_RESERVE, ARENA_RESERVE_KIB);
+        for (env, opt, val) in opts {
+            if !env_is_set(env) {
+                libmimalloc_sys::mi_option_set(opt, val);
+            }
         }
     }
 }
@@ -259,8 +262,7 @@ fn parse_hex_usize(bytes: &[u8]) -> Option<usize> {
 
 #[cfg(all(feature = "mimalloc", target_os = "linux"))]
 fn advise_maps_line_if_mimalloc(line: &[u8]) {
-    const TAG: &[u8] = b"[anon:mimalloc]";
-    if !line.ends_with(TAG) {
+    if !line.ends_with(b"[anon:mimalloc]") {
         return;
     }
     let Some(dash) = line.iter().position(|&b| b == b'-') else {
@@ -272,22 +274,21 @@ fn advise_maps_line_if_mimalloc(line: &[u8]) {
     let Some(space) = rest.iter().position(|&b| b == b' ') else {
         return;
     };
-    let (Some(start_bytes), Some(end_bytes)) = (line.get(..dash), rest.get(..space)) else {
+    let Some(start) = line.get(..dash).and_then(parse_hex_usize) else {
         return;
     };
-    let (Some(start), Some(end)) = (parse_hex_usize(start_bytes), parse_hex_usize(end_bytes))
-    else {
+    let Some(end) = rest.get(..space).and_then(parse_hex_usize) else {
         return;
     };
-    if end <= start {
-        return;
-    }
-    let len = end - start;
-    // SAFETY: `(start, len)` is an active anonymous VMA belonging to this process
-    // as reported by `/proc/self/maps`; `MADV_NOHUGEPAGE` only updates VMA flags
-    // and never alters page contents or mappings.
-    unsafe {
-        let _ = libc::madvise(start as *mut core::ffi::c_void, len, libc::MADV_NOHUGEPAGE);
+    if end > start {
+        // SAFETY: `(start, end - start)` is an active anonymous VMA from `/proc/self/maps`.
+        unsafe {
+            let _ = libc::madvise(
+                start as *mut core::ffi::c_void,
+                end - start,
+                libc::MADV_NOHUGEPAGE,
+            );
+        }
     }
 }
 
@@ -397,27 +398,19 @@ fn format_stats_summary(json: &str) -> Option<String> {
             .or_else(|| v.as_i64().map(|n| n.max(0) as u64))
             .unwrap_or(0)
     };
-    let current = |key: &str| value.get(key)?.get("current").map(non_neg);
-    let peak = |key: &str| value.get(key)?.get("peak").map(non_neg);
-    let counter = |key: &str| value.get(key).map(non_neg);
-
-    let committed = current("committed").unwrap_or(0);
-    let committed_peak = peak("committed").unwrap_or(0);
-    let reserved = current("reserved").unwrap_or(0);
-    let pages = current("pages").unwrap_or(0);
-    let abandoned = current("pages_abandoned").unwrap_or(0);
-    let purged = counter("purged").unwrap_or(0);
-    let arenas = counter("arena_count").unwrap_or(0);
+    let stat = |key: &str, field: &str| value.get(key)?.get(field).map(non_neg);
+    let counter = |key: &str| value.get(key).map(non_neg).unwrap_or(0);
+    let fmt = irori_core::util::format_bytes;
 
     Some(format!(
         "mimalloc: pages={} (abandoned={}), purged_total={}, committed={} (peak={}, unchanged by Linux MADV_DONTNEED), reserved={}, arenas={}",
-        pages,
-        abandoned,
-        irori_core::util::format_bytes(purged),
-        irori_core::util::format_bytes(committed),
-        irori_core::util::format_bytes(committed_peak),
-        irori_core::util::format_bytes(reserved),
-        arenas,
+        stat("pages", "current").unwrap_or(0),
+        stat("pages_abandoned", "current").unwrap_or(0),
+        fmt(counter("purged")),
+        fmt(stat("committed", "current").unwrap_or(0)),
+        fmt(stat("committed", "peak").unwrap_or(0)),
+        fmt(stat("reserved", "current").unwrap_or(0)),
+        counter("arena_count"),
     ))
 }
 

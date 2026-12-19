@@ -11,56 +11,97 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::Runner;
+use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::theme::UiColors;
 
 use super::launchers::{ImportState, Launcher, import_status_tonal};
-use super::{OnboardingView, signed_in_display_name, store_is_signed_in};
+use super::{
+    OnboardingView, icon_badge, inset_bg, outline_pill, signed_in_display_name, store_is_signed_in,
+    success_dot_pill,
+};
 use crate::accounts::{AccountSection, StoreCard, classify_card, set_store_enabled, store_icon};
-use crate::common::{PILL, backend_op, info_tip};
+use crate::common::{PILL, backend_op, info_tip, row_between, title_sm};
 use crate::login::open_login_dialog;
 
-fn source_halo(icon: Icon, tone: Option<gpui_kit::Hsla>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let hairline = irori_ui::surface::hairline_color(cx);
-    let (bg, border, icon_fg) = match tone {
-        Some(t) => (
-            t.opacity(0.14),
-            t.opacity(0.32),
-            legible(t, &[theme.secondary], ICON_CONTRAST, cx),
-        ),
-        None => (theme.muted, hairline, theme.foreground),
-    };
-    div()
-        .size(rems(2.0))
-        .flex()
+fn source_halo(icon: Icon, tone: Option<Hsla>, cx: &App) -> Div {
+    icon_badge(
+        icon.small(),
+        rems(2.0),
+        tone,
+        UiColors::of(cx).secondary,
+        cx,
+    )
+}
+
+fn tile_shell(connected: bool, cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .min_h(rems(3.15))
+        .gap_2()
+        .py_2()
+        .px_3()
         .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(bg)
+        .justify_between()
+        .rounded(cx.theme().radius)
         .border_1()
-        .border_color(border)
-        .flex_shrink_0()
-        .child(icon.small().text_color(icon_fg))
-        .into_any_element()
+        .border_color(if connected {
+            c.success.opacity(0.36)
+        } else {
+            c.hairline
+        })
+        .bg(if connected {
+            c.success.opacity(0.06)
+        } else {
+            inset_bg(cx)
+        })
+}
+
+fn tile_lead(icon: Icon, tone: Option<Hsla>, body: impl IntoElement, cx: &App) -> Div {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2p5()
+        .items_center()
+        .child(source_halo(icon, tone, cx))
+        .child(body)
 }
 
 impl OnboardingView {
+    fn disconnect_button(
+        &self,
+        id: String,
+        label: SharedString,
+        busy: bool,
+        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let sel = id.clone();
+        Button::new(SharedString::from(id))
+            .debug_selector(move || sel.clone())
+            .xsmall()
+            .ghost()
+            .rounded(PILL)
+            .icon(IconName::Unlink)
+            .label(label)
+            .loading(busy)
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
+    }
+
     fn render_launcher_row(&self, launcher: Launcher, cx: &mut Context<Self>) -> AnyElement {
         let Some(state) = self.launchers.state(launcher) else {
             return div().into_any_element();
         };
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let (primary, radius) = (theme.primary, theme.radius);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
+        let c = UiColors::of(cx);
         let is_heroic = launcher == Launcher::Heroic;
         let view = cx.entity().downgrade();
         let status = import_status_tonal(
@@ -74,61 +115,44 @@ impl OnboardingView {
             cx,
         );
         let id = launcher.id();
-        let compact_inline = matches!(state, ImportState::Idle | ImportState::Running);
-        let tip_key = format!("onboarding-launcher-tip-{id}");
-        let header = h_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2p5()
-            .items_center()
-            .child(source_halo(
-                launcher.icon(),
-                is_heroic.then_some(primary),
-                cx,
-            ))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_sm()
-                            .font_semibold()
-                            .truncate()
-                            .child(launcher.title()),
-                    )
-                    .child(info_tip(tip_key, launcher.description(), cx)),
-            );
-
+        let header = tile_lead(
+            launcher.icon(),
+            is_heroic.then_some(c.primary),
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_1()
+                .child(title_sm(launcher.title()).min_w_0())
+                .child(info_tip(
+                    format!("onboarding-launcher-tip-{id}"),
+                    launcher.description(),
+                    cx,
+                )),
+            cx,
+        );
         let container = v_flex()
             .id(SharedString::from(format!("onboarding-launcher-{id}")))
             .debug_selector(move || format!("onboarding-launcher-{id}"))
             .px_3()
             .py_2()
             .gap_2()
-            .rounded(radius)
+            .rounded(cx.theme().radius)
             .border_1()
             .border_color(if is_heroic {
-                primary.opacity(0.28)
+                c.primary.opacity(0.28)
             } else {
-                hairline
+                c.hairline
             })
             .bg(if is_heroic {
-                primary.opacity(0.08)
+                c.primary.opacity(0.08)
             } else {
-                inset_bg
+                inset_bg(cx)
             });
-
-        if compact_inline {
+        if matches!(state, ImportState::Idle | ImportState::Running) {
             container
                 .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
+                    row_between()
                         .gap_2p5()
                         .child(header)
                         .child(div().flex_shrink_0().child(status)),
@@ -142,67 +166,32 @@ impl OnboardingView {
         }
     }
 
-    fn render_detected_launchers(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.launchers.entries.is_empty() {
-            return None;
-        }
-        let items: Vec<AnyElement> = self
-            .launchers
-            .entries
-            .iter()
-            .map(|(launcher, _)| self.render_launcher_row(*launcher, cx))
-            .collect();
-        Some(v_flex().gap_2().children(items).into_any_element())
-    }
-
     fn render_steam_row(
         &self,
         card: &StoreCard,
         online: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
-        let (secondary, success, radius) = (theme.secondary, theme.success, theme.radius);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
-        let success_fg = legible(success, &[secondary], TEXT_CONTRAST, cx);
+        let c = UiColors::of(cx);
         let reading = self.steam_ops.read(cx).reading;
         let client = card.steam_client.as_ref();
-        let client_loaded = client.filter(|c| c.read_at.is_some());
-        let steam_found = client.is_some_and(|c| c.steam_found);
-        let suggest_client = client.is_some_and(|c| c.suggest());
+        let client_loaded = client.filter(|cl| cl.read_at.is_some());
+        let steam_found = client.is_some_and(|cl| cl.steam_found);
+        let suggest_client = client.is_some_and(|cl| cl.suggest());
         let signed_in = store_is_signed_in(card);
         let local_active = card.steam_local && (card.user.is_some() || steam_found);
         let is_connected = signed_in || local_active;
         let disconnecting = self.disconnecting.contains(&Runner::Steam) || self.disconnecting_all;
 
-        let status_pill = |selector: Option<&'static str>, label: SharedString| {
-            h_flex()
-                .when_some(selector, |el, s| el.debug_selector(move || s.into()))
-                .items_center()
-                .gap_1p5()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .bg(success.opacity(0.14))
-                .border_1()
-                .border_color(success.opacity(0.32))
-                .text_xs()
-                .font_semibold()
-                .text_color(success_fg)
-                .flex_shrink_0()
-                .child(div().size(rems(0.35)).rounded_full().bg(success))
-                .child(label)
-                .into_any_element()
-        };
-
-        let status_badge: Option<AnyElement> = if signed_in {
+        let badge = if signed_in {
             let label = signed_in_display_name(card)
                 .map(SharedString::from)
                 .unwrap_or_else(|| t("manage.onboarding.stores.signed_in"));
-            Some(status_pill(Some("onboarding-steam-signed-in"), label))
+            Some(
+                success_dot_pill(label, c.secondary, cx)
+                    .px_2()
+                    .debug_selector(|| "onboarding-steam-signed-in".into()),
+            )
         } else if let Some(loaded) = client_loaded {
             let label = match loaded.games {
                 1 => t("manage.onboarding.sources.steam_badge_games_one"),
@@ -211,14 +200,16 @@ impl OnboardingView {
                     &[("count", &n.to_string())],
                 ),
             };
-            Some(status_pill(None, label))
-        } else if local_active {
-            Some(status_pill(
-                None,
-                t("manage.onboarding.sources.steam_badge_installed"),
-            ))
+            Some(success_dot_pill(label, c.secondary, cx).px_2())
         } else {
-            None
+            local_active.then(|| {
+                success_dot_pill(
+                    t("manage.onboarding.sources.steam_badge_installed"),
+                    c.secondary,
+                    cx,
+                )
+                .px_2()
+            })
         };
 
         let tip_text = if signed_in {
@@ -239,84 +230,42 @@ impl OnboardingView {
             Some(t("manage.onboarding.sources.steam_not_found"))
         };
 
-        let disconnect_steam = Button::new("onboarding-disconnect-steam")
-            .debug_selector(|| "onboarding-disconnect-steam".into())
-            .xsmall()
-            .ghost()
-            .rounded(PILL)
-            .icon(IconName::Unlink)
-            .label(t("manage.accounts.disconnect"))
-            .loading(disconnecting)
-            .disabled(disconnecting)
-            .on_click(
-                cx.listener(|this, _, window, cx| this.disconnect_store(Runner::Steam, window, cx)),
-            );
-
-        let action: AnyElement = if signed_in {
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .flex_shrink_0()
-                .child(disconnect_steam)
-                .into_any_element()
-        } else if !card.steam_local {
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .flex_shrink_0()
-                .child(
-                    Button::new("onboarding-steam-connect")
-                        .debug_selector(|| "onboarding-steam-connect".into())
-                        .small()
-                        .outline()
-                        .rounded(PILL)
-                        .label(t("manage.onboarding.sources.steam_read_client"))
-                        .loading(reading)
-                        .disabled(reading)
-                        .on_click(|_, window, cx| crate::open_steam_library_dialog(window, cx)),
-                )
-                .child(
-                    Button::new("login-steam")
-                        .debug_selector(|| "login-steam".into())
-                        .small()
-                        .outline()
-                        .rounded(PILL)
-                        .label(t("manage.onboarding.stores.login"))
-                        .disabled(!online)
-                        .on_click(|_, window, cx| open_login_dialog(Runner::Steam, window, cx)),
-                )
-                .into_any_element()
-        } else {
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .flex_shrink_0()
-                .when(suggest_client, |row| {
-                    row.child(
-                        Button::new("onboarding-steam-client")
-                            .debug_selector(|| "onboarding-steam-client".into())
-                            .small()
-                            .outline()
-                            .rounded(PILL)
-                            .label(t("manage.onboarding.sources.steam_read_client"))
-                            .loading(reading)
-                            .disabled(reading)
-                            .on_click(|_, window, cx| crate::open_steam_library_dialog(window, cx)),
-                    )
-                })
-                .child(
-                    Button::new("login-steam")
-                        .debug_selector(|| "login-steam".into())
-                        .small()
-                        .outline()
-                        .rounded(PILL)
-                        .label(t("manage.onboarding.stores.login"))
-                        .disabled(!online)
-                        .on_click(|_, window, cx| open_login_dialog(Runner::Steam, window, cx)),
-                )
-                .when(local_active, |row| row.child(disconnect_steam))
-                .into_any_element()
+        let read_client_btn = |id: &'static str| {
+            outline_pill(id, t("manage.onboarding.sources.steam_read_client"))
+                .debug_selector(move || id.into())
+                .loading(reading)
+                .disabled(reading)
+                .on_click(|_, window, cx| crate::open_steam_library_dialog(window, cx))
         };
+        let login_btn = || {
+            outline_pill("login-steam", t("manage.onboarding.stores.login"))
+                .debug_selector(|| "login-steam".into())
+                .disabled(!online)
+                .on_click(|_, window, cx| open_login_dialog(Runner::Steam, window, cx))
+        };
+        let action = h_flex()
+            .gap_1p5()
+            .items_center()
+            .flex_shrink_0()
+            .when(!signed_in && !card.steam_local, |r| {
+                r.child(read_client_btn("onboarding-steam-connect"))
+                    .child(login_btn())
+            })
+            .when(!signed_in && card.steam_local, |r| {
+                r.when(suggest_client, |r| {
+                    r.child(read_client_btn("onboarding-steam-client"))
+                })
+                .child(login_btn())
+            })
+            .when(signed_in || (card.steam_local && local_active), |r| {
+                r.child(self.disconnect_button(
+                    "onboarding-disconnect-steam".into(),
+                    t("manage.accounts.disconnect"),
+                    disconnecting,
+                    |this, window, cx| this.disconnect_store(Runner::Steam, window, cx),
+                    cx,
+                ))
+            });
 
         h_flex()
             .flex_wrap()
@@ -325,17 +274,17 @@ impl OnboardingView {
             .gap_2p5()
             .px_3()
             .py_2()
-            .rounded(radius)
+            .rounded(cx.theme().radius)
             .border_1()
             .border_color(if is_connected {
-                success.opacity(0.36)
+                c.success.opacity(0.36)
             } else {
-                border
+                c.hairline
             })
             .bg(if is_connected {
-                success.opacity(0.06)
+                c.success.opacity(0.06)
             } else {
-                inset_bg
+                inset_bg(cx)
             })
             .child(
                 h_flex()
@@ -345,7 +294,7 @@ impl OnboardingView {
                     .gap_2p5()
                     .child(source_halo(
                         store_icon(Runner::Steam),
-                        is_connected.then_some(success),
+                        is_connected.then_some(c.success),
                         cx,
                     ))
                     .child(
@@ -354,7 +303,7 @@ impl OnboardingView {
                             .font_semibold()
                             .child(Runner::Steam.store_name()),
                     )
-                    .children(status_badge)
+                    .children(badge)
                     .when_some(tip_text, |row, tip| {
                         row.child(info_tip("onboarding-steam-tip", tip, cx))
                     }),
@@ -369,179 +318,83 @@ impl OnboardingView {
         online: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
-        let (secondary, success, radius) = (theme.secondary, theme.success, theme.radius);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
-        let success_fg = legible(success, &[secondary], TEXT_CONTRAST, cx);
+        let c = UiColors::of(cx);
+        let success_fg = legible(c.success, &[c.secondary], TEXT_CONTRAST, cx);
         let runner = card.runner;
         let signed_in = store_is_signed_in(card);
         let user = signed_in_display_name(card);
         let disconnecting = self.disconnecting.contains(&runner) || self.disconnecting_all;
-        h_flex()
-            .flex_1()
-            .min_w_0()
-            .min_h(rems(3.15))
-            .gap_2()
-            .py_2()
-            .px_3()
-            .items_center()
-            .justify_between()
-            .rounded(radius)
-            .border_1()
-            .border_color(if signed_in {
-                success.opacity(0.36)
-            } else {
-                border
-            })
-            .bg(if signed_in {
-                success.opacity(0.06)
-            } else {
-                inset_bg
-            })
-            .child(
-                h_flex()
+        let action: AnyElement = if signed_in {
+            self.disconnect_button(
+                format!("onboarding-disconnect-{}", runner.id()),
+                t("manage.accounts.disconnect"),
+                disconnecting,
+                move |this, window, cx| this.disconnect_store(runner, window, cx),
+                cx,
+            )
+            .into_any_element()
+        } else {
+            outline_pill(
+                SharedString::from(format!("login-{}", runner.id())),
+                t("manage.onboarding.stores.login"),
+            )
+            .debug_selector(move || format!("login-{}", runner.id()))
+            .disabled(!online)
+            .on_click(move |_, window, cx| open_login_dialog(runner, window, cx))
+            .into_any_element()
+        };
+        tile_shell(signed_in, cx)
+            .child(tile_lead(
+                store_icon(runner),
+                signed_in.then_some(c.success),
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2p5()
-                    .items_center()
-                    .child(source_halo(
-                        store_icon(runner),
-                        signed_in.then_some(success),
-                        cx,
-                    ))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .truncate()
-                                    .child(runner.store_name()),
-                            )
-                            .when_some(user, |this, u| {
-                                this.child(
-                                    div().text_xs().text_color(success_fg).truncate().child(u),
-                                )
-                            }),
-                    ),
-            )
-            .child(if signed_in {
-                let id = format!("onboarding-disconnect-{}", runner.id());
-                Button::new(SharedString::from(id.clone()))
-                    .debug_selector(move || id.clone())
-                    .xsmall()
-                    .ghost()
-                    .rounded(PILL)
-                    .icon(IconName::Unlink)
-                    .label(t("manage.accounts.disconnect"))
-                    .loading(disconnecting)
-                    .disabled(disconnecting)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.disconnect_store(runner, window, cx)
-                    }))
-                    .into_any_element()
-            } else {
-                Button::new(SharedString::from(format!("login-{}", runner.id())))
-                    .debug_selector(move || format!("login-{}", runner.id()))
-                    .small()
-                    .outline()
-                    .rounded(PILL)
-                    .label(t("manage.onboarding.stores.login"))
-                    .disabled(!online)
-                    .on_click(move |_, window, cx| open_login_dialog(runner, window, cx))
-                    .into_any_element()
-            })
+                    .child(title_sm(runner.store_name()))
+                    .when_some(user, |this, u| {
+                        this.child(div().text_xs().text_color(success_fg).truncate().child(u))
+                    }),
+                cx,
+            ))
+            .child(action)
             .into_any_element()
     }
 
     fn render_opt_in_store_row(&self, card: &StoreCard, online: bool, cx: &App) -> AnyElement {
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
-        let (muted, radius) = (theme.muted_foreground, theme.radius);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
         let runner = card.runner;
-        h_flex()
-            .flex_1()
-            .min_w_0()
-            .min_h(rems(3.15))
-            .gap_2()
-            .py_2()
-            .px_3()
-            .items_center()
-            .justify_between()
-            .rounded(radius)
-            .border_1()
-            .border_color(border)
-            .bg(inset_bg)
-            .child(
+        tile_shell(false, cx)
+            .child(tile_lead(
+                store_icon(runner),
+                None,
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2p5()
                     .items_center()
-                    .child(source_halo(store_icon(runner), None, cx))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .truncate()
-                                    .child(runner.store_name()),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(theme.muted)
-                                    .border_1()
-                                    .border_color(border)
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.accounts.optional_badge")),
-                            ),
-                    ),
-            )
+                    .gap_1p5()
+                    .child(title_sm(runner.store_name()).min_w_0())
+                    .child(Pill::neutral(t("manage.accounts.optional_badge"))),
+                cx,
+            ))
             .child(
-                Button::new(SharedString::from(format!("enable-login-{}", runner.id())))
-                    .debug_selector(move || format!("enable-login-{}", runner.id()))
-                    .small()
-                    .outline()
-                    .rounded(PILL)
-                    .label(t("manage.onboarding.stores.login"))
-                    .disabled(!online)
-                    .on_click(move |_, window, cx: &mut App| {
-                        backend_op(cx, move |b| {
-                            b.settings
-                                .update_app(|app| set_store_enabled(app, runner, true));
-                        });
-                        open_login_dialog(runner, window, cx);
-                    }),
+                outline_pill(
+                    SharedString::from(format!("enable-login-{}", runner.id())),
+                    t("manage.onboarding.stores.login"),
+                )
+                .debug_selector(move || format!("enable-login-{}", runner.id()))
+                .disabled(!online)
+                .on_click(move |_, window, cx: &mut App| {
+                    backend_op(cx, move |b| {
+                        b.settings
+                            .update_app(|app| set_store_enabled(app, runner, true));
+                    });
+                    open_login_dialog(runner, window, cx);
+                }),
             )
             .into_any_element()
     }
 
     fn render_emulation_tile(&self, cx: &App) -> AnyElement {
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
-        let (info, muted, radius) = (theme.info, theme.muted_foreground, theme.radius);
-        let inset_bg = theme
-            .muted
-            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
+        let c = UiColors::of(cx);
         let detail = (self.rom_systems > 0).then(|| {
             if self.rom_systems == 1 {
                 t("manage.rom_sources.found_one")
@@ -552,55 +405,27 @@ impl OnboardingView {
                 )
             }
         });
-
-        h_flex()
-            .flex_1()
-            .min_w_0()
-            .min_h(rems(3.15))
-            .gap_2()
-            .py_2()
-            .px_3()
-            .items_center()
-            .justify_between()
-            .rounded(radius)
-            .border_1()
-            .border_color(border)
-            .bg(inset_bg)
-            .child(
-                h_flex()
+        tile_shell(false, cx)
+            .child(tile_lead(
+                Icon::new(IconName::Joystick),
+                Some(c.info),
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2p5()
-                    .items_center()
-                    .child(source_halo(Icon::new(IconName::Joystick), Some(info), cx))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .truncate()
-                                    .child(t("manage.found.emulation.title")),
-                            )
-                            .when_some(detail, |col, text| {
-                                col.child(div().text_xs().text_color(muted).truncate().child(text))
-                            }),
-                    ),
-            )
+                    .child(title_sm(t("manage.found.emulation.title")))
+                    .when_some(detail, |col, text| {
+                        col.child(div().text_xs().text_color(c.muted).truncate().child(text))
+                    }),
+                cx,
+            ))
             .child(
                 h_flex()
                     .gap_1()
                     .flex_shrink_0()
                     .when(self.rom_systems > 0, |row| {
                         row.child(
-                            Button::new("onboarding-roms")
+                            outline_pill("onboarding-roms", t("manage.rom_sources.review"))
                                 .debug_selector(|| "onboarding-roms".into())
-                                .small()
-                                .outline()
-                                .rounded(PILL)
-                                .label(t("manage.rom_sources.review"))
                                 .on_click(|_, window, cx| {
                                     crate::emulators::open_rom_sources_dialog(window, cx)
                                 }),
@@ -622,10 +447,13 @@ impl OnboardingView {
 
     pub(super) fn render_sources(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let online = models(cx).accounts.read(cx).online;
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let visible_w = irori_ui::style::visible_size(window).width;
-        let rem = window.rem_size();
-        let cols: usize = if visible_w >= rem * 38. { 2 } else { 1 };
+        let hairline = UiColors::of(cx).hairline;
+        let cols: usize = if irori_ui::style::visible_size(window).width >= window.rem_size() * 38.
+        {
+            2
+        } else {
+            1
+        };
         let steam = self
             .stores
             .iter()
@@ -646,7 +474,7 @@ impl OnboardingView {
         // Emulation & ROMs completes the balanced 2x4 grid alongside the 7 non-Steam stores.
         store_tiles.push(self.render_emulation_tile(cx));
 
-        let mut store_grid_rows: Vec<AnyElement> = Vec::new();
+        let mut store_grid_rows = Vec::new();
         let mut iter = store_tiles.into_iter();
         loop {
             let mut batch: Vec<AnyElement> = iter.by_ref().take(cols).collect();
@@ -664,15 +492,19 @@ impl OnboardingView {
             .filter(|s| classify_card(s) == AccountSection::Connected)
             .map(|s| s.runner)
             .collect();
-        let detected_launchers = self.render_detected_launchers(cx);
+        let detected_launchers = (!self.launchers.entries.is_empty()).then(|| {
+            v_flex().gap_2().children(
+                self.launchers
+                    .entries
+                    .iter()
+                    .map(|(launcher, _)| self.render_launcher_row(*launcher, cx)),
+            )
+        });
 
         v_flex()
             .gap_2p5()
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
+                row_between()
                     .gap_2()
                     .child(
                         div()
@@ -682,20 +514,15 @@ impl OnboardingView {
                     )
                     .when(!connected_runners.is_empty(), |row| {
                         let runners = connected_runners.clone();
-                        row.child(
-                            Button::new("onboarding-disconnect-all")
-                                .debug_selector(|| "onboarding-disconnect-all".into())
-                                .xsmall()
-                                .ghost()
-                                .rounded(PILL)
-                                .icon(IconName::Unlink)
-                                .label(t("manage.accounts.disconnect_all"))
-                                .loading(self.disconnecting_all)
-                                .disabled(self.disconnecting_all)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.disconnect_all_stores(runners.clone(), window, cx)
-                                })),
-                        )
+                        row.child(self.disconnect_button(
+                            "onboarding-disconnect-all".into(),
+                            t("manage.accounts.disconnect_all"),
+                            self.disconnecting_all,
+                            move |this, window, cx| {
+                                this.disconnect_all_stores(runners.clone(), window, cx)
+                            },
+                            cx,
+                        ))
                     }),
             )
             .when(!online, |this| {

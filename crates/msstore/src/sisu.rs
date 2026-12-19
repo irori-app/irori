@@ -103,6 +103,7 @@ impl Signer {
         }
         let prehash = hasher.finalize();
         // Signing a 32-byte prehash with a valid key can't fail.
+        #[expect(clippy::expect_used, reason = "P-256 signs any 32-byte prehash")]
         let signature: Signature = self
             .key
             .sign_prehash(&prehash)
@@ -329,7 +330,7 @@ impl CorrelationVector {
         bytes[15] &= 0xF0;
         let base = STANDARD.encode(bytes);
         Self {
-            base: base[..22].to_string(),
+            base: base.get(..22).unwrap_or(&base).to_string(),
             counter: 0,
         }
     }

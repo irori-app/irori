@@ -142,6 +142,7 @@ pub fn find_region(code: &str) -> Option<&'static DealsRegion> {
     None
 }
 
+#[expect(clippy::expect_used, reason = "US region exists")]
 fn default_region() -> &'static DealsRegion {
     find_region("US").expect("US region exists")
 }

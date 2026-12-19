@@ -264,7 +264,10 @@ fn normalize_collection(
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)] // Explicit dependencies keep sdk_query offline-testable without a mock context.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // Explicit dependencies keep sdk_query offline-testable without a mock context.
 async fn sdk_query(
     client: &reqwest::Client,
     collection_url: &str,

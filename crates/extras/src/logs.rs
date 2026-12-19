@@ -124,7 +124,7 @@ pub async fn upload_text(text: &str, name: &str) -> Result<UploadedLog> {
         while end > 0 && !text.is_char_boundary(end) {
             end -= 1;
         }
-        &text[..end]
+        text.get(..end).unwrap_or("")
     } else {
         text
     };

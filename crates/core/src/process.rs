@@ -389,9 +389,8 @@ fn is_secret_flag(arg: &str) -> bool {
 
 /// Epic's launch parameters, as arguments or inside a `link2ea://` address:
 /// a live exchange code and the account's identity.
-static SECRET_PARAM: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(AUTH_PASSWORD|epicusername|epicuserid)=[^&\s]*").expect("valid regex")
-});
+static SECRET_PARAM: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"(?i)\b(AUTH_PASSWORD|epicusername|epicuserid)=[^&\s]*");
 
 /// Quote a string for display in a POSIX shell command line.
 pub fn shell_quote(s: &str) -> String {
@@ -764,7 +763,10 @@ pub fn process_exe_path(pid: u32) -> Option<PathBuf> {
         fn drop(&mut self) {
             if !self.0.is_null() {
                 // SAFETY: `self.0` is an open process handle returned by `OpenProcess`.
-                unsafe { CloseHandle(self.0) };
+                #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
+                unsafe {
+                    CloseHandle(self.0)
+                };
             }
         }
     }
@@ -773,6 +775,7 @@ pub fn process_exe_path(pid: u32) -> Option<PathBuf> {
         return None;
     }
     // SAFETY: `OpenProcess` is safe to call for any PID; null indicates failure.
+    #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
     let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if raw.is_null() {
         return None;
@@ -782,10 +785,12 @@ pub fn process_exe_path(pid: u32) -> Option<PathBuf> {
     let mut stack_buf = [0u16; 512];
     let mut len = stack_buf.len() as u32;
     // SAFETY: `handle.0` is a valid process handle and `stack_buf` has `len` writable elements.
+    #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
     if unsafe { QueryFullProcessImageNameW(handle.0, 0, stack_buf.as_mut_ptr(), &mut len) } != 0 {
         return (len > 0).then(|| PathBuf::from(OsString::from_wide(&stack_buf[..len as usize])));
     }
     // SAFETY: reads the error code of the immediately preceding `QueryFullProcessImageNameW` call.
+    #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
     if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
         return None;
     }
@@ -795,6 +800,7 @@ pub fn process_exe_path(pid: u32) -> Option<PathBuf> {
         let mut heap_buf = vec![0u16; capacity];
         let mut heap_len = heap_buf.len() as u32;
         // SAFETY: `handle.0` is a valid process handle and `heap_buf` has `heap_len` writable elements.
+        #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
         if unsafe { QueryFullProcessImageNameW(handle.0, 0, heap_buf.as_mut_ptr(), &mut heap_len) }
             != 0
         {
@@ -802,6 +808,7 @@ pub fn process_exe_path(pid: u32) -> Option<PathBuf> {
                 .then(|| PathBuf::from(OsString::from_wide(&heap_buf[..heap_len as usize])));
         }
         // SAFETY: reads the error code of the immediately preceding `QueryFullProcessImageNameW` call.
+        #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
         if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
             return None;
         }
@@ -971,6 +978,7 @@ pub fn wait_pids_exit(pids: &[u32], timeout: Duration) -> bool {
             for pfd in &mut self.0 {
                 if pfd.fd >= 0 {
                     // SAFETY: each fd in this vector was returned by `pidfd_open` and has not been closed yet.
+                    #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
                     unsafe {
                         close(pfd.fd);
                     }
@@ -986,6 +994,7 @@ pub fn wait_pids_exit(pids: &[u32], timeout: Duration) -> bool {
             return false;
         };
         // SAFETY: `SYS_pidfd_open` takes `(pid_t, unsigned int)` and returns an owned file descriptor or -1 on error.
+        #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
         let fd = unsafe { syscall(SYS_pidfd_open, raw_pid, 0 as c_uint) };
         if fd < 0 {
             // ESRCH means a tracked PID already exited before `pidfd_open`;
@@ -1009,6 +1018,7 @@ pub fn wait_pids_exit(pids: &[u32], timeout: Duration) -> bool {
             break;
         }
         // SAFETY: `fds.0` holds valid open pollfds for `poll` with matching length.
+        #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
         let rc = unsafe { poll(fds.0.as_mut_ptr(), fds.0.len() as nfds_t, remaining_ms) };
         if rc < 0 {
             if Errno::last() == Errno::EINTR {
@@ -1022,6 +1032,7 @@ pub fn wait_pids_exit(pids: &[u32], timeout: Duration) -> bool {
         for pfd in &mut fds.0 {
             if pfd.fd >= 0 && (pfd.revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) != 0 {
                 // SAFETY: `pfd.fd` is an open pidfd owned by `fds` and is marked closed immediately.
+                #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
                 unsafe {
                     close(pfd.fd);
                 }
@@ -1060,6 +1071,7 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> Option<bool> {
     }
     // SAFETY: `SYS_pidfd_open` takes `(pid_t, unsigned int)` and returns an
     // owned file descriptor or -1 on error.
+    #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
     let fd = unsafe { syscall(SYS_pidfd_open, raw_pid, 0 as c_uint) };
     if fd < 0 {
         return if Errno::last() == Errno::ESRCH {
@@ -1073,6 +1085,7 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> Option<bool> {
     impl Drop for OwnedFd {
         fn drop(&mut self) {
             // SAFETY: `self.0` is an open file descriptor returned by `pidfd_open`.
+            #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
             unsafe {
                 close(self.0);
             }
@@ -1099,6 +1112,7 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> Option<bool> {
             None => i32::MAX,
         };
         // SAFETY: `pfd` is a valid single-element `pollfd` holding an open pidfd.
+        #[expect(unsafe_code, reason = "OS process handle and pidfd/poll FFI")]
         let rc = unsafe { poll(&mut pfd, 1 as nfds_t, remaining_ms) };
         if rc < 0 {
             if Errno::last() == Errno::EINTR {

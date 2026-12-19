@@ -16,6 +16,7 @@
       systems = [
         "x86_64-linux"
         "aarch64-linux"
+        "aarch64-darwin"
       ];
       forAllSystems =
         f:
@@ -43,14 +44,15 @@
       packages = forAllSystems (
         { pkgs, irori-unwrapped, ... }:
         let
-          inherit (pkgs.stdenv.hostPlatform) isx86_64;
+          inherit (pkgs.stdenv.hostPlatform) isLinux isx86_64;
+          withSteamRuntime = isLinux && isx86_64;
           irori = pkgs.callPackage ./nix/irori.nix { inherit irori-unwrapped; };
         in
         {
           inherit irori-unwrapped;
-          default = if isx86_64 then irori else irori-unwrapped;
+          default = if withSteamRuntime then irori else irori-unwrapped;
         }
-        // lib.optionalAttrs isx86_64 { inherit irori; }
+        // lib.optionalAttrs withSteamRuntime { inherit irori; }
       );
 
       devShells = forAllSystems (
@@ -60,6 +62,7 @@
           irori-unwrapped,
         }:
         let
+          inherit (pkgs.stdenv.hostPlatform) isLinux;
           devRust = rust.override (old: {
             extensions = (old.extensions or [ ]) ++ [
               "rust-analyzer"
@@ -68,29 +71,35 @@
           });
         in
         {
-          default = pkgs.mkShell {
-            inherit (irori-unwrapped) buildInputs;
-            packages = with pkgs; [
-              devRust
-              cargo-deny
-              cargo-machete
-              cargo-nextest
-              perl
-              pkg-config
-              procps
-              python3
-              xvfb-run
-            ];
-            # GPUI loads these at runtime
-            LD_LIBRARY_PATH = lib.makeLibraryPath (
-              with pkgs;
-              [
-                libGL
-                vulkan-loader
-                wayland
-              ]
-            );
-          };
+          default = pkgs.mkShell (
+            {
+              inherit (irori-unwrapped) buildInputs;
+              packages =
+                with pkgs;
+                [
+                  devRust
+                  cargo-deny
+                  cargo-machete
+                  cargo-nextest
+                  perl
+                  pkg-config
+                  procps
+                  python3
+                ]
+                ++ lib.optionals isLinux [ xvfb-run ];
+            }
+            // lib.optionalAttrs isLinux {
+              # GPUI loads these at runtime
+              LD_LIBRARY_PATH = lib.makeLibraryPath (
+                with pkgs;
+                [
+                  libGL
+                  vulkan-loader
+                  wayland
+                ]
+              );
+            }
+          );
         }
       );
     };

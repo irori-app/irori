@@ -820,5 +820,8 @@
   "bigpicture.welcome.title": "Bienvenue dans Irori",
   "bigpicture.when.days_ago": "il y a {count} jours",
   "bigpicture.when.today": "Aujourd’hui",
-  "bigpicture.when.yesterday": "Hier"
+  "bigpicture.when.yesterday": "Hier",
+  "bigpicture.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "bigpicture.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "bigpicture.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

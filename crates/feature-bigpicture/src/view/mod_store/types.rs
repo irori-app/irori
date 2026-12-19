@@ -10,6 +10,7 @@ use irori_services::workshop::WorkshopCard;
 use irori_ui::i18n::t;
 
 use crate::view::mod_store_detail::{format_bytes, format_count};
+use crate::view::row_helpers::cycle_slice;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ModSourceTab {
@@ -57,37 +58,32 @@ impl ModSourceTab {
     }
 
     pub fn step_for_game(self, delta: isize, is_steam: bool) -> Self {
-        let tabs = Self::visible_for_game(is_steam);
-        let ix = tabs.iter().position(|t| *t == self).unwrap_or(0) as isize;
-        let len = tabs.len() as isize;
-        tabs[(ix + delta).rem_euclid(len) as usize]
+        cycle_slice(Self::visible_for_game(is_steam), self, delta)
     }
 
     pub fn label(self) -> SharedString {
         match self {
             Self::All => t("bigpicture.mods.tab.all"),
             Self::Installed => t("bigpicture.mods.tab.installed"),
-            Self::Workshop => SharedString::from("Workshop"),
-            Self::Thunderstore => SharedString::from("Thunderstore"),
-            Self::GameBanana => SharedString::from("GameBanana"),
-            Self::Nexus => SharedString::from("Nexus"),
+            Self::Workshop => SharedString::new_static("Workshop"),
+            Self::Thunderstore => SharedString::new_static("Thunderstore"),
+            Self::GameBanana => SharedString::new_static("GameBanana"),
+            Self::Nexus => SharedString::new_static("Nexus"),
         }
     }
 }
 
 pub(crate) fn sort_label(sort: StoreModSort) -> SharedString {
-    match sort {
-        StoreModSort::Popular => t("bigpicture.mods.sort.popular"),
-        StoreModSort::Updated => t("bigpicture.mods.sort.updated"),
-        StoreModSort::Downloads => t("bigpicture.mods.sort.downloads"),
-        StoreModSort::Endorsements => t("bigpicture.mods.sort.endorsements"),
-    }
+    t(match sort {
+        StoreModSort::Popular => "bigpicture.mods.sort.popular",
+        StoreModSort::Updated => "bigpicture.mods.sort.updated",
+        StoreModSort::Downloads => "bigpicture.mods.sort.downloads",
+        StoreModSort::Endorsements => "bigpicture.mods.sort.endorsements",
+    })
 }
 
 pub(crate) fn next_sort(sort: StoreModSort) -> StoreModSort {
-    let all = StoreModSort::ALL;
-    let ix = all.iter().position(|s| *s == sort).unwrap_or(0);
-    all[(ix + 1) % all.len()]
+    cycle_slice(&StoreModSort::ALL, sort, 1)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -95,6 +91,29 @@ pub(crate) enum ModStoreFocus {
     #[default]
     Games,
     Mods,
+}
+
+pub(crate) fn format_version(v: &str) -> String {
+    if v.starts_with(['v', 'V']) {
+        v.to_string()
+    } else {
+        format!("v{v}")
+    }
+}
+
+fn push_version(parts: &mut Vec<String>, version: Option<&str>) {
+    if let Some(v) = version.filter(|s| !s.is_empty()) {
+        parts.push(format_version(v));
+    }
+}
+
+pub(crate) fn push_stat_counts(parts: &mut Vec<String>, downloads: u64, likes: u64) {
+    if downloads > 0 {
+        parts.push(format!("↓ {}", format_count(downloads)));
+    }
+    if likes > 0 {
+        parts.push(format!("★ {}", format_count(likes)));
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -164,31 +183,14 @@ impl ModCardEntry {
         if !self.author().is_empty() {
             parts.push(self.author().to_string());
         }
-        match self {
+        let (downloads, likes) = match self {
             Self::Store(c) => {
-                if let Some(v) = c.version.as_deref().filter(|s| !s.is_empty()) {
-                    parts.push(if v.starts_with('v') || v.starts_with('V') {
-                        v.to_string()
-                    } else {
-                        format!("v{v}")
-                    });
-                }
-                if c.downloads > 0 {
-                    parts.push(format!("↓ {}", format_count(c.downloads)));
-                }
-                if c.likes > 0 {
-                    parts.push(format!("★ {}", format_count(c.likes)));
-                }
+                push_version(&mut parts, c.version.as_deref());
+                (c.downloads, c.likes)
             }
-            Self::Workshop(c) => {
-                if c.subscriptions > 0 {
-                    parts.push(format!("↓ {}", format_count(u64::from(c.subscriptions))));
-                }
-                if c.votes_up > 0 {
-                    parts.push(format!("★ {}", format_count(u64::from(c.votes_up))));
-                }
-            }
-        }
+            Self::Workshop(c) => (u64::from(c.subscriptions), u64::from(c.votes_up)),
+        };
+        push_stat_counts(&mut parts, downloads, likes);
         parts.join(" · ")
     }
 
@@ -253,30 +255,23 @@ impl InstalledModEntry {
 
     pub(crate) fn meta_line(&self) -> String {
         let mut parts = Vec::new();
-        match self {
+        let size = match self {
             Self::Local { entry, .. } => {
-                if let Some(author) = entry.author.as_deref().filter(|s| !s.is_empty()) {
-                    parts.push(author.to_string());
+                if let Some(a) = entry.author.as_deref().filter(|s| !s.is_empty()) {
+                    parts.push(a.to_string());
                 }
-                if let Some(v) = entry.version.as_deref().filter(|s| !s.is_empty()) {
-                    parts.push(if v.starts_with('v') || v.starts_with('V') {
-                        v.to_string()
-                    } else {
-                        format!("v{v}")
-                    });
-                }
-                if entry.size > 0 {
-                    parts.push(format_bytes(entry.size));
-                }
+                push_version(&mut parts, entry.version.as_deref());
+                entry.size
             }
             Self::Workshop(card) => {
                 if !card.author.is_empty() {
                     parts.push(card.author.clone());
                 }
-                if card.file_size > 0 {
-                    parts.push(format_bytes(card.file_size));
-                }
+                card.file_size
             }
+        };
+        if size > 0 {
+            parts.push(format_bytes(size));
         }
         parts.join(" · ")
     }

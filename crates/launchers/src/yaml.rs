@@ -103,7 +103,12 @@ impl Parser {
             if line.indent != indent || !is_seq_item(&line.text) {
                 break;
             }
-            let rest = line.text[1..].trim_start().to_string();
+            let rest = line
+                .text
+                .strip_prefix('-')
+                .unwrap_or_default()
+                .trim_start()
+                .to_string();
             if rest.is_empty() {
                 self.pos += 1;
                 items.push(self.child(indent));
@@ -193,14 +198,17 @@ fn split_key(text: &str) -> Option<(String, String)> {
     }
     let (key, after) = match text.chars().next()? {
         q @ ('"' | '\'') => {
-            let end = text[1..].find(q)? + 1;
-            (scalar(&text[..=end]), text[end + 1..].trim_start())
+            let end = text.get(1..)?.find(q)? + 1;
+            (scalar(text.get(..=end)?), text.get(end + 1..)?.trim_start())
         }
         _ => {
             let bytes = text.as_bytes();
             let colon = (0..bytes.len())
                 .find(|&i| bytes[i] == b':' && (i + 1 == bytes.len() || bytes[i + 1] == b' '))?;
-            (text[..colon].trim_end().to_string(), &text[colon..])
+            (
+                text.get(..colon)?.trim_end().to_string(),
+                text.get(colon..)?,
+            )
         }
     };
     let value = after.strip_prefix(':')?;
@@ -213,12 +221,12 @@ fn split_key(text: &str) -> Option<(String, String)> {
 /// A scalar's text with its quotes and escapes resolved.
 fn scalar(raw: &str) -> String {
     let raw = raw.trim();
-    if raw.len() >= 2 && raw.starts_with('\'') && raw.ends_with('\'') {
-        return raw[1..raw.len() - 1].replace("''", "'");
+    if let Some(inner) = raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+        return inner.replace("''", "'");
     }
-    if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
+    if let Some(inner) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
         let mut out = String::new();
-        let mut chars = raw[1..raw.len() - 1].chars();
+        let mut chars = inner.chars();
         while let Some(c) = chars.next() {
             if c != '\\' {
                 out.push(c);

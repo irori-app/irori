@@ -10,6 +10,11 @@
 //! `CM_Disable_DevNode` without `CM_DISABLE_PERSIST` lasts until the next
 //! restart at most.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 DXGI and setup API GPU enumeration FFI")
+)]
+
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::{Context as _, Result, anyhow, bail};

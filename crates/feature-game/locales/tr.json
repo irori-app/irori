@@ -1083,5 +1083,8 @@
   "game.windows_file.uri_failed": "“{link}” açılamadı",
   "game.windows_file.uri_no_games": "Wine prefix’i bulunamadı. Bağlantıları bir prefix’te açmak için bir Windows oyunu yükleyin veya Oyun ekle ile ekleyin.",
   "game.windows_file.uri_started": "“{link}”, {prefix} içinde açıldı",
-  "game.windows_file.uri_title": "Bağlantı aç"
+  "game.windows_file.uri_title": "Bağlantı aç",
+  "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
 }

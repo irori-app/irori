@@ -19,28 +19,68 @@ pub(super) fn available_sources_for(
     has_sgdb: bool,
     has_igdb: bool,
 ) -> Vec<FetchSource> {
-    if emulated {
-        let mut options = vec![FetchSource::All, FetchSource::Libretro];
-        if has_launchbox {
-            options.push(FetchSource::LaunchBox);
-        }
-        if has_sgdb {
-            options.push(FetchSource::SteamGridDb);
-        }
-        if has_igdb {
-            options.push(FetchSource::Igdb);
-        }
-        options.push(FetchSource::Steam);
-        options
+    let list: &[(bool, FetchSource)] = if emulated {
+        &[
+            (true, FetchSource::All),
+            (true, FetchSource::Libretro),
+            (has_launchbox, FetchSource::LaunchBox),
+            (has_sgdb, FetchSource::SteamGridDb),
+            (has_igdb, FetchSource::Igdb),
+            (true, FetchSource::Steam),
+        ]
     } else {
-        let mut options = vec![FetchSource::All, FetchSource::Steam];
-        if has_igdb {
-            options.push(FetchSource::Igdb);
-        }
-        if has_sgdb {
-            options.push(FetchSource::SteamGridDb);
-        }
-        options
+        &[
+            (true, FetchSource::All),
+            (true, FetchSource::Steam),
+            (has_igdb, FetchSource::Igdb),
+            (has_sgdb, FetchSource::SteamGridDb),
+        ]
+    };
+    list.iter().filter_map(|&(on, s)| on.then_some(s)).collect()
+}
+
+fn libretro_art_slots(hit: &libretro_thumbs::ThumbMatch) -> [Option<FetchedArt>; 6] {
+    [
+        hit.boxart_url
+            .clone()
+            .map(|u| FetchedArt::new(u, "Libretro")),
+        None,
+        None,
+        hit.banner_url
+            .clone()
+            .map(|u| FetchedArt::new(u, "Libretro")),
+        hit.logo_url.clone().map(|u| FetchedArt::new(u, "Libretro")),
+        None,
+    ]
+}
+
+fn parse_year(release_date: Option<&str>) -> Option<u32> {
+    release_date?.get(..4)?.parse().ok()
+}
+
+fn apply_steam_meta(bundle: &mut ResolvedBundle, m: SteamAppMetadata) {
+    bundle.year = parse_year(m.release_date.as_deref()).or(bundle.year);
+    bundle.developer = m.developer;
+    bundle.publisher = m.publisher;
+    bundle.genres = m.genres;
+    bundle.release_date = m.release_date;
+}
+
+fn dot_label(prefix: &str, suffix: Option<&str>) -> String {
+    match suffix {
+        Some(s) => format!("{prefix} · {s}"),
+        None => prefix.to_owned(),
+    }
+}
+
+fn steam_candidate(app_id: u32, title: String, cover_url: String) -> Candidate {
+    Candidate {
+        source: FetchSource::Steam,
+        title,
+        subtitle: Some(format!("Steam #{app_id}")),
+        thumb_url: Some(cover_url),
+        steam_app_id: Some(app_id),
+        ..Default::default()
     }
 }
 
@@ -54,45 +94,14 @@ pub(super) fn build_libretro_bundle(
     let title = m
         .as_ref()
         .map_or(fallback_title, |x| x.display_title.clone());
-    let cover = m
-        .as_ref()
-        .and_then(|x| x.boxart_url.clone())
-        .map(|url| FetchedArt {
-            url,
-            source: "Libretro",
-        });
-    let bg = m
-        .as_ref()
-        .and_then(|x| x.banner_url.clone())
-        .map(|url| FetchedArt {
-            url,
-            source: "Libretro",
-        });
-    let logo = m
-        .as_ref()
-        .and_then(|x| x.logo_url.clone())
-        .map(|url| FetchedArt {
-            url,
-            source: "Libretro",
-        });
-    let mut art: [Option<FetchedArt>; 6] = [cover, None, None, bg, logo, None];
+    let mut art = m.as_ref().map(libretro_art_slots).unwrap_or_default();
     fill_missing_art(&mut art, sgdb_art);
-    let source_label = match subtitle {
-        Some(sub) => format!("Libretro · {sub}"),
-        None => "Libretro".to_owned(),
-    };
     ResolvedBundle {
         title,
-        year: None,
-        developer: None,
-        publisher: None,
-        genres: Vec::new(),
-        release_date: None,
-        steam_app_id: None,
-        igdb_id: None,
         rom_system,
-        source_label,
+        source_label: dot_label("Libretro", subtitle.as_deref()),
         art,
+        ..Default::default()
     }
 }
 
@@ -126,48 +135,32 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
     } = params;
 
     let system_info = rom_system.as_deref().and_then(irori_engines::systems::get);
-
-    let want_libretro = emulated
-        && system_info.is_some_and(|s| !s.libretro.is_empty())
-        && matches!(source, FetchSource::All | FetchSource::Libretro);
-    let want_launchbox = emulated
-        && has_launchbox
-        && rom_system.is_some()
-        && emulation_store.is_some()
-        && matches!(source, FetchSource::All | FetchSource::LaunchBox);
-    let want_steam = matches!(source, FetchSource::All | FetchSource::Steam);
-    let want_igdb = igdb_on && matches!(source, FetchSource::All | FetchSource::Igdb);
-    let want_sgdb =
-        sgdb_key.is_some() && matches!(source, FetchSource::All | FetchSource::SteamGridDb);
+    let want = |target| source == FetchSource::All || source == target;
 
     let libretro_fut = async {
-        if !want_libretro {
-            return Ok(Vec::new());
-        }
-        let Some(sys) = system_info else {
+        let Some(sys) = system_info
+            .filter(|s| emulated && !s.libretro.is_empty() && want(FetchSource::Libretro))
+        else {
             return Ok(Vec::new());
         };
         let hits = libretro_thumbs::search(&sys.libretro, &query, 12).await?;
-        Ok::<Vec<Candidate>, anyhow::Error>(
+        Ok::<_, anyhow::Error>(
             hits.into_iter()
                 .map(|m| {
                     let subtitle = match &m.region {
                         Some(region) => format!("{} · {region}", sys.short),
                         None => sys.name.clone(),
                     };
+                    let title = m.display_title.clone();
                     let thumb_url = m.boxart_url.clone().or_else(|| m.banner_url.clone());
                     Candidate {
                         source: FetchSource::Libretro,
-                        title: m.display_title.clone(),
-                        year: None,
+                        title,
                         subtitle: Some(subtitle),
                         thumb_url,
-                        steam_app_id: None,
-                        igdb_game: None,
-                        sgdb_id: None,
                         libretro_match: Some(m),
-                        launchbox_game: None,
                         rom_system: Some(sys.id.clone()),
+                        ..Default::default()
                     }
                 })
                 .collect(),
@@ -175,37 +168,34 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
     };
 
     let launchbox_fut = async {
-        if !want_launchbox {
-            return Ok(Vec::new());
-        }
-        let (Some(store), Some(sys_id)) = (emulation_store.as_ref(), rom_system.as_deref()) else {
+        let (Some(store), Some(sys_id)) = (
+            emulation_store
+                .as_ref()
+                .filter(|_| emulated && has_launchbox && want(FetchSource::LaunchBox)),
+            rom_system.as_deref(),
+        ) else {
             return Ok(Vec::new());
         };
         let sys_label = system_info.map_or(sys_id, |s| s.short.as_str());
         let games = store.search_launchbox_system(sys_id, &query).await?;
-        Ok::<Vec<Candidate>, anyhow::Error>(
+        Ok::<_, anyhow::Error>(
             games
                 .into_iter()
                 .take(12)
                 .map(|g| {
                     let first_box = g.boxes.first();
                     let thumb_url = first_box.map(irori_extras::launchbox::BoxArt::url);
-                    let subtitle = match first_box.and_then(|b| b.region.as_deref()) {
-                        Some(region) => format!("{sys_label} · {region}"),
-                        None => sys_label.to_owned(),
-                    };
+                    let subtitle =
+                        dot_label(sys_label, first_box.and_then(|b| b.region.as_deref()));
+                    let title = g.name.clone();
                     Candidate {
                         source: FetchSource::LaunchBox,
-                        title: g.name.clone(),
-                        year: None,
+                        title,
                         subtitle: Some(subtitle),
                         thumb_url,
-                        steam_app_id: None,
-                        igdb_game: None,
-                        sgdb_id: None,
-                        libretro_match: None,
                         launchbox_game: Some(g),
                         rom_system: Some(sys_id.to_owned()),
+                        ..Default::default()
                     }
                 })
                 .collect(),
@@ -213,97 +203,57 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
     };
 
     let steam_fut = async {
-        if !want_steam {
+        if !want(FetchSource::Steam) {
             return Ok(Vec::new());
         }
-        let mut out = Vec::new();
         if let Some(id) = query.trim().parse::<u32>().ok().filter(|&n| n > 0) {
             let art = wiki::resolve_steam_artwork_in(u64::from(id), &language).await;
             let title = art.name.unwrap_or_else(|| format!("App {id}"));
-            out.push(Candidate {
-                source: FetchSource::Steam,
-                title,
-                year: None,
-                subtitle: Some(format!("Steam #{id}")),
-                thumb_url: Some(art.cover_url),
-                steam_app_id: Some(id),
-                igdb_game: None,
-                sgdb_id: None,
-                libretro_match: None,
-                launchbox_game: None,
-                rom_system: None,
-            });
-            return Ok(out);
+            return Ok(vec![steam_candidate(id, title, art.cover_url)]);
         }
         let matches = wiki::search_steam_artwork_in(&query, &language).await?;
-        for m in matches.into_iter().take(12) {
-            if let Ok(app_id) = u32::try_from(m.app_id) {
-                out.push(Candidate {
-                    source: FetchSource::Steam,
-                    title: m.name,
-                    year: None,
-                    subtitle: Some(format!("Steam #{app_id}")),
-                    thumb_url: Some(m.cover_url),
-                    steam_app_id: Some(app_id),
-                    igdb_game: None,
-                    sgdb_id: None,
-                    libretro_match: None,
-                    launchbox_game: None,
-                    rom_system: None,
-                });
-            }
-        }
+        let mut out: Vec<Candidate> = matches
+            .into_iter()
+            .take(12)
+            .filter_map(|m| {
+                Some(steam_candidate(
+                    u32::try_from(m.app_id).ok()?,
+                    m.name,
+                    m.cover_url,
+                ))
+            })
+            .collect();
         if let Some(app_id) = linked_app
             && !out.iter().any(|c| c.steam_app_id == Some(app_id))
         {
             let art = wiki::resolve_steam_artwork_in(u64::from(app_id), &language).await;
             let title = art.name.unwrap_or_else(|| query.clone());
-            out.insert(
-                0,
-                Candidate {
-                    source: FetchSource::Steam,
-                    title,
-                    year: None,
-                    subtitle: Some(format!("Steam #{app_id}")),
-                    thumb_url: Some(art.cover_url),
-                    steam_app_id: Some(app_id),
-                    igdb_game: None,
-                    sgdb_id: None,
-                    libretro_match: None,
-                    launchbox_game: None,
-                    rom_system: None,
-                },
-            );
+            out.insert(0, steam_candidate(app_id, title, art.cover_url));
         }
-        Ok::<Vec<Candidate>, anyhow::Error>(out)
+        Ok::<_, anyhow::Error>(out)
     };
 
     let igdb_fut = async {
-        if !want_igdb {
+        if !(igdb_on && want(FetchSource::Igdb)) {
             return Ok(Vec::new());
         }
         let games = b.search_igdb(&query).await?;
-        Ok::<Vec<Candidate>, anyhow::Error>(
+        Ok::<_, anyhow::Error>(
             games
                 .into_iter()
                 .take(8)
                 .map(|g| {
+                    let (title, year) = (g.name.clone(), g.release_year());
                     let subtitle = (!g.developers.is_empty()).then(|| g.developers.join(", "));
-                    let thumb = g.cover_url(ImageSize::CoverBig);
-                    let year = g.release_year();
-                    let title = g.name.clone();
+                    let thumb_url = g.cover_url(ImageSize::CoverBig);
                     Candidate {
                         source: FetchSource::Igdb,
                         title,
                         year,
                         subtitle,
-                        thumb_url: thumb,
-                        steam_app_id: None,
+                        thumb_url,
                         igdb_game: Some(g),
-                        sgdb_id: None,
-                        libretro_match: None,
-                        launchbox_game: None,
-                        rom_system: None,
+                        ..Default::default()
                     }
                 })
                 .collect(),
@@ -311,14 +261,11 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
     };
 
     let sgdb_fut = async {
-        if !want_sgdb {
-            return Ok(Vec::new());
-        }
-        let Some(key) = sgdb_key.as_ref() else {
+        let Some(key) = sgdb_key.as_ref().filter(|_| want(FetchSource::SteamGridDb)) else {
             return Ok(Vec::new());
         };
         let games = steamgrid::search_games(key, &query).await?;
-        Ok::<Vec<Candidate>, anyhow::Error>(
+        Ok::<_, anyhow::Error>(
             games
                 .into_iter()
                 .take(8)
@@ -329,13 +276,8 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
                         title: g.name,
                         year,
                         subtitle: Some(format!("SteamGridDB #{}", g.id)),
-                        thumb_url: None,
-                        steam_app_id: None,
-                        igdb_game: None,
                         sgdb_id: Some(g.id),
-                        libretro_match: None,
-                        launchbox_game: None,
-                        rom_system: None,
+                        ..Default::default()
                     }
                 })
                 .collect(),
@@ -357,9 +299,7 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
         match res {
             Ok(mut items) => out.append(&mut items),
             Err(e) => {
-                if first_err.is_none() {
-                    first_err = Some(e);
-                }
+                first_err.get_or_insert(e);
             }
         }
     }
@@ -372,28 +312,27 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
 }
 
 async fn fetch_sgdb_slots(key: &ApiKey, game_id: u64) -> [Option<FetchedArt>; 6] {
-    let f_cover = ArtKind::Cover.filter();
-    let f_square = ArtKind::Square.filter();
-    let f_wide = ArtKind::Wide.filter();
-    let f_bg = ArtKind::Background.filter();
-    let f_logo = ArtKind::Logo.filter();
-    let f_icon = ArtKind::Icon.filter();
-
+    let (f_cov, f_sq, f_wide, f_bg, f_logo, f_icon) = (
+        ArtKind::Cover.filter(),
+        ArtKind::Square.filter(),
+        ArtKind::Wide.filter(),
+        ArtKind::Background.filter(),
+        ArtKind::Logo.filter(),
+        ArtKind::Icon.filter(),
+    );
     let (cover, square, wide, hero, logo, icon) = futures::join!(
-        steamgrid::grids(key, game_id, &f_cover),
-        steamgrid::grids(key, game_id, &f_square),
+        steamgrid::grids(key, game_id, &f_cov),
+        steamgrid::grids(key, game_id, &f_sq),
         steamgrid::grids(key, game_id, &f_wide),
         steamgrid::heroes(key, game_id, &f_bg),
         steamgrid::logos(key, game_id, &f_logo),
         steamgrid::icons(key, game_id, &f_icon),
     );
     let pick = |res: anyhow::Result<Vec<steamgrid::SgdbImage>>| {
-        res.ok()
-            .and_then(|v| v.into_iter().next())
-            .map(|img| FetchedArt {
-                url: img.url,
-                source: "SGDB",
-            })
+        res.ok()?
+            .into_iter()
+            .next()
+            .map(|img| FetchedArt::new(img.url, "SGDB"))
     };
     [
         pick(cover),
@@ -455,10 +394,7 @@ pub(super) async fn resolve_candidate(
             let cover = game
                 .as_ref()
                 .and_then(|g| g.boxes.first())
-                .map(|box_art| FetchedArt {
-                    url: box_art.url(),
-                    source: "LaunchBox",
-                });
+                .map(|box_art| FetchedArt::new(box_art.url(), "LaunchBox"));
             let sys_libretro = candidate
                 .rom_system
                 .as_deref()
@@ -466,32 +402,12 @@ pub(super) async fn resolve_candidate(
                 .map(|s| s.libretro.as_str())
                 .filter(|s| !s.is_empty());
             let libretro_fut = async {
-                let Some(lr_sys) = sys_libretro else {
-                    return Default::default();
-                };
-                let Ok(hits) = libretro_thumbs::search(lr_sys, &title, 1).await else {
-                    return Default::default();
-                };
-                let Some(hit) = hits.into_iter().next() else {
-                    return Default::default();
-                };
-                [
-                    hit.boxart_url.map(|url| FetchedArt {
-                        url,
-                        source: "Libretro",
-                    }),
-                    None,
-                    None,
-                    hit.banner_url.map(|url| FetchedArt {
-                        url,
-                        source: "Libretro",
-                    }),
-                    hit.logo_url.map(|url| FetchedArt {
-                        url,
-                        source: "Libretro",
-                    }),
-                    None,
-                ]
+                let hit = libretro_thumbs::search(sys_libretro?, &title, 1)
+                    .await
+                    .ok()?
+                    .into_iter()
+                    .next()?;
+                Some(libretro_art_slots(&hit))
             };
             let (sgdb_art, libretro_art) = futures::join!(
                 resolve_sgdb_by_title(sgdb_key.as_ref(), &title),
@@ -499,23 +415,15 @@ pub(super) async fn resolve_candidate(
             );
             let mut art: [Option<FetchedArt>; 6] = [cover, None, None, None, None, None];
             fill_missing_art(&mut art, sgdb_art);
-            fill_missing_art(&mut art, libretro_art);
-            let source_label = match candidate.subtitle {
-                Some(sub) => format!("LaunchBox · {sub}"),
-                None => "LaunchBox".to_owned(),
-            };
+            if let Some(lr) = libretro_art {
+                fill_missing_art(&mut art, lr);
+            }
             Ok(ResolvedBundle {
                 title,
-                year: None,
-                developer: None,
-                publisher: None,
-                genres: Vec::new(),
-                release_date: None,
-                steam_app_id: None,
-                igdb_id: None,
                 rom_system: candidate.rom_system,
-                source_label,
+                source_label: dot_label("LaunchBox", candidate.subtitle.as_deref()),
                 art,
+                ..Default::default()
             })
         }
         FetchSource::Steam | FetchSource::All => {
@@ -527,46 +435,29 @@ pub(super) async fn resolve_candidate(
             );
             let meta: SteamAppMetadata = steam_meta.ok().flatten().unwrap_or_default();
             let title = if !meta.name.is_empty() {
-                meta.name
+                meta.name.clone()
             } else {
                 steam_art.name.unwrap_or(candidate.title)
             };
-            let year = meta
-                .release_date
-                .as_deref()
-                .and_then(|d| d.get(..4))
-                .and_then(|y| y.parse().ok());
             let mut art: [Option<FetchedArt>; 6] = [
-                Some(FetchedArt {
-                    url: steam_art.cover_url,
-                    source: "Steam",
-                }),
+                Some(FetchedArt::new(steam_art.cover_url, "Steam")),
                 None,
-                Some(FetchedArt {
-                    url: steam_art.header_url,
-                    source: "Steam",
-                }),
-                Some(FetchedArt {
-                    url: steam_art.hero_url,
-                    source: "Steam",
-                }),
+                Some(FetchedArt::new(steam_art.header_url, "Steam")),
+                Some(FetchedArt::new(steam_art.hero_url, "Steam")),
                 None,
                 None,
             ];
             fill_missing_art(&mut art, sgdb_art);
-            Ok(ResolvedBundle {
+            let mut bundle = ResolvedBundle {
                 title,
-                year,
-                developer: meta.developer,
-                publisher: meta.publisher,
-                genres: meta.genres,
-                release_date: meta.release_date,
                 steam_app_id: (app_id > 0).then_some(app_id),
-                igdb_id: None,
                 rom_system: candidate.rom_system,
                 source_label: format!("Steam #{app_id}"),
                 art,
-            })
+                ..Default::default()
+            };
+            apply_steam_meta(&mut bundle, meta);
+            Ok(bundle)
         }
         FetchSource::Igdb => {
             let g = candidate.igdb_game.unwrap_or_default();
@@ -574,19 +465,13 @@ pub(super) async fn resolve_candidate(
             let cover = g
                 .cover_url(ImageSize::Original)
                 .or_else(|| g.cover_url(ImageSize::CoverBig))
-                .map(|url| FetchedArt {
-                    url,
-                    source: "IGDB",
-                });
+                .map(|url| FetchedArt::new(url, "IGDB"));
             let bg = g
                 .artworks
                 .first()
                 .or_else(|| g.screenshots.first())
                 .and_then(|id| irori_extras::igdb::image_url(id, ImageSize::HD))
-                .map(|url| FetchedArt {
-                    url,
-                    source: "IGDB",
-                });
+                .map(|url| FetchedArt::new(url, "IGDB"));
             let mut art: [Option<FetchedArt>; 6] = [cover, None, None, bg, None, None];
             fill_missing_art(&mut art, sgdb_art);
             let join = |list: &[String]| {
@@ -604,11 +489,11 @@ pub(super) async fn resolve_candidate(
                 publisher: join(&g.publishers),
                 genres: g.genres,
                 release_date: g.release_date,
-                steam_app_id: None,
                 igdb_id: (g.id > 0).then_some(g.id),
                 rom_system: candidate.rom_system,
                 source_label: format!("IGDB #{}", g.id),
                 art,
+                ..Default::default()
             })
         }
         FetchSource::SteamGridDb => {
@@ -627,43 +512,25 @@ pub(super) async fn resolve_candidate(
                 let hit = matches
                     .into_iter()
                     .find(|m| irori_services::search::fold(&m.name) == wanted)?;
-                let app_id = u32::try_from(hit.app_id).ok()?;
-                b.steam_app_metadata(app_id).await.ok().flatten()
+                b.steam_app_metadata(u32::try_from(hit.app_id).ok()?)
+                    .await
+                    .ok()
+                    .flatten()
             };
             let (art, steam_meta) = futures::join!(sgdb_fut, steam_fut);
-            let (developer, publisher, genres, release_date, steam_app_id, year) = match steam_meta
-            {
-                Some(m) => {
-                    let y = m
-                        .release_date
-                        .as_deref()
-                        .and_then(|d| d.get(..4))
-                        .and_then(|s| s.parse().ok())
-                        .or(candidate.year);
-                    (
-                        m.developer,
-                        m.publisher,
-                        m.genres,
-                        m.release_date,
-                        Some(m.app_id),
-                        y,
-                    )
-                }
-                None => (None, None, Vec::new(), None, None, candidate.year),
-            };
-            Ok(ResolvedBundle {
+            let mut bundle = ResolvedBundle {
                 title: candidate.title,
-                year,
-                developer,
-                publisher,
-                genres,
-                release_date,
-                steam_app_id,
-                igdb_id: None,
+                year: candidate.year,
                 rom_system: candidate.rom_system,
                 source_label: format!("SteamGridDB #{gid}"),
                 art,
-            })
+                ..Default::default()
+            };
+            if let Some(m) = steam_meta {
+                bundle.steam_app_id = Some(m.app_id);
+                apply_steam_meta(&mut bundle, m);
+            }
+            Ok(bundle)
         }
     }
 }

@@ -53,6 +53,7 @@ pub fn generate_shared_key(
     shared_key_material[offset..offset + context.len()].copy_from_slice(context);
     offset += context.len();
 
+    #[expect(clippy::expect_used, reason = "key bit length fits in u32")]
     let key_bit_length = u32::try_from(key_length * 8).expect("key bit length fits in u32");
     shared_key_material[offset..offset + 4].copy_from_slice(&key_bit_length.to_be_bytes());
 
@@ -70,6 +71,7 @@ pub fn generate_shared_key(
 
         type HmacSha256 = Hmac<Sha256>;
 
+        #[expect(clippy::expect_used, reason = "HMAC-SHA256 accepts keys of any size")]
         let mut hmac =
             HmacSha256::new_from_slice(in_key).expect("HMAC-SHA256 accepts keys of any size");
         hmac.update(&shared_key_material[..offset]);
@@ -109,6 +111,7 @@ pub fn sign_xml(
 
     kmgr.add_key(bergshamra::Key::new(key, bergshamra::KeyUsage::Sign));
     let ctx = bergshamra::DsigContext::new(kmgr).with_strict_verification(false);
+    #[expect(clippy::expect_used, reason = "canonicalized XML is valid UTF-8")]
     let signed = bergshamra::sign(
         &ctx,
         std::str::from_utf8(&min_xml).expect("canonicalized XML is valid UTF-8"),
@@ -128,7 +131,10 @@ pub fn decrypt_soap_encrypted_data<T: serde::de::DeserializeOwned>(
         .reference
         .uri;
 
-    let nonce = nonces.get(&id[1..]).ok_or(rst::RSTError::MissingNonce)?;
+    let nonce = id
+        .get(1..)
+        .and_then(|key| nonces.get(key))
+        .ok_or(rst::RSTError::MissingNonce)?;
     let nonce = BASE64_STANDARD.decode(nonce)?;
     let key = signature.hmac_key(&nonce).ok_or(rst::RSTError::HmacKey)?;
     let cipher_value = BASE64_STANDARD.decode(encrypted_data.cipher_data.cipher_value)?;

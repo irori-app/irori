@@ -43,13 +43,9 @@ impl BigPictureView {
         } else {
             PerfTab::Hud
         };
-        let running_candidate = running.first().map(|id| {
-            let title = self
-                .find_game(id)
-                .map(|g| g.title.clone())
-                .unwrap_or_else(|| id.app_name.to_string());
-            (id.clone(), title)
-        });
+        let running_candidate = running
+            .first()
+            .map(|id| (id.clone(), self.game_title_or_id(id)));
         let focused_candidate = self.focused_game().map(|g| (g.id(), g.title.clone()));
         let candidate = explicit_game
             .clone()
@@ -59,6 +55,20 @@ impl BigPictureView {
             Some((id, title)) => PerfScope::Game(id, title),
             None => PerfScope::Global,
         };
+        self.spawn_perf_studio_state(tab, scope, candidate, None, cx);
+        self.overlay = Some(Overlay::PerfStudio);
+        cx.notify();
+    }
+
+    pub(crate) fn spawn_perf_studio_state(
+        &mut self,
+        tab: PerfTab,
+        scope: PerfScope,
+        candidate: Option<(GameId, String)>,
+        guard_id: Option<GameId>,
+        cx: &mut Context<Self>,
+    ) {
+        let backend = irori_ui::backend(cx);
         let initial_game_settings = candidate.as_ref().and_then(|(id, _)| {
             let app = models(cx).settings.read(cx).app.clone();
             backend
@@ -88,23 +98,28 @@ impl BigPictureView {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut() {
-                    st.vkbasalt_status = vk_status;
-                    st.frame_gen_status = fg_status;
-                    if let Some(gs) = game_settings
-                        && st.game_settings.is_none()
-                    {
-                        st.game_settings = Some(gs);
-                    }
-                    this.recompute_steam_sync_status(cx);
-                    cx.notify();
+                let Some(st) = this.perf_studio.as_mut() else {
+                    return;
+                };
+                if guard_id
+                    .as_ref()
+                    .is_some_and(|id| st.scope.game_id() != Some(id))
+                {
+                    return;
                 }
+                st.vkbasalt_status = vk_status;
+                st.frame_gen_status = fg_status;
+                if let Some(gs) = game_settings
+                    && st.game_settings.is_none()
+                {
+                    st.game_settings = Some(gs);
+                }
+                this.recompute_steam_sync_status(cx);
+                cx.notify();
             });
         }));
         self.perf_studio = Some(state);
-        self.overlay = Some(Overlay::PerfStudio);
         self.refresh_perf_game_probes(cx);
-        cx.notify();
     }
 
     pub(crate) fn close_perf_studio(&mut self, cx: &mut Context<Self>) {
@@ -167,37 +182,11 @@ impl BigPictureView {
                 rows
             }
             PerfTab::PostFx => {
-                if !cfg!(target_os = "linux") {
-                    return rows;
-                }
-                rows.push(PerfRow::VkBasaltEnabled);
-                if snap.vkbasalt.enabled {
-                    rows.extend([
-                        PerfRow::VkCas,
-                        PerfRow::VkFxaa,
-                        PerfRow::VkSmaa,
-                        PerfRow::VkDls,
-                    ]);
-                    for spec in SHADER_PACKS {
-                        rows.push(PerfRow::ShaderPack(spec.id));
-                    }
-                    for fx in &st.vkbasalt_status.fx_effects {
-                        rows.push(PerfRow::FxShader(fx.clone()));
-                    }
-                }
+                push_postfx_rows(&mut rows, &snap, st);
                 rows
             }
             PerfTab::Upscaling => {
-                if cfg!(target_os = "linux") {
-                    rows.push(PerfRow::GamescopeEnabled);
-                    if snap.gamescope.is_enabled() {
-                        rows.push(PerfRow::GamescopeUpscale);
-                        if snap.gamescope.enable_upscaling {
-                            rows.push(PerfRow::GamescopeResolution);
-                        }
-                        rows.extend([PerfRow::GamescopeHdr, PerfRow::GamescopeWindow]);
-                    }
-                }
+                push_gamescope_rows(&mut rows, &snap, false);
                 rows.extend([
                     PerfRow::OptiDx12Upscaler,
                     PerfRow::OptiDx11Upscaler,
@@ -286,17 +275,7 @@ impl BigPictureView {
                 rows
             }
             OptionsTab::DisplayScaling => {
-                // 1. Gamescope (Linux)
-                if cfg!(target_os = "linux") {
-                    rows.push(PerfRow::GamescopeEnabled);
-                    if snap.gamescope.is_enabled() && has_gamescope_bin() {
-                        rows.push(PerfRow::GamescopeUpscale);
-                        if snap.gamescope.enable_upscaling {
-                            rows.push(PerfRow::GamescopeResolution);
-                        }
-                        rows.extend([PerfRow::GamescopeHdr, PerfRow::GamescopeWindow]);
-                    }
-                }
+                push_gamescope_rows(&mut rows, &snap, true);
 
                 // 2. OptiScaler (Windows / Proton games)
                 if can_optiscaler {
@@ -348,24 +327,7 @@ impl BigPictureView {
                 rows
             }
             OptionsTab::PostFx => {
-                if !cfg!(target_os = "linux") {
-                    return rows;
-                }
-                rows.push(PerfRow::VkBasaltEnabled);
-                if snap.vkbasalt.enabled {
-                    rows.extend([
-                        PerfRow::VkCas,
-                        PerfRow::VkFxaa,
-                        PerfRow::VkSmaa,
-                        PerfRow::VkDls,
-                    ]);
-                    for spec in SHADER_PACKS {
-                        rows.push(PerfRow::ShaderPack(spec.id));
-                    }
-                    for fx in &st.vkbasalt_status.fx_effects {
-                        rows.push(PerfRow::FxShader(fx.clone()));
-                    }
-                }
+                push_postfx_rows(&mut rows, &snap, st);
                 rows
             }
             OptionsTab::Manage | OptionsTab::Compatibility | OptionsTab::Saves => rows,
@@ -440,9 +402,7 @@ impl BigPictureView {
             _ => return,
         }
         if let Some(st) = self.perf_studio.as_mut() {
-            let msg = (t("bigpicture.perf.reset_done"), false);
-            st.status_msg = Some(msg.clone());
-            st.pending_toast = Some(msg);
+            st.set_toast(t("bigpicture.perf.reset_done"), false);
         }
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         cx.notify();
@@ -508,15 +468,13 @@ impl BigPictureView {
                     st.status_msg = None;
                 }
             }
-            GamepadInput::Up => {
+            GamepadInput::Up | GamepadInput::Down => {
                 if let Some(st) = self.perf_studio.as_mut() {
-                    st.ix = st.ix.saturating_sub(1);
-                    st.scroll.scroll_to_item(st.ix);
-                }
-            }
-            GamepadInput::Down => {
-                if let Some(st) = self.perf_studio.as_mut() {
-                    st.ix = (st.ix + 1).min(last);
+                    st.ix = if input == GamepadInput::Up {
+                        st.ix.saturating_sub(1)
+                    } else {
+                        (st.ix + 1).min(last)
+                    };
                     st.scroll.scroll_to_item(st.ix);
                 }
             }
@@ -621,5 +579,42 @@ impl BigPictureView {
             st.status_msg = Some((t("bigpicture.perf.reset_done"), false));
         }
         cx.notify();
+    }
+}
+
+fn push_gamescope_rows(rows: &mut Vec<PerfRow>, snap: &PerfSnapshot, require_bin: bool) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    rows.push(PerfRow::GamescopeEnabled);
+    if snap.gamescope.is_enabled() && (!require_bin || has_gamescope_bin()) {
+        rows.push(PerfRow::GamescopeUpscale);
+        if snap.gamescope.enable_upscaling {
+            rows.push(PerfRow::GamescopeResolution);
+        }
+        rows.extend([PerfRow::GamescopeHdr, PerfRow::GamescopeWindow]);
+    }
+}
+
+fn push_postfx_rows(rows: &mut Vec<PerfRow>, snap: &PerfSnapshot, st: &PerfStudioState) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    rows.push(PerfRow::VkBasaltEnabled);
+    if snap.vkbasalt.enabled {
+        rows.extend([
+            PerfRow::VkCas,
+            PerfRow::VkFxaa,
+            PerfRow::VkSmaa,
+            PerfRow::VkDls,
+        ]);
+        rows.extend(SHADER_PACKS.iter().map(|spec| PerfRow::ShaderPack(spec.id)));
+        rows.extend(
+            st.vkbasalt_status
+                .fx_effects
+                .iter()
+                .cloned()
+                .map(PerfRow::FxShader),
+        );
     }
 }

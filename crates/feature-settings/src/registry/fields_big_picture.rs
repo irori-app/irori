@@ -2,17 +2,19 @@
 
 use super::options::{BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS};
 use super::types::{
-    FieldKind::{Choice, Text, Toggle},
+    FieldKind::{self, Choice, Text, Toggle},
     FieldSection::General,
     FieldSpec, TextKind, app,
 };
 
+const fn bp(p: &'static str, l: &'static str, k: FieldKind) -> FieldSpec {
+    app(p, l, General, "settings.group.big_picture", k)
+}
+
 pub(super) const FIELDS: &[FieldSpec] = &[
-    app(
+    bp(
         "iroriUi.bigPictureScale",
         "settings.field.ui_big_picture_scale.label",
-        General,
-        "settings.group.big_picture",
         Choice(BIG_PICTURE_SCALE),
     )
     .tooltip("settings.field.ui_big_picture_scale.tip")
@@ -24,20 +26,16 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "scale",
         "steam deck",
     ]),
-    app(
+    bp(
         "startInConsoleMode",
         "settings.field.start_in_console_mode.label",
-        General,
-        "settings.group.big_picture",
         Toggle,
     )
     .tooltip("settings.field.start_in_console_mode.tip")
     .keywords(&["console", "gamepad", "fullscreen", "big picture"]),
-    app(
+    bp(
         "iroriUi.bigPictureInGameMode",
         "settings.field.big_picture_in_game_mode.label",
-        General,
-        "settings.group.big_picture",
         Toggle,
     )
     .tooltip("settings.field.big_picture_in_game_mode.tip")
@@ -48,29 +46,23 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "console",
         "big picture",
     ]),
-    app(
+    bp(
         "iroriUi.bigPictureOnController",
         "settings.field.big_picture_on_controller.label",
-        General,
-        "settings.group.big_picture",
         Toggle,
     )
     .tooltip("settings.field.big_picture_on_controller.tip")
     .keywords(&["controller", "gamepad", "console", "big picture", "connect"]),
-    app(
+    bp(
         "iroriUi.bigPictureFullscreen",
         "settings.field.big_picture_fullscreen.label",
-        General,
-        "settings.group.big_picture",
         Toggle,
     )
     .tooltip("settings.field.big_picture_fullscreen.help")
     .keywords(&["fullscreen", "window", "console", "big picture"]),
-    app(
+    bp(
         "iroriBigPicture.sounds",
         "settings.field.nav_sounds.label",
-        General,
-        "settings.group.big_picture",
         Choice(NAV_SOUNDS),
     )
     .tooltip("settings.field.nav_sounds.help")
@@ -82,20 +74,16 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "navigation",
         "big picture",
     ]),
-    app(
+    bp(
         "iroriBigPicture.soundVolume",
         "settings.field.nav_sound_volume.label",
-        General,
-        "settings.group.big_picture",
         Text(TextKind::Number { min: 1, max: 100 }),
     )
     .tooltip("settings.field.nav_sound_volume.help")
     .keywords(&["sound", "volume", "loudness", "big picture"]),
-    app(
+    bp(
         "iroriBigPicture.idleMinutes",
         "settings.field.idle_minutes.label",
-        General,
-        "settings.group.big_picture",
         Text(TextKind::Number { min: 0, max: 1440 }),
     )
     .tooltip("settings.field.idle_minutes.help")
@@ -107,11 +95,9 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "dim",
         "big picture",
     ]),
-    app(
+    bp(
         "iroriBigPicture.idleScreen",
         "settings.field.idle_screen.label",
-        General,
-        "settings.group.big_picture",
         Choice(IDLE_SCREEN),
     )
     .tooltip("settings.field.idle_screen.tip")

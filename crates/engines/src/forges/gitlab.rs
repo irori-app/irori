@@ -51,7 +51,10 @@ pub(crate) fn api_url(host: &str, project: &str) -> Result<String> {
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub(crate) async fn fetch(
     engine_id: &str,
     host_cfg: &str,

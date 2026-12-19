@@ -1,17 +1,29 @@
 //! Asynchronous tool, shader pack, and OptiScaler install/remove actions for Performance Studio.
 
+use std::future::Future;
+use std::sync::Arc;
+
 use gpui_kit::{Context, SharedString};
+use irori_core::GameId;
 use irori_core::process::CancellationToken;
 use irori_services::frame_gen::FrameGenInstallKind;
 use irori_services::vkbasalt::ShaderPackId;
-use irori_ui::i18n::t_args;
+use irori_ui::i18n::{t, t_args};
 
+use super::super::PerfStudioState;
 use crate::view::BigPictureView;
 
+fn set_err_toast(st: &mut PerfStudioState, err: anyhow::Error) {
+    st.set_toast(SharedString::from(format!("{err:#}")), true);
+}
+
 impl BigPictureView {
-    pub(crate) fn install_perf_fg_tool(
+    fn spawn_perf_install<T: Send + 'static>(
         &mut self,
-        kind: FrameGenInstallKind,
+        busy_label: SharedString,
+        setup: impl FnOnce(&mut PerfStudioState),
+        work: impl Future<Output = T> + Send + 'static,
+        finish: impl FnOnce(&mut BigPictureView, &mut PerfStudioState, T, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         let Some(st) = self.perf_studio.as_mut() else {
@@ -20,37 +32,19 @@ impl BigPictureView {
         if st.busy_label.is_some() {
             return;
         }
-        let label = kind.label();
-        st.busy_label = Some(t_args("bigpicture.perf.installing", &[("name", label)]));
-        st.busy_fg = Some(kind);
+        st.busy_label = Some(busy_label);
         st.status_msg = None;
-        let b = irori_ui::backend(cx);
-        let task = b.clone().spawn(async move {
-            let res = b.install_frame_gen_tool(kind).await;
-            let fg_status = b.frame_gen_status().await;
-            (res, fg_status)
-        });
+        setup(st);
+        let task = irori_ui::backend(cx).spawn(work);
         st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((res, fg_status)) = task.await else {
+            let Ok(out) = task.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut() {
+                if let Some(mut st) = this.perf_studio.take() {
                     st.busy_label = None;
-                    st.busy_fg = None;
-                    st.frame_gen_status = fg_status;
-                    let msg = match res {
-                        Ok(tag) => (
-                            t_args(
-                                "bigpicture.perf.installed_ok",
-                                &[("name", label), ("ver", tag.as_str())],
-                            ),
-                            false,
-                        ),
-                        Err(err) => (SharedString::from(format!("{err:#}")), true),
-                    };
-                    st.status_msg = Some(msg.clone());
-                    st.pending_toast = Some(msg);
+                    finish(this, &mut st, out, cx);
+                    this.perf_studio = Some(st);
                     cx.notify();
                 }
             });
@@ -58,58 +52,80 @@ impl BigPictureView {
         cx.notify();
     }
 
-    pub(crate) fn install_perf_shader_pack(&mut self, pack: ShaderPackId, cx: &mut Context<Self>) {
-        let Some(st) = self.perf_studio.as_mut() else {
-            return;
-        };
-        if st.busy_label.is_some() {
-            return;
-        }
-        let name = pack.spec().name;
-        st.busy_label = Some(t_args("bigpicture.perf.installing", &[("name", name)]));
-        st.busy_pack = Some(pack);
-        st.status_msg = None;
+    pub(crate) fn install_perf_fg_tool(
+        &mut self,
+        kind: FrameGenInstallKind,
+        cx: &mut Context<Self>,
+    ) {
+        let label = kind.label();
         let b = irori_ui::backend(cx);
-        let task = b.clone().spawn(async move {
-            let res = b
-                .install_vkbasalt_shader_pack(
-                    pack,
-                    std::sync::Arc::new(|_| {}),
-                    CancellationToken::new(),
-                )
-                .await;
-            let vk_status = b.vkbasalt_status().await;
-            (res, vk_status)
-        });
-        st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((res, vk_status)) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut() {
-                    st.busy_label = None;
-                    st.busy_pack = None;
-                    st.vkbasalt_status = vk_status;
-                    let msg = match res {
-                        Ok(count) => {
-                            let c_str = count.to_string();
-                            (
-                                t_args(
-                                    "bigpicture.perf.pack_installed",
-                                    &[("name", name), ("count", c_str.as_str())],
-                                ),
-                                false,
-                            )
-                        }
-                        Err(err) => (SharedString::from(format!("{err:#}")), true),
-                    };
-                    st.status_msg = Some(msg.clone());
-                    st.pending_toast = Some(msg);
-                    cx.notify();
+        self.spawn_perf_install(
+            t_args("bigpicture.perf.installing", &[("name", label)]),
+            |st| st.busy_fg = Some(kind),
+            async move {
+                let res = b.install_frame_gen_tool(kind).await;
+                (res, b.frame_gen_status().await)
+            },
+            move |_, st, (res, fg_status), _| {
+                st.busy_fg = None;
+                st.frame_gen_status = fg_status;
+                match res {
+                    Ok(tag) => st.set_toast(
+                        t_args(
+                            "bigpicture.perf.installed_ok",
+                            &[("name", label), ("ver", tag.as_str())],
+                        ),
+                        false,
+                    ),
+                    Err(err) => set_err_toast(st, err),
                 }
-            });
-        }));
-        cx.notify();
+            },
+            cx,
+        );
+    }
+
+    fn run_shader_pack_op(&mut self, pack: ShaderPackId, installing: bool, cx: &mut Context<Self>) {
+        let name = pack.spec().name;
+        let busy_key = if installing {
+            "bigpicture.perf.installing"
+        } else {
+            "bigpicture.perf.uninstalling"
+        };
+        let done_key = if installing {
+            "bigpicture.perf.pack_installed"
+        } else {
+            "bigpicture.perf.pack_uninstalled"
+        };
+        let b = irori_ui::backend(cx);
+        self.spawn_perf_install(
+            t_args(busy_key, &[("name", name)]),
+            |st| st.busy_pack = Some(pack),
+            async move {
+                let res = if installing {
+                    b.install_vkbasalt_shader_pack(pack, Arc::new(|_| {}), CancellationToken::new())
+                        .await
+                } else {
+                    b.uninstall_vkbasalt_shader_pack(pack).await
+                };
+                (res, b.vkbasalt_status().await)
+            },
+            move |_, st, (res, vk_status), _| {
+                st.busy_pack = None;
+                st.vkbasalt_status = vk_status;
+                match res {
+                    Ok(count) => st.set_toast(
+                        t_args(done_key, &[("name", name), ("count", &count.to_string())]),
+                        false,
+                    ),
+                    Err(err) => set_err_toast(st, err),
+                }
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn install_perf_shader_pack(&mut self, pack: ShaderPackId, cx: &mut Context<Self>) {
+        self.run_shader_pack_op(pack, true, cx);
     }
 
     pub(crate) fn uninstall_perf_shader_pack(
@@ -117,50 +133,57 @@ impl BigPictureView {
         pack: ShaderPackId,
         cx: &mut Context<Self>,
     ) {
-        let Some(st) = self.perf_studio.as_mut() else {
+        self.run_shader_pack_op(pack, false, cx);
+    }
+
+    fn run_opti_op<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
+        &mut self,
+        busy_label: Option<SharedString>,
+        make_work: impl FnOnce(GameId, &PerfStudioState, &mut Context<Self>) -> F,
+        apply: impl FnOnce(&mut BigPictureView, &mut PerfStudioState, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self
+            .perf_studio
+            .as_ref()
+            .filter(|st| st.busy_label.is_none() && !st.opti_busy)
+            .and_then(|st| st.scope.game_id().cloned())
+        else {
             return;
         };
-        if st.busy_label.is_some() {
+        let clear_busy_label = busy_label.is_some();
+        let Some(st) = self.perf_studio.as_ref() else {
             return;
-        }
-        let name = pack.spec().name;
-        st.busy_label = Some(t_args("bigpicture.perf.uninstalling", &[("name", name)]));
-        st.busy_pack = Some(pack);
-        st.status_msg = None;
-        let b = irori_ui::backend(cx);
-        let task = b.clone().spawn(async move {
-            let res = b.uninstall_vkbasalt_shader_pack(pack).await;
-            let vk_status = b.vkbasalt_status().await;
-            (res, vk_status)
-        });
-        st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok((res, vk_status)) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut() {
-                    st.busy_label = None;
-                    st.busy_pack = None;
-                    st.vkbasalt_status = vk_status;
-                    let msg = match res {
-                        Ok(count) => {
-                            let c_str = count.to_string();
-                            (
-                                t_args(
-                                    "bigpicture.perf.pack_uninstalled",
-                                    &[("name", name), ("count", c_str.as_str())],
-                                ),
-                                false,
-                            )
+        };
+        let work = make_work(id.clone(), st, cx);
+        let task = irori_ui::backend(cx).spawn(work);
+        if let Some(st) = self.perf_studio.as_mut() {
+            st.opti_busy = true;
+            st.busy_label = busy_label;
+            st.status_msg = None;
+            st._install_task = Some(cx.spawn(async move |this, cx| {
+                let Ok(out) = task.await else {
+                    return;
+                };
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(mut st) = this.perf_studio.take() {
+                        let same_game = st.scope.game_id() == Some(&id);
+                        if same_game {
+                            st.opti_busy = false;
+                            if clear_busy_label {
+                                st.busy_label = None;
+                            }
+                            apply(this, &mut st, out, cx);
                         }
-                        Err(err) => (SharedString::from(format!("{err:#}")), true),
-                    };
-                    st.status_msg = Some(msg.clone());
-                    st.pending_toast = Some(msg);
-                    cx.notify();
-                }
-            });
-        }));
+                        this.perf_studio = Some(st);
+                        if same_game {
+                            this.refresh_perf_game_probes(cx);
+                        }
+                        cx.notify();
+                    }
+                });
+            }));
+        }
         cx.notify();
     }
 
@@ -169,226 +192,138 @@ impl BigPictureView {
         overwrite_proxy: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(st) = self.perf_studio.as_mut() else {
-            return;
-        };
-        if st.busy_label.is_some() || st.opti_busy {
-            return;
-        }
-        let Some(id) = st.scope.game_id().cloned() else {
-            return;
-        };
-        st.opti_busy = true;
-        st.busy_label = Some(t_args(
-            "bigpicture.perf.installing",
-            &[("name", "OptiScaler")],
-        ));
-        st.status_msg = None;
-        let b = irori_ui::backend(cx);
-        let opti_defaults = st
-            .game_settings
-            .as_ref()
-            .map(|g| (g.optiscaler.clone(), g.fsr4_upgrade))
-            .unwrap_or_else(|| {
-                let gs = b.settings.game(&id);
-                (gs.optiscaler, gs.fsr4_upgrade)
-            });
-        let params = irori_services::OptiscalerInstallParams::from_defaults(
-            &opti_defaults.0,
-            overwrite_proxy,
-        );
-        let target_id = id.clone();
-        let task = b.clone().spawn(async move {
-            let res = b
-                .install_optiscaler(
-                    &target_id,
-                    params,
-                    std::sync::Arc::new(|_| {}),
-                    std::sync::Arc::new(|_| {}),
-                    CancellationToken::new(),
-                )
-                .await;
-            match res {
-                Ok(manifest) => {
-                    let _ = b
-                        .sync_installed_optiscaler_defaults(
-                            &target_id,
-                            &opti_defaults.0,
-                            opti_defaults.1,
+        self.run_opti_op(
+            Some(t_args(
+                "bigpicture.perf.installing",
+                &[("name", "OptiScaler")],
+            )),
+            |id, st, cx| {
+                let b = irori_ui::backend(cx);
+                let opti_defaults = st
+                    .game_settings
+                    .as_ref()
+                    .map(|g| (g.optiscaler.clone(), g.fsr4_upgrade))
+                    .unwrap_or_else(|| {
+                        let gs = b.settings.game(&id);
+                        (gs.optiscaler, gs.fsr4_upgrade)
+                    });
+                let params = irori_services::OptiscalerInstallParams::from_defaults(
+                    &opti_defaults.0,
+                    overwrite_proxy,
+                );
+                async move {
+                    let res = b
+                        .install_optiscaler(
+                            &id,
+                            params,
+                            Arc::new(|_| {}),
+                            Arc::new(|_| {}),
+                            CancellationToken::new(),
                         )
                         .await;
-                    Ok(manifest)
-                }
-                Err(err) if !overwrite_proxy => {
-                    if let Some(file) = irori_services::optiscaler_dll_taken_name(&err) {
-                        let kind = b.inspect_optiscaler_conflict(&target_id, &file, None).await;
-                        return Err((err, Some((file, kind))));
-                    }
-                    Err((err, None))
-                }
-                Err(err) => Err((err, None)),
-            }
-        });
-        st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok(res) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                let mut open_overwrite: Option<(String, irori_services::ExistingDllKind)> = None;
-                if let Some(st) = this.perf_studio.as_mut()
-                    && st.scope.game_id() == Some(&id)
-                {
-                    st.opti_busy = false;
-                    st.busy_label = None;
                     match res {
                         Ok(manifest) => {
-                            st.optiscaler_installed = Some(true);
-                            st.optiscaler_enabled = Some(manifest.enabled);
-                            st.optiscaler_version =
-                                Some(SharedString::from(manifest.version.clone()));
-                            st.optiscaler_unmanaged = None;
-                            let msg = (
-                                t_args(
-                                    "bigpicture.perf.installed_ok",
-                                    &[("name", "OptiScaler"), ("ver", manifest.version.as_str())],
-                                ),
-                                false,
-                            );
-                            st.status_msg = Some(msg.clone());
-                            st.pending_toast = Some(msg);
+                            let _ = b
+                                .sync_installed_optiscaler_defaults(
+                                    &id,
+                                    &opti_defaults.0,
+                                    opti_defaults.1,
+                                )
+                                .await;
+                            Ok(manifest)
                         }
-                        Err((_, Some((file, kind)))) => {
-                            st.optiscaler_unmanaged = Some(kind);
-                            open_overwrite = Some((file, kind));
+                        Err(err) if !overwrite_proxy => {
+                            if let Some(file) = irori_services::optiscaler_dll_taken_name(&err) {
+                                let kind = b.inspect_optiscaler_conflict(&id, &file, None).await;
+                                return Err((err, Some((file, kind))));
+                            }
+                            Err((err, None))
                         }
-                        Err((err, None)) => {
-                            let msg = (SharedString::from(format!("{err:#}")), true);
-                            st.status_msg = Some(msg.clone());
-                            st.pending_toast = Some(msg);
-                        }
+                        Err(err) => Err((err, None)),
                     }
-                    this.refresh_perf_game_probes(cx);
                 }
-                if let Some((file, kind)) = open_overwrite {
+            },
+            |this, st, res, cx| match res {
+                Ok(manifest) => {
+                    st.optiscaler_installed = Some(true);
+                    st.optiscaler_enabled = Some(manifest.enabled);
+                    st.optiscaler_version = Some(SharedString::from(manifest.version.clone()));
+                    st.optiscaler_unmanaged = None;
+                    st.set_toast(
+                        t_args(
+                            "bigpicture.perf.installed_ok",
+                            &[("name", "OptiScaler"), ("ver", manifest.version.as_str())],
+                        ),
+                        false,
+                    );
+                }
+                Err((_, Some((file, kind)))) => {
+                    st.optiscaler_unmanaged = Some(kind);
                     this.open_picker(
                         crate::view::picker::PickerKind::OptiscalerOverwrite { file, kind },
                         cx,
                     );
                 }
-                cx.notify();
-            });
-        }));
-        cx.notify();
+                Err((err, None)) => set_err_toast(st, err),
+            },
+            cx,
+        );
     }
 
     pub(crate) fn toggle_perf_optiscaler_enabled(&mut self, enable: bool, cx: &mut Context<Self>) {
-        let Some(st) = self.perf_studio.as_mut() else {
-            return;
-        };
-        if st.busy_label.is_some() || st.opti_busy {
-            return;
-        }
-        let Some(id) = st.scope.game_id().cloned() else {
-            return;
-        };
-        st.opti_busy = true;
-        st.status_msg = None;
-        let b = irori_ui::backend(cx);
-        let target_id = id.clone();
-        let task = b
-            .clone()
-            .spawn(async move { b.set_optiscaler_enabled(&target_id, enable).await });
-        st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok(res) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut()
-                    && st.scope.game_id() == Some(&id)
-                {
-                    st.opti_busy = false;
-                    match res {
-                        Ok(()) => {
-                            st.optiscaler_enabled = Some(enable);
-                            let msg = (
-                                irori_ui::i18n::t(if enable {
-                                    "bigpicture.perf.opti_enabled_msg"
-                                } else {
-                                    "bigpicture.perf.opti_disabled_msg"
-                                }),
-                                false,
-                            );
-                            st.status_msg = Some(msg.clone());
-                            st.pending_toast = Some(msg);
-                        }
-                        Err(err) => {
-                            let msg = (SharedString::from(format!("{err:#}")), true);
-                            st.status_msg = Some(msg.clone());
-                            st.pending_toast = Some(msg);
-                        }
-                    }
-                    this.refresh_perf_game_probes(cx);
-                    cx.notify();
+        self.run_opti_op(
+            None,
+            |id, _, cx| {
+                let b = irori_ui::backend(cx);
+                async move { b.set_optiscaler_enabled(&id, enable).await }
+            },
+            move |_, st, res, _| match res {
+                Ok(()) => {
+                    st.optiscaler_enabled = Some(enable);
+                    st.set_toast(
+                        t(if enable {
+                            "bigpicture.perf.opti_enabled_msg"
+                        } else {
+                            "bigpicture.perf.opti_disabled_msg"
+                        }),
+                        false,
+                    );
                 }
-            });
-        }));
-        cx.notify();
+                Err(err) => set_err_toast(st, err),
+            },
+            cx,
+        );
     }
 
     pub(crate) fn remove_perf_optiscaler(&mut self, cx: &mut Context<Self>) {
-        let Some(st) = self.perf_studio.as_mut() else {
-            return;
-        };
-        if st.busy_label.is_some() || st.opti_busy {
-            return;
-        }
-        let Some(id) = st.scope.game_id().cloned() else {
-            return;
-        };
-        st.opti_busy = true;
-        st.busy_label = Some(t_args(
-            "bigpicture.perf.uninstalling",
-            &[("name", "OptiScaler")],
-        ));
-        st.status_msg = None;
-        let b = irori_ui::backend(cx);
-        let target_id = id.clone();
-        let task = b
-            .clone()
-            .spawn(async move { b.remove_optiscaler(&target_id).await });
-        st._install_task = Some(cx.spawn(async move |this, cx| {
-            let Ok(res) = task.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                if let Some(st) = this.perf_studio.as_mut()
-                    && st.scope.game_id() == Some(&id)
-                {
-                    st.opti_busy = false;
-                    st.busy_label = None;
-                    let msg = match res {
-                        Ok(report) => {
-                            st.optiscaler_installed = Some(false);
-                            st.optiscaler_enabled = Some(false);
-                            let count = report.removed.to_string();
-                            (
-                                t_args(
-                                    "bigpicture.perf.pack_uninstalled",
-                                    &[("name", "OptiScaler"), ("count", count.as_str())],
-                                ),
-                                false,
-                            )
-                        }
-                        Err(err) => (SharedString::from(format!("{err:#}")), true),
-                    };
-                    st.status_msg = Some(msg.clone());
-                    st.pending_toast = Some(msg);
-                    this.refresh_perf_game_probes(cx);
-                    cx.notify();
+        self.run_opti_op(
+            Some(t_args(
+                "bigpicture.perf.uninstalling",
+                &[("name", "OptiScaler")],
+            )),
+            |id, _, cx| {
+                let b = irori_ui::backend(cx);
+                async move { b.remove_optiscaler(&id).await }
+            },
+            |_, st, res, _| match res {
+                Ok(report) => {
+                    st.optiscaler_installed = Some(false);
+                    st.optiscaler_enabled = Some(false);
+                    st.set_toast(
+                        t_args(
+                            "bigpicture.perf.pack_uninstalled",
+                            &[
+                                ("name", "OptiScaler"),
+                                ("count", &report.removed.to_string()),
+                            ],
+                        ),
+                        false,
+                    );
                 }
-            });
-        }));
-        cx.notify();
+                Err(err) => set_err_toast(st, err),
+            },
+            cx,
+        );
     }
 
     pub(crate) fn perf_studio_restart_game(&mut self, cx: &mut Context<Self>) {

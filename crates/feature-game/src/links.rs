@@ -5,20 +5,22 @@
 //! opens them through `irori_ui::web_url`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div,
 };
 use irori_core::{GameId, GameLink};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, close_modal_button, modal_footer};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::surface_box;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
+
+use crate::ops::{muted_xs, open_entity_modal, title_of};
 
 /// The user's own links of `id`, as the library knows them.
 pub(crate) fn of(id: &GameId, cx: &App) -> Vec<GameLink> {
@@ -35,19 +37,15 @@ pub(crate) fn of(id: &GameId, cx: &App) -> Vec<GameLink> {
 /// Open "Links…" for `id`.
 pub fn open_links_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     crate::i18n::register();
-    let title = models(cx)
-        .library
-        .read(cx)
-        .snapshot
-        .get(&id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string());
+    let title = title_of(&id, cx);
     let dialog = cx.new(|cx| LinksDialog::new(id, window, cx));
-    let width = window.rem_size() * 32.;
-    let heading = t_args("game.links.dialog_title", &[("title", &title)]);
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(heading.clone()).width(width).child(dialog.clone())
-    });
+    open_entity_modal(
+        t_args("game.links.dialog_title", &[("title", &title)]),
+        32.0,
+        dialog,
+        window,
+        cx,
+    );
 }
 
 struct LinksDialog {
@@ -72,12 +70,10 @@ impl LinksDialog {
                 }
             };
         let subscriptions = vec![
-            cx.subscribe_in(&name, window, move |this, _, e, window, cx| {
-                enter(this, e, window, cx)
+            cx.subscribe_in(&name, window, move |this, _, e, w, cx| {
+                enter(this, e, w, cx)
             }),
-            cx.subscribe_in(&url, window, move |this, _, e, window, cx| {
-                enter(this, e, window, cx)
-            }),
+            cx.subscribe_in(&url, window, move |this, _, e, w, cx| enter(this, e, w, cx)),
         ];
         url.focus_handle(cx).focus(window, cx);
         Self {
@@ -141,53 +137,35 @@ impl LinksDialog {
 
 impl Render for LinksDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let row_bg = theme.secondary.opacity(0.5);
-        let radius = theme.radius_lg;
+        let colors = UiColors::of(cx);
         let rows = self.links.iter().enumerate().map(|(i, link)| {
             let label = link.label();
-            h_flex()
+            let tip = t_args("game.links.remove", &[("name", &label)]);
+            surface_box(cx)
+                .flex()
                 .w_full()
                 .items_center()
                 .gap_2()
                 .px_3()
                 .py_2()
-                .rounded(radius)
-                .bg(row_bg)
-                .border_1()
-                .border_color(hairline)
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .truncate()
-                                .child(label.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate()
-                                .child(link.url.clone()),
-                        ),
+                        .child(div().text_sm().font_medium().truncate().child(label))
+                        .child(muted_xs(link.url.clone(), cx).truncate()),
                 )
-                .child(
-                    Button::new(("link-remove", i))
-                        .ghost()
-                        .xsmall()
-                        .rounded_full()
-                        .icon(IconName::Trash)
-                        .tooltip(t_args("game.links.remove", &[("name", &label)]))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.remove(i, window, cx)),
-                        ),
-                )
+                .child(CapsuleBtn {
+                    icon: Some(IconName::Trash),
+                    size: Size::XSmall,
+                    compact: true,
+                    tooltip: Some(tip.clone()),
+                    a11y_label: Some(tip),
+                    on_click: Some(Box::new(
+                        cx.listener(move |this, _, window, cx| this.remove(i, window, cx)),
+                    )),
+                    ..CapsuleBtn::new(("link-remove", i).into(), CapsuleBtnVariant::Ghost)
+                })
         });
         v_flex()
             .gap_3p5()
@@ -205,38 +183,32 @@ impl Render for LinksDialog {
                             .min_w_0()
                             .child(Input::new(&self.url).small()),
                     )
-                    .child(
-                        Button::new("link-add")
-                            .primary()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::Plus)
-                            .label(t("game.links.add"))
-                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                    ),
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::Plus),
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.add(window, cx)),
+                        )),
+                        ..CapsuleBtn::primary("link-add", t("game.links.add"))
+                    }),
             )
             .when(self.invalid, |c| {
                 c.child(
                     div()
                         .text_xs()
-                        .text_color(cx.theme().danger)
+                        .text_color(colors.danger)
                         .child(t("game.links.invalid")),
                 )
             })
             .child(
-                h_flex()
+                div()
                     .pt_2()
                     .border_t_1()
-                    .border_color(hairline)
-                    .justify_end()
-                    .child(
-                        Button::new("links-done")
-                            .outline()
-                            .small()
-                            .rounded_full()
-                            .label(t("game.details.done"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
+                    .border_color(colors.hairline)
+                    .child(modal_footer(
+                        None,
+                        vec![close_modal_button("links-done", t("game.details.done"))],
+                        cx,
+                    )),
             )
     }
 }

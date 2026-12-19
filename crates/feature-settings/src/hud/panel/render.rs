@@ -1,6 +1,59 @@
 //! Top-level Render implementation for HudPanel.
 
+use gpui_kit::{AnyElement, Div};
+
 use super::*;
+
+impl HudPanel {
+    fn render_notices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        [
+            self.render_missing_mangohud(cx),
+            self.render_scope_notice(cx),
+            self.render_steam_empty_notice(cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    fn render_mangohud_tab_body(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
+        match self.active_tab {
+            HudTab::Metrics => self.render_metrics_tab(wide, cx),
+            HudTab::Layout => self.render_layout_tab(cx),
+            HudTab::Appearance => v_flex()
+                .w_full()
+                .gap_2()
+                .child(self.render_colors_section(cx))
+                .child(self.render_hardware_section(cx))
+                .children(self.render_opengl_section(cx))
+                .into_any_element(),
+        }
+    }
+
+    fn render_studio_left(&self, cx: &mut Context<Self>) -> Div {
+        v_flex()
+            .w_full()
+            .gap_2p5()
+            .child(self.preview.clone())
+            .child(self.render_top_quick_card(cx))
+            .children(self.render_steam_launch_bar(cx))
+    }
+
+    fn render_single_column_scroll(&self, body: Div, max_w: Option<gpui_kit::Rems>) -> AnyElement {
+        if self.pinned_preview {
+            div()
+                .id("hud-panel-scroll")
+                .size_full()
+                .when_some(max_w, |d, w| d.max_w(w))
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .child(body.pb_8())
+                .into_any_element()
+        } else {
+            body.into_any_element()
+        }
+    }
+}
 
 impl Render for HudPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -9,13 +62,12 @@ impl Render for HudPanel {
         }
         let theme = cx.theme();
         if (theme.background, theme.foreground, theme.primary) != self.theme_stamp {
-            // Palette sample colors follow the theme; rebuild only when it changes.
             self.rebuild_display(cx);
         }
         if self.backend == HudBackend::Unsupported {
             return div()
                 .py_3()
-                .child(muted(self.labels.unsupported.clone(), cx))
+                .child(muted(t("settings.hud.unsupported"), cx))
                 .into_any_element();
         }
 
@@ -31,37 +83,24 @@ impl Render for HudPanel {
         let viewport_rem = irori_ui::style::visible_size(window).width / window.rem_size();
         let split_studio = viewport_rem >= 84.0;
         let bento_wide = viewport_rem >= 104.0;
-        let left_studio_w = if viewport_rem >= 120.0 {
-            rems(26.5)
-        } else {
-            rems(25.0)
-        };
+        let left_studio_w = rems(if viewport_rem >= 120.0 { 26.5 } else { 25.0 });
+        let notices = self.render_notices(cx);
 
-        let render_mangohud_tab_body =
-            |this: &Self, wide: bool, cx: &mut Context<Self>| match this.active_tab {
-                HudTab::Metrics => this.render_metrics_tab(wide, cx),
-                HudTab::Layout => this.render_layout_tab(cx),
-                HudTab::Appearance => v_flex()
+        match self.backend {
+            HudBackend::MangoHud if editing && split_studio => {
+                let left = self.render_studio_left(cx);
+                let right = v_flex()
                     .w_full()
-                    .gap_2()
-                    .child(this.render_colors_section(cx))
-                    .child(this.render_hardware_section(cx))
-                    .children(this.render_opengl_section(cx))
-                    .into_any_element(),
-            };
-
-        if self.pinned_preview {
-            return match self.backend {
-                HudBackend::MangoHud if editing && split_studio => {
-                    let tab_body = render_mangohud_tab_body(self, bento_wide, cx);
+                    .gap_2p5()
+                    .child(self.render_tab_bar(cx))
+                    .child(self.render_mangohud_tab_body(bento_wide, cx));
+                if self.pinned_preview {
                     v_flex()
                         .size_full()
                         .max_w(rems(84.))
                         .min_h_0()
                         .gap_2()
-                        .children(self.render_missing_mangohud(cx))
-                        .children(self.render_scope_notice(cx))
-                        .children(self.render_steam_empty_notice(cx))
+                        .children(notices)
                         .child(
                             h_flex()
                                 .flex_1()
@@ -77,15 +116,7 @@ impl Render for HudPanel {
                                         .h_full()
                                         .min_h_0()
                                         .overflow_y_scrollbar()
-                                        .child(
-                                            v_flex()
-                                                .w_full()
-                                                .pb_8()
-                                                .gap_2p5()
-                                                .child(self.preview.clone())
-                                                .child(self.render_top_quick_card(cx))
-                                                .children(self.render_steam_launch_bar(cx)),
-                                        ),
+                                        .child(left.pb_8()),
                                 )
                                 .child(
                                     div()
@@ -95,146 +126,59 @@ impl Render for HudPanel {
                                         .h_full()
                                         .min_h_0()
                                         .overflow_y_scrollbar()
-                                        .child(
-                                            v_flex()
-                                                .w_full()
-                                                .pb_8()
-                                                .gap_2p5()
-                                                .child(self.render_tab_bar(cx))
-                                                .child(tab_body),
-                                        ),
+                                        .child(right.pb_8()),
                                 ),
                         )
                         .into_any_element()
-                }
-                HudBackend::MangoHud if editing => {
-                    let tab_body = render_mangohud_tab_body(self, false, cx);
-                    div()
-                        .id("hud-panel-scroll")
-                        .size_full()
-                        .max_w(rems(84.))
-                        .min_h_0()
-                        .overflow_y_scrollbar()
+                } else {
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .children(notices)
                         .child(
-                            v_flex()
+                            h_flex()
                                 .w_full()
-                                .pb_8()
-                                .gap_2p5()
-                                .children(self.render_missing_mangohud(cx))
-                                .children(self.render_scope_notice(cx))
-                                .children(self.render_steam_empty_notice(cx))
-                                .child(self.preview.clone())
-                                .child(self.render_top_quick_card(cx))
-                                .children(self.render_steam_launch_bar(cx))
-                                .child(self.render_tab_bar(cx))
-                                .child(tab_body),
+                                .max_w(rems(84.))
+                                .items_start()
+                                .gap_4()
+                                .child(left.w(left_studio_w).flex_shrink_0())
+                                .child(right.flex_1().min_w_0()),
                         )
                         .into_any_element()
                 }
-                HudBackend::MangoHud => div()
-                    .id("hud-panel-scroll")
-                    .size_full()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .max_w(rems(60.))
-                            .pb_8()
-                            .gap_2()
-                            .children(self.render_missing_mangohud(cx))
-                            .children(self.render_scope_notice(cx))
-                            .children(self.render_steam_empty_notice(cx))
-                            .when(steam_preview, |v| v.child(self.preview.clone()))
-                            .children(self.render_steam_launch_bar(cx))
-                            .child(self.render_mode_section(cx))
-                            .children(self.render_opengl_section(cx)),
-                    )
-                    .into_any_element(),
-                HudBackend::MetalHud => div()
-                    .id("hud-panel-scroll")
-                    .size_full()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .max_w(rems(60.))
-                            .pb_8()
-                            .gap_2()
-                            .children(self.render_scope_notice(cx))
-                            .children(self.render_steam_empty_notice(cx))
-                            .when(editing || steam_preview, |v| v.child(self.preview.clone()))
-                            .children(self.render_steam_launch_bar(cx))
-                            .child(self.render_mode_section(cx))
-                            .child(self.render_metal_section(cx)),
-                    )
-                    .into_any_element(),
-                HudBackend::Unsupported => div().into_any_element(),
-            };
-        }
-
-        match self.backend {
-            HudBackend::MangoHud => v_flex()
-                .w_full()
-                .gap_2()
-                .children(self.render_missing_mangohud(cx))
-                .children(self.render_scope_notice(cx))
-                .children(self.render_steam_empty_notice(cx))
-                .when(!editing, |v| {
-                    v.max_w(rems(60.))
-                        .when(steam_preview, |v| v.child(self.preview.clone()))
-                        .children(self.render_steam_launch_bar(cx))
-                        .child(self.render_mode_section(cx))
-                        .children(self.render_opengl_section(cx))
-                })
-                .when(editing && split_studio, |v| {
-                    let tab_body = render_mangohud_tab_body(self, bento_wide, cx);
-                    v.child(
-                        h_flex()
-                            .w_full()
-                            .max_w(rems(84.))
-                            .items_start()
-                            .gap_4()
-                            .child(
-                                v_flex()
-                                    .w(left_studio_w)
-                                    .flex_shrink_0()
-                                    .gap_2p5()
-                                    .child(self.preview.clone())
-                                    .child(self.render_top_quick_card(cx))
-                                    .children(self.render_steam_launch_bar(cx)),
-                            )
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_2p5()
-                                    .child(self.render_tab_bar(cx))
-                                    .child(tab_body),
-                            ),
-                    )
-                })
-                .when(editing && !split_studio, |v| {
-                    let tab_body = render_mangohud_tab_body(self, false, cx);
-                    v.child(self.preview.clone())
-                        .child(self.render_top_quick_card(cx))
-                        .children(self.render_steam_launch_bar(cx))
-                        .child(self.render_tab_bar(cx))
-                        .child(tab_body)
-                })
-                .into_any_element(),
-            HudBackend::MetalHud => v_flex()
-                .w_full()
-                .max_w(rems(60.))
-                .gap_2()
-                .children(self.render_scope_notice(cx))
-                .children(self.render_steam_empty_notice(cx))
-                .when(editing || steam_preview, |v| v.child(self.preview.clone()))
-                .children(self.render_steam_launch_bar(cx))
-                .child(self.render_mode_section(cx))
-                .child(self.render_metal_section(cx))
-                .into_any_element(),
+            }
+            HudBackend::MangoHud if editing => {
+                let body = v_flex()
+                    .w_full()
+                    .gap_2p5()
+                    .children(notices)
+                    .child(self.preview.clone())
+                    .child(self.render_top_quick_card(cx))
+                    .children(self.render_steam_launch_bar(cx))
+                    .child(self.render_tab_bar(cx))
+                    .child(self.render_mangohud_tab_body(false, cx));
+                self.render_single_column_scroll(body, Some(rems(84.)))
+            }
+            HudBackend::MangoHud | HudBackend::MetalHud => {
+                let is_metal = self.backend == HudBackend::MetalHud;
+                let extra = if is_metal {
+                    Some(self.render_metal_section(cx))
+                } else {
+                    self.render_opengl_section(cx)
+                };
+                let body = v_flex()
+                    .w_full()
+                    .max_w(rems(60.))
+                    .gap_2()
+                    .children(notices)
+                    .when((is_metal && editing) || steam_preview, |v| {
+                        v.child(self.preview.clone())
+                    })
+                    .children(self.render_steam_launch_bar(cx))
+                    .child(self.render_mode_section(cx))
+                    .children(extra);
+                self.render_single_column_scroll(body, None)
+            }
             HudBackend::Unsupported => div().into_any_element(),
         }
     }

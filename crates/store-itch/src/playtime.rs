@@ -96,7 +96,10 @@ fn session_arch() -> Option<String> {
 
 /// Build a queued session ending at `now` (Unix seconds); returns `None` for
 /// sessions shorter than a minute or installs without an itch.io upload id.
-#[allow(clippy::too_many_arguments)] // Direct fields of the itch.io game-session payload.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // Direct fields of the itch.io game-session payload.
 pub fn session_for(
     account_id: u64,
     app_name: &str,

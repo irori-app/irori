@@ -87,7 +87,10 @@ impl BigPictureView {
     }
 
     /// Stop `running`, wait briefly for it to exit cleanly, then launch `next`.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub(crate) fn switch_running_game_and_launch(
         &mut self,
         running: GameId,
@@ -145,33 +148,34 @@ impl BigPictureView {
         let id = game.id();
         let title = game.title.clone();
         let error = |key: &str| t_args(key, &[("title", title.as_str())]);
-        // What a fix offered for a failed launch starts again.
-        let verbose = LaunchParams {
-            verbose: true,
+        let retry = LaunchParams {
+            verbose: action == GameAction::PlayWithLog,
             ..Default::default()
         };
-        let retry = if action == GameAction::PlayWithLog {
-            verbose.clone()
-        } else {
-            LaunchParams::default()
-        };
         let (task, error_title): (irori_ui::BackendTask<Result<()>>, SharedString) = match action {
-            GameAction::Play => {
+            GameAction::Play | GameAction::PlayWithLog => {
                 if irori_ui::hooks::before_launch(&id, &retry, window, cx) {
                     return;
                 }
-                self.emit_cue(crate::nav_sound::Cue::Launch, cx);
-                // The log the user chose to watch stays in view instead.
-                if !self.show_log {
-                    self.open_launch_splash(game.clone(), cx);
+                let with_log = action == GameAction::PlayWithLog;
+                if with_log {
+                    self.show_log = true;
+                } else {
+                    self.emit_cue(crate::nav_sound::Cue::Launch, cx);
+                    // The log the user chose to watch stays in view instead.
+                    if !self.show_log {
+                        self.open_launch_splash(game.clone(), cx);
+                    }
                 }
                 let id = id.clone();
+                let params = retry.clone();
                 (
                     irori_ui::run(cx, async move {
-                        if vanilla {
-                            b.launch_game_vanilla(&id).await
-                        } else {
-                            b.launch(&id, None, Vec::new()).await
+                        match (with_log, vanilla) {
+                            (false, true) => b.launch_game_vanilla(&id).await,
+                            (false, false) => b.launch(&id, None, Vec::new()).await,
+                            (true, true) => b.launch_game_vanilla_with(&id, params).await,
+                            (true, false) => b.launch_with(&id, params).await,
                         }
                     }),
                     error("bigpicture.error.launch"),
@@ -219,50 +223,28 @@ impl BigPictureView {
                             cx.notify();
                         }
                         Err(e) if irori_services::LaunchCancelled::of(&e) => {}
-                        Err(e) => {
-                            window.push_notification(
-                                Notification::error(format!("{e:#}")).title(failed_title),
-                                cx,
-                            );
-                        }
+                        Err(e) => window.push_notification(
+                            Notification::error(format!("{e:#}")).title(failed_title),
+                            cx,
+                        ),
                     });
                 })
                 .detach();
                 return;
             }
-            GameAction::PlayWithLog => {
-                if irori_ui::hooks::before_launch(&id, &verbose, window, cx) {
-                    return;
-                }
-                self.show_log = true;
-                let id = id.clone();
-                let params = verbose.clone();
-                (
-                    irori_ui::run(cx, async move {
-                        if vanilla {
-                            b.launch_game_vanilla_with(&id, params).await
-                        } else {
-                            b.launch_with(&id, params).await
-                        }
-                    }),
-                    error("bigpicture.error.launch"),
-                )
-            }
             GameAction::Stop => {
-                let id = id.clone();
+                let tid = id.clone();
                 (
-                    irori_ui::run(cx, async move { b.stop(&id).await }),
+                    irori_ui::run(cx, async move { b.stop(&tid).await }),
                     error("bigpicture.error.stop"),
                 )
             }
-            // The desktop answers at once; failures are told there.
             GameAction::BackToGame => {
                 self.emit_cue(crate::nav_sound::Cue::Launch, cx);
                 self.bg_grab = None;
                 irori_ui::game_window::back_to_game(id, window, cx);
                 return;
             }
-            // The launch itself ends quietly; nothing to track here.
             GameAction::CancelLaunch => {
                 self.emit_cue(crate::nav_sound::Cue::Back, cx);
                 b.cancel_launch(&id);
@@ -272,75 +254,65 @@ impl BigPictureView {
                 if id.runner.is_read_only() {
                     return;
                 }
-                if !b.store_manages_installs(id.runner) {
-                    let id = id.clone();
-                    (
-                        irori_ui::run(cx, async move {
-                            b.client_action(&id, irori_core::ClientAction::Install)
-                                .await
-                        }),
-                        error("bigpicture.error.install"),
-                    )
+                let (tid, game) = (id.clone(), game.clone());
+                let task = if !b.store_manages_installs(id.runner) {
+                    irori_ui::run(cx, async move {
+                        b.client_action(&tid, irori_core::ClientAction::Install)
+                            .await
+                    })
                 } else {
-                    let app = models(cx).settings.read(cx).app.clone();
-                    let dir = install_dir_for(&app, &id);
+                    let dir = install_dir_for(&models(cx).settings.read(cx).app, &id);
                     let platform = platform.unwrap_or_else(|| default_platform(&game));
-                    let id = id.clone();
-                    let game = game.clone();
-                    (
-                        irori_ui::run(cx, async move {
-                            let third_party = |launcher: &str| {
-                                t_args(
-                                    "bigpicture.error.third_party",
-                                    &[("title", game.title.as_str()), ("launcher", launcher)],
-                                )
-                            };
-                            if let Some(launcher) = &game.third_party_managed_app {
-                                bail!("{}", third_party(launcher));
-                            }
-                            let store = b.store(id.runner).with_context(|| {
-                                t_args(
-                                    "bigpicture.error.store_unavailable",
-                                    &[("store", store_name(id.runner).as_str())],
-                                )
-                            })?;
-                            let info = store
-                                .install_info(&id.app_name, platform, &InstallInfoQuery::default())
-                                .await
-                                .with_context(|| t("bigpicture.error.install_options"))?;
-                            if let Some(launcher) = &info.third_party_managed_app {
-                                bail!("{}", third_party(launcher));
-                            }
-                            let request = default_install_request(&info, &dir, platform);
-                            b.enqueue_install(id, game.title.clone(), request, info.download_size);
-                            Ok(())
-                        }),
-                        error("bigpicture.error.install"),
-                    )
-                }
+                    irori_ui::run(cx, async move {
+                        let third_party = |launcher: &str| {
+                            t_args(
+                                "bigpicture.error.third_party",
+                                &[("title", game.title.as_str()), ("launcher", launcher)],
+                            )
+                        };
+                        if let Some(launcher) = &game.third_party_managed_app {
+                            bail!("{}", third_party(launcher));
+                        }
+                        let store = b.store(tid.runner).with_context(|| {
+                            t_args(
+                                "bigpicture.error.store_unavailable",
+                                &[("store", store_name(tid.runner).as_str())],
+                            )
+                        })?;
+                        let info = store
+                            .install_info(&tid.app_name, platform, &InstallInfoQuery::default())
+                            .await
+                            .with_context(|| t("bigpicture.error.install_options"))?;
+                        if let Some(launcher) = &info.third_party_managed_app {
+                            bail!("{}", third_party(launcher));
+                        }
+                        let req = default_install_request(&info, &dir, platform);
+                        b.enqueue_install(tid, game.title.clone(), req, info.download_size);
+                        Ok(())
+                    })
+                };
+                (task, error("bigpicture.error.install"))
             }
             GameAction::CancelDownload => {
-                let id = id.clone();
+                let tid = id.clone();
                 (
                     irori_ui::run(cx, async move {
-                        b.cancel_download(&id, true);
+                        b.cancel_download(&tid, true);
                         Ok(())
                     }),
                     error("bigpicture.error.cancel_download"),
                 )
             }
             GameAction::Update => {
-                let id = id.clone();
-                let queued_title = title.clone();
+                let (tid, qtitle) = (id.clone(), title.clone());
                 (
                     irori_ui::run(cx, async move {
-                        b.enqueue_update(id, queued_title, UpdateRequest::default());
+                        b.enqueue_update(tid, qtitle, UpdateRequest::default());
                         Ok(())
                     }),
                     error("bigpicture.error.update"),
                 )
             }
-            // Asks first; see `Overlay::Uninstall`.
             GameAction::Uninstall => return,
             GameAction::SyncRomm => {
                 self.sync_romm(window, cx);
@@ -350,37 +322,37 @@ impl BigPictureView {
         self.track(id, task, error_title, retry, window, cx);
     }
 
-    pub(super) fn uninstall(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
-        let b = irori_ui::backend(cx);
-        let managed = b.store_manages_installs(id.runner);
-        let args = self.uninstall_opts;
-        let task_id = id.clone();
-        let task = irori_ui::run(cx, async move {
-            if managed {
-                b.uninstall(&task_id, args).await
-            } else {
-                b.client_action(&task_id, irori_core::ClientAction::Uninstall)
-                    .await
-            }
-        });
-        let error_title = t_args("bigpicture.error.uninstall", &[("title", title.as_str())]);
+    fn track_default(
+        &mut self,
+        id: GameId,
+        error_key: &'static str,
+        task: irori_ui::BackendTask<Result<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = self.game_title_or_id(&id);
+        let error_title = t_args(error_key, &[("title", title.as_str())]);
         self.track(id, task, error_title, LaunchParams::default(), window, cx);
     }
 
+    pub(super) fn uninstall(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
+        let (b, args, tid) = (irori_ui::backend(cx), self.uninstall_opts, id.clone());
+        let managed = b.store_manages_installs(id.runner);
+        let task = irori_ui::run(cx, async move {
+            if managed {
+                b.uninstall(&tid, args).await
+            } else {
+                b.client_action(&tid, irori_core::ClientAction::Uninstall)
+                    .await
+            }
+        });
+        self.track_default(id, "bigpicture.error.uninstall", task, window, cx);
+    }
+
     pub(crate) fn repair_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
-        let b = irori_ui::backend(cx);
-        let task_id = id.clone();
-        let task = irori_ui::run(cx, async move { b.repair(&task_id).await });
-        let error_title = t_args("bigpicture.error.repair", &[("title", title.as_str())]);
-        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+        let (b, tid) = (irori_ui::backend(cx), id.clone());
+        let task = irori_ui::run(cx, async move { b.repair(&tid).await });
+        self.track_default(id, "bigpicture.error.repair", task, window, cx);
     }
 
     pub(crate) fn move_game_install(
@@ -390,15 +362,9 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
-        let b = irori_ui::backend(cx);
-        let task_id = id.clone();
-        let task = irori_ui::run(cx, async move { b.move_install(&task_id, dest).await });
-        let error_title = t_args("bigpicture.error.move", &[("title", title.as_str())]);
-        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+        let (b, tid) = (irori_ui::backend(cx), id.clone());
+        let task = irori_ui::run(cx, async move { b.move_install(&tid, dest).await });
+        self.track_default(id, "bigpicture.error.move", task, window, cx);
     }
 
     pub(crate) fn import_game_folder(
@@ -409,18 +375,9 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
-        let b = irori_ui::backend(cx);
-        let task_id = id.clone();
-        let task = irori_ui::run(
-            cx,
-            async move { b.import(&task_id, &folder, platform).await },
-        );
-        let error_title = t_args("bigpicture.error.import", &[("title", title.as_str())]);
-        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+        let (b, tid) = (irori_ui::backend(cx), id.clone());
+        let task = irori_ui::run(cx, async move { b.import(&tid, &folder, platform).await });
+        self.track_default(id, "bigpicture.error.import", task, window, cx);
     }
 
     pub(crate) fn run_client_action(
@@ -430,15 +387,9 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
-        let b = irori_ui::backend(cx);
-        let task_id = id.clone();
-        let task = irori_ui::run(cx, async move { b.client_action(&task_id, action).await });
-        let error_title = t_args("bigpicture.error.launch", &[("title", title.as_str())]);
-        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+        let (b, tid) = (irori_ui::backend(cx), id.clone());
+        let task = irori_ui::run(cx, async move { b.client_action(&tid, action).await });
+        self.track_default(id, "bigpicture.error.launch", task, window, cx);
     }
 
     /// Mark `id` busy until `task` finishes, then report a failure (a
@@ -495,10 +446,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = self
-            .find_game(&id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.app_name.to_string());
+        let title = self.game_title_or_id(&id);
         self.overlay = Some(Overlay::ChooseExecutable {
             id: id.clone(),
             title,
@@ -508,8 +456,7 @@ impl BigPictureView {
             retry_verbose,
         });
         cx.notify();
-        let b = irori_ui::backend(cx);
-        let lookup = id.clone();
+        let (b, lookup) = (irori_ui::backend(cx), id.clone());
         let task = irori_ui::run(cx, async move { b.executable_candidates(&lookup).await });
         cx.spawn_in(window, async move |this, cx| {
             let found = task.await.unwrap_or_default();
@@ -543,8 +490,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let b = irori_ui::backend(cx);
-        let save_id = id.clone();
+        let (b, save_id) = (irori_ui::backend(cx), id.clone());
         let task = irori_ui::run(
             cx,
             async move { b.set_game_executable(&save_id, choice).await },
@@ -558,15 +504,11 @@ impl BigPictureView {
                             verbose,
                             ..Default::default()
                         };
-                        let b = irori_ui::backend(cx);
-                        let title = this
-                            .find_game(&id)
-                            .map(|g| g.title.clone())
-                            .unwrap_or_else(|| id.app_name.to_string());
+                        let (b, launch_id, launch_params) =
+                            (irori_ui::backend(cx), id.clone(), params.clone());
+                        let title = this.game_title_or_id(&id);
                         let error_title =
                             t_args("bigpicture.error.launch", &[("title", title.as_str())]);
-                        let launch_id = id.clone();
-                        let launch_params = params.clone();
                         let launch_task = irori_ui::run(cx, async move {
                             b.launch_with(&launch_id, launch_params).await
                         });
@@ -578,13 +520,11 @@ impl BigPictureView {
                         );
                     }
                 }
-                Err(e) => {
-                    window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("bigpicture.exe_picker.save_failed")),
-                        cx,
-                    );
-                }
+                Err(e) => window.push_notification(
+                    Notification::error(format!("{e:#}"))
+                        .title(t("bigpicture.exe_picker.save_failed")),
+                    cx,
+                ),
             });
         })
         .detach();

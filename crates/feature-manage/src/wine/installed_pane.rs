@@ -8,54 +8,54 @@ use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{Event, WineInstallation};
 use irori_runtime::manager::{Release, ReleaseKind};
-use irori_ui::components::{EmptyState, StoreLogo};
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::surface::hover_wash;
+use irori_ui::theme::UiColors;
 
 use super::installed::{OriginBuckets, OriginFilter, WineOrigin, origin_buckets, shorten_home};
 use super::ui::{
-    PaneSpec, PillTone, choice_pill, eid, flat_list_row, inset_fill, muted_color, muted_xs,
-    pane_shell, pill_with_icon, section_bar, wine_capsule_input,
+    PaneSpec, PillTone, choice_pill, eid, empty_state_box, flat_list_row, inset_fill, loading_row,
+    muted_color, muted_xs, no_match_row, pane_shell, pill_btn, pill_with_icon, search_input,
+    section_bar,
 };
 use super::{SystemState, WineManagerView, pinned_games_for_release};
-use crate::common::{backend_op, plain_tooltip};
+use crate::common::{backend_op, plain_tooltip, row_between, title_sm};
 use crate::format;
 
 const SEARCH_AUTO_SHOW_THRESHOLD: usize = 6;
 
 impl WineManagerView {
-    fn origin_pill(
-        &self,
-        id: &'static str,
-        label: SharedString,
-        active: OriginFilter,
-        val: OriginFilter,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        choice_pill(
-            id,
-            label,
-            active == val,
-            cx,
-            cx.listener(move |this, _, _, cx| {
-                if this.origin_filter != val {
-                    this.origin_filter = val;
-                    cx.notify();
-                }
-            }),
-        )
-        .debug_selector(move || id.into())
+    fn search_toggle_btn(&self, open: bool, cx: &mut Context<Self>) -> Button {
+        Button::new("toggle-installed-search")
+            .debug_selector(|| "toggle-installed-search".into())
+            .ghost()
+            .small()
+            .rounded_full()
+            .icon(if open { IconName::X } else { IconName::Search })
+            .tooltip(t("manage.wine.installed.search_tooltip"))
+            .accessibility_label(t("manage.wine.installed.search_tooltip"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.installed_search_open = !open;
+                this.installed_search.update(cx, |s, cx| {
+                    if open {
+                        s.set_value("", window, cx);
+                    } else {
+                        s.focus(window, cx);
+                    }
+                });
+                cx.notify();
+            }))
     }
 
     fn installed_buckets(&self) -> (usize, OriginBuckets) {
@@ -76,71 +76,76 @@ impl WineManagerView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (bg, mono, hairline, muted) = (
-            cx.theme().background,
-            cx.theme().mono_font_family.clone(),
-            hairline_color(cx),
-            muted_color(cx),
-        );
+        let c = UiColors::of(cx);
+        let mono = cx.theme().mono_font_family.clone();
+        let muted = muted_color(cx);
         let app = models(cx).settings.read(cx).app.clone();
         let (total_builds, buckets) = self.installed_buckets();
         let active_filter = buckets.sanitize(self.origin_filter);
         let query = self.installed_search.read(cx).value().trim().to_string();
         let show_origin_pills = buckets.distinct_count() >= 2;
         let show_search_toggle = total_builds > 0 && total_builds < SEARCH_AUTO_SHOW_THRESHOLD;
-        let search_toggled_open = self.installed_search_open || !query.is_empty();
-        let inline_search_takeover = show_search_toggle && search_toggled_open;
+        let inline_search_takeover =
+            show_search_toggle && (self.installed_search_open || !query.is_empty());
         let auto_show_search = total_builds >= SEARCH_AUTO_SHOW_THRESHOLD;
         let disk_summary = format::size(self.managed_disk_bytes());
 
-        let count_label = |label: SharedString, count: usize| -> SharedString {
-            if count > 0 {
-                format!("{label} ({count})").into()
-            } else {
-                label
-            }
-        };
-
+        let origin_specs = [
+            (
+                true,
+                "wine-origin-all",
+                t("manage.wine.installed.filter.all"),
+                total_builds,
+                OriginFilter::All,
+            ),
+            (
+                buckets.has_irori,
+                "wine-origin-irori",
+                t("manage.wine.installed.filter.irori"),
+                buckets.irori_count,
+                OriginFilter::Irori,
+            ),
+            (
+                buckets.has_steam,
+                "wine-origin-steam",
+                t("manage.wine.installed.filter.steam"),
+                buckets.steam_count,
+                OriginFilter::Steam,
+            ),
+            (
+                buckets.has_other,
+                "wine-origin-other",
+                t("manage.wine.installed.filter.other"),
+                buckets.other_count,
+                OriginFilter::Other,
+            ),
+        ];
         let filters = show_origin_pills.then(|| {
-            h_flex()
-                .gap_1()
-                .flex_wrap()
-                .flex_1()
-                .min_w_0()
-                .child(self.origin_pill(
-                    "wine-origin-all",
-                    count_label(t("manage.wine.installed.filter.all"), total_builds),
-                    active_filter,
-                    OriginFilter::All,
-                    cx,
-                ))
-                .when(buckets.has_irori, |r| {
-                    r.child(self.origin_pill(
-                        "wine-origin-irori",
-                        count_label(t("manage.wine.installed.filter.irori"), buckets.irori_count),
-                        active_filter,
-                        OriginFilter::Irori,
-                        cx,
-                    ))
-                })
-                .when(buckets.has_steam, |r| {
-                    r.child(self.origin_pill(
-                        "wine-origin-steam",
-                        count_label(t("manage.wine.installed.filter.steam"), buckets.steam_count),
-                        active_filter,
-                        OriginFilter::Steam,
-                        cx,
-                    ))
-                })
-                .when(buckets.has_other, |r| {
-                    r.child(self.origin_pill(
-                        "wine-origin-other",
-                        count_label(t("manage.wine.installed.filter.other"), buckets.other_count),
-                        active_filter,
-                        OriginFilter::Other,
-                        cx,
-                    ))
-                })
+            h_flex().gap_1().flex_wrap().flex_1().min_w_0().children(
+                origin_specs
+                    .into_iter()
+                    .filter(|s| s.0)
+                    .map(|(_, id, label, count, val)| {
+                        let text: SharedString = if count > 0 {
+                            format!("{label} ({count})").into()
+                        } else {
+                            label
+                        };
+                        choice_pill(
+                            id,
+                            text,
+                            active_filter == val,
+                            cx,
+                            cx.listener(move |this, _, _, cx| {
+                                if this.origin_filter != val {
+                                    this.origin_filter = val;
+                                    cx.notify();
+                                }
+                            }),
+                        )
+                        .debug_selector(move || id.into())
+                    }),
+            )
         });
 
         let top_row = if inline_search_takeover {
@@ -153,50 +158,19 @@ impl WineManagerView {
                         .debug_selector(|| "wine-installed-search-box".into())
                         .flex_1()
                         .min_w_0()
-                        .child(wine_capsule_input(
-                            &self.installed_search,
-                            true,
-                            true,
-                            false,
-                            window,
-                            cx,
-                        )),
+                        .child(search_input(&self.installed_search, window, cx)),
                 )
-                .child(
-                    Button::new("toggle-installed-search")
-                        .debug_selector(|| "toggle-installed-search".into())
-                        .ghost()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::X)
-                        .tooltip(t("manage.wine.installed.search_tooltip"))
-                        .accessibility_label(t("manage.wine.installed.search_tooltip"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.installed_search_open = false;
-                            this.installed_search
-                                .update(cx, |s, cx| s.set_value("", window, cx));
-                            cx.notify();
-                        })),
-                )
+                .child(self.search_toggle_btn(true, cx))
         } else {
-            h_flex()
-                .w_full()
+            row_between()
                 .gap_2()
-                .items_center()
-                .justify_between()
                 .child(
                     h_flex()
                         .min_w_0()
                         .gap_1p5()
                         .items_center()
                         .child(Icon::new(IconName::HardDrive).xsmall().text_color(muted))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .truncate()
-                                .child(t("manage.wine.pane.installed")),
-                        )
+                        .child(title_sm(t("manage.wine.pane.installed")))
                         .when_some(disk_summary, |row, size| {
                             row.child(
                                 muted_xs(format!("· {size}"), cx)
@@ -211,30 +185,12 @@ impl WineManagerView {
                         .items_center()
                         .flex_shrink_0()
                         .when(show_search_toggle, |row| {
-                            row.child(
-                                Button::new("toggle-installed-search")
-                                    .debug_selector(|| "toggle-installed-search".into())
-                                    .ghost()
-                                    .small()
-                                    .rounded_full()
-                                    .icon(IconName::Search)
-                                    .tooltip(t("manage.wine.installed.search_tooltip"))
-                                    .accessibility_label(t("manage.wine.installed.search_tooltip"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.installed_search_open = true;
-                                        this.installed_search
-                                            .update(cx, |s, cx| s.focus(window, cx));
-                                        cx.notify();
-                                    })),
-                            )
+                            row.child(self.search_toggle_btn(false, cx))
                         })
                         .child(
-                            Button::new("add-path")
+                            pill_btn("add-path", t("manage.wine.custom.add"))
                                 .outline()
-                                .small()
-                                .rounded_full()
                                 .icon(IconName::FolderPlus)
-                                .label(t("manage.wine.custom.add"))
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.add_custom_path(w, cx)),
                                 ),
@@ -245,35 +201,22 @@ impl WineManagerView {
         let header = v_flex()
             .child(top_row)
             .when(show_origin_pills || auto_show_search, |col| {
-                col.child(
-                    h_flex()
-                        .w_full()
-                        .gap_2()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .children(filters)
-                        .when(auto_show_search, |row| {
-                            row.child(
-                                div()
-                                    .debug_selector(|| "wine-installed-search-box".into())
-                                    .w(if show_origin_pills {
-                                        rems(9.5)
-                                    } else {
-                                        rems(13.)
-                                    })
-                                    .flex_shrink_0()
-                                    .child(wine_capsule_input(
-                                        &self.installed_search,
-                                        true,
-                                        true,
-                                        false,
-                                        window,
-                                        cx,
-                                    )),
-                            )
-                        }),
-                )
+                col.child(row_between().gap_2().flex_wrap().children(filters).when(
+                    auto_show_search,
+                    |row| {
+                        row.child(
+                            div()
+                                .debug_selector(|| "wine-installed-search-box".into())
+                                .w(if show_origin_pills {
+                                    rems(9.5)
+                                } else {
+                                    rems(13.)
+                                })
+                                .flex_shrink_0()
+                                .child(search_input(&self.installed_search, window, cx)),
+                        )
+                    },
+                ))
             })
             .when(!app.custom_wine_paths.is_empty(), |col| {
                 col.child(
@@ -294,9 +237,9 @@ impl WineManagerView {
                                 .pr_1()
                                 .py_0p5()
                                 .rounded_full()
-                                .bg(bg)
+                                .bg(c.bg)
                                 .border_1()
-                                .border_color(hairline)
+                                .border_color(c.hairline)
                                 .items_center()
                                 .tooltip(move |w, cx| plain_tooltip(full.clone(), w, cx))
                                 .child(
@@ -346,7 +289,6 @@ impl WineManagerView {
         active_filter: OriginFilter,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = muted_color(cx);
         let default_bin = app.game.wine_version.bin.as_str();
         let share_steam = cfg!(target_os = "linux") && app.download_proton_to_steam;
         let previous: Vec<String> = models(cx)
@@ -366,23 +308,13 @@ impl WineManagerView {
             ..
         }) = &self.system
         else {
-            return h_flex()
-                .p_4()
-                .gap_2()
-                .text_sm()
-                .text_color(muted)
-                .child(Spinner::new().small())
-                .child(t("manage.wine.system.loading"))
-                .into_any_element();
+            return loading_row(t("manage.wine.system.loading"), cx);
         };
         if managed.is_empty() && detected.is_empty() && previous.is_empty() {
-            return div()
-                .p_4()
-                .child(
-                    EmptyState::new(IconName::Wine, t("manage.wine.system.empty.title"))
-                        .description(t("manage.wine.system.empty.description")),
-                )
-                .into_any_element();
+            return empty_state_box(
+                t("manage.wine.system.empty.title"),
+                t("manage.wine.system.empty.description"),
+            );
         }
         let f_managed: Vec<&Release> = if active_filter.includes_managed() {
             managed
@@ -430,12 +362,7 @@ impl WineManagerView {
             .collect();
 
         if f_managed.is_empty() && f_detected.is_empty() && orphans.is_empty() {
-            return div()
-                .p_6()
-                .text_sm()
-                .text_color(muted)
-                .child(t("manage.wine.installed.no_match"))
-                .into_any_element();
+            return no_match_row(t("manage.wine.installed.no_match"), cx).into_any_element();
         }
 
         let mut col = v_flex().w_full();
@@ -512,12 +439,9 @@ impl WineManagerView {
                                         .child(muted_xs(t("manage.updates.previous_detail"), cx)),
                                 )
                                 .child(
-                                    Button::new(eid("go-back", &ver))
-                                        .small()
+                                    pill_btn(eid("go-back", &ver), t("manage.updates.go_back"))
                                         .outline()
-                                        .rounded_full()
                                         .icon(IconName::Undo2)
-                                        .label(t("manage.updates.go_back"))
                                         .on_click(cx.listener(move |this, _, w, cx| {
                                             this.confirm_rollback(target.clone(), None, w, cx)
                                         })),
@@ -563,12 +487,8 @@ impl WineManagerView {
             Some(SystemState::Loaded { pinned_games, .. }) => Some(pinned_games),
             _ => None,
         };
-        let (muted, fg, hairline, hover) = (
-            muted_color(cx),
-            cx.theme().foreground,
-            hairline_color(cx),
-            hover_wash(cx),
-        );
+        let c = UiColors::of(cx);
+        let (muted, hover) = (muted_color(cx), hover_wash(cx));
         let collapsed = can_collapse && self.collapsed_origins.contains(&origin);
         let icon = match origin {
             WineOrigin::Steam => StoreLogo::Steam.icon().text_color(muted),
@@ -594,11 +514,11 @@ impl WineManagerView {
                 .gap_2()
                 .items_center()
                 .bg(inset_fill(cx))
-                .when(!first_group, |r| r.border_t_1().border_color(hairline))
-                .when(!collapsed, |r| r.border_b_1().border_color(hairline))
+                .when(!first_group, |r| r.border_t_1().border_color(c.hairline))
+                .when(!collapsed, |r| r.border_b_1().border_color(c.hairline))
                 .cursor_pointer()
                 .text_color(muted)
-                .hover(move |s| s.bg(hover).text_color(fg))
+                .hover(move |s| s.bg(hover).text_color(c.fg))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.collapsed_origins.remove(&origin) {
                         this.collapsed_origins.insert(origin);
@@ -624,15 +544,7 @@ impl WineManagerView {
                     .and_then(|map| map.get(&w.bin))
                     .cloned()
                     .unwrap_or_default();
-                grp = grp.child(self.render_detected_row(
-                    origin,
-                    ix,
-                    w,
-                    default_bin,
-                    pinned,
-                    ix == 0,
-                    cx,
-                ));
+                grp = grp.child(self.render_detected_row(origin, ix, w, default_bin, pinned, cx));
             }
         }
         grp.into_any_element()

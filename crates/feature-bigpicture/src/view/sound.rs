@@ -116,36 +116,13 @@ impl BigPictureView {
         if self.switching_output {
             return;
         }
-        let next = match &self.outputs {
-            Outputs::Ready(list) => match list.get(ix) {
-                Some(out) if !out.current => out.id.clone(),
-                _ => return,
-            },
-            _ => return,
+        let Outputs::Ready(list) = &self.outputs else {
+            return;
         };
-        self.switching_output = true;
-        cx.notify();
-        let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move {
-            b.set_system_audio_output(&next).await?;
-            b.audio_outputs().await
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.switching_output = false;
-                match result {
-                    Ok(list) => this.outputs = Outputs::Ready(list),
-                    Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("bigpicture.error.sound_output")),
-                        cx,
-                    ),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        let Some(out) = list.get(ix).filter(|o| !o.current) else {
+            return;
+        };
+        self.apply_audio_output(out.id.clone(), window, cx);
     }
 
     /// Send sound to the output `step` places from the one in use, then read
@@ -172,6 +149,10 @@ impl BigPictureView {
                 }
             },
         };
+        self.apply_audio_output(next, window, cx);
+    }
+
+    fn apply_audio_output(&mut self, next: String, window: &mut Window, cx: &mut Context<Self>) {
         self.switching_output = true;
         cx.notify();
         let b = irori_ui::backend(cx);

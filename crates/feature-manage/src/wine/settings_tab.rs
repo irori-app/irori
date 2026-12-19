@@ -3,26 +3,26 @@
 //! macOS `CrossOver bottles`), and the global `Tool updates` link.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::SelectItem;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{IndexPath, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div, rems,
+    AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div,
+    rems,
 };
 use irori_core::{Event, ProtonCpuLevel};
 use irori_runtime::manager::wants_x86_64_v3;
+use irori_ui::components::{Pill, PillTone, SectionCard, SettingRow};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
 use irori_ui::{Route, models};
 
 use super::WineManagerView;
-use super::ui::{PillTone, page_scroll_wrap, pill, wine_capsule_input, wine_capsule_select};
-use crate::common::{backend_op, info_tip};
+use super::ui::{page_scroll_wrap, pill_btn, wine_capsule_input, wine_capsule_select};
+use crate::common::backend_op;
 
 const CROSSOVER_DEFAULT_PLACEHOLDER: &str = "~/Library/Application Support/CrossOver/Bottles";
 
@@ -34,11 +34,9 @@ pub(super) struct CpuLevelChoice {
 
 impl SelectItem for CpuLevelChoice {
     type Value = ProtonCpuLevel;
-
     fn title(&self) -> SharedString {
         self.title.clone()
     }
-
     fn value(&self) -> &ProtonCpuLevel {
         &self.value
     }
@@ -108,53 +106,22 @@ impl FolderField {
     }
 }
 
-fn group_panel(cx: &App) -> Div {
-    let theme = cx.theme();
-    v_flex()
-        .w_full()
-        .rounded(theme.radius_lg)
-        .overflow_hidden()
-        .bg(theme.secondary)
-        .border_1()
-        .border_color(hairline_color(cx))
-}
-
-fn field_row(first: bool, cx: &App) -> Div {
-    let hairline = hairline_color(cx);
-    h_flex()
-        .w_full()
-        .px_4()
-        .py_3()
-        .gap_3()
-        .items_center()
-        .justify_between()
-        .flex_wrap()
-        .when(!first, |row| row.border_t_1().border_color(hairline))
-}
-
-fn label_col(
-    label: SharedString,
-    tip_id: &'static str,
-    tip_text: SharedString,
-    badge: Option<AnyElement>,
-    cx: &App,
-) -> Div {
-    let fg = cx.theme().foreground;
-    h_flex()
-        .flex_1()
-        .min_w(rems(11.))
-        .gap_1p5()
-        .items_center()
-        .child(
-            div()
-                .text_sm()
-                .font_medium()
-                .text_color(fg)
-                .truncate()
-                .child(label),
-        )
-        .children(badge)
-        .child(info_tip(tip_id, tip_text, cx))
+fn switch_setting(
+    id: &'static str,
+    title: SharedString,
+    tip_key: &'static str,
+    tip: SharedString,
+    status: Option<AnyElement>,
+    checked: bool,
+    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let sw = div()
+        .debug_selector(move || id.into())
+        .child(Switch::new(id).checked(checked).on_change(on_change))
+        .into_any_element();
+    let mut row = SettingRow::new(title, sw).tooltip(tip_key.into(), tip);
+    row.status = status;
+    row.into_any_element()
 }
 
 impl WineManagerView {
@@ -199,11 +166,11 @@ impl WineManagerView {
         let current = {
             let app = &models(cx).settings.read(cx).app;
             match field {
-                FolderField::CompatTools => app.compat_tools_path.as_str(),
-                FolderField::PrefixDir => app.default_wine_prefix_dir.as_str(),
-                FolderField::CrossoverBottles => app.crossover_bottles_path.as_str(),
+                FolderField::CompatTools => &app.compat_tools_path,
+                FolderField::PrefixDir => &app.default_wine_prefix_dir,
+                FolderField::CrossoverBottles => &app.crossover_bottles_path,
             }
-            .to_string()
+            .clone()
         };
         if current == value {
             return;
@@ -245,8 +212,8 @@ impl WineManagerView {
             };
             let path = path.to_string_lossy().into_owned();
             let _ = this.update_in(cx, |this, window, cx| {
-                let input = this.folder_input(field);
-                input.update(cx, |s, cx| s.set_value(path.clone(), window, cx));
+                this.folder_input(field)
+                    .update(cx, |s, cx| s.set_value(path.clone(), window, cx));
                 this.commit_folder_field(field, &path, cx);
                 cx.notify();
             });
@@ -255,8 +222,8 @@ impl WineManagerView {
     }
 
     fn reset_folder(&mut self, field: FolderField, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.folder_input(field);
-        input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.folder_input(field)
+            .update(cx, |s, cx| s.set_value("", window, cx));
         self.commit_folder_field(field, "", cx);
         cx.notify();
     }
@@ -272,55 +239,56 @@ impl WineManagerView {
     fn render_folder_row(
         &self,
         field: FolderField,
-        first: bool,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> AnyElement {
         let (id, label, tip) = (field.id(), field.label(), field.tip());
         let input = self.folder_input(field);
         let customized = !input.read(cx).value().trim().is_empty();
         let prompt = label.clone();
-        field_row(first, cx)
-            .child(label_col(label, id, tip, None, cx))
+        let reset_sel: SharedString = format!("{id}-reset").into();
+        let reset_tip = t("manage.wine.settings.reset_default");
+        let control = h_flex()
+            .w(rems(24.))
+            .max_w_full()
+            .gap_1p5()
+            .items_center()
+            .flex_shrink_0()
             .child(
-                h_flex()
-                    .w(rems(24.))
-                    .max_w_full()
-                    .gap_1p5()
-                    .items_center()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(wine_capsule_input(&input, false, false, true, window, cx)),
-                    )
-                    .when(customized, |row| {
-                        row.child(
-                            Button::new(gpui_kit::ElementId::Name(format!("{id}-reset").into()))
-                                .debug_selector(move || format!("{id}-reset"))
-                                .ghost()
-                                .small()
-                                .rounded_full()
-                                .icon(IconName::RotateCcw)
-                                .tooltip(t("manage.wine.settings.reset_default"))
-                                .accessibility_label(t("manage.wine.settings.reset_default"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.reset_folder(field, window, cx);
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new(gpui_kit::ElementId::Name(format!("{id}-browse").into()))
-                            .outline()
-                            .small()
-                            .rounded_full()
-                            .label(t("manage.wine.settings.browse"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.browse_folder(field, prompt.clone(), window, cx);
-                            })),
-                    ),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(wine_capsule_input(&input, false, false, true, window, cx)),
             )
+            .when(customized, |row| {
+                row.child(
+                    Button::new(ElementId::Name(reset_sel.clone()))
+                        .debug_selector(move || reset_sel.to_string())
+                        .ghost()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::RotateCcw)
+                        .tooltip(reset_tip.clone())
+                        .accessibility_label(reset_tip)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.reset_folder(field, window, cx);
+                        })),
+                )
+            })
+            .child(
+                pill_btn(
+                    ElementId::Name(format!("{id}-browse").into()),
+                    t("manage.wine.settings.browse"),
+                )
+                .outline()
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.browse_folder(field, prompt.clone(), window, cx);
+                })),
+            )
+            .into_any_element();
+        SettingRow::new(label, control)
+            .tooltip(id.into(), tip)
+            .into_any_element()
     }
 
     pub(super) fn render_settings_tab(
@@ -330,7 +298,109 @@ impl WineManagerView {
     ) -> AnyElement {
         let app = models(cx).settings.read(cx).app.clone();
         let (_, irori_protons) = self.build_counts();
-        let mut wrap = v_flex()
+        let steam_section = cfg!(target_os = "linux").then(|| {
+            let linked_pill = (app.download_proton_to_steam && irori_protons > 0).then(|| {
+                Pill::tonal(
+                    t_args(
+                        "manage.wine.settings.steam_linked",
+                        &[("count", &irori_protons.to_string())],
+                    ),
+                    PillTone::Info,
+                )
+                .into_any_element()
+            });
+            SectionCard::new()
+                .first(true)
+                .title(t("manage.wine.settings.group.steam_proton"))
+                .row(switch_setting(
+                    "wine-share-steam",
+                    t("manage.wine.controls.share_steam"),
+                    "wine-settings-share-steam",
+                    t("manage.wine.controls.share_steam_info"),
+                    linked_pill,
+                    app.download_proton_to_steam,
+                    |v, _, cx| {
+                        let v = *v;
+                        backend_op(cx, move |b| {
+                            b.settings
+                                .update_app(move |s| s.download_proton_to_steam = v);
+                        });
+                    },
+                ))
+                .row(switch_setting(
+                    "wine-show-valve-proton",
+                    t("manage.wine.settings.show_valve_proton"),
+                    "wine-settings-valve-proton",
+                    t("manage.wine.settings.show_valve_proton_info"),
+                    None,
+                    app.show_valve_proton,
+                    |v, _, cx| {
+                        let v = *v;
+                        backend_op(cx, move |b| {
+                            b.settings.update_app(move |s| s.show_valve_proton = v);
+                            b.bus.emit(Event::WineVersionsChanged);
+                        });
+                    },
+                ))
+                .row(
+                    SettingRow::new(
+                        t("manage.wine.settings.cpu_level"),
+                        div()
+                            .w(rems(11.5))
+                            .flex_shrink_0()
+                            .child(wine_capsule_select(
+                                &self.cpu_level_select,
+                                true,
+                                window,
+                                cx,
+                            ))
+                            .into_any_element(),
+                    )
+                    .tooltip(
+                        "wine-settings-cpu-level".into(),
+                        t("manage.wine.settings.cpu_level_info"),
+                    )
+                    .into_any_element(),
+                )
+                .into_any_element()
+        });
+
+        let folders_card = SectionCard::new()
+            .first(!cfg!(target_os = "linux"))
+            .title(t("manage.wine.settings.group.folders"))
+            .row(self.render_folder_row(FolderField::CompatTools, window, cx))
+            .row(self.render_folder_row(FolderField::PrefixDir, window, cx))
+            .opt_row(
+                cfg!(target_os = "macos")
+                    .then(|| self.render_folder_row(FolderField::CrossoverBottles, window, cx)),
+            );
+
+        let updates_pill = if app.auto_update_components {
+            Pill::tonal(t("manage.wine.settings.state_on"), PillTone::Success)
+        } else {
+            Pill::neutral(t("manage.wine.settings.state_off"))
+        };
+        let mut updates_row = SettingRow::new(
+            t("manage.wine.settings.tool_updates"),
+            pill_btn(
+                "wine-open-downloads-settings",
+                t("manage.wine.settings.open_downloads"),
+            )
+            .debug_selector(|| "wine-open-downloads-settings".into())
+            .outline()
+            .icon(IconName::ExternalLink)
+            .on_click(|_, _, cx| {
+                irori_ui::navigate(Route::Settings("general/downloads".into()), cx);
+            })
+            .into_any_element(),
+        )
+        .tooltip(
+            "wine-settings-tool-updates".into(),
+            t("manage.wine.settings.tool_updates_info"),
+        );
+        updates_row.status = Some(updates_pill.into_any_element());
+
+        let wrap = v_flex()
             .id("wine-settings-content")
             .debug_selector(|| "wine-settings-content".into())
             .w_full()
@@ -338,168 +408,14 @@ impl WineManagerView {
             .px_6()
             .py_4()
             .pb_8()
-            .gap_2();
-
-        if cfg!(target_os = "linux") {
-            let linked_pill = (app.download_proton_to_steam && irori_protons > 0).then(|| {
-                pill(
-                    t_args(
-                        "manage.wine.settings.steam_linked",
-                        &[("count", &irori_protons.to_string())],
-                    ),
-                    PillTone::Info,
-                    false,
-                    cx,
-                )
-                .into_any_element()
-            });
-            let steam_panel = group_panel(cx)
-                .child(
-                    field_row(true, cx)
-                        .child(label_col(
-                            t("manage.wine.controls.share_steam"),
-                            "wine-settings-share-steam",
-                            t("manage.wine.controls.share_steam_info"),
-                            linked_pill,
-                            cx,
-                        ))
-                        .child(
-                            div().debug_selector(|| "wine-share-steam".into()).child(
-                                Switch::new("wine-share-steam")
-                                    .checked(app.download_proton_to_steam)
-                                    .on_change(|v, _, cx| {
-                                        let v = *v;
-                                        backend_op(cx, move |b| {
-                                            b.settings.update_app(move |s| {
-                                                s.download_proton_to_steam = v
-                                            });
-                                        });
-                                    }),
-                            ),
-                        ),
-                )
-                .child(
-                    field_row(false, cx)
-                        .child(label_col(
-                            t("manage.wine.settings.show_valve_proton"),
-                            "wine-settings-valve-proton",
-                            t("manage.wine.settings.show_valve_proton_info"),
-                            None,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .debug_selector(|| "wine-show-valve-proton".into())
-                                .child(
-                                    Switch::new("wine-show-valve-proton")
-                                        .checked(app.show_valve_proton)
-                                        .on_change(|v, _, cx| {
-                                            let v = *v;
-                                            backend_op(cx, move |b| {
-                                                b.settings
-                                                    .update_app(move |s| s.show_valve_proton = v);
-                                                b.bus.emit(Event::WineVersionsChanged);
-                                            });
-                                        }),
-                                ),
-                        ),
-                )
-                .child(
-                    field_row(false, cx)
-                        .child(label_col(
-                            t("manage.wine.settings.cpu_level"),
-                            "wine-settings-cpu-level",
-                            t("manage.wine.settings.cpu_level_info"),
-                            None,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .w(rems(11.5))
-                                .flex_shrink_0()
-                                .child(wine_capsule_select(
-                                    &self.cpu_level_select,
-                                    true,
-                                    window,
-                                    cx,
-                                )),
-                        ),
-                );
-            wrap = wrap
-                .child(div().px_1().pt_1().child(irori_ui::style::caption(
-                    t("manage.wine.settings.group.steam_proton"),
-                    cx,
-                )))
-                .child(steam_panel);
-        }
-
-        let folders_panel = group_panel(cx)
-            .child(self.render_folder_row(FolderField::CompatTools, true, window, cx))
-            .child(self.render_folder_row(FolderField::PrefixDir, false, window, cx))
-            .when(cfg!(target_os = "macos"), |panel| {
-                panel.child(self.render_folder_row(
-                    FolderField::CrossoverBottles,
-                    false,
-                    window,
-                    cx,
-                ))
-            });
-
-        let updates_pill = if app.auto_update_components {
-            pill(
-                t("manage.wine.settings.state_on"),
-                PillTone::Success,
-                false,
-                cx,
-            )
-        } else {
-            pill(
-                t("manage.wine.settings.state_off"),
-                PillTone::Muted,
-                false,
-                cx,
-            )
-        };
-        let updates_panel = group_panel(cx).child(
-            field_row(true, cx)
-                .child(label_col(
-                    t("manage.wine.settings.tool_updates"),
-                    "wine-settings-tool-updates",
-                    t("manage.wine.settings.tool_updates_info"),
-                    Some(updates_pill.into_any_element()),
-                    cx,
-                ))
-                .child(
-                    Button::new("wine-open-downloads-settings")
-                        .debug_selector(|| "wine-open-downloads-settings".into())
-                        .outline()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::ExternalLink)
-                        .label(t("manage.wine.settings.open_downloads"))
-                        .on_click(|_, _, cx| {
-                            irori_ui::navigate(Route::Settings("general/downloads".into()), cx);
-                        }),
-                ),
-        );
-
-        wrap = wrap
+            .gap_2()
+            .children(steam_section)
+            .child(folders_card)
             .child(
-                div()
-                    .px_1()
-                    .when(cfg!(target_os = "linux"), |d| d.pt_3())
-                    .when(!cfg!(target_os = "linux"), |d| d.pt_1())
-                    .child(irori_ui::style::caption(
-                        t("manage.wine.settings.group.folders"),
-                        cx,
-                    )),
-            )
-            .child(folders_panel)
-            .child(div().px_1().pt_3().child(irori_ui::style::caption(
-                t("manage.wine.settings.group.updates"),
-                cx,
-            )))
-            .child(updates_panel);
+                SectionCard::new()
+                    .title(t("manage.wine.settings.group.updates"))
+                    .row(updates_row.into_any_element()),
+            );
 
         page_scroll_wrap("wine-settings-scroll", wrap)
     }
@@ -515,10 +431,7 @@ fn sync_input_if_unfocused(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if input.focus_handle(cx).is_focused(window) {
-        return;
-    }
-    if input.read(cx).value().as_ref() != expected {
+    if !input.focus_handle(cx).is_focused(window) && input.read(cx).value().as_ref() != expected {
         let value = expected.to_string();
         input.update(cx, |state, cx| state.set_value(value, window, cx));
     }

@@ -79,7 +79,7 @@ async fn remove_dir_if_safe(dir: &Path, app: &AppSettings) {
     let (dir, app) = (dir.to_path_buf(), app.clone());
     let _ = irori_core::task::spawn_blocking(move || {
         if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = irori_core::fs_guard::remove_dir_all(&dir);
         }
     })
     .await;
@@ -159,7 +159,7 @@ pub(crate) async fn try_innoextract_with_program(
             return Ok(false);
         };
         if dst.exists() && irori_core::fs_guard::ensure_deletable(&dst, &app_cfg).is_ok() {
-            let _ = std::fs::remove_dir_all(&dst);
+            let _ = irori_core::fs_guard::remove_dir_all(&dst);
         }
         move_dir_contents(&content, &dst)?;
         Ok(true)
@@ -192,7 +192,10 @@ pub(crate) async fn try_innoextract_with_program(
 
 /// Run a Windows setup program silently into `dir`: through Wine in the
 /// game's prefix, or directly on Windows.
-#[allow(clippy::too_many_arguments)] // setup invocation context
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // setup invocation context
 pub(crate) async fn run_setup(
     app_settings: &AppSettings,
     settings: &GameSettings,
@@ -262,7 +265,10 @@ pub(crate) async fn run_setup(
 /// once after installing `mfc42` via winetricks, falling back to `innoextract`
 /// when an Inno Setup installer still fails, and surfacing the real `setup.log`
 /// error if all recovery paths fail.
-#[allow(clippy::too_many_arguments)] // setup runner with injectable hooks for offline tests
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)] // setup runner with injectable hooks for offline tests
 pub(crate) async fn run_setup_with<R, RFut, W, WFut, E, EFut>(
     kind: Setup,
     file: &Path,

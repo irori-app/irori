@@ -504,20 +504,36 @@ class ItadClient:
         with urlopen(req, timeout=self.timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def fetch_deals(self, country: str, limit: int = 160, sort: str = "-hot") -> list[dict[str, Any]]:
+    def fetch_deals(self, country: str, limit: int = 400, sort: str = "-hot") -> list[dict[str, Any]]:
         shops_csv = ",".join(str(s) for s in OFFICIAL_SHOPS)
-        data = self._request_json(
-            "/deals/v2",
-            params={
-                "country": country,
-                "shops": shops_csv,
-                "limit": min(limit, 200),
-                "sort": sort,
-                "nondeals": "false",
-                "mature": "true",
-            },
-        )
-        return list(data.get("list") or []) if isinstance(data, dict) else []
+        target = max(1, int(limit))
+        out: list[dict[str, Any]] = []
+        offset = 0
+        while len(out) < target:
+            page_size = min(200, target - len(out))
+            data = self._request_json(
+                "/deals/v2",
+                params={
+                    "country": country,
+                    "shops": shops_csv,
+                    "offset": offset,
+                    "limit": page_size,
+                    "sort": sort,
+                    "nondeals": "false",
+                    "mature": "true",
+                },
+            )
+            if not isinstance(data, dict):
+                break
+            page_items = list(data.get("list") or [])
+            if not page_items:
+                break
+            out.extend(page_items)
+            if data.get("hasMore") is False:
+                break
+            next_offset = data.get("nextOffset")
+            offset = next_offset if isinstance(next_offset, int) and next_offset > offset else offset + len(page_items)
+        return out[:target]
 
     def fetch_prices(self, ids: list[str], country: str) -> list[dict[str, Any]]:
         shops_csv = ",".join(str(s) for s in OFFICIAL_SHOPS)
@@ -753,16 +769,25 @@ def build_region_snapshot(
     previous_dir: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     hot = client.fetch_deals(region.country, limit=deal_limit, sort="-hot")
+    trending_limit = min(deal_limit, 200)
+    try:
+        trending = client.fetch_deals(region.country, limit=trending_limit, sort="-trending") if trending_limit > 0 else []
+    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+        print(f"warning: ITAD -trending fetch failed ({region.code}): {exc}", file=sys.stderr)
+        trending = []
     top_cut = client.fetch_deals(region.country, limit=min(deal_limit, 100), sort="-cut")
 
+    max_unique = max(deal_limit, 600) if deal_limit >= 400 else deal_limit + trending_limit + min(deal_limit, 100)
     merged: dict[str, dict[str, Any]] = {}
     ordered_ids: list[str] = []
-    for raw in hot + top_cut:
+    for raw in hot + trending + top_cut:
         gid = str(raw.get("id") or "").strip()
         if not gid or gid in merged:
             continue
         merged[gid] = raw
         ordered_ids.append(gid)
+        if len(ordered_ids) >= max_unique:
+            break
 
     prices_by_id: dict[str, dict[str, Any]] = {}
     if ordered_ids:
@@ -794,6 +819,8 @@ def build_region_snapshot(
         is_dlc = kind in ("dlc", "package")
         steam_app_id = steam_id_cache.get(gid) or extract_steam_app_id(raw)
         image_url = pick_image_url(raw.get("assets"), steam_app_id)
+        if not image_url and not steam_app_id:
+            continue
         rev = review_cache.get(steam_app_id) if steam_app_id else None
         steam_review_pct = rev[0] if rev else None
         steam_review_count = rev[1] if rev else None
@@ -926,7 +953,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True, help="Output directory for JSON feeds.")
     parser.add_argument("--previous-dir", type=Path, default=None, help="Previous feed dir for fallback.")
     parser.add_argument("--regions", type=str, default="", help="Comma-separated region codes (default: all).")
-    parser.add_argument("--deal-limit", type=int, default=160, help="Deals per sort pass per region.")
+    parser.add_argument("--deal-limit", type=int, default=400, help="Primary (-hot) deals limit per region.")
     parser.add_argument(
         "--history-limit",
         "--history-refresh-budget",

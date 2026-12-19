@@ -8,6 +8,7 @@ use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, transparent_black,
 };
+use irori_ui::UiColors;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
 /// Readable primary accent text colour on the popover surface.
@@ -17,7 +18,7 @@ pub(in crate::view) fn active_accent(cx: &App) -> Hsla {
 }
 
 /// Readable semantic icon colour on the popover surface.
-pub(in crate::view) fn semantic_icon_color(tint: Hsla, cx: &App) -> Hsla {
+fn semantic_icon_color(tint: Hsla, cx: &App) -> Hsla {
     legible(tint, &[cx.theme().popover], ICON_CONTRAST, cx)
 }
 
@@ -36,7 +37,6 @@ pub(in crate::view) fn control_label_with_icon(
     label: SharedString,
     cx: &App,
 ) -> AnyElement {
-    let icon_color = semantic_icon_color(tint, cx);
     h_flex()
         .items_center()
         .gap_1p5()
@@ -44,15 +44,9 @@ pub(in crate::view) fn control_label_with_icon(
             Icon::new(icon)
                 .xsmall()
                 .flex_shrink_0()
-                .text_color(icon_color),
+                .text_color(semantic_icon_color(tint, cx)),
         )
-        .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(cx.theme().muted_foreground)
-                .child(label),
-        )
+        .child(control_label(label, cx))
         .into_any_element()
 }
 
@@ -60,8 +54,7 @@ pub(in crate::view) fn separator(cx: &App) -> AnyElement {
     irori_ui::surface::hairline(cx).into_any_element()
 }
 
-/// Flat section group inside Display studio tabs (separated by hairlines in the
-/// popover body instead of nested card-in-card boxes).
+/// Flat section group inside Display studio tabs.
 pub(in crate::view) fn surface_card(
     children: impl IntoIterator<Item = AnyElement>,
     _cx: &App,
@@ -73,11 +66,42 @@ pub(in crate::view) fn surface_card(
         .into_any_element()
 }
 
+/// Labelled segmented bar section with optional debug selector.
+pub(super) fn labeled_bar(
+    selector: Option<&'static str>,
+    label: AnyElement,
+    segments: impl IntoIterator<Item = Segment>,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .when_some(selector, |d, sel| d.debug_selector(move || sel.into()))
+        .w_full()
+        .gap_1()
+        .child(label)
+        .child(segmented_bar(segments, cx))
+        .into_any_element()
+}
+
+/// Labelled horizontal row of visual wireframe tiles with optional debug selector.
+pub(super) fn labeled_tiles(
+    selector: Option<&'static str>,
+    label: SharedString,
+    tiles: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .when_some(selector, |d, sel| d.debug_selector(move || sel.into()))
+        .gap_1p5()
+        .child(control_label(label, cx))
+        .child(h_flex().w_full().gap_1p5().children(tiles))
+        .into_any_element()
+}
+
 type SegmentClick = Box<dyn Fn(&mut Window, &mut App)>;
 
 /// One segment inside [`segmented_bar`].
-pub(in crate::view) struct Segment {
-    id: &'static str,
+pub(crate) struct Segment {
+    id: SharedString,
     label: SharedString,
     leading: Option<AnyElement>,
     selected: bool,
@@ -87,20 +111,29 @@ pub(in crate::view) struct Segment {
 }
 
 impl Segment {
-    pub(in crate::view) fn new(
-        id: &'static str,
+    pub(crate) fn new(
+        id: impl Into<SharedString>,
         label: SharedString,
         selected: bool,
         on_click: impl Fn(&mut App) + 'static,
     ) -> Self {
+        Self::with_window(id, label, selected, move |_, cx| on_click(cx))
+    }
+
+    pub(crate) fn with_window(
+        id: impl Into<SharedString>,
+        label: SharedString,
+        selected: bool,
+        on_click: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
         Self {
-            id,
+            id: id.into(),
             label,
             leading: None,
             selected,
             disabled: false,
             tooltip: None,
-            on_click: Box::new(move |_, cx| on_click(cx)),
+            on_click: Box::new(on_click),
         }
     }
 
@@ -114,16 +147,26 @@ impl Segment {
         self
     }
 
-    pub(in crate::view) fn with_leading(mut self, leading: AnyElement) -> Self {
+    pub(crate) fn with_leading(mut self, leading: AnyElement) -> Self {
         self.leading = Some(leading);
         self
     }
 
+    pub(crate) fn with_plain_icon(self, icon: Option<IconName>) -> Self {
+        match icon {
+            Some(glyph) => {
+                self.with_leading(Icon::new(glyph).xsmall().flex_shrink_0().into_any_element())
+            }
+            None => self,
+        }
+    }
+
     pub(in crate::view) fn with_icon(self, icon: IconName, tint: Hsla, cx: &App) -> Self {
+        let base = semantic_icon_color(tint, cx);
         let color = if self.selected {
-            semantic_icon_color(tint, cx)
+            base
         } else {
-            semantic_icon_color(tint, cx).opacity(0.85)
+            base.opacity(0.85)
         };
         self.with_leading(
             Icon::new(icon)
@@ -137,20 +180,15 @@ impl Segment {
 
 /// Equal-width single-line segmented control with hairline pill rail and
 /// translucent accent active state.
-pub(in crate::view) fn segmented_bar(
-    segments: impl IntoIterator<Item = Segment>,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
+pub(crate) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
     let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
     let hover_bg = irori_ui::surface::hover_wash(cx);
-    let rail_bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.50 } else { 0.65 });
-    let border = irori_ui::surface::hairline_color(cx);
+    let rail_bg = c.secondary.opacity(if cx.theme().mode.is_dark() {
+        0.50
+    } else {
+        0.65
+    });
 
     h_flex()
         .w_full()
@@ -159,13 +197,12 @@ pub(in crate::view) fn segmented_bar(
         .rounded_full()
         .bg(rail_bg)
         .border_1()
-        .border_color(border)
+        .border_color(c.hairline)
         .children(segments.into_iter().map(move |seg| {
-            let on_click = seg.on_click;
-            let debug_id = seg.id;
+            let (on_click, debug_id) = (seg.on_click, seg.id.clone());
             h_flex()
                 .id(seg.id)
-                .debug_selector(move || debug_id.into())
+                .debug_selector(move || debug_id.to_string())
                 .flex_1()
                 .w_0()
                 .min_w_0()
@@ -180,22 +217,22 @@ pub(in crate::view) fn segmented_bar(
                 .when(seg.disabled, |el| {
                     el.cursor_default()
                         .border_color(transparent_black())
-                        .text_color(muted)
+                        .text_color(c.muted)
                         .opacity(0.4)
                 })
                 .when(!seg.disabled, |el| {
                     el.cursor_pointer()
                         .keyboard_focusable(cx)
                         .when(seg.selected, |el| {
-                            el.bg(primary.opacity(0.16))
-                                .border_color(primary.opacity(0.62))
+                            el.bg(c.primary.opacity(0.16))
+                                .border_color(c.primary.opacity(0.62))
                                 .text_color(active_fg)
                                 .font_semibold()
                         })
                         .when(!seg.selected, |el| {
                             el.border_color(transparent_black())
-                                .text_color(muted)
-                                .hover(move |s| s.bg(hover_bg).text_color(fg))
+                                .text_color(c.muted)
+                                .hover(move |s| s.bg(hover_bg).text_color(c.fg))
                         })
                         .on_click(move |_, window, cx| on_click(window, cx))
                 })
@@ -210,29 +247,88 @@ pub(in crate::view) fn segmented_bar(
         .into_any_element()
 }
 
-/// Multi-select capsule pill with a semantic coloured icon (for cover badges
-/// and list columns, matching `Sort & Group`).
-pub(in crate::view) fn semantic_toggle_pill(
-    id: impl Into<SharedString>,
+/// Spec for [`underline_tab`].
+pub(crate) struct UnderlineTab {
+    pub(crate) id: &'static str,
+    pub(crate) icon: IconName,
+    pub(crate) icon_color: Option<Hsla>,
+    pub(crate) label: SharedString,
+    pub(crate) selected: bool,
+    pub(crate) trailing: Option<AnyElement>,
+}
+
+/// Equal-width underlined editorial tab button shared by Display and Filters popovers.
+pub(crate) fn underline_tab(
+    tab: UnderlineTab,
+    on_click: impl Fn(&mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    h_flex()
+        .id(tab.id)
+        .debug_selector(move || tab.id.into())
+        .flex_1()
+        .w_0()
+        .min_w_0()
+        .justify_center()
+        .items_center()
+        .gap_1p5()
+        .pb_2()
+        .pt_1()
+        .border_b_2()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .text_xs()
+        .when(tab.selected, |el| {
+            el.border_color(c.primary).text_color(c.fg).font_semibold()
+        })
+        .when(!tab.selected, |el| {
+            el.border_color(transparent_black())
+                .text_color(c.muted)
+                .hover(move |s| s.text_color(c.fg))
+        })
+        .child(
+            Icon::new(tab.icon)
+                .xsmall()
+                .flex_shrink_0()
+                .when_some(tab.icon_color, |ic, col| ic.text_color(col)),
+        )
+        .child(div().truncate().child(tab.label))
+        .children(tab.trailing)
+        .on_click(move |_, _, cx| on_click(cx))
+        .into_any_element()
+}
+
+struct TogglePillSpec {
+    id: SharedString,
     icon: Option<IconName>,
     tint: Hsla,
     label: SharedString,
     selected: bool,
+    primary_active: bool,
+}
+
+fn render_toggle_pill(
+    spec: TogglePillSpec,
     on_click: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.42);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-    let glyph_color = semantic_icon_color(tint, cx);
-    let id: SharedString = id.into();
-    let debug_id = id.to_string();
+    let c = UiColors::of(cx);
+    let active_fg = active_accent(cx);
+    let glyph_color = if spec.primary_active && spec.selected {
+        active_fg
+    } else {
+        semantic_icon_color(spec.tint, cx)
+    };
+    let (sel_bg, sel_border, sel_fg) = if spec.primary_active {
+        (c.primary.opacity(0.16), c.primary.opacity(0.65), active_fg)
+    } else {
+        (spec.tint.opacity(0.16), spec.tint.opacity(0.58), c.fg)
+    };
+    let debug_id = spec.id.to_string();
 
     h_flex()
-        .id(id)
+        .id(spec.id)
         .debug_selector(move || debug_id.clone())
         .max_w_full()
         .min_w_0()
@@ -245,19 +341,20 @@ pub(in crate::view) fn semantic_toggle_pill(
         .cursor_pointer()
         .keyboard_focusable(cx)
         .text_xs()
-        .when(selected, |el| {
-            el.bg(tint.opacity(0.16))
-                .border_color(tint.opacity(0.58))
-                .text_color(fg)
+        .when(spec.selected, |el| {
+            el.bg(sel_bg)
+                .border_color(sel_border)
+                .text_color(sel_fg)
                 .font_semibold()
         })
-        .when(!selected, |el| {
-            el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
+        .when(!spec.selected, |el| {
+            let hover_bg = irori_ui::surface::hover_wash(cx);
+            el.bg(c.secondary.opacity(0.42))
+                .border_color(c.hairline)
+                .text_color(c.muted)
+                .hover(move |s| s.bg(hover_bg).text_color(c.fg))
         })
-        .when_some(icon, |el, ic| {
+        .when_some(spec.icon, |el, ic| {
             el.child(
                 Icon::new(ic)
                     .xsmall()
@@ -265,7 +362,55 @@ pub(in crate::view) fn semantic_toggle_pill(
                     .text_color(glyph_color),
             )
         })
-        .child(div().min_w_0().truncate().child(label))
+        .child(div().min_w_0().truncate().child(spec.label))
         .on_click(move |_, _, cx| on_click(cx))
         .into_any_element()
+}
+
+/// Primary-accent toggle pill with semantic icon (used by `Sort & Group`).
+pub(in crate::view) fn primary_toggle_pill(
+    id: impl Into<SharedString>,
+    icon: IconName,
+    tint: Hsla,
+    label: SharedString,
+    selected: bool,
+    on_click: impl Fn(&mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    render_toggle_pill(
+        TogglePillSpec {
+            id: id.into(),
+            icon: Some(icon),
+            tint,
+            label,
+            selected,
+            primary_active: true,
+        },
+        on_click,
+        cx,
+    )
+}
+
+/// Multi-select capsule pill with a semantic coloured icon (cover badges & list columns).
+pub(in crate::view) fn semantic_toggle_pill(
+    id: impl Into<SharedString>,
+    icon: Option<IconName>,
+    tint: Hsla,
+    label: SharedString,
+    selected: bool,
+    on_click: impl Fn(&mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    render_toggle_pill(
+        TogglePillSpec {
+            id: id.into(),
+            icon,
+            tint,
+            label,
+            selected,
+            primary_active: false,
+        },
+        on_click,
+        cx,
+    )
 }

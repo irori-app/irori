@@ -17,6 +17,11 @@
 //! drivers inside some games) is not held by this: the overlay then works,
 //! but the game sees the presses too.
 
+#![cfg_attr(
+    target_os = "linux",
+    expect(unsafe_code, reason = "Linux evdev ioctl, pipe2, and poll FFI")
+)]
+
 use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedSender;

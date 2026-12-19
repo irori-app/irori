@@ -2,6 +2,8 @@
 //! `Accept-Encoding: identity`, dynamic `SharedRateLimiter`, unknown-size
 //! downloads, and `.irori-part.seg` resume/space accounting.
 
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

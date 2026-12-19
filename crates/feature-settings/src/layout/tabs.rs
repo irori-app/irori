@@ -53,167 +53,131 @@ pub(crate) struct SubTab {
     pub icon: IconName,
 }
 
+const fn tab(id: &'static str, label_key: &'static str, icon: IconName) -> SubTab {
+    SubTab {
+        id,
+        label_key,
+        icon,
+    }
+}
+
 /// Sub-tabs of Settings -> General.
 pub(crate) const GENERAL_TABS: &[SubTab] = &[
-    SubTab {
-        id: "app",
-        label_key: "settings.subtab.general.app",
-        icon: IconName::AppWindow,
-    },
-    SubTab {
-        id: "library",
-        label_key: "settings.subtab.general.library",
-        icon: IconName::LibraryBig,
-    },
-    SubTab {
-        id: "downloads",
-        label_key: "settings.subtab.general.downloads",
-        icon: IconName::Download,
-    },
-    SubTab {
-        id: "integrations",
-        label_key: "settings.subtab.general.integrations",
-        icon: IconName::Puzzle,
-    },
+    tab("app", "settings.subtab.general.app", IconName::AppWindow),
+    tab(
+        "library",
+        "settings.subtab.general.library",
+        IconName::LibraryBig,
+    ),
+    tab(
+        "downloads",
+        "settings.subtab.general.downloads",
+        IconName::Download,
+    ),
+    tab(
+        "integrations",
+        "settings.subtab.general.integrations",
+        IconName::Puzzle,
+    ),
 ];
 
 /// Sub-tabs of Settings -> Controller.
 pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
-    SubTab {
-        id: "overview",
-        label_key: "settings.subtab.controller.overview",
-        icon: IconName::Gamepad2,
-    },
-    SubTab {
-        id: "in-game-remaps",
-        label_key: "settings.subtab.controller.in_game_remaps",
-        icon: IconName::SlidersHorizontal,
-    },
-    SubTab {
-        id: "test",
-        label_key: "settings.subtab.controller.test",
-        icon: IconName::Gauge,
-    },
-    SubTab {
-        id: "overlay",
-        label_key: "settings.subtab.controller.overlay",
-        icon: IconName::Keyboard,
-    },
+    tab(
+        "overview",
+        "settings.subtab.controller.overview",
+        IconName::Gamepad2,
+    ),
+    tab(
+        "in-game-remaps",
+        "settings.subtab.controller.in_game_remaps",
+        IconName::SlidersHorizontal,
+    ),
+    tab("test", "settings.subtab.controller.test", IconName::Gauge),
+    tab(
+        "overlay",
+        "settings.subtab.controller.overlay",
+        IconName::Keyboard,
+    ),
 ];
 
 /// Sub-tabs of Settings -> Game defaults (mirrors revamped Game Settings).
 pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
-    SubTab {
-        id: "wine",
-        label_key: "settings.subtab.defaults.wine",
-        icon: IconName::Wine,
-    },
-    SubTab {
-        id: "performance",
-        label_key: "settings.subtab.defaults.performance",
-        icon: IconName::Gauge,
-    },
-    SubTab {
-        id: "gamescope",
-        label_key: "settings.game.section.gamescope",
-        icon: IconName::Monitor,
-    },
-    SubTab {
-        id: "launch",
-        label_key: "settings.subtab.defaults.launch",
-        icon: IconName::Rocket,
-    },
-    SubTab {
-        id: "replay",
-        label_key: "settings.game.section.clips",
-        icon: IconName::Video,
-    },
+    tab("wine", "settings.subtab.defaults.wine", IconName::Wine),
+    tab(
+        "performance",
+        "settings.subtab.defaults.performance",
+        IconName::Gauge,
+    ),
+    tab(
+        "gamescope",
+        "settings.game.section.gamescope",
+        IconName::Monitor,
+    ),
+    tab(
+        "launch",
+        "settings.subtab.defaults.launch",
+        IconName::Rocket,
+    ),
+    tab("replay", "settings.game.section.clips", IconName::Video),
 ];
 
 /// Horizontal sub-tabs inside Game Settings -> Compatibility.
 pub(crate) const GAME_WINE_TABS: &[SubTab] = &[
-    SubTab {
-        id: "compatibility",
-        label_key: "settings.game.section.wine",
-        icon: IconName::Wine,
-    },
-    SubTab {
-        id: "tools",
-        label_key: "settings.game.section.tools",
-        icon: IconName::Hammer,
-    },
+    tab(
+        "compatibility",
+        "settings.game.section.wine",
+        IconName::Wine,
+    ),
+    tab("tools", "settings.game.section.tools", IconName::Hammer),
 ];
 
 /// Horizontal sub-tabs inside Game Settings -> Display & Performance.
 pub(crate) const GAME_DISPLAY_PERF_TABS: &[SubTab] = &[
-    SubTab {
-        id: "display-gpu",
-        label_key: "settings.game.section.display_perf",
-        icon: IconName::Gauge,
-    },
-    SubTab {
-        id: "gamescope",
-        label_key: "settings.game.section.gamescope",
-        icon: IconName::Monitor,
-    },
+    tab(
+        "display-gpu",
+        "settings.game.section.display_perf",
+        IconName::Gauge,
+    ),
+    tab(
+        "gamescope",
+        "settings.game.section.gamescope",
+        IconName::Monitor,
+    ),
 ];
 
 /// Sub-tabs for legacy test coverage of Performance section partitioning.
 #[cfg(test)]
 pub(crate) const GAME_PERFORMANCE_TABS: &[SubTab] = &[
-    SubTab {
-        id: "hud",
-        label_key: "settings.page.performance_hud",
-        icon: IconName::Activity,
-    },
-    SubTab {
-        id: "performance",
-        label_key: "settings.subtab.defaults.performance",
-        icon: IconName::Gauge,
-    },
-    SubTab {
-        id: "optiscaler",
-        label_key: "settings.group.optiscaler",
-        icon: IconName::Scaling,
-    },
-    SubTab {
-        id: "replay",
-        label_key: "settings.subtab.defaults.replay",
-        icon: IconName::Video,
-    },
+    tab("hud", "settings.page.performance_hud", IconName::Activity),
+    tab(
+        "performance",
+        "settings.subtab.defaults.performance",
+        IconName::Gauge,
+    ),
+    tab("optiscaler", "settings.group.optiscaler", IconName::Scaling),
+    tab("replay", "settings.subtab.defaults.replay", IconName::Video),
 ];
 
 /// Sub-tabs of Settings -> Saves & backup.
 pub(crate) const BACKUP_TABS: &[SubTab] = &[
-    SubTab {
-        id: "saves",
-        label_key: "settings.subtab.backup.saves",
-        icon: IconName::Save,
-    },
-    SubTab {
-        id: "library",
-        label_key: "settings.subtab.backup.library",
-        icon: IconName::ArchiveRestore,
-    },
-    SubTab {
-        id: "sync",
-        label_key: "settings.subtab.backup.sync",
-        icon: IconName::RefreshCw,
-    },
+    tab("saves", "settings.subtab.backup.saves", IconName::Save),
+    tab(
+        "library",
+        "settings.subtab.backup.library",
+        IconName::ArchiveRestore,
+    ),
+    tab("sync", "settings.subtab.backup.sync", IconName::RefreshCw),
 ];
 
 /// Sub-tabs of Settings -> Advanced.
 pub(crate) const ADVANCED_TABS: &[SubTab] = &[
-    SubTab {
-        id: "artwork",
-        label_key: "settings.subtab.advanced.artwork",
-        icon: IconName::Image,
-    },
-    SubTab {
-        id: "system",
-        label_key: "settings.sidebar.system",
-        icon: IconName::Wrench,
-    },
+    tab(
+        "artwork",
+        "settings.subtab.advanced.artwork",
+        IconName::Image,
+    ),
+    tab("system", "settings.sidebar.system", IconName::Wrench),
 ];
 
 /// Sub-tabs of Settings -> Advanced adjusted for the current host.

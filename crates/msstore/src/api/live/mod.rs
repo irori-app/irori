@@ -177,7 +177,10 @@ pub async fn exchange_device_token(
 
 // Each parameter maps directly to a distinct SOAP request field; grouping them
 // into a params struct would just move the sprawl rather than reduce it.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn exchange_user_token(
     client: &reqwest::Client,
     user_token: LegacyToken,
@@ -232,6 +235,7 @@ pub async fn exchange_user_token(
 }
 
 #[cfg(test)]
+#[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod test {
     use crate::api::live::exchange_device_token;
     use crate::models::secrets::Token;

@@ -193,7 +193,7 @@ impl EpicStore {
             let dir = PathBuf::from(&info.install_path);
             if dir.is_dir() {
                 irori_core::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
-                tokio::fs::remove_dir_all(&dir)
+                irori_core::fs_guard::remove_dir_all_async(&dir)
                     .await
                     .with_context(|| format!("Could not delete {}", dir.display()))?;
             }

@@ -1,11 +1,8 @@
 //! Step 2 preview & selective apply UI for [`super::MetadataFetcher`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ObjectFit,
@@ -15,10 +12,11 @@ use gpui_kit::{
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use super::super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
-use super::ui::{slot_short_label, tag_pill};
+use super::super::{CapsuleBtnExt as _, footer_bar, ghost_btn, muted_xs, outline_btn, primary_btn};
+use super::ui::{image_placeholder, slot_short_label, tag_pill};
 use super::{
     ART_SLOTS, FetchedArt, FetcherMode, FetcherStep, MetadataFetchEvent, MetadataFetcher,
     ResolvedBundle,
@@ -65,10 +63,7 @@ impl MetadataFetcher {
                     && let FetcherStep::Preview(bundle) = &mut this.step
                     && let Some(slot) = bundle.art.get_mut(ix)
                 {
-                    *slot = Some(FetchedArt {
-                        url: url.clone(),
-                        source: "Picked",
-                    });
+                    *slot = Some(FetchedArt::new(url.clone(), "Picked"));
                     if let Some(chk) = this.art_checks.get_mut(ix) {
                         *chk = true;
                     }
@@ -91,17 +86,7 @@ impl MetadataFetcher {
         on_toggle: FieldToggleFn,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let border = if checked {
-            theme.primary.opacity(0.5)
-        } else {
-            hairline_color(cx)
-        };
-        let bg = if checked {
-            theme.primary.opacity(0.08)
-        } else {
-            theme.secondary.opacity(0.42)
-        };
+        let c = UiColors::of(cx);
         h_flex()
             .w_full()
             .items_center()
@@ -110,8 +95,16 @@ impl MetadataFetcher {
             .py_2()
             .rounded_lg()
             .border_1()
-            .border_color(border)
-            .bg(bg)
+            .border_color(if checked {
+                c.primary.opacity(0.5)
+            } else {
+                c.hairline
+            })
+            .bg(if checked {
+                c.primary.opacity(0.08)
+            } else {
+                c.secondary.opacity(0.42)
+            })
             .child(Checkbox::new(id).checked(checked).on_change(cx.listener(
                 move |this, on: &bool, _, cx| {
                     on_toggle(this, *on);
@@ -123,20 +116,14 @@ impl MetadataFetcher {
                     .flex_1()
                     .min_w_0()
                     .gap(rems(0.08))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(theme.muted_foreground)
-                            .child(label),
-                    )
+                    .child(muted_xs(label, cx).font_semibold())
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
                             .text_xs()
                             .font_medium()
-                            .text_color(theme.foreground)
+                            .text_color(c.fg)
                             .child(value),
                     ),
             )
@@ -155,62 +142,37 @@ impl MetadataFetcher {
         };
         let asset = bundle.art.get(ix).and_then(Option::as_ref);
         let checked = self.art_checks.get(ix).copied().unwrap_or(false) && asset.is_some();
-        let preview_h = rems(3.8);
+        let (preview_h, keep_alpha) = (rems(3.8), matches!(kind, ArtKind::Logo | ArtKind::Icon));
         let px_w = physical_width(rems(6.5), window);
-        let loaded_art = asset.and_then(|a| {
-            art_img(
-                &a.url,
-                px_w,
-                matches!(kind, ArtKind::Logo | ArtKind::Icon),
-                cx,
-            )
-        });
-        let theme = cx.theme();
-        let border = if checked {
-            theme.primary.opacity(0.6)
-        } else {
-            hairline_color(cx)
-        };
-        let bg = if checked {
-            theme.primary.opacity(0.10)
-        } else {
-            theme.secondary.opacity(0.45)
-        };
+        let loaded = asset.and_then(|a| art_img(&a.url, px_w, keep_alpha, cx));
+        let c = UiColors::of(cx);
 
-        let preview = match (asset, loaded_art) {
+        let preview = match (asset, loaded) {
             (Some(_), Some(img)) => img
                 .w_full()
                 .h(preview_h)
                 .rounded_md()
-                .object_fit(if matches!(kind, ArtKind::Logo | ArtKind::Icon) {
+                .object_fit(if keep_alpha {
                     ObjectFit::Contain
                 } else {
                     ObjectFit::Cover
                 })
                 .into_any_element(),
-            (Some(_), None) => div()
+            (Some(_), None) => image_placeholder(cx)
                 .w_full()
                 .h(preview_h)
                 .rounded_md()
-                .bg(theme.muted)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    Icon::new(IconName::Image)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
+                .bg(c.muted_bg)
                 .into_any_element(),
             (None, _) => v_flex()
                 .w_full()
                 .h(preview_h)
                 .rounded_md()
-                .bg(theme.muted.opacity(0.6))
+                .bg(c.muted_bg.opacity(0.6))
                 .items_center()
                 .justify_center()
                 .gap_1()
-                .text_color(theme.muted_foreground)
+                .text_color(c.muted)
                 .child(Icon::new(IconName::Globe).small())
                 .child(
                     div()
@@ -221,8 +183,24 @@ impl MetadataFetcher {
                 .into_any_element(),
         };
 
-        let hover_border = theme.primary.opacity(0.55);
-        let tile = v_flex()
+        let hover_border = c.primary.opacity(0.55);
+        let trailing: AnyElement = match asset {
+            Some(a) => h_flex()
+                .items_center()
+                .gap_1()
+                .child(div().text_xs().text_color(c.muted).child(a.source))
+                .when(checked, |r| {
+                    r.child(Icon::new(IconName::Check).xsmall().text_color(c.primary))
+                })
+                .into_any_element(),
+            None => Icon::new(IconName::Search)
+                .xsmall()
+                .text_color(c.muted)
+                .into_any_element(),
+        };
+        let has_asset = asset.is_some();
+
+        v_flex()
             .id(SharedString::from(format!("meta-art-tile-{ix}")))
             .flex_1()
             .min_w_0()
@@ -230,8 +208,16 @@ impl MetadataFetcher {
             .gap_1p5()
             .rounded_lg()
             .border_1()
-            .border_color(border)
-            .bg(bg)
+            .border_color(if checked {
+                c.primary.opacity(0.6)
+            } else {
+                c.hairline
+            })
+            .bg(if checked {
+                c.primary.opacity(0.10)
+            } else {
+                c.secondary.opacity(0.45)
+            })
             .cursor_pointer()
             .hover(move |s| s.border_color(hover_border))
             .keyboard_focusable(cx)
@@ -248,53 +234,22 @@ impl MetadataFetcher {
                             .truncate()
                             .text_xs()
                             .font_semibold()
-                            .text_color(theme.foreground)
+                            .text_color(c.fg)
                             .child(slot_short_label(kind)),
                     )
-                    .child(if checked {
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .when_some(asset, |r, a| {
-                                r.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(a.source),
-                                )
-                            })
-                            .child(
-                                Icon::new(IconName::Check)
-                                    .xsmall()
-                                    .text_color(theme.primary),
-                            )
-                            .into_any_element()
-                    } else if let Some(a) = asset {
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(a.source)
-                            .into_any_element()
-                    } else {
-                        Icon::new(IconName::Search)
-                            .xsmall()
-                            .text_color(theme.muted_foreground)
-                            .into_any_element()
-                    }),
-            );
-
-        let has_asset = asset.is_some();
-        tile.on_click(cx.listener(move |this, _, window, cx| {
-            if has_asset {
-                if let Some(chk) = this.art_checks.get_mut(ix) {
-                    *chk = !*chk;
+                    .child(trailing),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if has_asset {
+                    if let Some(chk) = this.art_checks.get_mut(ix) {
+                        *chk = !*chk;
+                    }
+                    cx.notify();
+                } else {
+                    this.pick_slot_art(ix, window, cx);
                 }
-                cx.notify();
-            } else {
-                this.pick_slot_art(ix, window, cx);
-            }
-        }))
-        .into_any_element()
+            }))
+            .into_any_element()
     }
 
     pub(super) fn render_preview_step(
@@ -303,9 +258,7 @@ impl MetadataFetcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let primary = cx.theme().primary;
-        let fg = cx.theme().foreground;
-        let muted = cx.theme().muted_foreground;
+        let c = UiColors::of(cx);
         let selected = self.selected_count(bundle);
         let f = self.field_checks;
 
@@ -317,9 +270,9 @@ impl MetadataFetcher {
             .px_3()
             .py_2()
             .rounded_lg()
-            .bg(primary.opacity(0.08))
+            .bg(c.primary.opacity(0.08))
             .border_1()
-            .border_color(primary.opacity(0.35))
+            .border_color(c.primary.opacity(0.35))
             .child(
                 v_flex()
                     .flex_1()
@@ -335,7 +288,7 @@ impl MetadataFetcher {
                                     .truncate()
                                     .text_sm()
                                     .font_semibold()
-                                    .text_color(fg)
+                                    .text_color(c.fg)
                                     .child(bundle.title.clone()),
                             )
                             .when_some(bundle.year, |r, y| r.child(tag_pill(y.to_string()))),
@@ -343,202 +296,157 @@ impl MetadataFetcher {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(muted)
+                            .text_color(c.muted)
                             .child(bundle.source_label.clone()),
                     ),
             );
 
-        let rows_spec: [(
-            &'static str,
-            SharedString,
-            Option<String>,
-            bool,
-            FieldToggleFn,
-        ); 7] = [
-            (
-                "meta-chk-title",
-                t("library.edit.field.title"),
-                (!bundle.title.is_empty()).then(|| bundle.title.clone()),
-                f.title,
-                |this, on| this.field_checks.title = on,
-            ),
-            (
-                "meta-chk-dev",
-                t("library.metadata.developer"),
-                bundle.developer.clone(),
-                f.developer,
-                |this, on| this.field_checks.developer = on,
-            ),
-            (
-                "meta-chk-pub",
-                t("library.metadata.publisher"),
-                (self.mode == FetcherMode::EditGame)
-                    .then(|| bundle.publisher.clone())
-                    .flatten(),
-                f.publisher,
-                |this, on| this.field_checks.publisher = on,
-            ),
-            (
-                "meta-chk-date",
-                t("library.sideload.field.release_date"),
-                (self.mode == FetcherMode::Sideload)
-                    .then(|| bundle.release_date.clone())
-                    .flatten(),
-                f.release_date,
-                |this, on| this.field_checks.release_date = on,
-            ),
-            (
-                "meta-chk-genres",
-                t("library.sideload.field.genres"),
-                (!bundle.genres.is_empty()).then(|| bundle.genres.join(", ")),
-                f.genres,
-                |this, on| this.field_checks.genres = on,
-            ),
-            (
-                "meta-chk-steam-link",
-                t("library.meta_fetch.link_steam"),
-                bundle.steam_app_id.map(|app_id| format!("#{app_id}")),
-                f.link_steam,
-                |this, on| this.field_checks.link_steam = on,
-            ),
-            (
-                "meta-chk-igdb-link",
-                t("library.meta_fetch.link_igdb"),
-                bundle.igdb_id.map(|igdb_id| format!("#{igdb_id}")),
-                f.link_igdb,
-                |this, on| this.field_checks.link_igdb = on,
-            ),
-        ];
-
-        let meta_rows: Vec<AnyElement> = rows_spec
-            .into_iter()
-            .filter_map(|(id, label, value, checked, setter)| {
-                let value = value?;
-                Some(self.render_field_check(id, label, value, checked, setter, cx))
-            })
-            .collect();
+        let mut meta_rows = Vec::new();
+        let mut push = |id, label, value: Option<String>, checked, set: FieldToggleFn| {
+            if let Some(val) = value {
+                meta_rows.push(self.render_field_check(id, label, val, checked, set, cx));
+            }
+        };
+        push(
+            "meta-chk-title",
+            t("library.edit.field.title"),
+            (!bundle.title.is_empty()).then(|| bundle.title.clone()),
+            f.title,
+            |this, on| this.field_checks.title = on,
+        );
+        push(
+            "meta-chk-dev",
+            t("library.metadata.developer"),
+            bundle.developer.clone(),
+            f.developer,
+            |this, on| this.field_checks.developer = on,
+        );
+        push(
+            "meta-chk-pub",
+            t("library.metadata.publisher"),
+            (self.mode == FetcherMode::EditGame)
+                .then(|| bundle.publisher.clone())
+                .flatten(),
+            f.publisher,
+            |this, on| this.field_checks.publisher = on,
+        );
+        push(
+            "meta-chk-date",
+            t("library.sideload.field.release_date"),
+            (self.mode == FetcherMode::Sideload)
+                .then(|| bundle.release_date.clone())
+                .flatten(),
+            f.release_date,
+            |this, on| this.field_checks.release_date = on,
+        );
+        push(
+            "meta-chk-genres",
+            t("library.sideload.field.genres"),
+            (!bundle.genres.is_empty()).then(|| bundle.genres.join(", ")),
+            f.genres,
+            |this, on| this.field_checks.genres = on,
+        );
+        push(
+            "meta-chk-steam-link",
+            t("library.meta_fetch.link_steam"),
+            bundle.steam_app_id.map(|id| format!("#{id}")),
+            f.link_steam,
+            |this, on| this.field_checks.link_steam = on,
+        );
+        push(
+            "meta-chk-igdb-link",
+            t("library.meta_fetch.link_igdb"),
+            bundle.igdb_id.map(|id| format!("#{id}")),
+            f.link_igdb,
+            |this, on| this.field_checks.link_igdb = on,
+        );
 
         let mut meta_grid = v_flex().w_full().gap_1p5();
         let mut iter = meta_rows.into_iter();
         while let Some(left) = iter.next() {
-            let mut row = h_flex()
-                .w_full()
-                .gap_2()
-                .child(div().flex_1().min_w_0().child(left));
-            if let Some(right) = iter.next() {
-                row = row.child(div().flex_1().min_w_0().child(right));
-            }
-            meta_grid = meta_grid.child(row);
+            meta_grid = meta_grid.child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(left))
+                    .when_some(iter.next(), |r, right| {
+                        r.child(div().flex_1().min_w_0().child(right))
+                    }),
+            );
         }
 
-        let slots = self.mode.slot_indices();
-        let art_row = if slots.len() == 6 {
-            v_flex()
-                .w_full()
-                .gap_2()
-                .children(slots.chunks(3).map(|chunk| {
-                    h_flex().w_full().gap_2().children(
-                        chunk
-                            .iter()
-                            .map(|&ix| self.render_art_tile(ix, bundle, window, cx)),
-                    )
-                }))
-                .into_any_element()
-        } else {
-            h_flex()
-                .w_full()
-                .gap_2()
-                .children(
-                    slots
+        let art_row = v_flex()
+            .w_full()
+            .gap_2()
+            .children(self.mode.slot_indices().chunks(3).map(|chunk| {
+                h_flex().w_full().gap_2().children(
+                    chunk
                         .iter()
                         .map(|&ix| self.render_art_tile(ix, bundle, window, cx)),
                 )
-                .into_any_element()
+            }));
+
+        let section = |title: SharedString, body: AnyElement| {
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .child(muted_xs(title, cx).font_semibold())
+                .child(body)
         };
 
         let apply_label = t_args(
             "library.meta_fetch.apply_count",
             &[("count", &selected.to_string())],
         );
+        let footer = footer_bar(
+            Some(
+                ghost_btn(
+                    "meta-fetch-other-matches",
+                    t("library.meta_fetch.other_matches"),
+                    cx.listener(|this, _, _, cx| {
+                        this.step = FetcherStep::Search;
+                        cx.notify();
+                    }),
+                )
+                .with_icon(IconName::ChevronLeft)
+                .into_any_element(),
+            ),
+            vec![
+                outline_btn(
+                    "meta-fetch-cancel-preview",
+                    t("library.common.cancel"),
+                    cx.listener(|_, _, _, cx| cx.emit(MetadataFetchEvent::Cancelled)),
+                )
+                .into_any_element(),
+                primary_btn(
+                    "meta-fetch-apply",
+                    apply_label,
+                    cx.listener(|this, _, _, cx| this.apply_selected(cx)),
+                )
+                .with_icon(IconName::Check)
+                .with_disabled(selected == 0)
+                .into_any_element(),
+            ],
+            cx,
+        )
+        .w_full()
+        .items_center();
 
         v_flex()
             .w_full()
             .gap_3()
             .child(banner)
             .when(!bundle.title.is_empty(), |col| {
-                col.child(
-                    v_flex()
-                        .w_full()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(muted)
-                                .child(t("library.meta_fetch.section_details")),
-                        )
-                        .child(meta_grid),
-                )
+                col.child(section(
+                    t("library.meta_fetch.section_details"),
+                    meta_grid.into_any_element(),
+                ))
             })
-            .child(
-                v_flex()
-                    .w_full()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("library.meta_fetch.section_artwork")),
-                    )
-                    .child(art_row),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(hairline_color(cx))
-                    .child(
-                        Button::new("meta-fetch-other-matches")
-                            .ghost()
-                            .small()
-                            .rounded_full()
-                            .icon(IconName::ChevronLeft)
-                            .label(t("library.meta_fetch.other_matches"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.step = FetcherStep::Search;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("meta-fetch-cancel-preview")
-                                    .small()
-                                    .rounded_full()
-                                    .label(t("library.common.cancel"))
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        cx.emit(MetadataFetchEvent::Cancelled);
-                                    })),
-                            )
-                            .child(
-                                Button::new("meta-fetch-apply")
-                                    .primary()
-                                    .small()
-                                    .rounded_full()
-                                    .icon(IconName::Check)
-                                    .label(apply_label)
-                                    .disabled(selected == 0)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.apply_selected(cx);
-                                    })),
-                            ),
-                    ),
-            )
+            .child(section(
+                t("library.meta_fetch.section_artwork"),
+                art_row.into_any_element(),
+            ))
+            .child(footer)
             .into_any_element()
     }
 }

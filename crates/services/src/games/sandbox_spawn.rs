@@ -229,7 +229,10 @@ pub(super) async fn preflight_windows_sandbox(
 }
 
 /// Spawn `command` either normally or inside the Windows restricted user sandbox.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub(super) async fn spawn_game(
     backend: &Backend,
     id: &GameId,

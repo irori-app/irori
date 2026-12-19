@@ -20,8 +20,9 @@ use irori_services::{
     WebDownloadState,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
-use crate::common::{card, plain_tooltip};
+use crate::common::{card, muted_xs, plain_tooltip, row_between};
 
 /// What the queue disk reading depends on: active store and web items and their
 /// states/destinations. Progress isn't part of it, so running transfers do not
@@ -121,7 +122,7 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
     if disks.is_empty() {
         return None;
     }
-    let theme = cx.theme();
+    let c = UiColors::of(cx);
     let any_low = disks.iter().any(is_low_after_queue);
     let any_short = disks.iter().any(QueueDisk::is_short);
     let total_queued: u64 = disks
@@ -134,18 +135,14 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
         .min()
         .or_else(|| disks.iter().filter_map(free_after_percent).min());
 
-    let mono = theme.mono_font_family.clone();
-    let queued_legend_color = if any_low { theme.danger } else { theme.primary };
+    let mono = cx.theme().mono_font_family.clone();
+    let queued_legend_color = if any_low { c.danger } else { c.primary };
 
     let footer_right = if any_short {
-        Some((t("manage.downloads.storage.not_enough_space"), theme.danger))
+        Some((t("manage.downloads.storage.not_enough_space"), c.danger))
     } else {
         min_after_pct.map(|pct| {
-            let color = if pct <= 10 {
-                theme.danger
-            } else {
-                theme.foreground
-            };
+            let color = if pct <= 10 { c.danger } else { c.fg };
             (
                 t_args(
                     "manage.downloads.storage.free_after",
@@ -156,6 +153,13 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
         })
     };
 
+    let legend = |color: gpui_kit::Hsla, label: SharedString| {
+        h_flex()
+            .items_center()
+            .gap_1p5()
+            .child(div().size(rems(0.5)).rounded_full().bg(color))
+            .child(label)
+    };
     Some(
         card(cx)
             .id("downloads-telemetry-storage")
@@ -165,9 +169,7 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
             .justify_between()
             .gap_3p5()
             .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
+                row_between()
                     .gap_2()
                     .child(
                         div()
@@ -180,31 +182,15 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                             .items_center()
                             .gap_3()
                             .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .size(rems(0.5))
-                                            .rounded_full()
-                                            .bg(theme.muted_foreground.opacity(0.55)),
-                                    )
-                                    .child(t("manage.downloads.storage.used")),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .size(rems(0.5))
-                                            .rounded_full()
-                                            .bg(queued_legend_color),
-                                    )
-                                    .child(t("manage.downloads.storage.queued")),
-                            ),
+                            .text_color(c.muted)
+                            .child(legend(
+                                c.muted.opacity(0.55),
+                                t("manage.downloads.storage.used"),
+                            ))
+                            .child(legend(
+                                queued_legend_color,
+                                t("manage.downloads.storage.queued"),
+                            )),
                     ),
             )
             .child(
@@ -212,7 +198,7 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                     .gap_3p5()
                     .children(disks.iter().enumerate().map(|(ix, disk)| {
                         let low = is_low_after_queue(disk);
-                        let queued_color = if low { theme.danger } else { theme.primary };
+                        let queued_color = if low { c.danger } else { c.primary };
                         let (name, mount) = drive_name_and_mount(disk);
                         let free_label: SharedString = match disk.free {
                             Some(free) => t_args(
@@ -233,15 +219,12 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                                 .h_2()
                                 .w_full()
                                 .rounded_full()
-                                .bg(theme.background)
+                                .bg(c.bg)
                                 .overflow_hidden()
                                 .gap_0p5()
                                 .when(used > 0.0, |b| {
                                     b.child(
-                                        div()
-                                            .h_full()
-                                            .w(relative(used))
-                                            .bg(theme.muted_foreground.opacity(0.45)),
+                                        div().h_full().w(relative(used)).bg(c.muted.opacity(0.45)),
                                     )
                                 })
                                 .when(visible_queued > 0.0, |b| {
@@ -279,7 +262,7 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                                                     div()
                                                         .min_w_0()
                                                         .font_family(mono.clone())
-                                                        .text_color(theme.muted_foreground)
+                                                        .text_color(c.muted)
                                                         .truncate()
                                                         .child(m),
                                                 )
@@ -288,11 +271,7 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                                     .child(
                                         div()
                                             .flex_shrink_0()
-                                            .text_color(if low {
-                                                theme.danger
-                                            } else {
-                                                theme.muted_foreground
-                                            })
+                                            .text_color(if low { c.danger } else { c.muted })
                                             .when(low, |d| d.font_medium())
                                             .child(free_label),
                                     ),
@@ -301,18 +280,19 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                     })),
             )
             .child(
-                h_flex()
+                row_between()
                     .pt_2p5()
                     .border_t_1()
-                    .border_color(irori_ui::surface::hairline_color(cx))
-                    .items_center()
-                    .justify_between()
+                    .border_color(c.hairline)
                     .gap_2()
                     .text_xs()
-                    .child(div().text_color(theme.muted_foreground).child(t_args(
-                        "manage.downloads.storage.queued_total",
-                        &[("size", &format_bytes(total_queued))],
-                    )))
+                    .child(muted_xs(
+                        t_args(
+                            "manage.downloads.storage.queued_total",
+                            &[("size", &format_bytes(total_queued))],
+                        ),
+                        cx,
+                    ))
                     .when_some(footer_right, |row, (text, color)| {
                         row.child(div().font_medium().text_color(color).child(text))
                     }),

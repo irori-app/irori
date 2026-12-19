@@ -6,6 +6,11 @@
 //! isolated sandbox home directory, pre-checking the existing DACL so redundant
 //! ACE writes and unnecessary elevation prompts are avoided.
 
+#![cfg_attr(
+    windows,
+    expect(unsafe_code, reason = "Win32 ACL and SID security descriptor FFI")
+)]
+
 #[cfg(windows)]
 use std::path::{Path, PathBuf};
 

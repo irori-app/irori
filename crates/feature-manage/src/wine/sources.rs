@@ -2,12 +2,12 @@
 //! Wine manager's downloadable Proton and Wine sources.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{App, Div, IntoElement as _, SharedString};
+use gpui_kit::{App, Div, SharedString};
 use irori_runtime::manager::{Release, ReleaseKind};
+use irori_ui::components::pill_div;
 use irori_ui::i18n::t;
 
-use super::ui::{PillTone, pill, pill_with_icon};
+use super::ui::PillTone;
 
 /// Number of recent numbered versions shown before collapsing older ones.
 pub(super) const INITIAL_VISIBLE_VERSIONS: usize = 8;
@@ -58,21 +58,13 @@ impl SourceBadge {
     }
 
     pub(super) fn pill(self, cx: &App) -> Div {
-        let tone = match self {
-            Self::Recommended => PillTone::Accent,
-            Self::VrChat | Self::Xbox => PillTone::Info,
-            Self::Experimental => PillTone::Warning,
-            Self::OlderGpus | Self::Discontinued => PillTone::Muted,
+        let (tone, icon) = match self {
+            Self::Recommended => (PillTone::Primary, Some(IconName::Star)),
+            Self::VrChat | Self::Xbox => (PillTone::Info, None),
+            Self::Experimental => (PillTone::Warning, None),
+            Self::OlderGpus | Self::Discontinued => (PillTone::Neutral, None),
         };
-        if matches!(self, Self::Recommended) {
-            return pill_with_icon(
-                Icon::new(IconName::Star).xsmall().into_any_element(),
-                self.label(),
-                tone,
-                cx,
-            );
-        }
-        pill(self.label(), tone, false, cx)
+        pill_div(self.label(), tone, icon, false, cx)
     }
 }
 
@@ -268,8 +260,9 @@ pub(super) fn visible_releases<'a>(
         .filter(|r| !r.download.is_empty() || r.installed())
         .collect();
     let needle = query.trim().to_lowercase();
-    if !needle.is_empty() {
-        let mut items: Vec<&Release> = if source_matches_needle(kind, &needle) {
+    if !needle.is_empty() || show_older {
+        let mut items: Vec<&Release> = if needle.is_empty() || source_matches_needle(kind, &needle)
+        {
             eligible
         } else {
             eligible
@@ -286,31 +279,19 @@ pub(super) fn visible_releases<'a>(
             hidden_count: 0,
         };
     }
-    if show_older {
-        let mut items = eligible;
-        irori_core::util::sort_by_key(&mut items, |r| !is_latest_release(r));
-        return VisibleReleases {
-            items,
-            hidden_count: 0,
-        };
-    }
 
-    let mut items = Vec::with_capacity(eligible.len().min(INITIAL_VISIBLE_VERSIONS + 1));
-    for release in &eligible {
-        if is_latest_release(release) {
-            items.push(*release);
-        }
-    }
+    let mut items: Vec<&Release> = eligible
+        .iter()
+        .copied()
+        .filter(|r| is_latest_release(r))
+        .collect();
     let mut numbered_seen = 0usize;
-    for release in &eligible {
-        if is_latest_release(release) {
-            continue;
-        }
+    for release in eligible.iter().copied().filter(|r| !is_latest_release(r)) {
         if numbered_seen < INITIAL_VISIBLE_VERSIONS {
-            items.push(*release);
+            items.push(release);
             numbered_seen += 1;
         } else if release.installed() {
-            items.push(*release);
+            items.push(release);
         }
     }
     let hidden_count = eligible.len().saturating_sub(items.len());

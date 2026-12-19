@@ -129,6 +129,7 @@ fn due(
         BackupSchedule::Weekly => chrono::Duration::days(7),
     };
     let since = |t: Option<&str>| t.and_then(parse).map(|t| now.signed_duration_since(t));
+    #[expect(clippy::expect_used, reason = "an hour fits")]
     let retry = chrono::Duration::from_std(RETRY).expect("an hour fits");
     if since(last_try).is_some_and(|d| d < retry && d >= chrono::Duration::zero()) {
         return false;
@@ -238,7 +239,7 @@ fn prune(folder: &Path, keep: usize) -> Result<usize> {
         let art = art_dir(&path);
         if art.is_dir() {
             // Only the art folder Irori made beside its own backup.
-            std::fs::remove_dir_all(&art)
+            irori_core::fs_guard::remove_dir_all(&art)
                 .with_context(|| format!("Cannot remove {}", art.display()))?;
         }
         removed += 1;

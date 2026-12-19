@@ -14,6 +14,7 @@ irori-engines.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true
 dirs.workspace = true
+irori-ui-kit.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -22,6 +23,7 @@ futures.workspace = true
 parking_lot.workspace = true
 once_cell.workspace = true
 regex.workspace = true
+lazy-regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
@@ -80,15 +82,5 @@ wayland-client = { version = "0.31.11", features = ["system"] }
 wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
 x11rb = { version = "0.13.1", default-features = false }
 
-# This crate contains audited OS FFI calls; unsafe_code is allowed here while
-# mirroring every workspace clippy lint (including unwrap_used = "deny").
-[lints.rust]
-unsafe_code = "allow"
-
-[lints.clippy]
-dbg_macro = "deny"
-todo = "deny"
-unimplemented = "deny"
-unwrap_used = "deny"
-large_futures = "warn"
-needless_collect = "warn"
+[lints]
+workspace = true

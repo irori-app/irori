@@ -1,16 +1,21 @@
 //! User actions, background disk/countdown tasks, and dialogs for
 //! [`DownloadsView`].
 
+use std::rc::Rc;
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, ExternalPaths, ParentElement as _, Styled as _, Window, div, rems};
+use gpui_kit::{
+    AnyElement, Context, ExternalPaths, IntoElement as _, ParentElement as _, Styled as _, Window,
+    div, rems,
+};
 use irori_core::GameId;
 use irori_services::{DownloadKind, LaunchParams};
-use irori_ui::components::{GameCover, StoreBadge};
+use irori_ui::components::{GameCover, ModalShellSpec, StoreBadge, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::state::run_infallible;
 use irori_ui::{backend, models};
@@ -313,105 +318,104 @@ impl DownloadsView {
         let title = current.item.title.clone();
         let game = current.game.clone();
         let is_install = matches!(current.item.kind, DownloadKind::Install(_));
-        let width = window.rem_size() * 34.;
         let images = self.images.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let keep_id = id.clone();
-            let delete_id = id.clone();
-            let (heading, description, keep_label) = if is_install {
-                (
-                    t_args("manage.downloads.stop_install.title", &[("title", &title)]),
-                    t("manage.downloads.stop_install.description"),
-                    t("manage.downloads.stop_install.keep_files"),
-                )
-            } else {
-                (
-                    t_args("manage.downloads.stop_update.title", &[("title", &title)]),
-                    t("manage.downloads.stop_update.description"),
-                    t("manage.downloads.stop_update.stop"),
-                )
-            };
-            dialog
-                .title(heading)
-                .width(width)
-                .child(
-                    h_flex()
-                        .image_cache(images.clone())
-                        .items_center()
-                        .gap_4()
-                        .py_2()
-                        .child(GameCover::new(game.clone()).width(rems(4.)))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_semibold()
-                                                .truncate()
-                                                .child(title.clone()),
-                                        )
-                                        .child(StoreBadge::new(id.runner).medium()),
-                                )
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(description),
-                                ),
-                        ),
-                )
-                .footer(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            Button::new("keep-downloading")
-                                .ghost()
-                                .label(t("manage.downloads.keep_downloading"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Button::new("stop-keep")
-                                        .when(is_install, |b| b.outline())
-                                        .when(!is_install, |b| b.danger())
-                                        .label(keep_label)
-                                        .on_click(move |_, window, cx| {
-                                            let id = keep_id.clone();
-                                            backend_op(cx, move |b| b.cancel_download(&id, true));
-                                            window.close_dialog(cx);
-                                        }),
-                                )
-                                .when(is_install, |row| {
-                                    row.child(
-                                        Button::new("stop-delete")
-                                            .danger()
-                                            .label(t("manage.downloads.stop_install.delete_files"))
-                                            .on_click(move |_, window, cx| {
-                                                let id = delete_id.clone();
-                                                backend_op(cx, move |b| {
-                                                    b.cancel_download(&id, false)
-                                                });
-                                                window.close_dialog(cx);
-                                            }),
+        let (heading, description, keep_label) = if is_install {
+            (
+                t_args("manage.downloads.stop_install.title", &[("title", &title)]),
+                t("manage.downloads.stop_install.description"),
+                t("manage.downloads.stop_install.keep_files"),
+            )
+        } else {
+            (
+                t_args("manage.downloads.stop_update.title", &[("title", &title)]),
+                t("manage.downloads.stop_update.description"),
+                t("manage.downloads.stop_update.stop"),
+            )
+        };
+        let body_id = id.clone();
+        let footer_id = id;
+        open_modal_shell(
+            ModalShellSpec::new(heading, 34.),
+            Rc::new(move |_, cx| {
+                h_flex()
+                    .image_cache(images.clone())
+                    .items_center()
+                    .gap_4()
+                    .py_2()
+                    .child(GameCover::new(game.clone()).width(rems(4.)))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_semibold()
+                                            .truncate()
+                                            .child(title.clone()),
                                     )
-                                }),
-                        ),
-                )
-        });
+                                    .child(StoreBadge::new(body_id.runner).medium()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(description.clone()),
+                            ),
+                    )
+                    .into_any_element()
+            }),
+            Some(Rc::new(move |_, _| {
+                let keep_id = footer_id.clone();
+                let delete_id = footer_id.clone();
+                let left = Button::new("keep-downloading")
+                    .ghost()
+                    .label(t("manage.downloads.keep_downloading"))
+                    .on_click(|_, window, cx| window.close_dialog(cx))
+                    .into_any_element();
+                let mut right: Vec<AnyElement> = vec![
+                    Button::new("stop-keep")
+                        .when(is_install, |b| b.outline())
+                        .when(!is_install, |b| b.danger())
+                        .label(keep_label.clone())
+                        .on_click(move |_, window, cx| {
+                            let id = keep_id.clone();
+                            backend_op(cx, move |b| b.cancel_download(&id, true));
+                            window.close_dialog(cx);
+                        })
+                        .into_any_element(),
+                ];
+                if is_install {
+                    right.push(
+                        Button::new("stop-delete")
+                            .danger()
+                            .label(t("manage.downloads.stop_install.delete_files"))
+                            .on_click(move |_, window, cx| {
+                                let id = delete_id.clone();
+                                backend_op(cx, move |b| b.cancel_download(&id, false));
+                                window.close_dialog(cx);
+                            })
+                            .into_any_element(),
+                    );
+                }
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(left)
+                    .child(h_flex().gap_2().items_center().children(right))
+                    .into_any_element()
+            })),
+            window,
+            cx,
+        );
     }
 
     /// Release decoded download-row covers when leaving `Route::Downloads`.

@@ -51,7 +51,7 @@ pub fn extract_local_archive(exo: &ExoEntryMeta, ctx: &OpContext) -> Result<Outc
     let safe_code = irori_core::paths::sanitize(&exo.shortcode);
     let staging = parent.join(format!(".irori-exo-extract-{safe_code}"));
     if staging.exists() {
-        std::fs::remove_dir_all(&staging)
+        irori_core::fs_guard::remove_dir_all(&staging)
             .with_context(|| format!("cleaning previous staging {}", staging.display()))?;
     }
     std::fs::create_dir_all(&staging)
@@ -98,13 +98,13 @@ pub fn extract_local_archive(exo: &ExoEntryMeta, ctx: &OpContext) -> Result<Outc
     match result {
         Ok(Outcome::Done) => {
             if exo.game_dir.exists() {
-                if let Err(e) = std::fs::remove_dir_all(&staging) {
+                if let Err(e) = irori_core::fs_guard::remove_dir_all(&staging) {
                     tracing::warn!("cleaning staging {}: {e}", staging.display());
                 }
                 return Ok(Outcome::Done);
             }
             if let Err(e) = std::fs::rename(&staging, &exo.game_dir) {
-                let _ = std::fs::remove_dir_all(&staging);
+                let _ = irori_core::fs_guard::remove_dir_all(&staging);
                 return Err(e).with_context(|| {
                     format!("moving extracted game to {}", exo.game_dir.display())
                 });
@@ -112,13 +112,13 @@ pub fn extract_local_archive(exo: &ExoEntryMeta, ctx: &OpContext) -> Result<Outc
             Ok(Outcome::Done)
         }
         Ok(other) => {
-            if let Err(e) = std::fs::remove_dir_all(&staging) {
+            if let Err(e) = irori_core::fs_guard::remove_dir_all(&staging) {
                 tracing::warn!("cleaning cancelled staging {}: {e}", staging.display());
             }
             Ok(other)
         }
         Err(e) => {
-            if let Err(rm_err) = std::fs::remove_dir_all(&staging) {
+            if let Err(rm_err) = irori_core::fs_guard::remove_dir_all(&staging) {
                 tracing::warn!("cleaning failed staging {}: {rm_err}", staging.display());
             }
             Err(e)

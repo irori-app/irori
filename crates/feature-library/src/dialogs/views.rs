@@ -1,45 +1,41 @@
 //! The "Save view" dialog and the view manager (rename, reorder, delete with
 //! an undo).
 
-use std::cell::Cell;
-
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div,
 };
 use irori_core::settings::LibraryLayout;
+use irori_ui::components::{close_modal_button, modal_footer};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::theme::UiColors;
 
-use super::{dialog_width, text};
+use super::{
+    CapsuleBtnExt as _, error_xs, ghost_btn, icon_btn, inline_rename_row, labeled_input, muted_sm,
+    muted_xs, open_modal, open_modal_focused, primary_btn, subscribe_enter, text,
+};
 use crate::filters_panel::active_filters;
 use crate::views::{self, ViewsModel};
 
-/// Delete saved view `id` and push an undo notification that restores it at
-/// its previous position.
 pub(crate) fn delete_view_with_undo(id: u64, window: &mut Window, cx: &mut App) {
     let model = views::saved_views(cx);
     let Some((at, removed)) = model.update(cx, |m, cx| m.update(|v| v.remove(id), cx)) else {
         return;
     };
-    let name = removed.label();
-    let model = model.downgrade();
+    let (name, model) = (removed.label(), model.downgrade());
     window.push_notification(
         Notification::info(t_args("library.views.deleted", &[("name", &name)]))
             .action(move |_, _, cx| {
-                let note = cx.entity().downgrade();
-                let (model, removed) = (model.clone(), removed.clone());
+                let (note, model, removed) =
+                    (cx.entity().downgrade(), model.clone(), removed.clone());
                 Button::new("undo-delete-view")
                     .label(t("library.bulk.undo"))
                     .small()
@@ -62,7 +58,6 @@ fn layout_label(layout: LibraryLayout) -> SharedString {
     }
 }
 
-/// "Save view": name the library's current filters, grouping, sort and layout.
 pub struct SaveViewDialog {
     name: Entity<InputState>,
     layout: LibraryLayout,
@@ -72,41 +67,32 @@ pub struct SaveViewDialog {
 
 impl SaveViewDialog {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t("library.views.name_placeholder")));
+        let name = labeled_input(t("library.views.name_placeholder"), None, window, cx);
         let layout = crate::view::remove::active_library(cx)
             .map(|v| v.read(cx).current_layout())
             .unwrap_or_else(|| crate::library_layout(cx));
-        let subscriptions = vec![
-            cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
-                InputEvent::Change => cx.notify(),
-                InputEvent::PressEnter { .. } => this.save(window, cx),
-                _ => {}
-            }),
-        ];
         Self {
+            _subscriptions: vec![subscribe_enter(&name, window, cx, Self::save)],
             name,
             layout,
             save_layout: true,
-            _subscriptions: subscriptions,
         }
     }
 
     fn result(&self, cx: &mut App) -> Result<String, views::NameError> {
-        let raw = text(&self.name, cx);
         views::saved_views(cx)
             .read(cx)
             .views()
-            .validate_name(&raw, None)
+            .validate_name(&text(&self.name, cx), None)
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(name) = self.result(cx) else { return };
-        let filter = active_filters(cx).map(|f| f.read(cx).filter().clone());
-        let Some(filter) = filter else { return };
+        let Some(filter) = active_filters(cx).map(|f| f.read(cx).filter().clone()) else {
+            return;
+        };
         let pinned_layout = self.save_layout.then_some(self.layout);
-        let model = views::saved_views(cx);
-        let saved = model.update(cx, |m, cx| {
+        let saved = views::saved_views(cx).update(cx, |m, cx| {
             m.update(|v| v.add(&name, &filter, pinned_layout), cx)
         });
         window.close_dialog(cx);
@@ -122,10 +108,8 @@ impl SaveViewDialog {
 impl Render for SaveViewDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let result = self.result(cx);
-        let error = match &result {
-            Err(views::NameError::Exists) => Some(views::NameError::Exists.message()),
-            _ => None,
-        };
+        let error = matches!(&result, Err(views::NameError::Exists))
+            .then(|| views::NameError::Exists.message());
         let mut summary = active_filters(cx)
             .map(|f| {
                 f.read(cx)
@@ -139,19 +123,11 @@ impl Render for SaveViewDialog {
                 t_args("library.views.summary_layout", &[("layout", &layout_name)]).to_string(),
             );
         }
-        let muted = cx.theme().muted_foreground;
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("library.views.save_description")),
-            )
+            .child(muted_sm(t("library.views.save_description"), cx))
             .child(Input::new(&self.name))
-            .when_some(error, |d, e| {
-                d.child(div().text_xs().text_color(cx.theme().danger).child(e))
-            })
+            .when_some(error, |d, e| d.child(error_xs(e, cx)))
             .child(
                 Checkbox::new("save-view-layout")
                     .label(t_args(
@@ -165,50 +141,34 @@ impl Render for SaveViewDialog {
                     })),
             )
             .when(!summary.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(summary.join(&t("library.filter.list_separator"))),
-                )
+                d.child(muted_xs(
+                    summary.join(&t("library.filter.list_separator")).into(),
+                    cx,
+                ))
             })
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("save-view-cancel")
-                            .ghost()
-                            .label(t("library.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
+            .child(modal_footer(
+                None,
+                vec![
+                    close_modal_button("save-view-cancel", t("library.common.cancel")),
+                    primary_btn(
+                        "save-view-confirm",
+                        t("library.views.save_confirm"),
+                        cx.listener(|this, _, w, cx| this.save(w, cx)),
                     )
-                    .child(
-                        Button::new("save-view-confirm")
-                            .primary()
-                            .label(t("library.views.save_confirm"))
-                            .disabled(result.is_err())
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    ),
-            )
+                    .with_disabled(result.is_err())
+                    .into_any_element(),
+                ],
+                cx,
+            ))
     }
 }
 
-/// Open "Save view" for the library's current criteria.
 pub fn open_save_view_dialog(window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| SaveViewDialog::new(window, cx));
-    let width = dialog_width(window, 26.);
-    let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if focus.replace(false) {
-            let input = view.read(cx).name.clone();
-            input.focus_handle(cx).focus(window, cx);
-        }
-        dialog
-            .title(t("library.views.save_title"))
-            .w(width)
-            .child(view.clone())
-    });
+    let focus = view.read(cx).name.clone();
+    open_modal_focused(t("library.views.save_title"), 26.0, view, focus, window, cx);
 }
 
-/// The view manager.
 pub struct ManageViewsDialog {
     model: Entity<ViewsModel>,
     editing: Option<(u64, Entity<InputState>)>,
@@ -237,14 +197,7 @@ impl ManageViewsDialog {
             .unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
         input.update(cx, |s, cx| s.focus(window, cx));
-        self._editing_subscription =
-            Some(
-                cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
-                    InputEvent::Change => cx.notify(),
-                    InputEvent::PressEnter { .. } => this.commit_rename(window, cx),
-                    _ => {}
-                }),
-            );
+        self._editing_subscription = Some(subscribe_enter(&input, window, cx, Self::commit_rename));
         self.editing = Some((id, input));
         cx.notify();
     }
@@ -254,12 +207,12 @@ impl ManageViewsDialog {
             return;
         };
         let name = text(&input, cx);
-        let renamed = self
+        if self
             .model
-            .update(cx, |m, cx| m.update(|v| v.rename(id, &name), cx));
-        if renamed.is_ok() {
-            self.editing = None;
-            self._editing_subscription = None;
+            .update(cx, |m, cx| m.update(|v| v.rename(id, &name), cx))
+            .is_ok()
+        {
+            (self.editing, self._editing_subscription) = (None, None);
         }
         cx.notify();
     }
@@ -269,14 +222,6 @@ impl ManageViewsDialog {
             .update(cx, |m, cx| m.update(|v| v.shift(id, by), cx));
     }
 
-    /// Delete a view, with an undo in the notification instead of a
-    /// confirmation.
-    fn delete(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        delete_view_with_undo(id, window, cx);
-    }
-
-    /// Open the smart category editor with the rules of view `id`, and say
-    /// which of its criteria no rule can hold.
     fn make_smart(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.model.read(cx).views().get(id).cloned() else {
             return;
@@ -303,55 +248,39 @@ impl ManageViewsDialog {
         id: u64,
         name: SharedString,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let base = h_flex()
             .id(SharedString::from(format!("view-{id}")))
             .w_full()
             .gap_2()
             .py_2()
             .border_b_1()
-            .border_color(cx.theme().border);
+            .border_color(UiColors::of(cx).border);
         if let Some((_, input)) = self.editing.as_ref().filter(|(e, _)| *e == id) {
             let result = self
                 .model
                 .read(cx)
                 .views()
                 .validate_name(&text(input, cx), Some(id));
-            let error = result.as_ref().err().map(|e| e.message());
-            return base.child(
-                v_flex()
-                    .w_full()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().flex_1().min_w_0().child(Input::new(input).small()))
-                            .child(
-                                Button::new("rename-view-save")
-                                    .small()
-                                    .primary()
-                                    .label(t("library.views.rename"))
-                                    .disabled(result.is_err())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.commit_rename(window, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new("rename-view-cancel")
-                                    .small()
-                                    .ghost()
-                                    .label(t("library.common.cancel"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.editing = None;
-                                        this._editing_subscription = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .when_some(error, |d, e| {
-                        d.child(div().text_xs().text_color(cx.theme().danger).child(e))
+            return base.child(inline_rename_row(
+                input,
+                primary_btn(
+                    "rename-view-save",
+                    t("library.views.rename"),
+                    cx.listener(|this, _, w, cx| this.commit_rename(w, cx)),
+                )
+                .with_disabled(result.is_err()),
+                ghost_btn(
+                    "rename-view-cancel",
+                    t("library.common.cancel"),
+                    cx.listener(|this, _, _, cx| {
+                        (this.editing, this._editing_subscription) = (None, None);
+                        cx.notify();
                     }),
-            );
+                ),
+                result.as_ref().err().map(|e| e.message()),
+                cx,
+            ));
         }
         base.justify_between()
             .child(
@@ -368,53 +297,41 @@ impl ManageViewsDialog {
                     .gap_1()
                     .flex_shrink_0()
                     .child(
-                        Button::new("view-up")
-                            .small()
-                            .ghost()
-                            .icon(IconName::ChevronUp)
-                            .tooltip(t_args("library.views.move_up", &[("name", &name)]))
-                            .disabled(ix == 0)
-                            .on_click(cx.listener(move |this, _, _, cx| this.shift(id, -1, cx))),
+                        icon_btn(
+                            "view-up",
+                            IconName::ChevronUp,
+                            t_args("library.views.move_up", &[("name", &name)]),
+                            cx.listener(move |this, _, _, cx| this.shift(id, -1, cx)),
+                        )
+                        .with_disabled(ix == 0),
                     )
                     .child(
-                        Button::new("view-down")
-                            .small()
-                            .ghost()
-                            .icon(IconName::ChevronDown)
-                            .tooltip(t_args("library.views.move_down", &[("name", &name)]))
-                            .disabled(ix + 1 == count)
-                            .on_click(cx.listener(move |this, _, _, cx| this.shift(id, 1, cx))),
+                        icon_btn(
+                            "view-down",
+                            IconName::ChevronDown,
+                            t_args("library.views.move_down", &[("name", &name)]),
+                            cx.listener(move |this, _, _, cx| this.shift(id, 1, cx)),
+                        )
+                        .with_disabled(ix + 1 == count),
                     )
-                    .child(
-                        Button::new("view-smart")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Sparkles)
-                            .tooltip(t_args("library.views.make_smart", &[("name", &name)]))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.make_smart(id, window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("view-rename")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Pencil)
-                            .tooltip(t("library.views.rename"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_rename(id, window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("view-delete")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Trash)
-                            .tooltip(t("library.views.delete"))
-                            .on_click(
-                                cx.listener(move |this, _, window, cx| this.delete(id, window, cx)),
-                            ),
-                    ),
+                    .child(icon_btn(
+                        "view-smart",
+                        IconName::Sparkles,
+                        t_args("library.views.make_smart", &[("name", &name)]),
+                        cx.listener(move |this, _, w, cx| this.make_smart(id, w, cx)),
+                    ))
+                    .child(icon_btn(
+                        "view-rename",
+                        IconName::Pencil,
+                        t("library.views.rename"),
+                        cx.listener(move |this, _, w, cx| this.start_rename(id, w, cx)),
+                    ))
+                    .child(icon_btn(
+                        "view-delete",
+                        IconName::Trash,
+                        t("library.views.delete"),
+                        cx.listener(move |_, _, w, cx| delete_view_with_undo(id, w, cx)),
+                    )),
             )
     }
 }
@@ -430,36 +347,23 @@ impl Render for ManageViewsDialog {
             .map(|v| (v.id, v.label()))
             .collect();
         let count = rows.len();
-        let rendered: Vec<_> = rows
+        let items: Vec<_> = rows
             .into_iter()
             .enumerate()
-            .map(|(ix, (id, name))| self.render_row(ix, count, id, name, cx).into_any_element())
+            .map(|(ix, (id, name))| self.render_row(ix, count, id, name, cx))
             .collect();
         v_flex()
             .id("view-list")
             .max_h_96()
             .overflow_y_scroll()
             .when(count == 0, |d| {
-                d.child(
-                    div()
-                        .py_4()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t("library.views.empty")),
-                )
+                d.child(muted_sm(t("library.views.empty"), cx).py_4())
             })
-            .children(rendered)
+            .children(items)
     }
 }
 
-/// Open the view manager.
 pub fn open_manage_views_dialog(window: &mut Window, cx: &mut App) {
     let view = cx.new(ManageViewsDialog::new);
-    let width = dialog_width(window, 30.);
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(t("library.views.manage_title"))
-            .w(width)
-            .child(view.clone())
-    });
+    open_modal(t("library.views.manage_title"), 30.0, view, window, cx);
 }

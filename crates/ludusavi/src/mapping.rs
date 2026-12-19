@@ -85,7 +85,7 @@ pub fn delete(folder: &Path, id: &str) -> Result<Vec<String>> {
     for name in &removed {
         let path: PathBuf = folder.join(name);
         let result = match std::fs::symlink_metadata(&path) {
-            Ok(m) if m.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(m) if m.is_dir() => irori_core::fs_guard::remove_dir_all(&path),
             Ok(_) => std::fs::remove_file(&path),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),

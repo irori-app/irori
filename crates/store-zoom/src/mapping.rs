@@ -151,7 +151,7 @@ pub fn disk_name(f: &ZoomFile) -> String {
 }
 
 static VERSION_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)(?:^|[_\-\s(v])v?(\d+(?:\.\d+)+[a-z]?)").expect("version regex"));
+    lazy_regex::lazy_regex!(r"(?i)(?:^|[_\-\s(v])v?(\d+(?:\.\d+)+[a-z]?)");
 
 /// Version label guessed from installer names (`setup_game_1.2.3.exe` → `1.2.3`).
 pub fn guess_version(files: &[ZoomFile]) -> Option<String> {
@@ -175,7 +175,7 @@ pub fn guess_version(files: &[ZoomFile]) -> Option<String> {
         let stem = EXTS
             .iter()
             .find(|e| lower.ends_with(*e))
-            .map(|e| &name[..name.len() - e.len()])
+            .and_then(|e| name.get(..name.len().saturating_sub(e.len())))
             .unwrap_or(&name);
         VERSION_RE.captures(stem).map(|c| c[1].to_string())
     })

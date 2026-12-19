@@ -312,7 +312,7 @@ impl SideloadStore {
         if let Some(dir) = to_delete {
             irori_core::task::spawn_blocking({
                 let dir = dir.clone();
-                move || std::fs::remove_dir_all(&dir)
+                move || irori_core::fs_guard::remove_dir_all(&dir)
             })
             .await?
             .with_context(|| {

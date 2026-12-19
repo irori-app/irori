@@ -4,6 +4,11 @@
 //! which Control+Shift+O and Control+Option+K do. Every registration's
 //! handler sees every press, so a press goes to the sender of its key's id.
 
+#![cfg_attr(
+    target_os = "macos",
+    expect(unsafe_code, reason = "macOS Carbon global hotkey FFI")
+)]
+
 use std::ffi::c_void;
 
 use anyhow::{Result, bail};

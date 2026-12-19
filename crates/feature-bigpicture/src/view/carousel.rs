@@ -8,7 +8,6 @@
 //! drawing frames once they arrive. The covers furthest round fade out
 //! before they leave, so none pops.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnimationExt as _, AnyElement, Context, IntoElement, ParentElement as _, SharedString,
@@ -138,13 +137,7 @@ impl BigPictureView {
                 div()
                     .px(rems(m.gutter))
                     .flex_shrink_0()
-                    .child(self.shelf_switcher(
-                        row_ix,
-                        (IconName::ChevronUp, IconName::ChevronDown),
-                        true,
-                        c,
-                        cx,
-                    )),
+                    .child(self.shelf_switcher(row_ix, true, c, cx)),
             )
             .child(
                 div()

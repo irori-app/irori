@@ -10,8 +10,19 @@
 //! light menu, as its window is. High contrast stays Windows' own: uxtheme
 //! ignores the preferred mode there.
 
+#![cfg_attr(
+    windows,
+    expect(
+        unsafe_code,
+        reason = "Win32 uxtheme ordinal FFI for tray menu dark mode"
+    )
+)]
+
 /// `PreferredAppMode` values uxtheme takes.
-#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "windows", test)),
+    allow(dead_code, reason = "used only on Windows")
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 enum AppMode {
@@ -20,12 +31,18 @@ enum AppMode {
 }
 
 /// The first build whose ordinal 135 is `SetPreferredAppMode`.
-#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "windows", test)),
+    allow(dead_code, reason = "used only on Windows")
+)]
 const FIRST_BUILD: u32 = 18362;
 
 /// The mode to ask for, or `None` on a build that can't take it (or whose
 /// number is unknown).
-#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "windows", test)),
+    allow(dead_code, reason = "used only on Windows")
+)]
 fn app_mode(dark: bool, build: Option<u32>) -> Option<AppMode> {
     build.filter(|b| *b >= FIRST_BUILD)?;
     Some(if dark {

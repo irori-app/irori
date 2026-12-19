@@ -1,14 +1,16 @@
 //! Left-hand navigation rail renderers for Stores Hub.
 
+use gpui_kit::StatefulInteractiveElement as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use irori_ui::style::{
-    ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible, max_h_scroll,
-};
-use irori_ui::surface::{
-    elevation_shadow, hairline_color, hairline_strong, hover_wash, popover_frame,
-};
+use gpui_kit::component::{Icon, Sizable as _, Size};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone};
+use irori_ui::style::{ICON_CONTRAST, legible, max_h_scroll};
+use irori_ui::surface::{elevation_shadow, hairline_color, hairline_strong, popover_frame};
+use irori_ui::theme::UiColors;
 
+use super::widgets::{RailRowProps, rail_row};
 use super::*;
 
 /// Floating drag preview while reordering connected stores in the left rail.
@@ -44,31 +46,6 @@ impl Render for DraggedStore {
     }
 }
 
-/// Circular icon medallion used in left rail rows.
-pub(super) fn rail_icon_halo(
-    icon: Icon,
-    active_tone: Option<gpui_kit::Hsla>,
-    cx: &gpui_kit::App,
-) -> gpui_kit::Div {
-    let theme = cx.theme();
-    let (bg, fg) = match active_tone {
-        Some(tone) => (
-            tone.opacity(0.16),
-            legible(tone, &[theme.group_box, theme.secondary], ICON_CONTRAST, cx),
-        ),
-        None => (theme.muted.opacity(0.5), theme.muted_foreground),
-    };
-    div()
-        .size(rems(1.65))
-        .rounded_full()
-        .bg(bg)
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .child(icon.xsmall().text_color(fg))
-}
-
 /// Reorder metadata for a connected store row when 2 or more stores are active.
 #[derive(Clone, Copy)]
 pub(super) struct ConnectedReorderCtx {
@@ -96,7 +73,6 @@ impl AccountsView {
         can_reorder: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
         h_flex()
             .w_full()
             .px_2p5()
@@ -109,7 +85,7 @@ impl AccountsView {
                 div()
                     .text_xs()
                     .font_semibold()
-                    .text_color(muted)
+                    .text_color(cx.theme().muted_foreground)
                     .child(t("manage.accounts.section.connected")),
             )
             .child(
@@ -117,19 +93,19 @@ impl AccountsView {
                     .items_center()
                     .gap_1()
                     .when(can_reorder && has_custom, |row| {
-                        row.child(
-                            Button::new("stores-priority-reset")
-                                .debug_selector(|| "stores-priority-reset".into())
-                                .xsmall()
-                                .ghost()
-                                .rounded_full()
-                                .icon(IconName::RotateCcw)
-                                .label(t("manage.accounts.priority.reset"))
-                                .tooltip(t("manage.accounts.priority.reset_tip"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.reset_store_priority(cx);
-                                })),
-                        )
+                        row.child(CapsuleBtn {
+                            debug_id: Some("stores-priority-reset".into()),
+                            size: Size::XSmall,
+                            icon: Some(IconName::RotateCcw),
+                            tooltip: Some(t("manage.accounts.priority.reset_tip")),
+                            on_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                                this.reset_store_priority(cx);
+                            }))),
+                            ..CapsuleBtn::ghost(
+                                "stores-priority-reset",
+                                t("manage.accounts.priority.reset"),
+                            )
+                        })
                     })
                     .when(can_reorder, |row| {
                         row.child(
@@ -153,179 +129,120 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let runner = card_data.runner;
-        let section = classify_card(card_data);
         let is_selected = self.selected == Some(SourceSelection::Store(runner));
-        let is_connected = section == AccountSection::Connected;
+        let is_connected = classify_card(card_data) == AccountSection::Connected;
         let has_expired =
             card_data.expired.is_some() || card_data.accounts.iter().any(|a| a.expired.is_some());
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let accent = theme.primary;
+        let c = UiColors::of(cx);
 
-        let status_dot_color = if has_expired {
-            Some(theme.warning)
+        let dot = if has_expired {
+            Some(c.warning)
         } else if is_connected {
             if card_data.accounts.iter().any(|a| a.signed_in) || card_data.xbox_live_connected {
-                Some(theme.success)
+                Some(c.success)
             } else {
-                Some(theme.info)
+                Some(c.info)
             }
         } else {
             None
         };
 
-        let row_bg = if is_selected {
-            accent.opacity(0.16)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let row_hover = if is_selected {
-            accent.opacity(0.22)
-        } else {
-            hover_wash(cx)
-        };
-        let row_border = if is_selected {
-            accent.opacity(0.55)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let active_fg = legible(
-            accent,
-            &[theme.group_box, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let label_fg = if is_selected {
-            active_fg
-        } else if card_data.disabled {
-            muted
-        } else {
-            theme.foreground
-        };
-        let halo_tone = (is_connected || is_selected).then(|| model::store_accent(runner, cx));
-
-        let id = format!("account-{}", runner.id());
-        let row = h_flex()
-            .id(ElementId::Name(id.clone().into()))
-            .debug_selector(move || id.clone())
-            .keyboard_focusable(cx)
-            .w_full()
-            .items_center()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .rounded_full()
-            .bg(row_bg)
-            .border_1()
-            .border_color(row_border)
-            .cursor_pointer()
-            .hover(move |s| s.bg(row_hover))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.select_source(SourceSelection::Store(runner), cx);
-            }))
-            .when(reorder.is_some(), |row| {
-                row.child(
+        let row = rail_row(
+            RailRowProps {
+                id: format!("account-{}", runner.id()).into(),
+                icon: store_icon(runner),
+                halo_tone: (is_connected || is_selected).then(|| model::store_accent(runner, cx)),
+                label: runner.store_name().into(),
+                selected: is_selected,
+                active: is_connected,
+                muted_label: card_data.disabled,
+                leading: reorder.map(|_| {
                     Icon::new(IconName::GripVertical)
                         .xsmall()
                         .flex_shrink_0()
-                        .text_color(muted.opacity(0.6)),
-                )
-            })
-            .child(rail_icon_halo(store_icon(runner), halo_tone, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .when(is_selected, |d| d.font_semibold())
-                    .when(!is_selected && is_connected, |d| d.font_medium())
-                    .text_color(label_fg)
-                    .truncate()
-                    .child(runner.store_name()),
-            )
-            .when_some(status_dot_color, |row, dot| {
-                row.child(div().w_1p5().h_1p5().rounded_full().bg(dot).flex_shrink_0())
-            })
-            .when(is_connected && card_data.games > 0, |row| {
-                row.child(
-                    div()
-                        .text_xs()
-                        .text_color(if is_selected { active_fg } else { muted })
-                        .flex_shrink_0()
-                        .child(card_data.games.to_string()),
-                )
-            });
+                        .text_color(c.muted.opacity(0.6))
+                        .into_any_element()
+                }),
+                dot,
+                count: is_connected.then_some(card_data.games),
+                trailing: None,
+                on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                    this.select_source(SourceSelection::Store(runner), cx);
+                })),
+            },
+            cx,
+        );
 
-        if let Some(ctx) = reorder {
-            let dragged = DraggedStore {
-                runner,
-                name: SharedString::from(runner.store_name()),
-            };
-            let view = cx.entity().downgrade();
-            row.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
-                .drag_over::<DraggedStore>(|style, _, _, cx| style.bg(cx.theme().drop_target))
-                .on_drop(cx.listener(move |this, d: &DraggedStore, _, cx| {
-                    this.drop_connected_store(d.runner, runner, cx);
-                }))
-                .context_menu(move |mut menu, _, cx| {
-                    let theme = cx.theme();
-                    let info_color = legible(theme.info, &[theme.popover], ICON_CONTRAST, cx);
-                    let primary_color = legible(theme.primary, &[theme.popover], ICON_CONTRAST, cx);
-                    let warning_color = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
-                    if ctx.index > 0 {
-                        let up_view = view.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(t("manage.accounts.priority.move_up"))
-                                .icon(Icon::new(IconName::ChevronUp).text_color(info_color))
-                                .on_click(move |_, _, cx| {
-                                    let _ = up_view.update(cx, |this, cx| {
-                                        this.shift_connected_store(runner, -1, cx);
-                                    });
-                                }),
-                        );
-                    }
-                    if ctx.index + 1 < ctx.total {
-                        let down_view = view.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(t("manage.accounts.priority.move_down"))
-                                .icon(Icon::new(IconName::ChevronDown).text_color(info_color))
-                                .on_click(move |_, _, cx| {
-                                    let _ = down_view.update(cx, |this, cx| {
-                                        this.shift_connected_store(runner, 1, cx);
-                                    });
-                                }),
-                        );
-                    }
-                    if ctx.index > 0 {
-                        let top_view = view.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(t("manage.accounts.priority.move_top"))
-                                .icon(Icon::new(IconName::ArrowUp).text_color(primary_color))
-                                .on_click(move |_, _, cx| {
-                                    let _ = top_view.update(cx, |this, cx| {
-                                        this.move_connected_store_to_top(runner, cx);
-                                    });
-                                }),
-                        );
-                    }
-                    if ctx.has_custom {
-                        let reset_view = view.clone();
-                        menu = menu.separator().item(
-                            PopupMenuItem::new(t("manage.accounts.priority.reset"))
-                                .icon(Icon::new(IconName::RotateCcw).text_color(warning_color))
-                                .on_click(move |_, _, cx| {
-                                    let _ = reset_view.update(cx, |this, cx| {
-                                        this.reset_store_priority(cx);
-                                    });
-                                }),
-                        );
-                    }
-                    menu
-                })
-                .into_any_element()
-        } else {
-            row.into_any_element()
-        }
+        let Some(ctx) = reorder else {
+            return row.into_any_element();
+        };
+
+        let dragged = DraggedStore {
+            runner,
+            name: SharedString::from(runner.store_name()),
+        };
+        let view = cx.entity().downgrade();
+        row.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+            .drag_over::<DraggedStore>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+            .on_drop(cx.listener(move |this, d: &DraggedStore, _, cx| {
+                this.drop_connected_store(d.runner, runner, cx);
+            }))
+            .context_menu(move |mut menu, _, cx| {
+                let theme = cx.theme();
+                let info_c = legible(theme.info, &[theme.popover], ICON_CONTRAST, cx);
+                let primary_c = legible(theme.primary, &[theme.popover], ICON_CONTRAST, cx);
+                let warn_c = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
+                if ctx.index > 0 {
+                    let v = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t("manage.accounts.priority.move_up"))
+                            .icon(Icon::new(IconName::ChevronUp).text_color(info_c))
+                            .on_click(move |_, _, cx| {
+                                let _ = v.update(cx, |this, cx| {
+                                    this.shift_connected_store(runner, -1, cx);
+                                });
+                            }),
+                    );
+                }
+                if ctx.index + 1 < ctx.total {
+                    let v = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t("manage.accounts.priority.move_down"))
+                            .icon(Icon::new(IconName::ChevronDown).text_color(info_c))
+                            .on_click(move |_, _, cx| {
+                                let _ = v.update(cx, |this, cx| {
+                                    this.shift_connected_store(runner, 1, cx);
+                                });
+                            }),
+                    );
+                }
+                if ctx.index > 0 {
+                    let v = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t("manage.accounts.priority.move_top"))
+                            .icon(Icon::new(IconName::ArrowUp).text_color(primary_c))
+                            .on_click(move |_, _, cx| {
+                                let _ = v.update(cx, |this, cx| {
+                                    this.move_connected_store_to_top(runner, cx);
+                                });
+                            }),
+                    );
+                }
+                if ctx.has_custom {
+                    let v = view.clone();
+                    menu = menu.separator().item(
+                        PopupMenuItem::new(t("manage.accounts.priority.reset"))
+                            .icon(Icon::new(IconName::RotateCcw).text_color(warn_c))
+                            .on_click(move |_, _, cx| {
+                                let _ = v.update(cx, |this, cx| {
+                                    this.reset_store_priority(cx);
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
+            .into_any_element()
     }
 
     pub(super) fn render_importer_rail_row(
@@ -336,97 +253,30 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_selected = self.selected == Some(SourceSelection::Importer(launcher));
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let accent = theme.primary;
-        let success = theme.success;
-
-        let row_bg = if is_selected {
-            accent.opacity(0.16)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let row_hover = if is_selected {
-            accent.opacity(0.22)
-        } else {
-            hover_wash(cx)
-        };
-        let row_border = if is_selected {
-            accent.opacity(0.55)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let active_fg = legible(
-            accent,
-            &[theme.group_box, theme.secondary],
-            TEXT_CONTRAST,
+        let accent = cx.theme().primary;
+        rail_row(
+            RailRowProps {
+                id: format!("importer-rail-{}", launcher.id()).into(),
+                icon: launcher.icon(),
+                halo_tone: (detected || is_selected).then_some(accent),
+                label: launcher.short_name().into(),
+                selected: is_selected,
+                active: detected,
+                muted_label: !detected,
+                leading: None,
+                dot: None,
+                count: None,
+                trailing: (detected && auto_sync).then(|| {
+                    Pill::tonal(t("manage.accounts.rail.auto_badge"), PillTone::Success)
+                        .into_any_element()
+                }),
+                on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                    this.select_source(SourceSelection::Importer(launcher), cx);
+                })),
+            },
             cx,
-        );
-        let success_fg = legible(
-            success,
-            &[theme.group_box, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-
-        let id = format!("importer-rail-{}", launcher.id());
-        h_flex()
-            .id(ElementId::Name(id.clone().into()))
-            .debug_selector(move || id.clone())
-            .keyboard_focusable(cx)
-            .w_full()
-            .items_center()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .rounded_full()
-            .bg(row_bg)
-            .border_1()
-            .border_color(row_border)
-            .cursor_pointer()
-            .hover(move |s| s.bg(row_hover))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.select_source(SourceSelection::Importer(launcher), cx);
-            }))
-            .child(rail_icon_halo(
-                launcher.icon(),
-                (detected || is_selected).then_some(accent),
-                cx,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .when(is_selected, |d| d.font_semibold())
-                    .when(!is_selected && detected, |d| d.font_medium())
-                    .text_color(if is_selected {
-                        active_fg
-                    } else if detected {
-                        theme.foreground
-                    } else {
-                        muted
-                    })
-                    .truncate()
-                    .child(launcher.short_name()),
-            )
-            .when(detected && auto_sync, |row| {
-                row.child(
-                    div()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(success.opacity(0.16))
-                        .border_1()
-                        .border_color(success.opacity(0.45))
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(success_fg)
-                        .flex_shrink_0()
-                        .child(t("manage.accounts.rail.auto_badge")),
-                )
-            })
-            .into_any_element()
+        )
+        .into_any_element()
     }
 
     pub(super) fn render_wine_launcher_rail_row(
@@ -436,96 +286,30 @@ impl AccountsView {
     ) -> AnyElement {
         let kind = status.launcher;
         let is_selected = self.selected == Some(SourceSelection::WineLauncher(kind));
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let accent = theme.primary;
-
-        let row_bg = if is_selected {
-            accent.opacity(0.16)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let row_hover = if is_selected {
-            accent.opacity(0.22)
-        } else {
-            hover_wash(cx)
-        };
-        let row_border = if is_selected {
-            accent.opacity(0.55)
-        } else {
-            gpui_kit::transparent_black()
-        };
-        let active_fg = legible(
-            accent,
-            &[theme.group_box, theme.secondary],
-            TEXT_CONTRAST,
-            cx,
-        );
-
+        let c = UiColors::of(cx);
         let icon = StoreLogo::of_launcher(kind.id())
             .map(StoreLogo::icon)
             .unwrap_or_else(|| Icon::new(IconName::Rocket));
-        let id = format!("wine-launcher-rail-{}", kind.id());
-        h_flex()
-            .id(ElementId::Name(id.clone().into()))
-            .debug_selector(move || id.clone())
-            .keyboard_focusable(cx)
-            .w_full()
-            .items_center()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .rounded_full()
-            .bg(row_bg)
-            .border_1()
-            .border_color(row_border)
-            .cursor_pointer()
-            .hover(move |s| s.bg(row_hover))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.select_source(SourceSelection::WineLauncher(kind), cx);
-            }))
-            .child(rail_icon_halo(
+        rail_row(
+            RailRowProps {
+                id: format!("wine-launcher-rail-{}", kind.id()).into(),
                 icon,
-                (status.installed || is_selected).then_some(accent),
-                cx,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .when(is_selected, |d| d.font_semibold())
-                    .when(!is_selected && status.installed, |d| d.font_medium())
-                    .text_color(if is_selected {
-                        active_fg
-                    } else if status.installed {
-                        theme.foreground
-                    } else {
-                        muted
-                    })
-                    .truncate()
-                    .child(kind.display_name()),
-            )
-            .when(status.installed, |row| {
-                row.child(
-                    div()
-                        .w_1p5()
-                        .h_1p5()
-                        .rounded_full()
-                        .bg(theme.success)
-                        .flex_shrink_0(),
-                )
-            })
-            .when(status.games > 0, |row| {
-                row.child(
-                    div()
-                        .text_xs()
-                        .text_color(if is_selected { active_fg } else { muted })
-                        .flex_shrink_0()
-                        .child(status.games.to_string()),
-                )
-            })
-            .into_any_element()
+                halo_tone: (status.installed || is_selected).then_some(c.primary),
+                label: kind.display_name().into(),
+                selected: is_selected,
+                active: status.installed,
+                muted_label: !status.installed,
+                leading: None,
+                dot: status.installed.then_some(c.success),
+                count: Some(status.games),
+                trailing: None,
+                on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                    this.select_source(SourceSelection::WineLauncher(kind), cx);
+                })),
+            },
+            cx,
+        )
+        .into_any_element()
     }
 
     pub(super) fn render_hidden_rail_popover(
@@ -539,8 +323,7 @@ impl AccountsView {
             inactive_cards.len() + usize::from(romm_inactive) + undetected_importers.len();
         let romm_selected = self.selected == Some(SourceSelection::Romm);
         let open = self.hidden_open;
-        let muted = cx.theme().muted_foreground;
-        let hairline = hairline_color(cx);
+        let c = UiColors::of(cx);
         let view = cx.entity().downgrade();
         let pop_inactive: Vec<(Runner, SharedString, bool)> = inactive_cards
             .iter()
@@ -568,7 +351,7 @@ impl AccountsView {
         div()
             .w_full()
             .border_t_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .p_1p5()
             .child(
                 Popover::new("stores-hidden-popover")
@@ -598,32 +381,15 @@ impl AccountsView {
                                         div()
                                             .text_xs()
                                             .font_medium()
-                                            .text_color(muted)
+                                            .text_color(c.muted)
                                             .truncate()
                                             .child(trigger_label),
                                     )
-                                    .child(Icon::new(trigger_icon).xsmall().text_color(muted)),
+                                    .child(Icon::new(trigger_icon).xsmall().text_color(c.muted)),
                             ),
                     )
                     .content(move |_, window, cx| {
-                        let theme = cx.theme();
-                        let pop_muted = theme.muted_foreground;
-                        let pop_fg = theme.foreground;
-                        let pop_accent = theme.primary;
-                        let pop_active_fg = legible(
-                            pop_accent,
-                            &[theme.popover, theme.secondary],
-                            TEXT_CONTRAST,
-                            cx,
-                        );
-                        let pop_active_icon = legible(
-                            pop_accent,
-                            &[theme.popover, theme.secondary],
-                            ICON_CONTRAST,
-                            cx,
-                        );
-                        let pop_hover = hover_wash(cx);
-                        let pop_hairline = hairline_color(cx);
+                        let pop_c = UiColors::of(cx);
                         let rem = window.rem_size();
                         let max_h = (irori_ui::style::visible_size(window).height - rem * 8.)
                             .min(rem * 24.)
@@ -637,70 +403,27 @@ impl AccountsView {
                              selected: bool,
                              selection: SourceSelection| {
                                 let view = view.clone();
-                                let active_bg = pop_accent.opacity(0.16);
-                                let active_border = pop_accent.opacity(0.55);
-                                let active_hover = pop_accent.opacity(0.22);
-                                h_flex()
-                                    .id(ElementId::Name(id.clone().into()))
-                                    .debug_selector(move || id.clone())
-                                    .keyboard_focusable(cx)
-                                    .w_full()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .rounded_full()
-                                    .border_1()
-                                    .cursor_pointer()
-                                    .when(selected, |r| {
-                                        r.bg(active_bg)
-                                            .border_color(active_border)
-                                            .hover(move |s| s.bg(active_hover))
-                                    })
-                                    .when(!selected, |r| {
-                                        r.bg(gpui_kit::transparent_black())
-                                            .border_color(gpui_kit::transparent_black())
-                                            .hover(move |s| s.bg(pop_hover).text_color(pop_fg))
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.select_source(selection, cx);
-                                        });
-                                    })
-                                    .child(
-                                        div()
-                                            .size(rems(1.45))
-                                            .rounded_full()
-                                            .bg(if selected {
-                                                pop_accent.opacity(0.18)
-                                            } else {
-                                                theme.muted.opacity(0.55)
-                                            })
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .flex_shrink_0()
-                                            .child(icon.xsmall().text_color(if selected {
-                                                pop_active_icon
-                                            } else {
-                                                pop_muted
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_xs()
-                                            .when(selected, |d| d.font_semibold())
-                                            .when(!selected, |d| d.font_medium())
-                                            .text_color(if selected {
-                                                pop_active_fg
-                                            } else {
-                                                pop_muted
-                                            })
-                                            .truncate()
-                                            .child(label),
-                                    )
+                                rail_row(
+                                    RailRowProps {
+                                        id: id.into(),
+                                        icon,
+                                        halo_tone: selected.then_some(pop_c.primary),
+                                        label,
+                                        selected,
+                                        active: false,
+                                        muted_label: true,
+                                        leading: None,
+                                        dot: None,
+                                        count: None,
+                                        trailing: None,
+                                        on_click: Box::new(move |_, _, cx| {
+                                            let _ = view.update(cx, |this, cx| {
+                                                this.select_source(selection, cx);
+                                            });
+                                        }),
+                                    },
+                                    cx,
+                                )
                             };
                         let mut store_rows: Vec<_> = pop_inactive
                             .iter()
@@ -735,6 +458,15 @@ impl AccountsView {
                                 )
                             })
                             .collect();
+                        let heading = |text: SharedString| {
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(pop_c.muted)
+                                .child(text)
+                        };
                         popover_frame(
                             max_h_scroll(
                                 "stores-hidden-popover-scroll",
@@ -743,17 +475,8 @@ impl AccountsView {
                                     .w_full()
                                     .gap_1()
                                     .when(has_inactive, |col| {
-                                        col.child(
-                                            div()
-                                                .px_2()
-                                                .pt_0p5()
-                                                .pb_0p5()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(pop_muted)
-                                                .child(t("manage.accounts.section.inactive")),
-                                        )
-                                        .children(store_rows)
+                                        col.child(heading(t("manage.accounts.section.inactive")))
+                                            .children(store_rows)
                                     })
                                     .when(has_both, |col| {
                                         col.child(
@@ -761,24 +484,17 @@ impl AccountsView {
                                                 .my_1()
                                                 .h(gpui_kit::px(1.))
                                                 .w_full()
-                                                .bg(pop_hairline),
+                                                .bg(hairline_color(cx)),
                                         )
                                     })
                                     .when(!pop_importers.is_empty(), |col| {
                                         col.child(
-                                            div()
-                                                .debug_selector(|| {
-                                                    "stores-undetected-importers-heading".into()
-                                                })
-                                                .px_2()
-                                                .pt_0p5()
-                                                .pb_0p5()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(pop_muted)
-                                                .child(t(
-                                                    "manage.accounts.section.importers_undetected",
-                                                )),
+                                            heading(t(
+                                                "manage.accounts.section.importers_undetected",
+                                            ))
+                                            .debug_selector(|| {
+                                                "stores-undetected-importers-heading".into()
+                                            }),
                                         )
                                         .children(importer_rows)
                                     }),

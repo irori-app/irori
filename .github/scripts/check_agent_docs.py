@@ -7,8 +7,8 @@ Runs automatically in CI through ``.github/workflows/pr-rules.yml`` (via
     python3 .github/scripts/check_agent_docs.py
 
 Checks performed:
-1. Context-window size and line budgets on ``AGENTS.md`` (<= 20,000 bytes,
-   150 to 250 lines) and thin regular-file pointer invariants on ``CLAUDE.md``
+1. Context-window size and line budgets on ``AGENTS.md`` (<= 12,000 bytes,
+   <= 120 lines) and thin regular-file pointer invariants on ``CLAUDE.md``
    (requiring ``@AGENTS.md``) and ``.github/copilot-instructions.md`` (not
    symlinks, <= 600 bytes, 2 to 3 lines, referencing ``AGENTS.md``).
 2. Relative Markdown links and ``#heading-anchor`` fragments across all
@@ -34,6 +34,10 @@ Checks performed:
 7. Manifest parity between root ``Cargo.toml`` and isolated ``fuzz/Cargo.toml``
    (edition, exact ``gpui-kit = "=<ver>"`` pin, ``[patch.crates-io]`` ``gpui-*``
    paths, and ``[[bin]]`` coverage of ``fuzz/fuzz_targets/*.rs``).
+8. Bidirectional ``Route`` enum parity between ``crates/ui/src/nav.rs`` and
+   ``docs/FEATURE_MAP.md``, plus structured ``.agents/skills/<slug>/SKILL.md``
+   validation (YAML frontmatter, indexing in ``AGENTS.md``, size budget, links,
+   code paths, and prose hygiene).
 """
 
 from __future__ import annotations
@@ -47,9 +51,9 @@ import re
 import sys
 import tomllib
 
-AGENTS_MAX_BYTES = 20_000
-AGENTS_MIN_LINES = 150
-AGENTS_MAX_LINES = 250
+AGENTS_MAX_BYTES = 12_000
+AGENTS_MAX_LINES = 120
+SKILL_MAX_BYTES = 20_000
 POINTER_MAX_BYTES = 600
 POINTER_MIN_LINES = 2
 POINTER_MAX_LINES = 3
@@ -72,6 +76,7 @@ REQUIRED_DOCS = (
     "SECURITY.md",
     "THIRD-PARTY-NOTICES.md",
     "docs/ARCHITECTURE.md",
+    "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
 )
@@ -85,6 +90,7 @@ NORMATIVE_PATH_DOCS = (
     "SECURITY.md",
     "THIRD-PARTY-NOTICES.md",
     "docs/ARCHITECTURE.md",
+    "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
 )
@@ -102,6 +108,7 @@ OPTIONAL_LINK_DOCS = (
 
 APPROVED_DOCS_MD = frozenset({
     "docs/ARCHITECTURE.md",
+    "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
 })
@@ -233,11 +240,13 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
         return WorkspaceInfo([], {}, {}, set())
 
     workspace = manifest.get("workspace", {})
-    ws_forbids_unsafe = (
-        isinstance(workspace.get("lints"), dict)
+    ws_unsafe_level = (
+        workspace["lints"]["rust"].get("unsafe_code")
+        if isinstance(workspace.get("lints"), dict)
         and isinstance(workspace["lints"].get("rust"), dict)
-        and workspace["lints"]["rust"].get("unsafe_code") == "forbid"
+        else None
     )
+    ws_forbids_unsafe = ws_unsafe_level in ("forbid", "deny")
     member_patterns = workspace.get("members", [])
     excluded = {Path(p).as_posix().rstrip("/") for p in workspace.get("exclude", [])}
 
@@ -301,8 +310,32 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
                     isinstance(crate_lints.get("rust"), dict)
                     and crate_lints["rust"].get("unsafe_code") == "forbid"
                 )
-                if inherits_ws or explicit_forbid:
+                if explicit_forbid:
                     forbid_unsafe_dirs.add(rel)
+                elif inherits_ws:
+                    has_override = False
+                    if ws_unsafe_level == "deny":
+                        src_dir = crate_dir / "src"
+                        if src_dir.is_dir():
+                            for rs_file in src_dir.rglob("*.rs"):
+                                try:
+                                    rs_text = rs_file.read_text(encoding="utf-8")
+                                except OSError:
+                                    continue
+                                if re.search(
+                                    r"#!?\[[^\]]*(?:allow|expect)\(\s*unsafe_code\b",
+                                    rs_text,
+                                ):
+                                    has_override = True
+                                    break
+                    if not has_override:
+                        forbid_unsafe_dirs.add(rel)
+            if ws_unsafe_level == "deny" and (
+                not isinstance(crate_lints, dict) or crate_lints.get("workspace") is not True
+            ):
+                problems.append(
+                    f"{rel}/Cargo.toml: active workspace crate must inherit `[lints] workspace = true` when root Cargo.toml sets unsafe_code = \"deny\""
+                )
 
     if not active_members:
         problems.append("Cargo.toml: no active workspace crates discovered")
@@ -1615,6 +1648,149 @@ def check_fuzz_manifest_parity(root: Path, problems: list[str]) -> None:
                 )
 
 
+ROUTE_VARIANT_RE = re.compile(r"^\s*([A-Z][A-Za-z0-9_]*)\s*(?:\(|{|,)")
+ROUTE_REF_RE = re.compile(r"\bRoute::([A-Z][A-Za-z0-9_]*)\b")
+SKILL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def _parse_route_variants(nav_text: str) -> set[str]:
+    """Extract variant names from ``pub enum Route { ... }`` in ``nav.rs``."""
+    match = re.search(r"\bpub\s+enum\s+Route\s*\{", nav_text)
+    if not match:
+        return set()
+    body_start = match.end()
+    depth = 1
+    pos = body_start
+    while pos < len(nav_text) and depth > 0:
+        ch = nav_text[pos]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        pos += 1
+    body = nav_text[body_start : pos - 1]
+    variants: set[str] = set()
+    in_block_comment = False
+    for raw_line in body.splitlines():
+        line = raw_line
+        if in_block_comment:
+            end_idx = line.find("*/")
+            if end_idx == -1:
+                continue
+            line = line[end_idx + 2 :]
+            in_block_comment = False
+        while "/*" in line:
+            start_idx = line.find("/*")
+            end_idx = line.find("*/", start_idx + 2)
+            if end_idx == -1:
+                line = line[:start_idx]
+                in_block_comment = True
+                break
+            line = line[:start_idx] + line[end_idx + 2 :]
+        slash_idx = line.find("//")
+        if slash_idx != -1:
+            line = line[:slash_idx]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#["):
+            continue
+        vm = ROUTE_VARIANT_RE.match(stripped)
+        if vm:
+            variants.add(vm.group(1))
+    return variants
+
+
+def check_feature_map_routes(root: Path, problems: list[str]) -> None:
+    """Verify bidirectional ``Route`` parity between ``crates/ui/src/nav.rs`` and ``docs/FEATURE_MAP.md``."""
+    nav_path = root / "crates" / "ui" / "src" / "nav.rs"
+    map_path = root / "docs" / "FEATURE_MAP.md"
+    if not nav_path.is_file() or not map_path.is_file() or map_path.is_symlink():
+        return
+    declared = _parse_route_variants(nav_path.read_text(encoding="utf-8"))
+    if not declared:
+        return
+    documented = set(ROUTE_REF_RE.findall(map_path.read_text(encoding="utf-8")))
+    for missing in sorted(declared - documented):
+        problems.append(
+            f"docs/FEATURE_MAP.md: missing Route::{missing} declared in crates/ui/src/nav.rs"
+        )
+    for stale in sorted(documented - declared):
+        problems.append(
+            f"docs/FEATURE_MAP.md: documents unknown Route::{stale} not found in crates/ui/src/nav.rs"
+        )
+
+
+def _parse_skill_frontmatter(text: str) -> dict[str, str] | None:
+    """Parse minimal ``key: value`` YAML frontmatter delimited by ``---`` lines."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return None
+    meta: dict[str, str] = {}
+    for line in lines[1:end_idx]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if ":" not in stripped:
+            continue
+        key, val = stripped.split(":", 1)
+        meta[key.strip()] = val.strip().strip('"').strip("'")
+    return meta
+
+
+def check_skills(root: Path, problems: list[str]) -> list[Path]:
+    """Validate structured on-demand skills under ``.agents/skills/<slug>/SKILL.md``."""
+    skills_dir = root / ".agents" / "skills"
+    if not skills_dir.exists():
+        return []
+    agents_path = root / "AGENTS.md"
+    agents_text = (
+        agents_path.read_text(encoding="utf-8")
+        if agents_path.is_file() and not agents_path.is_symlink()
+        else ""
+    )
+    entries = sorted(p for p in skills_dir.rglob("*") if p.is_file() or p.is_symlink())
+    if not entries:
+        problems.append(".agents/skills: empty legacy skills directory should be removed")
+        return []
+    valid_skills: list[Path] = []
+    for entry in entries:
+        rel = entry.relative_to(root).as_posix()
+        rel_parts = entry.relative_to(skills_dir).parts
+        if entry.is_symlink():
+            problems.append(f"{rel}: skill file must be a regular file, never a symlink")
+            continue
+        if len(rel_parts) != 2 or rel_parts[1] != "SKILL.md" or not SKILL_SLUG_RE.match(rel_parts[0]):
+            problems.append(
+                f"{rel}: skill files must use '.agents/skills/<kebab-slug>/SKILL.md' layout"
+            )
+            continue
+        slug = rel_parts[0]
+        size = _lf_byte_size(entry)
+        if size > SKILL_MAX_BYTES:
+            problems.append(f"{rel}: {size} bytes exceeds {SKILL_MAX_BYTES}-byte skill budget")
+        text = entry.read_text(encoding="utf-8")
+        meta = _parse_skill_frontmatter(text)
+        if meta is None:
+            problems.append(f"{rel}: missing YAML frontmatter delimited by '---'")
+        else:
+            if meta.get("name") != slug:
+                problems.append(
+                    f"{rel}: frontmatter 'name' is {meta.get('name')!r}, expected {slug!r}"
+                )
+            if not meta.get("description"):
+                problems.append(f"{rel}: frontmatter 'description' must be non-empty")
+        if rel not in agents_text:
+            problems.append(f"{rel}: skill must be indexed from AGENTS.md")
+        valid_skills.append(entry)
+    return valid_skills
+
+
 def check_repo(root: Path) -> list[str]:
     """Validate ``root`` and return every problem found (empty when clean)."""
     problems: list[str] = []
@@ -1669,11 +1845,7 @@ def check_repo(root: Path) -> list[str]:
                 f"AGENTS.md: {agents_size} bytes exceeds {AGENTS_MAX_BYTES}-byte context budget"
             )
         agents_lines = len(agents_path.read_text(encoding="utf-8").splitlines())
-        if agents_lines < AGENTS_MIN_LINES:
-            problems.append(
-                f"AGENTS.md: {agents_lines} lines is below {AGENTS_MIN_LINES}-line minimum target ({AGENTS_MIN_LINES}-{AGENTS_MAX_LINES} lines)"
-            )
-        elif agents_lines > AGENTS_MAX_LINES:
+        if agents_lines > AGENTS_MAX_LINES:
             problems.append(
                 f"AGENTS.md: {agents_lines} lines exceeds {AGENTS_MAX_LINES}-line context budget"
             )
@@ -1685,20 +1857,8 @@ def check_repo(root: Path) -> list[str]:
     check_large_rs_ratchet(root, workspace, problems)
     check_crate_entrypoint_docs(root, workspace, problems)
     check_fuzz_manifest_parity(root, problems)
-
-    skills_dir = root / ".agents" / "skills"
-    if skills_dir.exists():
-        skill_mds = sorted(skills_dir.rglob("*.md"))
-        if skill_mds:
-            for smd in skill_mds:
-                rel_smd = smd.relative_to(root).as_posix()
-                problems.append(
-                    f"{rel_smd}: fragmented skill docs are disallowed; consolidate rules in AGENTS.md"
-                )
-        else:
-            problems.append(
-                ".agents/skills: empty legacy skills directory should be removed"
-            )
+    check_feature_map_routes(root, problems)
+    skill_md_files = check_skills(root, problems)
 
     docs_dir = root / "docs"
     doc_md_candidates = (
@@ -1731,6 +1891,7 @@ def check_repo(root: Path) -> list[str]:
     for candidate in (
         *(root / rel for rel in REQUIRED_DOCS),
         *doc_md_files,
+        *skill_md_files,
         *(root / rel for rel in OPTIONAL_LINK_DOCS),
     ):
         if (
@@ -1742,10 +1903,10 @@ def check_repo(root: Path) -> list[str]:
 
     prose_checked_resolved = {
         (root / rel).resolve() for rel in (*REQUIRED_DOCS, *OPTIONAL_LINK_DOCS)
-    } | {df.resolve() for df in doc_md_files}
+    } | {df.resolve() for df in (*doc_md_files, *skill_md_files)}
     normative_set = (
         {(root / rel).resolve() for rel in (*NORMATIVE_PATH_DOCS, *OPTIONAL_NORMATIVE_DOCS)}
-        | {df.resolve() for df in doc_md_files}
+        | {df.resolve() for df in (*doc_md_files, *skill_md_files)}
     )
 
     for md_file in scanned_md_files:

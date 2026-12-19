@@ -402,7 +402,9 @@ impl XvdFile {
                 && file.offset < section.section_offset + section.section_length
         });
         let ciphers = if !file.keep_encrypted && section.is_some() {
+            #[expect(clippy::expect_used, reason = "32-byte key split")]
             let tweak_key: [u8; 16] = key[..16].try_into().expect("32-byte key split");
+            #[expect(clippy::expect_used, reason = "32-byte key split")]
             let data_key: [u8; 16] = key[16..].try_into().expect("32-byte key split");
             Some((
                 Aes128Enc::new((&tweak_key).into()),
@@ -910,7 +912,10 @@ impl XvdFile {
     }
 
     // Ported as Xodus has it: a transfer needs every one of these.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     pub async fn download_file_http<Writer, Progress, Checkpoint>(
         &self,
         client: &reqwest::Client,
@@ -944,7 +949,10 @@ impl XvdFile {
     }
 
     // Ported as Xodus has it: a transfer needs every one of these.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal helper takes explicit parameters matching its call site"
+    )]
     async fn download_segment_http<Writer, Progress, Checkpoint>(
         sections: &[EncryptedSectionInfo],
         client: &reqwest::Client,

@@ -271,7 +271,7 @@ fn yaml_text(value: &serde_yaml_ng::Value) -> Option<String> {
 
 // Bottles and Faugus Launcher run on Linux only.
 #[cfg(all(test, target_os = "linux"))]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
 mod tests {
     use super::*;
 

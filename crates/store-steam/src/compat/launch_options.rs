@@ -221,7 +221,7 @@ fn words(line: &str) -> Vec<Word<'_>> {
             }
         }
         out.push(Word {
-            raw: &line[start..end],
+            raw: line.get(start..end).unwrap_or_default(),
             start,
             end,
         });
@@ -263,7 +263,7 @@ pub fn variable(line: &str, name: &str) -> Option<String> {
         .iter()
         .take_while(|w| assigned(w.raw).is_some())
         .find(|w| assigned(w.raw) == Some(name))
-        .map(|w| unquote(&w.raw[name.len() + 1..]))
+        .and_then(|w| w.raw.split_once('=').map(|(_, v)| unquote(v)))
 }
 
 /// A shell word without its quoting.
@@ -308,10 +308,14 @@ pub fn with_variable(line: &str, name: &str, value: Option<&str>) -> String {
         .take_while(|w| assigned(w.raw).is_some())
         .find(|w| assigned(w.raw) == Some(name));
     let edited = match (existing, assignment) {
-        (Some(w), Some(a)) => format!("{}{a}{}", &line[..w.start], &line[w.end..]),
+        (Some(w), Some(a)) => format!(
+            "{}{a}{}",
+            line.get(..w.start).unwrap_or_default(),
+            line.get(w.end..).unwrap_or_default()
+        ),
         (Some(w), None) => {
-            let rest = line[w.end..].trim_start();
-            format!("{}{rest}", &line[..w.start])
+            let rest = line.get(w.end..).unwrap_or_default().trim_start();
+            format!("{}{rest}", line.get(..w.start).unwrap_or_default())
         }
         (None, Some(a)) => format!("{a} {line}"),
         (None, None) => line.to_string(),

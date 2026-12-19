@@ -24,6 +24,7 @@ serde_json.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 regex.workspace = true
+lazy-regex.workspace = true
 once_cell.workspace = true
 url.workspace = true
 sha1.workspace = true

@@ -71,8 +71,10 @@ fn strip_cpu_brand_prefix(s: &str) -> &str {
     let lower = s.to_ascii_lowercase();
     if let Some(rest) = strip_prefix_ci(s, &lower, "intel core ultra ") {
         // Preserve "Ultra ..." so Core Ultra models stay recognizable.
-        if !rest.is_empty() {
-            return &s["intel core ".len()..];
+        if !rest.is_empty()
+            && let Some(ultra) = s.get("intel core ".len()..)
+        {
+            return ultra;
         }
     }
     for prefix in ["intel core ", "intel ", "amd ", "qualcomm "] {
@@ -88,7 +90,8 @@ fn strip_cpu_brand_prefix(s: &str) -> &str {
 fn strip_prefix_ci<'a>(orig: &'a str, lower: &str, prefix_lower: &str) -> Option<&'a str> {
     lower
         .starts_with(prefix_lower)
-        .then(|| orig[prefix_lower.len()..].trim())
+        .then(|| orig.get(prefix_lower.len()..).map(str::trim))
+        .flatten()
 }
 
 /// Abbreviate `"Ryzen <3|5|7|9> <model>"` to `"R<tier> <model>"` so the model
@@ -237,10 +240,10 @@ pub fn classify_gpu_dedicated(
 /// inside `[...]` when non-empty, otherwise return the trimmed device name.
 pub(super) fn extract_device_display_name(raw_name: &str) -> String {
     let trimmed = raw_name.trim();
-    if let Some(open) = trimmed.find('[')
-        && let Some(close_rel) = trimmed[open + 1..].find(']')
+    if let Some((_, after_open)) = trimmed.split_once('[')
+        && let Some((inside, _)) = after_open.split_once(']')
     {
-        let inside = trimmed[open + 1..open + 1 + close_rel].trim();
+        let inside = inside.trim();
         if !inside.is_empty() {
             return inside.to_string();
         }

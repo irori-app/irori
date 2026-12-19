@@ -115,7 +115,7 @@ pub async fn install_from(
         )),
         Err(err) => Err(err),
     };
-    let _ = tokio::fs::remove_dir_all(&staging).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
     result.map(|()| program)
 }
 

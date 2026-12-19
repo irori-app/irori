@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use super::*;
 use serde_json::json;
 use tokio::{

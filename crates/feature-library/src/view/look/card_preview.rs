@@ -14,6 +14,7 @@ use irori_core::settings::{
     CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, FocusCoverSize,
     LibraryLayout, ListRowSize, Translucency, UiPrefs,
 };
+use irori_ui::UiColors;
 use irori_ui::style::{ICON_CONTRAST, legible};
 
 use super::TabLookState;
@@ -27,6 +28,7 @@ pub(super) fn live_cover_preview(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
+    let c = UiColors::of(cx);
     let is_grid = layout == LibraryLayout::Grid;
     let shape = if is_grid {
         tab_state.cover_shape
@@ -50,33 +52,46 @@ pub(super) fn live_cover_preview(
         ui.focus_cover_caption()
     };
 
-    let stage_bg = theme
+    let stage_bg = c
         .secondary
         .opacity(if theme.mode.is_dark() { 0.42 } else { 0.65 });
-    let border = irori_ui::surface::hairline_color(cx);
-    let primary = theme.primary;
-    let info = legible(theme.info, &[theme.background], ICON_CONTRAST, cx);
-    let warning = legible(theme.warning, &[theme.background], ICON_CONTRAST, cx);
-    let success = legible(theme.success, &[theme.background], ICON_CONTRAST, cx);
-    let chart5 = legible(theme.chart_5, &[theme.background], ICON_CONTRAST, cx);
+    let leg = |color: Hsla| legible(color, &[c.bg], ICON_CONTRAST, cx);
+    let (info, warning, success, chart5) = (
+        leg(c.info),
+        leg(c.warning),
+        leg(c.success),
+        leg(theme.chart_5),
+    );
     let art_bg = if theme.mode.is_dark() {
-        theme.secondary.opacity(0.95)
+        c.secondary.opacity(0.95)
     } else {
-        theme.muted_foreground.opacity(0.24)
+        c.muted.opacity(0.24)
     };
-    let chip_bg = theme.background.opacity(0.84);
+    let chip_bg = c.bg.opacity(0.84);
 
-    let badge_dot = |icon: IconName, color: Hsla| {
+    let corner_badge = |top: bool, left: bool, icon: IconName, color: Hsla| {
         div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(2.5))
-            .rounded_full()
-            .bg(chip_bg)
-            .border_1()
-            .border_color(border)
-            .child(Icon::new(icon).size(px(9.)).text_color(color))
+            .absolute()
+            .map(|d| if top { d.top(px(4.)) } else { d.bottom(px(4.)) })
+            .map(|d| {
+                if left {
+                    d.left(px(4.))
+                } else {
+                    d.right(px(4.))
+                }
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(2.5))
+                    .rounded_full()
+                    .bg(chip_bg)
+                    .border_1()
+                    .border_color(c.hairline)
+                    .child(Icon::new(icon).size(px(9.)).text_color(color)),
+            )
     };
 
     let art_surface = div()
@@ -92,35 +107,32 @@ pub(super) fn live_cover_preview(
                 .absolute()
                 .top(px(-14.))
                 .left(px(-10.))
-                .w(px(58.))
-                .h(px(58.))
+                .size(px(58.))
                 .rounded_full()
-                .bg(primary.opacity(0.28)),
+                .bg(c.primary.opacity(0.28)),
         )
         .child(
             div()
                 .absolute()
                 .bottom(px(-16.))
                 .right(px(-10.))
-                .w(px(54.))
-                .h(px(54.))
+                .size(px(54.))
                 .rounded_full()
-                .bg(theme.info.opacity(0.24)),
+                .bg(c.info.opacity(0.24)),
         )
         .child(
             div()
-                .w(px(20.))
-                .h(px(20.))
+                .size(px(20.))
                 .rounded(px(5.))
                 .border_1()
-                .border_color(theme.foreground.opacity(0.22))
-                .bg(theme.foreground.opacity(0.08)),
+                .border_color(c.fg.opacity(0.22))
+                .bg(c.fg.opacity(0.08)),
         );
 
     let cover_inner: AnyElement = if show_whole {
         div()
             .size_full()
-            .bg(theme.background.opacity(0.7))
+            .bg(c.bg.opacity(0.7))
             .flex()
             .items_center()
             .justify_center()
@@ -148,32 +160,20 @@ pub(super) fn live_cover_preview(
         .overflow_hidden()
         .border_1()
         .border_color(if ui.cover_hover == CoverHover::Outline {
-            primary.opacity(0.85)
+            c.primary.opacity(0.85)
         } else {
-            border
+            c.hairline
         })
         .when(ui.cover_hover == CoverHover::Lift, |d| d.shadow_md())
         .when(ui.cover_hover == CoverHover::Outline, |d| {
-            d.border_2().border_color(primary.opacity(0.8))
+            d.border_2().border_color(c.primary.opacity(0.8))
         })
         .child(cover_inner)
         .when(ui.show_store_badges, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .top(px(4.))
-                    .left(px(4.))
-                    .child(badge_dot(IconName::Store, info)),
-            )
+            d.child(corner_badge(true, true, IconName::Store, info))
         })
         .when(ui.cover_favourite, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .top(px(4.))
-                    .right(px(4.))
-                    .child(badge_dot(IconName::Star, warning)),
-            )
+            d.child(corner_badge(true, false, IconName::Star, warning))
         })
         .when(is_grid && ui.cover_categories, |d| {
             d.child(
@@ -190,22 +190,10 @@ pub(super) fn live_cover_preview(
             )
         })
         .when(is_grid && ui.cover_compat_badges, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .bottom(px(4.))
-                    .left(px(4.))
-                    .child(badge_dot(IconName::ShieldCheck, success)),
-            )
+            d.child(corner_badge(false, true, IconName::ShieldCheck, success))
         })
         .when(playtime_on_cover, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .bottom(px(4.))
-                    .right(px(4.))
-                    .child(badge_dot(IconName::Timer, chart5)),
-            )
+            d.child(corner_badge(false, false, IconName::Timer, chart5))
         })
         .when(caption == CoverCaption::Hover, |d| {
             d.child(
@@ -219,19 +207,16 @@ pub(super) fn live_cover_preview(
                     .pb(px(4.))
                     .flex()
                     .items_end()
-                    .bg(theme.background.opacity(0.76))
+                    .bg(c.bg.opacity(0.76))
                     .child(
                         div()
                             .w(px(34.))
                             .h(px(3.5))
                             .rounded_full()
-                            .bg(theme.foreground.opacity(0.82)),
+                            .bg(c.fg.opacity(0.82)),
                     ),
             )
         });
-
-    let show_caption_block = matches!(caption, CoverCaption::Full | CoverCaption::Title);
-    let show_meta_row = caption == CoverCaption::Full;
 
     div()
         .debug_selector(|| "look-cards-preview".into())
@@ -241,12 +226,12 @@ pub(super) fn live_cover_preview(
         .rounded(rems(0.7))
         .bg(stage_bg)
         .border_1()
-        .border_color(border)
+        .border_color(c.hairline)
         .flex()
         .items_center()
         .justify_center()
         .child(v_flex().items_start().gap(px(5.)).child(cover_box).when(
-            show_caption_block,
+            matches!(caption, CoverCaption::Full | CoverCaption::Title),
             |col| {
                 col.child(
                     v_flex()
@@ -257,15 +242,15 @@ pub(super) fn live_cover_preview(
                                 .w(px(48.))
                                 .h(px(4.5))
                                 .rounded_full()
-                                .bg(theme.foreground.opacity(0.78)),
+                                .bg(c.fg.opacity(0.78)),
                         )
-                        .when(show_meta_row, |meta| {
+                        .when(caption == CoverCaption::Full, |meta| {
                             meta.child(h_flex().items_center().gap(px(4.)).child(
                                 div().w(px(20.)).h(px(3.5)).rounded_full().bg(
                                     if !playtime_on_cover {
                                         chart5.opacity(0.85)
                                     } else {
-                                        theme.muted_foreground.opacity(0.45)
+                                        c.muted.opacity(0.45)
                                     },
                                 ),
                             ))
@@ -276,13 +261,17 @@ pub(super) fn live_cover_preview(
         .into_any_element()
 }
 
-/// Three-bar geometric density glyph (gap reflects `Compact`, `Comfortable`, `Spacious`).
-pub(super) fn density_glyph(density: Density, selected: bool, cx: &App) -> AnyElement {
-    let color = if selected {
+fn bar_glyph_color(selected: bool, cx: &App) -> Hsla {
+    if selected {
         super::active_accent(cx)
     } else {
         cx.theme().muted_foreground.opacity(0.75)
-    };
+    }
+}
+
+/// Three-bar geometric density glyph (gap reflects `Compact`, `Comfortable`, `Spacious`).
+pub(super) fn density_glyph(density: Density, selected: bool, cx: &App) -> AnyElement {
+    let color = bar_glyph_color(selected, cx);
     let gap = match density {
         Density::Compact => px(1.5),
         Density::Comfortable => px(2.5),
@@ -300,11 +289,7 @@ pub(super) fn density_glyph(density: Density, selected: bool, cx: &App) -> AnyEl
 
 /// Two-bar geometric height glyph for list row size and Focus cover size.
 pub(super) fn size_bars_glyph(bar_h: f32, selected: bool, cx: &App) -> AnyElement {
-    let color = if selected {
-        super::active_accent(cx)
-    } else {
-        cx.theme().muted_foreground.opacity(0.75)
-    };
+    let color = bar_glyph_color(selected, cx);
     v_flex()
         .w(px(10.))
         .h(px(12.))
@@ -333,61 +318,42 @@ pub(super) fn focus_size_glyph(size: FocusCoverSize, selected: bool, cx: &App) -
     size_bars_glyph(h, selected, cx)
 }
 
-/// Tiny translucency swatch square for `Window glass` rail items.
-pub(super) fn glass_swatch(level: Translucency, selected: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let tone = if selected {
-        theme.primary
-    } else {
-        theme.muted_foreground
-    };
-    let border = irori_ui::surface::hairline_color(cx);
-    let fill = match level {
-        Translucency::Auto => tone.opacity(0.55),
-        Translucency::Off => theme.foreground.opacity(0.78),
-        Translucency::Subtle => tone.opacity(0.32),
-        Translucency::Strong => tone.opacity(0.14),
-    };
+fn tiny_swatch(fill: Hsla, selected: bool, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
     div()
-        .w(px(9.))
-        .h(px(9.))
+        .size(px(9.))
         .rounded(px(2.5))
         .bg(fill)
         .border_1()
         .border_color(if selected {
-            theme.primary.opacity(0.65)
+            c.primary.opacity(0.65)
         } else {
-            border
+            c.hairline
         })
         .flex_shrink_0()
         .into_any_element()
 }
 
+/// Tiny translucency swatch square for `Window glass` rail items.
+pub(super) fn glass_swatch(level: Translucency, selected: bool, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    let tone = if selected { c.primary } else { c.muted };
+    let fill = match level {
+        Translucency::Auto => tone.opacity(0.55),
+        Translucency::Off => c.fg.opacity(0.78),
+        Translucency::Subtle => tone.opacity(0.32),
+        Translucency::Strong => tone.opacity(0.14),
+    };
+    tiny_swatch(fill, selected, cx)
+}
+
 /// Tiny surface swatch square for `Info panel` (`Translucent` | `Solid`) items.
 pub(super) fn panel_surface_swatch(solid: bool, selected: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let tone = if selected {
-        theme.primary
-    } else {
-        theme.muted_foreground
-    };
-    let border = irori_ui::surface::hairline_color(cx);
+    let c = UiColors::of(cx);
     let fill = if solid {
-        theme.foreground.opacity(0.78)
+        c.fg.opacity(0.78)
     } else {
-        tone.opacity(0.24)
+        (if selected { c.primary } else { c.muted }).opacity(0.24)
     };
-    div()
-        .w(px(9.))
-        .h(px(9.))
-        .rounded(px(2.5))
-        .bg(fill)
-        .border_1()
-        .border_color(if selected {
-            theme.primary.opacity(0.65)
-        } else {
-            border
-        })
-        .flex_shrink_0()
-        .into_any_element()
+    tiny_swatch(fill, selected, cx)
 }

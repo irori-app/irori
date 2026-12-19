@@ -99,7 +99,7 @@ pub fn parse_gaming_root(bytes: &[u8]) -> anyhow::Result<Vec<String>> {
 /// climb out of the drive are refused.
 pub fn gaming_folder(drive: &Path, entry: &str) -> Option<PathBuf> {
     let relative = match entry.as_bytes() {
-        [letter, b':', ..] if letter.is_ascii_alphabetic() => &entry[2..],
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => entry.get(2..).unwrap_or(""),
         _ => entry,
     };
     let mut path = drive.to_path_buf();
@@ -128,11 +128,11 @@ pub fn publisher_id(publisher: &str) -> String {
         .flat_map(u16::to_le_bytes)
         .collect();
     let hash = Sha256::digest(&utf16);
-    let first = hash
-        .first_chunk::<8>()
-        .expect("a SHA-256 digest has 32 bytes");
+    let first = [
+        hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7],
+    ];
     // 64 bits padded with a zero bit to 65, read 5 bits at a time.
-    let bits = u128::from(u64::from_be_bytes(*first)) << 1;
+    let bits = u128::from(u64::from_be_bytes(first)) << 1;
     (0..13)
         .map(|i| ALPHABET[((bits >> (60 - 5 * i)) & 0x1f) as usize] as char)
         .collect()

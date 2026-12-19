@@ -3,12 +3,26 @@
 use std::path::PathBuf;
 
 use irori_ui::style::{ICON_CONTRAST, legible};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
 use super::prefix::{default_prefix_for, is_prefix_edited, prefix_override, shorten_home_path};
 use super::*;
 
 impl LaunchersSection {
+    fn render_wine_label(&self, medium: bool, cx: &App) -> AnyElement {
+        h_flex()
+            .id("launchers-wine-label")
+            .items_center()
+            .gap_1p5()
+            .child(muted_sm(t("manage.launchers.wine"), cx).when(medium, |el| el.font_medium()))
+            .child(info_tip(
+                "launchers-wine-tip",
+                t("manage.launchers.wine_tooltip"),
+                cx,
+            ))
+            .into_any_element()
+    }
+
     fn render_prefix_card(
         &self,
         kind: Launcher,
@@ -17,25 +31,23 @@ impl LaunchersSection {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let muted = UiColors::of(cx).muted;
         if let Some(dir) = prefix {
-            let folder_text = shorten_home_path(&dir);
+            let open_dir = dir.clone();
             let open_btn = Button::new("launcher-prefix-open")
                 .small()
                 .outline()
                 .rounded_full()
                 .icon(IconName::FolderOpen)
                 .label(t("manage.accounts.folder.open"))
-                .on_click(move |_, _, cx| cx.reveal_path(&dir));
+                .on_click(move |_, _, cx| cx.reveal_path(&open_dir));
             return card(cx)
                 .id("launcher-prefix-card")
                 .debug_selector(|| "launcher-prefix-card".to_string())
                 .p_4()
                 .gap_3()
                 .child(
-                    h_flex()
-                        .items_center()
-                        .justify_between()
+                    row_between()
                         .gap_3()
                         .child(
                             v_flex()
@@ -43,20 +55,17 @@ impl LaunchersSection {
                                 .min_w_0()
                                 .gap_1()
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(t("manage.accounts.folder.prefix_title")),
+                                    heading_xs(t("manage.accounts.folder.prefix_title"), cx)
+                                        .truncate(),
                                 )
-                                .child(div().text_sm().font_medium().truncate().child(folder_text))
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(t("manage.accounts.folder.prefix_source")),
-                                ),
+                                        .text_sm()
+                                        .font_medium()
+                                        .truncate()
+                                        .child(shorten_home_path(&dir)),
+                                )
+                                .child(muted_xs(t("manage.accounts.folder.prefix_source"), cx)),
                         )
                         .child(open_btn),
                 )
@@ -70,8 +79,7 @@ impl LaunchersSection {
             .map(|input| input.read(cx).value())
             .unwrap_or_default();
         let is_edited = is_prefix_edited(raw.as_ref(), &default);
-        let is_custom = prefix_override(raw.as_ref(), &default).is_some();
-        let hint = if is_custom {
+        let hint = if prefix_override(raw.as_ref(), &default).is_some() {
             t_args(
                 "manage.launchers.prefix.custom_hint",
                 &[("launcher", kind.display_name())],
@@ -154,13 +162,9 @@ impl LaunchersSection {
                             .items_center()
                             .gap_1p5()
                             .child(
-                                div()
+                                heading_xs(t("manage.launchers.prefix.label"), cx)
                                     .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.launchers.prefix.label")),
+                                    .truncate(),
                             )
                             .child(info_tip(
                                 format!("launcher-{}-prefix-hint", kind.id()),
@@ -188,42 +192,20 @@ impl LaunchersSection {
             .map(|s| s.prefix.clone())
             .filter(|p| !p.as_os_str().is_empty());
         let is_running = self.running.contains_key(&kind);
-
+        let c = UiColors::of(cx);
+        let group_box = cx.theme().group_box;
         let prefix_card =
             (!cfg!(windows)).then(|| self.render_prefix_card(kind, prefix, is_running, window, cx));
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let hairline = hairline_color(cx);
-
         let wine_bar = (!cfg!(windows)).then(|| {
             card(cx)
                 .id("launcher-wine-default-card")
                 .p_4()
                 .gap_3()
                 .child(
-                    h_flex()
-                        .items_center()
-                        .justify_between()
+                    row_between()
                         .flex_wrap()
                         .gap_3()
-                        .child(
-                            h_flex()
-                                .id("launchers-wine-label")
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_medium()
-                                        .text_color(muted)
-                                        .child(t("manage.launchers.wine")),
-                                )
-                                .child(info_tip(
-                                    "launchers-wine-tip",
-                                    t("manage.launchers.wine_tooltip"),
-                                    cx,
-                                )),
-                        )
+                        .child(self.render_wine_label(true, cx))
                         .child(crate::common::capsule_select(
                             &self.wine_select,
                             IconName::Wrench,
@@ -236,13 +218,7 @@ impl LaunchersSection {
         });
 
         let brand_logo = irori_ui::components::StoreLogo::of_launcher(kind.id());
-        let accent = theme.primary;
-        let accent_icon = legible(
-            accent,
-            &[theme.group_box, theme.secondary],
-            ICON_CONTRAST,
-            cx,
-        );
+        let accent_icon = legible(c.primary, &[group_box, c.secondary], ICON_CONTRAST, cx);
         let hero = div()
             .id(ElementId::Name(
                 format!("launcher-detail-hero-{}", kind.id()).into(),
@@ -252,8 +228,8 @@ impl LaunchersSection {
             .overflow_hidden()
             .rounded(rems(1.0))
             .border_1()
-            .border_color(hairline)
-            .bg(theme.group_box)
+            .border_color(c.hairline)
+            .bg(group_box)
             .p_5()
             .when_some(brand_logo, |el, logo| {
                 el.child(
@@ -261,7 +237,7 @@ impl LaunchersSection {
                         .absolute()
                         .right(rems(-1.0))
                         .top(rems(-1.5))
-                        .text_color(accent.opacity(0.06))
+                        .text_color(c.primary.opacity(0.06))
                         .child(logo.icon().size(rems(8.5))),
                 )
             })
@@ -271,14 +247,12 @@ impl LaunchersSection {
                     .items_center()
                     .gap_4()
                     .child(
-                        div()
-                            .w(rems(3.25))
-                            .h(rems(3.25))
+                        h_flex()
+                            .size(rems(3.25))
                             .rounded_full()
-                            .bg(accent.opacity(0.16))
+                            .bg(c.primary.opacity(0.16))
                             .border_1()
-                            .border_color(accent.opacity(0.45))
-                            .flex()
+                            .border_color(c.primary.opacity(0.45))
                             .items_center()
                             .justify_center()
                             .flex_shrink_0()
@@ -304,12 +278,7 @@ impl LaunchersSection {
                                     .truncate()
                                     .child(kind.display_name()),
                             )
-                            .child(div().text_sm().text_color(muted).child(match kind {
-                                Launcher::BattleNet => t("manage.launchers.about.battlenet"),
-                                Launcher::EaApp => t("manage.launchers.about.ea"),
-                                Launcher::Ubisoft => t("manage.launchers.about.ubisoft"),
-                                Launcher::Rockstar => t("manage.launchers.about.rockstar"),
-                            })),
+                            .child(muted_sm(about_launcher(kind), cx)),
                     ),
             );
 
@@ -329,7 +298,6 @@ impl Render for LaunchersSection {
         if let Some(kind) = self.focused {
             return self.render_focused_detail(kind, window, cx);
         }
-        let muted = cx.theme().muted_foreground;
         let cards: Vec<AnyElement> = self
             .statuses
             .clone()
@@ -344,12 +312,9 @@ impl Render for LaunchersSection {
         v_flex()
             .gap_4()
             .child(
-                h_flex()
-                    .w_full()
+                row_between()
                     .gap_6()
                     .flex_wrap()
-                    .items_center()
-                    .justify_between()
                     .child(
                         v_flex()
                             .gap_1()
@@ -359,34 +324,21 @@ impl Render for LaunchersSection {
                                     .font_semibold()
                                     .child(t("manage.launchers.title")),
                             )
-                            .child(div().text_sm().text_color(muted).child(if cfg!(windows) {
-                                t("manage.launchers.description_windows")
-                            } else {
-                                t("manage.launchers.description")
-                            })),
+                            .child(muted_sm(
+                                if cfg!(windows) {
+                                    t("manage.launchers.description_windows")
+                                } else {
+                                    t("manage.launchers.description")
+                                },
+                                cx,
+                            )),
                     )
                     .when(!cfg!(windows), |bar| {
                         bar.child(
                             h_flex()
                                 .gap_3()
                                 .items_center()
-                                .child(
-                                    h_flex()
-                                        .id("launchers-wine-label")
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(muted)
-                                                .child(t("manage.launchers.wine")),
-                                        )
-                                        .child(info_tip(
-                                            "launchers-wine-tip",
-                                            t("manage.launchers.wine_tooltip"),
-                                            cx,
-                                        )),
-                                )
+                                .child(self.render_wine_label(false, cx))
                                 .child(crate::common::capsule_select(
                                     &self.wine_select,
                                     IconName::Wrench,

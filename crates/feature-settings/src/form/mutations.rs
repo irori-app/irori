@@ -431,7 +431,9 @@ impl SettingsForm {
                     .value(path)
                     .cloned()
                     .unwrap_or(Value::Array(Vec::new()));
-                let editor = self.pairs.get_mut(path).expect("editor exists");
+                let Some(editor) = self.pairs.get_mut(path) else {
+                    return;
+                };
                 let next = upsert_row(&current, editor.editing, row);
                 editor.adding = false;
                 editor.editing = None;

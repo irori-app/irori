@@ -2,8 +2,9 @@
 //! a crash never leaves a half-written settings or state file.
 
 use std::io::{BufWriter, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
 use serde::de::DeserializeOwned;
@@ -104,6 +105,90 @@ fn write_atomic(
     written
 }
 
+/// Minimum age before an orphaned `<name>.<ext>.<pid>.<seq>.tmp` file from
+/// another process is considered stale and safe to remove on startup.
+const STALE_TEMP_MIN_AGE: Duration = Duration::from_secs(300);
+
+/// Extract the writer PID from an atomic temp filename (`<prefix>.<pid>.<seq>.tmp`).
+fn parse_atomic_temp_pid(name: &str) -> Option<u32> {
+    let rest = name.strip_suffix(".tmp")?;
+    let (rest, seq) = rest.rsplit_once('.')?;
+    seq.parse::<u64>().ok()?;
+    let (prefix, pid_str) = rest.rsplit_once('.')?;
+    if prefix.is_empty() {
+        return None;
+    }
+    pid_str.parse::<u32>().ok()
+}
+
+/// Remove orphaned `json_store` temp files in `dirs` whose PID differs from
+/// the current process and whose modification time is at least `min_age` old.
+/// Never follows symlinks or removes directories. Returns the number removed.
+pub fn sweep_stale_temps(dirs: &[&Path], min_age: Duration) -> usize {
+    let my_pid = std::process::id();
+    let now = SystemTime::now();
+    let mut removed = 0;
+
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if !ft.is_file() {
+                continue;
+            }
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            let Some(pid) = parse_atomic_temp_pid(name) else {
+                continue;
+            };
+            if pid == my_pid {
+                continue;
+            }
+            if !min_age.is_zero() {
+                let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else {
+                    continue;
+                };
+                let Ok(age) = now.duration_since(modified) else {
+                    continue;
+                };
+                if age < min_age {
+                    continue;
+                }
+            }
+            match std::fs::remove_file(entry.path()) {
+                Ok(()) => removed += 1,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => tracing::debug!("keeping stale temp {}: {e}", entry.path().display()),
+            }
+        }
+    }
+    removed
+}
+
+/// Sweep orphaned `json_store` temp files across Irori's config (depth 1),
+/// state, and cache directories. Never descends into `data/` (games/prefixes).
+pub fn sweep_stale_temps_for_paths(paths: &crate::Paths) -> usize {
+    let mut dirs: Vec<PathBuf> = vec![paths.config.clone(), paths.state_dir(), paths.cache.clone()];
+    if let Ok(entries) = std::fs::read_dir(&paths.config) {
+        for entry in entries.flatten() {
+            if entry.file_type().ok().is_some_and(|ft| ft.is_dir()) {
+                let sub = entry.path();
+                if !dirs.contains(&sub) {
+                    dirs.push(sub);
+                }
+            }
+        }
+    }
+    let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+    sweep_stale_temps(&refs, STALE_TEMP_MIN_AGE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +215,44 @@ mod tests {
         write_bytes(&p, b"new").unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"new");
         assert_eq!(std::fs::read(&outside).unwrap(), b"kept");
+    }
+
+    #[test]
+    fn sweep_stale_temps_removes_only_other_pid_atomic_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let other_pid = std::process::id().wrapping_add(1).max(1);
+        let stale = dir.path().join(format!("settings.json.{other_pid}.0.tmp"));
+        let own = dir
+            .path()
+            .join(format!("settings.json.{}.1.tmp", std::process::id()));
+        let normal = dir.path().join("settings.json");
+        let unrelated_tmp = dir.path().join("notes.tmp");
+        std::fs::write(&stale, b"partial").unwrap();
+        std::fs::write(&own, b"in-flight").unwrap();
+        std::fs::write(&normal, b"{}").unwrap();
+        std::fs::write(&unrelated_tmp, b"keep").unwrap();
+
+        #[cfg(unix)]
+        let link = {
+            let link = dir.path().join(format!("link.json.{other_pid}.2.tmp"));
+            std::os::unix::fs::symlink(&normal, &link).unwrap();
+            link
+        };
+
+        // Respect min_age: brand-new files are untouched when min_age is large.
+        assert_eq!(
+            sweep_stale_temps(&[dir.path()], Duration::from_secs(3600)),
+            0
+        );
+        assert!(stale.exists());
+
+        // With zero min_age, only the other-PID atomic temp regular file is removed.
+        assert_eq!(sweep_stale_temps(&[dir.path()], Duration::ZERO), 1);
+        assert!(!stale.exists());
+        assert!(own.exists());
+        assert!(normal.exists());
+        assert!(unrelated_tmp.exists());
+        #[cfg(unix)]
+        assert!(link.symlink_metadata().is_ok());
     }
 }

@@ -51,6 +51,10 @@ impl Limiter {
     }
 }
 #[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "unit test cleanup in protocol crate without irori-core"
+)]
 mod tests {
     use super::*;
     #[tokio::test]

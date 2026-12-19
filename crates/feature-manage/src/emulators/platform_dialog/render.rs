@@ -64,70 +64,72 @@ pub(super) fn render_row_tags(
     row_ctx: &RowCtx<'_>,
     cx: &App,
 ) -> gpui_kit::Div {
-    let theme = cx.theme();
-    let (success, primary, info) = (theme.success, theme.primary, theme.info);
-    let mut row = h_flex().gap_1p5().flex_wrap().items_center().child(
-        div()
-            .text_sm()
-            .font_semibold()
-            .truncate()
-            .child(choice_name(choice)),
-    );
-    if flags.def {
-        row = row.child(semantic_pill(
+    let c = UiColors::of(cx);
+    let channel = choice
+        .core
+        .is_none()
+        .then(|| managed_channel_for(m, row_ctx.host))
+        .flatten();
+    let tags = [
+        (
+            flags.def,
             t("manage.emulators.tag.default"),
-            success,
-            cx,
-        ));
-    }
-    if flags.recommended {
-        row = row.child(semantic_pill(
+            Some(c.success),
+        ),
+        (
+            flags.recommended,
             t("manage.emulators.platform.recommended"),
-            primary,
-            cx,
-        ));
-    }
-    if flags.sha256_verified {
-        row = row.child(semantic_pill(t("manage.emulators.tag.sha256"), success, cx));
-    }
-    if choice.core.is_none() {
-        match managed_channel_for(m, row_ctx.host) {
-            Some(ReleaseChannel::Prerelease) => {
-                row = row.child(semantic_pill(
-                    t("manage.emulators.tag.channel_prerelease"),
-                    info,
-                    cx,
-                ));
-            }
-            Some(ReleaseChannel::Rolling) => {
-                row = row.child(semantic_pill(
-                    t("manage.emulators.tag.channel_rolling"),
-                    info,
-                    cx,
-                ));
-            }
-            Some(ReleaseChannel::Stable) | None => {}
-        }
-        if m.portable_layout.is_some() {
-            row = row.child(neutral_pill(t("manage.emulators.tag.portable"), cx));
-        }
-    }
-    if m.is_closed_source() {
-        row = row.child(neutral_pill(t("manage.emulators.tag.closed_source"), cx));
-    }
-    if m.installable_via_flatpak(row_ctx.host, row_ctx.has_fp) && !flags.inst {
-        row = row.child(neutral_pill(t("manage.emulators.tag.flathub"), cx));
-    }
-    if m.experimental {
-        row = row.child(neutral_pill(t("manage.emulators.tag.experimental"), cx));
-    }
-    if m.custom {
-        row = row.child(neutral_pill(t("manage.emulators.tag.custom"), cx));
-    }
-    if cheevos::SUPPORTED.contains(&m.id.as_str()) {
-        row = row.child(cheevos_badge(&format!("dlg-{}-{}", flags.ix, m.id), cx));
-    }
-    row
+            Some(c.primary),
+        ),
+        (
+            flags.sha256_verified,
+            t("manage.emulators.tag.sha256"),
+            Some(c.success),
+        ),
+        (
+            matches!(channel, Some(ReleaseChannel::Prerelease)),
+            t("manage.emulators.tag.channel_prerelease"),
+            Some(c.info),
+        ),
+        (
+            matches!(channel, Some(ReleaseChannel::Rolling)),
+            t("manage.emulators.tag.channel_rolling"),
+            Some(c.info),
+        ),
+        (
+            choice.core.is_none() && m.portable_layout.is_some(),
+            t("manage.emulators.tag.portable"),
+            None,
+        ),
+        (
+            m.is_closed_source(),
+            t("manage.emulators.tag.closed_source"),
+            None,
+        ),
+        (
+            m.installable_via_flatpak(row_ctx.host, row_ctx.has_fp) && !flags.inst,
+            t("manage.emulators.tag.flathub"),
+            None,
+        ),
+        (m.experimental, t("manage.emulators.tag.experimental"), None),
+        (m.custom, t("manage.emulators.tag.custom"), None),
+    ];
+    h_flex()
+        .gap_1p5()
+        .flex_wrap()
+        .items_center()
+        .child(title_sm(choice_name(choice)))
+        .children(
+            tags.into_iter()
+                .filter(|t| t.0)
+                .map(|(_, label, tone)| match tone {
+                    Some(color) => semantic_pill(label, color, cx),
+                    None => neutral_pill(label, cx),
+                }),
+        )
+        .when(cheevos::SUPPORTED.contains(&m.id.as_str()), |r| {
+            r.child(cheevos_badge(&format!("dlg-{}-{}", flags.ix, m.id), cx))
+        })
 }
 
 pub(super) fn build_more_menu(
@@ -141,7 +143,7 @@ pub(super) fn build_more_menu(
         .installations
         .first()
         .filter(|_| st.installations.len() == 1);
-    let folder: Option<PathBuf> = single.and_then(|i| {
+    let folder = single.and_then(|i| {
         i.dir
             .clone()
             .or_else(|| (i.origin != Origin::Flatpak).then(|| i.program.clone()))
@@ -206,8 +208,7 @@ pub(super) fn build_more_menu(
                 ),
             );
         }
-    }
-    if m.custom {
+    } else {
         let (ex, id, nm) = (custom_definition(st), m.id.clone(), m.name.clone());
         menu = menu
             .item(
@@ -245,26 +246,26 @@ impl PlatformDialog {
         flags: UninstalledRowFlags,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let m = &st.manifest;
+        let slug = choice.to_string().replace(':', "-");
         let pick_button = || {
-            let picked = choice.clone();
-            let pick_sel = format!("platform-pick-{}", choice.to_string().replace(':', "-"));
-            Button::new(eid("platform-pick", ix))
-                .debug_selector(move || pick_sel.clone())
+            let (picked, sel) = (choice.clone(), format!("platform-pick-{slug}"));
+            btn(eid("platform-pick", ix), t("manage.emulators.use_program"))
+                .debug_selector(move || sel.clone())
                 .outline()
-                .xsmall()
-                .rounded(PILL)
                 .icon(IconName::FolderOpen)
-                .label(t("manage.emulators.use_program"))
                 .on_click(
                     cx.listener(move |this, _, w, cx| this.pick_path(Some(picked.clone()), w, cx)),
                 )
         };
+        let row = h_flex().gap_1p5().flex_shrink_0().items_center();
         if flags.can_dl {
-            let (c, eng_inst) = (choice.clone(), st.is_installed());
-            let any_ready = flags.any_ready;
-            let sel = format!("platform-install-{}", choice.to_string().replace(':', "-"));
-            let install = Button::new(eid("platform-install", ix))
+            let (c, eng_inst, any_ready, sel) = (
+                choice.clone(),
+                st.is_installed(),
+                flags.any_ready,
+                format!("platform-install-{slug}"),
+            );
+            let install = btn(eid("platform-install", ix), t("manage.emulators.install"))
                 .debug_selector(move || sel.clone())
                 .map(|b| {
                     if flags.is_recommended && !any_ready {
@@ -273,10 +274,7 @@ impl PlatformDialog {
                         b.outline()
                     }
                 })
-                .xsmall()
-                .rounded(PILL)
                 .icon(IconName::Download)
-                .label(t("manage.emulators.install"))
                 .on_click(cx.listener(move |this, _, w, cx| {
                     install_choice(&c, eng_inst, cx);
                     if !any_ready {
@@ -284,59 +282,30 @@ impl PlatformDialog {
                     }
                     this.ensure_ticker(w, cx);
                 }));
-            // A RetroArch core row offers Choose program… inline while RetroArch
-            // itself is missing; once RetroArch exists, keep the overflow menu
-            // beside Install so the user can still change or clear the program.
             if choice.core.is_none() || !st.is_installed() {
-                h_flex()
-                    .gap_1p5()
-                    .flex_shrink_0()
-                    .items_center()
-                    .child(pick_button())
-                    .child(install)
-                    .into_any_element()
+                row.child(pick_button()).child(install).into_any_element()
             } else {
-                let view = cx.entity().downgrade();
-                let st_clone = st.clone();
-                let core_ref = choice.core.clone();
-                h_flex()
-                    .gap_1p5()
-                    .flex_shrink_0()
-                    .items_center()
-                    .child(install)
-                    .child(
-                        Button::new(eid("platform-more", ix))
-                            .debug_selector(move || format!("platform-more-{ix}"))
-                            .ghost()
-                            .xsmall()
-                            .compact()
-                            .rounded(PILL)
-                            .icon(IconName::Ellipsis)
-                            .accessibility_label(t("manage.emulators.more"))
-                            .dropdown_menu(move |menu, _, _| {
-                                build_more_menu(menu, &st_clone, core_ref.as_deref(), &view)
-                            }),
-                    )
+                row.child(install)
+                    .child(more_menu_btn(
+                        ix,
+                        st.clone(),
+                        choice.core.clone(),
+                        cx.entity().downgrade(),
+                    ))
                     .into_any_element()
             }
         } else {
-            let url = m.homepage.clone();
-            h_flex()
-                .gap_1p5()
-                .flex_shrink_0()
-                .items_center()
-                .child(pick_button())
+            let url = st.manifest.homepage.clone();
+            row.child(pick_button())
                 .when(!url.is_empty(), |r| {
-                    let site = Button::new(eid("platform-site", ix))
-                        .ghost()
-                        .xsmall()
-                        .compact()
-                        .rounded(PILL)
-                        .icon(IconName::ExternalLink)
-                        .tooltip(t("manage.emulators.download_page"))
-                        .accessibility_label(t("manage.emulators.download_page"))
-                        .on_click(move |_, _, cx| cx.open_url(&url));
-                    r.child(site)
+                    r.child(
+                        icon_btn(
+                            eid("platform-site", ix),
+                            IconName::ExternalLink,
+                            t("manage.emulators.download_page"),
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                    )
                 })
                 .into_any_element()
         }
@@ -349,32 +318,16 @@ impl Render for PlatformDialog {
             return div().into_any_element();
         };
         let Some(statuses) = self.statuses.as_ref() else {
-            return h_flex()
-                .py_8()
-                .justify_center()
-                .child(Spinner::new())
-                .into_any_element();
+            return spinner_center().into_any_element();
         };
-        let theme = cx.theme();
-        let (radius_lg, radius, bg, secondary, muted, warning, primary, success) = (
-            theme.radius_lg,
-            theme.radius,
-            theme.background,
-            theme.secondary,
-            theme.muted_foreground,
-            theme.warning,
-            theme.primary,
-            theme.success,
-        );
-        let hairline = hairline_color(cx);
-        let maker_fg = legible(primary, &[secondary, bg], TEXT_CONTRAST, cx);
-        let warn_fg = legible(warning, &[secondary, bg], TEXT_CONTRAST, cx);
+        let c = UiColors::of(cx);
+        let maker_fg = legible(c.primary, &[c.secondary, c.bg], TEXT_CONTRAST, cx);
 
         let mut choices = irori_engines::choices_for(&self.system_id);
         for st in statuses {
             if st.manifest.custom
                 && st.manifest.systems.contains(&self.system_id)
-                && !choices.iter().any(|c| c.engine == st.manifest.id)
+                && !choices.iter().any(|ch| ch.engine == st.manifest.id)
             {
                 choices.push(EngineRef {
                     engine: st.manifest.id.clone(),
@@ -385,7 +338,7 @@ impl Render for PlatformDialog {
         let cur_def = backend(cx).system_engine(&self.system_id, statuses);
         let inst_total = choices
             .iter()
-            .filter(|c| Self::choice_installed(c, statuses))
+            .filter(|ch| choice_installed(ch, statuses))
             .count();
         let any_ready = inst_total > 0;
         let logo = themed_system_logo(&system.id, rems(6.6), rems(2.6), &system.short, false, cx);
@@ -403,54 +356,32 @@ impl Render for PlatformDialog {
             launchers.to_string()
         };
         let status_tag = if any_ready {
-            semantic_pill(t("manage.emulators.platform.ready"), success, cx)
+            semantic_pill(t("manage.emulators.platform.ready"), c.success, cx)
         } else {
             neutral_pill(t("manage.emulators.systems.needs_emulator"), cx)
         };
-        let logo_box = div()
-            .w(rems(7.4))
-            .h(rems(3.5))
-            .px_2()
-            .rounded(radius)
-            .bg(bg)
-            .border_1()
-            .border_color(hairline)
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_shrink_0()
-            .child(logo);
+        let sys_id = self.system_id.clone();
         let header_action = if self.games > 0 {
-            let sys_id = self.system_id.clone();
-            Button::new("platform-view-games")
-                .debug_selector(|| "platform-view-games".into())
-                .outline()
-                .xsmall()
-                .rounded(PILL)
-                .icon(IconName::LibraryBig)
-                .label(t("manage.emulators.platform.view_in_library"))
-                .on_click(move |_, window, cx| {
-                    let sys_id = sys_id.clone();
-                    window.close_dialog(cx);
-                    irori_ui::hooks::open_emulated_library(Some(sys_id), cx);
-                })
+            btn(
+                "platform-view-games",
+                t("manage.emulators.platform.view_in_library"),
+            )
+            .debug_selector(|| "platform-view-games".into())
+            .outline()
+            .icon(IconName::LibraryBig)
+            .on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                irori_ui::hooks::open_emulated_library(Some(sys_id.clone()), cx);
+            })
         } else {
-            let sys_id = self.system_id.clone();
-            Button::new("platform-add-game")
+            btn("platform-add-game", t("manage.emulators.platform.add_game"))
                 .debug_selector(|| "platform-add-game".into())
                 .outline()
-                .xsmall()
-                .rounded(PILL)
                 .icon(IconName::Plus)
-                .label(t("manage.emulators.platform.add_game"))
                 .on_click(move |_, window, cx| {
                     let sys_id = sys_id.clone();
-                    let handle = window.window_handle();
-                    window.close_dialog(cx);
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            irori_ui::hooks::open_add_emulated_game(sys_id, window, cx);
-                        });
+                    close_then_open(window, cx, move |w, cx| {
+                        irori_ui::hooks::open_add_emulated_game(sys_id, w, cx);
                     });
                 })
         };
@@ -459,12 +390,12 @@ impl Render for PlatformDialog {
             .p_3()
             .gap_3()
             .flex_wrap()
-            .rounded(radius_lg)
-            .bg(secondary)
+            .rounded(cx.theme().radius_lg)
+            .bg(c.secondary)
             .border_1()
-            .border_color(hairline)
+            .border_color(c.hairline)
             .items_center()
-            .child(logo_box)
+            .child(logo_frame(rems(7.4), rems(3.5), logo, cx).px_2())
             .child(
                 v_flex()
                     .flex_1()
@@ -488,8 +419,7 @@ impl Render for PlatformDialog {
             )
             .child(div().flex_shrink_0().child(header_action));
 
-        let host = Host::current();
-        let has_fp = irori_engines::flatpak::is_available();
+        let (host, has_fp) = (Host::current(), irori_engines::flatpak::is_available());
         let row_ctx = RowCtx {
             system,
             statuses,
@@ -502,7 +432,7 @@ impl Render for PlatformDialog {
         let rows: Vec<AnyElement> = choices
             .iter()
             .enumerate()
-            .filter_map(|(ix, c)| self.render_row(ix, c, &row_ctx, cx))
+            .filter_map(|(ix, ch)| self.render_row(ix, ch, &row_ctx, cx))
             .collect();
         let bios_info = self.bios.as_ref().and_then(bios_line);
         let has_bios = self.bios.as_ref().is_some_and(|b| !b.files.is_empty());
@@ -517,22 +447,19 @@ impl Render for PlatformDialog {
             })
             .flatten();
         let bios_color = if bios_info.as_ref().is_some_and(|(w, _)| *w) {
-            warn_fg
+            c.warn_fg
         } else {
-            muted
+            c.muted
         };
         let bios_text = bios_info
             .map(|(_, l)| l)
             .unwrap_or_else(|| t("manage.emulators.platform.bios_not_needed"));
-        let footer = h_flex()
-            .w_full()
+        let footer = row_between()
             .pt_3()
             .border_t(px(1.))
-            .border_color(hairline)
+            .border_color(c.hairline)
             .gap_3()
             .flex_wrap()
-            .items_center()
-            .justify_between()
             .child(
                 h_flex()
                     .gap_2()
@@ -557,47 +484,38 @@ impl Render for PlatformDialog {
                     .flex_wrap()
                     .when_some(saved_bios_dir, |r, dir| {
                         r.child(
-                            Button::new("platform-open-bios")
-                                .ghost()
-                                .xsmall()
-                                .compact()
-                                .rounded(PILL)
-                                .icon(IconName::ExternalLink)
-                                .tooltip(t("manage.emulators.bios.open_folder"))
-                                .on_click(move |_, _, cx| cx.reveal_path(&dir)),
+                            icon_btn(
+                                "platform-open-bios",
+                                IconName::ExternalLink,
+                                t("manage.emulators.bios.open_folder"),
+                            )
+                            .on_click(move |_, _, cx| cx.reveal_path(&dir)),
                         )
                     })
                     .when(has_bios, |r| {
                         r.child(
-                            Button::new("platform-add-bios-file")
-                                .outline()
-                                .xsmall()
-                                .rounded(PILL)
-                                .icon(IconName::File)
-                                .label(t("manage.emulators.bios.add_file"))
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.pick_bios_files(w, cx)),
-                                ),
+                            btn(
+                                "platform-add-bios-file",
+                                t("manage.emulators.bios.add_file"),
+                            )
+                            .outline()
+                            .icon(IconName::File)
+                            .on_click(cx.listener(|this, _, w, cx| this.pick_bios_files(w, cx))),
                         )
                         .child(
-                            Button::new("platform-choose-bios")
-                                .outline()
-                                .xsmall()
-                                .rounded(PILL)
-                                .icon(IconName::FolderOpen)
-                                .label(t("manage.emulators.bios.folder_short"))
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.pick_path(None, w, cx)),
-                                ),
+                            btn(
+                                "platform-choose-bios",
+                                t("manage.emulators.bios.folder_short"),
+                            )
+                            .outline()
+                            .icon(IconName::FolderOpen)
+                            .on_click(cx.listener(|this, _, w, cx| this.pick_path(None, w, cx))),
                         )
                     })
                     .child(
-                        Button::new("platform-find-roms")
+                        btn("platform-find-roms", t("manage.emulators.rom_folders"))
                             .ghost()
-                            .xsmall()
-                            .rounded(PILL)
                             .icon(IconName::FolderPlus)
-                            .label(t("manage.emulators.rom_folders"))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
                                 open_emulation_setup(window, cx);
@@ -605,7 +523,6 @@ impl Render for PlatformDialog {
                     ),
             );
 
-        let list_max_h = dialog_scroll_height(26., 18., window);
         v_flex()
             .id("platform-dialog")
             .debug_selector(|| "platform-dialog".into())
@@ -614,7 +531,7 @@ impl Render for PlatformDialog {
             .child(header)
             .child(scrollable_viewport(
                 "platform-launchers-viewport",
-                list_max_h,
+                dialog_scroll_height(26., 18., window),
                 v_flex()
                     .id("platform-launchers-scroll")
                     .size_full()

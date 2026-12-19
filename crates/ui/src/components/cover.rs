@@ -17,7 +17,10 @@ use crate::motion::fade_in;
 
 /// What there is to show for a piece of art right now.
 // Built and consumed within one render, so the size of `Img` costs nothing.
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "enum variant is short-lived or matches upstream layout"
+)]
 pub enum ArtImage {
     Ready(Img),
     /// Being downloaded or thumbnailed; observers of the art store re-render.

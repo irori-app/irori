@@ -14,12 +14,13 @@ use gpui_kit::{
 };
 use irori_core::{GameInfo, GameOverrides};
 use irori_ui::art_picker::ArtSlot;
-use irori_ui::components::{ArtImage, art_image, art_loading, physical_width};
+use irori_ui::components::{ArtImage, art_image, art_loading, label_with_tooltip, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel, label_with_tooltip, muted};
+use crate::widgets::{CAPSULE_RADIUS, group_panel, muted};
 
 use super::slots::{custom_count, is_local_runner, slot_id, slot_label};
 use super::{ArtworkPanel, Shots};
@@ -66,9 +67,8 @@ impl ArtworkPanel {
             Shots::Loaded(shots) => {
                 let (w, h) = (8.5, 4.78);
                 let width = physical_width(Rems(w), window);
-                let radius = cx.theme().radius;
-                let ring = cx.theme().ring;
-                let muted_bg = cx.theme().muted;
+                let c = UiColors::of(cx);
+                let (radius, ring) = (cx.theme().radius, cx.theme().ring);
                 let tiles: Vec<AnyElement> = shots
                     .iter()
                     .enumerate()
@@ -85,7 +85,7 @@ impl ArtworkPanel {
                             .flex_shrink_0()
                             .overflow_hidden()
                             .rounded(radius)
-                            .bg(muted_bg)
+                            .bg(c.muted_bg)
                             .cursor_pointer()
                             .border_2()
                             .border_color(transparent_black())
@@ -133,7 +133,6 @@ impl ArtworkPanel {
     ) -> AnyElement {
         let local = is_local_runner(self.id.runner);
         let store_name = self.id.runner.store_name();
-        let muted_fg = cx.theme().muted_foreground;
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
         let custom_n = custom_count(overrides, store, from_exe, self.exe_icon.is_some());
 
@@ -164,7 +163,7 @@ impl ArtworkPanel {
                     .child(label_with_tooltip(
                         title,
                         Some((SharedString::new_static("art-footer"), tip)),
-                        muted_fg,
+                        cx,
                     ))
                     .child(
                         h_flex()

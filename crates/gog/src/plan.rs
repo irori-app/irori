@@ -876,7 +876,7 @@ mod tests {
         let server = irori_depot::test_server::TestServer::start(move |req| {
             irori_depot::test_server::serve_bytes(req, &served, true)
         });
-        let http = reqwest::Client::new();
+        let http = reqwest::Client::builder().build().unwrap();
         let inst = crate::linux::read_installer(&http, &server.url("/i.sh"))
             .await
             .unwrap();

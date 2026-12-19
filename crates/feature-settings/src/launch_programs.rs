@@ -3,35 +3,32 @@
 //! or one game.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    SharedString, Styled as _, Subscription, Window, div, rems,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window, div, rems,
 };
 use irori_core::settings::GameSettingsOverrides;
 use irori_core::{HostPlatform, LaunchProgram, Runner};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, divided_stack};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::form::FormTarget;
 use crate::i18n::LanguageStamp;
-use crate::widgets::{
-    CAPSULE_RADIUS, capsule_input_shell, label_with_tooltip, muted, neutral_pill_tag,
+use crate::user_actions::{
+    editor_box, in_prefix_switch, labeled_input, make_input, path_picker, pick_single_file,
+    subscribe_editor_inputs, switch_field,
 };
+use crate::widgets::{label_with_tooltip, muted};
 
-/// Settings key of the list.
 pub(crate) const KEY: &str = "iroriLaunchPrograms";
 
-/// Why an edited program can't be saved, as a translation key.
 pub(crate) fn validate(path: &str, delay: &str) -> Result<u32, &'static str> {
     if path.trim().is_empty() {
         return Err("settings.programs.error.path");
@@ -46,7 +43,182 @@ pub(crate) fn validate(path: &str, delay: &str) -> Result<u32, &'static str> {
     }
 }
 
-/// The open editor: a new program (`index == None`) or one being changed.
+pub(crate) trait CapsuleBtnExt: Sized {
+    fn btn_icon(self, icon: IconName) -> Self;
+    fn xs(self) -> Self;
+    fn md(self) -> Self;
+    fn tip(self, tip: SharedString) -> Self;
+    fn tip_a11y(self, tip: SharedString) -> Self;
+    fn debug(self, id: impl Into<SharedString>) -> Self;
+    fn off(self, disabled: bool) -> Self;
+    fn busy(self, loading: bool) -> Self;
+    fn on_press(self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
+}
+
+impl CapsuleBtnExt for CapsuleBtn {
+    fn btn_icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    fn xs(mut self) -> Self {
+        self.size = Size::XSmall;
+        self
+    }
+    fn md(mut self) -> Self {
+        self.size = Size::Medium;
+        self
+    }
+    fn tip(mut self, tip: SharedString) -> Self {
+        self.tooltip = Some(tip);
+        self
+    }
+    fn tip_a11y(mut self, tip: SharedString) -> Self {
+        self.tooltip = Some(tip.clone());
+        self.a11y_label = Some(tip);
+        self
+    }
+    fn debug(mut self, id: impl Into<SharedString>) -> Self {
+        self.debug_id = Some(id.into());
+        self
+    }
+    fn off(mut self, disabled: bool) -> Self {
+        self.disabled |= disabled;
+        self
+    }
+    fn busy(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self.disabled |= loading;
+        self
+    }
+    fn on_press(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Box::new(f));
+        self
+    }
+}
+
+pub(crate) fn row_btn(
+    id: ElementId,
+    icon: IconName,
+    tip: SharedString,
+    a11y: Option<SharedString>,
+    disabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    let mut btn = CapsuleBtn::new(id, CapsuleBtnVariant::Ghost)
+        .xs()
+        .btn_icon(icon)
+        .tip(tip)
+        .off(disabled)
+        .on_press(on_click);
+    btn.a11y_label = a11y;
+    btn
+}
+
+pub(crate) fn list_panel(
+    id: &'static str,
+    header_info: (SharedString, &'static str, SharedString),
+    trailing: Option<AnyElement>,
+    note: Option<AnyElement>,
+    rows: Vec<AnyElement>,
+    editor: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let ((title, tip_key, tip), c, count) = (header_info, UiColors::of(cx), rows.len());
+    let header = h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_4()
+        .py_3()
+        .child(
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(label_with_tooltip(
+                    title,
+                    Some((tip_key.into(), tip)),
+                    c.muted,
+                ))
+                .when(count > 0, |r| {
+                    r.child(Pill::neutral(count.to_string().into()))
+                }),
+        )
+        .when_some(trailing, |row, el| row.child(el));
+    let list = (count > 0).then(|| div().w_full().px_1().pb_2().child(divided_stack(rows, cx)));
+    v_flex()
+        .id(id)
+        .w_full()
+        .child(header)
+        .children(note)
+        .children(list)
+        .children(editor)
+        .into_any_element()
+}
+
+pub(crate) fn item_summary(
+    title: String,
+    dimmed: bool,
+    tags: Vec<SharedString>,
+    target: &str,
+    args: &str,
+    cx: &App,
+) -> AnyElement {
+    let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
+    let command = if args.is_empty() {
+        target.to_string()
+    } else {
+        format!("{target} {args}")
+    };
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .child(
+            h_flex()
+                .gap_2()
+                .min_w_0()
+                .flex_wrap()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .font_medium()
+                        .when(dimmed, |d| d.text_color(c.muted))
+                        .child(title),
+                )
+                .children(tags.into_iter().map(Pill::neutral)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(c.muted)
+                .font_family(mono)
+                .child(command),
+        )
+        .into_any_element()
+}
+
+pub(crate) fn add_btn<T: 'static>(
+    id: &'static str,
+    a11y: SharedString,
+    on_add: fn(&mut T, &mut Window, &mut Context<T>),
+    cx: &mut Context<T>,
+) -> CapsuleBtn {
+    let mut btn = CapsuleBtn::outline(id, t("settings.common.add"))
+        .xs()
+        .btn_icon(IconName::Plus)
+        .on_press(cx.listener(move |this, _, w, cx| on_add(this, w, cx)));
+    btn.a11y_label = Some(a11y);
+    btn
+}
+
 struct Editor {
     index: Option<usize>,
     path: Entity<InputState>,
@@ -56,7 +228,6 @@ struct Editor {
     in_prefix: bool,
     stop_with_game: bool,
     start_before_game: bool,
-    /// The switch was set by hand, so picking a file leaves it alone.
     prefix_chosen: bool,
     error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
@@ -65,10 +236,7 @@ struct Editor {
 pub(crate) struct LaunchProgramsPanel {
     target: FormTarget,
     programs: Vec<LaunchProgram>,
-    /// Game target: the list is the defaults' (not overridden).
     inherited: bool,
-    /// Programs can run in a Wine prefix here (not Windows, not a native
-    /// game).
     prefix_possible: bool,
     steam: bool,
     editor: Option<Editor>,
@@ -77,7 +245,7 @@ pub(crate) struct LaunchProgramsPanel {
 }
 
 impl LaunchProgramsPanel {
-    pub(crate) fn new(target: FormTarget, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(target: FormTarget, _w: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
         let mut this = Self {
             target,
@@ -97,8 +265,7 @@ impl LaunchProgramsPanel {
     }
 
     fn read(&mut self, cx: &App) {
-        let b = backend(cx);
-        let host = HostPlatform::current();
+        let (b, host) = (backend(cx), HostPlatform::current());
         match &self.target {
             FormTarget::Game(id) => {
                 self.programs = b.settings.game(id).launch_programs;
@@ -122,7 +289,6 @@ impl LaunchProgramsPanel {
         let b = backend(cx);
         match &self.target {
             FormTarget::Game(id) => {
-                // Only the game's own programs are stored, over the defaults'.
                 let own = serde_json::to_value(&programs).ok().and_then(|list| {
                     GameSettingsOverrides::override_value(&b.settings.app().game, KEY, list)
                 });
@@ -134,115 +300,73 @@ impl LaunchProgramsPanel {
         cx.notify();
     }
 
-    fn use_defaults(&mut self, cx: &mut Context<Self>) {
-        if let FormTarget::Game(id) = &self.target {
-            backend(cx).settings.set_game_value(id, KEY, None);
-        }
-        self.editor = None;
-        self.read(cx);
-        cx.notify();
-    }
-
-    fn open_editor(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let program = index
+    fn open_editor(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        let p = index
             .and_then(|i| self.programs.get(i).cloned())
             .unwrap_or_default();
-        let mut input = |text: String, placeholder: SharedString, cx: &mut Context<Self>| {
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(placeholder)
-                    .default_value(text)
-            })
+        let path = make_input(p.path, t("settings.programs.path_placeholder"), w, cx);
+        let args = make_input(p.args, t("settings.programs.args_placeholder"), w, cx);
+        let name = make_input(p.name, t("settings.programs.name_placeholder"), w, cx);
+        let delay_s = if p.delay_seconds != 0 {
+            p.delay_seconds.to_string()
+        } else {
+            String::new()
         };
-        let path = input(
-            program.path.clone(),
-            t("settings.programs.path_placeholder"),
+        let delay = make_input(delay_s, SharedString::new_static("0"), w, cx);
+        let subs = subscribe_editor_inputs(
+            &[&path, &args, &name, &delay],
+            w,
             cx,
+            Self::commit,
+            |this| this.editor.as_mut().and_then(|e| e.error.take()).is_some(),
         );
-        let args = input(
-            program.args.clone(),
-            t("settings.programs.args_placeholder"),
-            cx,
-        );
-        let name = input(
-            program.name.clone(),
-            t("settings.programs.name_placeholder"),
-            cx,
-        );
-        let delay = input(
-            if program.delay_seconds == 0 {
-                String::new()
-            } else {
-                program.delay_seconds.to_string()
-            },
-            SharedString::new_static("0"),
-            cx,
-        );
-        let mut subscriptions = Vec::new();
-        for state in [&path, &args, &name, &delay] {
-            subscriptions.push(cx.subscribe_in(
-                state,
-                window,
-                |this, _, event: &InputEvent, window, cx| match event {
-                    InputEvent::PressEnter { .. } => this.commit(window, cx),
-                    InputEvent::Change => {
-                        if let Some(editor) = &mut this.editor
-                            && editor.error.take().is_some()
-                        {
-                            cx.notify();
-                        }
-                    }
-                    _ => {}
-                },
-            ));
-        }
-        path.focus_handle(cx).focus(window, cx);
+        path.focus_handle(cx).focus(w, cx);
         self.editor = Some(Editor {
             index,
             path,
             args,
             name,
             delay,
-            in_prefix: program.in_prefix && self.prefix_possible,
-            stop_with_game: program.stop_with_game,
-            start_before_game: program.start_before_game,
+            in_prefix: p.in_prefix && self.prefix_possible,
+            stop_with_game: p.stop_with_game,
+            start_before_game: p.start_before_game,
             prefix_chosen: index.is_some(),
             error: None,
-            _subscriptions: subscriptions,
+            _subscriptions: subs,
         });
         cx.notify();
     }
 
-    fn commit(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = &mut self.editor else {
-            return;
-        };
-        let path = editor.path.read(cx).value().to_string();
-        let delay = editor.delay.read(cx).value().to_string();
+    fn commit(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ed) = &mut self.editor else { return };
+        let (path, delay) = (
+            ed.path.read(cx).value().to_string(),
+            ed.delay.read(cx).value().to_string(),
+        );
         let delay_seconds = match validate(&path, &delay) {
             Ok(d) => d,
             Err(key) => {
-                editor.error = Some(t(key));
+                ed.error = Some(t(key));
                 cx.notify();
                 return;
             }
         };
         let mut programs = self.programs.clone();
-        let enabled = editor
+        let enabled = ed
             .index
             .and_then(|i| programs.get(i))
             .is_none_or(|p| p.enabled);
         let program = LaunchProgram {
-            name: editor.name.read(cx).value().trim().to_string(),
+            name: ed.name.read(cx).value().trim().to_string(),
             path: path.trim().to_string(),
-            args: editor.args.read(cx).value().trim().to_string(),
+            args: ed.args.read(cx).value().trim().to_string(),
             delay_seconds,
-            start_before_game: editor.start_before_game,
-            in_prefix: editor.in_prefix && self.prefix_possible,
-            stop_with_game: editor.stop_with_game,
+            start_before_game: ed.start_before_game,
+            in_prefix: ed.in_prefix && self.prefix_possible,
+            stop_with_game: ed.stop_with_game,
             enabled,
         };
-        match editor.index.filter(|i| *i < programs.len()) {
+        match ed.index.filter(|i| *i < programs.len()) {
             Some(i) => programs[i] = program,
             None => programs.push(program),
         }
@@ -250,90 +374,49 @@ impl LaunchProgramsPanel {
         self.save(programs, cx);
     }
 
-    fn pick_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("settings.picker.select_file")),
+    fn pick_file(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        pick_single_file(w, cx, |this, picked, w, cx| {
+            let prefix_possible = this.prefix_possible;
+            let Some(ed) = &mut this.editor else { return };
+            let text = picked.to_string_lossy().into_owned();
+            if !ed.prefix_chosen && prefix_possible {
+                ed.in_prefix = LaunchProgram {
+                    path: text.clone(),
+                    ..Default::default()
+                }
+                .looks_like_windows();
+            }
+            ed.path.update(cx, |s, cx| s.set_value(text, w, cx));
+            cx.notify();
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let picked = match rx.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                Ok(Err(e)) => {
-                    this.update_in(cx, |_, window, cx| {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.error.file_picker")),
-                            cx,
-                        );
-                    })
-                    .ok();
-                    None
-                }
-                _ => None,
-            };
-            let Some(picked) = picked else { return };
-            this.update_in(cx, |this, window, cx| {
-                let prefix_possible = this.prefix_possible;
-                let Some(editor) = &mut this.editor else {
-                    return;
-                };
-                let text = picked.to_string_lossy().into_owned();
-                if !editor.prefix_chosen && prefix_possible {
-                    editor.in_prefix = LaunchProgram {
-                        path: text.clone(),
-                        ..Default::default()
-                    }
-                    .looks_like_windows();
-                }
-                editor
-                    .path
-                    .update(cx, |s, cx| s.set_value(text, window, cx));
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
-    fn render_row(&self, ix: usize, program: &LaunchProgram, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let muted_fg = theme.muted_foreground;
-        let border = hairline_color(cx);
-        let mono = theme.mono_font_family.clone();
-        let label = program.label();
-        let seconds = program.delay_seconds.to_string();
-        let mut tags: Vec<SharedString> =
-            vec![match (program.start_before_game, program.delay_seconds) {
-                (true, 0) => t("settings.programs.before"),
-                (true, _) => t_args("settings.programs.before_seconds", &[("seconds", &seconds)]),
-                (false, 0) => t("settings.programs.with_game"),
-                (false, _) => t_args("settings.programs.after", &[("seconds", &seconds)]),
-            }];
-        if program.in_prefix && self.prefix_possible {
+    fn render_row(&self, ix: usize, p: &LaunchProgram, cx: &mut Context<Self>) -> AnyElement {
+        let (label, seconds) = (p.label(), p.delay_seconds.to_string());
+        let mut tags = vec![match (p.start_before_game, p.delay_seconds) {
+            (true, 0) => t("settings.programs.before"),
+            (true, _) => t_args("settings.programs.before_seconds", &[("seconds", &seconds)]),
+            (false, 0) => t("settings.programs.with_game"),
+            (false, _) => t_args("settings.programs.after", &[("seconds", &seconds)]),
+        }];
+        if p.in_prefix && self.prefix_possible {
             tags.push(t("settings.programs.in_prefix_tag"));
         }
-        if !program.stop_with_game {
+        if !p.stop_with_game {
             tags.push(t("settings.programs.keeps_running"));
         }
-        let command = if program.args.is_empty() {
-            program.path.clone()
-        } else {
-            format!("{} {}", program.path, program.args)
-        };
-        let editing = self.editor.as_ref().is_some_and(|e| e.index == Some(ix));
+        let dimmed = !p.enabled || self.editor.as_ref().is_some_and(|e| e.index == Some(ix));
+
         h_flex()
             .id(ElementId::Name(format!("program-row-{ix}").into()))
             .w_full()
             .gap_3()
             .px_3()
             .py_2()
-            .when(ix > 0, |r| r.border_t_1().border_color(border))
             .child(
                 Switch::new(ElementId::Name(format!("program-enabled-{ix}").into()))
                     .small()
-                    .checked(program.enabled)
+                    .checked(p.enabled)
                     .accessibility_label(t_args(
                         "settings.programs.start_with_game",
                         &[("name", &label)],
@@ -346,366 +429,202 @@ impl LaunchProgramsPanel {
                         }
                     })),
             )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .min_w_0()
-                            .flex_wrap()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_sm()
-                                    .font_medium()
-                                    .when(!program.enabled || editing, |d| d.text_color(muted_fg))
-                                    .child(label.clone()),
-                            )
-                            .children(tags.into_iter().map(|tag| neutral_pill_tag(tag, cx))),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .font_family(mono)
-                            .child(command),
-                    ),
-            )
-            .child(
-                Button::new(ElementId::Name(format!("program-edit-{ix}").into()))
-                    .ghost()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Pencil)
-                    .tooltip(t("settings.common.edit"))
-                    .accessibility_label(t_args("settings.programs.edit", &[("name", &label)]))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_editor(Some(ix), window, cx)
-                    })),
-            )
-            .child(
-                Button::new(ElementId::Name(format!("program-remove-{ix}").into()))
-                    .ghost()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Trash)
-                    .tooltip(t("settings.common.remove"))
-                    .accessibility_label(t_args("settings.programs.remove", &[("name", &label)]))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let mut programs = this.programs.clone();
-                        if ix < programs.len() {
-                            programs.remove(ix);
-                            this.editor = None;
-                            this.save(programs, cx);
-                        }
-                    })),
-            )
+            .child(item_summary(
+                label.clone(),
+                dimmed,
+                tags,
+                &p.path,
+                &p.args,
+                cx,
+            ))
+            .child(row_btn(
+                ElementId::Name(format!("program-edit-{ix}").into()),
+                IconName::Pencil,
+                t("settings.common.edit"),
+                Some(t_args("settings.programs.edit", &[("name", &label)])),
+                false,
+                cx.listener(move |this, _, w, cx| this.open_editor(Some(ix), w, cx)),
+            ))
+            .child(row_btn(
+                ElementId::Name(format!("program-remove-{ix}").into()),
+                IconName::Trash,
+                t("settings.common.remove"),
+                Some(t_args("settings.programs.remove", &[("name", &label)])),
+                false,
+                cx.listener(move |this, _, _, cx| {
+                    let mut programs = this.programs.clone();
+                    if ix < programs.len() {
+                        programs.remove(ix);
+                        this.editor = None;
+                        this.save(programs, cx);
+                    }
+                }),
+            ))
             .into_any_element()
     }
 
-    fn render_editor(&self, editor: &Editor, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let danger = theme.danger;
-        let muted_fg = theme.muted_foreground;
-        let field = |label: SharedString, control: AnyElement| {
-            v_flex()
-                .gap_1()
-                .min_w_0()
-                .child(div().text_xs().font_medium().child(label))
-                .child(control)
+    fn render_editor(&self, ed: &Editor, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        let delay_lbl = if ed.start_before_game {
+            t("settings.programs.delay_before")
+        } else {
+            t("settings.programs.delay")
         };
-        let border = hairline_color(cx);
-        v_flex()
-            .id("program-editor")
-            .w_full()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .bg(theme.muted.opacity(0.45))
-            .border_t_1()
-            .border_color(border)
-            .child(field(
+        let mut fields = vec![
+            path_picker(
                 t("settings.programs.path"),
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        capsule_input_shell(cx)
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&editor.path).appearance(false)),
-                    )
-                    .child(
-                        Button::new("program-pick")
-                            .outline()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::FolderOpen)
-                            .label(t("settings.programs.choose"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.pick_file(window, cx)),
-                            ),
-                    )
+                &ed.path,
+                "program-pick",
+                Self::pick_file,
+                cx,
+            ),
+            labeled_input(t("settings.programs.args"), &ed.args, cx),
+            h_flex()
+                .gap_3()
+                .flex_wrap()
+                .items_start()
+                .child(div().flex_1().min_w(rems(12.)).child(labeled_input(
+                    t("settings.programs.name"),
+                    &ed.name,
+                    cx,
+                )))
+                .child(div().w_48().child(labeled_input(delay_lbl, &ed.delay, cx)))
+                .into_any_element(),
+            switch_field(
+                "program-before",
+                label_with_tooltip(
+                    t("settings.programs.start_before"),
+                    Some((
+                        "program-before-tip".into(),
+                        t("settings.programs.start_before_help"),
+                    )),
+                    c.muted,
+                ),
+                ed.start_before_game,
+                |this, on| {
+                    if let Some(e) = &mut this.editor {
+                        e.start_before_game = on;
+                    }
+                },
+                cx,
+            ),
+        ];
+        if cfg!(target_os = "linux")
+            && self.prefix_possible
+            && !self.steam
+            && ed.in_prefix
+            && ed.start_before_game
+        {
+            fields.push(
+                muted(t("settings.programs.start_before_umu_help"), cx)
+                    .text_xs()
                     .into_any_element(),
-            ))
-            .child(field(
-                t("settings.programs.args"),
-                capsule_input_shell(cx)
-                    .w_full()
-                    .child(Input::new(&editor.args).appearance(false))
-                    .into_any_element(),
-            ))
-            .child(
-                h_flex()
-                    .gap_3()
-                    .flex_wrap()
-                    .items_start()
-                    .child(
-                        div().flex_1().min_w(rems(12.)).child(field(
-                            t("settings.programs.name"),
-                            capsule_input_shell(cx)
-                                .w_full()
-                                .child(Input::new(&editor.name).appearance(false))
-                                .into_any_element(),
-                        )),
-                    )
-                    .child(
-                        div().w_48().child(field(
-                            if editor.start_before_game {
-                                t("settings.programs.delay_before")
-                            } else {
-                                t("settings.programs.delay")
-                            },
-                            capsule_input_shell(cx)
-                                .w_full()
-                                .child(Input::new(&editor.delay).appearance(false))
-                                .into_any_element(),
-                        )),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(label_with_tooltip(
-                        t("settings.programs.start_before"),
-                        Some((
-                            "program-before-tip".into(),
-                            t("settings.programs.start_before_help"),
-                        )),
-                        muted_fg,
-                    ))
-                    .child(
-                        Switch::new("program-before")
-                            .checked(editor.start_before_game)
-                            .on_change(cx.listener(|this, on: &bool, _, cx| {
-                                if let Some(editor) = &mut this.editor {
-                                    editor.start_before_game = *on;
-                                    cx.notify();
-                                }
-                            })),
-                    ),
-            )
-            // umu runs only on Linux, and never for Steam's games.
-            .when(
-                cfg!(target_os = "linux")
-                    && self.prefix_possible
-                    && !self.steam
-                    && editor.in_prefix
-                    && editor.start_before_game,
-                |col| col.child(muted(t("settings.programs.start_before_umu_help"), cx).text_xs()),
-            )
-            .when(self.prefix_possible, |col| {
-                let in_prefix_tip: SharedString = if self.steam {
-                    t("settings.programs.in_prefix_steam_help")
-                } else if cfg!(target_os = "linux") {
-                    format!(
-                        "{} {}",
-                        t("settings.programs.in_prefix_help"),
-                        t("settings.programs.in_prefix_umu_help")
-                    )
-                    .into()
-                } else {
-                    t("settings.programs.in_prefix_help")
-                };
-                col.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(label_with_tooltip(
-                            t("settings.programs.in_prefix"),
-                            Some(("program-in-prefix-tip".into(), in_prefix_tip)),
-                            muted_fg,
-                        ))
-                        .child(
-                            Switch::new("program-in-prefix")
-                                .checked(editor.in_prefix)
-                                .on_change(cx.listener(|this, on: &bool, _, cx| {
-                                    if let Some(editor) = &mut this.editor {
-                                        editor.in_prefix = *on;
-                                        editor.prefix_chosen = true;
-                                        cx.notify();
-                                    }
-                                })),
-                        ),
-                )
-            })
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(div().text_sm().child(t("settings.programs.stop_with_game")))
-                    .child(
-                        Switch::new("program-stop")
-                            .checked(editor.stop_with_game)
-                            .on_change(cx.listener(|this, on: &bool, _, cx| {
-                                if let Some(editor) = &mut this.editor {
-                                    editor.stop_with_game = *on;
-                                    cx.notify();
-                                }
-                            })),
-                    ),
-            )
-            .when_some(editor.error.clone(), |col, e| {
-                col.child(div().text_xs().text_color(danger).child(e))
-            })
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("program-save")
-                            .primary()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Check)
-                            .label(if editor.index.is_some() {
-                                t("settings.common.save")
-                            } else {
-                                t("settings.common.add")
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| this.commit(window, cx))),
-                    )
-                    .child(
-                        Button::new("program-cancel")
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.common.cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.editor = None;
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .into_any_element()
+            );
+        }
+        if self.prefix_possible {
+            fields.push(in_prefix_switch(
+                ("program-in-prefix", "program-in-prefix-tip"),
+                self.steam,
+                true,
+                ed.in_prefix,
+                |this, on| {
+                    if let Some(e) = &mut this.editor {
+                        (e.in_prefix, e.prefix_chosen) = (on, true);
+                    }
+                },
+                cx,
+            ));
+        }
+        fields.push(switch_field(
+            "program-stop",
+            div()
+                .text_sm()
+                .child(t("settings.programs.stop_with_game"))
+                .into_any_element(),
+            ed.stop_with_game,
+            |this, on| {
+                if let Some(e) = &mut this.editor {
+                    e.stop_with_game = on;
+                }
+            },
+            cx,
+        ));
+        editor_box(
+            ("program-editor", "program-save", "program-cancel"),
+            ed.index.is_some(),
+            ed.error.clone(),
+            fields,
+            Self::commit,
+            |this| this.editor = None,
+            cx,
+        )
     }
 }
 
 impl Render for LaunchProgramsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.language.changed() && self.editor.is_some() {
-            // The editor's placeholders were built in the old language.
             let index = self.editor.as_ref().and_then(|e| e.index);
-            cx.defer_in(window, move |this, window, cx| {
-                this.open_editor(index, window, cx)
-            });
+            cx.defer_in(window, move |this, w, cx| this.open_editor(index, w, cx));
         }
-        let muted_fg = cx.theme().muted_foreground;
         let programs = self.programs.clone();
         let overridden = matches!(self.target, FormTarget::Game(_)) && !self.inherited;
-        let count_pill =
-            (!programs.is_empty()).then(|| neutral_pill_tag(programs.len().to_string(), cx));
-        let header = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_4()
-            .py_3()
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .min_w_0()
-                    .child(label_with_tooltip(
-                        t("settings.group.programs"),
-                        Some((
-                            "launch-programs-tip".into(),
-                            t("settings.field.panel_launch_programs.tip"),
-                        )),
-                        muted_fg,
+        let trailing = self.editor.is_none().then(|| {
+            h_flex()
+                .gap_1p5()
+                .items_center()
+                .flex_shrink_0()
+                .when(overridden, |r| {
+                    r.child(row_btn(
+                        "program-use-defaults".into(),
+                        IconName::Undo2,
+                        t("settings.programs.use_defaults"),
+                        Some(t("settings.programs.use_defaults")),
+                        false,
+                        cx.listener(|this, _, _, cx| {
+                            if let FormTarget::Game(id) = &this.target {
+                                backend(cx).settings.set_game_value(id, KEY, None);
+                            }
+                            this.editor = None;
+                            this.read(cx);
+                            cx.notify();
+                        }),
                     ))
-                    .children(count_pill),
-            )
-            .when(self.editor.is_none(), |row| {
-                row.child(
-                    h_flex()
-                        .gap_1p5()
-                        .items_center()
-                        .flex_shrink_0()
-                        .when(overridden, |r| {
-                            r.child(
-                                Button::new("program-use-defaults")
-                                    .ghost()
-                                    .xsmall()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::Undo2)
-                                    .tooltip(t("settings.programs.use_defaults"))
-                                    .accessibility_label(t("settings.programs.use_defaults"))
-                                    .on_click(cx.listener(|this, _, _, cx| this.use_defaults(cx))),
-                            )
-                        })
-                        .child(
-                            Button::new("program-add")
-                                .outline()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::Plus)
-                                .label(t("settings.common.add"))
-                                .accessibility_label(t("settings.programs.add"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_editor(None, window, cx)
-                                })),
-                        ),
-                )
-            });
-        let list = (!programs.is_empty()).then(|| {
-            programs
-                .iter()
-                .enumerate()
-                .fold(v_flex().w_full().px_1().pb_2(), |list, (ix, p)| {
-                    list.child(self.render_row(ix, p, cx))
                 })
+                .child(add_btn(
+                    "program-add",
+                    t("settings.programs.add"),
+                    |this, w, cx| this.open_editor(None, w, cx),
+                    cx,
+                ))
+                .into_any_element()
         });
+        let note = (self.inherited && !programs.is_empty()).then(|| {
+            div()
+                .px_4()
+                .pb_1()
+                .child(muted(t("settings.programs.inherited"), cx).text_xs())
+                .into_any_element()
+        });
+        let rows = programs
+            .iter()
+            .enumerate()
+            .map(|(ix, p)| self.render_row(ix, p, cx))
+            .collect();
         let editor = self.editor.as_ref().map(|e| self.render_editor(e, cx));
-        v_flex()
-            .id("launch-programs")
-            .w_full()
-            .child(header)
-            .when(self.inherited && !programs.is_empty(), |col| {
-                col.child(
-                    div()
-                        .px_4()
-                        .pb_1()
-                        .child(muted(t("settings.programs.inherited"), cx).text_xs()),
-                )
-            })
-            .children(list)
-            .children(editor)
+        list_panel(
+            "launch-programs",
+            (
+                t("settings.group.programs"),
+                "launch-programs-tip",
+                t("settings.field.panel_launch_programs.tip"),
+            ),
+            trailing,
+            note,
+            rows,
+            editor,
+            cx,
+        )
     }
 }
 

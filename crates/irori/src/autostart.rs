@@ -263,16 +263,12 @@ fn current_entry() -> Option<String> {
     }
 }
 
-/// The folder this Irori keeps its files in when it isn't the usual one:
-/// `IRORI_HOME`, or the portable folder beside the program.
+/// The folder this Irori keeps its files in when relocated (`IRORI_HOME` or portable).
 fn relocated_root() -> Option<String> {
-    if let Some(home) = std::env::var("IRORI_HOME").ok().filter(|h| !h.is_empty()) {
-        return Some(home);
-    }
-    if let Some(root) = irori_core::paths::portable_base() {
-        return Some(root.to_string_lossy().into_owned());
-    }
-    None
+    std::env::var("IRORI_HOME")
+        .ok()
+        .filter(|h| !h.is_empty())
+        .or_else(|| irori_core::paths::portable_base().map(|r| r.to_string_lossy().into_owned()))
 }
 
 /// Why the entry is being brought in step.

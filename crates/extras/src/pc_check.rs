@@ -242,6 +242,7 @@ fn needs(rows: &[Requirement]) -> (Option<String>, Vec<Need>) {
                 let Some(kind) = part_of(label) else {
                     continue;
                 };
+                #[expect(clippy::expect_used, reason = "just pushed")]
                 let slot = match out.iter_mut().find(|(k, _, _)| *k == kind) {
                     Some(slot) => slot,
                     None => {
@@ -260,9 +261,8 @@ fn needs(rows: &[Requirement]) -> (Option<String>, Vec<Need>) {
     (system, out)
 }
 
-static AMOUNT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*(tb|gb|gib|go|гб|g|mb|mib|mo|мб)\b").expect("regex")
-});
+static AMOUNT: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"(?i)(\d+(?:[.,]\d+)?)\s*(tb|gb|gib|go|гб|g|mb|mib|mo|мб)\b");
 
 /// The memory a text names, in MiB (`8 GB RAM` → 8192).
 pub fn memory_mib(text: &str) -> Option<u64> {
@@ -485,10 +485,9 @@ pub fn is_software_gpu(name: &str) -> bool {
 /// Strip noisy Vulkan/Mesa driver tags (`(RADV GFX1201)`, `(ANV ...)`, etc.)
 /// for cleaner display while preserving the GPU marketing model name.
 pub fn clean_gpu_name(raw: &str) -> String {
-    static DRIVER_SUFFIX: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"\s*\((?:RADV|ANV|NVK|LLVM|Mesa|Intel open-source|AMD open-source)[^)]*\)\s*$")
-            .expect("regex")
-    });
+    static DRIVER_SUFFIX: Lazy<Regex> = lazy_regex::lazy_regex!(
+        r"\s*\((?:RADV|ANV|NVK|LLVM|Mesa|Intel open-source|AMD open-source)[^)]*\)\s*$"
+    );
     let trimmed = raw.trim();
     let stripped = DRIVER_SUFFIX.replace(trimmed, "");
     stripped.trim().to_string()
@@ -604,15 +603,13 @@ pub fn gpu_score(name: &str) -> Option<u32> {
 /// Ryzen by tier and generation, older families low; `None` for one this
 /// can't place (Apple's, other makers').
 pub fn cpu_score(name: &str) -> Option<u32> {
-    static CORE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\bi([3579])\s*(\d{4,5})").expect("regex"));
-    static ULTRA: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"\bcore\s+(?:tm\s+)?ultra\s+([579])(?:\s+(\d)(\d{2}))?").expect("regex")
-    });
+    static CORE: Lazy<Regex> = lazy_regex::lazy_regex!(r"\bi([3579])\s*(\d{4,5})");
+    static ULTRA: Lazy<Regex> =
+        lazy_regex::lazy_regex!(r"\bcore\s+(?:tm\s+)?ultra\s+([579])(?:\s+(\d)(\d{2}))?");
     static CORE_SERIES: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"\bcore\s+(?:tm\s+)?([357])\s+(\d{3})\b").expect("regex"));
-    static RYZEN: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"\bryzen\s*(?:ai\s*)?([3579])\s*(?:pro\s*)?(\d)(\d{2,3})").expect("regex")
-    });
+        lazy_regex::lazy_regex!(r"\bcore\s+(?:tm\s+)?([357])\s+(\d{3})\b");
+    static RYZEN: Lazy<Regex> =
+        lazy_regex::lazy_regex!(r"\bryzen\s*(?:ai\s*)?([3579])\s*(?:pro\s*)?(\d)(\d{2,3})");
     let name = words(name);
     let tier_value = |tier: u32| match tier {
         3 => 0,
@@ -634,9 +631,9 @@ pub fn cpu_score(name: &str) -> Option<u32> {
         let tier: u32 = c[1].parse().ok()?;
         let number = &c[2];
         let generation: u32 = if number.len() == 5 {
-            number[..2].parse().ok()?
+            number.get(..2)?.parse().ok()?
         } else {
-            number[..1].parse().ok()?
+            number.get(..1)?.parse().ok()?
         };
         return Some(generation * 10 + tier_value(tier));
     }

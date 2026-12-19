@@ -141,9 +141,14 @@ impl Backend {
     pub async fn uninstall(&self, id: &GameId, args: RemoveArgs) -> Result<()> {
         self.ensure_managed(id)?;
         // An added game whose program is gone is not installed, yet removing
-        // it from the library must still work.
+        // it from the library must still work. So must removing an emulation
+        // entry that was never downloaded (a RomM game): the store forgets it
+        // and excludes it from future syncs without touching any files.
         let game = match id.runner {
             Runner::Sideload => self
+                .game(id)
+                .with_context(|| format!("{} is not in the library", id.app_name))?,
+            Runner::Emulation if !args.delete_files => self
                 .game(id)
                 .with_context(|| format!("{} is not in the library", id.app_name))?,
             _ => self.installed_game(id)?,
@@ -398,7 +403,7 @@ pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettin
         return Ok(());
     }
     irori_core::fs_guard::ensure_deletable(prefix, app)?;
-    tokio::fs::remove_dir_all(prefix)
+    irori_core::fs_guard::remove_dir_all_async(prefix)
         .await
         .with_context(|| format!("Could not delete {}", prefix.display()))
 }

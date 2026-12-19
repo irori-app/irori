@@ -37,33 +37,20 @@ use desktop::is_kits_layout;
 pub(crate) use desktop::{DesktopTitleBar, shown};
 
 use crate::sidebar;
+use irori_ui::theme::UiColors;
 
-/// Width reserved for macOS traffic lights by `gpui-kit::component::TitleBar`.
 pub(crate) const MACOS_TRAFFIC_LIGHTS_PX: f32 = 80.;
-/// Minimum expanded brand-rail width (in rem) when window buttons sit on the
-/// left so the mark, wordmark and collapse button never clip at small zooms.
 const MIN_EXPANDED_RAIL_REM: f32 = 7.25;
-/// Compact brand-rail width (in rem) when the sidebar is collapsed and left
-/// window controls already occupy the leading edge. At 16 px root size this is
-/// 34 px (`TITLE_BAR_HEIGHT`), which aligns a single left window button
-/// (`34 + 34 = 68 px`) directly with `sidebar::COLLAPSED_REM` (`4.25 rem`) and
-/// gives macOS / 3-button GNOME a clean square slot around the `1.75 rem` mark.
+/// Compact collapsed rail width when left controls occupy the leading edge
+/// (34 px at 16 px root, aligning a single 34 px button with `COLLAPSED_REM`).
 const COMPACT_LEFT_RAIL_REM: f32 = 2.125;
-/// Horizontal padding (in rem) on each side of the content-area title bar row.
 pub(crate) const CONTENT_PADDING_REM: f32 = 0.75;
-/// Title bar height in rem, giving the rounded search and downloads pills
-/// clear vertical breathing room across desktop zooms.
 pub(crate) const BAR_HEIGHT_REM: f32 = 2.55;
 
-/// Configuration for the brand rail aligned above the sidebar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RailConfig {
-    /// Whether the current route shows the sidebar (and thus the brand rail).
     pub show: bool,
-    /// Whether the sidebar is collapsed right now.
     pub collapsed: bool,
-    /// Leading horizontal space (in px) already occupied by left window buttons
-    /// or macOS traffic lights before our content starts.
     pub left_inset_px: f32,
 }
 
@@ -260,25 +247,16 @@ fn search_pill(
     open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let dark = theme.mode.is_dark();
+    let c = UiColors::of(cx);
+    let dark = cx.theme().mode.is_dark();
     let (pill_bg, pill_hover, kbd_bg) = if dark {
-        (
-            theme.secondary.opacity(0.72),
-            theme.secondary,
-            theme.background.opacity(0.75),
-        )
+        (c.secondary.opacity(0.72), c.secondary, c.bg.opacity(0.75))
     } else {
-        (
-            theme.background.opacity(0.78),
-            theme.background,
-            theme.muted.opacity(0.85),
-        )
+        (c.bg.opacity(0.78), c.bg, c.muted_bg.opacity(0.85))
     };
-    let pill_hover_border = theme.border.opacity(0.85);
-    let kbd_border = theme.border.opacity(0.35);
-    let muted = theme.muted_foreground;
-    let hover_fg = theme.foreground;
+    let pill_hover_border = c.border.opacity(0.85);
+    let kbd_border = c.border.opacity(0.35);
+    let (muted, hover_fg) = (c.muted, c.fg);
     let shortcut = if cfg!(target_os = "macos") {
         "⌘K"
     } else {
@@ -362,13 +340,12 @@ fn search_pill(
 }
 
 fn viewer_mode_pill(cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let dark = theme.mode.is_dark();
-    let accent = theme.primary;
-    let pill_bg = accent.opacity(if dark { 0.18 } else { 0.12 });
-    let pill_hover = accent.opacity(if dark { 0.28 } else { 0.20 });
-    let pill_border = accent.opacity(if dark { 0.42 } else { 0.34 });
-    let fg = legible(accent, &[theme.title_bar], TEXT_CONTRAST, cx);
+    let c = UiColors::of(cx);
+    let dark = cx.theme().mode.is_dark();
+    let pill_bg = c.primary.opacity(if dark { 0.18 } else { 0.12 });
+    let pill_hover = c.primary.opacity(if dark { 0.28 } else { 0.20 });
+    let pill_border = c.primary.opacity(if dark { 0.42 } else { 0.34 });
+    let fg = legible(c.primary, &[cx.theme().title_bar], TEXT_CONTRAST, cx);
     h_flex()
         .id("viewer-mode-pill")
         .debug_selector(|| "viewer-mode-pill".into())
@@ -455,36 +432,44 @@ pub(crate) fn content(
                         .gap_0p5()
                         .when(!onboarding, |d| {
                             let muted = cx.theme().muted_foreground;
-                            d.child(stop_drag(
-                                Button::new("nav-back")
-                                    .debug_selector(|| "nav-back".into())
-                                    .ghost()
-                                    .small()
-                                    .rounded_full()
-                                    .text_color(muted)
-                                    .icon(IconName::ArrowLeft)
-                                    .tooltip(t("shell.nav.back"))
-                                    .disabled(!can_back)
-                                    .on_click(|_, _, cx| {
-                                        cx.stop_propagation();
-                                        nav::go_back(cx);
-                                    }),
-                            ))
-                            .child(stop_drag(
-                                Button::new("nav-forward")
-                                    .debug_selector(|| "nav-forward".into())
-                                    .ghost()
-                                    .small()
-                                    .rounded_full()
-                                    .text_color(muted)
-                                    .icon(IconName::ArrowRight)
-                                    .tooltip(t("shell.nav.forward"))
-                                    .disabled(!can_forward)
-                                    .on_click(|_, _, cx| {
-                                        cx.stop_propagation();
-                                        nav::go_forward(cx);
-                                    }),
-                            ))
+                            d.children(
+                                [
+                                    (
+                                        "nav-back",
+                                        IconName::ArrowLeft,
+                                        "shell.nav.back",
+                                        can_back,
+                                        nav::go_back as fn(&mut App),
+                                    ),
+                                    (
+                                        "nav-forward",
+                                        IconName::ArrowRight,
+                                        "shell.nav.forward",
+                                        can_forward,
+                                        nav::go_forward as fn(&mut App),
+                                    ),
+                                ]
+                                .into_iter()
+                                .map(
+                                    |(id, icon, tip, enabled, cb)| {
+                                        stop_drag(
+                                            Button::new(id)
+                                                .debug_selector(move || id.to_string())
+                                                .ghost()
+                                                .small()
+                                                .rounded_full()
+                                                .text_color(muted)
+                                                .icon(icon)
+                                                .tooltip(t(tip))
+                                                .disabled(!enabled)
+                                                .on_click(move |_, _, cx| {
+                                                    cx.stop_propagation();
+                                                    cb(cx);
+                                                }),
+                                        )
+                                    },
+                                ),
+                            )
                         }),
                 )
                 .child(

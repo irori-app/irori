@@ -38,8 +38,8 @@ fn without_last_tag(name: &str) -> Option<&str> {
         ']' => '[',
         _ => return None,
     };
-    let start = name.rfind(open)?;
-    Some(name[..start].trim_end())
+    let (prefix, _) = name.rsplit_once(open)?;
+    Some(prefix.trim_end())
 }
 
 /// Letters and digits only, lower case: how names are compared.
@@ -103,7 +103,7 @@ pub fn pick_emulated(
         .iter()
         .filter_map(|m| {
             let rest = without_last_tag(&m.title)?;
-            let suffix = m.title[rest.len()..].trim();
+            let suffix = m.title.strip_prefix(rest)?.trim();
             let exact = wanted.contains(&fold(rest));
             if !exact && !wanted.contains(&fold(without_tags(rest))) {
                 return None;

@@ -96,10 +96,13 @@ impl Inhibitor {
                     ES_CONTINUOUS | ES_SYSTEM_REQUIRED
                 };
                 // SAFETY: a plain flag word; released below on this thread.
+                #[expect(unsafe_code, reason = "Win32 SetThreadExecutionState FFI")]
                 let ok = unsafe { SetThreadExecutionState(flags) } != 0;
                 let _ = ready.send(ok);
                 if ok {
                     let _ = released.recv();
+                    // SAFETY: plain flag word restoring default execution state on this same thread.
+                    #[expect(unsafe_code, reason = "Win32 SetThreadExecutionState FFI")]
                     unsafe {
                         SetThreadExecutionState(ES_CONTINUOUS);
                     }

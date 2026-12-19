@@ -286,10 +286,12 @@ async fn streaming_resume_repairs_old_encrypted_tail_with_actual_range_download(
         let xvd = irori_msixvc::xvd::XvdFile::parse(std::io::Cursor::new(header))
             .await
             .unwrap();
+        #[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+        let client = reqwest::Client::new();
         tokio::time::timeout(
             std::time::Duration::from_secs(3),
             xvd.download_file_http(
-                &reqwest::Client::new(),
+                &client,
                 &format!("http://{address}/synthetic"),
                 &mut out,
                 &files["fixture.exe"],

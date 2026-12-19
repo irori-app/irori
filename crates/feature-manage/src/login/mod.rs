@@ -17,6 +17,7 @@ mod capture;
 pub(crate) mod steam;
 pub(crate) mod window;
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -34,6 +35,7 @@ use gpui_kit::{
 };
 use irori_core::{DynStore, LoginApproval, LoginFlow, Paths, Runner};
 use irori_ui::backend;
+use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
 use regex::Regex;
 
@@ -93,19 +95,25 @@ pub fn open_account_login_dialog(
     let dialog = cx.new(|cx| LoginDialog::new(runner, slot, adding, window, cx));
     let focus = dialog.read(cx).input.focus_handle(cx);
     focus.focus(window, cx);
-    let width = window.rem_size() * if runner == Runner::Steam { 36. } else { 34. };
+    let width = if runner == Runner::Steam { 36. } else { 34. };
     let title = if adding {
         t_args("manage.login.add_title", &[("store", login_name(runner))])
     } else {
         t_args("manage.login.title", &[("store", login_name(runner))])
     };
-    window.open_dialog(cx, move |d, _, _| {
-        let on_close = dialog.clone();
-        d.title(title.clone())
-            .width(width)
-            .child(dialog.clone())
-            .on_close(move |_, _, cx| on_close.update(cx, |d, cx| d.close(cx)))
-    });
+    let on_close = dialog.clone();
+    open_modal_shell(
+        ModalShellSpec {
+            on_close: Some(Rc::new(move |_, cx| {
+                on_close.update(cx, |d, cx| d.close(cx));
+            })),
+            ..ModalShellSpec::new(title, width)
+        },
+        Rc::new(move |_, _| dialog.clone().into_any_element()),
+        None,
+        window,
+        cx,
+    );
 }
 
 enum FlowState {
@@ -469,7 +477,7 @@ impl LoginDialog {
         if matches!(self.flow, FlowState::Microsoft { .. }) {
             let profile = microsoft_profile();
             std::thread::spawn(move || {
-                if let Err(e) = std::fs::remove_dir_all(&profile)
+                if let Err(e) = irori_core::fs_guard::remove_dir_all(&profile)
                     && e.kind() != std::io::ErrorKind::NotFound
                 {
                     tracing::warn!("Could not remove {}: {e}", profile.display());
@@ -621,7 +629,7 @@ impl LoginDialog {
 
 /// Empty the Microsoft sign-in's session folder.
 async fn remove_profile(profile: &std::path::Path) {
-    if let Err(e) = tokio::fs::remove_dir_all(profile).await
+    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(profile).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("Could not remove {}: {e}", profile.display());

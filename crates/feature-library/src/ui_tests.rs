@@ -134,9 +134,9 @@ impl Store for MemoryStore {
     }
 }
 
-/// Serialises UI tests that share the process-wide `Paths` root so concurrent
-/// `persist_ui` / `SettingsService` writes cannot race on `settings.json`.
-static UI_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+/// Serialises UI tests that share the process-wide `Paths` root (and global
+/// `sessions::stats()` revision) so concurrent writes cannot race.
+pub(crate) static UI_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// Holds the [`Backend`] together with [`UI_TEST_LOCK`] for the lifetime of a
 /// UI test so the shared temp directory stays isolated until the test exits.
@@ -154,14 +154,47 @@ impl std::ops::Deref for TestBackend {
 }
 
 /// Keep every file the backend writes in a private temporary directory.
-fn isolate_paths() -> std::path::PathBuf {
+pub(crate) fn isolate_paths() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("irori-library-ui-{}", std::process::id()));
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = irori_core::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     root
+}
+
+/// Remove all files and subdirectories inside the isolated `config`, `data`,
+/// and `cache` roots without deleting the protected roots themselves (which
+/// `fs_guard::remove_dir_all` refuses once `Paths::init` has run).
+fn reset_isolated_root(root: &std::path::Path) {
+    let paths = Paths::get();
+    assert!(
+        paths.config.starts_with(root),
+        "Paths was initialized outside isolated test root: {}",
+        paths.config.display()
+    );
+    for dir in [&paths.config, &paths.data, &paths.cache] {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => panic!("read isolated test dir {}: {err}", dir.display()),
+        };
+        for entry in entries {
+            let entry = entry.expect("read isolated test entry");
+            let path = entry.path();
+            if entry
+                .file_type()
+                .expect("stat isolated test entry")
+                .is_dir()
+            {
+                irori_core::fs_guard::remove_dir_all(&path)
+                    .expect("clear isolated test subdirectory");
+            } else {
+                std::fs::remove_file(&path).expect("clear isolated test file");
+            }
+        }
+    }
 }
 
 /// Start a backend over `games`, install the UI layer and wait until the
@@ -169,7 +202,7 @@ fn isolate_paths() -> std::path::PathBuf {
 fn start_with_games(cx: &mut TestAppContext, games: Vec<Arc<GameInfo>>) -> TestBackend {
     let guard = UI_TEST_LOCK.lock();
     let root = isolate_paths();
-    let _ = std::fs::remove_dir_all(&root);
+    reset_isolated_root(&root);
     cx.executor().allow_parking();
     let expected = games.len();
     let store: DynStore = Arc::new(MemoryStore { games });
@@ -858,7 +891,7 @@ fn removing_several_games_reports_the_ones_that_failed() {
     use crate::view::remove::{plan_removal, remove_games};
     let _guard = UI_TEST_LOCK.lock();
     let root = isolate_paths();
-    let _ = std::fs::remove_dir_all(&root);
+    reset_isolated_root(&root);
     let added = RemovableStore::new(Runner::Sideload, &["notes", "tool"], "");
     let roms = RemovableStore::new(Runner::Emulation, &["zelda", "mario"], "mario");
     let stores: Vec<DynStore> = vec![MemoryStore::new(), added.clone(), roms.clone()];
@@ -1176,14 +1209,14 @@ fn editing_sideload_executable_reconciles_install_folder_live_and_on_save(cx: &m
     struct TempDirGuard(std::path::PathBuf);
     impl Drop for TempDirGuard {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
         }
     }
 
     let backend = start(cx);
     let root =
         std::env::temp_dir().join(format!("irori-sideload-edit-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
     let tmp = TempDirGuard(root.clone());
     let old_dir = tmp.0.join("old-dir");
     let new_dir = tmp.0.join("new-dir");
@@ -3206,7 +3239,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
 
     // Applying a created prefix switches to the 1-click Open folder and Find executable actions.
     let root = std::env::temp_dir().join(format!("irori-prefix-ui-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
     let prefix = root.join("Prefixes/Portable Quest");
     let drive_c = prefix.join("drive_c");
     let games_dir = drive_c.join("Games/Portable Quest");
@@ -3214,7 +3247,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
     struct Cleanup(std::path::PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
         }
     }
     let _cleanup = Cleanup(root);

@@ -60,7 +60,9 @@ pub fn windows_locale(value: &str) -> Option<String> {
                 return None;
             }
             let mut s = part.to_ascii_lowercase();
-            s[..1].make_ascii_uppercase();
+            if let Some(first) = s.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
             script = Some(s);
         } else if region.is_none()
             && ((part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic()))

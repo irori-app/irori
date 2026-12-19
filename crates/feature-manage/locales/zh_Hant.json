@@ -868,16 +868,10 @@
   "manage.mod_store.workshop.browse": "瀏覽",
   "manage.mod_store.workshop.empty_browse": "沒有符合搜尋條件的 Steam 工作坊項目。",
   "manage.mod_store.workshop.empty_subscribed": "此遊戲尚未訂閱任何 Steam 工作坊項目。",
-  "manage.mod_store.workshop.loading": "正在載入 Steam 工作坊項目…",
   "manage.mod_store.workshop.refresh": "重新整理",
   "manage.mod_store.workshop.retry": "重試",
-  "manage.mod_store.workshop.search_placeholder": "搜尋 Steam 工作坊…",
-  "manage.mod_store.workshop.subscribe_failed": "無法訂閱工作坊項目",
-  "manage.mod_store.workshop.subscribe_install": "訂閱並安裝",
   "manage.mod_store.workshop.subscribed": "已訂閱",
-  "manage.mod_store.workshop.subscribed_notice": "已訂閱並安裝 {name}。",
   "manage.mod_store.workshop.unsubscribe": "取消訂閱",
-  "manage.mod_store.workshop.unsubscribe_failed": "無法取消訂閱工作坊項目",
   "manage.mod_store.workshop.unsubscribed_notice": "已取消訂閱 {name}。",
   "manage.news.action.install": "安裝",
   "manage.news.action.play": "遊玩",
@@ -1742,5 +1736,8 @@
   "manage.steam_collections.remove_title": "移除已匯入的 Steam 項目",
   "manage.steam_collections.select_all": "全選",
   "manage.steam_collections.select_none": "全不選",
-  "manage.steam_collections.selected_count": "已選 {count} 項"
+  "manage.steam_collections.selected_count": "已選 {count} 項",
+  "manage.mod_store.workshop.aurelia_title": "Steam Workshop requires Aurelia",
+  "manage.mod_store.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
+  "manage.mod_store.workshop.enable_aurelia": "Enable Aurelia"
 }

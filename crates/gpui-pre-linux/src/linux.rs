@@ -26,9 +26,24 @@ pub(crate) use wayland::*;
 #[cfg(feature = "x11")]
 pub(crate) use x11::*;
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use gpui::WindowingModes;
+
+thread_local! {
+    static ACTIVE_PLATFORM: RefCell<Weak<LinuxPlatform>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Replaces the pending Wayland `xdg-activation` startup token used when
+/// opening or activating a window on the current UI thread, returning any
+/// previous token so callers can restore it afterwards. Returns `None` on X11
+/// or headless sessions.
+pub fn replace_activation_token(token: Option<String>) -> Option<String> {
+    ACTIVE_PLATFORM
+        .with(|slot| slot.borrow().upgrade())
+        .and_then(|platform| platform.replace_activation_token(token))
+}
 
 /// Attempts to initialize `gpu_context` with a Vulkan-only `wgpu::Instance` so
 /// Linux Wayland/X11 windows do not eagerly initialize Mesa's OpenGL/EGL
@@ -100,5 +115,7 @@ pub fn current_platform(headless: bool) -> Rc<dyn gpui::Platform> {
 /// It starts windowed in the process's own environment, or headless if that names no allowed
 /// display server. Set another initial mode with [`gpui::Application::with_windowing`].
 pub fn linux_platform(allowed_modes: WindowingModes) -> Rc<dyn gpui::Platform> {
-    Rc::new(LinuxPlatform::new(allowed_modes))
+    let platform = Rc::new(LinuxPlatform::new(allowed_modes));
+    ACTIVE_PLATFORM.with(|slot| *slot.borrow_mut() = Rc::downgrade(&platform));
+    platform
 }

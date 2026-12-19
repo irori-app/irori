@@ -22,12 +22,14 @@ use irori_services::{CategoryIndex, LibrarySnapshot, UserData};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::theme::UiColors;
 
 use super::FilterModel;
 use super::drilldown_rows::{developer_rows, exo_collection_rows, release_year_rows, system_rows};
-use super::widgets::{FilterSegment, active_accent, segmented_filter_bar};
+use super::widgets::{active_accent, scroll_box};
 use crate::dialogs::collection::POPULAR_TAGS;
 use crate::filter::{CategoryFilter, ReleaseWindow, ViewFilter};
+use crate::view::look::{Segment, segmented_bar};
 
 /// Which facet is currently drilled into inside the Filters popover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +127,52 @@ pub(super) fn matches_query(label: &str, query_lower: &str) -> bool {
     query_lower.is_empty() || label.to_lowercase().contains(query_lower)
 }
 
+/// Shared row builder for counted facets (`tag`, `dev`, `system`, `exo`).
+/// Sorts selected first (when `selected_first`), then non-zero counts first,
+/// count descending, label ascending.
+pub(super) fn keyed_rows(
+    items: impl IntoIterator<Item = (String, usize, String)>,
+    picked_keys: &HashSet<String>,
+    id_prefix: &'static str,
+    query_lower: &str,
+    selected_first: bool,
+    model: &Entity<FilterModel>,
+    on_toggle: impl Fn(&mut ViewFilter, &str, &str) + Clone + 'static,
+) -> Vec<DrillRow> {
+    let mut rows: Vec<(String, usize, String)> = items
+        .into_iter()
+        .filter(|(_, _, name)| matches_query(name, query_lower))
+        .collect();
+    irori_core::util::sort_by(&mut rows, |a, b| {
+        let ord = if selected_first {
+            picked_keys
+                .contains(&b.0)
+                .cmp(&picked_keys.contains(&a.0))
+                .then_with(|| (b.1 > 0).cmp(&(a.1 > 0)))
+        } else {
+            std::cmp::Ordering::Equal
+        };
+        ord.then_with(|| b.1.cmp(&a.1))
+            .then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase()))
+    });
+    rows.into_iter()
+        .map(|(key, count, name)| {
+            let selected = picked_keys.contains(&key);
+            let toggle = on_toggle.clone();
+            let id = SharedString::from(format!("{id_prefix}{key}"));
+            let click_name = name.clone();
+            DrillRow {
+                id,
+                label: name.into(),
+                count,
+                selected,
+                leading: None,
+                on_click: toggle_in(model.clone(), move |f| toggle(f, &key, &click_name)),
+            }
+        })
+        .collect()
+}
+
 fn store_rows(
     f: &ViewFilter,
     offered: &[Runner],
@@ -220,19 +268,11 @@ fn collection_rows(
             count,
             selected,
             leading,
-            on_click: Box::new(move |_, cx| {
-                let id = id_owned.clone();
-                m.update(cx, |m, cx| {
-                    m.update(
-                        move |f| {
-                            if !f.smart_categories.remove(&id) {
-                                f.excluded_smart_categories.remove(&id);
-                                f.smart_categories.insert(id);
-                            }
-                        },
-                        cx,
-                    );
-                });
+            on_click: toggle_in(m, move |f| {
+                if !f.smart_categories.remove(&id_owned) {
+                    f.excluded_smart_categories.remove(&id_owned);
+                    f.smart_categories.insert(id_owned.clone());
+                }
             }),
         });
     }
@@ -251,6 +291,14 @@ fn collection_rows(
             manual.push(name.clone());
         }
     }
+    let toggle_category = |m: Entity<FilterModel>, key: CategoryFilter| {
+        toggle_in(m, move |f| {
+            if !f.categories.remove(&key) {
+                f.excluded_categories.remove(&key);
+                f.categories.insert(key.clone());
+            }
+        })
+    };
     for name in manual {
         if !matches_query(&name, query_lower) {
             continue;
@@ -266,27 +314,13 @@ fn collection_rows(
             .count();
         let key = CategoryFilter::Named(name.clone());
         let selected = f.categories.contains(&key);
-        let m = model.clone();
         rows.push(DrillRow {
             id: SharedString::from(format!("drill-cat-{name}")),
             label: name.into(),
             count,
             selected,
             leading: Some(Icon::new(IconName::Folder).xsmall().into_any_element()),
-            on_click: Box::new(move |_, cx| {
-                let key = key.clone();
-                m.update(cx, |m, cx| {
-                    m.update(
-                        move |f| {
-                            if !f.categories.remove(&key) {
-                                f.excluded_categories.remove(&key);
-                                f.categories.insert(key);
-                            }
-                        },
-                        cx,
-                    );
-                });
-            }),
+            on_click: toggle_category(model.clone(), key),
         });
     }
 
@@ -301,27 +335,13 @@ fn collection_rows(
                     .is_none_or(|s| s.is_empty())
             })
             .count();
-        let selected = f.categories.contains(&CategoryFilter::Uncategorized);
-        let m = model.clone();
         rows.push(DrillRow {
             id: "drill-cat-uncategorized".into(),
             label: uncat_label,
             count,
-            selected,
+            selected: f.categories.contains(&CategoryFilter::Uncategorized),
             leading: Some(Icon::new(IconName::FolderOpen).xsmall().into_any_element()),
-            on_click: Box::new(move |_, cx| {
-                m.update(cx, |m, cx| {
-                    m.update(
-                        |f| {
-                            if !f.categories.remove(&CategoryFilter::Uncategorized) {
-                                f.excluded_categories.remove(&CategoryFilter::Uncategorized);
-                                f.categories.insert(CategoryFilter::Uncategorized);
-                            }
-                        },
-                        cx,
-                    );
-                });
-            }),
+            on_click: toggle_category(model.clone(), CategoryFilter::Uncategorized),
         });
     }
 
@@ -337,88 +357,58 @@ fn tag_rows(
     query_lower: &str,
     model: &Entity<FilterModel>,
 ) -> Vec<DrillRow> {
-    let mut counts: HashMap<String, (usize, String)> = HashMap::new();
-    let mut per_game: HashSet<String> = HashSet::new();
-    for g in &snapshot.games {
-        per_game.clear();
-        let terms = snapshot
-            .store_tags(g)
-            .iter()
-            .map(AsRef::as_ref)
-            .chain(g.genres.iter().map(String::as_str));
-        for raw in terms {
-            let key = tag_key(raw);
-            if key.is_empty() || !per_game.insert(key.clone()) {
-                continue;
-            }
-            counts
-                .entry(key)
-                .or_insert_with(|| (0, raw.trim().to_owned()))
-                .0 += 1;
-        }
-    }
+    let mut counts = crate::filter::count_library_tags(snapshot);
     for &popular in POPULAR_TAGS {
-        let key = tag_key(popular);
-        counts.entry(key).or_insert_with(|| (0, popular.to_owned()));
+        counts
+            .entry(tag_key(popular))
+            .or_insert_with(|| (0, popular.to_owned()));
     }
     for picked in &f.tags {
-        let key = tag_key(picked);
-        counts.entry(key).or_insert_with(|| (0, picked.clone()));
+        counts
+            .entry(tag_key(picked))
+            .or_insert_with(|| (0, picked.clone()));
     }
     let picked_keys: HashSet<String> = f.tags.iter().map(|t| tag_key(t)).collect();
-    let mut items: Vec<(String, usize, String)> = counts
-        .into_iter()
-        .map(|(k, (n, name))| (k, n, name))
-        .filter(|(_, _, name)| matches_query(name, query_lower))
-        .collect();
-    // Selected first, then tags present in the library (most games first),
-    // then popular zero-count tags alphabetically.
-    irori_core::util::sort_by(&mut items, |a, b| {
-        let sa = picked_keys.contains(&a.0);
-        let sb = picked_keys.contains(&b.0);
-        sb.cmp(&sa)
-            .then_with(|| (b.1 > 0).cmp(&(a.1 > 0)))
-            .then_with(|| b.1.cmp(&a.1))
-            .then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase()))
-    });
-
-    items
-        .into_iter()
-        .map(|(key, count, name)| {
-            let selected = picked_keys.contains(&key);
-            let m = model.clone();
-            let id = SharedString::from(format!("drill-tag-{key}"));
-            let name_for_click = name.clone();
-            DrillRow {
-                id,
-                label: name.into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    let before = f.tags.len();
-                    f.tags.retain(|t| tag_key(t) != key);
-                    if f.tags.len() == before {
-                        f.tags.insert(name_for_click.clone());
-                    }
-                }),
+    keyed_rows(
+        counts.into_iter().map(|(k, (n, name))| (k, n, name)),
+        &picked_keys,
+        "drill-tag-",
+        query_lower,
+        true,
+        model,
+        |f, key, name| {
+            let before = f.tags.len();
+            f.tags.retain(|t| tag_key(t) != key);
+            if f.tags.len() == before {
+                f.tags.insert(name.to_owned());
             }
-        })
-        .collect()
+        },
+    )
+}
+
+/// Parameters for [`render_drilldown`].
+pub(super) struct DrilldownSpec<'a> {
+    pub(super) facet: Facet,
+    pub(super) filter: &'a ViewFilter,
+    pub(super) offered_stores: &'a [Runner],
+    pub(super) query: &'a str,
+    pub(super) max_h: Pixels,
 }
 
 /// Render the active facet's drill-down picker inside the Filters popover.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_drilldown(
-    facet: Facet,
-    f: &ViewFilter,
-    offered_stores: &[Runner],
-    query: &str,
-    max_h: Pixels,
+    spec: DrilldownSpec<'_>,
     model: &Entity<FilterModel>,
     on_back: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
+    let DrilldownSpec {
+        facet,
+        filter: f,
+        offered_stores,
+        query,
+        max_h,
+    } = spec;
     let (snapshot, user, categories) = {
         let lib = models(cx).library.read(cx);
         (
@@ -444,15 +434,11 @@ pub(super) fn render_drilldown(
         Vec::new()
     };
 
+    let c = UiColors::of(cx);
     let theme = cx.theme();
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let primary = theme.primary;
-    let primary_fg = theme.primary_foreground;
+    let (primary_fg, hover_bg) = (theme.primary_foreground, irori_ui::surface::hover_wash(cx));
     let active_fg = active_accent(cx);
-    let border = irori_ui::surface::hairline_color(cx);
-    let row_bg = theme.secondary.opacity(0.42);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
+    let row_bg = c.secondary.opacity(0.42);
     let mono = theme.mono_font_family.clone();
 
     let count_active = facet.active_count(f);
@@ -470,8 +456,8 @@ pub(super) fn render_drilldown(
                 .gap_1()
                 .text_xs()
                 .font_semibold()
-                .text_color(muted)
-                .hover(move |s| s.text_color(fg))
+                .text_color(c.muted)
+                .hover(move |s| s.text_color(c.fg))
                 .cursor_pointer()
                 .keyboard_focusable(cx)
                 .child(Icon::new(IconName::ChevronLeft).xsmall())
@@ -513,11 +499,10 @@ pub(super) fn render_drilldown(
                 t("library.filters.released.older"),
             ),
         ];
-        segmented_filter_bar(
+        segmented_bar(
             ranges.into_iter().map(|(win, id, label)| {
                 let m = model.clone();
-                let selected = f.released == win;
-                FilterSegment::new(id, None, label, selected, move |_, cx| {
+                Segment::new(id, label, f.released == win, move |cx| {
                     m.update(cx, |m, cx| {
                         m.update(
                             move |f| {
@@ -550,12 +535,12 @@ pub(super) fn render_drilldown(
             .rounded(px(5.))
             .border_1()
             .when(selected, |el| {
-                el.bg(primary)
-                    .border_color(primary)
+                el.bg(c.primary)
+                    .border_color(c.primary)
                     .text_color(primary_fg)
                     .child(Icon::new(IconName::Check).xsmall())
             })
-            .when(!selected, |el| el.border_color(border));
+            .when(!selected, |el| el.border_color(c.hairline));
 
         h_flex()
             .id(row.id)
@@ -572,15 +557,15 @@ pub(super) fn render_drilldown(
             .keyboard_focusable(cx)
             .text_xs()
             .when(selected, |el| {
-                el.bg(primary.opacity(0.14))
-                    .border_color(primary.opacity(0.6))
+                el.bg(c.primary.opacity(0.14))
+                    .border_color(c.primary.opacity(0.6))
                     .text_color(active_fg)
                     .font_semibold()
             })
             .when(!selected, |el| {
                 el.bg(row_bg)
-                    .border_color(border)
-                    .text_color(fg)
+                    .border_color(c.hairline)
+                    .text_color(c.fg)
                     .hover(move |s| s.bg(hover_bg))
             })
             .child(
@@ -599,9 +584,9 @@ pub(super) fn render_drilldown(
                     .font_family(mono)
                     .text_xs()
                     .text_color(if row.count == 0 {
-                        muted.opacity(0.45)
+                        c.muted.opacity(0.45)
                     } else {
-                        muted
+                        c.muted
                     })
                     .child(row.count.to_string()),
             )
@@ -625,7 +610,7 @@ pub(super) fn render_drilldown(
                 .pt_1()
                 .text_xs()
                 .font_semibold()
-                .text_color(muted)
+                .text_color(c.muted)
                 .child(t("library.filters.section.exo_collections"))
                 .into_any_element(),
         );
@@ -640,33 +625,26 @@ pub(super) fn render_drilldown(
         .gap_2()
         .child(header)
         .children(year_ranges)
-        .child(
-            v_flex().w_full().min_w_0().max_h(max_h).child(
-                v_flex().flex_1().overflow_hidden().child(
-                    div().flex_1().overflow_hidden().child(
-                        v_flex()
-                            .id("library-drilldown-list")
-                            .size_full()
-                            .overflow_y_scrollbar()
-                            .pr_2()
-                            .gap_1()
-                            .when(list_items.is_empty(), |col| {
-                                col.child(
-                                    div()
-                                        .py_3()
-                                        .text_center()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(t_args(
-                                            "library.filters.no_values",
-                                            &[("query", query)],
-                                        )),
-                                )
-                            })
-                            .children(list_items),
-                    ),
-                ),
-            ),
-        )
+        .child(scroll_box(
+            max_h,
+            v_flex()
+                .id("library-drilldown-list")
+                .size_full()
+                .overflow_y_scrollbar()
+                .pr_2()
+                .gap_1()
+                .when(list_items.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .py_3()
+                            .text_center()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(t_args("library.filters.no_values", &[("query", query)])),
+                    )
+                })
+                .children(list_items)
+                .into_any_element(),
+        ))
         .into_any_element()
 }

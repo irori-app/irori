@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
+
 use super::*;
 
 fn game(runner: Runner, app: &str) -> GameId {

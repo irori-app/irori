@@ -1,18 +1,16 @@
 //! Import, uninstall and move dialogs.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -20,13 +18,22 @@ use gpui_kit::{
     SharedString, Styled, Window, div,
 };
 use irori_core::{GameId, GameInfo, InstallPlatform, RemoveArgs, Runner};
+use irori_ui::components::{
+    CapsuleBtn, ConfirmModalSpec, ModalShellSpec, SectionCard, close_modal_button, modal_footer,
+    open_confirm_modal, open_modal_shell,
+};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::surface_box;
+use irori_ui::theme::UiColors;
 use irori_ui::wine_choice::WineChoice;
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::i18n::{platform_label, status_label};
 use crate::install::installable_platforms;
-use crate::ops::{notify_error, notify_success, pick_path, run_reporting};
+use crate::ops::{
+    muted_sm, muted_xs, notify_error, notify_success, open_entity_modal, pick_path, run_reporting,
+    title_of,
+};
 
 /// Form of the import dialog: an existing install folder and its platform.
 pub struct ImportForm {
@@ -47,9 +54,7 @@ pub fn open_import_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     };
     let title = t_args("game.import.title", &[("title", &game.title)]);
     let form = cx.new(|cx| ImportForm::new(game, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(title.clone()).child(form.clone())
-    });
+    open_entity_modal(title, 34.0, form, window, cx);
 }
 
 impl ImportForm {
@@ -143,23 +148,18 @@ impl Render for ImportForm {
         let platforms = self.platforms.clone();
         v_flex()
             .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t("game.import.description")),
-            )
+            .child(muted_sm(t("game.import.description"), cx))
             .child(
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().min_w_0().child(Input::new(&self.path)))
-                    .child(
-                        Button::new("import-browse")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label(t("game.common.browse"))
-                            .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
-                    ),
+                    .child(CapsuleBtn {
+                        icon: Some(IconName::FolderOpen),
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.browse(window, cx)),
+                        )),
+                        ..CapsuleBtn::outline("import-browse", t("game.common.browse"))
+                    }),
             )
             .when(self.platforms.len() > 1, |col| {
                 col.child(
@@ -178,23 +178,22 @@ impl Render for ImportForm {
                 self.wine.clone().filter(|_| self.platform.needs_wine()),
                 |col, wine| col.child(wine),
             )
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("import-cancel")
-                            .outline()
-                            .label(t("game.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("import-submit")
-                            .primary()
-                            .label(t("game.import.submit"))
-                            .loading(self.submitting)
-                            .disabled(empty || self.submitting)
-                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-                    ),
-            )
+            .child(modal_footer(
+                None,
+                vec![
+                    close_modal_button("import-cancel", t("game.common.cancel")),
+                    CapsuleBtn {
+                        loading: self.submitting,
+                        disabled: empty || self.submitting,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                        )),
+                        ..CapsuleBtn::primary("import-submit", t("game.import.submit"))
+                    }
+                    .into_any_element(),
+                ],
+                cx,
+            ))
     }
 }
 
@@ -265,27 +264,36 @@ impl UninstallOptions {
 
 impl Render for UninstallOptions {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, border, card_bg, radius, radius_lg) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.border,
-                theme.group_box,
-                theme.radius,
-                theme.radius_lg,
-            )
-        };
-        let option = |check: Checkbox, help: SharedString| -> AnyElement {
+        let colors = UiColors::of(cx);
+        let check_row = |id: &'static str,
+                         label: SharedString,
+                         help: SharedString,
+                         checked: bool,
+                         disabled: bool,
+                         on_change: fn(&mut Self, bool),
+                         cx: &mut Context<Self>|
+         -> AnyElement {
             v_flex()
+                .px_4()
+                .py_3()
                 .gap_1()
-                .child(check)
-                .child(div().pl_6().text_xs().text_color(muted).child(help))
+                .child(
+                    Checkbox::new(id)
+                        .label(label)
+                        .checked(checked)
+                        .disabled(disabled)
+                        .on_change(cx.listener(move |this, v: &bool, _, cx| {
+                            on_change(this, *v);
+                            cx.notify();
+                        })),
+                )
+                .child(muted_xs(help, cx).pl_6())
                 .into_any_element()
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
         if !self.is_romm || self.is_dlc {
-            let (delete_label, delete_help) = if self.is_recomp && !self.is_dlc {
+            let (label, help) = if self.is_recomp && !self.is_dlc {
                 (
                     t("game.uninstall.delete_port_files"),
                     t("game.uninstall.delete_port_files_help"),
@@ -296,15 +304,14 @@ impl Render for UninstallOptions {
                     t("game.uninstall.delete_files_help"),
                 )
             };
-            rows.push(option(
-                Checkbox::new("uninstall-delete-files")
-                    .label(delete_label)
-                    .checked(self.delete_files)
-                    .on_change(cx.listener(|this, v: &bool, _, cx| {
-                        this.delete_files = *v;
-                        cx.notify();
-                    })),
-                delete_help,
+            rows.push(check_row(
+                "uninstall-delete-files",
+                label,
+                help,
+                self.delete_files,
+                false,
+                |this, v| this.delete_files = v,
+                cx,
             ));
         }
         if self.uses_wine && !self.is_dlc {
@@ -323,78 +330,56 @@ impl Render for UninstallOptions {
             } else {
                 t_args("game.uninstall.prefix_help", &[("path", &path)])
             };
-            rows.push(option(
-                Checkbox::new("uninstall-remove-prefix")
-                    .label(t("game.uninstall.delete_prefix"))
-                    .checked(self.remove_prefix && !self.keeps_prefix())
-                    .disabled(self.keeps_prefix())
-                    .on_change(cx.listener(|this, v: &bool, _, cx| {
-                        this.remove_prefix = *v;
-                        cx.notify();
-                    })),
+            rows.push(check_row(
+                "uninstall-remove-prefix",
+                t("game.uninstall.delete_prefix"),
                 help,
+                self.remove_prefix && !self.keeps_prefix(),
+                self.keeps_prefix(),
+                |this, v| this.remove_prefix = v,
+                cx,
             ));
         }
         if self.is_recomp && !self.is_dlc {
-            rows.push(option(
-                Checkbox::new("uninstall-remove-user-data")
-                    .label(t("game.uninstall.remove_user_data"))
-                    .checked(self.remove_user_data)
-                    .on_change(cx.listener(|this, v: &bool, _, cx| {
-                        this.remove_user_data = *v;
-                        cx.notify();
-                    })),
+            rows.push(check_row(
+                "uninstall-remove-user-data",
+                t("game.uninstall.remove_user_data"),
                 t("game.uninstall.remove_user_data_help"),
+                self.remove_user_data,
+                false,
+                |this, v| this.remove_user_data = v,
+                cx,
             ));
         }
         if !self.is_dlc {
-            rows.push(option(
-                Checkbox::new("uninstall-remove-settings")
-                    .label(t("game.uninstall.remove_settings"))
-                    .checked(self.remove_settings)
-                    .on_change(cx.listener(|this, v: &bool, _, cx| {
-                        this.remove_settings = *v;
-                        cx.notify();
-                    })),
+            rows.push(check_row(
+                "uninstall-remove-settings",
+                t("game.uninstall.remove_settings"),
                 t("game.uninstall.remove_settings_help"),
+                self.remove_settings,
+                false,
+                |this, v| this.remove_settings = v,
+                cx,
             ));
         }
 
         let location_bar = self.install_path.as_ref().map(|path| {
-            h_flex()
+            surface_box(cx)
+                .flex()
                 .w_full()
                 .px_3p5()
                 .py_2p5()
                 .gap_2p5()
                 .items_center()
-                .rounded(radius)
-                .border_1()
-                .border_color(border)
-                .bg(card_bg)
                 .child(
                     Icon::new(IconName::HardDrive)
                         .small()
                         .flex_shrink_0()
-                        .text_color(muted),
+                        .text_color(colors.muted),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(muted)
-                        .truncate()
-                        .child(SharedString::from(path.clone())),
-                )
+                .child(muted_xs(path.clone(), cx).flex_1().min_w_0().truncate())
                 .when_some(self.install_size.clone(), |row, size| {
-                    row.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(muted)
-                            .child(SharedString::from(size)),
-                    )
+                    row.child(muted_xs(size, cx).flex_shrink_0().font_medium())
                 })
         });
 
@@ -417,38 +402,23 @@ impl Render for UninstallOptions {
             })
             .children(location_bar)
             .when(!rows.is_empty(), |col| {
-                col.child(
-                    v_flex()
-                        .w_full()
-                        .rounded(radius_lg)
-                        .border_1()
-                        .border_color(border)
-                        .bg(card_bg)
-                        .children(rows.into_iter().enumerate().map(|(ix, row)| {
-                            div()
-                                .px_4()
-                                .py_3()
-                                .when(ix > 0, |d| d.border_t_1().border_color(border))
-                                .child(row)
-                        })),
-                )
+                col.child(SectionCard::new().rows(rows))
             })
-            .child(
-                DialogFooter::new()
-                    .child(
-                        Button::new("uninstall-cancel")
-                            .outline()
-                            .label(t("game.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("uninstall-confirm")
-                            .danger()
-                            .icon(IconName::Trash)
-                            .label(t("game.uninstall.confirm"))
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                    ),
-            )
+            .child(modal_footer(
+                None,
+                vec![
+                    close_modal_button("uninstall-cancel", t("game.common.cancel")),
+                    CapsuleBtn {
+                        icon: Some(IconName::Trash),
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.confirm(window, cx)),
+                        )),
+                        ..CapsuleBtn::danger("uninstall-confirm", t("game.uninstall.confirm"))
+                    }
+                    .into_any_element(),
+                ],
+                cx,
+            ))
     }
 }
 
@@ -541,13 +511,7 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         .detach();
     }
     let heading = t_args("game.uninstall.title", &[("title", &title)]);
-    let width = window.rem_size() * 42.;
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(heading.clone())
-            .width(width)
-            .child(options.clone())
-    });
+    open_entity_modal(heading, 42.0, options, window, cx);
 }
 
 /// Confirm removing a RomM game from the library (`delete_files: false` so it
@@ -557,34 +521,35 @@ pub fn open_remove_romm_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         return;
     };
     let title = game.title.clone();
-    let heading = t_args("game.romm.remove_title", &[("title", &title)]);
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let id = id.clone();
-        let title = title.clone();
-        alert
-            .title(heading.clone())
-            .description(t("game.romm.remove_description"))
-            .confirm()
-            .ok_text(t("game.romm.remove_confirm"))
-            .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-            .on_ok(move |_, window, cx| {
-                let b = backend(cx);
-                let id = id.clone();
-                let args = RemoveArgs {
-                    delete_files: false,
-                    ..Default::default()
-                };
-                run_reporting(
-                    window,
-                    cx,
-                    t_args("game.romm.remove_failed", &[("title", &title)]),
-                    async move { b.uninstall(&id, args).await },
-                    |_, _, cx| navigate(Route::Library, cx),
-                )
-                .detach();
-                true
-            })
-    });
+    let spec = ConfirmModalSpec::new(
+        "remove-romm",
+        IconName::Trash,
+        t_args("game.romm.remove_title", &[("title", &title)]),
+        t("game.romm.remove_description"),
+        t("game.common.cancel"),
+        t("game.romm.remove_confirm"),
+    )
+    .danger(true);
+    open_confirm_modal(
+        spec,
+        Rc::new(move |window, cx| {
+            let (b, id) = (backend(cx), id.clone());
+            let args = RemoveArgs {
+                delete_files: false,
+                ..Default::default()
+            };
+            run_reporting(
+                window,
+                cx,
+                t_args("game.romm.remove_failed", &[("title", &title)]),
+                async move { b.uninstall(&id, args).await },
+                |_, _, cx| navigate(Route::Library, cx),
+            )
+            .detach();
+        }),
+        window,
+        cx,
+    );
 }
 
 /// Pick a new parent folder and move the game's files there.
@@ -626,84 +591,79 @@ fn confirm_move(
         );
         return;
     }
-    let heading = t_args("game.move.title", &[("title", &game.title)]);
-    let description = t_args(
-        "game.move.description",
-        &[
-            ("from", &current.display().to_string()),
-            ("to", &target.display().to_string()),
-        ],
+    let spec = ConfirmModalSpec::new(
+        "move-game",
+        IconName::FolderOpen,
+        t_args("game.move.title", &[("title", &game.title)]),
+        t_args(
+            "game.move.description",
+            &[
+                ("from", &current.display().to_string()),
+                ("to", &target.display().to_string()),
+            ],
+        ),
+        t("game.common.cancel"),
+        t("game.move.confirm"),
     );
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let game = game.clone();
-        let target = target.clone();
-        alert
-            .title(heading.clone())
-            .description(description.clone())
-            .confirm()
-            .ok_text(t("game.move.confirm"))
-            .on_ok(move |_, window, cx| {
-                let b = backend(cx);
-                let id = game.id();
-                let target = target.clone();
-                run_reporting(
-                    window,
-                    cx,
-                    t_args("game.move.failed", &[("title", &game.title)]),
-                    async move { b.move_install(&id, target).await },
-                    |_, _, _| {},
-                )
-                .detach();
-                true
-            })
-    });
+    open_confirm_modal(
+        spec,
+        Rc::new(move |window, cx| {
+            let (b, id, target) = (backend(cx), game.id(), target.clone());
+            run_reporting(
+                window,
+                cx,
+                t_args("game.move.failed", &[("title", &game.title)]),
+                async move { b.move_install(&id, target).await },
+                |_, _, _| {},
+            )
+            .detach();
+        }),
+        window,
+        cx,
+    );
 }
 
 /// Ask how to stop a running install: keep the partial download (resumable)
 /// or delete it.
 pub fn open_cancel_download_dialog(id: GameId, window: &mut Window, cx: &mut App) {
-    let title = backend(cx)
-        .game(&id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string());
-    let heading = t_args("game.cancel_download.title", &[("title", &title)]);
-    window.open_dialog(cx, move |dialog, _, _| {
-        let keep_id = id.clone();
-        let delete_id = id.clone();
-        dialog.title(heading.clone()).child(
-            v_flex()
-                .gap_4()
-                .child(div().text_sm().child(t("game.cancel_download.description")))
-                .child(
-                    DialogFooter::new()
-                        .flex_wrap()
-                        .child(
-                            Button::new("cancel-dl-back")
-                                .ghost()
-                                .label(t("game.cancel_download.keep_installing"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(
-                            Button::new("cancel-dl-keep")
-                                .outline()
-                                .label(t("game.cancel_download.stop_keep"))
-                                .on_click(move |_, window, cx| {
-                                    backend(cx).cancel_download(&keep_id, true);
-                                    window.close_dialog(cx);
-                                }),
-                        )
-                        .child(
-                            Button::new("cancel-dl-delete")
-                                .danger()
-                                .label(t("game.cancel_download.stop_delete"))
-                                .on_click(move |_, window, cx| {
-                                    backend(cx).cancel_download(&delete_id, false);
-                                    window.close_dialog(cx);
-                                }),
-                        ),
-                ),
+    let title = title_of(&id, cx);
+    let spec = ModalShellSpec::new(
+        t_args("game.cancel_download.title", &[("title", &title)]),
+        32.0,
+    );
+    let body = Rc::new(|_: &mut Window, _: &mut App| {
+        div()
+            .text_sm()
+            .child(t("game.cancel_download.description"))
+            .into_any_element()
+    });
+    let footer = Rc::new(move |_: &mut Window, cx: &mut App| {
+        let (keep_id, delete_id) = (id.clone(), id.clone());
+        modal_footer(
+            None,
+            vec![
+                close_modal_button("cancel-dl-back", t("game.cancel_download.keep_installing")),
+                CapsuleBtn {
+                    on_click: Some(Box::new(move |_, window, cx| {
+                        backend(cx).cancel_download(&keep_id, true);
+                        window.close_dialog(cx);
+                    })),
+                    ..CapsuleBtn::outline("cancel-dl-keep", t("game.cancel_download.stop_keep"))
+                }
+                .into_any_element(),
+                CapsuleBtn {
+                    on_click: Some(Box::new(move |_, window, cx| {
+                        backend(cx).cancel_download(&delete_id, false);
+                        window.close_dialog(cx);
+                    })),
+                    ..CapsuleBtn::danger("cancel-dl-delete", t("game.cancel_download.stop_delete"))
+                }
+                .into_any_element(),
+            ],
+            cx,
         )
     });
+    open_modal_shell(spec, body, Some(footer), window, cx);
 }
 
 #[cfg(test)]

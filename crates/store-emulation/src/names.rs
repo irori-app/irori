@@ -18,14 +18,11 @@ pub struct RomName {
     pub group: String,
 }
 
-static BRACKETS: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\s*[\(\[]([^\)\]]*)[\)\]]").expect("valid regex"));
-static DISC: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:disc|disk|cd)\s*([0-9]+|[a-d])(?:\s+of\s+[0-9]+)?$").expect("valid regex")
-});
-static REVISION: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)^(?:rev\s*[0-9a-z.]+|v[0-9]+(?:\.[0-9a-z]+)*)$").expect("valid regex")
-});
+static BRACKETS: Lazy<Regex> = lazy_regex::lazy_regex!(r"\s*[\(\[]([^\)\]]*)[\)\]]");
+static DISC: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"(?i)^(?:disc|disk|cd)\s*([0-9]+|[a-d])(?:\s+of\s+[0-9]+)?$");
+static REVISION: Lazy<Regex> =
+    lazy_regex::lazy_regex!(r"(?i)^(?:rev\s*[0-9a-z.]+|v[0-9]+(?:\.[0-9a-z]+)*)$");
 
 /// Regions and languages No-Intro and Redump use in names.
 const REGIONS: &[&str] = &[
@@ -63,7 +60,9 @@ pub fn parse(stem: &str) -> RomName {
     let mut group = String::with_capacity(stem.len());
     let mut last = 0;
     for m in BRACKETS.captures_iter(stem) {
-        let whole = m.get(0).expect("match");
+        let Some(whole) = m.get(0) else {
+            continue;
+        };
         let inner = m[1].trim();
         if let Some(d) = DISC.captures(inner) {
             let n = &d[1];
@@ -72,7 +71,7 @@ pub fn parse(stem: &str) -> RomName {
                     .next()
                     .map(|c| (c.to_ascii_lowercase() as u32) - 96)
             });
-            group.push_str(&stem[last..whole.start()]);
+            group.push_str(stem.get(last..whole.start()).unwrap_or_default());
             last = whole.end();
             continue;
         }
@@ -88,7 +87,7 @@ pub fn parse(stem: &str) -> RomName {
             tags.push((*kind).to_string());
         }
     }
-    group.push_str(&stem[last..]);
+    group.push_str(stem.get(last..).unwrap_or_default());
     let base = BRACKETS.replace_all(stem, "");
     RomName {
         title: tidy_title(&base),

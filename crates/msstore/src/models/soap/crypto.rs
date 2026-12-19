@@ -196,6 +196,7 @@ impl KeyInfoWrap {
         }
     }
 
+    #[expect(clippy::expect_used, reason = "Key is not named")]
     pub fn as_named(self) -> NamedKeyInfo {
         let Self {
             ds,

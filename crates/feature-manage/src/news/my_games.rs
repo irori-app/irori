@@ -6,21 +6,19 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ListAlignment, ListState,
-    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, px, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::Runner;
 use irori_services::{GameNewsEntry, NewsFeedSnapshot, NewsKind, NewsScope, NewsState};
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 
-use super::{NewsSection, notice_strip, now_unix};
+use super::widgets::{NewsListState, is_wide, scrollable_pane, width_tracked};
+use super::{NewsSection, feed_notice, now_unix};
 
 /// Minimum width (in rem) for side-by-side list + reader layout.
 const SPLIT_MIN_REM: f32 = 56.;
@@ -38,9 +36,8 @@ pub(crate) enum TimeBucket {
 
 impl TimeBucket {
     pub(crate) fn from_timestamps(item_ts: u64, now_ts: u64) -> Self {
-        let item_i64 = i64::try_from(item_ts).unwrap_or(0);
-        let now_i64 = i64::try_from(now_ts).unwrap_or(0);
-        let days = (now_i64 - item_i64).div_euclid(86_400);
+        let days = (i64::try_from(now_ts).unwrap_or(0) - i64::try_from(item_ts).unwrap_or(0))
+            .div_euclid(86_400);
         match days {
             i64::MIN..=0 => Self::Today,
             1 => Self::Yesterday,
@@ -120,35 +117,26 @@ pub(crate) fn group_rows(
     now_ts: u64,
     expanded_groups: &HashSet<String>,
 ) -> Vec<FeedRow> {
-    let mut rows: Vec<FeedRow> = Vec::with_capacity(filtered.len());
+    let mut rows = Vec::with_capacity(filtered.len());
     let mut pos = 0;
-    while pos < filtered.len() {
-        let Some(&first_idx) = filtered.get(pos) else {
-            break;
-        };
+    while let Some(&first_idx) = filtered.get(pos) {
         let Some(first) = entries.get(first_idx) else {
             pos += 1;
             continue;
         };
         let bucket = TimeBucket::from_timestamps(first.item.date, now_ts);
-        let mut run_end = pos + 1;
-        while let Some(&next_idx) = filtered.get(run_end) {
-            let Some(next) = entries.get(next_idx) else {
-                break;
-            };
-            if next.game_id == first.game_id
-                && TimeBucket::from_timestamps(next.item.date, now_ts) == bucket
-            {
-                run_end += 1;
-            } else {
-                break;
-            }
-        }
-        let group_key = format!("{:?}:{}:{}", bucket, first.game_id.key(), first.item.gid);
-        let siblings: Vec<usize> = filtered
-            .get(pos + 1..run_end)
-            .map(<[usize]>::to_vec)
-            .unwrap_or_default();
+        let tail = filtered.get(pos + 1..).unwrap_or(&[]);
+        let extra = tail
+            .iter()
+            .take_while(|&&idx| {
+                entries.get(idx).is_some_and(|n| {
+                    n.game_id == first.game_id
+                        && TimeBucket::from_timestamps(n.item.date, now_ts) == bucket
+                })
+            })
+            .count();
+        let group_key = format!("{bucket:?}:{}:{}", first.game_id.key(), first.item.gid);
+        let siblings = tail.get(..extra).map(<[usize]>::to_vec).unwrap_or_default();
         let expanded = !siblings.is_empty() && expanded_groups.contains(&group_key);
         rows.push(FeedRow {
             entry_idx: first_idx,
@@ -157,30 +145,28 @@ pub(crate) fn group_rows(
             collapsed_siblings: siblings,
             expanded,
         });
-        pos = run_end;
+        pos += 1 + extra;
     }
     rows
 }
 
 pub(super) fn format_date(ts: u64, now_ts: u64) -> String {
-    let ts_i64 = i64::try_from(ts).unwrap_or(0);
-    let now_i64 = i64::try_from(now_ts).unwrap_or(0);
-    let days = (now_i64 - ts_i64).div_euclid(86_400);
-    match days {
+    let (ts_i64, now_i64) = (
+        i64::try_from(ts).unwrap_or(0),
+        i64::try_from(now_ts).unwrap_or(0),
+    );
+    match (now_i64 - ts_i64).div_euclid(86_400) {
         i64::MIN..=0 => t("manage.news.bucket.today").to_string(),
         1 => t("manage.news.bucket.yesterday").to_string(),
-        2..=6 => t_args("manage.news.days_ago", &[("count", &days.to_string())]).to_string(),
-        _ => match (
-            chrono::DateTime::from_timestamp(ts_i64, 0),
-            chrono::DateTime::from_timestamp(now_i64, 0),
-        ) {
-            (Some(dt), Some(now_dt)) => {
+        d @ 2..=6 => t_args("manage.news.days_ago", &[("count", &d.to_string())]).to_string(),
+        _ => chrono::DateTime::from_timestamp(ts_i64, 0)
+            .zip(chrono::DateTime::from_timestamp(now_i64, 0))
+            .map(|(dt, now_dt)| {
                 use chrono::Datelike as _;
                 let date = dt.date_naive();
                 calendar_date(date, date.year() != now_dt.date_naive().year())
-            }
-            _ => String::new(),
-        },
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -201,7 +187,7 @@ pub(super) enum FeedListItem {
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) struct MyGamesCacheKey {
+pub(super) struct MyGamesFilterKey {
     entries_ptr: usize,
     entries_len: usize,
     first_gid: Option<String>,
@@ -214,10 +200,10 @@ pub(super) struct MyGamesCacheKey {
     last_visited_at: u64,
     read_gids: Vec<String>,
     unread_override_gids: Vec<String>,
-    expanded_groups: HashSet<String>,
 }
 
 /// UI state for the `My games` sub-view.
+#[derive(Default)]
 pub(crate) struct MyGamesState {
     pub scope: NewsScope,
     pub kind_filter: Option<NewsKind>,
@@ -235,85 +221,24 @@ pub(crate) struct MyGamesState {
     pub initial_loading: bool,
     pub refreshing: bool,
     pub error: Option<SharedString>,
-    pub(super) list_state: ListState,
+    pub(super) list_state: NewsListState,
     pub(super) cached_filtered: Rc<Vec<usize>>,
     pub(super) cached_rows: Rc<Vec<FeedRow>>,
     pub(super) cached_list_items: Rc<Vec<FeedListItem>>,
     pub(super) cached_unread_count: usize,
-    pub(super) cache_key: Option<MyGamesCacheKey>,
-}
-
-impl Default for MyGamesState {
-    fn default() -> Self {
-        Self {
-            scope: NewsScope::default(),
-            kind_filter: None,
-            hide_promos: false,
-            unread_only: false,
-            store_filter: None,
-            query: String::new(),
-            snapshot: NewsFeedSnapshot::default(),
-            session_last_visited_at: 0,
-            selected_gid: None,
-            expanded_groups: HashSet::new(),
-            heading_offsets: Rc::new(RefCell::new(HashMap::new())),
-            active_heading: None,
-            loaded: false,
-            initial_loading: false,
-            refreshing: false,
-            error: None,
-            list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            cached_filtered: Rc::default(),
-            cached_rows: Rc::default(),
-            cached_list_items: Rc::default(),
-            cached_unread_count: 0,
-            cache_key: None,
-        }
-    }
+    pub(super) cache_key: Option<(MyGamesFilterKey, HashSet<String>)>,
 }
 
 impl MyGamesState {
-    fn ensure_derived(&mut self, now_ts: u64, news_state: &NewsState) {
-        let entries_ptr = self.snapshot.entries.as_ptr() as usize;
-        let entries_len = self.snapshot.entries.len();
-        let first_gid = self.snapshot.entries.first().map(|e| e.item.gid.as_str());
-        let day_bucket = i64::try_from(now_ts).unwrap_or(0).div_euclid(86_400);
+    pub(crate) fn clear_cached_state(&mut self) {
+        self.snapshot = NewsFeedSnapshot::default();
+        self.loaded = false;
+        self.initial_loading = false;
+        self.refreshing = false;
+    }
 
-        let hit = self.cache_key.as_ref().is_some_and(|k| {
-            k.entries_ptr == entries_ptr
-                && k.entries_len == entries_len
-                && k.first_gid.as_deref() == first_gid
-                && k.kind_filter == self.kind_filter
-                && k.hide_promos == self.hide_promos
-                && k.unread_only == self.unread_only
-                && k.store_filter == self.store_filter
-                && k.query == self.query
-                && k.day_bucket == day_bucket
-                && k.last_visited_at == news_state.last_visited_at
-                && k.read_gids == news_state.read_gids
-                && k.unread_override_gids == news_state.unread_override_gids
-                && k.expanded_groups == self.expanded_groups
-        });
-        if hit {
-            return;
-        }
-
-        let only_expand_changed = self.cache_key.as_ref().is_some_and(|k| {
-            k.entries_ptr == entries_ptr
-                && k.entries_len == entries_len
-                && k.first_gid.as_deref() == first_gid
-                && k.kind_filter == self.kind_filter
-                && k.hide_promos == self.hide_promos
-                && k.unread_only == self.unread_only
-                && k.store_filter == self.store_filter
-                && k.query == self.query
-                && k.day_bucket == day_bucket
-                && k.last_visited_at == news_state.last_visited_at
-                && k.read_gids == news_state.read_gids
-                && k.unread_override_gids == news_state.unread_override_gids
-        });
-
-        let filtered = filter_entries_full(
+    fn filter_entries(&self, news_state: &NewsState) -> Vec<usize> {
+        filter_entries_full(
             &self.snapshot.entries,
             self.kind_filter,
             self.hide_promos,
@@ -321,7 +246,31 @@ impl MyGamesState {
             self.store_filter,
             Some(news_state),
             &self.query,
-        );
+        )
+    }
+
+    fn ensure_derived(&mut self, now_ts: u64, news_state: &NewsState) {
+        let filter_key = MyGamesFilterKey {
+            entries_ptr: self.snapshot.entries.as_ptr() as usize,
+            entries_len: self.snapshot.entries.len(),
+            first_gid: self.snapshot.entries.first().map(|e| e.item.gid.clone()),
+            kind_filter: self.kind_filter,
+            hide_promos: self.hide_promos,
+            unread_only: self.unread_only,
+            store_filter: self.store_filter,
+            query: self.query.clone(),
+            day_bucket: i64::try_from(now_ts).unwrap_or(0).div_euclid(86_400),
+            last_visited_at: news_state.last_visited_at,
+            read_gids: news_state.read_gids.clone(),
+            unread_override_gids: news_state.unread_override_gids.clone(),
+        };
+        let only_expand_changed = match &self.cache_key {
+            Some((k, exp)) if *k == filter_key && *exp == self.expanded_groups => return,
+            Some((k, _)) => *k == filter_key,
+            None => false,
+        };
+
+        let filtered = self.filter_entries(news_state);
         let rows = group_rows(
             &self.snapshot.entries,
             &filtered,
@@ -329,7 +278,7 @@ impl MyGamesState {
             &self.expanded_groups,
         );
         let mut items = Vec::with_capacity(rows.len() + 4);
-        let mut last_bucket: Option<TimeBucket> = None;
+        let mut last_bucket = None;
         for (row_idx, row) in rows.iter().enumerate() {
             if last_bucket != Some(row.bucket) {
                 last_bucket = Some(row.bucket);
@@ -339,61 +288,37 @@ impl MyGamesState {
                 items.push(FeedListItem::Group(row_idx));
             }
         }
-        let prev_len = self.cached_list_items.len();
-        let next_len = items.len();
-        if only_expand_changed && prev_len == next_len {
-            for (item_idx, item) in items.iter().enumerate() {
-                if let FeedListItem::Group(row_idx) = *item {
-                    let prev_exp = self.cached_rows.get(row_idx).is_some_and(|r| r.expanded);
-                    let next_exp = rows.get(row_idx).is_some_and(|r| r.expanded);
-                    if prev_exp != next_exp {
-                        self.list_state.splice(item_idx..item_idx + 1, 1);
-                    }
+        if only_expand_changed && self.cached_list_items.len() == items.len() {
+            for (item_idx, &item) in items.iter().enumerate() {
+                if let FeedListItem::Group(row_idx) = item
+                    && self.cached_rows.get(row_idx).is_some_and(|r| r.expanded)
+                        != rows.get(row_idx).is_some_and(|r| r.expanded)
+                {
+                    self.list_state.0.splice(item_idx..item_idx + 1, 1);
                 }
             }
         } else {
-            self.list_state.reset(next_len);
+            self.list_state.0.reset(items.len());
         }
 
-        let unread_count = self
+        self.cached_unread_count = self
             .snapshot
             .entries
             .iter()
-            .filter(|e| !self.hide_promos || !e.item.kind.is_promo())
-            .filter(|e| news_state.is_update_unread(e.item.date, &e.item.gid))
+            .filter(|e| {
+                (!self.hide_promos || !e.item.kind.is_promo())
+                    && news_state.is_update_unread(e.item.date, &e.item.gid)
+            })
             .count();
-
         self.cached_filtered = Rc::new(filtered);
         self.cached_rows = Rc::new(rows);
         self.cached_list_items = Rc::new(items);
-        self.cached_unread_count = unread_count;
-        self.cache_key = Some(MyGamesCacheKey {
-            entries_ptr,
-            entries_len,
-            first_gid: first_gid.map(str::to_owned),
-            kind_filter: self.kind_filter,
-            hide_promos: self.hide_promos,
-            unread_only: self.unread_only,
-            store_filter: self.store_filter,
-            query: self.query.clone(),
-            day_bucket,
-            last_visited_at: news_state.last_visited_at,
-            read_gids: news_state.read_gids.clone(),
-            unread_override_gids: news_state.unread_override_gids.clone(),
-            expanded_groups: self.expanded_groups.clone(),
-        });
+        self.cache_key = Some((filter_key, self.expanded_groups.clone()));
     }
+
     /// Ensure `selected_gid` points to a currently visible post when possible.
     pub(crate) fn sync_selection(&mut self, news_state: &NewsState) {
-        let filtered = filter_entries_full(
-            &self.snapshot.entries,
-            self.kind_filter,
-            self.hide_promos,
-            self.unread_only,
-            self.store_filter,
-            Some(news_state),
-            &self.query,
-        );
+        let filtered = self.filter_entries(news_state);
         let still_visible = self.selected_gid.as_deref().is_some_and(|sel| {
             filtered.iter().any(|&idx| {
                 self.snapshot
@@ -440,10 +365,14 @@ impl NewsSection {
             })
             .or_else(|| filtered.first().copied());
 
-        let unread_count = self.my_games.cached_unread_count;
-
-        let toolbar = self.render_my_games_toolbar(unread_count, window, cx);
-        let notice = self.render_my_games_notice(cx);
+        let toolbar = self.render_my_games_toolbar(self.my_games.cached_unread_count, window, cx);
+        let notice = feed_notice(
+            self.my_games.error.as_ref(),
+            t("manage.news.load_failed"),
+            self.my_games.snapshot.rate_limited,
+            self.my_games.snapshot.offline,
+            cx,
+        );
 
         let body: AnyElement = if self.my_games.initial_loading && filtered.is_empty() {
             h_flex()
@@ -454,9 +383,7 @@ impl NewsSection {
                     v_flex()
                         .w(rems(LIST_COLUMN_REM))
                         .gap_2p5()
-                        .child(Skeleton::new().h(rems(5.5)).w_full())
-                        .child(Skeleton::new().h(rems(5.5)).w_full())
-                        .child(Skeleton::new().h(rems(5.5)).w_full()),
+                        .children((0..3).map(|_| Skeleton::new().h(rems(5.5)).w_full())),
                 )
                 .child(Skeleton::new().flex_1().h(rems(20.)))
                 .into_any_element()
@@ -465,84 +392,56 @@ impl NewsSection {
         } else if filtered.is_empty() {
             self.render_my_games_empty(true, cx)
         } else {
-            let measured = self.body_width.get();
-            let wide = measured <= px(0.) || (measured / window.rem_size()) >= SPLIT_MIN_REM;
+            let wide = is_wide(&self.body_width, SPLIT_MIN_REM, window);
             let reader_el = self.render_reader_pane(selected_idx, now_ts, window, cx);
-            let width_tracker = self.body_width.clone();
             let layout: AnyElement = if wide {
-                let virtual_list =
-                    self.render_feed_virtual_list(list_items, rows, selected_idx, now_ts, cx);
+                let list_col = div()
+                    .id("news-feed-list-scroll")
+                    .w(rems(LIST_COLUMN_REM))
+                    .h_full()
+                    .min_h_0()
+                    .flex_shrink_0()
+                    .pr_1()
+                    .child(self.render_feed_virtual_list(
+                        list_items,
+                        rows,
+                        selected_idx,
+                        now_ts,
+                        cx,
+                    ));
+                let reader_col = scrollable_pane(
+                    "news-reader-pane-scroll",
+                    &self.my_games_reader_scroll,
+                    true,
+                    reader_el,
+                )
+                .flex_1()
+                .h_full();
                 h_flex()
                     .size_full()
                     .min_h_0()
                     .items_stretch()
                     .gap_4()
-                    .child(
-                        div()
-                            .id("news-feed-list-scroll")
-                            .w(rems(LIST_COLUMN_REM))
-                            .h_full()
-                            .min_h_0()
-                            .flex_shrink_0()
-                            .pr_1()
-                            .child(virtual_list),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .h_full()
-                            .min_h_0()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .id("news-reader-pane-scroll")
-                                    .size_full()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.my_games_reader_scroll)
-                                    .pr_1()
-                                    .child(reader_el),
-                            )
-                            .vertical_scrollbar(&self.my_games_reader_scroll),
-                    )
+                    .child(list_col)
+                    .child(reader_col)
                     .into_any_element()
             } else {
-                let list_el = self.render_feed_list(&rows, selected_idx, now_ts, cx);
-                div()
-                    .relative()
-                    .size_full()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .id("news-stacked-scroll")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.my_games_reader_scroll)
-                            .child(v_flex().w_full().gap_4().child(list_el).child(reader_el)),
-                    )
-                    .vertical_scrollbar(&self.my_games_reader_scroll)
-                    .into_any_element()
-            };
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(
-                    canvas(
-                        move |bounds, window, _| {
-                            if width_tracker.replace(bounds.size.width) != bounds.size.width {
-                                window.refresh();
-                            }
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
+                let stacked = v_flex()
+                    .w_full()
+                    .gap_4()
+                    .child(self.render_feed_list(&rows, selected_idx, now_ts, cx))
+                    .child(reader_el);
+                scrollable_pane(
+                    "news-stacked-scroll",
+                    &self.my_games_reader_scroll,
+                    false,
+                    stacked,
                 )
-                .child(layout)
+                .size_full()
+                .into_any_element()
+            };
+            width_tracked(self.body_width.clone(), layout)
+                .flex_1()
                 .into_any_element()
         };
 
@@ -554,32 +453,6 @@ impl NewsSection {
             .children(notice)
             .child(body)
             .into_any_element()
-    }
-
-    fn render_my_games_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = cx.theme();
-        let (icon, tone, msg) = if let Some(err) = &self.my_games.error {
-            (
-                IconName::CircleAlert,
-                theme.danger,
-                format!("{} {}", t("manage.news.load_failed"), err),
-            )
-        } else if self.my_games.snapshot.rate_limited {
-            (
-                IconName::Clock,
-                theme.warning,
-                t("manage.news.rate_limited").to_string(),
-            )
-        } else if self.my_games.snapshot.offline {
-            (
-                IconName::WifiOff,
-                theme.info,
-                t("manage.news.offline_cached").to_string(),
-            )
-        } else {
-            return None;
-        };
-        Some(notice_strip(icon, tone, msg, cx))
     }
 }
 

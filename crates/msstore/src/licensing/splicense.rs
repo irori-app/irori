@@ -405,6 +405,7 @@ impl ClepSignState {
 }
 
 impl ClepHmacState {
+    #[expect(clippy::expect_used, reason = "HMAC state slice is 32 bytes")]
     pub fn get_hmac_state(&self) -> HmacBinarySecret {
         assert!(self.version == 4);
         HmacBinarySecret(

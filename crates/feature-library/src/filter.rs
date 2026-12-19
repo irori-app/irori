@@ -46,14 +46,14 @@ pub fn release_year_of(date: &str) -> Option<i32> {
 
 /// Distinct release years present in `library`, newest first.
 pub fn present_release_years(library: &LibrarySnapshot) -> Vec<i32> {
-    let mut years: BTreeSet<i32> = library
+    library
         .games
         .iter()
         .filter_map(|g| library.release_date(g).and_then(release_year_of))
-        .collect();
-    let mut out: Vec<i32> = std::mem::take(&mut years).into_iter().collect();
-    out.reverse();
-    out
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .rev()
+        .collect()
 }
 
 /// When the shown games came out.
@@ -295,13 +295,10 @@ pub fn present_genres(library: &LibrarySnapshot) -> Vec<(String, String)> {
     genres
 }
 
-#[cfg(test)]
-pub const SHOWN_TAGS: usize = 120;
-
-#[cfg(test)]
-pub fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
-    let mut counts: std::collections::HashMap<String, (usize, String)> =
-        std::collections::HashMap::new();
+/// Count each distinct store tag or genre across `library`, keyed by `tag_key`,
+/// returning `key -> (game_count, first_display_name)`.
+pub(crate) fn count_library_tags(library: &LibrarySnapshot) -> HashMap<String, (usize, String)> {
+    let mut counts: HashMap<String, (usize, String)> = HashMap::new();
     let mut per_game: HashSet<String> = HashSet::new();
     for g in &library.games {
         per_game.clear();
@@ -321,7 +318,15 @@ pub fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
                 .0 += 1;
         }
     }
-    let mut common: Vec<(String, usize, String)> = counts
+    counts
+}
+
+#[cfg(test)]
+pub const SHOWN_TAGS: usize = 120;
+
+#[cfg(test)]
+pub fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
+    let mut common: Vec<(String, usize, String)> = count_library_tags(library)
         .into_iter()
         .map(|(k, (n, name))| (k, n, name))
         .collect();
@@ -808,147 +813,17 @@ impl ViewFilter {
     /// Short descriptions of the active criteria, for the "no results" state.
     /// `user` names the smart categories.
     pub fn describe(&self, user: &UserData) -> Vec<String> {
-        let text = |key: &str| t(key).to_string();
         let mut out = Vec::new();
-        if !self.query.trim().is_empty() {
-            let query = self.query.trim();
+        let query = self.query.trim();
+        if !query.is_empty() {
             out.push(t_args("library.filter.describe.search", &[("query", query)]).to_string());
         }
-        let selected_stores = self.selected_stores();
-        if !selected_stores.is_empty() {
-            let names: Vec<&str> = selected_stores.iter().map(|r| r.store_name()).collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        if let Some(p) = self.platform {
-            out.push(platform_label(p));
-        }
-        match self.install {
-            InstallFilter::Any => {}
-            InstallFilter::Installed => out.push(text("library.filter.describe.installed")),
-            InstallFilter::NotInstalled => out.push(text("library.filter.describe.not_installed")),
-        }
-        if self.favourites_only {
-            out.push(text("library.filter.describe.favourites"));
-        }
-        match self.hidden {
-            HiddenMode::Hide => {}
-            HiddenMode::Show => out.push(text("library.filter.describe.hidden_shown")),
-            HiddenMode::Only => out.push(text("library.filter.describe.hidden_only")),
-        }
-        if self.offline_only {
-            out.push(text("library.filter.describe.offline"));
-        }
-        if self.hide_third_party {
-            out.push(text("library.filter.describe.no_third_party"));
-        }
-        if self.updates_only {
-            out.push(text("library.filter.describe.updates"));
-        }
-        if self.hide_unavailable {
-            out.push(text("library.filter.describe.missing_hidden"));
-        }
-        if self.has_achievements_only {
-            out.push(text("library.filters.has_achievements"));
-        }
-        if !self.achievement_statuses.is_empty() {
-            let names: Vec<String> = self
-                .achievement_statuses
-                .iter()
-                .map(|s| achievement_status_label(*s).to_string())
-                .collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        if self.released != ReleaseWindow::Any {
-            let when = self.released.label();
-            out.push(t_args("library.filter.describe.released", &[("when", &when)]).to_string());
-        }
-        if !self.systems.is_empty() {
-            let names: Vec<&str> = self
-                .systems
-                .iter()
-                .map(|id| irori_engines::systems::get(id).map_or(id.as_str(), |s| s.short.as_str()))
-                .collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        if !self.exo_collections.is_empty() {
-            let names: Vec<&str> = self.exo_collections.iter().map(String::as_str).collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        if !self.release_years.is_empty() {
-            let years: Vec<String> = self
-                .release_years
-                .iter()
-                .rev()
-                .map(ToString::to_string)
-                .collect();
-            out.push(years.join(&t("library.filter.list_separator")));
-        }
-        if !self.statuses.is_empty() {
-            let names: Vec<String> = self
-                .statuses
-                .iter()
-                .map(|s| irori_ui::play_status::label(*s).to_string())
-                .collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        if let Some(age) = self.max_age {
-            let key = if self.include_unrated {
-                "library.filter.describe.max_age_unrated"
-            } else {
-                "library.filter.describe.max_age"
-            };
-            out.push(t_args(key, &[("age", &age.to_string())]).to_string());
-        }
-        if !self.modes.is_empty() {
-            let names: Vec<String> = self
-                .modes
-                .iter()
-                .map(|m| irori_ui::game_mode::label(*m).to_string())
-                .collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        if !self.genres.is_empty() {
-            let names: Vec<&str> = self.genres.iter().map(String::as_str).collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        if !self.tags.is_empty() {
-            let names: Vec<&str> = self.tags.iter().map(String::as_str).collect();
-            out.push(names.join(&t("library.filter.list_separator")));
-        }
-        for (picked, key) in [
-            (&self.developers, "library.filter.describe.developers"),
-            (&self.publishers, "library.filter.describe.publishers"),
-        ] {
-            if !picked.is_empty() {
-                let names: Vec<&str> = picked.iter().map(String::as_str).collect();
-                let names = names.join(&t("library.filter.list_separator"));
-                out.push(t_args(key, &[("names", &names)]).to_string());
-            }
-        }
-        let heading = self.category_heading(user);
-        match self.category_names(user).len() {
-            0 => {}
-            1 => out.push(
-                t_args("library.filter.describe.category", &[("name", &heading)]).to_string(),
-            ),
-            _ => out.push(
-                t_args("library.filter.describe.categories", &[("names", &heading)]).to_string(),
-            ),
-        }
-        if let Some(level) = self.controller {
-            out.push(controller_label(level).to_string());
-        }
-        let left_out = self.excluded_names(user);
-        if !left_out.is_empty() {
-            let names = left_out.join(&t("library.filter.list_separator"));
-            out.push(
-                t_args(
-                    "library.filter.describe.not_in_categories",
-                    &[("names", &names)],
-                )
-                .to_string(),
-            );
-        }
+        out.extend(
+            crate::chips::active_filter_chips(self, None, user)
+                .into_iter()
+                .filter(|c| c.kind != crate::chips::FilterChipKind::Account)
+                .map(|c| c.label),
+        );
         out
     }
 
@@ -998,15 +873,11 @@ impl ViewFilter {
 
     /// The names of the categories left out, as [`Self::category_names`].
     pub(crate) fn excluded_names(&self, user: &UserData) -> Vec<String> {
-        self.excluded_categories
-            .iter()
-            .map(CategoryFilter::label)
-            .chain(
-                self.excluded_smart_categories
-                    .iter()
-                    .filter_map(|id| Some(user.smart_categories.get(id)?.name.clone())),
-            )
-            .collect()
+        resolve_category_names(
+            &self.excluded_categories,
+            &self.excluded_smart_categories,
+            user,
+        )
     }
 
     /// Whether any category of either kind is picked.
@@ -1072,15 +943,7 @@ impl ViewFilter {
     /// The names of the picked categories: manual ones (and
     /// "Uncategorized"), then smart ones `user` still has.
     pub(crate) fn category_names(&self, user: &UserData) -> Vec<String> {
-        self.categories
-            .iter()
-            .map(CategoryFilter::label)
-            .chain(
-                self.smart_categories
-                    .iter()
-                    .filter_map(|id| Some(user.smart_categories.get(id)?.name.clone())),
-            )
-            .collect()
+        resolve_category_names(&self.categories, &self.smart_categories, user)
     }
 
     /// Follow a category rename in the selection.
@@ -1142,6 +1005,22 @@ impl ViewFilter {
             descending: self.descending,
         }
     }
+}
+
+fn resolve_category_names(
+    manual: &BTreeSet<CategoryFilter>,
+    smart: &BTreeSet<String>,
+    user: &UserData,
+) -> Vec<String> {
+    manual
+        .iter()
+        .map(CategoryFilter::label)
+        .chain(
+            smart
+                .iter()
+                .filter_map(|id| Some(user.smart_categories.get(id)?.name.clone())),
+        )
+        .collect()
 }
 
 /// Display name of a platform; operating systems keep their own names.
@@ -1323,7 +1202,7 @@ pub fn apply_in(
 
 /// Apply the criteria to a library snapshot, including achievement filters
 /// evaluated against `achievements`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "matches apply_in")]
 pub fn apply_in_with_achievements(
     filter: &ViewFilter,
     stores: &[Runner],
@@ -1561,7 +1440,7 @@ impl FilteredGames {
     /// `user`, `categories`, `updates` and `missing` are compared by
     /// identity: a new `Arc` is published for every change.
     #[cfg(test)]
-    #[allow(clippy::too_many_arguments)] // One input per argument, all compared.
+    #[allow(clippy::too_many_arguments, reason = "one input per arg, all compared")]
     pub fn get_in(
         &mut self,
         filter: &ViewFilter,
@@ -1583,7 +1462,7 @@ impl FilteredGames {
 
     /// Current list for these inputs including achievement filters, recomputed
     /// only when one changed.
-    #[allow(clippy::too_many_arguments)] // One input per argument, all compared.
+    #[allow(clippy::too_many_arguments, reason = "one input per arg, all compared")]
     pub fn get_in_with_achievements(
         &mut self,
         filter: &ViewFilter,

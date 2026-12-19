@@ -229,7 +229,8 @@ fn safe_download_dest(download_dir: &Path, suggested: &Path, url: &str) -> PathB
         .and_then(|s| s.to_str())
         .unwrap_or("download");
     let ext = Path::new(&file_name).extension().and_then(|s| s.to_str());
-    let suffix = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    let uuid = uuid::Uuid::new_v4().simple().to_string();
+    let suffix = uuid.get(..8).unwrap_or(&uuid);
     match ext {
         Some(ext) => download_dir.join(format!("{stem}-{suffix}.{ext}")),
         None => download_dir.join(format!("{stem}-{suffix}")),
@@ -362,7 +363,10 @@ fn toolbar_html(labels: &Map<String, Value>) -> String {
 
 /// A data store identifier for `profile`, the same on every run.
 // Only macOS names data stores, but the tests check it everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used only on macOS")
+)]
 fn store_identifier(profile: &std::path::Path) -> [u8; 16] {
     // FNV-1a, twice with different offsets: stable across builds, unlike
     // the standard library's hasher.

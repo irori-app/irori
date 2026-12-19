@@ -4,28 +4,32 @@
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    linear_color_stop, linear_gradient, rems,
+    rems,
 };
 use irori_emulation::{RommPlatformConfig, RommStatusSnapshot};
 use irori_engines::systems::{self, System};
-use irori_ui::components::StoreLogo;
+use irori_ui::components::{CapsuleBtn, Pill, RowClickFn, StoreLogo, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, legible};
-use irori_ui::surface::{hairline, hairline_color, hairline_strong};
+use irori_ui::surface::hairline_color;
+use irori_ui::theme::UiColors;
 
-use crate::common::{capsule_select, card, info_tip, plain_tooltip};
+use crate::common::{capsule_select, card, plain_tooltip};
 
 use super::super::model::{StatusTone, shorten_home_path, status_pill};
+use super::super::widgets::{
+    FolderCardProps, SourceHeroSpec, card_header, card_title, render_folder_card,
+    render_source_hero, tip_wrap,
+};
 use super::{RommDetailPanel, SystemChoice};
 
 pub(super) fn system_choices() -> Vec<SystemChoice> {
@@ -64,19 +68,6 @@ impl RommDetailPanel {
         expired: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let border_strong = hairline_strong(cx);
-        let border = hairline_color(cx);
-        let accent = theme.info;
-        let accent_icon = legible(
-            accent,
-            &[theme.background, theme.secondary],
-            ICON_CONTRAST,
-            cx,
-        );
-        let mono = theme.mono_font_family.clone();
-
         let state_pill = if !enabled {
             status_pill(t("manage.accounts.state.turned_off"), StatusTone::Muted, cx)
         } else if expired {
@@ -92,77 +83,63 @@ impl RommDetailPanel {
         };
 
         let primary_cta: AnyElement = if !enabled {
-            Button::new("romm-turn-on")
-                .debug_selector(|| "romm-turn-on".into())
-                .primary()
-                .rounded_full()
-                .min_h(rems(2.0))
-                .label(t("manage.accounts.turn_on"))
-                .on_click(cx.listener(|this, _, _, cx| this.set_enabled(true, cx)))
-                .into_any_element()
+            CapsuleBtn {
+                debug_id: Some("romm-turn-on".into()),
+                size: Size::Medium,
+                on_click: Some(Box::new(
+                    cx.listener(|this, _, _, cx| this.set_enabled(true, cx)),
+                )),
+                ..CapsuleBtn::primary("romm-turn-on", t("manage.accounts.turn_on"))
+            }
+            .into_any_element()
         } else if status.connected {
-            Button::new("romm-disconnect")
-                .debug_selector(|| "romm-disconnect".into())
-                .ghost()
-                .rounded_full()
-                .min_h(rems(2.0))
-                .icon(IconName::Unlink)
-                .label(t("manage.accounts.disconnect"))
-                .loading(self.disconnecting)
-                .disabled(self.disconnecting)
-                .on_click(cx.listener(|this, _, window, cx| this.confirm_disconnect(window, cx)))
-                .into_any_element()
+            CapsuleBtn {
+                debug_id: Some("romm-disconnect".into()),
+                size: Size::Medium,
+                icon: Some(IconName::Unlink),
+                loading: self.disconnecting,
+                disabled: self.disconnecting,
+                on_click: Some(Box::new(
+                    cx.listener(|this, _, window, cx| this.confirm_disconnect(window, cx)),
+                )),
+                ..CapsuleBtn::ghost("romm-disconnect", t("manage.accounts.disconnect"))
+            }
+            .into_any_element()
         } else {
-            Button::new("romm-connect-hero")
-                .debug_selector(|| "romm-connect-hero".into())
-                .primary()
-                .rounded_full()
-                .min_h(rems(2.0))
-                .icon(IconName::Link)
-                .label(t("manage.accounts.connect"))
-                .loading(self.connecting)
-                .disabled(self.connecting)
-                .on_click(cx.listener(|this, _, window, cx| {
+            CapsuleBtn {
+                debug_id: Some("romm-connect-hero".into()),
+                size: Size::Medium,
+                icon: Some(IconName::Link),
+                loading: self.connecting,
+                disabled: self.connecting,
+                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
                     this.connect(None, false, window, cx);
-                }))
-                .into_any_element()
+                }))),
+                ..CapsuleBtn::primary("romm-connect-hero", t("manage.accounts.connect"))
+            }
+            .into_any_element()
         };
 
-        let turn_off = enabled.then(|| {
-            div()
-                .id("romm-turn-off-tip")
-                .tooltip(|window, cx| {
-                    plain_tooltip(t("manage.accounts.turn_off_tooltip"), window, cx)
-                })
-                .child(
-                    Button::new("romm-turn-off")
-                        .debug_selector(|| "romm-turn-off".into())
-                        .small()
-                        .ghost()
-                        .rounded_full()
-                        .icon(IconName::PowerOff)
-                        .label(t("manage.accounts.turn_off"))
-                        .on_click(cx.listener(|this, _, _, cx| this.set_enabled(false, cx))),
-                )
-        });
+        let mut actions = vec![primary_cta];
+        if enabled {
+            actions.push(tip_wrap(
+                "romm-turn-off-tip".into(),
+                t("manage.accounts.turn_off_tooltip"),
+                CapsuleBtn {
+                    debug_id: Some("romm-turn-off".into()),
+                    icon: Some(IconName::PowerOff),
+                    on_click: Some(Box::new(
+                        cx.listener(|this, _, _, cx| this.set_enabled(false, cx)),
+                    )),
+                    ..CapsuleBtn::ghost("romm-turn-off", t("manage.accounts.turn_off"))
+                }
+                .into_any_element(),
+            ));
+        }
 
-        let ambient = if enabled && status.connected {
-            linear_gradient(
-                135.,
-                linear_color_stop(accent.opacity(0.14), 0.0),
-                linear_color_stop(theme.secondary, 0.55),
-            )
-        } else {
-            linear_gradient(
-                135.,
-                linear_color_stop(accent.opacity(0.06), 0.0),
-                linear_color_stop(theme.secondary, 0.45),
-            )
-        };
-
-        let kpi_strip = (enabled && status.connected).then(|| {
+        let kpi_cells = (enabled && status.connected).then(|| {
             let enabled_platforms = status.platforms.iter().filter(|p| p.enabled).count();
-            let cells: [(SharedString, SharedString); 4] = [
+            [
                 (
                     status.synced_games.to_string().into(),
                     t("manage.accounts.kpi.games"),
@@ -179,127 +156,26 @@ impl RommDetailPanel {
                     format_last_synced(status.last_synced_at.as_deref()),
                     t("manage.romm.kpi.last_synced"),
                 ),
-            ];
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .gap_2p5()
-                .pt_3()
-                .border_t_1()
-                .border_color(border)
-                .children(cells.into_iter().map(|(val, lbl)| {
-                    v_flex()
-                        .flex_1()
-                        .min_w(rems(8.5))
-                        .px_3()
-                        .py_2()
-                        .gap_0p5()
-                        .rounded(theme.radius)
-                        .bg(theme.background.opacity(0.45))
-                        .border_1()
-                        .border_color(border)
-                        .child(
-                            div()
-                                .font_family(mono.clone())
-                                .text_base()
-                                .font_bold()
-                                .min_w_0()
-                                .truncate()
-                                .child(val),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .min_w_0()
-                                .truncate()
-                                .child(lbl),
-                        )
-                }))
+            ]
         });
 
-        v_flex()
-            .id("romm-detail-hero")
-            .debug_selector(|| "romm-detail-hero".into())
-            .w_full()
-            .p_4()
-            .gap_3()
-            .rounded(theme.radius_lg)
-            .bg(ambient)
-            .border_1()
-            .border_color(border_strong)
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w(rems(14.0))
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .w_11()
-                                    .h_11()
-                                    .rounded_full()
-                                    .bg(if enabled && status.connected {
-                                        accent.opacity(0.18)
-                                    } else {
-                                        theme.background.opacity(0.6)
-                                    })
-                                    .border_1()
-                                    .border_color(if enabled && status.connected {
-                                        accent.opacity(0.48)
-                                    } else {
-                                        border
-                                    })
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .flex_shrink_0()
-                                    .child(StoreLogo::Romm.icon().size(rems(1.35)).text_color(
-                                        if enabled && status.connected {
-                                            accent_icon
-                                        } else {
-                                            muted
-                                        },
-                                    )),
-                            )
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_xl()
-                                            .font_bold()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(t("manage.romm.name")),
-                                    )
-                                    .child(state_pill)
-                                    .child(info_tip("romm-blurb", t("manage.romm.blurb"), cx)),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .flex_shrink_0()
-                            .child(primary_cta)
-                            .children(turn_off),
-                    ),
-            )
-            .children(kpi_strip)
-            .into_any_element()
+        render_source_hero(
+            SourceHeroSpec {
+                id: "romm-detail-hero".into(),
+                debug_id: "romm-detail-hero".into(),
+                icon: StoreLogo::Romm.icon(),
+                title: t("manage.romm.name"),
+                accent: cx.theme().info,
+                is_connected: enabled && status.connected,
+                state_pill: state_pill.into_any_element(),
+                tip_id: "romm-blurb".into(),
+                blurb: t("manage.romm.blurb"),
+                actions,
+                caps_row: None,
+                kpi_cells,
+            },
+            cx,
+        )
     }
 
     pub(super) fn render_download_folder_card(
@@ -307,107 +183,36 @@ impl RommDetailPanel {
         app: &irori_core::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
         let folder = app.effective_romm_download_folder();
         let is_custom = !app.romm_download_folder.trim().is_empty();
-        let display_path = shorten_home_path(&folder);
         let subtitle = if is_custom {
             t("manage.romm.folder.custom_source")
         } else {
             t("manage.romm.folder.default_source")
         };
-
-        card(cx)
-            .id("romm-download-folder-card")
-            .w_full()
-            .p_4()
-            .gap_3()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .min_w_0()
-                    .truncate()
-                    .child(t("manage.romm.folder.title")),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .px_3p5()
-                    .py_3()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(hairline_color(cx))
-                    .bg(theme.background)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w(rems(12.0))
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(display_path),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(subtitle),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1p5()
-                            .flex_shrink_0()
-                            .child(
-                                Button::new("romm-folder-open")
-                                    .small()
-                                    .ghost()
-                                    .rounded_full()
-                                    .icon(IconName::FolderOpen)
-                                    .tooltip(t("manage.accounts.folder.open"))
-                                    .accessibility_label(t("manage.accounts.folder.open"))
-                                    .on_click(move |_, _, cx| cx.reveal_path(&folder)),
-                            )
-                            .child(
-                                Button::new("romm-folder-change")
-                                    .outline()
-                                    .rounded_full()
-                                    .min_h(rems(2.0))
-                                    .label(t("manage.accounts.folder.change"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.pick_download_folder(window, cx);
-                                    })),
-                            )
-                            .when(is_custom, |row| {
-                                row.child(
-                                    Button::new("romm-folder-reset")
-                                        .ghost()
-                                        .rounded_full()
-                                        .min_h(rems(2.0))
-                                        .label(t("manage.accounts.folder.reset"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.reset_download_folder(cx);
-                                        })),
-                                )
-                            }),
-                    ),
-            )
-            .into_any_element()
+        render_folder_card(
+            FolderCardProps {
+                id: "romm-download-folder-card".into(),
+                debug_id: None,
+                title: t("manage.romm.folder.title"),
+                display_path: shorten_home_path(&folder),
+                subtitle,
+                reveal_path: folder,
+                open_id: "romm-folder-open".into(),
+                change_id: "romm-folder-change".into(),
+                reset_id: is_custom.then(|| "romm-folder-reset".into()),
+                on_change: Box::new(cx.listener(|this, _, window, cx| {
+                    this.pick_download_folder(window, cx);
+                })),
+                on_reset: is_custom.then(|| {
+                    Box::new(cx.listener(|this, _, _, cx| this.reset_download_folder(cx)))
+                        as RowClickFn
+                }),
+                full_height: false,
+                medium_actions: true,
+            },
+            cx,
+        )
     }
 
     pub(super) fn render_platforms_card(
@@ -422,18 +227,10 @@ impl RommDetailPanel {
         self.expanded_platforms.retain(|id| active_ids.contains(id));
         let app = irori_ui::models(cx).settings.read(cx).app.clone();
 
-        let (muted, radius, secondary, background, accent) = {
-            let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.radius,
-                theme.secondary,
-                theme.background,
-                legible(theme.primary, &[theme.background], ICON_CONTRAST, cx),
-            )
-        };
+        let c = UiColors::of(cx);
+        let radius = cx.theme().radius;
+        let accent = legible(c.primary, &[c.bg], ICON_CONTRAST, cx);
         let accent_tint = accent.opacity(0.14);
-        let border = hairline_color(cx);
         let enabled_count = platforms.iter().filter(|p| p.enabled).count();
         let summary = t_args(
             "manage.romm.platforms.enabled_count",
@@ -449,10 +246,10 @@ impl RommDetailPanel {
                 .py_3()
                 .rounded(radius)
                 .border_1()
-                .border_color(border)
-                .bg(background)
+                .border_color(c.hairline)
+                .bg(c.bg)
                 .text_sm()
-                .text_color(muted)
+                .text_color(c.muted)
                 .child(t("manage.romm.platforms.empty"))
                 .into_any_element()
         } else {
@@ -514,19 +311,7 @@ impl RommDetailPanel {
                                     row.child(folder_badge(pid, accent_tint, accent))
                                 })
                                 .when(platform.rom_count > 0, |row| {
-                                    row.child(
-                                        div()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(secondary)
-                                            .border_1()
-                                            .border_color(border)
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .flex_shrink_0()
-                                            .child(platform.rom_count.to_string()),
-                                    )
+                                    row.child(Pill::neutral(platform.rom_count.to_string().into()))
                                 }),
                         )
                         .child(div().flex_shrink_0().child(capsule_select(
@@ -551,42 +336,21 @@ impl RommDetailPanel {
             .w_full()
             .p_4()
             .gap_3()
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(t("manage.romm.platforms.title")),
-                            )
-                            .child(info_tip(
-                                "romm-platforms-tip",
-                                t("manage.romm.platforms.tip"),
-                                cx,
-                            )),
-                    )
-                    .when(!platforms.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .flex_shrink_0()
-                                .child(summary),
-                        )
-                    }),
-            )
+            .child(card_header(
+                card_title(
+                    t("manage.romm.platforms.title"),
+                    Some(("romm-platforms-tip".into(), t("manage.romm.platforms.tip"))),
+                    cx,
+                ),
+                (!platforms.is_empty()).then(|| {
+                    div()
+                        .text_xs()
+                        .text_color(c.muted)
+                        .flex_shrink_0()
+                        .child(summary)
+                        .into_any_element()
+                }),
+            ))
             .child(body)
             .into_any_element()
     }
@@ -624,13 +388,6 @@ const PLATFORM_LIST_MAX_REM: f32 = 22.0;
 /// instead of scrolled. As a flex item of the capped wrapper it gets one.
 fn platform_list(rows: Vec<AnyElement>, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
-    let mut scroll = v_flex().w_full().overflow_y_scrollbar();
-    for (idx, row) in rows.into_iter().enumerate() {
-        if idx > 0 {
-            scroll = scroll.child(hairline(cx));
-        }
-        scroll = scroll.child(row);
-    }
     v_flex()
         .id("romm-platforms-list")
         .debug_selector(|| "romm-platforms-list".into())
@@ -641,5 +398,10 @@ fn platform_list(rows: Vec<AnyElement>, cx: &App) -> impl IntoElement {
         .border_1()
         .border_color(hairline_color(cx))
         .bg(theme.background)
-        .child(scroll)
+        .child(
+            v_flex()
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(divided_stack(rows, cx)),
+        )
 }

@@ -186,7 +186,7 @@ pub async fn fetch_magnet_metadata_with_client(
         Ok(()) => read_saved_torrent_from_dir(scratch_dir).await,
         Err(err) => Err(err),
     };
-    let _ = tokio::fs::remove_dir_all(scratch_dir).await;
+    let _ = irori_core::fs_guard::remove_dir_all_async(scratch_dir).await;
     preview
 }
 
@@ -215,7 +215,10 @@ async fn read_saved_torrent_from_dir(dir: &Path) -> Result<TorrentPreview> {
 /// Run a BitTorrent download (`.torrent` bytes or `magnet:` URI) to completion,
 /// handling `followedBy` GID transitions and immediate zero-seeding removal on
 /// `aria2.onBtDownloadComplete` / `complete`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal helper takes explicit parameters matching its call site"
+)]
 pub async fn run_bt_download_with_client(
     client: &Aria2Client,
     torrent_bytes: Option<&[u8]>,
