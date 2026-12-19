@@ -20,7 +20,6 @@ finish-args:
   # GPUs and controllers
   - --device=dri
   - --device=input
-  - --device=all
   - --device-if=all:!has-input-device
   # 32-bit Wine needs the multiarch personality.
   - --allow=multiarch
