@@ -4492,7 +4492,8 @@ fn with_reduced_motion_the_splash_leaves_at_once(cx: &mut TestAppContext) {
 fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     use crate::quick_access::{QuickRow, QuickTab};
     use irori_core::big_picture_prefs::LaunchSplashLayout;
-    let (handle, view) = open(cx);
+    // It saves settings.json, which the other tests read.
+    let (_settings, handle, view) = open_exclusive_settings(cx);
     // With the other rows on how Big Picture looks, not under Audio.
     view.update(cx, |v, _| v.quick_tab = QuickTab::Audio);
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));

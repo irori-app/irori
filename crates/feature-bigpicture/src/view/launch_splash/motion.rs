@@ -1,14 +1,15 @@
 //! The splash's timeline, in seconds from the Play press, as the mockup in
 //! the issue (#753) plays it: the splash fades in over the page, the art
 //! sharpens and brightens, the logo glides from the page header to its spot,
-//! the status and the cancel prompt rise in, the art pushes in slowly, and
-//! the bar sweeps while the game starts.
+//! the status and the skip prompt rise in, and the bar sweeps while the game
+//! starts. The art holds still once sharp: GPUI lays images out on whole
+//! pixels, so a slow zoom makes it shake.
 //!
 //! Every step is a one-shot GPUI animation started when the splash first
 //! renders, so nothing is scheduled once the entry is over except the
 //! sweep, which runs only while the splash is up and is capped at
 //! [`SWEEP_FPS`]. With reduced motion GPUI draws one-shot animations in
-//! their end state; the push-in and the sweep check it themselves.
+//! their end state; the sweep checks it itself.
 
 use std::time::Duration;
 
@@ -28,7 +29,7 @@ pub(super) const SHARPEN: Span = Span {
 };
 /// The logo glides from the page header (or fades in, without one).
 pub(super) const GLIDE: Span = Span { from: 0.4, to: 1.2 };
-/// The status, the bar and the cancel prompt rise in.
+/// The status, the bar and the skip prompt rise in.
 pub(super) const UI_IN: Span = Span { from: 0.9, to: 1.5 };
 /// How far the status and the prompt rise, in rem (10 px at 1 rem = 16 px).
 pub(super) const RISE_REM: f32 = 0.625;
