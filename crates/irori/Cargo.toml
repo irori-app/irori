@@ -12,8 +12,22 @@ name = "irori"
 path = "src/main.rs"
 
 [features]
-default = ["mimalloc"]
+default = [
+    "mimalloc",
+    "store-amazon",
+    "store-gamejolt",
+    "store-itch",
+    "store-psn",
+    "store-xbox",
+    "store-zoom",
+]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
+store-amazon = ["dep:irori-amazon"]
+store-gamejolt = ["dep:irori-gamejolt"]
+store-itch = ["dep:irori-itch"]
+store-psn = ["dep:irori-psn"]
+store-xbox = ["dep:irori-xbox"]
+store-zoom = ["dep:irori-zoom"]
 
 [dependencies]
 mimalloc = { workspace = true, optional = true }
@@ -28,17 +42,17 @@ irori-extras.workspace = true
 irori-engines.workspace = true
 irori-epic.workspace = true
 irori-gog.workspace = true
-irori-amazon.workspace = true
-irori-zoom.workspace = true
+irori-amazon = { workspace = true, optional = true }
+irori-zoom = { workspace = true, optional = true }
 irori-sideload.workspace = true
 irori-emulation.workspace = true
 irori-launchers.workspace = true
 irori-steam.workspace = true
-irori-itch.workspace = true
-irori-gamejolt.workspace = true
-irori-xbox.workspace = true
+irori-itch = { workspace = true, optional = true }
+irori-gamejolt = { workspace = true, optional = true }
+irori-xbox = { workspace = true, optional = true }
 irori-recomp.workspace = true
-irori-psn.workspace = true
+irori-psn = { workspace = true, optional = true }
 irori-manage.workspace = true
 irori-settings.workspace = true
 irori-bigpicture.workspace = true

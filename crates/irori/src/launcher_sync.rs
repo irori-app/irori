@@ -200,7 +200,9 @@ fn turned_on(was: LauncherImports, now: LauncherImports) -> bool {
 const HEROIC: &str = "Heroic";
 const HEROIC_EPIC: &str = "Heroic/Epic Games";
 const HEROIC_GOG: &str = "Heroic/GOG";
+#[cfg(feature = "store-amazon")]
 const HEROIC_AMAZON: &str = "Heroic/Amazon Games";
+#[cfg(feature = "store-zoom")]
 const HEROIC_ZOOM: &str = "Heroic/ZOOM Platform";
 
 async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
@@ -248,6 +250,7 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
         let seen = state.games.entry(HEROIC_GOG.to_string()).or_default();
         tally(HEROIC_GOG, s.main().sync_heroic_installs(&dir, seen).await);
     }
+    #[cfg(feature = "store-amazon")]
     if let Some(s) = crate::stores::AMAZON.get() {
         let seen = state.games.entry(HEROIC_AMAZON.to_string()).or_default();
         tally(
@@ -255,6 +258,7 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
             s.main().sync_heroic_installs(&dir, seen).await,
         );
     }
+    #[cfg(feature = "store-zoom")]
     if let Some(s) = crate::stores::ZOOM.get() {
         let seen = state.games.entry(HEROIC_ZOOM.to_string()).or_default();
         tally(HEROIC_ZOOM, s.main().sync_heroic_installs(&dir, seen).await);

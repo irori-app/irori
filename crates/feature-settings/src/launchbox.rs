@@ -14,13 +14,13 @@ use gpui_kit::{
     App, Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div,
 };
 use irori_core::util::format_bytes;
-use irori_emulation::EmulationStore;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 
+use crate::stores::LaunchBoxStore;
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, muted, open_confirm_dialog};
 
 pub(crate) fn should_show_row(enabled: bool, stored: Option<Option<u64>>) -> bool {
@@ -28,14 +28,14 @@ pub(crate) fn should_show_row(enabled: bool, stored: Option<Option<u64>>) -> boo
 }
 
 pub(crate) struct LaunchBoxPanel {
-    store: Arc<EmulationStore>,
+    store: Arc<dyn LaunchBoxStore>,
     stored: Option<Option<u64>>,
     removing: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl LaunchBoxPanel {
-    pub(crate) fn new(store: Arc<EmulationStore>, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(store: Arc<dyn LaunchBoxStore>, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
         let mut this = Self {
             store,
