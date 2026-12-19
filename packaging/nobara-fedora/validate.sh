@@ -95,7 +95,7 @@ if [ -f "$VENDOR_ARCHIVE" ]; then
   cp "$VENDOR_ARCHIVE" "$WORK_DIR/pkg/"
 else
   echo "==> Generating offline vendor archive via vendor.sh"
-  bash "$SPEC_DIR/vendor.sh" "$WORK_DIR/pkg"
+  bash "$SPEC_DIR/vendor.sh" --source-tarball "$WORK_DIR/pkg/irori-${VERSION}.tar.gz" "$WORK_DIR/pkg"
 fi
 
 echo "==> Building SRPM"
