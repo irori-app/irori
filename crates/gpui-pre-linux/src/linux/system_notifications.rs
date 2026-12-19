@@ -365,13 +365,25 @@ mod portal {
         })
     }
 
+    /// Cap tracked portal tags because `org.freedesktop.portal.Notification`
+    /// emits no closed signal, so untagged notifications would otherwise
+    /// accumulate across a long session.
+    pub(super) const MAX_PORTAL_TAGS: usize = 64;
+
     struct PortalTag {
         generation: u64,
+        seq: u64,
         action_ids: HashMap<String, SharedString>,
     }
 
     #[derive(Default)]
-    pub(super) struct PortalLiveTags(Mutex<HashMap<SharedString, PortalTag>>);
+    struct PortalLiveInner {
+        next_seq: u64,
+        tags: HashMap<SharedString, PortalTag>,
+    }
+
+    #[derive(Default)]
+    pub(super) struct PortalLiveTags(Mutex<PortalLiveInner>);
 
     impl PortalLiveTags {
         pub(super) fn post(
@@ -379,15 +391,28 @@ mod portal {
             tag: &SharedString,
             action_ids: HashMap<String, SharedString>,
         ) -> (u64, bool) {
-            let mut live = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            let (generation, had_previous) = match live.get(tag) {
+            let mut inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let (generation, had_previous) = match inner.tags.get(tag) {
                 Some(entry) => (entry.generation.wrapping_add(1), true),
                 None => (1, false),
             };
-            live.insert(
+            if !had_previous && inner.tags.len() >= MAX_PORTAL_TAGS {
+                if let Some(oldest) = inner
+                    .tags
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.seq)
+                    .map(|(k, _)| k.clone())
+                {
+                    inner.tags.remove(&oldest);
+                }
+            }
+            inner.next_seq = inner.next_seq.wrapping_add(1);
+            let seq = inner.next_seq;
+            inner.tags.insert(
                 tag.clone(),
                 PortalTag {
                     generation,
+                    seq,
                     action_ids,
                 },
             );
@@ -395,20 +420,20 @@ mod portal {
         }
 
         pub(super) fn is_current(&self, tag: &SharedString, generation: u64) -> bool {
-            let live = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            live.get(tag).is_some_and(|e| e.generation == generation)
+            let inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            inner.tags.get(tag).is_some_and(|e| e.generation == generation)
         }
 
         pub(super) fn remove_if_current(&self, tag: &SharedString, generation: u64) {
-            let mut live = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            if live.get(tag).is_some_and(|e| e.generation == generation) {
-                live.remove(tag);
+            let mut inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if inner.tags.get(tag).is_some_and(|e| e.generation == generation) {
+                inner.tags.remove(tag);
             }
         }
 
         pub(super) fn dismiss(&self, tag: &str) -> bool {
-            let mut live = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            live.remove(tag).is_some()
+            let mut inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            inner.tags.remove(tag).is_some()
         }
 
         pub(super) fn resolve_action(
@@ -416,10 +441,15 @@ mod portal {
             id: &str,
             transport_id: &str,
         ) -> Option<(SharedString, Option<SharedString>)> {
-            let live = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            let (tag, entry) = live.get_key_value(id)?;
+            let inner = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let (tag, entry) = inner.tags.get_key_value(id)?;
             let action_id = response_action_id(transport_id, &entry.action_ids)?;
             Some((tag.clone(), action_id))
+        }
+
+        #[cfg(test)]
+        pub(super) fn len(&self) -> usize {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).tags.len()
         }
     }
 
@@ -478,6 +508,8 @@ mod portal {
                     }
                     if let Err(error) = send_portal_notification(
                         &proxy,
+                        &live,
+                        generation,
                         &notification,
                         &style,
                         image_bytes,
@@ -535,14 +567,22 @@ mod portal {
 
     async fn send_portal_notification(
         cached_proxy: &smol::lock::Mutex<Option<NotificationProxy>>,
+        live: &PortalLiveTags,
+        generation: u64,
         notification: &SystemNotification,
         style: &SystemNotificationStyle,
         image_bytes: Option<Vec<u8>>,
         had_previous: bool,
     ) -> ashpd::Result<()> {
         let mut guard = cached_proxy.lock().await;
+        if !live.is_current(&notification.tag, generation) {
+            return Ok(());
+        }
         if guard.is_none() {
             *guard = Some(NotificationProxy::new().await?);
+            if !live.is_current(&notification.tag, generation) {
+                return Ok(());
+            }
         }
         let Some(proxy) = guard.as_ref() else {
             return Ok(());
@@ -550,6 +590,9 @@ mod portal {
         let version = proxy.version();
         if had_previous && version < 2 {
             let _ = proxy.remove_notification(&notification.tag).await;
+            if !live.is_current(&notification.tag, generation) {
+                return Ok(());
+            }
         }
         let built =
             build_portal_notification(notification, style, image_bytes, had_previous, version);
@@ -915,6 +958,22 @@ mod tests {
         assert!(live.dismiss("irori-dl"));
         assert!(!live.dismiss("irori-dl"));
         assert_eq!(live.resolve_action("irori-dl", DEFAULT_ACTION), None);
+    }
+
+    #[cfg(feature = "ashpd")]
+    #[test]
+    fn portal_live_tags_evicts_oldest_entries_at_capacity() {
+        let live = portal::PortalLiveTags::default();
+        for i in 0..(portal::MAX_PORTAL_TAGS + 5) {
+            let tag = SharedString::from(format!("irori-{i}"));
+            live.post(&tag, HashMap::new());
+        }
+        assert_eq!(live.len(), portal::MAX_PORTAL_TAGS);
+        assert_eq!(live.resolve_action("irori-0", DEFAULT_ACTION), None);
+        assert_eq!(live.resolve_action("irori-4", DEFAULT_ACTION), None);
+        assert!(live.resolve_action("irori-5", DEFAULT_ACTION).is_some());
+        let newest = format!("irori-{}", portal::MAX_PORTAL_TAGS + 4);
+        assert!(live.resolve_action(&newest, DEFAULT_ACTION).is_some());
     }
 
     /// Talks to the live desktop portal (`org.freedesktop.portal.Notification`).
