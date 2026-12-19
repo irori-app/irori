@@ -1,5 +1,5 @@
 //! How the launch splash looks and moves: the game's hero art under a veil,
-//! its logo, the launch status over a thin bar, and the cancel prompt, laid
+//! its logo, the launch status over a thin bar, and the skip prompt, laid
 //! out as Centred (logo in the middle) or Cinema (bottom-left corner), and
 //! played in along [`super::motion`]'s timeline.
 //!
@@ -25,7 +25,7 @@ use irori_ui::style::{reduce_motion, visible_size};
 use super::super::glyphs::{active_kind, glyph};
 use super::super::{BigPictureView, Colors};
 use super::motion::{self, Span};
-use super::{LaunchSplash, status_line};
+use super::{LaunchSplash, session_clock, status_line};
 use crate::gamepad::GamepadInput;
 use crate::text::store_name;
 
@@ -49,7 +49,7 @@ const CINEMA: Frame = Frame {
 };
 /// Short screens (a Steam Deck at a large scale) get a smaller logo.
 const COMPACT_LOGO: f32 = 0.8;
-/// Where the cancel prompt sits above the bottom edge, in rem.
+/// Where the skip prompt sits above the bottom edge, in rem.
 const CANCEL_BOTTOM: f32 = 3.0;
 
 /// How far into `span` the entry is, `t` into its animation.
@@ -101,14 +101,31 @@ impl BigPictureView {
                 .and_then(|p| p.percent);
             (status_line(live), percent)
         };
-        let bar = enter(
-            launch_bar(frame.bar_w, percent, n, animate, c),
-            ("bp-launch-splash-bar", n),
-            motion::UI_IN,
-            true,
-        );
+        // Once the game runs, the clock takes the store's place and the bar
+        // fades away: there is nothing left to wait for.
+        let playing = splash.is_playing();
+        let detail = match irori_ui::backend(cx).playing_for(&game.id()) {
+            Some(elapsed) if playing => session_clock(elapsed),
+            _ => store_name(game.runner()),
+        };
+        let bar = if playing {
+            launch_bar(frame.bar_w, None, n, false, c)
+                .with_animation(
+                    ("bp-launch-splash-bar-out", n),
+                    Animation::new(motion::FADE_OUT),
+                    |el, t| el.opacity(1.0 - t),
+                )
+                .into_any_element()
+        } else {
+            enter(
+                launch_bar(frame.bar_w, percent, n, animate, c),
+                ("bp-launch-splash-bar", n),
+                motion::UI_IN,
+                true,
+            )
+        };
         let words = enter(
-            status_words(words, store_name(game.runner()), c),
+            status_words(words, detail, c),
             ("bp-launch-splash-words", n),
             motion::UI_IN,
             true,
@@ -155,7 +172,7 @@ impl BigPictureView {
             .child(self.render_splash_art(splash, window, animate, cx))
             .map(|d| veil(d, layout, c))
             .child(content)
-            .child(self.render_splash_cancel(layout, n, c, cx))
+            .child(self.render_splash_skip(layout, n, c, cx))
             .children(gliding);
         Some(if splash.is_leaving() {
             root.with_animation(
@@ -235,7 +252,8 @@ impl BigPictureView {
         (resting, gliding)
     }
 
-    /// The hero art, sharpening from its blurred copy and slowly pushing in.
+    /// The hero art, sharpening from its blurred copy. It holds still: GPUI
+    /// lays images out on whole pixels, so a slow zoom makes the art shake.
     fn render_splash_art(
         &self,
         splash: &LaunchSplash,
@@ -279,22 +297,7 @@ impl BigPictureView {
                 ))
             })
             .child(dim);
-        if !animate {
-            return art.into_any_element();
-        }
-        art.with_animation(
-            ("bp-launch-splash-push", n),
-            Animation::new(motion::push_in()),
-            |el, t| {
-                let k = motion::progress(motion::at(t, motion::push_in()), motion::PUSH_IN);
-                let grow = motion::PUSH_IN_SCALE * k;
-                el.left(relative(-grow / 2.0))
-                    .top(relative(-grow / 2.0))
-                    .w(relative(1.0 + grow))
-                    .h(relative(1.0 + grow))
-            },
-        )
-        .into_any_element()
+        art.into_any_element()
     }
 
     /// A copy of the logo flying from the page header to where the splash
@@ -331,17 +334,17 @@ impl BigPictureView {
             .into_any_element()
     }
 
-    /// "Ⓑ Cancel", with the glyph of the controller in hand (or the key).
-    fn render_splash_cancel(
+    /// "Ⓑ Skip", with the glyph of the controller in hand (or the key).
+    fn render_splash_skip(
         &self,
         layout: LaunchSplashLayout,
         n: u64,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let label = t("bigpicture.hint.cancel");
+        let label = t("bigpicture.hint.skip");
         let prompt = h_flex()
-            .id("bp-launch-splash-cancel")
+            .id("bp-launch-splash-skip")
             .role(Role::Button)
             .aria_label(label.clone())
             .gap_2()
@@ -350,7 +353,7 @@ impl BigPictureView {
             .text_base()
             .child(glyph(GamepadInput::Back, active_kind(cx), c, cx))
             .child(div().text_color(c.foreground.opacity(0.85)).child(label))
-            .on_click(cx.listener(|this, _, _, cx| this.cancel_from_launch_splash(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.skip_launch_splash(cx)));
         let row = h_flex().absolute().left_0().right_0();
         match layout {
             LaunchSplashLayout::Cinema => row.px(rems(3.5)).justify_end(),
@@ -358,7 +361,7 @@ impl BigPictureView {
         }
         .child(prompt)
         .with_animation(
-            ("bp-launch-splash-cancel-in", n),
+            ("bp-launch-splash-skip-in", n),
             Animation::new(motion::entry()),
             |el, t| {
                 let k = entry_at(t, motion::UI_IN);
@@ -411,7 +414,8 @@ fn veil(
     }
 }
 
-/// "Launching  Steam": the live step, then where the game comes from.
+/// "Launching  Steam": the live step, then where the game comes from (or,
+/// once it runs, "Playing  0:07").
 fn status_words(status: SharedString, store: SharedString, c: Colors) -> Div {
     h_flex()
         .gap(rems(0.875))

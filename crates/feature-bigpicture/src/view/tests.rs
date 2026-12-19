@@ -4292,6 +4292,10 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
         });
     };
 
+    // Irori has the screen, as when Play is pressed (test windows start
+    // inactive).
+    view.update(cx, |v, _| v.was_window_active = true);
+
     // A launch that ends without the game running closes it at once.
     open_splash(cx);
     backend
@@ -4303,23 +4307,54 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     wait_for(cx, status_is(None));
     assert!(!splash_open(&view, cx), "a failed launch closes the splash");
 
-    // Playing closes it once the grace period is over.
+    // Playing keeps it, with the session clock, until the game's window
+    // takes the screen from Irori.
     open_splash(cx);
     backend
         .statuses
         .set(&alpha, irori_core::StatusKind::Playing);
     wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
-    assert!(
-        splash_open(&view, cx),
-        "the splash waits for the game's window"
-    );
-    cx.executor()
-        .advance_clock(super::launch_splash::PLAYING_GRACE + Duration::from_millis(50));
+    let playing = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            view.read(cx)
+                .launch_splash
+                .as_ref()
+                .is_some_and(|s| s.is_playing() && !s.is_leaving())
+        })
+    };
+    assert!(playing(cx), "the splash waits for the game's window");
+    cx.executor().advance_clock(Duration::from_secs(30));
     cx.run_until_parked();
+    assert!(playing(cx), "however long the game takes to show");
+    view.update(cx, |v, cx| v.launch_splash_lost_focus(cx));
     assert!(
         !splash_open(&view, cx),
-        "the splash steps aside after the grace"
+        "the game's window taking over ends it"
     );
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+
+    // Losing the screen while the game is still on its way (to its
+    // launcher, say) keeps it; reaching Playing then ends it at once.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Launching);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Launching)));
+    view.update(cx, |v, cx| {
+        v.was_window_active = false;
+        v.launch_splash_lost_focus(cx);
+    });
+    assert!(splash_open(&view, cx), "a launcher's window doesn't end it");
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    assert!(
+        !splash_open(&view, cx),
+        "nothing to cover once the game has the screen"
+    );
+    view.update(cx, |v, _| v.was_window_active = true);
     backend.statuses.clear(&alpha);
     wait_for(cx, status_is(None));
 
@@ -4332,10 +4367,7 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
         .set(&alpha, irori_core::StatusKind::Playing);
     wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
     view.update(cx, |v, cx| v.launch_task_finished(&alpha, true, cx));
-    assert!(
-        splash_open(&view, cx),
-        "a spawned game keeps the grace period"
-    );
+    assert!(splash_open(&view, cx), "a spawned game keeps the splash");
     backend.statuses.clear(&alpha);
     wait_for(cx, status_is(None));
     assert!(!splash_open(&view, cx));
@@ -4362,7 +4394,7 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn b_on_the_splash_cancels_the_launch_and_nothing_else_acts(cx: &mut TestAppContext) {
+fn b_on_the_splash_skips_it_without_cancelling_and_nothing_else_acts(cx: &mut TestAppContext) {
     let (handle, view) = open(cx);
     let backend = cx.read(irori_ui::backend);
     let alpha = GameId::new(Runner::Gog, "a");
@@ -4388,14 +4420,16 @@ fn b_on_the_splash_cancels_the_launch_and_nothing_else_acts(cx: &mut TestAppCont
         });
     })
     .unwrap();
-    assert!(token.is_cancelled(), "B cancels the launch");
-    drop(guard);
-    wait_for(cx, |cx| {
-        view.read(cx)
-            .launch_splash
-            .as_ref()
-            .is_some_and(|s| s.is_leaving())
-    });
+    assert!(!token.is_cancelled(), "B leaves the launch running");
+    assert!(
+        cx.read(|cx| {
+            view.read(cx)
+                .launch_splash
+                .as_ref()
+                .is_some_and(|s| s.is_leaving())
+        }),
+        "B skips the splash"
+    );
 
     // It fades out, ignoring input meanwhile, then is gone.
     cx.update_window(handle, |_, window, cx| {
@@ -4415,6 +4449,7 @@ fn b_on_the_splash_cancels_the_launch_and_nothing_else_acts(cx: &mut TestAppCont
         .advance_clock(super::launch_splash::FADE_OUT + Duration::from_millis(50));
     cx.run_until_parked();
     assert!(cx.read(|cx| view.read(cx).launch_splash.is_none()));
+    drop(guard);
 }
 
 #[gpui_kit::test]

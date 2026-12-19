@@ -91,11 +91,11 @@ impl BigPictureView {
             }
             return;
         }
-        // The launch splash covers everything: B cancels the launch, the
-        // rest would act on screens the user can't see.
+        // The launch splash covers everything: B skips it, the rest would
+        // act on screens the user can't see.
         if self.launch_splash.is_some() {
             if input == GamepadInput::Back {
-                self.cancel_from_launch_splash(cx);
+                self.skip_launch_splash(cx);
             }
             return;
         }

@@ -783,6 +783,7 @@ impl BigPictureView {
                 let active = window.is_window_active();
                 if this.was_window_active && !active {
                     restore_minimized_on_blur(cx);
+                    this.launch_splash_lost_focus(cx);
                 }
                 this.was_window_active = active;
             }),

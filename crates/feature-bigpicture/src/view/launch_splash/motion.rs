@@ -30,13 +30,6 @@ pub(super) const SHARPEN: Span = Span {
 pub(super) const GLIDE: Span = Span { from: 0.4, to: 1.2 };
 /// The status, the bar and the cancel prompt rise in.
 pub(super) const UI_IN: Span = Span { from: 0.9, to: 1.5 };
-/// The slow push-in on the art.
-pub(super) const PUSH_IN: Span = Span {
-    from: 0.35,
-    to: 4.75,
-};
-/// How much larger the art ends up.
-pub(super) const PUSH_IN_SCALE: f32 = 0.045;
 /// How far the status and the prompt rise, in rem (10 px at 1 rem = 16 px).
 pub(super) const RISE_REM: f32 = 0.625;
 /// How dim the art starts, as the opacity of a black layer over it.
@@ -49,14 +42,9 @@ pub(super) const SWEEP_WIDTH: f32 = 0.38;
 /// The fade when the splash leaves.
 pub(crate) const FADE_OUT: Duration = Duration::from_millis(300);
 
-/// Length of the entry, from the press to the last step that isn't the
-/// push-in.
+/// Length of the entry, from the press to the last step.
 pub(super) fn entry() -> Duration {
     Duration::from_secs_f32(UI_IN.to)
-}
-
-pub(super) fn push_in() -> Duration {
-    Duration::from_secs_f32(PUSH_IN.to)
 }
 
 /// Slow start, slow stop, as the mockup's CSS easing.
@@ -95,7 +83,7 @@ mod tests {
 
     #[test]
     fn each_step_starts_and_ends_on_time() {
-        for span in [FADE_IN, SHARPEN, GLIDE, UI_IN, PUSH_IN] {
+        for span in [FADE_IN, SHARPEN, GLIDE, UI_IN] {
             assert_eq!(progress(span.from - 0.1, span), 0.0);
             assert_eq!(progress(span.from, span), 0.0);
             assert!((progress((span.from + span.to) / 2.0, span) - 0.5).abs() < 1e-6);
@@ -105,11 +93,10 @@ mod tests {
     }
 
     #[test]
-    fn the_entry_settles_before_the_push_in_ends() {
+    fn the_entry_ends_with_its_last_step() {
         for span in [FADE_IN, SHARPEN, GLIDE, UI_IN] {
             assert!(span.to <= entry().as_secs_f32(), "{span:?}");
         }
-        assert!(entry() < push_in());
         assert_eq!(at(1.0, entry()), UI_IN.to);
     }
 

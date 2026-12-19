@@ -5,17 +5,22 @@
 //! The splash follows the game's status, not its window (finding a game's
 //! window needs polling and is impossible on GNOME and KDE Plasma under
 //! Wayland). `Launching`, and the busy steps around it such as a save sync or
-//! redistributables, keep it up. `Playing` closes it after [`PLAYING_GRACE`],
-//! so a launcher's window has time to give way to the game's; client-owned
-//! launches (Steam and others) only reach `Playing` once the game's own
-//! process appears (`irori_services` `games/watch_start.rs`). A status that
-//! ends without `Playing` (cancelled, failed) closes it at once. The launch
+//! redistributables, keep it up. `Playing` keeps it too, counting the session
+//! up, until Irori's window loses the screen to the game (an event, not a
+//! poll), B skips it or the game ends; client-owned launches (Steam and
+//! others) only reach `Playing` once the game's own process appears
+//! (`irori_services` `games/watch_start.rs`). A status that ends without
+//! `Playing` (cancelled, failed) closes it at once. The launch
 //! task returns once the game is spawned (the session is followed in the
 //! background), or with an error before or after any status was set; its
 //! end is reported through [`BigPictureView::launch_task_finished`].
 //!
-//! Nothing runs while it is closed: its status subscription, grace timer and
-//! fade-out live in [`LaunchSplash`] and are dropped with it.
+//! B never cancels: once a store's client has the launch, the game opens
+//! anyway and cancelling would only stop Irori following it. Cancelling
+//! stays on the game page.
+//!
+//! Nothing runs while it is closed: its status subscription, session clock
+//! and fade-out live in [`LaunchSplash`] and are dropped with it.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -45,15 +50,15 @@ pub(crate) type LogoSpot = Rc<Cell<Option<Bounds<Pixels>>>>;
 /// Numbers each splash, so its animations start over every time.
 static OPENED: AtomicU64 = AtomicU64::new(0);
 
-/// How long the splash stays once the game is `Playing`, so the game's
-/// window can appear before Big Picture shows through again.
-pub(crate) const PLAYING_GRACE: Duration = Duration::from_millis(1500);
+/// How often the session clock moves on.
+const CLOCK_TICK: Duration = Duration::from_secs(1);
 
 /// What the splash does after the game's status changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SplashStep {
     Stay,
-    CloseAfterGrace,
+    /// The game runs: show the session clock until its window takes over.
+    Playing,
     CloseNow,
 }
 
@@ -62,7 +67,7 @@ pub(crate) enum SplashStep {
 /// status (or one left over from an earlier operation) is expected.
 pub(crate) fn next_step(status: Option<StatusKind>, seen_launch: bool) -> SplashStep {
     match status {
-        Some(StatusKind::Playing) => SplashStep::CloseAfterGrace,
+        Some(StatusKind::Playing) => SplashStep::Playing,
         Some(kind) if kind.is_busy() => SplashStep::Stay,
         _ if seen_launch => SplashStep::CloseNow,
         _ => SplashStep::Stay,
@@ -70,14 +75,26 @@ pub(crate) fn next_step(status: Option<StatusKind>, seen_launch: bool) -> Splash
 }
 
 /// The status line's words for the game's live `status`: the busy step it
-/// is in (with its progress, when known), else "Launching", which is also
-/// what the grace after `Playing` keeps saying.
+/// is in (with its progress, when known, "Playing" once the game runs),
+/// else "Launching".
 pub(crate) fn status_line(status: Option<&GameStatus>) -> SharedString {
     match status {
-        Some(s) if s.kind.is_busy() && s.kind != StatusKind::Playing => {
+        Some(s) if s.kind.is_busy() => {
             status_with_percent(s.kind, s.progress.as_ref().and_then(|p| p.percent))
         }
         _ => status_with_percent(StatusKind::Launching, None),
+    }
+}
+
+/// How long the game has been running, as a clock: "0:07", "12:34",
+/// "1:02:03".
+pub(crate) fn session_clock(elapsed: Duration) -> SharedString {
+    let secs = elapsed.as_secs();
+    let (hours, minutes, seconds) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}").into()
+    } else {
+        format!("{minutes}:{seconds:02}").into()
     }
 }
 
@@ -95,8 +112,8 @@ pub(crate) struct LaunchSplash {
     root_spot: LogoSpot,
     logo_spot: LogoSpot,
     seen_launch: bool,
-    /// The grace timer, once the game is `Playing`.
-    closing: Option<Task<()>>,
+    /// Moves the session clock on, once the game is `Playing`.
+    clock: Option<Task<()>>,
     /// The fade-out, once the splash is on its way out.
     leaving: Option<Task<()>>,
     _statuses: Subscription,
@@ -106,6 +123,11 @@ impl LaunchSplash {
     /// Whether the splash is fading out: the launch is over for it.
     pub(crate) fn is_leaving(&self) -> bool {
         self.leaving.is_some()
+    }
+
+    /// Whether the game runs and the splash shows its session clock.
+    pub(crate) fn is_playing(&self) -> bool {
+        self.clock.is_some()
     }
 }
 
@@ -134,7 +156,7 @@ impl BigPictureView {
             root_spot: LogoSpot::default(),
             logo_spot: LogoSpot::default(),
             seen_launch: false,
-            closing: None,
+            clock: None,
             leaving: None,
             _statuses: subscription,
         });
@@ -143,6 +165,7 @@ impl BigPictureView {
     }
 
     fn follow_launch_status(&mut self, cx: &mut Context<Self>) {
+        let window_active = self.was_window_active;
         let Some(splash) = self.launch_splash.as_mut().filter(|s| !s.is_leaving()) else {
             return;
         };
@@ -158,17 +181,20 @@ impl BigPictureView {
         }
         match next_step(status, splash.seen_launch) {
             SplashStep::Stay => {}
-            SplashStep::CloseAfterGrace => {
-                if splash.closing.is_none() {
-                    splash.closing = Some(cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(PLAYING_GRACE).await;
-                        if this
-                            .update(cx, |this, cx| this.close_launch_splash(cx))
-                            .is_err()
-                        {
-                            tracing::debug!("launch splash: Big Picture closed during the grace");
+            // Irori already lost the screen (to a launcher, then the game):
+            // there is nothing left to cover.
+            SplashStep::Playing if !window_active => self.close_launch_splash(cx),
+            SplashStep::Playing => {
+                if splash.clock.is_none() {
+                    splash.clock = Some(cx.spawn(async move |this, cx| {
+                        loop {
+                            cx.background_executor().timer(CLOCK_TICK).await;
+                            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                                break;
+                            }
                         }
                     }));
+                    cx.notify();
                 }
             }
             SplashStep::CloseNow => self.close_launch_splash(cx),
@@ -203,6 +229,18 @@ impl BigPictureView {
         }
     }
 
+    /// Irori's window lost the screen. Once the game runs, that is the game
+    /// taking over, and the splash is done.
+    pub(super) fn launch_splash_lost_focus(&mut self, cx: &mut Context<Self>) {
+        if self
+            .launch_splash
+            .as_ref()
+            .is_some_and(LaunchSplash::is_playing)
+        {
+            self.close_launch_splash(cx);
+        }
+    }
+
     /// The launch task of `id` returned. A failure closes the splash. A
     /// success means the backend took the launch on: from now on a status
     /// that isn't busy means the launch is over (a game that ran briefly, or
@@ -229,22 +267,17 @@ impl BigPictureView {
         }
     }
 
-    /// B on the splash: cancel the launch while it is being prepared; the
-    /// cleared status then closes the splash. Past that point (the game is
-    /// already `Playing`) there is nothing to cancel, so just step aside.
-    pub(super) fn cancel_from_launch_splash(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self
+    /// B on the splash: step aside and let the launch carry on.
+    pub(super) fn skip_launch_splash(&mut self, cx: &mut Context<Self>) {
+        if self
             .launch_splash
             .as_ref()
-            .filter(|s| !s.is_leaving())
-            .map(|s| s.game.id())
-        else {
+            .is_none_or(LaunchSplash::is_leaving)
+        {
             return;
-        };
-        self.emit_cue(crate::nav_sound::Cue::Back, cx);
-        if !irori_ui::backend(cx).cancel_launch(&id) {
-            self.close_launch_splash(cx);
         }
+        self.emit_cue(crate::nav_sound::Cue::Back, cx);
+        self.close_launch_splash(cx);
     }
 }
 
@@ -272,24 +305,35 @@ mod tests {
     }
 
     #[test]
-    fn playing_closes_it_after_the_grace_period() {
+    fn playing_keeps_it_up_with_the_session_clock() {
         assert_eq!(
             next_step(Some(StatusKind::Playing), false),
-            SplashStep::CloseAfterGrace
+            SplashStep::Playing
         );
         assert_eq!(
             next_step(Some(StatusKind::Playing), true),
-            SplashStep::CloseAfterGrace
+            SplashStep::Playing
         );
+    }
+
+    #[test]
+    fn the_session_clock_reads_like_a_stopwatch() {
+        let at = |secs| session_clock(Duration::from_secs(secs));
+        assert_eq!(at(0), "0:00");
+        assert_eq!(at(7), "0:07");
+        assert_eq!(at(754), "12:34");
+        assert_eq!(at(3723), "1:02:03");
+        assert_eq!(at(36_000), "10:00:00");
     }
 
     #[test]
     fn the_status_line_names_the_step_under_way() {
         let id = GameId::new(irori_core::Runner::Gog, "a");
         let launching = status_line(None);
-        assert_eq!(
+        assert_ne!(
             launching,
-            status_line(Some(&GameStatus::new(id.clone(), StatusKind::Playing)))
+            status_line(Some(&GameStatus::new(id.clone(), StatusKind::Playing))),
+            "a running game says so"
         );
         assert_eq!(
             launching,
