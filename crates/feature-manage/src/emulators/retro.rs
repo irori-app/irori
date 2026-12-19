@@ -384,6 +384,8 @@ impl RetroView {
     }
 }
 
+const RETROACHIEVEMENTS_API_KEY_URL: &str = "https://retroachievements.org/controlpanel.php";
+
 pub(super) fn retroachievements_api_url() -> SharedString {
-    SharedString::new_static(irori_retroachievements_api::API_KEY_URL)
+    SharedString::new_static(RETROACHIEVEMENTS_API_KEY_URL)
 }

@@ -71,31 +71,36 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         irori_gog::GogStore::for_account,
         Some(&GOG),
     );
+    #[cfg(feature = "store-amazon")]
     b.multi(
         irori_amazon::AmazonStore::new,
         irori_amazon::AmazonStore::for_account,
         Some(&AMAZON),
     );
     // Optional stores stay registered so toggling them in Stores Hub works immediately.
+    #[cfg(feature = "store-zoom")]
     b.multi(
         irori_zoom::ZoomStore::new,
         irori_zoom::ZoomStore::for_account,
         Some(&ZOOM),
     );
+    #[cfg(feature = "store-itch")]
     b.multi(
         irori_itch::ItchStore::new,
         irori_itch::ItchStore::for_account,
         None,
     );
+    #[cfg(feature = "store-gamejolt")]
     b.multi(
         irori_gamejolt::GameJoltStore::new,
         irori_gamejolt::GameJoltStore::for_account,
         None,
     );
     // Microsoft Store games play only on Linux here; Windows has the Xbox app.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "store-xbox"))]
     b.single(irori_xbox::XboxStore::new, Some(&XBOX));
     b.single(irori_steam::SteamStore::new, Some(&STEAM));
+    #[cfg(feature = "store-psn")]
     b.single(irori_psn::PsnStore::new, None);
     b.single(irori_launchers::LaunchersStore::new, Some(&LAUNCHERS));
     b.single(irori_emulation::EmulationStore::new, Some(&EMULATION));
@@ -107,9 +112,11 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
 
 pub static EPIC: OnceCell<Arc<MultiAccountStore<irori_epic::EpicStore>>> = OnceCell::new();
 pub static GOG: OnceCell<Arc<MultiAccountStore<irori_gog::GogStore>>> = OnceCell::new();
+#[cfg(feature = "store-amazon")]
 pub static AMAZON: OnceCell<Arc<MultiAccountStore<irori_amazon::AmazonStore>>> = OnceCell::new();
+#[cfg(feature = "store-zoom")]
 pub static ZOOM: OnceCell<Arc<MultiAccountStore<irori_zoom::ZoomStore>>> = OnceCell::new();
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "store-xbox"))]
 pub static XBOX: OnceCell<Arc<irori_xbox::XboxStore>> = OnceCell::new();
 pub static STEAM: OnceCell<Arc<irori_steam::SteamStore>> = OnceCell::new();
 pub static LAUNCHERS: OnceCell<Arc<irori_launchers::LaunchersStore>> = OnceCell::new();
@@ -436,14 +443,66 @@ pub fn install_sideload_bridge(backend: &irori_services::Backend) {
     }
 }
 
+/// Narrow LaunchBox storage bridge exposing `EmulationStore` to `irori-settings`
+/// without a compile-time dependency on `irori-emulation`.
+struct LaunchBoxStoreImpl(Arc<irori_emulation::EmulationStore>);
+
+impl irori_settings::LaunchBoxStore for LaunchBoxStoreImpl {
+    fn launchbox_stored(&self) -> irori_settings::BoxFuture<'_, Option<u64>> {
+        Box::pin(self.0.launchbox_stored())
+    }
+
+    fn remove_launchbox(&self) -> irori_settings::BoxFuture<'_, anyhow::Result<()>> {
+        Box::pin(self.0.remove_launchbox())
+    }
+}
+
+/// Wrap `EmulationStore` in the narrow `LaunchBoxStore` trait for `irori-settings`.
+pub fn launchbox_store(
+    store: Arc<irori_emulation::EmulationStore>,
+) -> Arc<dyn irori_settings::LaunchBoxStore> {
+    Arc::new(LaunchBoxStoreImpl(store))
+}
+
+#[cfg(all(target_os = "linux", feature = "store-xbox"))]
+struct XboxAccountStoreImpl(Arc<irori_xbox::XboxStore>);
+
+#[cfg(all(target_os = "linux", feature = "store-xbox"))]
+impl irori_manage::XboxAccountStore for XboxAccountStoreImpl {
+    fn signed_in(&self) -> bool {
+        self.0.signed_in()
+    }
+
+    fn profile(&self) -> irori_manage::BoxFuture<'_, anyhow::Result<serde_json::Value>> {
+        Box::pin(self.0.profile())
+    }
+
+    fn offline_pc(
+        &self,
+        set: Option<bool>,
+    ) -> irori_manage::BoxFuture<'_, anyhow::Result<serde_json::Value>> {
+        Box::pin(self.0.offline_pc(set))
+    }
+}
+
+/// Wrap `XboxStore` in the narrow `XboxAccountStore` trait for `irori-manage`.
+#[cfg(all(target_os = "linux", feature = "store-xbox"))]
+pub fn xbox_account_store(
+    store: Arc<irori_xbox::XboxStore>,
+) -> Arc<dyn irori_manage::XboxAccountStore> {
+    Arc::new(XboxAccountStoreImpl(store))
+}
+
 /// A store crate's Heroic import entry point.
 pub type ImportFn = fn(&std::path::Path) -> anyhow::Result<()>;
 
-/// Every store's Heroic import, with its display name.
-pub const HEROIC_IMPORTS: [(&str, ImportFn); 5] = [
+/// Every compiled store's Heroic import, with its display name.
+pub const HEROIC_IMPORTS: &[(&str, ImportFn)] = &[
     ("Epic Games", irori_epic::import_from_heroic),
     ("GOG", irori_gog::import_from_heroic),
+    #[cfg(feature = "store-amazon")]
     ("Amazon Games", irori_amazon::import_from_heroic),
+    #[cfg(feature = "store-zoom")]
     ("ZOOM Platform", irori_zoom::import_from_heroic),
     ("Added manually", irori_sideload::import_from_heroic),
 ];
@@ -461,7 +520,7 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
         tracing::info!("importing from Heroic's folder {}", dir.display());
         let mut summary = ImportSummary::default();
         let imports = HEROIC_IMPORTS;
-        for (name, import) in imports {
+        for &(name, import) in imports {
             let d = dir.clone();
             match irori_core::task::spawn_blocking(move || import(&d)).await? {
                 Ok(()) => summary.stores.push(name.to_string()),

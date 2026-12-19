@@ -87,7 +87,7 @@ pub use game_view::{GameSection, GameSettingsView};
 pub use i18n::CATALOGS;
 pub use logs::{LogViewer, LogsHubView};
 pub use setup_card::setup_card;
-pub use stores::{install_emulation_store, install_store_handles};
+pub use stores::{BoxFuture, LaunchBoxStore, install_emulation_store, install_store_handles};
 pub use view::{SettingsMemory, SettingsSection, SettingsView};
 pub use winetricks::clear_catalog_cache as clear_winetricks_cache;
 

@@ -16,12 +16,9 @@
     "irori-launchers",
     "irori-recomp",
     "irori-recomp-api",
-    "irori-retroachievements-api",
-    "irori-steam",
-    "irori-xbox"
+    "irori-steam"
   ],
   "crates/feature-settings": [
-    "irori-emulation",
     "irori-steam"
   ]
 }
