@@ -346,12 +346,15 @@ pub fn flatpak_spawn(spec: CommandSpec, watch_bus: bool) -> CommandSpec {
     wrapped.arg(spec.program).args(spec.args)
 }
 
-/// Where the host (or Flatpak runtime when host-spawn is unavailable) finds
-/// `name` (a name looked up on `PATH`, or a path that must be an executable
-/// file). `None` when it has none.
+/// Where the host finds the program `name` (a name looked up on `PATH`, or
+/// a path that must be an executable file). `None` when it has none or when
+/// running inside a Flatpak without `org.freedesktop.Flatpak` host-spawn access.
 pub async fn find_program(name: &str) -> Option<PathBuf> {
-    if !is_flatpak() || !can_spawn_host().await {
+    if !is_flatpak() {
         return which::which(name).ok();
+    }
+    if !can_spawn_host().await {
+        return None;
     }
     let spec = flatpak_spawn(
         CommandSpec::new("sh").args(["-c", r#"command -v "$1""#, "sh", name]),
@@ -367,6 +370,16 @@ pub async fn find_program(name: &str) -> Option<PathBuf> {
         .map(str::trim)
         .find(|line| line.starts_with('/'))
         .map(PathBuf::from)
+}
+
+/// Like [`find_program`], but falls back to the Flatpak runtime's own `PATH`
+/// when host-spawn is unavailable. Pair with [`preferred_command`] for tools
+/// shipped inside the runtime (such as `pactl`).
+pub async fn find_preferred_program(name: &str) -> Option<PathBuf> {
+    if !is_flatpak() || !can_spawn_host().await {
+        return which::which(name).ok();
+    }
+    find_program(name).await
 }
 
 /// Whether the Flatpak app `id` is installed on the host, for this user or
