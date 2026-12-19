@@ -87,9 +87,9 @@ pub enum ShellCommand {
     Quit,
     Launch(GameId),
     BigPicture,
-    Args(Vec<String>),
+    Args(Vec<String>, Option<String>),
     /// Arguments of an invocation that waits for the session it asks for.
-    Wait(Vec<String>, Arc<instance::Waiter>),
+    Wait(Vec<String>, Arc<instance::Waiter>, Option<String>),
     /// The program waiting for Big Picture went away.
     LeaveBigPicture,
     /// Save a clip of the replay buffer.
@@ -232,10 +232,12 @@ fn main() -> Result<()> {
     let (tx, rx) = mpsc::unbounded::<ShellCommand>();
     {
         let tx = tx.clone();
-        instance::serve(listener, backend.runtime().handle(), move |args, waiter| {
-            let command = match waiter {
-                Some(waiter) => ShellCommand::Wait(args, Arc::new(waiter)),
-                None => ShellCommand::Args(args),
+        instance::serve(listener, backend.runtime().handle(), move |received| {
+            let command = match received.waiter {
+                Some(waiter) => {
+                    ShellCommand::Wait(received.args, Arc::new(waiter), received.activation_token)
+                }
+                None => ShellCommand::Args(received.args, received.activation_token),
             };
             let _ = tx.unbounded_send(command);
         })?;
@@ -244,7 +246,7 @@ fn main() -> Result<()> {
     let application = gpui_kit::application().with_assets(icons::IroriAssets);
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
-        let _ = url_tx.unbounded_send(ShellCommand::Args(urls));
+        let _ = url_tx.unbounded_send(ShellCommand::Args(urls, None));
     });
     let reopen_tx = tx.clone();
     application.on_reopen(move |_| {
@@ -664,6 +666,27 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
 }
 
+/// Installs a forwarded Wayland `xdg-activation` token around window opening
+/// or activation on Linux and restores any previous token afterwards.
+fn with_activation_token<R>(token: Option<String>, f: impl FnOnce() -> R) -> R {
+    #[cfg(target_os = "linux")]
+    {
+        struct Restore(Option<String>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let _ = gpui_linux::replace_activation_token(self.0.take());
+            }
+        }
+        let _restore = token.map(|tok| Restore(gpui_linux::replace_activation_token(Some(tok))));
+        f()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = token;
+        f()
+    }
+}
+
 fn listen(
     mut rx: mpsc::UnboundedReceiver<ShellCommand>,
     tx: mpsc::UnboundedSender<ShellCommand>,
@@ -681,20 +704,24 @@ fn listen(
                 ShellCommand::BigPicture => open_route(&app, Route::BigPicture, cx),
                 ShellCommand::SaveClip => irori_ui::backend(cx).save_clip(),
                 ShellCommand::QuickLaunch => quick_launch::toggle(cx),
-                ShellCommand::Wait(args, waiter) => {
-                    waiting::serve(&Cli::parse(args), waiter, &app, tx.clone(), cx)
+                ShellCommand::Wait(args, waiter, activation_token) => {
+                    with_activation_token(activation_token, || {
+                        waiting::serve(&Cli::parse(args), waiter, &app, tx.clone(), cx);
+                    });
                 }
                 ShellCommand::LeaveBigPicture => {
                     if nav::navigator(cx).read(cx).current() == &Route::BigPicture {
                         irori_bigpicture::exit_big_picture(cx);
                     }
                 }
-                ShellCommand::Args(args) => {
+                ShellCommand::Args(args, activation_token) => {
                     let cli = Cli::parse(args);
-                    if !cli.has_request() {
-                        open_main_window(&app, cx);
-                    }
-                    handle_cli(&cli, &app, cx);
+                    with_activation_token(activation_token, || {
+                        if !cli.has_request() {
+                            open_main_window(&app, cx);
+                        }
+                        handle_cli(&cli, &app, cx);
+                    });
                 }
             });
         }

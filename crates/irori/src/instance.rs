@@ -41,6 +41,17 @@ struct Invocation {
     /// What Steam set for a waiting sender it started (its overlay).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     steam: Option<SteamLaunch>,
+    /// Wayland `XDG_ACTIVATION_TOKEN` from the second instance's environment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activation_token: Option<String>,
+}
+
+/// Forwarded invocation received by the running primary instance.
+#[derive(Debug)]
+pub struct Received {
+    pub args: Vec<String>,
+    pub waiter: Option<Waiter>,
+    pub activation_token: Option<String>,
 }
 
 /// Who started a waiting invocation, as far as the game cares: the
@@ -183,8 +194,30 @@ fn private_open_options(read: bool, truncate: bool) -> OpenOptions {
     options
 }
 
+fn caller_activation_token() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var("XDG_ACTIVATION_TOKEN")
+            .ok()
+            .filter(|t| !t.trim().is_empty())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 /// `waiting` is `Some` for a waiting instance, with who started it.
 fn acquire_in(dir: &Path, args: &[String], waiting: Option<Caller>) -> Result<Acquired> {
+    acquire_in_with_token(dir, args, waiting, caller_activation_token())
+}
+
+fn acquire_in_with_token(
+    dir: &Path,
+    args: &[String],
+    waiting: Option<Caller>,
+    activation_token: Option<String>,
+) -> Result<Acquired> {
     let wait = waiting.is_some();
     std::fs::create_dir_all(dir)?;
     let lock = private_open_options(true, false).open(dir.join("instance.lock"))?;
@@ -224,6 +257,7 @@ fn acquire_in(dir: &Path, args: &[String], waiting: Option<Caller>) -> Result<Ac
                             wait,
                             stream: waiting.as_ref().and_then(|c| c.stream.clone()),
                             steam: waiting.as_ref().and_then(|c| c.steam.clone()),
+                            activation_token: activation_token.clone(),
                         };
                         stream.write_all(&serde_json::to_vec(&invocation)?)?;
                         if wait {
@@ -251,10 +285,7 @@ fn acquire_in(dir: &Path, args: &[String], waiting: Option<Caller>) -> Result<Ac
     bail!("Another Irori instance is starting or is not responding")
 }
 
-async fn receive_async(
-    mut stream: tokio::net::TcpStream,
-    token: &str,
-) -> Option<(Vec<String>, Option<Waiter>)> {
+async fn receive_async(mut stream: tokio::net::TcpStream, token: &str) -> Option<Received> {
     // One deadline for the whole message: connections are served one at a
     // time, and a client trickling bytes must not hold up the links behind it.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -296,13 +327,17 @@ async fn receive_async(
     } else {
         None
     };
-    Some((invocation.args, waiter))
+    Some(Received {
+        args: invocation.args,
+        waiter,
+        activation_token: invocation.activation_token.filter(|t| !t.trim().is_empty()),
+    })
 }
 
 pub fn serve(
     instance: Instance,
     runtime: &tokio::runtime::Handle,
-    on_args: impl Fn(Vec<String>, Option<Waiter>) + Send + 'static,
+    on_received: impl Fn(Received) + Send + 'static,
 ) -> Result<()> {
     instance
         .listener
@@ -318,8 +353,8 @@ pub fn serve(
     runtime.spawn(async move {
         let _lock = lock;
         while let Ok((stream, _)) = listener.accept().await {
-            if let Some((args, waiter)) = receive_async(stream, &token).await {
-                on_args(args, waiter);
+            if let Some(received) = receive_async(stream, &token).await {
+                on_received(received);
             }
         }
     });
@@ -334,7 +369,7 @@ pub fn release() {}
 mod tests {
     use super::*;
 
-    fn receive(stream: TcpStream, token: &str) -> Option<(Vec<String>, Option<Waiter>)> {
+    fn receive(stream: TcpStream, token: &str) -> Option<Received> {
         stream.set_nonblocking(true).unwrap();
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -359,9 +394,9 @@ mod tests {
             acquire_in(dir.path(), &args, None).unwrap(),
             Acquired::Forwarded(Forwarded::Sent)
         ));
-        let (received, waiter) = worker.join().unwrap();
-        assert_eq!(received, args);
-        assert!(waiter.is_none());
+        let received = worker.join().unwrap();
+        assert_eq!(received.args, args);
+        assert!(received.waiter.is_none());
         assert!(matches!(
             acquire_in(dir.path(), &[], None).unwrap(),
             Acquired::Primary(_)
@@ -398,12 +433,12 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let _lock = primary._lock;
             let (stream, _) = primary.listener.accept().unwrap();
-            let (args, waiter) = receive(stream, &primary.token).unwrap();
-            let waiter = waiter.unwrap();
+            let received = receive(stream, &primary.token).unwrap();
+            let waiter = received.waiter.unwrap();
             assert_eq!(waiter.client(), Some(&deck()));
             assert_eq!(waiter.steam(), Some(&overlay()));
             waiter.finish(Some("Hades isn't installed"));
-            args
+            received.args
         });
         let args = vec!["--launch".into(), "gog/1".into(), "--wait".into()];
         let Acquired::Forwarded(Forwarded::Waiting(stream)) = acquire_in(
@@ -428,9 +463,9 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let _lock = primary._lock;
             let (stream, _) = primary.listener.accept().unwrap();
-            let (_, waiter) = receive(stream, &primary.token).unwrap();
+            let received = receive(stream, &primary.token).unwrap();
             // Returns once the waiter is gone; a hang here fails the test.
-            waiter.unwrap().wait_for_hangup();
+            received.waiter.unwrap().wait_for_hangup();
         });
         let Acquired::Forwarded(Forwarded::Waiting(stream)) = acquire_in(
             dir.path(),
@@ -456,7 +491,7 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let _lock = primary._lock;
             let (stream, _) = primary.listener.accept().unwrap();
-            receive(stream, &primary.token).unwrap().0
+            receive(stream, &primary.token).unwrap().args
         });
         assert!(forward_in(dir.path(), &args).unwrap());
         assert_eq!(worker.join().unwrap(), args);
@@ -484,8 +519,8 @@ mod tests {
             .build()
             .unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        serve(primary, rt.handle(), move |args, waiter| {
-            let _ = tx.send((args, waiter));
+        serve(primary, rt.handle(), move |received| {
+            let _ = tx.send(received);
         })
         .unwrap();
 
@@ -497,15 +532,25 @@ mod tests {
         let mut ack = [0u8; 1];
         assert!(bad.read_exact(&mut ack).is_err());
 
-        // Normal deep-link / argument forwarding succeeds.
+        // Normal deep-link / argument forwarding succeeds, carrying any activation token.
         let deep_link = vec!["irori://launch/gog/42".to_string()];
         assert!(matches!(
-            acquire_in(dir.path(), &deep_link, None).unwrap(),
+            acquire_in_with_token(
+                dir.path(),
+                &deep_link,
+                None,
+                Some("wayland-token-123".to_string())
+            )
+            .unwrap(),
             Acquired::Forwarded(Forwarded::Sent)
         ));
-        let (received, waiter) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert_eq!(received, deep_link);
-        assert!(waiter.is_none());
+        let received = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(received.args, deep_link);
+        assert!(received.waiter.is_none());
+        assert_eq!(
+            received.activation_token.as_deref(),
+            Some("wayland-token-123")
+        );
 
         // Waiting invocation stays open until the running instance calls finish().
         let wait_args = vec!["--launch".to_string(), "gog/42".to_string()];
@@ -520,11 +565,26 @@ mod tests {
         .unwrap() else {
             panic!("expected waiting stream");
         };
-        let (received, waiter) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert_eq!(received, wait_args);
-        let waiter = waiter.unwrap();
+        let received = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(received.args, wait_args);
+        let waiter = received.waiter.unwrap();
         assert_eq!(waiter.client(), Some(&deck()));
         waiter.finish(None);
         assert_eq!(read_outcome(stream), Ok(()));
+    }
+
+    #[test]
+    fn invocation_json_keeps_backwards_compatibility_without_activation_token() {
+        let legacy: Invocation =
+            serde_json::from_str(r#"{"token":"abc","args":["--quick-launch"]}"#).unwrap();
+        assert_eq!(legacy.token, "abc");
+        assert_eq!(legacy.args, vec!["--quick-launch"]);
+        assert!(legacy.activation_token.is_none());
+
+        let with_token: Invocation = serde_json::from_str(
+            r#"{"token":"abc","args":["--quick-launch"],"activation_token":"tok-9"}"#,
+        )
+        .unwrap();
+        assert_eq!(with_token.activation_token.as_deref(), Some("tok-9"));
     }
 }

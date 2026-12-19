@@ -204,3 +204,43 @@ Now:
   constant.
 - `LinuxPlatform::{read,write,delete}_credentials` return
   `Task::ready(Err(anyhow!("credentials unsupported")))`.
+
+### Wayland `wp_presentation` frame pacing (`src/linux/wayland/client.rs`, `src/linux/wayland/window.rs`)
+
+Backport of upstream Zed PR #65013 (`https://github.com/zed-industries/zed/pull/65013`,
+Apache-2.0). Compositors that apply a commit only after the buffer finishes
+rendering (KWin, Mutter, and Smithay-based compositors such as COSMIC) hold
+the `wl_surface.frame` callback until that repaint completes, so a missed
+repaint delays the next tick by a full refresh and halves the frame rate.
+
+Now:
+
+- `Globals` binds `wp_presentation` (`1..=2`) and dispatches
+  `wp_presentation_feedback::Event::Presented` to record the compositor's
+  reported `refresh_interval`.
+- `WaylandWindowStatePtr::complete_frame` arms a one-shot calloop refresh timer
+  at `tick_started_at + 1.25 * refresh_interval` (`FrameLoop::AwaitingCallbackUntil`)
+  when `refresh_interval` is known, while `FrameCallback::PendingBehindNewerFrame`
+  parks hidden/occluded windows in `AwaitingCallback` so they never spin.
+- Existing `Suspended` VRAM-release handling resets `frame_callback` to
+  `FrameCallback::None` and parks `FrameLoop::Parked`, cancelling any pending
+  refresh timer. Drop this patch once upstream `gpui-pre-linux` includes PR #65013.
+
+### Replaceable Wayland `xdg-activation` token (`src/gpui_linux.rs`, `src/linux.rs`, `src/linux/{platform,display_connection}.rs`, `src/linux/wayland/{client,window}.rs`)
+
+Upstream reads `XDG_ACTIVATION_TOKEN` only once at process start. When a second
+Irori process forwards a deep link, tray raise, or `--quick-launch` request to
+the running instance over loopback IPC on Wayland (notably GNOME/Mutter), the
+running instance has no activation token for the new or existing window, so the
+compositor leaves it unfocused behind the active application.
+
+Now:
+
+- `linux_platform` records a thread-local `Weak<LinuxPlatform>` and exports
+  `replace_activation_token(token: Option<String>) -> Option<String>` from the
+  crate root, swapping `WaylandClientState::startup_activation_token` (returning
+  `None` on X11 or headless sessions).
+- Opening a new Wayland window consumes the token as before, and
+  `WaylandWindow::activate` also consumes it first before falling back to a
+  self-issued attention token, so raising an already-open window uses the
+  caller's token too.

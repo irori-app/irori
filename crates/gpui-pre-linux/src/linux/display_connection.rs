@@ -186,6 +186,15 @@ impl DisplayConnection {
         dispatch!(self, connection => connection.read_from_primary(), headless => None)
     }
 
+    pub(crate) fn replace_activation_token(&self, token: Option<String>) -> Option<String> {
+        #[cfg(feature = "wayland")]
+        if let DisplayConnection::Wayland(connection) = self {
+            return connection.replace_activation_token(token);
+        }
+        let _ = token;
+        None
+    }
+
     pub(crate) fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         dispatch!(self, connection => connection.read_from_clipboard(), headless => None)
     }
