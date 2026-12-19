@@ -8,6 +8,8 @@ mod link;
 mod list;
 mod nexus;
 mod render;
+#[cfg(test)]
+mod tests;
 mod thunderstore;
 mod workshop;
 
@@ -395,7 +397,7 @@ impl ModsPanel {
     }
 
     fn open_nexus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        nexus::open_nexus_dialog(cx.entity(), window, cx);
+        nexus::open_nexus_dialog(cx.entity(), self.id.clone(), window, cx);
     }
 
     fn workshop_panel(
@@ -414,10 +416,6 @@ impl ModsPanel {
     pub(super) fn ensure_workshop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.workshop_panel(window, cx)
             .update(cx, |ws, cx| ws.ensure_loaded(window, cx));
-    }
-
-    pub(super) fn id(&self) -> &GameId {
-        &self.id
     }
 
     pub(super) fn view(&self) -> Option<&Arc<ModsView>> {
