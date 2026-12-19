@@ -50,6 +50,7 @@ class DistroPackagingTests(unittest.TestCase):
         self.assertIn("cargo build --offline --locked --release -p irori -p irori-sign-in -p irori-session", spec)
         self.assertIn("desktop-file-validate %{buildroot}%{_datadir}/applications/irori.desktop", spec)
         self.assertIn("appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml", spec)
+        self.assertIn("find vendor -type f -name '*.rs' -exec chmod a-x {} +", spec)
         self.assertIn("%package sign-in", spec)
         self.assertIn("%package session", spec)
         self.assertNotIn("target-cpu=native", spec)

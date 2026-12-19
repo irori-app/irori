@@ -48,8 +48,9 @@ BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 
 # Runtime dlopen and icon-theme dependencies not captured by ELF DT_NEEDED.
+# Use the SONAME provide for libwayland-client so rpmlint accepts it.
 Requires:       hicolor-icon-theme
-Requires:       libwayland-client
+Requires:       libwayland-client.so.0()(64bit)
 Requires:       vulkan-loader
 
 # Keep WebKitGTK optional: Irori falls back to the system browser when
@@ -87,6 +88,10 @@ Picture mode without starting a full desktop environment.
 %prep
 %autosetup -n irori-%{version}
 tar --zstd -xf %{SOURCE1}
+# Some vendored crates (e.g. brotli, ash) ship .rs files with +x bits;
+# brp-mangle-shebangs otherwise mistakes `#![...]` attributes in debugsource
+# for invalid Unix shebangs.
+find vendor -type f -name '*.rs' -exec chmod a-x {} +
 
 %build
 export CARGO_HOME="$PWD/.cargo-home"
