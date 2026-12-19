@@ -45,6 +45,13 @@ impl Backend {
         if interactive {
             let b = self.clone();
             self.spawn(async move { b.back_up_before_update().await });
+            self.spawn_blocking(|| {
+                let removed =
+                    irori_core::json_store::sweep_stale_temps_for_paths(irori_core::Paths::get());
+                if removed > 0 {
+                    tracing::debug!(removed, "removed orphaned json_store temp files");
+                }
+            });
         }
 
         // Subscribe before spawning store init so early startup events are never missed.
