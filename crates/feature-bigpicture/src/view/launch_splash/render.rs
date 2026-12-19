@@ -25,7 +25,7 @@ use irori_ui::style::{reduce_motion, visible_size};
 use super::super::glyphs::{active_kind, glyph};
 use super::super::{BigPictureView, Colors};
 use super::motion::{self, Span};
-use super::{LaunchSplash, session_clock, status_line};
+use super::{LaunchSplash, status_line};
 use crate::gamepad::GamepadInput;
 use crate::text::store_name;
 
@@ -101,31 +101,14 @@ impl BigPictureView {
                 .and_then(|p| p.percent);
             (status_line(live), percent)
         };
-        // Once the game runs, the clock takes the store's place and the bar
-        // fades away: there is nothing left to wait for.
-        let playing = splash.is_playing();
-        let detail = match irori_ui::backend(cx).playing_for(&game.id()) {
-            Some(elapsed) if playing => session_clock(elapsed),
-            _ => store_name(game.runner()),
-        };
-        let bar = if playing {
-            launch_bar(frame.bar_w, None, n, false, c)
-                .with_animation(
-                    ("bp-launch-splash-bar-out", n),
-                    Animation::new(motion::FADE_OUT),
-                    |el, t| el.opacity(1.0 - t),
-                )
-                .into_any_element()
-        } else {
-            enter(
-                launch_bar(frame.bar_w, percent, n, animate, c),
-                ("bp-launch-splash-bar", n),
-                motion::UI_IN,
-                true,
-            )
-        };
+        let bar = enter(
+            launch_bar(frame.bar_w, percent, n, animate, c),
+            ("bp-launch-splash-bar", n),
+            motion::UI_IN,
+            true,
+        );
         let words = enter(
-            status_words(words, detail, c),
+            status_words(words, store_name(game.runner()), c),
             ("bp-launch-splash-words", n),
             motion::UI_IN,
             true,
@@ -414,8 +397,7 @@ fn veil(
     }
 }
 
-/// "Launching  Steam": the live step, then where the game comes from (or,
-/// once it runs, "Playing  0:07").
+/// "Launching  Steam": the live step, then where the game comes from.
 fn status_words(status: SharedString, store: SharedString, c: Colors) -> Div {
     h_flex()
         .gap(rems(0.875))

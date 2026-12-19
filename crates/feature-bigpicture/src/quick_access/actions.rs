@@ -7,8 +7,8 @@ use irori_ui::models;
 
 use super::media::{MediaCmd, spawn_media_cmd};
 use super::{
-    QuickRow, QuickTab, step_confirm_button, step_glyph_style, step_remap_profile,
-    step_startup_intro,
+    QuickRow, QuickTab, step_confirm_button, step_glyph_style, step_launch_splash,
+    step_remap_profile, step_startup_intro,
 };
 use crate::gamepad;
 use crate::model::{GameAction, MenuItem, step_scale, step_sounds};
@@ -94,7 +94,7 @@ impl BigPictureView {
                 }
                 rows.extend([QuickRow::AudioOutput, QuickRow::AudioNavSounds]);
                 if running.is_empty() {
-                    rows.push(QuickRow::AudioStartupIntro);
+                    rows.extend([QuickRow::AudioStartupIntro, QuickRow::AudioLaunchSplash]);
                 }
                 rows
             }
@@ -168,6 +168,7 @@ impl BigPictureView {
             ),
             QuickRow::AudioNavSounds
             | QuickRow::AudioStartupIntro
+            | QuickRow::AudioLaunchSplash
             | QuickRow::GlyphStyle
             | QuickRow::ConfirmButton
             | QuickRow::GameRemapProfile => self.open_picker(
@@ -175,6 +176,7 @@ impl BigPictureView {
                     row: match row {
                         QuickRow::AudioNavSounds => QuickChoiceRow::NavSounds,
                         QuickRow::AudioStartupIntro => QuickChoiceRow::StartupIntro,
+                        QuickRow::AudioLaunchSplash => QuickChoiceRow::LaunchSplash,
                         QuickRow::GlyphStyle => QuickChoiceRow::GlyphStyle,
                         QuickRow::ConfirmButton => QuickChoiceRow::ConfirmButton,
                         _ => QuickChoiceRow::GameRemapProfile,
@@ -283,6 +285,7 @@ impl BigPictureView {
             QuickRow::Menu(MenuItem::Sounds(_))
             | QuickRow::AudioNavSounds
             | QuickRow::AudioStartupIntro
+            | QuickRow::AudioLaunchSplash
             | QuickRow::GlyphStyle
             | QuickRow::ConfirmButton
             | QuickRow::HidePointer
@@ -298,6 +301,10 @@ impl BigPictureView {
                     QuickRow::AudioStartupIntro => {
                         app.big_picture.startup_intro =
                             step_startup_intro(app.big_picture.startup_intro, step);
+                    }
+                    QuickRow::AudioLaunchSplash => {
+                        app.big_picture.launch_splash =
+                            step_launch_splash(app.big_picture.launch_splash, step);
                     }
                     QuickRow::GlyphStyle => {
                         app.controller.glyphs = step_glyph_style(app.controller.glyphs, step);

@@ -4307,8 +4307,7 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     wait_for(cx, status_is(None));
     assert!(!splash_open(&view, cx), "a failed launch closes the splash");
 
-    // Playing keeps it, with the session clock, until the game's window
-    // takes the screen from Irori.
+    // Playing keeps it until the game's window takes the screen from Irori.
     open_splash(cx);
     backend
         .statuses
@@ -4325,12 +4324,26 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     assert!(playing(cx), "the splash waits for the game's window");
     cx.executor().advance_clock(Duration::from_secs(30));
     cx.run_until_parked();
-    assert!(playing(cx), "however long the game takes to show");
+    assert!(playing(cx), "while the game's window is on its way");
     view.update(cx, |v, cx| v.launch_splash_lost_focus(cx));
     assert!(
         !splash_open(&view, cx),
         "the game's window taking over ends it"
     );
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+
+    // With no word that Irori lost the screen, it gives up after the cap.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    assert!(playing(cx));
+    cx.executor()
+        .advance_clock(super::launch_splash::PLAYING_CAP + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(!splash_open(&view, cx), "the cap ends it");
     backend.statuses.clear(&alpha);
     wait_for(cx, status_is(None));
 
@@ -4473,4 +4486,59 @@ fn with_reduced_motion_the_splash_leaves_at_once(cx: &mut TestAppContext) {
         cx.read(|cx| view.read(cx).launch_splash.is_none()),
         "no fade-out to wait for"
     );
+}
+
+#[gpui_kit::test]
+fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
+    use crate::quick_access::{QuickRow, QuickTab};
+    use irori_core::big_picture_prefs::LaunchSplashLayout;
+    let (handle, view) = open(cx);
+    view.update(cx, |v, _| v.quick_tab = QuickTab::Audio);
+    let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
+    let intro = rows.iter().position(|r| *r == QuickRow::AudioStartupIntro);
+    let splash = rows.iter().position(|r| *r == QuickRow::AudioLaunchSplash);
+    assert_eq!(splash, intro.map(|i| i + 1), "right under the boot intro");
+
+    let layout = |cx: &TestAppContext| {
+        cx.read(|cx| models(cx).settings.read(cx).app.big_picture.launch_splash)
+    };
+    assert_eq!(
+        layout(cx),
+        LaunchSplashLayout::Centred,
+        "centred by default"
+    );
+    for (step, expected) in [
+        (1, LaunchSplashLayout::Cinema),
+        (1, LaunchSplashLayout::Off),
+        (1, LaunchSplashLayout::Centred),
+        (-1, LaunchSplashLayout::Off),
+    ] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.change_quick_row(QuickRow::AudioLaunchSplash, step, window, cx);
+            });
+        })
+        .unwrap();
+        // Saved in the background, then read back through the models.
+        wait_for(cx, |cx| {
+            models(cx).settings.read(cx).app.big_picture.launch_splash == expected
+        });
+    }
+
+    // Confirm opens the list of the three choices instead.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_quick_row(QuickRow::AudioLaunchSplash, window, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let kind = view.read(cx).picker.as_ref().map(|p| p.kind.clone());
+        assert_eq!(
+            kind,
+            Some(super::picker::PickerKind::QuickChoice {
+                row: super::picker::QuickChoiceRow::LaunchSplash,
+            })
+        );
+    });
 }

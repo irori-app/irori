@@ -2,13 +2,15 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
+use irori_core::big_picture_prefs::BigPicturePrefs;
 use irori_core::{GlobalHudMode, HudPreset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::media::active_media_player;
 use super::{
-    QuickRow, confirm_button_label, glyph_style_label, nav_sounds_label, startup_intro_value_key,
+    QuickRow, confirm_button_label, glyph_style_label, launch_splash_value_key, nav_sounds_label,
+    startup_intro_value_key,
 };
 use crate::model::MenuItem;
 use crate::view::BigPictureView;
@@ -97,6 +99,25 @@ fn danger_spec(id: String, icon: IconName, label: SharedString) -> RowSpec {
         danger: true,
         ..spec(id, icon, label, QuickAccessory::None)
     }
+}
+
+/// The rows on how Big Picture presents itself: its boot intro and the
+/// splash while a game launches.
+fn presentation_spec(row: &QuickRow, prefs: &BigPicturePrefs) -> RowSpec {
+    if *row == QuickRow::AudioLaunchSplash {
+        return stepper_val(
+            "bp-qa-launch-splash",
+            IconName::Image,
+            "bigpicture.quick.launch_splash",
+            t(launch_splash_value_key(prefs.launch_splash)),
+        );
+    }
+    stepper_val(
+        "bp-qa-startup-intro",
+        IconName::Play,
+        "bigpicture.quick.startup_intro",
+        t(startup_intro_value_key(prefs.startup_intro)),
+    )
 }
 
 impl BigPictureView {
@@ -298,12 +319,9 @@ impl BigPictureView {
                 "sounds",
                 nav_sounds_label(settings.big_picture.sounds),
             ),
-            QuickRow::AudioStartupIntro => stepper_val(
-                "bp-qa-startup-intro",
-                I::Play,
-                "bigpicture.quick.startup_intro",
-                t(startup_intro_value_key(settings.big_picture.startup_intro)),
-            ),
+            QuickRow::AudioStartupIntro | QuickRow::AudioLaunchSplash => {
+                presentation_spec(row, &settings.big_picture)
+            }
             QuickRow::GlyphStyle => stepper_val(
                 "bp-qa-glyphs",
                 I::Gamepad2,

@@ -5,9 +5,9 @@
 //! The splash follows the game's status, not its window (finding a game's
 //! window needs polling and is impossible on GNOME and KDE Plasma under
 //! Wayland). `Launching`, and the busy steps around it such as a save sync or
-//! redistributables, keep it up. `Playing` keeps it too, counting the session
-//! up, until Irori's window loses the screen to the game (an event, not a
-//! poll), B skips it or the game ends; client-owned launches (Steam and
+//! redistributables, keep it up. `Playing` keeps it too, until Irori's window
+//! loses the screen to the game (an event, not a poll), B skips it, the game
+//! ends or [`PLAYING_CAP`] passes; client-owned launches (Steam and
 //! others) only reach `Playing` once the game's own process appears
 //! (`irori_services` `games/watch_start.rs`). A status that ends without
 //! `Playing` (cancelled, failed) closes it at once. The launch
@@ -19,8 +19,8 @@
 //! anyway and cancelling would only stop Irori following it. Cancelling
 //! stays on the game page.
 //!
-//! Nothing runs while it is closed: its status subscription, session clock
-//! and fade-out live in [`LaunchSplash`] and are dropped with it.
+//! Nothing runs while it is closed: its status subscription, cap timer and
+//! fade-out live in [`LaunchSplash`] and are dropped with it.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -50,14 +50,17 @@ pub(crate) type LogoSpot = Rc<Cell<Option<Bounds<Pixels>>>>;
 /// Numbers each splash, so its animations start over every time.
 static OPENED: AtomicU64 = AtomicU64::new(0);
 
-/// How often the session clock moves on.
-const CLOCK_TICK: Duration = Duration::from_secs(1);
+/// How long the splash may wait for the game's window once the game is
+/// `Playing`. A window always shows by then; the cap is for a system that
+/// never says Irori lost the screen, where the splash (and its bar, redrawn
+/// 30 times a second) would otherwise stay behind the game all session.
+pub(crate) const PLAYING_CAP: Duration = Duration::from_secs(60);
 
 /// What the splash does after the game's status changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SplashStep {
     Stay,
-    /// The game runs: show the session clock until its window takes over.
+    /// The game runs: stay until its window takes over.
     Playing,
     CloseNow,
 }
@@ -75,26 +78,14 @@ pub(crate) fn next_step(status: Option<StatusKind>, seen_launch: bool) -> Splash
 }
 
 /// The status line's words for the game's live `status`: the busy step it
-/// is in (with its progress, when known, "Playing" once the game runs),
-/// else "Launching".
+/// is in (with its progress, when known), else "Launching", which is also
+/// what it keeps saying while the game's window is on its way.
 pub(crate) fn status_line(status: Option<&GameStatus>) -> SharedString {
     match status {
-        Some(s) if s.kind.is_busy() => {
+        Some(s) if s.kind.is_busy() && s.kind != StatusKind::Playing => {
             status_with_percent(s.kind, s.progress.as_ref().and_then(|p| p.percent))
         }
         _ => status_with_percent(StatusKind::Launching, None),
-    }
-}
-
-/// How long the game has been running, as a clock: "0:07", "12:34",
-/// "1:02:03".
-pub(crate) fn session_clock(elapsed: Duration) -> SharedString {
-    let secs = elapsed.as_secs();
-    let (hours, minutes, seconds) = (secs / 3600, secs / 60 % 60, secs % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}").into()
-    } else {
-        format!("{minutes}:{seconds:02}").into()
     }
 }
 
@@ -112,8 +103,8 @@ pub(crate) struct LaunchSplash {
     root_spot: LogoSpot,
     logo_spot: LogoSpot,
     seen_launch: bool,
-    /// Moves the session clock on, once the game is `Playing`.
-    clock: Option<Task<()>>,
+    /// Closes the splash after [`PLAYING_CAP`], once the game is `Playing`.
+    playing: Option<Task<()>>,
     /// The fade-out, once the splash is on its way out.
     leaving: Option<Task<()>>,
     _statuses: Subscription,
@@ -125,9 +116,9 @@ impl LaunchSplash {
         self.leaving.is_some()
     }
 
-    /// Whether the game runs and the splash shows its session clock.
+    /// Whether the game runs and the splash waits for its window.
     pub(crate) fn is_playing(&self) -> bool {
-        self.clock.is_some()
+        self.playing.is_some()
     }
 }
 
@@ -156,7 +147,7 @@ impl BigPictureView {
             root_spot: LogoSpot::default(),
             logo_spot: LogoSpot::default(),
             seen_launch: false,
-            clock: None,
+            playing: None,
             leaving: None,
             _statuses: subscription,
         });
@@ -185,16 +176,16 @@ impl BigPictureView {
             // there is nothing left to cover.
             SplashStep::Playing if !window_active => self.close_launch_splash(cx),
             SplashStep::Playing => {
-                if splash.clock.is_none() {
-                    splash.clock = Some(cx.spawn(async move |this, cx| {
-                        loop {
-                            cx.background_executor().timer(CLOCK_TICK).await;
-                            if this.update(cx, |_, cx| cx.notify()).is_err() {
-                                break;
-                            }
+                if splash.playing.is_none() {
+                    splash.playing = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(PLAYING_CAP).await;
+                        if this
+                            .update(cx, |this, cx| this.close_launch_splash(cx))
+                            .is_err()
+                        {
+                            tracing::debug!("launch splash: Big Picture closed before the cap");
                         }
                     }));
-                    cx.notify();
                 }
             }
             SplashStep::CloseNow => self.close_launch_splash(cx),
@@ -305,7 +296,7 @@ mod tests {
     }
 
     #[test]
-    fn playing_keeps_it_up_with_the_session_clock() {
+    fn playing_keeps_it_up_for_the_game_window() {
         assert_eq!(
             next_step(Some(StatusKind::Playing), false),
             SplashStep::Playing
@@ -317,23 +308,13 @@ mod tests {
     }
 
     #[test]
-    fn the_session_clock_reads_like_a_stopwatch() {
-        let at = |secs| session_clock(Duration::from_secs(secs));
-        assert_eq!(at(0), "0:00");
-        assert_eq!(at(7), "0:07");
-        assert_eq!(at(754), "12:34");
-        assert_eq!(at(3723), "1:02:03");
-        assert_eq!(at(36_000), "10:00:00");
-    }
-
-    #[test]
     fn the_status_line_names_the_step_under_way() {
         let id = GameId::new(irori_core::Runner::Gog, "a");
         let launching = status_line(None);
-        assert_ne!(
+        assert_eq!(
             launching,
             status_line(Some(&GameStatus::new(id.clone(), StatusKind::Playing))),
-            "a running game says so"
+            "the wait for the game's window still reads as launching"
         );
         assert_eq!(
             launching,
