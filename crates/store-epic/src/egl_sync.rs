@@ -5,6 +5,13 @@
 //! Linked or not, Epic's own record of a build (`.egstore` in the install)
 //! says when the Epic Games Launcher updated a game Irori knows, so the update
 //! Irori offered goes away ([`EpicStore::adopt_egl_updates`]).
+//!
+//! The second launcher (EGL 2, Windows, December 2026) deletes v1's
+//! `ProgramData` records and lists its installs in its own
+//! `com.epicgames.eglv2\installations.jsonl`. A linked folder holding that
+//! log is read only: its installs are imported and its uninstalls dropped,
+//! but nothing is ever written into it, so Irori's own installs are not
+//! exported to EGL 2.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -14,7 +21,7 @@ use irori_epic_api::egl::{self, EglItem, ExportInfo};
 use irori_epic_api::{Manifest, Secrets};
 
 use crate::EpicStore;
-use crate::state::{InstalledGame, real_prefix};
+use crate::state::{self, InstalledGame, real_prefix};
 
 /// Host path of a Windows path from EGL (`Z:\home\…`, `C:\Games\…`).
 fn host_path(prefix: &Path, win: &str) -> Option<PathBuf> {
@@ -63,6 +70,17 @@ pub(crate) fn linked_manifests_dir(root: &Path) -> PathBuf {
     } else {
         egl::manifests_dir(root)
     }
+}
+
+/// The Wine prefix that holds a linked EGL 2 data folder
+/// (`<prefix>/drive_c/users/<user>/AppData/Local/com.epicgames.eglv2`), or
+/// the folder itself on Windows, where paths need no prefix. Blocking.
+fn v2_prefix(root: &Path) -> PathBuf {
+    root.ancestors()
+        .skip(1)
+        .find(|dir| dir.join("dosdevices").is_dir())
+        .unwrap_or(root)
+        .to_path_buf()
 }
 
 /// Remove an install's EGL record (and `.egstore` when its files go).
@@ -212,6 +230,13 @@ impl EpicStore {
 
     /// Import EGL's installs, export Irori's, and drop installs EGL removed.
     pub(crate) async fn egl_sync_with(&self, prefix: &Path) -> Result<String> {
+        let v2_log = {
+            let root = prefix.to_path_buf();
+            Self::blocking(move || egl::v2_installations_file(&root)).await?
+        };
+        if let Some(log) = v2_log {
+            return self.egl_v2_sync(prefix, log).await;
+        }
         let pfx = real_prefix(prefix).unwrap_or_else(|| prefix.to_path_buf());
         let dir = linked_manifests_dir(&pfx);
         if !dir.is_dir() {
@@ -293,6 +318,101 @@ impl EpicStore {
         ))
     }
 
+    /// Import EGL 2's installs from its log and drop the ones it removed.
+    /// Nothing is written into the EGL 2 folder.
+    async fn egl_v2_sync(&self, root: &Path, log: PathBuf) -> Result<String> {
+        let layout = self.layout.clone();
+        let root_dir = root.to_path_buf();
+        let (installs, library, pfx) = Self::blocking(move || {
+            let installs = egl::read_v2_installations(&log)?;
+            anyhow::Ok((installs, state::read_library(&layout), v2_prefix(&root_dir)))
+        })
+        .await??;
+        let mut imported = Vec::new();
+        for install in installs
+            .iter()
+            .filter(|i| i.platform.is_empty() || i.platform.starts_with("Win"))
+        {
+            let app = install.artifact_id.as_str();
+            let Some(record) = library.iter().find(|r| r.app_name == app) else {
+                continue;
+            };
+            let owned = self.state.read().version(app, "Windows").is_some();
+            if !owned || record.is_dlc() {
+                continue;
+            }
+            let changed = self
+                .installed_entry(app)
+                .is_none_or(|g| g.version != install.version || g.install_tags != install.tags);
+            if !changed {
+                continue;
+            }
+            let item = EglItem::from_export(&ExportInfo {
+                app_name: app,
+                title: &record.app_title,
+                version: &install.version,
+                namespace: &install.namespace,
+                catalog_item_id: &install.item_id,
+                folder_name: record.folder_name(),
+                install_location: &install.dir,
+                install_size: 0,
+                install_tags: &install.tags,
+                installation_guid: &install.installation_id,
+                launch_command: &install.launch_command,
+                executable: &install.launch_executable,
+                can_run_offline: record.can_run_offline(),
+                requires_ownership_token: record.requires_ownership_token(),
+                base_urls: &[],
+            });
+            match self.egl_import(&pfx, &pfx, &item).await {
+                Ok(()) => imported.push(record.app_title.clone()),
+                Err(e) => tracing::warn!("importing {app} from EGL 2: {e:#}"),
+            }
+        }
+
+        let known: std::collections::HashSet<&str> =
+            installs.iter().map(|i| i.artifact_id.as_str()).collect();
+        let unlisted: Vec<(String, PathBuf)> = self
+            .state
+            .read()
+            .installed
+            .values()
+            .filter(|g| !g.third_party && !g.is_dlc && !g.egl_guid.is_empty())
+            .filter(|g| !known.contains(g.app_name.as_str()))
+            .map(|g| {
+                (
+                    g.app_name.clone(),
+                    Path::new(&g.install_path).join(g.executable.trim_start_matches('/')),
+                )
+            })
+            .collect();
+        let gone: Vec<String> = Self::blocking(move || {
+            unlisted
+                .into_iter()
+                .filter(|(_, exe)| !exe.exists())
+                .map(|(app, _)| app)
+                .collect()
+        })
+        .await?;
+        if !gone.is_empty() {
+            // Uninstalled through EGL 2.
+            self.update_installed(|map| {
+                for app in &gone {
+                    map.remove(app);
+                }
+            })
+            .await?;
+        }
+        Ok(format!(
+            "Imported from the Epic Games Launcher: {}.",
+            if imported.is_empty() {
+                "nothing".into()
+            } else {
+                imported.join(", ")
+            },
+        ))
+    }
+
     /// Take EGL's install of `item`. `prefix` is the linked prefix as the
     /// user chose it, `pfx` the folder holding its `drive_c`.
     async fn egl_import(&self, prefix: &Path, pfx: &Path, item: &EglItem) -> Result<()> {
@@ -302,7 +422,7 @@ impl EpicStore {
             egl::egstore_dir(&path).join(format!("{}.manifest", item.installation_guid()));
         let bytes = std::fs::read(&manifest)
             .with_context(|| format!("{} is missing", manifest.display()))?;
-        irori_epic_api::Manifest::parse(&bytes, &Default::default())
+        let parsed = irori_epic_api::Manifest::parse(&bytes, &Default::default())
             .context("the EGL manifest is unreadable")?;
         irori_core::json_store::write_bytes(&self.layout.build_manifest(item.app_name()), &bytes)?;
         let previous = self.installed_entry(item.app_name());
@@ -323,7 +443,11 @@ impl EpicStore {
             install_path: path.to_string_lossy().into_owned(),
             executable: item.executable().to_string(),
             launch_parameters: item.launch_command().to_string(),
-            install_size: item.install_size(),
+            // EGL 2 records no size.
+            install_size: match item.install_size() {
+                0 => parsed.install_size(&item.install_tags()),
+                size => size,
+            },
             install_tags: item.install_tags(),
             can_run_offline: item.can_run_offline(),
             requires_ot: item.requires_ownership_token(),
@@ -343,7 +467,15 @@ impl EpicStore {
     }
 
     /// Write EGL's record (and `.egstore`) for an Irori install.
+    /// A no-op for a linked EGL 2, which is never written to.
     pub(crate) async fn egl_export(&self, prefix: &Path, app: &str) -> Result<()> {
+        let v2 = {
+            let root = prefix.to_path_buf();
+            Self::blocking(move || egl::v2_installations_file(&root).is_some()).await?
+        };
+        if v2 {
+            return Ok(());
+        }
         let pfx = real_prefix(prefix).unwrap_or_else(|| prefix.to_path_buf());
         let g = self.installed_entry(app).context("not installed")?;
         let record = self.require_record(app).await?;
