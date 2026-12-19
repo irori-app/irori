@@ -586,14 +586,15 @@ pub(crate) enum PendingActivation {
 }
 
 impl WaylandClientState {
-    fn consume_startup_activation_token(&mut self, surface: &wl_surface::WlSurface) {
+    fn consume_startup_activation_token(&mut self, surface: &wl_surface::WlSurface) -> bool {
         let Some(startup_activation_token) = self.startup_activation_token.take() else {
-            return;
+            return false;
         };
         let Some(activation) = self.globals.activation.as_ref() else {
-            return;
+            return false;
         };
         activation.activate(startup_activation_token, surface);
+        true
     }
 }
 
@@ -708,6 +709,15 @@ impl WaylandClientStatePtr {
             })
             .map(|_| ())
             .map_err(|err| err.error)
+    }
+
+    pub fn consume_startup_activation_token(&self, surface: &wl_surface::WlSurface) -> bool {
+        let Some(client) = self.try_get_client() else {
+            return false;
+        };
+        client
+            .borrow_mut()
+            .consume_startup_activation_token(surface)
     }
 
     pub fn get_serial(&self, kind: SerialKind) -> Serial {
@@ -1312,6 +1322,10 @@ impl WaylandConnection {
 }
 
 impl WaylandConnection {
+    pub(crate) fn replace_activation_token(&self, token: Option<String>) -> Option<String> {
+        std::mem::replace(&mut self.0.borrow_mut().startup_activation_token, token)
+    }
+
     pub(crate) fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout> {
         Box::new(self.0.borrow().keyboard_layout.clone())
     }

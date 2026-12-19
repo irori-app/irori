@@ -225,3 +225,22 @@ Now:
 - Existing `Suspended` VRAM-release handling resets `frame_callback` to
   `FrameCallback::None` and parks `FrameLoop::Parked`, cancelling any pending
   refresh timer. Drop this patch once upstream `gpui-pre-linux` includes PR #65013.
+
+### Replaceable Wayland `xdg-activation` token (`src/gpui_linux.rs`, `src/linux.rs`, `src/linux/{platform,display_connection}.rs`, `src/linux/wayland/{client,window}.rs`)
+
+Upstream reads `XDG_ACTIVATION_TOKEN` only once at process start. When a second
+Irori process forwards a deep link, tray raise, or `--quick-launch` request to
+the running instance over loopback IPC on Wayland (notably GNOME/Mutter), the
+running instance has no activation token for the new or existing window, so the
+compositor leaves it unfocused behind the active application.
+
+Now:
+
+- `linux_platform` records a thread-local `Weak<LinuxPlatform>` and exports
+  `replace_activation_token(token: Option<String>) -> Option<String>` from the
+  crate root, swapping `WaylandClientState::startup_activation_token` (returning
+  `None` on X11 or headless sessions).
+- Opening a new Wayland window consumes the token as before, and
+  `WaylandWindow::activate` also consumes it first before falling back to a
+  self-issued attention token, so raising an already-open window uses the
+  caller's token too.

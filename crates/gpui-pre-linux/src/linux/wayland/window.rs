@@ -2013,9 +2013,14 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn activate(&self) {
+        let state = self.borrow();
+        // If an external launcher handed us a fresh `xdg-activation` token via
+        // `replace_activation_token`, consume it to raise the existing surface.
+        if state.client.consume_startup_activation_token(&state.surface) {
+            return;
+        }
         // Try to request an activation token. Even though the activation is likely going to be rejected,
         // KWin and Mutter can use the app_id to visually indicate we're requesting attention.
-        let state = self.borrow();
         if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
         {
             state.client.set_pending_activation(state.surface.id());
