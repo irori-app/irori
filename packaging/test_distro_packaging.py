@@ -1,0 +1,88 @@
+"""Regression checks for Flathub, CachyOS/AUR source, and Nobara/Fedora RPM packaging."""
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKSPACE_VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+
+
+class DistroPackagingTests(unittest.TestCase):
+    def test_flatpak_manifest_drops_redundant_permissions_and_installs_symbolic_icon(self):
+        manifest = (ROOT / "packaging/flatpak/app.irori.Irori.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--filesystem=xdg-data/applications", manifest)
+        self.assertNotIn("--talk-name=org.freedesktop.ScreenSaver", manifest)
+        self.assertNotIn("--talk-name=org.freedesktop.PowerManagement.Inhibit", manifest)
+        self.assertIn("--talk-name=org.freedesktop.secrets", manifest)
+        self.assertIn("packaging/irori-symbolic.svg", manifest)
+        self.assertIn("CARGO_NET_OFFLINE: 'true'", manifest)
+
+    def test_metainfo_declares_donation_url_for_flathub_and_bazzite_curation(self):
+        metainfo = (ROOT / "packaging/linux/app.irori.Irori.metainfo.xml").read_text(encoding="utf-8")
+        self.assertIn('<url type="donation">https://github.com/sponsors/countradooku</url>', metainfo)
+
+    def test_cachyos_source_pkgbuild_preserves_distro_flags_and_matches_version(self):
+        pkgbuild = (ROOT / "packaging/cachyos/PKGBUILD").read_text(encoding="utf-8")
+        self.assertIn("pkgbase=irori\n", pkgbuild)
+        self.assertIn("pkgname=(irori irori-sign-in irori-session)\n", pkgbuild)
+        self.assertIn(f"pkgver={WORKSPACE_VERSION}\n", pkgbuild)
+        self.assertIn('cargo fetch --locked --target "$(rustc -vV | sed -n \'s/host: //p\')"', pkgbuild)
+        self.assertIn("cargo build --frozen --release -p irori -p irori-sign-in -p irori-session", pkgbuild)
+        self.assertNotIn("target-cpu=native", pkgbuild)
+        self.assertNotRegex(pkgbuild, r"(?m)^\s*(export\s+)?(CFLAGS|CXXFLAGS|LDFLAGS|RUSTFLAGS)=")
+        self.assertIn("irori-symbolic.svg", pkgbuild)
+        self.assertIn("app.irori.Irori.metainfo.xml", pkgbuild)
+
+        nvchecker = tomllib.loads((ROOT / "packaging/cachyos/.nvchecker.toml").read_text(encoding="utf-8"))
+        self.assertEqual(nvchecker["irori"]["source"], "github")
+        self.assertEqual(nvchecker["irori"]["github"], "irori-app/irori")
+        self.assertEqual(nvchecker["irori"]["prefix"], "v")
+        self.assertTrue(nvchecker["irori"]["use_latest_release"])
+
+    def test_nobara_fedora_source_spec_uses_offline_vendor_build_and_validates_metadata(self):
+        spec = (ROOT / "packaging/nobara-fedora/irori.spec").read_text(encoding="utf-8")
+        self.assertIn(f"Version:        {WORKSPACE_VERSION}\n", spec)
+        self.assertIn("Source1:        irori-%{version}-vendor.tar.zst\n", spec)
+        self.assertIn("cargo build --offline --locked --release -p irori -p irori-sign-in -p irori-session", spec)
+        self.assertIn("desktop-file-validate %{buildroot}%{_datadir}/applications/irori.desktop", spec)
+        self.assertIn("appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml", spec)
+        self.assertIn("%package sign-in", spec)
+        self.assertIn("%package session", spec)
+        self.assertNotIn("target-cpu=native", spec)
+
+        installed = set(re.findall(r"%\{buildroot\}(%\{_\w+\}/[\w./-]+)", spec))
+        listed = set(re.findall(r"(?m)^(%\{_\w+\}/[\w./-]+)$", spec))
+        self.assertEqual(installed, listed)
+
+    def test_packaging_helper_scripts_have_valid_bash_syntax(self):
+        scripts = (
+            ROOT / "packaging/flatpak/generate-cargo-sources.sh",
+            ROOT / "packaging/flatpak/validate.sh",
+            ROOT / "packaging/cachyos/validate.sh",
+            ROOT / "packaging/nobara-fedora/vendor.sh",
+            ROOT / "packaging/nobara-fedora/validate.sh",
+        )
+        for script in scripts:
+            self.assertTrue(script.is_file(), f"Missing script: {script}")
+        if sys.platform == "win32" or not shutil.which("bash"):
+            self.skipTest("POSIX bash required for bash -n syntax check")
+        for script in scripts:
+            result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, f"bash -n failed for {script}: {result.stderr}")
+
+    def test_distribution_checklist_exists_and_has_no_em_or_en_dashes(self):
+        checklist = (ROOT / "packaging/DISTRIBUTION_CHECKLIST.md").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", checklist)
+        self.assertNotIn("\u2013", checklist)
+        self.assertIn("flathub/flathub", checklist)
+        self.assertIn("chaotic-aur", checklist)
+        self.assertIn("CachyOS/CachyOS-PKGBUILDS", checklist)
+        self.assertIn("Nobara-Project/rpm-sources", checklist)
+
+
+if __name__ == "__main__":
+    unittest.main()
