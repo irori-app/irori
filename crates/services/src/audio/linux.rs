@@ -6,14 +6,15 @@ use anyhow::{Context as _, bail};
 use irori_core::process::{self, CommandSpec, RunOptions};
 
 async fn pactl(args: &[&str]) -> Result<String> {
-    let program = irori_core::host::find_program("pactl")
+    let program = irori_core::host::find_preferred_program("pactl")
         .await
         .context("pactl isn't installed (it comes with PulseAudio's or PipeWire's tools)")?;
-    let spec = irori_core::host::command(
+    let spec = irori_core::host::preferred_command(
         CommandSpec::new(program)
             .args(args.iter().copied())
             .env("LC_ALL", "C"),
-    );
+    )
+    .await;
     let out = process::run(&spec, RunOptions::default()).await?;
     if !out.success() {
         bail!("pactl: {}", out.error_summary());

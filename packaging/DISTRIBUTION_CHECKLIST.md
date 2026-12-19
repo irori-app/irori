@@ -154,7 +154,6 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 | `--filesystem=home`, `--filesystem=/mnt`, `--filesystem=/media`, `--filesystem=/run/media` | Game libraries, Wine/Proton prefixes, ROM folders, save backups, and host `~/.local/share/applications` shortcuts (`crates/core/src/host.rs`) can reside anywhere in `$HOME` or on secondary drives. |
 | `--filesystem=~/.var/app/com.valvesoftware.Steam` | Read and sync Flatpak Steam libraries, shortcuts, playtime, and userdata (`--filesystem=home` excludes `~/.var/app`). |
 | `--filesystem=~/.var/app/{com.heroicgameslauncher.hgl,net.lutris.Lutris,io.github.Faugus.faugus-launcher,com.usebottles.bottles}:ro` | Read-only library import and discovery from other Flatpak game launchers. |
-| `--talk-name=org.freedesktop.Flatpak` | Required by `crates/core/src/host.rs` (`flatpak-spawn --host`) to launch host-installed Steam, Lutris, Ludusavi, system Wine/umu, and native emulators, matching the exception granted to other game launchers (Heroic, Lutris, Bottles). |
 | `--talk-name=org.kde.StatusNotifierWatcher` | System tray icon via `ksni` (`crates/irori/src/tray.rs`). Desktop notifications use `org.freedesktop.portal.Notification` via `ashpd` (`crates/gpui-pre-linux/src/linux/system_notifications.rs`) without extra talk-names. |
 | `--talk-name=org.freedesktop.secrets` | Encrypted storage of store authentication keys via `secret-service` (`crates/secrets/src/os_keyring.rs`). |
 | `--system-talk-name=org.freedesktop.login1` | System power/session queries and Big Picture power actions (`crates/services/src/power/linux.rs`, `crates/gpui-pre-linux/src/linux/platform.rs`). Sleep inhibition uses `org.freedesktop.portal.Inhibit` without extra talk-names. |
@@ -166,8 +165,8 @@ Adds **Irori** (`app.irori.Irori`), a native, GPL-3.0-or-later Rust (GPUI) game 
 - [x] `desktop-file-validate packaging/app.irori.Irori.desktop` passes
 - [x] `appstreamcli validate --pedantic --explain packaging/linux/app.irori.Irori.metainfo.xml` passes
 - [x] Offline build via `flathub-build` (`org.flatpak.Builder --sandbox`) succeeds with `cargo-sources.json`
-- [x] `flatpak-builder-lint` on `appstream`, `manifest`, and `repo` passes with zero errors (warning only: `finish-args-flatpak-spawn-access`)
-- [ ] Confirm reviewer sign-off on `finish-args-flatpak-spawn-access` (`org.freedesktop.Flatpak`) and `org.kde.KWin`
+- [x] `flatpak-builder-lint` on `appstream`, `manifest`, and `repo` passes with zero errors (no `org.freedesktop.Flatpak` talk-name; users who want host emulators or host tools can add a manual Flatpak override)
+- [ ] Confirm reviewer sign-off on `org.kde.KWin`
 ```
 
 #### Flathub verified badge and Bazzite Curated (`ublue-os/flatpak-tracker`)
