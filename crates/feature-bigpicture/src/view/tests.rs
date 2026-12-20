@@ -4209,3 +4209,347 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     });
     draw(cx);
 }
+
+/// Open and following its launch: a splash fading out counts as closed.
+fn splash_open(view: &Entity<BigPictureView>, cx: &TestAppContext) -> bool {
+    cx.read(|cx| {
+        view.read(cx)
+            .launch_splash
+            .as_ref()
+            .is_some_and(|s| !s.is_leaving())
+    })
+}
+
+#[gpui_kit::test]
+fn play_covers_the_screen_until_the_launch_ends(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let alpha = GameId::new(Runner::Gog, "a");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.run_game_action(GameAction::Play, game, None, false, window, cx);
+        });
+    })
+    .unwrap();
+    assert!(splash_open(&view, cx), "Play opens the launch splash");
+    cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    // The fake store refuses to launch: the failed launch takes the splash away.
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .launch_splash
+            .as_ref()
+            .is_none_or(|s| s.is_leaving())
+    });
+
+    // With the log in view, the log stays visible instead.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.show_log = true;
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.run_game_action(GameAction::Play, game, None, false, window, cx);
+        });
+    })
+    .unwrap();
+    assert!(!splash_open(&view, cx), "no splash over the log");
+
+    // Turned off, Play leaves Big Picture as it is.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, _| {
+            let mut app = (*s.app).clone();
+            app.big_picture.launch_splash = irori_core::big_picture_prefs::LaunchSplashLayout::Off;
+            s.app = std::sync::Arc::new(app);
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.show_log = false;
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.run_game_action(GameAction::Play, game, None, false, window, cx);
+        });
+    })
+    .unwrap();
+    assert!(!splash_open(&view, cx), "the splash is off");
+}
+
+#[gpui_kit::test]
+fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let backend = cx.read(irori_ui::backend);
+    let alpha = GameId::new(Runner::Gog, "a");
+    let status_is = |kind: Option<irori_core::StatusKind>| {
+        let alpha = alpha.clone();
+        move |cx: &gpui_kit::App| models(cx).statuses.read(cx).get(&alpha).map(|s| s.kind) == kind
+    };
+    let open_splash = |cx: &mut TestAppContext| {
+        view.update(cx, |v, cx| {
+            let game = v.find_game(&alpha).unwrap().clone();
+            v.open_launch_splash(game, cx);
+        });
+    };
+
+    // Irori has the screen, as when Play is pressed (test windows start
+    // inactive).
+    view.update(cx, |v, _| v.was_window_active = true);
+
+    // A launch that ends without the game running closes it at once.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Launching);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Launching)));
+    assert!(splash_open(&view, cx), "Launching keeps the splash");
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+    assert!(!splash_open(&view, cx), "a failed launch closes the splash");
+
+    // Playing keeps it until the game's window takes the screen from Irori.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    let playing = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            view.read(cx)
+                .launch_splash
+                .as_ref()
+                .is_some_and(|s| s.is_playing() && !s.is_leaving())
+        })
+    };
+    assert!(playing(cx), "the splash waits for the game's window");
+    cx.executor().advance_clock(Duration::from_secs(30));
+    cx.run_until_parked();
+    assert!(playing(cx), "while the game's window is on its way");
+    view.update(cx, |v, cx| v.launch_splash_lost_focus(cx));
+    assert!(
+        !splash_open(&view, cx),
+        "the game's window taking over ends it"
+    );
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+
+    // With no word that Irori lost the screen, it gives up after the cap.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    assert!(playing(cx));
+    cx.executor()
+        .advance_clock(super::launch_splash::PLAYING_CAP + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(!splash_open(&view, cx), "the cap ends it");
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+
+    // Losing the screen while the game is still on its way (to its
+    // launcher, say) keeps it; reaching Playing then ends it at once.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Launching);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Launching)));
+    view.update(cx, |v, cx| {
+        v.was_window_active = false;
+        v.launch_splash_lost_focus(cx);
+    });
+    assert!(splash_open(&view, cx), "a launcher's window doesn't end it");
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    assert!(
+        !splash_open(&view, cx),
+        "nothing to cover once the game has the screen"
+    );
+    view.update(cx, |v, _| v.was_window_active = true);
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+
+    // The launch task returns once the game is spawned: that alone doesn't
+    // close the splash while the game is Playing, but does when no status
+    // follows the launch.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
+    view.update(cx, |v, cx| v.launch_task_finished(&alpha, true, cx));
+    assert!(splash_open(&view, cx), "a spawned game keeps the splash");
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+    assert!(!splash_open(&view, cx));
+    open_splash(cx);
+    view.update(cx, |v, cx| v.launch_task_finished(&alpha, true, cx));
+    assert!(
+        !splash_open(&view, cx),
+        "a launch nothing follows ends with its task"
+    );
+
+    // A native game reaches Playing before its launch task returns, while
+    // the status events may still be on their way to the UI's models.
+    open_splash(cx);
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    view.update(cx, |v, cx| v.launch_task_finished(&alpha, true, cx));
+    assert!(
+        splash_open(&view, cx),
+        "a status the models haven't caught up with yet still counts"
+    );
+    backend.statuses.clear(&alpha);
+    wait_for(cx, status_is(None));
+}
+
+#[gpui_kit::test]
+fn b_on_the_splash_skips_it_without_cancelling_and_nothing_else_acts(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let backend = cx.read(irori_ui::backend);
+    let alpha = GameId::new(Runner::Gog, "a");
+    let (guard, token) = backend.statuses.launch_guard(&alpha);
+    wait_for(cx, |cx| models(cx).statuses.read(cx).get(&alpha).is_some());
+    view.update(cx, |v, cx| {
+        let game = v.find_game(&alpha).unwrap().clone();
+        v.open_launch_splash(game, cx);
+    });
+    let tab = cx.read(|cx| view.read(cx).tab);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_input(gamepad::GamepadInput::NextPage, window, cx);
+            v.on_input(gamepad::GamepadInput::Confirm, window, cx);
+        });
+    })
+    .unwrap();
+    assert_eq!(cx.read(|cx| view.read(cx).tab), tab, "inputs don't leak");
+    assert!(!token.is_cancelled());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_input(gamepad::GamepadInput::Back, window, cx)
+        });
+    })
+    .unwrap();
+    assert!(!token.is_cancelled(), "B leaves the launch running");
+    assert!(
+        cx.read(|cx| {
+            view.read(cx)
+                .launch_splash
+                .as_ref()
+                .is_some_and(|s| s.is_leaving())
+        }),
+        "B skips the splash"
+    );
+
+    // It fades out, ignoring input meanwhile, then is gone.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_input(gamepad::GamepadInput::Back, window, cx);
+            v.on_input(gamepad::GamepadInput::NextPage, window, cx);
+        });
+    })
+    .unwrap();
+    assert_eq!(
+        cx.read(|cx| view.read(cx).tab),
+        tab,
+        "no input during the fade"
+    );
+    assert!(cx.read(|cx| view.read(cx).launch_splash.is_some()));
+    cx.executor()
+        .advance_clock(super::launch_splash::FADE_OUT + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert!(cx.read(|cx| view.read(cx).launch_splash.is_none()));
+    drop(guard);
+}
+
+#[gpui_kit::test]
+fn with_reduced_motion_the_splash_leaves_at_once(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let alpha = GameId::new(Runner::Gog, "a");
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, _| {
+            let mut app = (*s.app).clone();
+            app.ui.reduce_motion = true;
+            s.app = std::sync::Arc::new(app);
+        });
+    });
+    view.update(cx, |v, cx| {
+        let game = v.find_game(&alpha).unwrap().clone();
+        v.open_launch_splash(game, cx);
+        v.close_launch_splash(cx);
+    });
+    assert!(
+        cx.read(|cx| view.read(cx).launch_splash.is_none()),
+        "no fade-out to wait for"
+    );
+}
+
+#[gpui_kit::test]
+fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
+    use crate::quick_access::{QuickRow, QuickTab};
+    use irori_core::big_picture_prefs::LaunchSplashLayout;
+    // It saves settings.json, which the other tests read.
+    let (_settings, handle, view) = open_exclusive_settings(cx);
+    // With the other rows on how Big Picture looks, not under Audio.
+    view.update(cx, |v, _| v.quick_tab = QuickTab::Audio);
+    let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
+    assert!(!rows.contains(&QuickRow::LaunchSplash));
+    view.update(cx, |v, _| v.quick_tab = QuickTab::Menu);
+    let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
+    let size = rows
+        .iter()
+        .position(|r| matches!(r, QuickRow::Menu(crate::model::MenuItem::InterfaceSize(_))));
+    let splash = rows.iter().position(|r| *r == QuickRow::LaunchSplash);
+    assert_eq!(
+        splash,
+        size.map(|i| i + 1),
+        "right under the interface size"
+    );
+
+    let layout = |cx: &TestAppContext| {
+        cx.read(|cx| models(cx).settings.read(cx).app.big_picture.launch_splash)
+    };
+    assert_eq!(
+        layout(cx),
+        LaunchSplashLayout::Centred,
+        "centred by default"
+    );
+    for (step, expected) in [
+        (1, LaunchSplashLayout::Cinema),
+        (1, LaunchSplashLayout::Off),
+        (1, LaunchSplashLayout::Centred),
+        (-1, LaunchSplashLayout::Off),
+    ] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.change_quick_row(QuickRow::LaunchSplash, step, window, cx);
+            });
+        })
+        .unwrap();
+        // Saved in the background, then read back through the models.
+        wait_for(cx, |cx| {
+            models(cx).settings.read(cx).app.big_picture.launch_splash == expected
+        });
+    }
+
+    // Confirm opens the list of the three choices instead.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_quick_row(QuickRow::LaunchSplash, window, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let kind = view.read(cx).picker.as_ref().map(|p| p.kind.clone());
+        assert_eq!(
+            kind,
+            Some(super::picker::PickerKind::QuickChoice {
+                row: super::picker::QuickChoiceRow::LaunchSplash,
+            })
+        );
+    });
+}

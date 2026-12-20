@@ -93,6 +93,14 @@ impl BigPictureView {
             }
             return;
         }
+        // The launch splash covers everything: B skips it, the rest would
+        // act on screens the user can't see.
+        if self.launch_splash.is_some() {
+            if input == GamepadInput::Back {
+                self.skip_launch_splash(cx);
+            }
+            return;
+        }
         // An input that wakes Big Picture from the idle screen does nothing
         // else.
         if self.note_input(cx) {

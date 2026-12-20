@@ -28,6 +28,8 @@ pub struct BigPicturePrefs {
     pub pause_playtime_when_minimized: bool,
     /// Startup splash and boot jingle when entering Big Picture (`startupIntro`).
     pub startup_intro: StartupIntroMode,
+    /// The full-screen splash while a game launches from Play (`launchSplash`).
+    pub launch_splash: LaunchSplashLayout,
 }
 
 impl Default for BigPicturePrefs {
@@ -41,6 +43,7 @@ impl Default for BigPicturePrefs {
             background_fps_cap: 10,
             pause_playtime_when_minimized: true,
             startup_intro: StartupIntroMode::VoiceAndChime,
+            launch_splash: LaunchSplashLayout::Centred,
         }
     }
 }
@@ -131,6 +134,31 @@ impl<'de> Deserialize<'de> for StartupIntroMode {
     }
 }
 
+/// Where the launch splash puts the game's logo and the launch status
+/// (`launchSplash`). Values a newer Irori writes read as
+/// [`LaunchSplashLayout::Centred`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchSplashLayout {
+    /// Logo in the middle, the status under it.
+    #[default]
+    Centred,
+    /// Logo and status in the bottom-left corner, over a cinematic veil.
+    Cinema,
+    /// No splash: Big Picture stays as it is while the game starts.
+    Off,
+}
+
+impl<'de> Deserialize<'de> for LaunchSplashLayout {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match String::deserialize(deserializer)?.as_str() {
+            "cinema" => LaunchSplashLayout::Cinema,
+            "off" => LaunchSplashLayout::Off,
+            _ => LaunchSplashLayout::Centred,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +205,25 @@ mod tests {
             "visual_only"
         );
         assert_eq!(serde_json::to_value(StartupIntroMode::Off).unwrap(), "off");
+    }
+
+    #[test]
+    fn the_launch_splash_is_centred_unless_chosen() {
+        let prefs: BigPicturePrefs = serde_json::from_str("{}").unwrap();
+        assert_eq!(prefs.launch_splash, LaunchSplashLayout::Centred);
+        for (raw, layout) in [
+            ("cinema", LaunchSplashLayout::Cinema),
+            ("off", LaunchSplashLayout::Off),
+            ("centred", LaunchSplashLayout::Centred),
+            ("hologram", LaunchSplashLayout::Centred),
+        ] {
+            let json = format!(r#"{{"launchSplash":"{raw}"}}"#);
+            let prefs: BigPicturePrefs = serde_json::from_str(&json).unwrap();
+            assert_eq!(prefs.launch_splash, layout, "{raw}");
+        }
+        assert_eq!(
+            serde_json::to_value(LaunchSplashLayout::Cinema).unwrap(),
+            "cinema"
+        );
     }
 }

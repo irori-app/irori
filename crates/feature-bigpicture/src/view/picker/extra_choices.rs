@@ -12,8 +12,9 @@ use super::options::{enum_opts, indexed_opts, opt, opt_dot, opt_sub};
 use crate::layout::HomeLayout;
 use crate::model::scale_slots;
 use crate::quick_access::{
-    CONFIRM_BUTTON_ALL, GLYPH_STYLE_ALL, NAV_SOUNDS_ALL, STARTUP_INTRO_ALL, confirm_button_label,
-    glyph_style_label, nav_sounds_label, startup_intro_value_key,
+    CONFIRM_BUTTON_ALL, GLYPH_STYLE_ALL, LAUNCH_SPLASH_ALL, NAV_SOUNDS_ALL, STARTUP_INTRO_ALL,
+    confirm_button_label, glyph_style_label, launch_splash_value_key, nav_sounds_label,
+    startup_intro_value_key,
 };
 use crate::theme::store::ThemeRef;
 use crate::theme::{ShelfKind, gallery};
@@ -33,6 +34,7 @@ impl BigPictureView {
             QuickChoiceRow::InterfaceSize => ("bigpicture.menu.interface_size", "percent"),
             QuickChoiceRow::NavSounds => ("bigpicture.menu.sounds", "sounds"),
             QuickChoiceRow::StartupIntro => ("bigpicture.quick.startup_intro", "value"),
+            QuickChoiceRow::LaunchSplash => ("bigpicture.quick.launch_splash", "value"),
             QuickChoiceRow::GlyphStyle => ("bigpicture.quick.glyphs", "value"),
             QuickChoiceRow::ConfirmButton => ("bigpicture.quick.confirm_button", "value"),
             QuickChoiceRow::GameRemapProfile => ("bigpicture.quick.remap_profile", "value"),
@@ -77,6 +79,11 @@ impl BigPictureView {
             QuickChoiceRow::StartupIntro => {
                 enum_opts(&STARTUP_INTRO_ALL, app.big_picture.startup_intro, |m| {
                     t(startup_intro_value_key(m))
+                })
+            }
+            QuickChoiceRow::LaunchSplash => {
+                enum_opts(&LAUNCH_SPLASH_ALL, app.big_picture.launch_splash, |l| {
+                    t(launch_splash_value_key(l))
                 })
             }
             QuickChoiceRow::GlyphStyle => {
@@ -152,6 +159,9 @@ impl BigPictureView {
                         }
                         QuickChoiceRow::StartupIntro => {
                             assign_at(&mut app.big_picture.startup_intro, &STARTUP_INTRO_ALL, ix);
+                        }
+                        QuickChoiceRow::LaunchSplash => {
+                            assign_at(&mut app.big_picture.launch_splash, &LAUNCH_SPLASH_ALL, ix);
                         }
                         QuickChoiceRow::GlyphStyle => {
                             assign_at(&mut app.controller.glyphs, &GLYPH_STYLE_ALL, ix);

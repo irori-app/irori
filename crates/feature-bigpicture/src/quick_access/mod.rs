@@ -8,7 +8,7 @@ pub(crate) mod view;
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use irori_core::GameId;
-use irori_core::big_picture_prefs::{NavSounds, StartupIntroMode};
+use irori_core::big_picture_prefs::{LaunchSplashLayout, NavSounds, StartupIntroMode};
 use irori_core::controller_prefs::{
     ConfirmButton, DEFAULT_GAME_PROFILE_ID, GameRemapProfile, GlyphStyle,
 };
@@ -81,6 +81,7 @@ pub(crate) enum QuickRow {
     AudioOutput,
     AudioNavSounds,
     AudioStartupIntro,
+    LaunchSplash,
     GlyphStyle,
     ConfirmButton,
     HidePointer,
@@ -101,6 +102,11 @@ pub(crate) const STARTUP_INTRO_ALL: [StartupIntroMode; 4] = [
     StartupIntroMode::ChimeOnly,
     StartupIntroMode::VisualOnly,
     StartupIntroMode::Off,
+];
+pub(crate) const LAUNCH_SPLASH_ALL: [LaunchSplashLayout; 3] = [
+    LaunchSplashLayout::Centred,
+    LaunchSplashLayout::Cinema,
+    LaunchSplashLayout::Off,
 ];
 pub(crate) const GLYPH_STYLE_ALL: [GlyphStyle; 4] = [
     GlyphStyle::Auto,
@@ -142,6 +148,10 @@ pub(crate) fn step_startup_intro(current: StartupIntroMode, delta: isize) -> Sta
     cycle_slice(&STARTUP_INTRO_ALL, current, delta)
 }
 
+pub(crate) fn step_launch_splash(current: LaunchSplashLayout, delta: isize) -> LaunchSplashLayout {
+    cycle_slice(&LAUNCH_SPLASH_ALL, current, delta)
+}
+
 pub(crate) fn nav_sounds_label(sounds: NavSounds) -> SharedString {
     t(match sounds {
         NavSounds::Off => "bigpicture.sounds.off",
@@ -173,6 +183,14 @@ pub(crate) fn startup_intro_value_key(mode: StartupIntroMode) -> &'static str {
         StartupIntroMode::ChimeOnly => "bigpicture.intro.chime_only",
         StartupIntroMode::VisualOnly => "bigpicture.intro.visual_only",
         StartupIntroMode::Off => "bigpicture.intro.off",
+    }
+}
+
+pub(crate) fn launch_splash_value_key(layout: LaunchSplashLayout) -> &'static str {
+    match layout {
+        LaunchSplashLayout::Centred => "bigpicture.launch_splash.centred",
+        LaunchSplashLayout::Cinema => "bigpicture.launch_splash.cinema",
+        LaunchSplashLayout::Off => "bigpicture.launch_splash.off",
     }
 }
 

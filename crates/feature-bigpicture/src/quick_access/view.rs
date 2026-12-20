@@ -307,16 +307,7 @@ impl BigPictureView {
                 pinned_footer = Some(self.render_quick_row(i, row, i == ix, c, cx));
                 continue;
             }
-            let group = match (self.quick_tab, &row) {
-                (QuickTab::Menu, QuickRow::Menu(_)) => 1,
-                (QuickTab::Menu, QuickRow::OfflineMode | QuickRow::RefreshLibrary) => 2,
-                (
-                    QuickTab::Audio,
-                    QuickRow::AudioOutput | QuickRow::AudioNavSounds | QuickRow::AudioStartupIntro,
-                ) => 1,
-                (QuickTab::Controllers, QuickRow::DisconnectController(_, _)) => 1,
-                _ => 0,
-            };
+            let group = row_group(self.quick_tab, &row);
             if prev_group.is_some_and(|pg| pg != group) {
                 row_els.push(bp_divider(c));
             }
@@ -429,5 +420,19 @@ impl BigPictureView {
                 move |el, t| el.right(rems(inset - (width + inset) * (1.0 - t))),
             )
             .into_any_element()
+    }
+}
+
+/// Which divided group of its tab `row` sits in.
+fn row_group(tab: QuickTab, row: &QuickRow) -> u8 {
+    match (tab, row) {
+        (QuickTab::Menu, QuickRow::Menu(_) | QuickRow::LaunchSplash) => 1,
+        (QuickTab::Menu, QuickRow::OfflineMode | QuickRow::RefreshLibrary) => 2,
+        (
+            QuickTab::Audio,
+            QuickRow::AudioOutput | QuickRow::AudioNavSounds | QuickRow::AudioStartupIntro,
+        ) => 1,
+        (QuickTab::Controllers, QuickRow::DisconnectController(_, _)) => 1,
+        _ => 0,
     }
 }

@@ -27,6 +27,7 @@ mod idle;
 mod input;
 mod install_sheet;
 mod intro;
+mod launch_splash;
 mod library;
 mod log;
 mod look;
@@ -281,6 +282,8 @@ impl AchievementSort {
 /// The game page over the tabs.
 pub(crate) struct GamePage {
     pub(crate) id: GameId,
+    /// Where the header logo was laid out, for the launch splash's glide.
+    pub(crate) logo_spot: launch_splash::LogoSpot,
     /// Active view inside the game page (`Hero`, `Options`, `Achievements`, `News`).
     pub(crate) view: PageView,
     /// Active focus zone on [`PageView::Hero`].
@@ -607,6 +610,8 @@ pub struct BigPictureView {
     idle: idle::Idle,
     /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
     pub(crate) intro: Option<intro::IntroState>,
+    /// Full-screen splash while a game launches from Play.
+    pub(crate) launch_splash: Option<launch_splash::LaunchSplash>,
     /// First-run controller welcome flow, shown until completed or skipped.
     welcome: Option<welcome::WelcomeState>,
     /// Focused action on the controller-navigable empty state.
@@ -787,6 +792,7 @@ impl BigPictureView {
                 let active = window.is_window_active();
                 if this.was_window_active && !active {
                     restore_minimized_on_blur(cx);
+                    this.launch_splash_lost_focus(cx);
                 }
                 this.was_window_active = active;
             }),
@@ -956,17 +962,14 @@ impl BigPictureView {
             _clock_task: clock_task,
             idle: idle::Idle::new(),
             intro: None,
+            launch_splash: None,
             welcome: welcome::should_show_welcome().then(welcome::WelcomeState::default),
             empty_ix: 0,
             found_roms: Vec::new(),
             adding_roms: false,
             bg_grab: None,
             enhancer_restart_needed: false,
-            known_playing: {
-                let mut known: HashSet<GameId> = m.statuses.read(cx).playing().cloned().collect();
-                known.extend(irori_ui::backend(cx).running_games());
-                known
-            },
+            known_playing: Self::playing_now(cx),
             menu_guard_until: None,
             was_window_active: window.is_window_active(),
             in_gamepad_input: false,
@@ -1070,6 +1073,13 @@ impl BigPictureView {
     /// Return Big Picture to Home and focus a newly started game so the user
     /// lands on a clear home view with its live running indicator whenever they
     /// switch back from the game.
+    /// Games running when Big Picture opens, so only later starts send it Home.
+    fn playing_now(cx: &App) -> HashSet<GameId> {
+        let mut known: HashSet<GameId> = models(cx).statuses.read(cx).playing().cloned().collect();
+        known.extend(irori_ui::backend(cx).running_games());
+        known
+    }
+
     pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
         self.page = None;
         self.close_all_modals();
@@ -1549,16 +1559,7 @@ impl Render for BigPictureView {
             .aria_label(t("bigpicture.title"))
             .key_context(crate::CONTEXT)
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event, _, cx| {
-                if this.intro.is_some() {
-                    if intro::is_skip_key(event) {
-                        this.try_skip_intro(cx);
-                    }
-                    if !gamepad::is_synthesizing() {
-                        cx.stop_propagation();
-                    }
-                }
-            }))
+            .on_key_down(cx.listener(Self::on_key_down_during_intro))
             .absolute()
             .inset_0()
             .size_full()
@@ -1643,6 +1644,7 @@ impl Render for BigPictureView {
                 d.child(self.render_log_filter(c, metrics, cx))
             })
             .when_some(self.render_idle(c, cx), |d, idle| d.child(idle))
+            .when_some(self.render_launch_splash(c, window, cx), |d, s| d.child(s))
             .when_some(self.render_intro(window, cx), |d, intro| d.child(intro))
     }
 }

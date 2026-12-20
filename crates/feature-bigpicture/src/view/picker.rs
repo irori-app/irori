@@ -191,6 +191,7 @@ pub(crate) enum QuickChoiceRow {
     InterfaceSize,
     NavSounds,
     StartupIntro,
+    LaunchSplash,
     GlyphStyle,
     ConfirmButton,
     GameRemapProfile,
