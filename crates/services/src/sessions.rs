@@ -71,6 +71,27 @@ pub fn replace_all(list: &[Session]) -> Result<()> {
     Ok(())
 }
 
+/// Give the sessions of the game `from` to the game `to` (keys of
+/// [`irori_core::GameId`]), for one game that now has another library entry.
+/// Leaves the file alone when `from` has none.
+pub fn move_game(from: &str, to: &str) -> Result<()> {
+    let mut list = read_all();
+    if rekey(&mut list, from, to) {
+        replace_all(&list)?;
+    }
+    Ok(())
+}
+
+/// Point the sessions of `from` at `to`; whether any was.
+fn rekey(list: &mut [Session], from: &str, to: &str) -> bool {
+    let mut moved = false;
+    for s in list.iter_mut().filter(|s| s.game == from) {
+        s.game = to.to_string();
+        moved = true;
+    }
+    moved
+}
+
 /// How often and how long one game was played.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Plays {

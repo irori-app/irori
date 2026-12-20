@@ -571,9 +571,15 @@ impl SideloadDialog {
                 return Ok(false);
             }
             if let Some(rom) = &replaces {
-                b.userdata.carry_over(rom, &id);
-                if let Err(e) = b.uninstall(rom, Default::default()).await {
-                    tracing::warn!("taking {rom} out of the ROM library: {e:#}");
+                // The ROM leaves the library only once its play history has
+                // moved, so a failed move keeps both entries and loses nothing.
+                match b.carry_over_game(rom, &id) {
+                    Ok(()) => {
+                        if let Err(e) = b.uninstall(rom, Default::default()).await {
+                            tracing::warn!("taking {rom} out of the ROM library: {e:#}");
+                        }
+                    }
+                    Err(e) => tracing::warn!("keeping {rom}: moving its play history: {e:#}"),
                 }
             }
             let targets = ShortcutTargets::from_settings(&settings);
