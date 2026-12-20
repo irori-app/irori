@@ -399,7 +399,7 @@ pub(crate) fn bp_dialog_btn(
         .into_any_element()
 }
 
-/// Shared scroll-wheel handler stepping now-playing media volume by +-5%.
+/// Shared scroll-wheel handler stepping the active Big Picture media source volume by +-5%.
 pub(crate) fn bp_step_media_volume_wheel(e: &ScrollWheelEvent, window: &mut Window, cx: &mut App) {
     let dy = f32::from(e.delta.pixel_delta(window.line_height()).y);
     if dy.abs() < 0.01 {
@@ -407,8 +407,7 @@ pub(crate) fn bp_step_media_volume_wheel(e: &ScrollWheelEvent, window: &mut Wind
     }
     cx.stop_propagation();
     let step = if dy > 0.0 { 5 } else { -5 };
-    let b = irori_ui::backend(cx);
-    irori_ui::run(cx, async move { b.now_playing_step_volume(step).await }).detach();
+    crate::quick_access::media::step_bp_media_volume(step, cx);
 }
 
 impl BigPictureView {

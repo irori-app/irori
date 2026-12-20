@@ -5382,6 +5382,7 @@ name = "irori-extras"
 version = "1.6.8"
 dependencies = [
  "anyhow",
+ "crc32fast",
  "dirs 6.0.0",
  "futures",
  "image",
@@ -5399,6 +5400,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sha1 0.10.7",
  "sha2 0.10.9",
  "sysinfo 0.40.5",
  "tempfile",

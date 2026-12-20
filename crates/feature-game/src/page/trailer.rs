@@ -8,14 +8,39 @@ use irori_ui::trailer::TrailerPlayer;
 use super::GamePage;
 
 impl GamePage {
-    /// Make or update the player from the store page's trailers.
+    /// Make or update the player from the local preview video (first, if set)
+    /// and the store page's trailers, and sync per-game theme music on Desktop.
     pub(super) fn sync_trailer(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
-        let videos = self
+        self.sync_ambient_audio(cx);
+        let mut videos = self
             .extra
             .ready()
             .map(|e| e.videos.clone())
             .unwrap_or_default();
-        self.trailer_index = 0;
+        let (local_video, thumb) = {
+            let v = irori_ui::ambient_media::resolve_preview_media(&self.id, cx)
+                .0
+                .map(|p| p.to_string_lossy().into_owned());
+            let lib = irori_ui::models(cx).library.read(cx);
+            let t = lib
+                .snapshot
+                .get(&self.id)
+                .and_then(|g| g.art_background.clone().or_else(|| g.art_wide.clone()));
+            (v, t)
+        };
+        if let Some(path) = local_video {
+            videos.insert(
+                0,
+                irori_core::Video {
+                    name: irori_ui::i18n::t("game.trailer.local_preview").to_string(),
+                    url: path,
+                    thumbnail: thumb,
+                },
+            );
+        }
+        if self.trailer_index >= videos.len() {
+            self.trailer_index = 0;
+        }
         match &self.trailer {
             Some(player) => player.update(cx, |p, cx| p.set_videos(videos, window, cx)),
             None if !videos.is_empty() => {
@@ -24,6 +49,32 @@ impl GamePage {
             }
             None => {}
         }
+    }
+
+    /// Re-sync per-game local preview video and theme music after library overrides change.
+    pub(super) fn sync_local_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_trailer(Some(window), cx);
+    }
+
+    pub(super) fn sync_ambient_audio(&self, cx: &mut Context<Self>) {
+        let Some(ctrl) = irori_ui::ambient_media::try_controller(cx) else {
+            return;
+        };
+        let audio = {
+            let lib = irori_ui::models(cx).library.read(cx);
+            let (_, path) = lib.preview_media(&self.id);
+            path.map(|p| {
+                let label = lib
+                    .snapshot
+                    .get(&self.id)
+                    .map(|g| gpui_kit::SharedString::from(g.title.clone()))
+                    .unwrap_or_else(|| gpui_kit::SharedString::from(self.id.app_name.clone()));
+                (self.id.clone(), std::path::PathBuf::from(p), label)
+            })
+        };
+        ctrl.update(cx, |c, cx| {
+            c.set_game_page_audio(irori_ui::ambient_media::Surface::Desktop, audio, cx);
+        });
     }
 
     /// Whether the page has a trailer to play.

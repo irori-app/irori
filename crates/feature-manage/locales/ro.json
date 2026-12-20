@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "Adoptă toate ({count})",
   "manage.emulators.source.portable.adopted_many": "{count} emulatoare portabile adoptate",
   "manage.emulators.source.portable.scan_on_open": "Scanează la deschidere",
-  "manage.setup.set_up_all": "Configurează tot"
+  "manage.setup.set_up_all": "Configurează tot",
+  "manage.setup.media.auto_on": "Descărcare automată pentru ROM-urile noi",
+  "manage.setup.media.desc": "Videoclipuri, grafică și informații despre jocuri",
+  "manage.setup.media.download": "Descarcă media",
+  "manage.setup.media.heading": "Media și previzualizări",
+  "manage.setup.media.paused": "În pauză în timpul jocului",
+  "manage.setup.media.progress": "Se descarcă media ({done}/{total})",
+  "manage.setup.media.stop": "Oprește"
 }

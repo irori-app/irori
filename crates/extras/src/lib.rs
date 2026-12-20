@@ -31,6 +31,7 @@ pub mod playnite;
 pub mod program_icon;
 pub mod protocol;
 pub mod releases;
+pub mod screenscraper;
 pub mod scummvm_import;
 pub mod shortcuts;
 pub mod steamgrid;

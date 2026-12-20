@@ -2011,5 +2011,12 @@
   "manage.emulators.source.portable.adopt_all": "Adotar todos ({count})",
   "manage.emulators.source.portable.adopted_many": "{count} emuladores portáteis adotados",
   "manage.emulators.source.portable.scan_on_open": "Escanear ao abrir",
-  "manage.setup.set_up_all": "Configurar tudo"
+  "manage.setup.set_up_all": "Configurar tudo",
+  "manage.setup.media.auto_on": "Baixa automaticamente para novas ROMs",
+  "manage.setup.media.desc": "Vídeos, artes e informações dos jogos",
+  "manage.setup.media.download": "Baixar mídia",
+  "manage.setup.media.heading": "Mídia e prévias",
+  "manage.setup.media.paused": "Pausado durante o jogo",
+  "manage.setup.media.progress": "Baixando mídia ({done}/{total})",
+  "manage.setup.media.stop": "Parar"
 }

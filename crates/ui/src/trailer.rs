@@ -35,9 +35,7 @@ use gpui_kit::{
     StyledImage as _, Subscription, Task, WeakEntity, Window, canvas, div, img, rems,
 };
 use irori_core::{GameId, Video};
-use irori_services::media::{
-    FfmpegStatus, Frame, Trailer, TrailerEvent, TrailerRequest, TrailerStop,
-};
+use irori_services::media::{FfmpegStatus, Frame, Trailer, TrailerEvent, TrailerRequest};
 
 use crate::components::{ArtImage, art_image};
 use crate::i18n::{t, t_args};
@@ -106,6 +104,8 @@ pub fn toggle_trailer(id: &GameId, cx: &mut App) {
     }
 }
 
+use crate::ambient_media::TrailerActiveStop as ActiveStop;
+
 /// The trailer player of one game's page.
 pub struct TrailerPlayer {
     id: GameId,
@@ -121,7 +121,7 @@ pub struct TrailerPlayer {
     volume: f32,
     ffmpeg: Option<FfmpegStatus>,
     /// Ends ffmpeg when dropped.
-    stop: Option<TrailerStop>,
+    stop: Option<ActiveStop>,
     pump: Option<Task<()>>,
     /// Which start the frames arriving belong to.
     generation: u64,
@@ -165,6 +165,9 @@ impl TrailerPlayer {
         cx.on_release(move |this: &mut Self, cx| {
             for image in this.frame.take().into_iter().chain(this.retired.take()) {
                 cx.drop_image(image, None);
+            }
+            if this.stop.is_some() {
+                crate::ambient_media::resume_after_trailer(cx);
             }
             // A newer page of the same game may have taken the place.
             let players = &mut cx.default_global::<Players>().0;
@@ -265,6 +268,7 @@ impl TrailerPlayer {
 
     pub fn pause(&mut self, cx: &mut Context<Self>) {
         self.halt();
+        crate::ambient_media::resume_after_trailer(cx);
         self.suspended = false;
         self.state = State::Paused;
         cx.notify();
@@ -319,18 +323,24 @@ impl TrailerPlayer {
             return;
         };
         self.halt();
-        let generation = self.generation;
+        crate::ambient_media::pause_for_trailer(cx);
+        let (generation, b) = (self.generation, backend(cx));
         self.state = State::Starting;
         self.frames = 0;
-        let has_sound = self.ffmpeg.is_some_and(|f| f.sound);
+        let volume = (self.ffmpeg.is_some_and(|f| f.sound) && !self.muted).then_some(self.volume);
+        let (width, start) = (self.width.get(), self.position);
+        if !url.starts_with("https://") {
+            self.start_local(url, generation, width, start, volume, cx);
+            return;
+        }
         let request = TrailerRequest {
             url,
             audio_url: None,
-            width: self.width.get(),
-            start: self.position,
-            volume: (has_sound && !self.muted).then_some(self.volume),
+            width,
+            start,
+            volume,
+            ..Default::default()
         };
-        let b = backend(cx);
         let task = run(cx, async move { b.play_trailer(request).await });
         self.pump = Some(cx.spawn(async move |this, cx| {
             let Trailer { mut events, stop } = match task.await {
@@ -344,7 +354,7 @@ impl TrailerPlayer {
                 .update(cx, move |this, _| {
                     let current = this.generation == generation;
                     if current {
-                        this.stop = Some(stop);
+                        this.stop = Some(ActiveStop::Remote(stop));
                     }
                     current
                 })
@@ -849,6 +859,8 @@ impl Render for TrailerPlayer {
             .into_any_element()
     }
 }
+
+mod local;
 
 #[cfg(test)]
 mod tests;

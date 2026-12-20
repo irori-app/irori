@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Herstellen van bibliotheek mislukt: {name}",
   "shell.palette.find_picked_artwork": "Ontbrekende afbeeldingen zoeken ({count} geselecteerd)",
   "shell.palette.find_library_artwork": "Ontbrekende afbeeldingen voor bibliotheek zoeken",
-  "shell.palette.find_artwork_keywords": "afbeelding hoes banner logo pictogram ontbrekend steamgriddb"
+  "shell.palette.find_artwork_keywords": "afbeelding hoes banner logo pictogram ontbrekend steamgriddb",
+  "shell.notice.screenscraper_done_one": "Media gedownload voor 1 spel.",
+  "shell.notice.screenscraper_done_other": "Media gedownload voor {count} spellen.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper herkende 1 spel niet.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper herkende {not_found} spellen niet.",
+  "shell.notice.screenscraper_quota_reached": "Dagelijkse ScreenScraper-limiet bereikt. {done} van {total} voltooid. Voer morgen Media downloaden uit om af te ronden.",
+  "shell.notice.screenscraper_up_to_date": "Alles is al up-to-date."
 }

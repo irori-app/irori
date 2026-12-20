@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "라이브러리 복원 실패: {name}",
   "shell.palette.find_picked_artwork": "누락된 아트워크 찾기 ({count}개 선택됨)",
   "shell.palette.find_library_artwork": "라이브러리 누락 아트워크 찾기",
-  "shell.palette.find_artwork_keywords": "아트워크 커버 배너 로고 아이콘 누락 steamgriddb"
+  "shell.palette.find_artwork_keywords": "아트워크 커버 배너 로고 아이콘 누락 steamgriddb",
+  "shell.notice.screenscraper_done_one": "1개 게임의 미디어를 다운로드했습니다.",
+  "shell.notice.screenscraper_done_other": "{count}개 게임의 미디어를 다운로드했습니다.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper가 1개 게임을 인식하지 못했습니다.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper가 {not_found}개 게임을 인식하지 못했습니다.",
+  "shell.notice.screenscraper_quota_reached": "ScreenScraper 일일 한도에 도달했습니다({done}/{total} 완료). 내일 미디어 다운로드를 다시 실행해 마무리하세요.",
+  "shell.notice.screenscraper_up_to_date": "모든 항목이 이미 최신 상태입니다."
 }

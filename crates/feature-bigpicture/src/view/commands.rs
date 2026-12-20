@@ -189,6 +189,7 @@ impl BigPictureView {
                 if irori_ui::hooks::before_launch(&id, &retry, window, cx) {
                     return;
                 }
+                irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
                 let with_log = action == GameAction::PlayWithLog;
                 if with_log {
                     self.show_log = true;

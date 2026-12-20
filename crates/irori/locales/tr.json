@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Kütüphane geri yüklemesi başarısız oldu: {name}",
   "shell.palette.find_picked_artwork": "Eksik görselleri bul ({count} seçili)",
   "shell.palette.find_library_artwork": "Kitaplık için eksik görselleri bul",
-  "shell.palette.find_artwork_keywords": "gorsel kapak afis logo simge eksik steamgriddb"
+  "shell.palette.find_artwork_keywords": "gorsel kapak afis logo simge eksik steamgriddb",
+  "shell.notice.screenscraper_done_one": "1 oyun için medya indirildi.",
+  "shell.notice.screenscraper_done_other": "{count} oyun için medya indirildi.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper 1 oyunu tanımadı.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper {not_found} oyunu tanımadı.",
+  "shell.notice.screenscraper_quota_reached": "Günlük ScreenScraper sınırına ulaşıldı. {done}/{total} tamamlandı. Bitirmek için yarın Medya indir'i çalıştırın.",
+  "shell.notice.screenscraper_up_to_date": "Her şey zaten güncel."
 }

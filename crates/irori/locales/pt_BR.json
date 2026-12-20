@@ -379,5 +379,11 @@
   "shell.notice.library_restore_failed": "Falha ao restaurar a biblioteca: {name}",
   "shell.palette.find_picked_artwork": "Buscar artes ausentes ({count} selecionados)",
   "shell.palette.find_library_artwork": "Buscar artes ausentes da biblioteca",
-  "shell.palette.find_artwork_keywords": "arte capa banner logo icone ausente preencher steamgriddb"
+  "shell.palette.find_artwork_keywords": "arte capa banner logo icone ausente preencher steamgriddb",
+  "shell.notice.screenscraper_done_one": "Mídia baixada para 1 jogo.",
+  "shell.notice.screenscraper_done_other": "Mídia baixada para {count} jogos.",
+  "shell.notice.screenscraper_not_found_one": "O ScreenScraper não reconheceu 1 jogo.",
+  "shell.notice.screenscraper_not_found_other": "O ScreenScraper não reconheceu {not_found} jogos.",
+  "shell.notice.screenscraper_quota_reached": "Limite diário do ScreenScraper atingido. {done} de {total} concluídos. Execute Baixar mídia amanhã para terminar.",
+  "shell.notice.screenscraper_up_to_date": "Tudo já está atualizado."
 }

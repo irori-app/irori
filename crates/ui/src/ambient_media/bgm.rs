@@ -1,0 +1,454 @@
+//! Background music (collection, library global, and game-page/preview theme)
+//! lifecycle powered by the PCM [`MusicStream`] envelope engine.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use gpui_kit::{App, Context, SharedString};
+use irori_core::settings::AmbientMediaPrefs;
+use irori_services::media::{MusicEvent, MusicStream};
+
+use crate::state::{backend, run_infallible};
+
+use super::queue::{BgmSource, FolderQueue, SavedPos};
+use super::{AmbientMediaController, MAX_FOLDER_QUEUES, MAX_SAVED_POSITIONS, MusicSourceKind};
+
+pub(super) struct ActiveBgm {
+    pub(super) source_key: String,
+    pub(super) source_path: PathBuf,
+    pub(super) label: SharedString,
+    pub(super) track: PathBuf,
+    pub(super) is_folder: bool,
+    pub(super) track_count: usize,
+    pub(super) kind: MusicSourceKind,
+    pub(super) started_at: Instant,
+    pub(super) offset: Duration,
+    pub(super) duration: Option<Duration>,
+    pub(super) stream: Option<MusicStream>,
+    pub(super) generation: u64,
+}
+
+impl AmbientMediaController {
+    pub fn next_track(&mut self, cx: &mut Context<Self>) {
+        self.step_track(true, cx);
+    }
+
+    pub fn prev_track(&mut self, cx: &mut Context<Self>) {
+        self.step_track(false, cx);
+    }
+
+    fn step_track(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(bgm) = self.bgm.as_ref() else {
+            return;
+        };
+        if !bgm.is_folder || bgm.track_count < 2 {
+            return;
+        }
+        let key = bgm.source_key.clone();
+        let path = bgm.source_path.clone();
+        let label = bgm.label.clone();
+        let kind = bgm.kind.clone();
+        self.saved_positions.remove(&key);
+        let allow_resume = if forward {
+            false
+        } else if let Some(prev) = self
+            .folder_queues
+            .get_mut(&path)
+            .and_then(|q| q.prev_track())
+        {
+            self.saved_positions.insert(
+                key.clone(),
+                SavedPos {
+                    track: prev,
+                    offset: Duration::ZERO,
+                    duration: None,
+                },
+            );
+            true
+        } else {
+            false
+        };
+        self.bgm_failures = 0;
+        self.stop_bgm(false);
+        self.spawn_bgm(key, path, label, kind, allow_resume, cx);
+    }
+
+    pub(super) fn desired_bgm(
+        &self,
+        prefs: &AmbientMediaPrefs,
+    ) -> Option<(BgmSource, PathBuf, SharedString)> {
+        if self.audio_suppressed() {
+            return None;
+        }
+        self.desired_bgm_ignoring_mute(prefs)
+    }
+
+    pub(super) fn desired_bgm_ignoring_mute(
+        &self,
+        prefs: &AmbientMediaPrefs,
+    ) -> Option<(BgmSource, PathBuf, SharedString)> {
+        if !self.surface_allows_music(prefs) || self.audio_suppressed_ignoring_mute() {
+            return None;
+        }
+        if self.preview.as_ref().is_some_and(|p| p.has_audio) {
+            return None;
+        }
+        if prefs.theme_music
+            && let Some((id, path, label)) = &self.game_page_audio
+        {
+            return Some((BgmSource::Theme(id.clone()), path.clone(), label.clone()));
+        }
+        if prefs.theme_music
+            && prefs.preview_sound
+            && let Some((id, path, label)) = &self.preview_theme_audio
+        {
+            return Some((BgmSource::Theme(id.clone()), path.clone(), label.clone()));
+        }
+        if prefs.collection_music
+            && let Some((cat, path, label)) = &self.collection_target
+        {
+            return Some((
+                BgmSource::Collection(cat.clone()),
+                path.clone(),
+                label.clone(),
+            ));
+        }
+        if let Some(global) = prefs.global_music_path() {
+            let path = PathBuf::from(global);
+            let label = path
+                .file_name()
+                .map(|n| SharedString::from(n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| SharedString::from("Library music"));
+            return Some((BgmSource::Global, path, label));
+        }
+        None
+    }
+
+    pub(super) fn stop_bgm(&mut self, save_pos: bool) {
+        self.bgm_settle = None;
+        self.bgm_task = None;
+        self.bgm_pending_key = None;
+        self.bgm_gen += 1;
+        // Dropping `ActiveBgm` drops `MusicStream`, triggering a 0.6 s fade-out.
+        if let Some(bgm) = self.bgm.take()
+            && save_pos
+        {
+            let elapsed = bgm.offset + bgm.started_at.elapsed();
+            let offset = match bgm.duration {
+                Some(d) if !d.is_zero() => {
+                    Duration::from_secs_f64(elapsed.as_secs_f64() % d.as_secs_f64())
+                }
+                _ => elapsed,
+            };
+            if self.saved_positions.len() >= MAX_SAVED_POSITIONS {
+                self.saved_positions.clear();
+            }
+            self.saved_positions.insert(
+                bgm.source_key,
+                SavedPos {
+                    track: bgm.track,
+                    offset,
+                    duration: bgm.duration,
+                },
+            );
+        }
+    }
+
+    pub(super) fn spawn_bgm(
+        &mut self,
+        source_key: String,
+        source_path: PathBuf,
+        label: SharedString,
+        kind: MusicSourceKind,
+        allow_resume: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if cfg!(test) {
+            return;
+        }
+        let prefs = Self::prefs(cx);
+        if self
+            .desired_bgm(&prefs)
+            .is_none_or(|(s, p, _)| s.key() != source_key || p != source_path)
+        {
+            return;
+        }
+        self.bgm_gen += 1;
+        let generation = self.bgm_gen;
+        let saved = allow_resume
+            .then(|| self.saved_positions.get(&source_key).cloned())
+            .flatten();
+        let b = backend(cx);
+        let probe_path = source_path.clone();
+        let cached_queue = self.folder_queues.get(&source_path).cloned();
+        let resolve = run_infallible(cx, async move {
+            let probe = b.probe_local_media(probe_path.clone()).await;
+            let tracks = if probe.is_dir {
+                match cached_queue {
+                    Some(q) if !q.tracks.is_empty() => q.tracks,
+                    _ => b.list_audio_folder(probe_path).await,
+                }
+            } else {
+                Vec::new()
+            };
+            (probe, tracks)
+        });
+        let pump = cx.spawn(async move |this, cx| {
+            let Some((probe, tracks)) = resolve.await else {
+                return;
+            };
+            if !probe.exists || (probe.is_dir && tracks.is_empty()) {
+                return;
+            }
+            let picked = this
+                .update(cx, |this, cx| {
+                    this.pick_bgm_track(
+                        BgmPick {
+                            generation,
+                            source_key: &source_key,
+                            source_path: &source_path,
+                            label: &label,
+                            kind: kind.clone(),
+                            is_dir: probe.is_dir,
+                            probed_duration: probe.duration,
+                            tracks,
+                            saved: saved.as_ref(),
+                        },
+                        cx,
+                    )
+                })
+                .ok()
+                .flatten();
+            let Some((track, start, loop_single, volume, paused, is_dir, track_count)) = picked
+            else {
+                return;
+            };
+            let b = cx.update(|cx| backend(cx));
+            let dur_task = if is_dir {
+                let b2 = b.clone();
+                let t2 = track.clone();
+                Some(cx.update(|cx| {
+                    run_infallible(cx, async move { b2.probe_local_media(t2).await.duration })
+                }))
+            } else {
+                None
+            };
+            let mut stream = b.play_music_pcm(track, start, loop_single, volume, paused);
+            let (_dummy_tx, dummy_rx) = tokio::sync::mpsc::channel(1);
+            let mut events = std::mem::replace(&mut stream.events, dummy_rx);
+            let ok = this
+                .update(cx, |this, _| {
+                    if let Some(b) = &mut this.bgm
+                        && b.generation == generation
+                    {
+                        b.stream = Some(stream);
+                        b.started_at = Instant::now();
+                        return true;
+                    }
+                    false
+                })
+                .unwrap_or(false);
+            if !ok {
+                return;
+            }
+            if let Some(dt) = dur_task
+                && let Some(Some(d)) = dt.await
+            {
+                this.update(cx, |this, _| {
+                    if let Some(b) = &mut this.bgm
+                        && b.generation == generation
+                    {
+                        b.duration = Some(d);
+                    }
+                })
+                .ok();
+            }
+            while let Some(ev) = events.recv().await {
+                match ev {
+                    MusicEvent::Started => {
+                        this.update(cx, |this, _| {
+                            if this
+                                .bgm
+                                .as_ref()
+                                .is_some_and(|b| b.generation == generation)
+                            {
+                                this.bgm_failures = 0;
+                            }
+                        })
+                        .ok();
+                    }
+                    MusicEvent::Ended => {
+                        this.update(cx, |this, cx| {
+                            if this
+                                .bgm
+                                .as_ref()
+                                .is_some_and(|b| b.generation == generation)
+                            {
+                                this.saved_positions.remove(&source_key);
+                                this.bgm = None;
+                                this.spawn_bgm(
+                                    source_key.clone(),
+                                    source_path.clone(),
+                                    label.clone(),
+                                    kind.clone(),
+                                    false,
+                                    cx,
+                                );
+                            }
+                        })
+                        .ok();
+                        break;
+                    }
+                    MusicEvent::Failed(_) => {
+                        this.update(cx, |this, cx| {
+                            if this.bgm.as_ref().is_none_or(|b| b.generation != generation) {
+                                return;
+                            }
+                            this.bgm_failures += 1;
+                            if is_dir && this.bgm_failures < track_count {
+                                this.saved_positions.remove(&source_key);
+                                this.bgm = None;
+                                this.spawn_bgm(
+                                    source_key.clone(),
+                                    source_path.clone(),
+                                    label.clone(),
+                                    kind.clone(),
+                                    false,
+                                    cx,
+                                );
+                            } else {
+                                this.clear_bgm_gen(generation, cx);
+                            }
+                        })
+                        .ok();
+                        break;
+                    }
+                }
+            }
+        });
+        self.bgm_task = Some(pump);
+    }
+
+    fn pick_bgm_track(
+        &mut self,
+        p: BgmPick<'_>,
+        cx: &mut Context<Self>,
+    ) -> Option<(PathBuf, Duration, bool, f32, bool, bool, usize)> {
+        let BgmPick {
+            generation,
+            source_key,
+            source_path,
+            label,
+            kind,
+            is_dir,
+            probed_duration,
+            tracks,
+            saved,
+        } = p;
+        if self.bgm_gen != generation {
+            return None;
+        }
+        let (track, start, duration, track_count) = if is_dir {
+            if self.folder_queues.len() >= MAX_FOLDER_QUEUES {
+                self.folder_queues.clear();
+            }
+            let q = self
+                .folder_queues
+                .entry(source_path.clone())
+                .or_insert_with(|| FolderQueue::new(tracks));
+            if let Some(s) = saved.filter(|s| q.tracks.contains(&s.track)) {
+                (s.track.clone(), s.offset, s.duration, q.tracks.len())
+            } else {
+                let t = q.next_track()?;
+                (t, Duration::ZERO, None, q.tracks.len())
+            }
+        } else {
+            let s = saved.filter(|s| &s.track == source_path);
+            let start = s.map(|x| x.offset).unwrap_or(Duration::ZERO);
+            (source_path.clone(), start, probed_duration, 1)
+        };
+        let stem = track
+            .file_stem()
+            .map(|st| st.to_string_lossy().into_owned())
+            .filter(|s| !s.trim().is_empty());
+        let display_label = match (is_dir, source_key == "global", stem) {
+            (false, true, Some(st)) => SharedString::from(st),
+            (_, _, Some(st)) if !st.eq_ignore_ascii_case(label.as_ref()) => {
+                SharedString::from(format!("{label} · {st}"))
+            }
+            _ => label.clone(),
+        };
+        let loop_single = !is_dir && start.is_zero();
+        let prefs = Self::prefs(cx);
+        self.paused_pill = None;
+        self.bgm = Some(ActiveBgm {
+            source_key: source_key.to_string(),
+            source_path: source_path.clone(),
+            label: display_label,
+            track: track.clone(),
+            is_folder: is_dir,
+            track_count,
+            kind,
+            started_at: Instant::now(),
+            offset: start,
+            duration,
+            stream: None,
+            generation,
+        });
+        cx.notify();
+        Some((
+            track,
+            start,
+            loop_single,
+            prefs.music_gain(),
+            self.session_muted,
+            is_dir,
+            track_count,
+        ))
+    }
+
+    fn clear_bgm_gen(&mut self, generation: u64, cx: &mut Context<Self>) {
+        if self
+            .bgm
+            .as_ref()
+            .is_some_and(|b| b.generation == generation)
+        {
+            self.bgm = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn surface_allows_music(&self, prefs: &AmbientMediaPrefs) -> bool {
+        if self.is_blocked_by_scene() {
+            return false;
+        }
+        match self.active_surface {
+            Some(super::Surface::Desktop) => {
+                self.route_allows_desktop && prefs.scope.allows_desktop()
+            }
+            Some(super::Surface::BigPicture) => prefs.scope.allows_big_picture(),
+            None => false,
+        }
+    }
+
+    pub(super) fn prefs(cx: &App) -> AmbientMediaPrefs {
+        crate::models::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ambient_media
+            .clone()
+    }
+}
+
+struct BgmPick<'a> {
+    generation: u64,
+    source_key: &'a str,
+    source_path: &'a PathBuf,
+    label: &'a SharedString,
+    kind: MusicSourceKind,
+    is_dir: bool,
+    probed_duration: Option<Duration>,
+    tracks: Vec<PathBuf>,
+    saved: Option<&'a SavedPos>,
+}

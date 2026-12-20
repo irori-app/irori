@@ -48,6 +48,9 @@ pub struct CollectionDialog {
     tag_input: Entity<InputState>,
     game_search: Entity<InputState>,
     look: LookPickerState,
+    pub(super) music: Option<String>,
+    pub(super) music_tracks: Option<usize>,
+    pub(super) music_missing: bool,
     icon_customized: bool,
     auto_named: Option<String>,
     pinned: bool,
@@ -71,6 +74,7 @@ impl CollectionDialog {
     ) -> Self {
         let picked = extract_terms(&base);
         let pinned = base.look.pinned;
+        let music = base.look.music.clone();
         let icon_customized = base.look.icon.is_some();
         let icon =
             base.look.icon.clone().or_else(|| {
@@ -104,8 +108,12 @@ impl CollectionDialog {
             cx,
         );
         let library = models(cx).library.clone();
+        let ambient = irori_ui::ambient_media::controller(cx);
         let suggestions = available_terms(&library.read(cx).snapshot);
+        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
+            .detach();
         let subscriptions = vec![
+            cx.observe(&ambient, |_, _, cx| cx.notify()),
             cx.observe(&library, |this, library, cx| {
                 this.suggestions = available_terms(&library.read(cx).snapshot);
                 cx.notify();
@@ -128,13 +136,16 @@ impl CollectionDialog {
                 }
             }),
         ];
-        Self {
+        let mut this = Self {
             id,
             base,
             name,
             tag_input,
             game_search,
             look,
+            music,
+            music_tracks: None,
+            music_missing: false,
             icon_customized,
             auto_named: None,
             pinned,
@@ -146,7 +157,54 @@ impl CollectionDialog {
             games_cache: None,
             games_scroll: VirtualListScrollHandle::new(),
             _subscriptions: subscriptions,
-        }
+        };
+        this.probe_music(cx);
+        this
+    }
+
+    pub(super) fn set_music(&mut self, next: Option<String>, cx: &mut Context<Self>) {
+        self.music = next;
+        self.music_tracks = None;
+        self.music_missing = false;
+        self.probe_music(cx);
+        cx.notify();
+    }
+
+    fn probe_music(&mut self, cx: &mut Context<Self>) {
+        let Some(raw) = self
+            .music
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+        let path = std::path::PathBuf::from(raw);
+        let key = raw.to_string();
+        let b = backend(cx);
+        let task = irori_ui::state::run_infallible(cx, async move {
+            let info = b.probe_local_media(path.clone()).await;
+            let count = if info.is_dir {
+                Some(b.list_audio_folder(path).await.len())
+            } else {
+                None
+            };
+            (info.exists, count)
+        });
+        cx.spawn(async move |this, cx| {
+            let Some((exists, count)) = task.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if this.music.as_deref().map(str::trim) == Some(key.as_str()) {
+                    this.music_missing = !exists;
+                    this.music_tracks = count;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn sync_auto_icon(&mut self) {
@@ -244,7 +302,7 @@ impl CollectionDialog {
     }
 
     fn draft(&self, cx: &App) -> SmartCategory {
-        build_collection_category(
+        let mut next = build_collection_category(
             &self.base,
             text(&self.name, cx),
             self.look.colour.clone(),
@@ -253,7 +311,14 @@ impl CollectionDialog {
             &self.picked,
             &self.included_games,
             &self.excluded_games,
-        )
+        );
+        next.look.music = self
+            .music
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        next
     }
 
     fn name_result(&self, cx: &App) -> Result<String, NameError> {

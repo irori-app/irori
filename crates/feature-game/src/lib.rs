@@ -116,6 +116,8 @@ gpui_kit::actions!(
         NextInfoTab,
         /// Switch to the previous info tab (LB / Page Up).
         PrevInfoTab,
+        /// Mute or unmute ambient background music.
+        ToggleAmbientMute,
     ]
 );
 
@@ -141,5 +143,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-alt-p", ToggleTrailer, ctx),
         KeyBinding::new("pagedown", NextInfoTab, ctx),
         KeyBinding::new("pageup", PrevInfoTab, ctx),
+        KeyBinding::new("ctrl-m", ToggleAmbientMute, ctx),
     ]);
 }

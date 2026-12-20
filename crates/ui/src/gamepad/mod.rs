@@ -317,6 +317,12 @@ pub fn dispatch_raw_button_for(
         } else {
             dispatch_action_fallback(input, cx);
         }
+    } else if translated == PadButton::RightStickClick
+        && cx
+            .try_global::<crate::Models>()
+            .is_none_or(|m| m.statuses.read(cx).playing().next().is_none())
+    {
+        crate::ambient_media::toggle_mute(cx);
     }
     false
 }

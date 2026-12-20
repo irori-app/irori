@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Не вдалося відновити бібліотеку: {name}",
   "shell.palette.find_picked_artwork": "Знайти відсутні обкладинки (вибрано {count})",
   "shell.palette.find_library_artwork": "Знайти відсутні обкладинки в бібліотеці",
-  "shell.palette.find_artwork_keywords": "обкладинка банер логотип значок арт відсутні steamgriddb"
+  "shell.palette.find_artwork_keywords": "обкладинка банер логотип значок арт відсутні steamgriddb",
+  "shell.notice.screenscraper_done_one": "Медіа завантажено для 1 гри.",
+  "shell.notice.screenscraper_done_other": "Медіа завантажено для {count} ігор.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper не розпізнав 1 гру.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper не розпізнав {not_found} ігор.",
+  "shell.notice.screenscraper_quota_reached": "Досягнуто денний ліміт ScreenScraper. Виконано {done} з {total}. Запустіть Завантажити медіа завтра, щоб завершити.",
+  "shell.notice.screenscraper_up_to_date": "Усе вже оновлено."
 }

@@ -1096,5 +1096,6 @@
   "game.mods.plugin_range": "Pluginuri nr. {first}-{last}",
   "game.mods.loot_align": "Potrivește lista cu LOOT",
   "game.mods.loot_align_tip": "Mută modurile după ordinea pluginurilor. Se schimbă ce mod câștigă pentru același fișier.",
-  "game.uninstall.flatpak_kept": "Elimină această intrare doar din Irori. Aplicația Flatpak și datele ei sunt păstrate."
+  "game.uninstall.flatpak_kept": "Elimină această intrare doar din Irori. Aplicația Flatpak și datele ei sunt păstrate.",
+  "game.trailer.local_preview": "Video de previzualizare"
 }

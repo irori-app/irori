@@ -12,9 +12,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AchievementToastPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT, DEFAULT_STEAM_TAG_LIMIT,
-    FirewallMode, GameSettings, LauncherPaths, MacSteamBottleConfig, OverlayPrefs, ProtonCpuLevel,
-    SandboxSettings, SunshinePrefs, SyncPrefs, UiPrefs, WebDownloadPrefs,
+    AchievementToastPrefs, AmbientMediaPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT,
+    DEFAULT_STEAM_TAG_LIMIT, FirewallMode, GameSettings, LauncherPaths, MacSteamBottleConfig,
+    OverlayPrefs, ProtonCpuLevel, SandboxSettings, ScreenScraperPrefs, SunshinePrefs, SyncPrefs,
+    UiPrefs, WebDownloadPrefs,
 };
 
 mod methods;
@@ -70,6 +71,12 @@ serde_flat::define_app_settings! {
     /// Big Picture's sounds and idle screen (`iroriBigPicture`). Irori-only.
     #[serde(rename = "iroriBigPicture")]
     pub big_picture: crate::big_picture_prefs::BigPicturePrefs,
+    /// Previews and background music preferences (`iroriAmbientMedia`). Local-only.
+    #[serde(rename = "iroriAmbientMedia", default)]
+    pub ambient_media: AmbientMediaPrefs,
+    /// Optional ScreenScraper integration (`iroriScreenScraper`). Local-only.
+    #[serde(rename = "iroriScreenScraper", default)]
+    pub screenscraper: ScreenScraperPrefs,
     pub disable_playtime_sync: bool,
     pub disable_logs: bool,
     pub disable_animations: bool,
@@ -595,6 +602,8 @@ impl Default for AppSettings {
             disable_controller: false,
             controller: Default::default(),
             big_picture: Default::default(),
+            ambient_media: Default::default(),
+            screenscraper: Default::default(),
             disable_playtime_sync: false,
             disable_logs: false,
             disable_animations: false,

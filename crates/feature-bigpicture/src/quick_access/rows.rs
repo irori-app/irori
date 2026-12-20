@@ -7,7 +7,7 @@ use irori_core::{GlobalHudMode, HudPreset};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::media::active_media_player;
+use super::media::{BpMediaSource, active_bp_media, active_bp_media_volume};
 use super::{
     QuickRow, confirm_button_label, glyph_style_label, launch_splash_value_key, nav_sounds_label,
     startup_intro_value_key,
@@ -141,6 +141,109 @@ fn presentation_spec(row: &QuickRow, prefs: &BigPicturePrefs) -> RowSpec {
         "bigpicture.quick.startup_intro",
         t(startup_intro_value_key(prefs.startup_intro)),
     )
+}
+
+fn ambient_row_spec(
+    row: &QuickRow,
+    settings: &irori_core::settings::AppSettings,
+    off: SharedString,
+    cx: &App,
+) -> Option<RowSpec> {
+    use IconName as I;
+    use QuickAccessory as A;
+    Some(match row {
+        QuickRow::AmbientScope => {
+            use irori_core::settings::AmbientMediaScope as S;
+            let v = t(match settings.ambient_media.scope {
+                S::Off => "bigpicture.media.scope.off",
+                S::BigPictureOnly => "bigpicture.media.scope.big_picture",
+                S::DesktopOnly => "bigpicture.media.scope.desktop",
+                S::Both => "bigpicture.media.scope.both",
+            });
+            spec(
+                "bp-qa-amb-scope",
+                I::Music,
+                t("bigpicture.media.title"),
+                A::Stepper(v),
+            )
+        }
+        QuickRow::AmbientPreviews => spec(
+            "bp-qa-amb-previews",
+            I::Video,
+            t("bigpicture.media.game_previews"),
+            A::Toggle(settings.ambient_media.game_previews),
+        ),
+        QuickRow::AmbientDelay => {
+            let ms = settings.ambient_media.preview_delay_ms;
+            let v = if ms.is_multiple_of(1000) {
+                format!("{}s", ms / 1000)
+            } else {
+                format!("{:.1}s", ms as f32 / 1000.0)
+            };
+            spec(
+                "bp-qa-amb-delay",
+                I::Clock,
+                t("bigpicture.media.start_after"),
+                A::Stepper(v.into()),
+            )
+        }
+        QuickRow::AmbientStoreTrailers => spec(
+            "bp-qa-amb-trailers",
+            I::Globe,
+            t("bigpicture.media.store_trailers"),
+            A::Toggle(settings.ambient_media.store_trailer_fallback),
+        ),
+        QuickRow::AmbientPreviewVolume => spec(
+            "bp-qa-amb-pvol",
+            I::Volume2,
+            t("bigpicture.media.preview_volume"),
+            A::Stepper(format!("{}%", settings.ambient_media.preview_volume).into()),
+        ),
+        QuickRow::AmbientMusicVolume => spec(
+            "bp-qa-amb-mvol",
+            I::Volume2,
+            t("bigpicture.media.music_volume"),
+            A::Stepper(format!("{}%", settings.ambient_media.music_volume).into()),
+        ),
+        QuickRow::AmbientCollectionMusic(cat, _) => {
+            let look = models(cx).library.read(cx).user.category_look(cat);
+            let cur = look
+                .music
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let val = cur
+                .map(|p| irori_ui::ambient_media::display_name(std::path::Path::new(p)))
+                .unwrap_or(off);
+            spec(
+                "bp-qa-amb-col",
+                I::Music,
+                t("bigpicture.media.collection_music"),
+                A::DoorValue {
+                    value: val,
+                    tone: DotTone::from_active(cur.is_some()),
+                    action_label: None,
+                },
+            )
+        }
+        QuickRow::AmbientLibraryMusic => {
+            let cur = settings.ambient_media.global_music_path();
+            let val = cur
+                .map(|p| irori_ui::ambient_media::display_name(std::path::Path::new(p)))
+                .unwrap_or(off);
+            spec(
+                "bp-qa-amb-lib",
+                I::Music,
+                t("bigpicture.media.library_music"),
+                A::DoorValue {
+                    value: val,
+                    tone: DotTone::from_active(cur.is_some()),
+                    action_label: None,
+                },
+            )
+        }
+        _ => return None,
+    })
 }
 
 impl BigPictureView {
@@ -339,10 +442,7 @@ impl BigPictureView {
                 A::None,
             ),
             QuickRow::MediaVolume => {
-                let pct = active_media_player(cx)
-                    .and_then(|p| p.volume_percent)
-                    .unwrap_or(100)
-                    .min(100);
+                let pct = active_bp_media_volume(cx);
                 spec(
                     "bp-qa-media-vol",
                     I::Volume2,
@@ -355,7 +455,11 @@ impl BigPictureView {
                 I::Speaker,
                 "bigpicture.media.player",
                 "name",
-                active_media_player(cx).map_or_else(SharedString::default, |p| p.identity.into()),
+                match active_bp_media(cx) {
+                    Some(BpMediaSource::External(p)) => p.identity.into(),
+                    Some(BpMediaSource::Ambient(_)) => SharedString::new_static("Irori"),
+                    None => SharedString::default(),
+                },
             ),
             QuickRow::LaunchYtmRs => nav("bp-qa-ytm-rs", I::Music, "bigpicture.media.launch_ytm"),
             QuickRow::AudioOutput => RowSpec {
@@ -377,6 +481,19 @@ impl BigPictureView {
             ),
             QuickRow::AudioStartupIntro | QuickRow::LaunchSplash => {
                 presentation_spec(row, &settings.big_picture)
+            }
+            QuickRow::AmbientScope
+            | QuickRow::AmbientPreviews
+            | QuickRow::AmbientDelay
+            | QuickRow::AmbientStoreTrailers
+            | QuickRow::AmbientPreviewVolume
+            | QuickRow::AmbientMusicVolume
+            | QuickRow::AmbientCollectionMusic(_, _)
+            | QuickRow::AmbientLibraryMusic => {
+                if let Some(s) = ambient_row_spec(row, settings, off, cx) {
+                    return s;
+                }
+                unreachable!()
             }
             QuickRow::GlyphStyle => stepper_val(
                 "bp-qa-glyphs",

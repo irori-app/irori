@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "库还原失败：{name}",
   "shell.palette.find_picked_artwork": "查找缺失图片（已选 {count} 项）",
   "shell.palette.find_library_artwork": "为整个库查找缺失图片",
-  "shell.palette.find_artwork_keywords": "图片 封面 横幅 徽标 图标 缺失 steamgriddb"
+  "shell.palette.find_artwork_keywords": "图片 封面 横幅 徽标 图标 缺失 steamgriddb",
+  "shell.notice.screenscraper_done_one": "已为 1 款游戏下载媒体。",
+  "shell.notice.screenscraper_done_other": "已为 {count} 款游戏下载媒体。",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper 未能识别 1 款游戏。",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper 未能识别 {not_found} 款游戏。",
+  "shell.notice.screenscraper_quota_reached": "已达 ScreenScraper 每日上限（已完成 {done}/{total}）。请明天再次运行下载媒体以完成。",
+  "shell.notice.screenscraper_up_to_date": "所有内容均已是最新。"
 }

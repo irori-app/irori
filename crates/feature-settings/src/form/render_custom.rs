@@ -157,11 +157,14 @@ impl SettingsForm {
                     _ => format!("{v:.0}%"),
                 };
                 let defaults = UiPrefs::default();
+                let ambient = irori_core::settings::AmbientMediaPrefs::default();
                 let reset_value = match path {
                     "iroriUi.fontSize" => defaults.font_size,
                     "iroriUi.libraryBackgroundStrength" => {
                         defaults.library_background_strength as f32
                     }
+                    "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
+                    "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
                     _ => defaults.library_background_dim as f32,
                 };
                 let mut reset_btn = capsule_btn(

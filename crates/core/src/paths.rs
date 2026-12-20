@@ -175,6 +175,11 @@ impl Paths {
         self.data.join("tools")
     }
 
+    /// Videos and artwork downloaded from ScreenScraper (separate from user overrides).
+    pub fn screenscraper_media_dir(&self) -> PathBuf {
+        self.data.join("media").join("screenscraper")
+    }
+
     /// Downloaded Wine builds.
     pub fn wine_dir(&self) -> PathBuf {
         self.tools_dir().join("wine")

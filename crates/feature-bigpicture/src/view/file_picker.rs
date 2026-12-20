@@ -26,12 +26,9 @@ use super::{BigPictureView, Colors, Overlay};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 
-#[derive(Debug, Clone)]
-pub(crate) struct DriveChoice {
-    pub(crate) label: SharedString,
-    pub(crate) path: PathBuf,
-    pub(crate) free: Option<u64>,
-}
+mod drives;
+pub(crate) use drives::DriveChoice;
+pub(super) use drives::{configured_install_folders, probe_drive_choices};
 
 /// Selection mode of the 10-foot [`FilePickerState`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,10 +68,43 @@ pub(crate) enum FilePickerTarget {
     RestorePrefixArchive(GameId),
     /// Choose a custom destination folder when restoring `archive` for `GameId`.
     RestorePrefixDest { id: GameId, archive: PathBuf },
+    /// Pick a local preview video file for `GameId`.
+    PreviewVideo(GameId),
+    /// Pick a local theme music file for `GameId`.
+    ThemeMusic(GameId),
+    /// Pick a single audio file or folder for a collection.
+    CollectionMusic(irori_services::CategoryRef),
+    /// Pick a single audio file or folder for library-wide music.
+    LibraryMusic,
+}
+
+impl FilePickerTarget {
+    fn allows_folder(&self) -> bool {
+        !matches!(self, Self::PreviewVideo(_))
+    }
+
+    fn is_audio_folder(&self) -> bool {
+        matches!(
+            self,
+            Self::ThemeMusic(_) | Self::CollectionMusic(_) | Self::LibraryMusic
+        )
+    }
+
+    fn file_extensions(&self) -> &'static [&'static str] {
+        match self {
+            Self::PreviewVideo(_) => irori_core::settings::VIDEO_EXTENSIONS,
+            Self::ThemeMusic(_) | Self::CollectionMusic(_) | Self::LibraryMusic => {
+                irori_core::settings::AUDIO_EXTENSIONS
+            }
+            _ => &[],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickerRow {
+    /// Remove the currently saved media path for this slot.
+    Clear,
     /// Confirm the current folder (or save into the current folder) immediately.
     SelectCurrent,
     /// Open the OSK to edit the save filename (`FilePickerMode::SaveFile`).
@@ -89,7 +119,7 @@ pub(crate) enum PickerRow {
     },
     /// Descend into a child directory of `current`.
     Subdir { name: SharedString, path: PathBuf },
-    /// Select a matching file inside `current` (`FilePickerMode::OpenFile`).
+    /// Select a matching file inside `current`.
     File { name: SharedString, path: PathBuf },
 }
 
@@ -104,6 +134,8 @@ pub(crate) struct FilePickerState {
     pub error: Option<SharedString>,
     pub osk: Option<crate::osk::OskState>,
     pub scroll: ScrollHandle,
+    pub audio_count: usize,
+    pub has_current: bool,
     pub loading: bool,
     pub ix: usize,
     _task: Option<Task<()>>,
@@ -145,8 +177,15 @@ impl FilePickerState {
 
     pub(crate) fn rows(&self) -> Vec<PickerRow> {
         let mut out = Vec::new();
+        if self.has_current {
+            out.push(PickerRow::Clear);
+        }
         match &self.mode {
-            FilePickerMode::Directory => out.push(PickerRow::SelectCurrent),
+            FilePickerMode::Directory => {
+                if self.target.allows_folder() {
+                    out.push(PickerRow::SelectCurrent);
+                }
+            }
             FilePickerMode::SaveFile { .. } => {
                 out.push(PickerRow::SelectCurrent);
                 out.push(PickerRow::EditFilename);
@@ -175,47 +214,6 @@ impl FilePickerState {
     }
 }
 
-/// Deduplicated list of `first` followed by all configured library folders.
-pub(super) fn configured_install_folders(first: PathBuf, cx: &gpui_kit::App) -> Vec<PathBuf> {
-    let app = &models(cx).settings.read(cx).app;
-    let mut configured = vec![first];
-    for f in &app.library_folders {
-        let p = irori_core::paths::expand_home(&f.path);
-        if !configured.contains(&p) {
-            configured.push(p);
-        }
-    }
-    configured
-}
-
-/// Probe configured library folders and extra mounted drives.
-pub(super) fn probe_drive_choices(configured: Vec<PathBuf>) -> Vec<DriveChoice> {
-    let probe = irori_services::drives::probe_install_drives(&configured);
-    let mut out: Vec<_> = configured
-        .into_iter()
-        .enumerate()
-        .map(|(ix, path)| DriveChoice {
-            label: probe
-                .configured_labels
-                .get(ix)
-                .and_then(|l| l.clone())
-                .unwrap_or_else(|| path.display().to_string())
-                .into(),
-            free: probe
-                .configured_space
-                .get(ix)
-                .and_then(|s| s.map(|(f, _)| f)),
-            path,
-        })
-        .collect();
-    out.extend(probe.extras.into_iter().map(|extra| DriveChoice {
-        label: extra.disk_label.into(),
-        path: PathBuf::from(extra.suggested_base),
-        free: Some(extra.free),
-    }));
-    out
-}
-
 pub(crate) type DirEntryList = Vec<(String, PathBuf)>;
 
 /// Read visible subdirectories and optionally matching files in `dir`, sorted
@@ -239,7 +237,16 @@ pub(crate) fn list_dir_entries(
             && path.is_file()
         {
             let lower = name.to_ascii_lowercase();
-            if exts.iter().any(|ext| lower.ends_with(ext)) {
+            let matches = exts.iter().any(|ext| {
+                if ext.starts_with('.') {
+                    lower.ends_with(ext)
+                } else {
+                    path.extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+                }
+            });
+            if matches {
                 files.push((name, path));
             }
         }
@@ -295,6 +302,7 @@ impl BigPictureView {
             },
             other => other,
         };
+        let has_current = super::ambient::has_existing_media_target(&target, cx);
         self.file_picker = Some(FilePickerState {
             title,
             target,
@@ -306,6 +314,8 @@ impl BigPictureView {
             error: None,
             osk: None,
             scroll: ScrollHandle::new(),
+            audio_count: 0,
+            has_current,
             loading: true,
             ix: 0,
             _task: None,
@@ -325,12 +335,21 @@ impl BigPictureView {
             FilePickerMode::OpenFile { extensions } => Some(extensions),
             _ => None,
         });
+        let target_exts = self
+            .file_picker
+            .as_ref()
+            .map_or(&[][..], |fp| fp.target.file_extensions());
+        let effective_exts = if !target_exts.is_empty() {
+            Some(target_exts)
+        } else {
+            extensions
+        };
         let b = irori_ui::backend(cx);
         let dir_clone = dir.clone();
         let task = irori_ui::run(cx, async move {
             b.spawn_blocking(move || {
                 (
-                    list_dir_entries(&dir_clone, extensions),
+                    list_dir_entries(&dir_clone, effective_exts),
                     probe_configured.map(probe_drive_choices),
                 )
             })
@@ -344,6 +363,11 @@ impl BigPictureView {
                     match res {
                         Ok((Ok((subdirs, files)), drives)) => {
                             fp.current = dir;
+                            fp.audio_count = if fp.target.file_extensions().is_empty() {
+                                0
+                            } else {
+                                files.len()
+                            };
                             fp.subdirs = subdirs.into_iter().map(|(n, p)| (n.into(), p)).collect();
                             fp.files = files.into_iter().map(|(n, p)| (n.into(), p)).collect();
                             fp.error = None;
@@ -355,6 +379,7 @@ impl BigPictureView {
                         }
                         Ok((Err(msg), drives)) => {
                             fp.current = dir;
+                            fp.audio_count = 0;
                             fp.subdirs.clear();
                             fp.files.clear();
                             fp.error = Some(msg.into());
@@ -400,7 +425,10 @@ impl BigPictureView {
         } else {
             match input {
                 GamepadInput::Alt => match &fp.mode {
-                    FilePickerMode::Directory => {
+                    FilePickerMode::Directory
+                        if fp.target.allows_folder()
+                            && (!fp.target.is_audio_folder() || fp.audio_count > 0) =>
+                    {
                         let (chosen, target) = (fp.current.clone(), fp.target.clone());
                         self.finish_file_picker(chosen, target, window, cx);
                     }
@@ -410,7 +438,7 @@ impl BigPictureView {
                             self.finish_file_picker(chosen, target, window, cx);
                         }
                     }
-                    FilePickerMode::OpenFile { .. } => {}
+                    _ => {}
                 },
                 GamepadInput::Confirm => {
                     if let Some(row) = rows.get(fp.ix).cloned() {
@@ -420,18 +448,7 @@ impl BigPictureView {
                 GamepadInput::Back => {
                     let target = fp.target.clone();
                     self.file_picker = None;
-                    self.overlay = match target {
-                        FilePickerTarget::InstallDir if self.install_sheet.is_some() => {
-                            Some(Overlay::InstallSheet { ix: 0 })
-                        }
-                        FilePickerTarget::BackupPrefix { .. }
-                        | FilePickerTarget::RestorePrefixDest { .. }
-                            if self.transfer_sheet.is_some() =>
-                        {
-                            Some(Overlay::TransferSheet)
-                        }
-                        _ => None,
-                    };
+                    self.restore_picker_parent(target);
                 }
                 _ => {}
             }
@@ -439,10 +456,46 @@ impl BigPictureView {
         cx.notify();
     }
 
+    fn restore_picker_parent(&mut self, target: FilePickerTarget) {
+        self.overlay = match target {
+            FilePickerTarget::InstallDir if self.install_sheet.is_some() => {
+                Some(Overlay::InstallSheet { ix: 0 })
+            }
+            FilePickerTarget::BackupPrefix { .. } | FilePickerTarget::RestorePrefixDest { .. }
+                if self.transfer_sheet.is_some() =>
+            {
+                Some(Overlay::TransferSheet)
+            }
+            FilePickerTarget::PreviewVideo(id) | FilePickerTarget::ThemeMusic(id) => {
+                Some(Overlay::ManageGame { id, ix: 0 })
+            }
+            FilePickerTarget::CollectionMusic(_) | FilePickerTarget::LibraryMusic => {
+                self.quick_tab = crate::quick_access::QuickTab::Audio;
+                Some(Overlay::Menu { ix: 0 })
+            }
+            _ => None,
+        };
+    }
+
+    fn clear_file_picker_target(&mut self, target: FilePickerTarget, cx: &mut Context<Self>) {
+        self.file_picker = None;
+        self.clear_media_picker_target(&target, cx);
+        self.restore_picker_parent(target);
+        cx.notify();
+    }
+
     fn activate_picker_row(&mut self, row: PickerRow, window: &mut Window, cx: &mut Context<Self>) {
         match row {
-            PickerRow::SelectCurrent => {
+            PickerRow::Clear => {
                 if let Some(fp) = self.file_picker.as_ref() {
+                    let target = fp.target.clone();
+                    self.clear_file_picker_target(target, cx);
+                }
+            }
+            PickerRow::SelectCurrent => {
+                if let Some(fp) = self.file_picker.as_ref()
+                    && (!fp.target.is_audio_folder() || fp.audio_count > 0)
+                {
                     let chosen = match &fp.mode {
                         FilePickerMode::SaveFile { .. } => fp
                             .normalized_save_filename()
@@ -534,6 +587,12 @@ impl BigPictureView {
             FilePickerTarget::RestorePrefixDest { id, archive } => {
                 self.update_bp_restore_prefix_dest(id, archive, chosen, window, cx);
             }
+            target @ (FilePickerTarget::PreviewVideo(_)
+            | FilePickerTarget::ThemeMusic(_)
+            | FilePickerTarget::CollectionMusic(_)
+            | FilePickerTarget::LibraryMusic) => {
+                self.finish_media_picker_target(chosen, target, cx);
+            }
         }
         cx.notify();
     }
@@ -556,14 +615,31 @@ impl BigPictureView {
             .enumerate()
             .map(|(i, row)| {
                 let (id, icon, label): (SharedString, IconName, SharedString) = match &row {
-                    PickerRow::SelectCurrent => (
-                        "bp-fp-select".into(),
-                        IconName::Check,
-                        match fp.normalized_save_filename() {
-                            Some(name) => t_args("bigpicture.picker.save_as", &[("name", &name)]),
-                            None => t("bigpicture.picker.select_folder"),
-                        },
+                    PickerRow::Clear => (
+                        "bp-fp-clear".into(),
+                        IconName::Trash,
+                        t("bigpicture.media.clear_current"),
                     ),
+                    PickerRow::SelectCurrent => {
+                        let label = if fp.target.is_audio_folder() {
+                            if fp.audio_count == 0 {
+                                t("bigpicture.media.no_audio_tracks")
+                            } else {
+                                let s = fp.audio_count.to_string();
+                                let key = if fp.audio_count == 1 {
+                                    "bigpicture.media.use_folder_one"
+                                } else {
+                                    "bigpicture.media.use_folder_other"
+                                };
+                                t_args(key, &[("count", s.as_str())])
+                            }
+                        } else if let Some(name) = fp.normalized_save_filename() {
+                            t_args("bigpicture.picker.save_as", &[("name", &name)])
+                        } else {
+                            t("bigpicture.picker.select_folder")
+                        };
+                        ("bp-fp-select".into(), IconName::Check, label)
+                    }
                     PickerRow::EditFilename => (
                         "bp-fp-filename".into(),
                         IconName::Pencil,
@@ -595,7 +671,13 @@ impl BigPictureView {
                     ),
                     PickerRow::File { name, .. } => (
                         format!("bp-fp-file-{i}").into(),
-                        IconName::FileArchive,
+                        if matches!(fp.target, FilePickerTarget::PreviewVideo(_)) {
+                            IconName::Video
+                        } else if fp.target.is_audio_folder() {
+                            IconName::Music
+                        } else {
+                            IconName::FileArchive
+                        },
                         name.clone(),
                     ),
                 };

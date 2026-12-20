@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "全部接管 ({count})",
   "manage.emulators.source.portable.adopted_many": "已接管 {count} 個可攜版模擬器",
   "manage.emulators.source.portable.scan_on_open": "開啟時自動掃描",
-  "manage.setup.set_up_all": "一鍵設定"
+  "manage.setup.set_up_all": "一鍵設定",
+  "manage.setup.media.auto_on": "新增 ROM 時自動下載",
+  "manage.setup.media.desc": "影片、美術與遊戲資訊",
+  "manage.setup.media.download": "下載媒體",
+  "manage.setup.media.heading": "媒體與預覽",
+  "manage.setup.media.paused": "遊戲時已暫停",
+  "manage.setup.media.progress": "正在下載媒體 ({done}/{total})",
+  "manage.setup.media.stop": "停止"
 }

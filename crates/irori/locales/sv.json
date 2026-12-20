@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Återställning av biblioteket misslyckades: {name}",
   "shell.palette.find_picked_artwork": "Hitta saknade bilder ({count} valda)",
   "shell.palette.find_library_artwork": "Hitta saknade bilder i biblioteket",
-  "shell.palette.find_artwork_keywords": "bild omslag banderoll logotyp ikon saknad steamgriddb"
+  "shell.palette.find_artwork_keywords": "bild omslag banderoll logotyp ikon saknad steamgriddb",
+  "shell.notice.screenscraper_done_one": "Media nedladdad för 1 spel.",
+  "shell.notice.screenscraper_done_other": "Media nedladdad för {count} spel.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper kände inte igen 1 spel.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper kände inte igen {not_found} spel.",
+  "shell.notice.screenscraper_quota_reached": "Daglig gräns för ScreenScraper nådd. {done} av {total} klara. Kör Ladda ner media imorgon för att slutföra.",
+  "shell.notice.screenscraper_up_to_date": "Allt är redan uppdaterat."
 }

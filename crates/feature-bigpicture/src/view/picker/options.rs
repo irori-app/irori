@@ -91,10 +91,7 @@ impl BigPictureView {
 
     fn slider_current_value(&self, row: PerfSliderRow, cx: &App) -> u32 {
         if row == PerfSliderRow::MediaVolume {
-            return crate::quick_access::media::active_media_player(cx)
-                .and_then(|p| p.volume_percent)
-                .unwrap_or(100)
-                .min(100);
+            return crate::quick_access::media::active_bp_media_volume(cx);
         }
         row.current_value(&self.perf_snapshot(cx))
     }

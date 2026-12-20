@@ -94,6 +94,7 @@ pub struct SmartEditor {
     pub(super) name: Entity<InputState>,
     pub(super) matching: Match,
     pub(super) look: LookPickerState,
+    pub(super) music: Option<String>,
     pub(super) look_open: bool,
     pub(super) rules: Vec<Row>,
     pub(super) leave_out: Vec<Row>,
@@ -136,6 +137,9 @@ impl SmartEditor {
             window,
             cx,
         );
+        let music = base.look.music.clone();
+        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
+            .detach();
 
         let mut subscriptions = vec![
             cx.observe(&library, |_, _, cx| cx.notify()),
@@ -163,6 +167,7 @@ impl SmartEditor {
             id,
             matching: base.matching.clone(),
             look,
+            music,
             look_open: false,
             rules: Vec::new(),
             leave_out: Vec::new(),
@@ -387,6 +392,12 @@ impl SmartEditor {
         draft.matching = self.matching.clone();
         draft.look.colour = self.look.colour.clone();
         draft.look.icon = self.look.icon.clone().filter(|slug| slug != "sparkles");
+        draft.look.music = self
+            .music
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         draft.rules = self.rules.iter().map(|r| r.condition(cx)).collect();
         draft.leave_out = self.leave_out.iter().map(|r| r.condition(cx)).collect();
         if !draft.rules.is_empty() || !draft.leave_out.is_empty() {

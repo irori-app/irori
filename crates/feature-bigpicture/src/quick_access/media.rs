@@ -1,13 +1,19 @@
-//! Top-bar and Quick Access media mini-player widgets for Big Picture.
+//! Unified top-bar and Quick Access media mini-player widgets for Big Picture.
+//!
+//! Displays the active external system media player (`Models::now_playing`) or,
+//! when no external player is actively playing, Irori's own ambient music
+//! (`AmbientMediaController`). Users can switch between Irori music and a
+//! paused external player via `MediaSwitchPlayer` in Quick Access -> Audio.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, div, rems,
+    AnyElement, App, Context, Hsla, Img, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_services::now_playing::MediaPlayerInfo;
+use irori_ui::ambient_media::{self, MusicPillInfo, MusicSourceKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
@@ -27,6 +33,11 @@ pub(crate) enum MediaCmd {
     Prev,
     StepVol(i32),
     LaunchYtm,
+}
+
+pub(crate) enum BpMediaSource {
+    External(MediaPlayerInfo),
+    Ambient(MusicPillInfo),
 }
 
 pub(crate) fn spawn_media_cmd(cmd: MediaCmd, cx: &App) {
@@ -52,6 +63,103 @@ pub(crate) fn active_media_player(cx: &App) -> Option<MediaPlayerInfo> {
         .cloned()
 }
 
+/// Resolve the single active media source shown in Big Picture's top bar and
+/// Quick Access Audio card: active external playback wins; otherwise Irori's
+/// ambient music takes over unless the user explicitly switched back to a
+/// paused external player.
+pub(crate) fn active_bp_media(cx: &App) -> Option<BpMediaSource> {
+    let external = active_media_player(cx);
+    let external_playing = external.as_ref().is_some_and(|p| p.playing);
+    let ambient = ambient_media::try_controller(cx).and_then(|c| c.read(cx).now_playing_pill());
+    let prefer_ext = ambient_media::prefers_external(cx);
+    if external_playing {
+        external.map(BpMediaSource::External)
+    } else if let Some(info) = ambient {
+        if prefer_ext && let Some(p) = external {
+            Some(BpMediaSource::External(p))
+        } else {
+            Some(BpMediaSource::Ambient(info))
+        }
+    } else {
+        external.map(BpMediaSource::External)
+    }
+}
+
+/// Current volume percentage (`0..=100`) of the active Big Picture media source.
+pub(crate) fn active_bp_media_volume(cx: &App) -> u32 {
+    match active_bp_media(cx) {
+        Some(BpMediaSource::Ambient(_)) => models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ambient_media
+            .music_volume
+            .min(100),
+        Some(BpMediaSource::External(p)) => p.volume_percent.unwrap_or(100).min(100),
+        None => 100,
+    }
+}
+
+/// Adjust volume of whichever media source is currently shown in Big Picture.
+pub(crate) fn step_bp_media_volume(delta: i32, cx: &mut App) {
+    match active_bp_media(cx) {
+        Some(BpMediaSource::Ambient(_)) => {
+            ambient_media::step_music_volume(delta, cx);
+        }
+        Some(BpMediaSource::External(_)) => spawn_media_cmd(MediaCmd::StepVol(delta), cx),
+        None => {}
+    }
+}
+
+/// Whether `Switch player` should appear in Quick Access -> Audio.
+pub(crate) fn can_switch_bp_media(cx: &App) -> bool {
+    let state = &models(cx).now_playing.read(cx).state;
+    let ext_count = state.players.len();
+    let ext_playing = state.active_player().is_some_and(|p| p.playing);
+    let has_ambient = ambient_media::try_controller(cx)
+        .and_then(|c| c.read(cx).now_playing_pill())
+        .is_some();
+    ext_count > 1 || (has_ambient && ext_count >= 1 && !ext_playing)
+}
+
+/// Cycle between Irori ambient music and paused external players (or between
+/// multiple external players when an external player is actively playing).
+pub(crate) fn cycle_bp_media_player(cx: &mut App) {
+    let external = active_media_player(cx);
+    let ext_playing = external.as_ref().is_some_and(|p| p.playing);
+    let has_ambient = ambient_media::try_controller(cx)
+        .and_then(|c| c.read(cx).now_playing_pill())
+        .is_some();
+    if !ext_playing && has_ambient && external.is_some() {
+        let prefer = ambient_media::prefers_external(cx);
+        ambient_media::set_prefers_external(!prefer, cx);
+        return;
+    }
+    irori_ui::backend(cx).now_playing_cycle_player();
+}
+
+/// Dispatch a transport command (`PlayPause`, `Next`, `Prev`, `StepVol`) to
+/// whichever source (`Ambient` or `External`) is currently shown.
+pub(super) fn dispatch_bp_media_cmd(cmd: MediaCmd, cx: &mut App) {
+    if matches!(cmd, MediaCmd::LaunchYtm) {
+        spawn_media_cmd(cmd, cx);
+        return;
+    }
+    match active_bp_media(cx) {
+        Some(BpMediaSource::Ambient(info)) => match cmd {
+            MediaCmd::PlayPause => ambient_media::toggle_mute(cx),
+            MediaCmd::Next if info.can_skip && !info.muted => ambient_media::next_track(cx),
+            MediaCmd::Prev if info.can_skip && !info.muted => ambient_media::prev_track(cx),
+            MediaCmd::StepVol(delta) => {
+                ambient_media::step_music_volume(delta, cx);
+            }
+            _ => {}
+        },
+        Some(BpMediaSource::External(_)) => spawn_media_cmd(cmd, cx),
+        None => {}
+    }
+}
+
 fn player_title(p: &MediaPlayerInfo) -> String {
     if p.title.is_empty() {
         p.identity.clone()
@@ -60,8 +168,35 @@ fn player_title(p: &MediaPlayerInfo) -> String {
     }
 }
 
+fn ambient_art_img(info: &MusicPillInfo, size_px: u32, cx: &mut App) -> Option<Img> {
+    let MusicSourceKind::Theme(id) = &info.kind else {
+        return None;
+    };
+    let url = {
+        let lib = models(cx).library.read(cx);
+        lib.snapshot.get(id).and_then(|g| {
+            g.art_square
+                .as_deref()
+                .or(g.art_cover.as_deref())
+                .or(g.art_icon.as_deref())
+                .map(str::to_string)
+        })
+    }?;
+    irori_ui::components::art_img(&url, size_px, false, cx)
+}
+
+fn ambient_subtitle(kind: &MusicSourceKind) -> SharedString {
+    t(match kind {
+        MusicSourceKind::Theme(_) => "bigpicture.media.theme_music",
+        MusicSourceKind::Collection => "bigpicture.media.collection_music",
+        MusicSourceKind::Global => "bigpicture.media.library_music",
+    })
+}
+
 impl BigPictureView {
-    /// Compact top-bar now-playing pill opening Quick Access on the Audio tab.
+    /// Unified compact top-bar media pill: clicking the body opens Quick Access
+    /// on the Audio tab; clicking the Play/Pause icon toggles playback directly;
+    /// scrolling adjusts volume for the active source.
     pub(crate) fn render_top_media_pill(
         &self,
         c: Colors,
@@ -69,10 +204,20 @@ impl BigPictureView {
         capsule_border: Hsla,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let player = active_media_player(cx)?;
-        let art = models::now_playing_art_img(64, cx);
-        let label = player_title(&player);
-        let (play_ic, play_col, bd) = if player.playing {
+        let source = active_bp_media(cx)?;
+        let (label, playing, art) = match &source {
+            BpMediaSource::External(player) => (
+                player_title(player),
+                player.playing,
+                models::now_playing_art_img(64, cx),
+            ),
+            BpMediaSource::Ambient(info) => (
+                info.label.to_string(),
+                !info.muted,
+                ambient_art_img(info, 64, cx),
+            ),
+        };
+        let (play_ic, play_col, bd) = if playing {
             (IconName::Pause, c.primary, c.primary.opacity(0.5))
         } else {
             (IconName::Play, c.muted_foreground, capsule_border)
@@ -85,26 +230,45 @@ impl BigPictureView {
                 .w_auto()
                 .flex_shrink_0()
                 .h(rems(2.1))
-                .max_w(rems(11.5))
+                .max_w(rems(12.5))
                 .pl_1()
-                .pr_2p5()
+                .pr_1p5()
                 .gap_1p5()
                 .cursor_pointer()
                 .text_sm()
-                .text_color(c.foreground)
+                .text_color(if playing {
+                    c.foreground
+                } else {
+                    c.muted_foreground
+                })
                 .hover(|s| s.bg(c.foreground.opacity(0.10)))
                 .child(
                     bp_art_box(
                         art,
                         IconName::Music,
-                        c.foreground,
+                        if playing { c.primary } else { c.foreground },
                         c.primary.opacity(0.16),
                         rems(999.0),
                     )
                     .size(rems(1.45)),
                 )
                 .child(div().min_w_0().truncate().child(label))
-                .child(Icon::new(play_ic).xsmall().text_color(play_col))
+                .child(
+                    h_flex()
+                        .id("bp-top-media-toggle")
+                        .size(rems(1.5))
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(c.foreground.opacity(0.14)))
+                        .on_click(|_, _, cx| {
+                            cx.stop_propagation();
+                            dispatch_bp_media_cmd(MediaCmd::PlayPause, cx);
+                        })
+                        .child(Icon::new(play_ic).xsmall().text_color(play_col)),
+                )
                 .on_scroll_wheel(bp_step_media_volume_wheel)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_quick_access(QuickTab::Audio, cx);
@@ -114,16 +278,37 @@ impl BigPictureView {
         )
     }
 
-    /// Track summary card shown at the top of the Quick Access Audio tab.
+    /// Unified track summary card shown at the top of the Quick Access Audio tab.
     pub(crate) fn render_quick_media_card(
         &self,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let player = active_media_player(cx)?;
-        let art = models::now_playing_art_img(96, cx);
+        let source = active_bp_media(cx)?;
+        let (title, subtitle, chip, playing, art): (
+            String,
+            Option<SharedString>,
+            SharedString,
+            bool,
+            Option<Img>,
+        ) = match &source {
+            BpMediaSource::External(player) => (
+                player_title(player),
+                (!player.artist.is_empty()).then(|| SharedString::from(player.artist.clone())),
+                SharedString::from(player.identity.clone()),
+                player.playing,
+                models::now_playing_art_img(96, cx),
+            ),
+            BpMediaSource::Ambient(info) => (
+                info.label.to_string(),
+                Some(ambient_subtitle(&info.kind)),
+                SharedString::new_static("Irori"),
+                !info.muted,
+                ambient_art_img(info, 96, cx),
+            ),
+        };
         let bg = bp_tint(c.foreground, c, 0.06, 0.05);
-        let bd = if player.playing {
+        let bd = if playing {
             c.primary.opacity(0.45)
         } else {
             c.border
@@ -140,7 +325,7 @@ impl BigPictureView {
                     bp_art_box(
                         art,
                         IconName::Music,
-                        c.foreground,
+                        if playing { c.primary } else { c.foreground },
                         c.primary.opacity(0.16),
                         c.radius,
                     )
@@ -151,19 +336,13 @@ impl BigPictureView {
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(
-                            div()
-                                .font_semibold()
-                                .min_w_0()
-                                .truncate()
-                                .child(player_title(&player)),
-                        )
-                        .when(!player.artist.is_empty(), |d| {
-                            d.child(bp_subtext(player.artist.into(), c.muted_foreground).text_sm())
+                        .child(div().font_semibold().min_w_0().truncate().child(title))
+                        .when_some(subtitle, |d, sub| {
+                            d.child(bp_subtext(sub, c.muted_foreground).text_sm())
                         }),
                 )
                 .child(bp_chip(
-                    player.identity.into(),
+                    chip,
                     c.foreground.opacity(0.08),
                     c.muted_foreground,
                 ))
@@ -179,7 +358,11 @@ impl BigPictureView {
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let playing = active_media_player(cx).is_some_and(|p| p.playing);
+        let (playing, can_skip) = match active_bp_media(cx) {
+            Some(BpMediaSource::External(p)) => (p.playing, true),
+            Some(BpMediaSource::Ambient(info)) => (!info.muted, info.can_skip && !info.muted),
+            None => (false, false),
+        };
         let play_label = t(if playing {
             "bigpicture.media.pause"
         } else {
@@ -204,15 +387,21 @@ impl BigPictureView {
                 .justify_center()
                 .rounded(rems(0.55))
                 .bg(side_bg)
-                .text_color(c.foreground.opacity(0.88))
-                .cursor_pointer()
-                .hover(move |s| s.bg(side_hover).text_color(c.foreground))
+                .text_color(if can_skip {
+                    c.foreground.opacity(0.88)
+                } else {
+                    c.muted_foreground.opacity(0.4)
+                })
+                .when(can_skip, |el| {
+                    el.cursor_pointer()
+                        .hover(move |s| s.bg(side_hover).text_color(c.foreground))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.overlay = Some(Overlay::Menu { ix: row_ix });
+                            this.emit_cue(Cue::Toggle, cx);
+                            dispatch_bp_media_cmd(cmd, cx);
+                        }))
+                })
                 .child(Icon::new(icon).small())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.overlay = Some(Overlay::Menu { ix: row_ix });
-                    this.emit_cue(Cue::Toggle, cx);
-                    spawn_media_cmd(cmd, cx);
-                }))
         };
 
         let prev = skip_btn(
@@ -291,7 +480,7 @@ impl BigPictureView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.overlay = Some(Overlay::Menu { ix: row_ix });
                         this.emit_cue(Cue::Confirm, cx);
-                        spawn_media_cmd(MediaCmd::PlayPause, cx);
+                        dispatch_bp_media_cmd(MediaCmd::PlayPause, cx);
                     })),
             )
             .child(next)

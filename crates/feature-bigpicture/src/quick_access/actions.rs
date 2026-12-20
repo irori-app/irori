@@ -8,7 +8,10 @@ use irori_core::GameId;
 use irori_services::game_window::OpenWindow;
 use irori_ui::models;
 
-use super::media::{MediaCmd, spawn_media_cmd};
+use super::media::{
+    MediaCmd, active_bp_media, can_switch_bp_media, cycle_bp_media_player, dispatch_bp_media_cmd,
+    spawn_media_cmd,
+};
 use super::{
     QuickRow, QuickTab, step_confirm_button, step_glyph_style, step_launch_splash,
     step_remap_profile, step_startup_intro,
@@ -171,15 +174,35 @@ impl BigPictureView {
             QuickTab::Audio => {
                 let mut rows = Vec::new();
                 let np = models(cx).now_playing.read(cx).state.clone();
-                if np.active_player().is_some() {
+                if active_bp_media(cx).is_some() {
                     rows.extend([QuickRow::MediaPlayPause, QuickRow::MediaVolume]);
-                    if np.players.len() > 1 {
+                    if can_switch_bp_media(cx) {
                         rows.push(QuickRow::MediaSwitchPlayer);
                     }
                 } else if np.ytm_rs_installed {
                     rows.push(QuickRow::LaunchYtmRs);
                 }
-                rows.extend([QuickRow::AudioOutput, QuickRow::AudioNavSounds]);
+                let amb = &models(cx).settings.read(cx).app.ambient_media;
+                rows.extend([
+                    QuickRow::AudioOutput,
+                    QuickRow::AudioNavSounds,
+                    QuickRow::AmbientScope,
+                    QuickRow::AmbientPreviews,
+                ]);
+                if amb.game_previews {
+                    rows.extend([
+                        QuickRow::AmbientDelay,
+                        QuickRow::AmbientStoreTrailers,
+                        QuickRow::AmbientPreviewVolume,
+                    ]);
+                }
+                if amb.scope != irori_core::settings::AmbientMediaScope::Off {
+                    rows.push(QuickRow::AmbientMusicVolume);
+                    if let Some((cat, name)) = self.focused_category_ref() {
+                        rows.push(QuickRow::AmbientCollectionMusic(cat, name));
+                    }
+                    rows.push(QuickRow::AmbientLibraryMusic);
+                }
                 if running.is_empty() {
                     rows.push(QuickRow::AudioStartupIntro);
                 }
@@ -299,8 +322,51 @@ impl BigPictureView {
                     );
                 }
             }
-            QuickRow::HidePointer | QuickRow::GameRemapEnabled => {
+            QuickRow::HidePointer
+            | QuickRow::GameRemapEnabled
+            | QuickRow::AmbientScope
+            | QuickRow::AmbientPreviews
+            | QuickRow::AmbientDelay
+            | QuickRow::AmbientStoreTrailers
+            | QuickRow::AmbientPreviewVolume
+            | QuickRow::AmbientMusicVolume => {
                 self.change_quick_row(row, 1, window, cx);
+            }
+            QuickRow::AmbientCollectionMusic(cat, _) => {
+                let start = models(cx)
+                    .settings
+                    .read(cx)
+                    .app
+                    .ambient_media
+                    .last_music_dir
+                    .as_deref()
+                    .map(std::path::PathBuf::from)
+                    .filter(|p| p.is_dir())
+                    .unwrap_or_default();
+                self.open_file_picker(
+                    irori_ui::i18n::t("bigpicture.media.collection_music"),
+                    start,
+                    crate::view::file_picker::FilePickerTarget::CollectionMusic(cat),
+                    cx,
+                );
+            }
+            QuickRow::AmbientLibraryMusic => {
+                let start = models(cx)
+                    .settings
+                    .read(cx)
+                    .app
+                    .ambient_media
+                    .last_music_dir
+                    .as_deref()
+                    .map(std::path::PathBuf::from)
+                    .filter(|p| p.is_dir())
+                    .unwrap_or_default();
+                self.open_file_picker(
+                    irori_ui::i18n::t("bigpicture.media.library_music"),
+                    start,
+                    crate::view::file_picker::FilePickerTarget::LibraryMusic,
+                    cx,
+                );
             }
             QuickRow::DisconnectController(addr, _) => {
                 let b = irori_ui::backend(cx);
@@ -312,10 +378,10 @@ impl BigPictureView {
                 self.overlay = None;
                 self.restart_running_game(id, cx);
             }
-            QuickRow::MediaPlayPause => spawn_media_cmd(MediaCmd::PlayPause, cx),
+            QuickRow::MediaPlayPause => dispatch_bp_media_cmd(MediaCmd::PlayPause, cx),
             QuickRow::LaunchYtmRs => spawn_media_cmd(MediaCmd::LaunchYtm, cx),
             QuickRow::MediaVolume => self.open_slider_picker(PerfSliderRow::MediaVolume, cx),
-            QuickRow::MediaSwitchPlayer => irori_ui::backend(cx).now_playing_cycle_player(),
+            QuickRow::MediaSwitchPlayer => cycle_bp_media_player(cx),
             QuickRow::ResumeGame(id) => {
                 self.overlay = None;
                 self.resume_running_game(id, window, cx);
@@ -407,10 +473,10 @@ impl BigPictureView {
             QuickRow::Menu(item @ MenuItem::Layout(_)) => self.activate_menu_item(item, window, cx),
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
             QuickRow::MediaVolume => {
-                spawn_media_cmd(MediaCmd::StepVol(if step > 0 { 10 } else { -10 }), cx);
+                dispatch_bp_media_cmd(MediaCmd::StepVol(if step > 0 { 10 } else { -10 }), cx);
             }
             QuickRow::MediaPlayPause => {
-                spawn_media_cmd(
+                dispatch_bp_media_cmd(
                     if step > 0 {
                         MediaCmd::Next
                     } else {
@@ -419,7 +485,7 @@ impl BigPictureView {
                     cx,
                 );
             }
-            QuickRow::MediaSwitchPlayer => irori_ui::backend(cx).now_playing_cycle_player(),
+            QuickRow::MediaSwitchPlayer => cycle_bp_media_player(cx),
             QuickRow::GameRemapProfile if self.page.is_some() => {
                 if let Some(id) = self.page.as_ref().map(|p| p.id.clone()) {
                     let gs = self.effective_game_settings(&id, cx);
@@ -486,6 +552,47 @@ impl BigPictureView {
                 cx,
             ),
             QuickRow::Brightness => self.step_brightness(step, window, cx),
+            QuickRow::AmbientScope
+            | QuickRow::AmbientPreviews
+            | QuickRow::AmbientDelay
+            | QuickRow::AmbientStoreTrailers
+            | QuickRow::AmbientPreviewVolume
+            | QuickRow::AmbientMusicVolume => self.update_app_settings(
+                move |app| {
+                    use crate::view::row_helpers::cycle_slice;
+                    use irori_core::settings::{AmbientMediaScope as S, PREVIEW_DELAY_PRESETS_MS};
+                    let a = &mut app.ambient_media;
+                    match row {
+                        QuickRow::AmbientScope => {
+                            const ALL: [S; 4] =
+                                [S::Off, S::BigPictureOnly, S::DesktopOnly, S::Both];
+                            a.scope = cycle_slice(&ALL, a.scope, step);
+                        }
+                        QuickRow::AmbientPreviews => a.game_previews = !a.game_previews,
+                        QuickRow::AmbientDelay => {
+                            let cur = PREVIEW_DELAY_PRESETS_MS
+                                .iter()
+                                .copied()
+                                .find(|d| *d >= a.preview_delay_ms)
+                                .unwrap_or(1500);
+                            a.preview_delay_ms = cycle_slice(&PREVIEW_DELAY_PRESETS_MS, cur, step);
+                        }
+                        QuickRow::AmbientStoreTrailers => {
+                            a.store_trailer_fallback = !a.store_trailer_fallback;
+                        }
+                        QuickRow::AmbientPreviewVolume => {
+                            a.preview_volume =
+                                (a.preview_volume as i32 + step as i32 * 5).clamp(0, 100) as u32;
+                        }
+                        QuickRow::AmbientMusicVolume => {
+                            a.music_volume =
+                                (a.music_volume as i32 + step as i32 * 5).clamp(0, 100) as u32;
+                        }
+                        _ => {}
+                    }
+                },
+                cx,
+            ),
             _ => {}
         }
     }

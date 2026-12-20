@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "ライブラリの復元に失敗しました: {name}",
   "shell.palette.find_picked_artwork": "不足しているアートワークを検索（{count} 件選択中）",
   "shell.palette.find_library_artwork": "ライブラリの不足アートワークを検索",
-  "shell.palette.find_artwork_keywords": "アートワーク カバー バナー ロゴ アイコン 不足 steamgriddb"
+  "shell.palette.find_artwork_keywords": "アートワーク カバー バナー ロゴ アイコン 不足 steamgriddb",
+  "shell.notice.screenscraper_done_one": "1 本のゲームのメディアをダウンロードしました。",
+  "shell.notice.screenscraper_done_other": "{count} 本のゲームのメディアをダウンロードしました。",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper は 1 本のゲームを認識できませんでした。",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper は {not_found} 本のゲームを認識できませんでした。",
+  "shell.notice.screenscraper_quota_reached": "ScreenScraper の 1 日の上限に達しました（{done}/{total} 完了）。明日「メディアをダウンロード」を再実行してください。",
+  "shell.notice.screenscraper_up_to_date": "すべて最新です。"
 }

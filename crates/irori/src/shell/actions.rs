@@ -89,6 +89,7 @@ pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
     if irori_ui::hooks::before_launch(&id, &irori_services::LaunchParams::default(), window, cx) {
         return;
     }
+    irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
     let launch_id = id.clone();
     let task = irori_ui::run(
         cx,

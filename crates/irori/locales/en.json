@@ -384,5 +384,11 @@
   "shell.notice.library_restore_failed": "Library restore failed: {name}",
   "shell.palette.find_picked_artwork": "Find missing artwork ({count} selected)",
   "shell.palette.find_library_artwork": "Find missing artwork for library",
-  "shell.palette.find_artwork_keywords": "artwork cover banner logo icon missing fill steamgriddb"
+  "shell.palette.find_artwork_keywords": "artwork cover banner logo icon missing fill steamgriddb",
+  "shell.notice.screenscraper_done_one": "Media downloaded for 1 game.",
+  "shell.notice.screenscraper_done_other": "Media downloaded for {count} games.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper didn't recognize 1 game.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper didn't recognize {not_found} games.",
+  "shell.notice.screenscraper_quota_reached": "Daily ScreenScraper limit reached. {done} of {total} done. Run Download media tomorrow to finish.",
+  "shell.notice.screenscraper_up_to_date": "Everything is already up to date."
 }

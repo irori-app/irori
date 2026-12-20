@@ -54,6 +54,7 @@ mod bios;
 mod flatpak;
 mod helpers;
 mod installer;
+mod media;
 mod metadata;
 mod openers;
 mod paths;
@@ -116,6 +117,10 @@ struct SideloadState {
     prefix_found_exe: Option<SharedString>,
     art_url_editor: Option<ArtUrlTarget>,
     fetching_art: bool,
+    preview_video: Option<String>,
+    preview_audio: Option<String>,
+    video_probe: super::media_picker::SlotProbe,
+    audio_probe: super::media_picker::SlotProbe,
     _fetch_art_task: Option<Task<()>>,
     #[cfg(test)]
     next_flash_seq: u64,
@@ -198,36 +203,7 @@ pub struct SideloadDialog {
     _subscriptions: Vec<Subscription>,
 }
 
-fn init_wine_choice(
-    editing: Option<&str>,
-    existing: &SideloadApp,
-    window: &mut Window,
-    cx: &mut Context<SideloadDialog>,
-) -> Option<Entity<WineChoice>> {
-    (irori_core::HostPlatform::current() != irori_core::HostPlatform::Windows).then(|| {
-        let stored = editing.and_then(|n| {
-            Some((
-                GameId::new(Runner::Sideload, n),
-                crate::sideload_store(cx)?.game(n)?,
-            ))
-        });
-        cx.new(|cx| match stored {
-            Some((id, game)) => WineChoice::for_game(&id, &game, window, cx),
-            None => {
-                let mut choice =
-                    WineChoice::new(&openers::new_app_prefix(&existing.title, cx), window, cx);
-                if let Some(det) = existing
-                    .executable
-                    .as_deref()
-                    .and_then(|p| openers::detected_non_shared_prefix(p, cx))
-                {
-                    choice.set_prefix(&det, window, cx);
-                }
-                choice
-            }
-        })
-    })
-}
+use media::init_wine_choice;
 
 impl SideloadDialog {
     pub(super) fn set_error(&mut self, msg: SharedString, cx: &mut Context<Self>) {
@@ -368,7 +344,15 @@ impl SideloadDialog {
         let rom_system_select = cx.new(|cx| {
             SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
         });
-        let initial_state = SideloadState::with_overrides(loaded.user_ov.as_ref(), &existing);
+        let mut initial_state = SideloadState::with_overrides(loaded.user_ov.as_ref(), &existing);
+        initial_state.preview_video = loaded
+            .user_ov
+            .as_ref()
+            .and_then(|o| o.preview_video.clone());
+        initial_state.preview_audio = loaded
+            .user_ov
+            .as_ref()
+            .and_then(|o| o.preview_audio.clone());
         let mut this = Self {
             editing,
             title,
@@ -420,6 +404,9 @@ impl SideloadDialog {
         };
         this.attach_subscriptions(window, cx);
         this.init_new_app_tasks(window, cx);
+        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
+            .detach();
+        this.refresh_media_probes(cx);
         this
     }
 
@@ -675,6 +662,8 @@ impl SideloadDialog {
         let saved_working_dir = flatpak_mode
             .then(|| optional_text(&self.working_dir, cx))
             .flatten();
+        let (preview_video, preview_audio) =
+            (self.s.preview_video.clone(), self.s.preview_audio.clone());
         (self.s.saving, self.error) = (true, None);
         cx.notify();
 
@@ -734,6 +723,14 @@ impl SideloadDialog {
             }
             if let Some(u) = logo {
                 own.art_logo = Some(u);
+                ov_changed = true;
+            }
+            if own.preview_video != preview_video {
+                own.preview_video = preview_video;
+                ov_changed = true;
+            }
+            if own.preview_audio != preview_audio {
+                own.preview_audio = preview_audio;
                 ov_changed = true;
             }
             if ov_changed {

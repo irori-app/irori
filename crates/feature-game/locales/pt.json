@@ -1096,5 +1096,6 @@
   "game.mods.plugin_range": "Plugins n.º {first}-{last}",
   "game.mods.loot_align": "Ajustar lista ao LOOT",
   "game.mods.loot_align_tip": "Move os mods conforme a ordem dos plugins. Muda qual mod vence quando dois têm o mesmo ficheiro.",
-  "game.uninstall.flatpak_kept": "Remove apenas da biblioteca do Irori. A aplicação Flatpak e os respetivos dados são mantidos."
+  "game.uninstall.flatpak_kept": "Remove apenas da biblioteca do Irori. A aplicação Flatpak e os respetivos dados são mantidos.",
+  "game.trailer.local_preview": "Vídeo de prévia"
 }

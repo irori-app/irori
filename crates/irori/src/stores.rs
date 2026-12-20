@@ -197,6 +197,33 @@ pub fn game_hooks() -> irori_game::GameHooks {
     hooks
 }
 
+fn apply_steam_launch_hook(
+    _app_id: String,
+    _line: Option<String>,
+    _close_steam: bool,
+    _relaunch_silent: bool,
+    cx: &mut App,
+) -> irori_ui::BackendTask<anyhow::Result<()>> {
+    irori_ui::run(cx, async move {
+        #[cfg(feature = "store-steam")]
+        {
+            let steam = steam_store()?;
+            if _close_steam {
+                steam.close_steam().await?;
+            }
+            steam.set_launch_options(&_app_id, _line).await?;
+            if _relaunch_silent {
+                let _ = steam.relaunch_steam_silent().await;
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "store-steam"))]
+        {
+            Err(anyhow::anyhow!("Steam is not compiled"))
+        }
+    })
+}
+
 pub fn hooks() -> Hooks {
     let viewer_guard = |f: fn(irori_core::GameId, &mut gpui_kit::Window, &mut App)| {
         Some(
@@ -282,6 +309,10 @@ pub fn hooks() -> Hooks {
             irori_manage::request_mod_store(Some(id), cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);
         })),
+        download_media_for_game: Some(Arc::new(irori_library::download_media_for_game)),
+        open_scrape_dialog: Some(Arc::new(|ids, window, cx| {
+            irori_library::open_scrape_dialog(ids, None, window, cx);
+        })),
         open_nexus_window: Some(Arc::new(irori_manage::open_nexus_companion)),
         open_steam_store: Some(Arc::new(|_, cx| {
             irori_manage::request_store_runner(irori_core::Runner::Steam, cx);
@@ -357,28 +388,7 @@ pub fn hooks() -> Hooks {
                 }
             })
         })),
-        apply_steam_launch: Some(Arc::new(
-            |_app_id, _line, _close_steam, _relaunch_silent, cx| {
-                irori_ui::run(cx, async move {
-                    #[cfg(feature = "store-steam")]
-                    {
-                        let steam = steam_store()?;
-                        if _close_steam {
-                            steam.close_steam().await?;
-                        }
-                        steam.set_launch_options(&_app_id, _line).await?;
-                        if _relaunch_silent {
-                            let _ = steam.relaunch_steam_silent().await;
-                        }
-                        Ok(())
-                    }
-                    #[cfg(not(feature = "store-steam"))]
-                    {
-                        Err(anyhow::anyhow!("Steam is not compiled"))
-                    }
-                })
-            },
-        )),
+        apply_steam_launch: Some(Arc::new(apply_steam_launch_hook)),
         import_steam_collections: Some(Arc::new(|cx| {
             let _backend = irori_ui::backend(cx);
             irori_ui::run(cx, async move {

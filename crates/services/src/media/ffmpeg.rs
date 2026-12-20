@@ -45,6 +45,12 @@ impl Ffmpeg {
             spec
         }
     }
+
+    /// Whether Irori can play decoded audio with this ffmpeg (directly via an
+    /// ffmpeg muxer on Linux/macOS, or via the Windows WASAPI PCM sink).
+    pub fn supports_sound(&self) -> bool {
+        self.audio_output.is_some() || cfg!(windows)
+    }
 }
 
 static FOUND: Lazy<Mutex<Option<Option<Arc<Ffmpeg>>>>> = Lazy::new(|| Mutex::new(None));
@@ -228,6 +234,16 @@ mod tests {
         // Input devices don't count, nor does anything before the rule.
         assert_eq!(audio_output(" DE pulse\n D  pulse\n"), None);
         assert_eq!(audio_output("---\n D  pulse  input\n D  alsa\n"), None);
+        // ffmpeg 6.1 prints a two-dash rule (` --`) instead of `---`.
+        let ff61 = "Devices:\n D. = Demuxing supported\n .E = Muxing supported\n --\n \
+                    DE pulse           Pulse audio output\n  E audiotoolbox    AudioToolbox\n";
+        if cfg!(target_os = "linux") {
+            assert_eq!(audio_output(ff61).as_deref(), Some("pulse"));
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(audio_output(ff61).as_deref(), Some("audiotoolbox"));
+        } else {
+            assert_eq!(audio_output(ff61), None);
+        }
     }
 
     #[test]

@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Ripristino della libreria non riuscito: {name}",
   "shell.palette.find_picked_artwork": "Trova grafiche mancanti ({count} selezionati)",
   "shell.palette.find_library_artwork": "Trova grafiche mancanti nella libreria",
-  "shell.palette.find_artwork_keywords": "grafica copertina banner logo icona mancante steamgriddb"
+  "shell.palette.find_artwork_keywords": "grafica copertina banner logo icona mancante steamgriddb",
+  "shell.notice.screenscraper_done_one": "Media scaricati per 1 gioco.",
+  "shell.notice.screenscraper_done_other": "Media scaricati per {count} giochi.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper non ha riconosciuto 1 gioco.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper non ha riconosciuto {not_found} giochi.",
+  "shell.notice.screenscraper_quota_reached": "Limite giornaliero ScreenScraper raggiunto. {done} di {total} completati. Avvia Scarica media domani per finire.",
+  "shell.notice.screenscraper_up_to_date": "Tutto è già aggiornato."
 }

@@ -75,6 +75,26 @@ impl LibraryModel {
             .and_then(|p| p.last_played.as_deref())
     }
 
+    /// Manual preview video and theme music overrides for `id`, if configured.
+    pub fn preview_media(&self, id: &GameId) -> (Option<&str>, Option<&str>) {
+        self.user
+            .overrides
+            .get(&id.key())
+            .map_or((None, None), |o| {
+                let v = o
+                    .preview_video
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let a = o
+                    .preview_audio
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                (v, a)
+            })
+    }
+
     /// The categories of both kinds the game is in, as (name, colour),
     /// pinned first.
     pub fn categories_of(&self, id: &GameId) -> Vec<(String, Option<String>)> {

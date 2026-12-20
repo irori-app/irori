@@ -353,6 +353,7 @@ impl LibraryView {
             cx.notify();
             return;
         }
+        irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
         let task = {
             let params = params.clone();
             irori_ui::run(cx, async move { b.launch_with(&launch_id, params).await })

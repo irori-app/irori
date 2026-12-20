@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "Tümünü bağla ({count})",
   "manage.emulators.source.portable.adopted_many": "{count} taşınabilir emülatör bağlandı",
   "manage.emulators.source.portable.scan_on_open": "Açılışta tara",
-  "manage.setup.set_up_all": "Tümünü kur"
+  "manage.setup.set_up_all": "Tümünü kur",
+  "manage.setup.media.auto_on": "Yeni ROM'lar için otomatik indirilir",
+  "manage.setup.media.desc": "Videolar, görseller ve oyun bilgileri",
+  "manage.setup.media.download": "Medya indir",
+  "manage.setup.media.heading": "Medya ve önizlemeler",
+  "manage.setup.media.paused": "Oyun oynarken duraklatıldı",
+  "manage.setup.media.progress": "Medya indiriliyor ({done}/{total})",
+  "manage.setup.media.stop": "Durdur"
 }

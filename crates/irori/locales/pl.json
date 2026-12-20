@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Przywracanie biblioteki nie powiodło się: {name}",
   "shell.palette.find_picked_artwork": "Znajdź brakujące grafiki (wybrano {count})",
   "shell.palette.find_library_artwork": "Znajdź brakujące grafiki w bibliotece",
-  "shell.palette.find_artwork_keywords": "grafika okladka baner logo ikona brakujace steamgriddb"
+  "shell.palette.find_artwork_keywords": "grafika okladka baner logo ikona brakujace steamgriddb",
+  "shell.notice.screenscraper_done_one": "Pobrano multimedia dla 1 gry.",
+  "shell.notice.screenscraper_done_other": "Pobrano multimedia dla {count} gier.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper nie rozpoznał 1 gry.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper nie rozpoznał {not_found} gier.",
+  "shell.notice.screenscraper_quota_reached": "Osiągnięto dzienny limit ScreenScraper. Ukończono {done} z {total}. Uruchom Pobierz multimedia jutro, aby dokończyć.",
+  "shell.notice.screenscraper_up_to_date": "Wszystko jest już aktualne."
 }

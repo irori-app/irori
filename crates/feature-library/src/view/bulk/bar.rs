@@ -553,6 +553,21 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
         .label(t("library.bulk.more"))
         .dropdown_menu(move |mut menu, window, cx| {
             {
+                let ids = ctx.ids.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(t("library.scrape.button"))
+                        .icon(IconName::Download)
+                        .on_click(move |_, window, cx| {
+                            crate::dialogs::scrape::open_scrape_dialog(
+                                (*ids).clone(),
+                                None,
+                                window,
+                                cx,
+                            );
+                        }),
+                );
+            }
+            {
                 let (ids, all_hidden) = (ctx.ids.clone(), ctx.all_hidden);
                 menu = menu.item(
                     PopupMenuItem::new(t(if all_hidden {
