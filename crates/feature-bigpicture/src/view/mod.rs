@@ -1024,6 +1024,7 @@ impl BigPictureView {
         }
         this.show_requested_game(cx);
         this.hero = this.focused_game().cloned();
+        this.follow_music(cx);
         this.schedule_idle(cx);
         if irori_ui::backend(cx).running_games().is_empty() {
             this.start_intro(window, cx);

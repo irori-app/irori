@@ -153,6 +153,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.bigPictureFullscreen"
         | "iroriBigPicture.sounds"
         | "iroriBigPicture.soundVolume"
+        | "iroriBigPicture.gameMusic"
+        | "iroriBigPicture.musicVolume"
         | "iroriBigPicture.idleMinutes"
         | "iroriBigPicture.idleScreen" => Some("app"),
         "panel.libraryFolders"
@@ -232,6 +234,7 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
         "iroriBigPicture.soundVolume" => {
             get_path(snapshot, "iroriBigPicture.sounds").and_then(Value::as_str) == Some("off")
         }
+        "iroriBigPicture.musicVolume" => !bool_at(snapshot, "iroriBigPicture.gameMusic"),
         "iroriBigPicture.idleScreen" => {
             get_path(snapshot, "iroriBigPicture.idleMinutes").and_then(Value::as_u64) == Some(0)
         }

@@ -30,6 +30,11 @@ pub struct BigPicturePrefs {
     pub startup_intro: StartupIntroMode,
     /// The full-screen splash while a game launches from Play (`launchSplash`).
     pub launch_splash: LaunchSplashLayout,
+    /// Play the focused game's own music (`gameMusic`, on by default; a game
+    /// without songs stays silent).
+    pub game_music: bool,
+    /// Its loudness in percent (`musicVolume`, 1–100).
+    pub music_volume: u32,
 }
 
 impl Default for BigPicturePrefs {
@@ -44,6 +49,8 @@ impl Default for BigPicturePrefs {
             pause_playtime_when_minimized: true,
             startup_intro: StartupIntroMode::VoiceAndChime,
             launch_splash: LaunchSplashLayout::Centred,
+            game_music: true,
+            music_volume: 50,
         }
     }
 }
@@ -52,6 +59,11 @@ impl BigPicturePrefs {
     /// [`Self::sound_volume`] as a factor, kept to 1–100 %.
     pub fn sound_gain(&self) -> f32 {
         self.sound_volume.clamp(1, 100) as f32 / 100.0
+    }
+
+    /// [`Self::music_volume`] as a factor, kept to 1–100 %.
+    pub fn music_gain(&self) -> f32 {
+        self.music_volume.clamp(1, 100) as f32 / 100.0
     }
 
     /// How long Big Picture waits before the idle screen, `None` for never.
@@ -205,6 +217,17 @@ mod tests {
             "visual_only"
         );
         assert_eq!(serde_json::to_value(StartupIntroMode::Off).unwrap(), "off");
+    }
+
+    #[test]
+    fn game_music_is_on_at_half_volume_unless_chosen() {
+        let prefs: BigPicturePrefs = serde_json::from_str("{}").unwrap();
+        assert!(prefs.game_music);
+        assert_eq!(prefs.music_gain(), 0.5);
+        let prefs: BigPicturePrefs =
+            serde_json::from_str(r#"{"gameMusic":false,"musicVolume":0}"#).unwrap();
+        assert!(!prefs.game_music);
+        assert_eq!(prefs.music_gain(), 0.01);
     }
 
     #[test]

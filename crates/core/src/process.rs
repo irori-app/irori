@@ -895,6 +895,19 @@ pub fn spawn_piped(spec: &CommandSpec) -> Result<Child> {
     spawn_command(&mut cmd).with_context(|| format!("failed to start {}", spec.program.display()))
 }
 
+/// Spawn `spec` to be fed through its stdin while it runs (a player reading
+/// raw sound, say), with stderr piped and stdout discarded. Killed if
+/// dropped.
+pub fn spawn_fed(spec: &CommandSpec) -> Result<Child> {
+    tracing::debug!(command = %spec, "spawn fed");
+    let mut cmd = spec.to_command(Start::Run)?;
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    spawn_command(&mut cmd).with_context(|| format!("failed to start {}", spec.program.display()))
+}
+
 /// Spawn a prepared `Command`, retrying brief Unix `ETXTBSY` races.
 pub fn spawn_command(cmd: &mut Command) -> std::io::Result<Child> {
     #[cfg(unix)]

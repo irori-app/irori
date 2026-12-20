@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{Context, ScrollHandle, Window, px};
+use gpui_kit::{App, Context, ScrollHandle, Window, px};
 use irori_core::{GameId, GameInfo};
 use irori_ui::models;
 
@@ -386,11 +386,13 @@ impl BigPictureView {
         cx.notify();
     }
 
-    /// Follow the focus with the backdrop once it rests (see [`HERO_DELAY`]).
+    /// Follow the focus with the backdrop, and the game's music, once it
+    /// rests (see [`HERO_DELAY`]).
     fn schedule_hero(&mut self, cx: &mut Context<Self>) {
         let target = self.focused_game().map(|g| g.id());
         if self.hero.as_ref().map(|g| g.id()) == target {
             self.hero_task = None;
+            self.follow_music(cx);
             return;
         }
         self.hero_task = Some(cx.spawn(async move |this, cx| {
@@ -400,9 +402,15 @@ impl BigPictureView {
                 this.hero_prev = this.hero.take();
                 this.hero = next;
                 this.hero_gen += 1;
+                this.follow_music(cx);
                 cx.notify();
             });
         }));
+    }
+
+    /// Play the backdrop's game's music (`crate::music`).
+    pub(super) fn follow_music(&self, cx: &mut App) {
+        crate::music::follow(self.hero.as_ref().map(|g| g.id()), cx);
     }
 }
 

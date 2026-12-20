@@ -11,6 +11,7 @@ pub mod gamepad;
 mod grid;
 mod layout;
 mod model;
+mod music;
 pub mod nav_sound;
 mod nav_sound_synth;
 mod osk;

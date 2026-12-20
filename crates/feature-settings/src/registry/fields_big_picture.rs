@@ -82,6 +82,27 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tooltip("settings.field.nav_sound_volume.help")
     .keywords(&["sound", "volume", "loudness", "big picture"]),
     bp(
+        "iroriBigPicture.gameMusic",
+        "settings.field.game_music.label",
+        Toggle,
+    )
+    .tooltip("settings.field.game_music.help")
+    .keywords(&[
+        "music",
+        "soundtrack",
+        "song",
+        "audio",
+        "theme",
+        "big picture",
+    ]),
+    bp(
+        "iroriBigPicture.musicVolume",
+        "settings.field.music_volume.label",
+        Text(TextKind::Number { min: 1, max: 100 }),
+    )
+    .tooltip("settings.field.music_volume.help")
+    .keywords(&["music", "volume", "loudness", "big picture"]),
+    bp(
         "iroriBigPicture.idleMinutes",
         "settings.field.idle_minutes.label",
         Text(TextKind::Number { min: 0, max: 1440 }),

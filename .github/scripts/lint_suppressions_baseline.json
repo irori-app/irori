@@ -79,6 +79,7 @@
   "crates/services/src/inhibit.rs": 2,
   "crates/services/src/mod_store.rs": 1,
   "crates/services/src/mods.rs": 1,
+  "crates/services/src/music/waveout.rs": 1,
   "crates/services/src/network.rs": 11,
   "crates/services/src/optiscaler.rs": 1,
   "crates/services/src/power/mod.rs": 1,

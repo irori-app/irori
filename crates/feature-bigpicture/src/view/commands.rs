@@ -45,6 +45,7 @@ impl BigPictureView {
             intro.cleanup(cx);
         }
         super::restore_minimized_on_blur(cx);
+        crate::music::stop(cx);
     }
 
     pub(super) fn game_state(game: &GameInfo, cx: &App) -> GameState {
