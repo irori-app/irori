@@ -554,6 +554,18 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                     },
                 );
             }
+            if !ctx.viewer && !ctx.ids.is_empty() {
+                let settings_ids = ctx.ids.to_vec();
+                menu = menu.submenu_with_icon(
+                    Some(Icon::new(IconName::SlidersHorizontal)),
+                    irori_ui::settings_transfer::submenu_label(),
+                    window,
+                    cx,
+                    move |sub, _, _| {
+                        irori_ui::settings_transfer::bulk_menu_items(sub, settings_ids.clone())
+                    },
+                );
+            }
 
             let has_move = !ctx.viewer && ctx.folders.len() > 1 && !ctx.removable.is_empty();
             let has_steam = !ctx.viewer && !ctx.for_steam.is_empty();

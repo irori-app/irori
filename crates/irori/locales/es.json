@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favoritos favorites colecciones categorías importar sincronizar",
   "shell.notice.deals_price_alert_low": "Alcanzó un nuevo mínimo histórico en tu lista de deseos de ofertas.",
   "shell.notice.deals_price_alert_target": "Bajó hasta tu precio objetivo.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Copia de seguridad del prefijo {name} completada",
+  "shell.notice.prefix_backup_failed": "No se pudo hacer copia de seguridad del prefijo {name}",
+  "shell.notice.prefix_restore_done": "Prefijo {name} restaurado",
+  "shell.notice.prefix_restore_failed": "No se pudo restaurar el prefijo {name}",
+  "shell.notice.library_backup_done": "Copia de seguridad de la biblioteca guardada: {name}",
+  "shell.notice.library_backup_partial": "Copia de la biblioteca guardada ({count} prefijos activos omitidos): {name}",
+  "shell.notice.library_backup_failed": "Error en la copia de seguridad de la biblioteca: {name}",
+  "shell.notice.library_restore_done": "Se restauraron {count} prefijos Wine desde {name}",
+  "shell.notice.library_restore_partial": "Se restauraron {count} prefijos Wine ({skipped} omitidos porque Wine está en ejecución)",
+  "shell.notice.library_restore_failed": "Error al restaurar la biblioteca: {name}"
 }

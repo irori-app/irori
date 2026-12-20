@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favoriter favorites samlingar kategorier importera synkronisera",
   "shell.notice.deals_price_alert_low": "Nådde ett nytt historiskt lägsta pris på din önskelista för erbjudanden.",
   "shell.notice.deals_price_alert_target": "Sjönk till ditt målpris.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Säkerhetskopierade prefixet {name}",
+  "shell.notice.prefix_backup_failed": "Kunde inte säkerhetskopiera prefixet {name}",
+  "shell.notice.prefix_restore_done": "Återställde prefixet {name}",
+  "shell.notice.prefix_restore_failed": "Kunde inte återställa prefixet {name}",
+  "shell.notice.library_backup_done": "Bibliotekssäkerhetskopia sparad: {name}",
+  "shell.notice.library_backup_partial": "Bibliotekssäkerhetskopia sparad ({count} aktiva prefix hoppades över): {name}",
+  "shell.notice.library_backup_failed": "Bibliotekssäkerhetskopiering misslyckades: {name}",
+  "shell.notice.library_restore_done": "Återställde {count} Wine-prefix från {name}",
+  "shell.notice.library_restore_partial": "Återställde {count} Wine-prefix ({skipped} hoppades över eftersom Wine körs)",
+  "shell.notice.library_restore_failed": "Återställning av biblioteket misslyckades: {name}"
 }

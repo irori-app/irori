@@ -15,7 +15,11 @@
 //! holds (`backup_paths`), checks each one on this computer and attaches
 //! the installed games it finds again.
 
+mod bundle;
+pub use bundle::LibraryPrefixesEstimate;
+
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -35,7 +39,9 @@ use crate::sessions::{self, Session};
 /// Marks a file as an Irori backup.
 const FORMAT: &str = "irori-backup";
 /// Newest layout this version reads and writes.
-const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 1;
+/// Maximum plain-JSON library backup size read into memory.
+const MAX_BACKUP_JSON_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Which parts of a backup to write or restore.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,6 +151,20 @@ pub struct PlaytimeBackup {
     pub adjust: BTreeMap<String, i64>,
 }
 
+/// One Wine/Proton prefix included inside a `.tar.zst` library backup bundle.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BackupPrefixEntry {
+    /// Entry path inside the `.tar.zst` bundle (`prefixes/<slug>.tar.zst`).
+    pub archive_entry: String,
+    /// Human-readable folder name.
+    pub name: String,
+    /// Original prefix path on the source machine (remapped on restore).
+    pub original_path: String,
+    /// Estimated uncompressed payload bytes when packed.
+    pub payload_bytes: u64,
+}
+
 /// The contents of a backup file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -171,9 +191,23 @@ pub struct Backup {
     /// Store games installed then.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub installs: Vec<InstallRecord>,
+    /// Wine/Proton prefixes bundled alongside `backup.json` in a `.tar.zst` bundle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wine_prefixes: Vec<BackupPrefixEntry>,
 }
 
 impl Backup {
+    /// Whether this backup bundle includes one or more Wine/Proton prefixes.
+    pub fn has_wine_prefixes(&self) -> bool {
+        !self.wine_prefixes.is_empty()
+    }
+
+    /// Total estimated payload bytes of bundled Wine/Proton prefixes.
+    pub fn wine_prefixes_bytes(&self) -> u64 {
+        self.wine_prefixes
+            .iter()
+            .fold(0u64, |acc, p| acc.saturating_add(p.payload_bytes))
+    }
     /// The parts this backup holds.
     pub fn parts(&self) -> BackupParts {
         BackupParts {
@@ -215,6 +249,16 @@ impl Backup {
         for record in &mut out.installs {
             record.path = backup_paths::remap_path(&record.path, remaps, windows);
         }
+        out.wine_prefixes.retain_mut(|prefix| {
+            prefix.original_path = backup_paths::remap_path(&prefix.original_path, remaps, windows);
+            let p = prefix.original_path.trim();
+            if p.is_empty() || backup_paths::foreign_path(p, windows) || !Path::new(p).is_absolute()
+            {
+                dropped += 1;
+                return false;
+            }
+            true
+        });
         (out, dropped)
     }
 }
@@ -229,6 +273,8 @@ pub struct RestoreSummary {
     pub playtime_games: usize,
     /// Installed games attached again from where the backup says they were.
     pub installs_attached: usize,
+    /// Wine/Proton prefixes restored from a `.tar.zst` backup bundle.
+    pub prefixes_restored: usize,
     /// Paths of another system left out, so the defaults apply.
     pub paths_dropped: usize,
     /// Paths the restore needs that aren't on this computer.
@@ -335,6 +381,7 @@ impl Backend {
                 adjust: user.playtime_adjust.clone(),
                 sessions: sessions::read_all(),
             }),
+            wine_prefixes: Vec::new(),
         })
     }
 
@@ -363,10 +410,22 @@ impl Backend {
             .with_context(|| format!("Cannot write {}", path.display()))
     }
 
-    /// Read and check a backup file.
+    /// Read and check a backup file (plain `.json` or `.tar.zst` library bundle).
     pub fn read_backup(path: &Path) -> Result<Backup> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("Cannot read {}", path.display()))?;
+        let text = if irori_runtime::prefix::is_zstd_archive(path) {
+            irori_runtime::prefix::read_bundle_json(path)?
+        } else {
+            let file = std::fs::File::open(path)
+                .with_context(|| format!("Cannot read {}", path.display()))?;
+            let mut buf = Vec::new();
+            file.take(MAX_BACKUP_JSON_BYTES + 1)
+                .read_to_end(&mut buf)
+                .with_context(|| format!("Cannot read {}", path.display()))?;
+            if buf.len() as u64 > MAX_BACKUP_JSON_BYTES {
+                bail!("This backup file exceeds the maximum supported JSON size");
+            }
+            String::from_utf8(buf).context("This file is not valid UTF-8 JSON")?
+        };
         let backup: Backup =
             irori_core::json_store::from_str(&text).context("This file is not an Irori backup")?;
         if backup.format != FORMAT {
@@ -441,7 +500,7 @@ impl Backend {
                         &self.settings.app().game,
                     );
                 }
-                self.settings.replace_overrides(&id, overrides);
+                self.settings.replace_overrides_silent(&id, overrides);
                 summary.game_settings += 1;
             }
         }

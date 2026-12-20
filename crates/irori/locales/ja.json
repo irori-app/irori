@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam お気に入り favorites コレクション カテゴリ インポート 同期",
   "shell.notice.deals_price_alert_low": "セールのウィッシュリストで過去最安値を更新しました。",
   "shell.notice.deals_price_alert_target": "設定した目標価格に達しました。",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "プレフィックス {name} をバックアップしました",
+  "shell.notice.prefix_backup_failed": "プレフィックス {name} をバックアップできませんでした",
+  "shell.notice.prefix_restore_done": "プレフィックス {name} を復元しました",
+  "shell.notice.prefix_restore_failed": "プレフィックス {name} を復元できませんでした",
+  "shell.notice.library_backup_done": "ライブラリバックアップを保存しました: {name}",
+  "shell.notice.library_backup_partial": "ライブラリバックアップを保存しました（実行中のプレフィックス {count} 件をスキップ）: {name}",
+  "shell.notice.library_backup_failed": "ライブラリバックアップに失敗しました: {name}",
+  "shell.notice.library_restore_done": "{name} から {count} 件の Wine プレフィックスを復元しました",
+  "shell.notice.library_restore_partial": "{count} 件の Wine プレフィックスを復元しました（Wine 実行中のため {skipped} 件をスキップ）",
+  "shell.notice.library_restore_failed": "ライブラリの復元に失敗しました: {name}"
 }

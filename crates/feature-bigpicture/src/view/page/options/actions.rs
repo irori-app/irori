@@ -100,6 +100,11 @@ impl BigPictureView {
                 };
                 self.open_file_picker(t(title_key), initial, target, cx);
             }
+            OptionItem::ExportSettings => self.open_bp_export_settings(id, cx),
+            OptionItem::ImportSettings => self.open_bp_import_settings(id, cx),
+            OptionItem::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),
+            OptionItem::BackupPrefix => self.open_bp_backup_prefix(id, window, cx),
+            OptionItem::RestorePrefix => self.open_bp_restore_prefix_picker(id, cx),
             OptionItem::Diagnostics => irori_ui::hooks::open_diagnostics(id, window, cx),
             OptionItem::HideFromLibrary => {
                 self.set_hidden(id, !state.hidden, cx);

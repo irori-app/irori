@@ -1089,5 +1089,8 @@
   "game.windows_file.uri_title": "打开链接",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "备份前缀…",
+  "game.menu.restore_prefix": "恢复前缀…",
+  "game.menu.prefix_snapshots": "前缀快照…"
 }

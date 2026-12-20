@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favoris favorites collections catégories importer synchroniser",
   "shell.notice.deals_price_alert_low": "A atteint un nouveau prix le plus bas historique dans votre liste de souhaits.",
   "shell.notice.deals_price_alert_target": "Est descendu à votre prix cible.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Préfixe {name} sauvegardé",
+  "shell.notice.prefix_backup_failed": "Impossible de sauvegarder le préfixe {name}",
+  "shell.notice.prefix_restore_done": "Préfixe {name} restauré",
+  "shell.notice.prefix_restore_failed": "Impossible de restaurer le préfixe {name}",
+  "shell.notice.library_backup_done": "Sauvegarde de la bibliothèque enregistrée : {name}",
+  "shell.notice.library_backup_partial": "Sauvegarde de la bibliothèque enregistrée ({count} préfixes actifs ignorés) : {name}",
+  "shell.notice.library_backup_failed": "Échec de la sauvegarde de la bibliothèque : {name}",
+  "shell.notice.library_restore_done": "{count} préfixes Wine restaurés depuis {name}",
+  "shell.notice.library_restore_partial": "{count} préfixes Wine restaurés ({skipped} ignorés car Wine est en cours d’exécution)",
+  "shell.notice.library_restore_failed": "Échec de la restauration de la bibliothèque : {name}"
 }

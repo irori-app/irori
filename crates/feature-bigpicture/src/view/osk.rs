@@ -31,6 +31,7 @@ pub(super) enum OskTarget {
     ModStoreGames,
     ModStoreMods,
     MediaActivityGames,
+    FilePickerSaveName,
 }
 
 /// Height reserved at the bottom of Home layouts while the OSK is open so the
@@ -159,11 +160,17 @@ impl BigPictureView {
                 self.mod_store.as_mut().map(|ms| &mut ms.osk)
             }
             OskTarget::MediaActivityGames => self.media_activity.as_mut().map(|st| &mut st.osk),
+            OskTarget::FilePickerSaveName => self.file_picker.as_mut().map(|fp| &mut fp.osk),
         }
     }
 
     /// Currently active OSK (if any) for the visible screen.
     pub(super) fn active_osk(&self) -> Option<(OskTarget, OskState)> {
+        if self.overlay == Some(super::Overlay::FilePicker)
+            && let Some(osk) = self.file_picker.as_ref().and_then(|fp| fp.osk)
+        {
+            return Some((OskTarget::FilePickerSaveName, osk));
+        }
         if self.overlay == Some(super::Overlay::MediaActivity)
             && let Some(osk) = self.media_activity.as_ref().and_then(|st| st.osk)
         {
@@ -284,6 +291,16 @@ impl BigPictureView {
                 .media_activity
                 .as_ref()
                 .map_or_else(String::new, |st| st.media_query.clone()),
+            OskTarget::FilePickerSaveName => self
+                .file_picker
+                .as_ref()
+                .and_then(|fp| match &fp.mode {
+                    super::file_picker::FilePickerMode::SaveFile { filename, .. } => {
+                        Some(filename.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default(),
             _ => String::new(),
         }
     }
@@ -324,6 +341,13 @@ impl BigPictureView {
                     if let Some(ms) = &mut self.mod_store {
                         ms.query = query;
                     }
+                } else if target == OskTarget::FilePickerSaveName {
+                    if let Some(fp) = &mut self.file_picker
+                        && let super::file_picker::FilePickerMode::SaveFile { filename, .. } =
+                            &mut fp.mode
+                    {
+                        *filename = query;
+                    }
                 } else if let Some(st) = &mut self.media_activity {
                     st.media_query = query;
                     st.ix = 0;
@@ -344,15 +368,12 @@ impl BigPictureView {
         }
     }
 
-    pub(super) fn render_osk(
+    fn osk_matches_and_placeholder(
         &self,
-        c: Colors,
-        m: Metrics,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let (target, osk) = self.active_osk()?;
-        let query = self.osk_query(target, cx);
-        let (matches, placeholder) = match target {
+        target: OskTarget,
+        cx: &Context<Self>,
+    ) -> (Option<usize>, SharedString) {
+        match target {
             OskTarget::Home => (
                 Some(self.home_search.games.len()),
                 self.home_search_row_title()
@@ -375,7 +396,19 @@ impl BigPictureView {
                 Some(self.media_activity_item_count(cx)),
                 t("bigpicture.mods.filter_games"),
             ),
-        };
+            OskTarget::FilePickerSaveName => (None, t("bigpicture.picker.filename_placeholder")),
+        }
+    }
+
+    pub(super) fn render_osk(
+        &self,
+        c: Colors,
+        m: Metrics,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (target, osk) = self.active_osk()?;
+        let query = self.osk_query(target, cx);
+        let (matches, placeholder) = self.osk_matches_and_placeholder(target, cx);
         let key_h = if m.compact { 2.45 } else { 2.9 };
         let kind = super::glyphs::active_kind(cx);
         let row_els = osk.rows().iter().enumerate().map(|(ri, row)| {
@@ -461,6 +494,17 @@ impl BigPictureView {
         } else {
             (c.primary.opacity(0.65), c.primary)
         };
+        let is_filename = target == OskTarget::FilePickerSaveName;
+        let header_icon = if is_filename {
+            IconName::Pencil
+        } else {
+            IconName::Search
+        };
+        let deck_aria = if is_filename {
+            t("bigpicture.picker.filename_placeholder")
+        } else {
+            t("bigpicture.chip.search")
+        };
         let header = h_flex()
             .w_full()
             .gap_2p5()
@@ -472,7 +516,7 @@ impl BigPictureView {
                     .h(rems(2.9))
                     .px_3p5()
                     .gap_2p5()
-                    .child(Icon::new(IconName::Search).small().text_color(icon_fg))
+                    .child(Icon::new(header_icon).small().text_color(icon_fg))
                     .child(
                         h_flex()
                             .flex_1()
@@ -526,7 +570,7 @@ impl BigPictureView {
         let deck = bp_v_box(1.05, c.popover.opacity(0.92), c.foreground.opacity(0.14))
             .id("bp-osk")
             .role(Role::Dialog)
-            .aria_label(t("bigpicture.chip.search"))
+            .aria_label(deck_aria)
             .max_w(rems(if m.compact { 46.0 } else { 54.0 }))
             .px(rems(if m.compact { 1.0 } else { 1.4 }))
             .py(rems(if m.compact { 0.85 } else { 1.05 }))

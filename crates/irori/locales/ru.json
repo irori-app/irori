@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam избранное favorites коллекции категории импорт синхронизация",
   "shell.notice.deals_price_alert_low": "Достигнут новый исторический минимум в вашем списке желаемого скидок.",
   "shell.notice.deals_price_alert_target": "Цена снизилась до указанного порога.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Резервная копия префикса {name} создана",
+  "shell.notice.prefix_backup_failed": "Не удалось создать резервную копию префикса {name}",
+  "shell.notice.prefix_restore_done": "Префикс {name} восстановлен",
+  "shell.notice.prefix_restore_failed": "Не удалось восстановить префикс {name}",
+  "shell.notice.library_backup_done": "Резервная копия библиотеки сохранена: {name}",
+  "shell.notice.library_backup_partial": "Резервная копия библиотеки сохранена (пропущено активных префиксов: {count}): {name}",
+  "shell.notice.library_backup_failed": "Не удалось создать резервную копию библиотеки: {name}",
+  "shell.notice.library_restore_done": "Восстановлено префиксов Wine ({count}) из {name}",
+  "shell.notice.library_restore_partial": "Восстановлено префиксов Wine: {count} (пропущено {skipped}, так как запущен Wine)",
+  "shell.notice.library_restore_failed": "Не удалось восстановить библиотеку: {name}"
 }

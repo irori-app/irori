@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::windows_sandbox::FirewallCleanupAction;
 
 type FirewallHook = Arc<dyn Fn(FirewallCleanupAction) + Send + Sync>;
+type WineVersionHook = Arc<dyn Fn(GameId) + Send + Sync>;
 
 fn defaults_for_game(app: &AppSettings, runner: Runner) -> GameSettings {
     let mut defaults = app.game.clone();
@@ -53,6 +54,7 @@ pub struct SettingsService {
     /// Loaded lazily per game; absent key = not loaded yet.
     overrides: RwLock<HashMap<GameId, GameSettingsOverrides>>,
     firewall_reconcile: Mutex<Option<FirewallHook>>,
+    wine_version_changed: Mutex<Option<WineVersionHook>>,
     bus: EventBus,
 }
 
@@ -93,12 +95,24 @@ impl SettingsService {
             app: RwLock::new(Arc::new(app)),
             overrides: RwLock::new(HashMap::new()),
             firewall_reconcile: Mutex::new(None),
+            wine_version_changed: Mutex::new(None),
             bus,
         }
     }
 
     pub(crate) fn set_firewall_reconcile(&self, hook: FirewallHook) {
         *self.firewall_reconcile.lock() = Some(hook);
+    }
+
+    pub(crate) fn set_wine_version_changed(&self, hook: WineVersionHook) {
+        *self.wine_version_changed.lock() = Some(hook);
+    }
+
+    fn notify_wine_version_changed(&self, id: GameId) {
+        let hook = self.wine_version_changed.lock().clone();
+        if let Some(hook) = hook {
+            hook(id);
+        }
     }
 
     fn notify_firewall_reconcile(&self, action: FirewallCleanupAction) {
@@ -247,7 +261,13 @@ impl SettingsService {
     }
 
     pub fn replace_overrides(&self, id: &GameId, overrides: GameSettingsOverrides) {
-        self.store_overrides(id, overrides);
+        self.store_overrides_inner(id, overrides, true);
+    }
+
+    /// Replace `id`'s overrides without firing automatic prefix-snapshot hooks
+    /// (used by backup restores, prefix reattachment, settings import, and Undo).
+    pub(crate) fn replace_overrides_silent(&self, id: &GameId, overrides: GameSettingsOverrides) {
+        self.store_overrides_inner(id, overrides, false);
     }
 
     /// Forget a game's overrides (uninstall with settings removal).
@@ -336,10 +356,21 @@ impl SettingsService {
     }
 
     fn store_overrides(&self, id: &GameId, o: GameSettingsOverrides) {
+        self.store_overrides_inner(id, o, true);
+    }
+
+    fn store_overrides_inner(&self, id: &GameId, o: GameSettingsOverrides, fire_wine_hook: bool) {
         let app = self.app();
-        let prev_no_network = {
+        let defaults = defaults_for_game(&app, id.runner);
+        let (prev_no_network, wine_changed) = {
             let prev = self.overrides(id);
-            effective_no_network(&app, id.runner, &prev)
+            let prev_eff = prev.apply(&defaults);
+            let next_eff = o.apply(&defaults);
+            let changed = fire_wine_hook
+                && (prev_eff.wine_version.bin != next_eff.wine_version.bin
+                    || prev_eff.wine_version.name != next_eff.wine_version.name
+                    || prev_eff.wine_version.kind != next_eff.wine_version.kind);
+            (effective_no_network(&app, id.runner, &prev), changed)
         };
         let next_no_network = effective_no_network(&app, id.runner, &o);
         let path = Paths::get().game_settings_file(id);
@@ -359,6 +390,9 @@ impl SettingsService {
             self.notify_firewall_reconcile(FirewallCleanupAction::GameDisabled {
                 game_key: id.key(),
             });
+        }
+        if wine_changed {
+            self.notify_wine_version_changed(id.clone());
         }
         self.bus.emit(Event::GameSettingsChanged(id.clone()));
     }
@@ -400,6 +434,7 @@ mod tests {
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
             firewall_reconcile: parking_lot::Mutex::new(None),
+            wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
         };
         let id = irori_core::GameId::new(
@@ -422,6 +457,7 @@ mod tests {
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
             firewall_reconcile: parking_lot::Mutex::new(None),
+            wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
         };
         let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -480,6 +516,7 @@ mod tests {
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
             firewall_reconcile: parking_lot::Mutex::new(None),
+            wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
         };
         let store_sb = irori_core::SandboxSettings {

@@ -284,6 +284,16 @@ pub(crate) fn restored_details(summary: &irori_services::RestoreSummary) -> Opti
             "settings.backup.restored_installs_other",
         ));
     }
+    if summary.prefixes_restored > 0 {
+        parts.push(if summary.prefixes_restored == 1 {
+            t("settings.backup.restored_prefixes_one")
+        } else {
+            t_args(
+                "settings.backup.restored_prefixes_other",
+                &[("count", &summary.prefixes_restored.to_string())],
+            )
+        });
+    }
     if !summary.missing.is_empty() {
         parts.push(count(
             summary.missing.len(),

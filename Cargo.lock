@@ -5899,6 +5899,7 @@ dependencies = [
  "irori-core",
  "irori-depot",
  "lazy-regex",
+ "nix 0.32.0",
  "once_cell",
  "open",
  "parking_lot",

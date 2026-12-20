@@ -50,18 +50,20 @@ impl BigPictureView {
     }
 
     pub(crate) fn downloads_summary(cx: &App) -> Option<SharedString> {
-        let (total_active, store_paused, all_paused) = Self::downloads_pause_state(cx);
+        let (dl_active, store_paused, all_paused) = Self::downloads_pause_state(cx);
+        let m = models(cx);
+        let dl = m.downloads.read(cx);
+        let local_active = dl.local_tasks.active.len();
+        let total_active = dl_active + local_active;
         if total_active == 0 {
             return None;
         }
-        if all_paused {
+        if all_paused && local_active == 0 {
             return Some(t_args(
                 "bigpicture.downloads.paused",
                 &[("count", total_active.to_string().as_str())],
             ));
         }
-        let m = models(cx);
-        let dl = m.downloads.read(cx);
         let (queue, web) = (&dl.queue, &dl.web);
         let store_current = queue.current();
         let web_running = (!web.paused)
@@ -73,6 +75,7 @@ impl BigPictureView {
                 })
             })
             .flatten();
+        let local_current = dl.local_tasks.current();
         let waiting = total_active.saturating_sub(1);
         let (title, pct) = if let Some(cur) = store_current.filter(|_| !store_paused) {
             let pct = m
@@ -88,6 +91,8 @@ impl BigPictureView {
                 w.title.clone(),
                 w.progress_percent().map(|p| format!("{p:.0}")),
             )
+        } else if let Some(lt) = local_current {
+            (lt.title.clone(), lt.percent.map(|p| p.to_string()))
         } else {
             let title = store_current
                 .map(|c| c.title.clone())

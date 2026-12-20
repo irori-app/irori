@@ -58,6 +58,118 @@ pub(crate) fn layout_commands(state: &GameState) -> MenuLayout {
     out
 }
 
+struct ManageSubmenuInput {
+    view: WeakEntity<LibraryView>,
+    game: Arc<GameInfo>,
+    state: GameState,
+    edit: Vec<GameCommand>,
+    shortcuts: Vec<GameCommand>,
+    files: Vec<GameCommand>,
+    show_mods: bool,
+}
+
+fn populate_manage_submenu(
+    mut sub: PopupMenu,
+    input: &ManageSubmenuInput,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let gid = input.game.id();
+    let can_prepare = super::menu_header::can_prepare_prefix(&input.game, &input.state);
+    let has_files_group = !input.files.is_empty() || can_prepare;
+    if has_files_group {
+        sub = add_commands(sub, &input.view, &gid, &input.files, &input.state, cx);
+        if can_prepare {
+            sub = sub.item(super::menu_header::prepare_prefix_item(gid.clone(), cx));
+        }
+    }
+    let show_saves = !input.state.viewer_mode
+        && input.game.is_installed
+        && irori_ui::save_backups::offers_backups(&input.game);
+    if input.show_mods || !input.shortcuts.is_empty() || show_saves {
+        if has_files_group {
+            sub = sub.separator();
+        }
+        if input.show_mods {
+            sub = sub.item(super::menu_header::mods_item(gid.clone()));
+        }
+        if !input.shortcuts.is_empty() {
+            let sc_view = input.view.clone();
+            let sc_id = gid.clone();
+            let sc_state = input.state.clone();
+            let sc_cmds = input.shortcuts.clone();
+            sub = sub.submenu_with_icon(
+                Some(Icon::new(IconName::FolderSymlink)),
+                t("library.menu.shortcuts"),
+                window,
+                cx,
+                move |sc_sub, _, cx| {
+                    add_commands(sc_sub, &sc_view, &sc_id, &sc_cmds, &sc_state, cx)
+                },
+            );
+        }
+        if show_saves {
+            let saves_id = gid.clone();
+            let saves_game = input.game.clone();
+            sub = sub.submenu_with_icon(
+                Some(Icon::new(IconName::DatabaseBackup)),
+                t("game.menu.group_saves"),
+                window,
+                cx,
+                move |ssub, _, cx| {
+                    irori_ui::save_backups_menu::populate_saves_submenu(
+                        ssub,
+                        &saves_id,
+                        &saves_game,
+                        true,
+                        None,
+                        cx,
+                    )
+                },
+            );
+        }
+    }
+    let has_upper = has_files_group || input.show_mods || !input.shortcuts.is_empty() || show_saves;
+    if !input.state.viewer_mode {
+        let settings_id = gid.clone();
+        if has_upper {
+            sub = sub.separator();
+        }
+        sub = sub.submenu_with_icon(
+            Some(Icon::new(IconName::SlidersHorizontal)),
+            irori_ui::settings_transfer::submenu_label(),
+            window,
+            cx,
+            move |ssub, _, _| irori_ui::settings_transfer::menu_items(ssub, &settings_id),
+        );
+    }
+    if has_upper || !input.state.viewer_mode {
+        sub = sub.separator();
+    }
+    for cmd in &input.edit {
+        if *cmd != GameCommand::ToggleHidden {
+            sub = sub.item(command_item(
+                &input.view,
+                &gid,
+                cmd.clone(),
+                &input.state,
+                cx,
+            ));
+        }
+    }
+    sub = copies_menu(sub, &input.view, &input.game, window, cx);
+    if let Some(hide_cmd) = input.edit.iter().find(|c| **c == GameCommand::ToggleHidden) {
+        sub = sub.item(command_item(
+            &input.view,
+            &gid,
+            hide_cmd.clone(),
+            &input.state,
+            cx,
+        ));
+    }
+    sub
+}
+
 /// Build a game's menu (used by the context menu and the "…" button).
 pub(super) fn game_menu(
     menu: PopupMenu,
@@ -201,104 +313,22 @@ pub(super) fn game_menu(
         );
     }
 
-    // 3. Manage > submenu: Files & Prefix -> Mods & Shortcuts -> Edit & Details.
-    let manage_view = view.clone();
-    let manage_game = game.clone();
-    let manage_state = state.clone();
-    let manage_edit = plan.manage_edit;
-    let manage_shortcuts = plan.manage_shortcuts;
-    let manage_files = plan.manage_files;
-    let show_mods = !state.browser && game.system.is_none();
+    // 3. Manage > submenu: Files & Prefix -> Mods & Shortcuts -> Settings -> Edit & Details.
+    let manage = ManageSubmenuInput {
+        view: view.clone(),
+        game: game.clone(),
+        state: state.clone(),
+        edit: plan.manage_edit,
+        shortcuts: plan.manage_shortcuts,
+        files: plan.manage_files,
+        show_mods: !state.browser && game.system.is_none(),
+    };
     menu = menu.separator().submenu_with_icon(
         Some(Icon::new(IconName::Settings2)),
         t("library.menu.manage"),
         window,
         cx,
-        move |mut sub, window, cx| {
-            let gid = manage_game.id();
-            let can_prepare = super::menu_header::can_prepare_prefix(&manage_game, &manage_state);
-            let has_files_group = !manage_files.is_empty() || can_prepare;
-            if has_files_group {
-                sub = add_commands(sub, &manage_view, &gid, &manage_files, &manage_state, cx);
-                if can_prepare {
-                    sub = sub.item(super::menu_header::prepare_prefix_item(gid.clone(), cx));
-                }
-            }
-            let show_saves = !manage_state.viewer_mode
-                && manage_game.is_installed
-                && irori_ui::save_backups::offers_backups(&manage_game);
-            if show_mods || !manage_shortcuts.is_empty() || show_saves {
-                if has_files_group {
-                    sub = sub.separator();
-                }
-                if show_mods {
-                    sub = sub.item(super::menu_header::mods_item(gid.clone()));
-                }
-                if !manage_shortcuts.is_empty() {
-                    let sc_view = manage_view.clone();
-                    let sc_id = gid.clone();
-                    let sc_state = manage_state.clone();
-                    let sc_cmds = manage_shortcuts.clone();
-                    sub = sub.submenu_with_icon(
-                        Some(Icon::new(IconName::FolderSymlink)),
-                        t("library.menu.shortcuts"),
-                        window,
-                        cx,
-                        move |sc_sub, _, cx| {
-                            add_commands(sc_sub, &sc_view, &sc_id, &sc_cmds, &sc_state, cx)
-                        },
-                    );
-                }
-                if show_saves {
-                    let saves_id = gid.clone();
-                    let saves_game = manage_game.clone();
-                    sub = sub.submenu_with_icon(
-                        Some(Icon::new(IconName::DatabaseBackup)),
-                        t("game.menu.group_saves"),
-                        window,
-                        cx,
-                        move |ssub, _, cx| {
-                            irori_ui::save_backups_menu::populate_saves_submenu(
-                                ssub,
-                                &saves_id,
-                                &saves_game,
-                                true,
-                                None,
-                                cx,
-                            )
-                        },
-                    );
-                }
-            }
-            if has_files_group || show_mods || !manage_shortcuts.is_empty() || show_saves {
-                sub = sub.separator();
-            }
-            for cmd in &manage_edit {
-                if *cmd != GameCommand::ToggleHidden {
-                    sub = sub.item(command_item(
-                        &manage_view,
-                        &gid,
-                        cmd.clone(),
-                        &manage_state,
-                        cx,
-                    ));
-                }
-            }
-            sub = copies_menu(sub, &manage_view, &manage_game, window, cx);
-            if let Some(hide_cmd) = manage_edit
-                .iter()
-                .find(|c| **c == GameCommand::ToggleHidden)
-            {
-                sub = sub.item(command_item(
-                    &manage_view,
-                    &gid,
-                    hide_cmd.clone(),
-                    &manage_state,
-                    cx,
-                ));
-            }
-            sub
-        },
+        move |sub, window, cx| populate_manage_submenu(sub, &manage, window, cx),
     );
 
     // 4. Selection + Destructive footer (kept compact without extra slices).
