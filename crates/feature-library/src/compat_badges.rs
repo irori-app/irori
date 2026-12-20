@@ -52,16 +52,11 @@ impl CompatBadge {
     }
 }
 
-/// Theme token colour for a ProtonDB tier's indicator dot.
+/// Official ProtonDB tier colour (from `irori_ui::components::protondb_tier_accent`).
 pub fn tier_color(tier: ProtonDbTier, cx: &App) -> Hsla {
-    let theme = cx.theme();
     match tier {
-        ProtonDbTier::Native => theme.info,
-        ProtonDbTier::Platinum => theme.success,
-        ProtonDbTier::Gold => theme.warning,
-        ProtonDbTier::Silver | ProtonDbTier::Bronze => theme.muted_foreground,
-        ProtonDbTier::Borked => theme.danger,
-        ProtonDbTier::Pending | ProtonDbTier::Unknown => theme.muted_foreground,
+        ProtonDbTier::Pending | ProtonDbTier::Unknown => cx.theme().muted_foreground,
+        _ => irori_ui::components::protondb_tier_accent(tier.label(), cx),
     }
 }
 
@@ -75,9 +70,34 @@ pub fn render_cover_pill(badge: CompatBadge, scrim: Hsla, cx: &App) -> Option<An
 }
 
 fn tier_pill(tier: ProtonDbTier, bg: Hsla, compact: bool, cx: &App) -> AnyElement {
+    let accent = tier_color(tier, cx);
+    let fg = irori_ui::components::protondb_tier_fg(tier.label(), &[bg], cx);
     h_flex()
         .gap_1()
         .when_else(compact, |el| el.px_1(), |el| el.px_1p5())
+        .py_0p5()
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(accent.opacity(0.45))
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+        .items_center()
+        .child(
+            irori_ui::components::protondb_icon()
+                .size(rems(0.75))
+                .flex_shrink_0()
+                .text_color(fg),
+        )
+        .when(!compact, |el| el.child(tier.label()))
+        .into_any_element()
+}
+
+fn deck_pill(bg: Hsla, icon_only: bool, cx: &App) -> AnyElement {
+    h_flex()
+        .gap_1()
+        .when_else(icon_only, |el| el.px_1(), |el| el.px_1p5())
         .py_0p5()
         .rounded_full()
         .bg(bg)
@@ -86,28 +106,40 @@ fn tier_pill(tier: ProtonDbTier, bg: Hsla, compact: bool, cx: &App) -> AnyElemen
         .text_color(cx.theme().foreground)
         .items_center()
         .child(
-            irori_ui::components::protondb_icon()
-                .size(rems(0.75))
+            Icon::new(IconName::CircleCheck)
+                .xsmall()
                 .flex_shrink_0()
-                .text_color(tier_color(tier, cx)),
+                .text_color(cx.theme().success),
         )
-        .when(!compact, |el| el.child(tier.label()))
+        .when(!icon_only, |el| el.child("Steam Deck"))
         .into_any_element()
 }
 
-fn deck_pill(bg: Hsla, icon_only: bool, cx: &App) -> AnyElement {
+/// Compact ProtonDB badge pill for Focus-list rows (with atom SVG mark and
+/// official tier colour).
+pub fn render_focus_pill(tier: ProtonDbTier, bg: Hsla, cx: &App) -> AnyElement {
+    let accent = tier_color(tier, cx);
+    let fg = irori_ui::components::protondb_tier_fg(tier.label(), &[bg], cx);
     h_flex()
-        .gap_0p5()
-        .when_else(icon_only, |el| el.px_1(), |el| el.px_1p5())
+        .flex_shrink_0()
+        .items_center()
+        .gap_1()
+        .px_1p5()
         .py_0p5()
         .rounded_full()
         .bg(bg)
-        .text_xs()
+        .border_1()
+        .border_color(accent.opacity(0.45))
+        .text_size(rems(0.66))
         .font_semibold()
-        .text_color(cx.theme().success)
-        .items_center()
-        .child(Icon::new(IconName::Check).xsmall())
-        .when(!icon_only, |el| el.child("Deck"))
+        .text_color(fg)
+        .child(
+            irori_ui::components::protondb_icon()
+                .size(rems(0.68))
+                .flex_shrink_0()
+                .text_color(fg),
+        )
+        .child(tier.label())
         .into_any_element()
 }
 

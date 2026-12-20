@@ -13,7 +13,7 @@ use irori_core::{ControllerSupport, GameInfo, InstallPlatform};
 use irori_ui::i18n::t;
 
 use super::{col, shorten_path, trunc};
-use crate::view::page::header::{compat_pill, deck_badge, protondb_pill};
+use crate::view::page::header::{deck_pill, protondb_pill};
 use crate::view::{BigPictureView, Colors};
 
 /// Formatted install size when store metadata or byte count provides one.
@@ -116,14 +116,11 @@ impl BigPictureView {
         if let Some(tier) = compat.and_then(|cc| cc.protondb) {
             rows.push(("ProtonDB".into(), protondb_pill(tier, None, c, cx)));
         }
-        if let Some((icon, label, color)) = compat
+        if let Some(pill) = compat
             .and_then(|cc| cc.steam_deck)
-            .and_then(|s| deck_badge(s, c))
+            .and_then(|s| deck_pill(s, c, cx))
         {
-            rows.push((
-                "Steam Deck".into(),
-                compat_pill(Some(icon), false, label, color, c, cx),
-            ));
+            rows.push(("Steam Deck".into(), pill));
         }
 
         if let Some(support) = game.controller_support {

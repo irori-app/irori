@@ -219,6 +219,7 @@ impl Backend {
                 handoff,
                 wine_prefix: None,
                 background: Default::default(),
+                auto_play_revert: None,
             },
         );
         self.statuses.set(&id, StatusKind::Playing);

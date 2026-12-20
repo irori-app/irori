@@ -308,12 +308,8 @@ impl LibraryView {
             let status_pill =
                 play_status_val.map(|st| pill(play_status::label(st), play_status::color(st, cx)));
             let compat_pill = compat_badge.and_then(|b| {
-                b.tier.map(|tier| {
-                    pill(
-                        tier.label().into(),
-                        crate::compat_badges::tier_color(tier, cx),
-                    )
-                })
+                b.tier
+                    .map(|tier| crate::compat_badges::render_focus_pill(tier, pill_bg, cx))
             });
             h_flex()
                 .w_full()

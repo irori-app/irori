@@ -35,15 +35,9 @@ pub(crate) const COMPACT_COVER_W: f32 = 6.5;
 const LOGO_H: f32 = 5.4;
 const LOGO_MAX_W: f32 = 26.0;
 
-/// Theme token colour for a ProtonDB tier label.
-pub(crate) fn protondb_color(tier: &str, c: Colors) -> Hsla {
-    match tier {
-        "Native" => c.blue,
-        "Platinum" | "Gold" => c.green,
-        "Silver" | "Bronze" => c.yellow,
-        "Borked" => c.danger,
-        _ => c.muted_foreground,
-    }
+/// Official ProtonDB tier colour (shared across Irori via `irori_ui`).
+pub(crate) fn protondb_color(tier: &str, cx: &App) -> Hsla {
+    irori_ui::components::protondb_tier_accent(tier, cx)
 }
 
 /// Colour dot for a [`PlayStatus`].
@@ -112,6 +106,22 @@ pub(crate) fn compat_pill(
     compat_pill_with_lead(lead, label, None, accent, c, cx)
 }
 
+/// Semantic Steam Deck pill showing the status icon + `"Steam Deck"`, with
+/// the full localized status carried as the accessible label.
+pub(crate) fn deck_pill(status: &str, c: Colors, cx: &App) -> Option<AnyElement> {
+    let (icon, aria_label, accent) = deck_badge(status, c)?;
+    let ink = legible(accent, &[c.background], ICON_CONTRAST, cx);
+    let lead = Some(Icon::new(icon).xsmall().text_color(ink).into_any_element());
+    Some(compat_pill_with_lead(
+        lead,
+        SharedString::new_static("Steam Deck"),
+        Some(aria_label),
+        accent,
+        c,
+        cx,
+    ))
+}
+
 /// Semantic ProtonDB tier pill rendered with the monochrome atom SVG mark and
 /// tier label (`Gold`, `Platinum`, etc.).
 pub(crate) fn protondb_pill(
@@ -120,7 +130,7 @@ pub(crate) fn protondb_pill(
     c: Colors,
     cx: &App,
 ) -> AnyElement {
-    let accent = protondb_color(tier, c);
+    let accent = protondb_color(tier, cx);
     let lead = Some(
         irori_ui::components::protondb_icon()
             .size(rems(0.75))
@@ -264,11 +274,11 @@ impl BigPictureView {
                 cx,
             ));
         }
-        if let Some((icon, label, color)) = compat
+        if let Some(pill) = compat
             .and_then(|cc| cc.steam_deck)
-            .and_then(|s| deck_badge(s, c))
+            .and_then(|s| deck_pill(s, c, cx))
         {
-            pills.push(compat_pill(Some(icon), false, label, color, c, cx));
+            pills.push(pill);
         }
         if let Some(support) = (!m.compact).then_some(game.controller_support).flatten() {
             let key = match support {

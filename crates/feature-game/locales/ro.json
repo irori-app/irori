@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Creează copie pentru prefix…",
   "game.menu.restore_prefix": "Restaurează prefixul…",
-  "game.menu.prefix_snapshots": "Instantanee prefix…"
+  "game.menu.prefix_snapshots": "Instantanee prefix…",
+  "game.compat.anticheat_story_only": "Doar poveste",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Anti-cheat: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Cerințe de sistem",
+  "game.pc_check.badge_tooltip": "Cerințe de sistem: {verdict}"
 }

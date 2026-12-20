@@ -29,7 +29,6 @@
   "crates/feature-bigpicture/src/view/power_menu.rs::render_power_menu": 246,
   "crates/feature-game/src/mods/list.rs::render_rows": 218,
   "crates/feature-game/src/page/achievements/rows.rs::render_achievement_row": 241,
-  "crates/feature-game/src/page/hero.rs::render_header": 215,
   "crates/feature-game/src/recomp_setup/byod.rs::render": 208,
   "crates/feature-library/src/chips.rs::active_filter_chips": 266,
   "crates/feature-library/src/dialogs/collection/render.rs::render": 238,

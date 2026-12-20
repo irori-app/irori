@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Создать копию префикса…",
   "game.menu.restore_prefix": "Восстановить префикс…",
-  "game.menu.prefix_snapshots": "Снимки префикса…"
+  "game.menu.prefix_snapshots": "Снимки префикса…",
+  "game.compat.anticheat_story_only": "Только сюжет",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Античит: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Системные требования",
+  "game.pc_check.badge_tooltip": "Системные требования: {verdict}"
 }

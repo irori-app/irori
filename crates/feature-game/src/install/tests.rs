@@ -1,4 +1,3 @@
-use super::chrome::{CompatBadgeTone, protondb_tone};
 use super::*;
 
 /// Epic games the EA app or Ubisoft Connect installs have no sizes; the
@@ -128,18 +127,6 @@ fn more_options_auto_expands_for_modify_or_missing_wine() {
         true,
         &ProtonDownload::Offered
     ));
-}
-
-#[test]
-fn protondb_tone_is_case_insensitive() {
-    assert_eq!(protondb_tone("Platinum"), CompatBadgeTone::Success);
-    assert_eq!(protondb_tone("native"), CompatBadgeTone::Success);
-    assert_eq!(protondb_tone("Gold"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("gold"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("Silver"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("Bronze"), CompatBadgeTone::Warning);
-    assert_eq!(protondb_tone("Borked"), CompatBadgeTone::Danger);
-    assert_eq!(protondb_tone("Unknown"), CompatBadgeTone::Neutral);
 }
 
 #[test]

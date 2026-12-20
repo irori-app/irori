@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Activar Aurelia",
   "game.menu.backup_prefix": "Respaldar prefijo…",
   "game.menu.restore_prefix": "Restaurar prefijo…",
-  "game.menu.prefix_snapshots": "Instantáneas del prefijo…"
+  "game.menu.prefix_snapshots": "Instantáneas del prefijo…",
+  "game.compat.anticheat_story_only": "Solo historia",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Antitrampas: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Requisitos del sistema",
+  "game.pc_check.badge_tooltip": "Requisitos del sistema: {verdict}"
 }

@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Utwórz kopię prefiksu…",
   "game.menu.restore_prefix": "Przywróć prefiks…",
-  "game.menu.prefix_snapshots": "Migawki prefiksu…"
+  "game.menu.prefix_snapshots": "Migawki prefiksu…",
+  "game.compat.anticheat_story_only": "Tylko fabuła",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Anti-cheat: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Wymagania sprzętowe",
+  "game.pc_check.badge_tooltip": "Wymagania sprzętowe: {verdict}"
 }

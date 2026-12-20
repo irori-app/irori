@@ -96,10 +96,20 @@ impl Store for FakeStore {
         } else {
             Vec::new()
         };
+        let requirements = if self.game.runner() == Runner::Gog {
+            vec![irori_core::Requirement {
+                title: "Windows".into(),
+                minimum: "OS: Windows 10\nMemory: 1 GB RAM\nStorage: 2 GB".into(),
+                recommended: "OS: Windows 11\nMemory: 2 GB RAM\nStorage: 4 GB".into(),
+            }]
+        } else {
+            Vec::new()
+        };
         Ok(ExtraInfo {
             description: Some("A test game.".into()),
             videos,
             screenshots,
+            requirements,
             ..Default::default()
         })
     }
@@ -1496,4 +1506,131 @@ fn focus_install_setup_updates_after_sideload_executable_directory_change(cx: &m
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("game-install-setup").is_some());
     assert!(vcx.debug_bounds("game-setup-paths").is_some());
+}
+
+#[gpui_kit::test]
+fn predownload_hero_shows_anticheat_and_pc_check_badges_and_jumps_to_tabs(cx: &mut TestAppContext) {
+    let mut ac = crate::AnticheatReport::new(crate::AnticheatStatus::Supported);
+    ac.anticheats = vec!["Easy Anti-Cheat".into()];
+    let compat = crate::CompatibilityInfo {
+        protondb_tier: Some("Gold".into()),
+        steam_deck: Some(crate::SteamDeckStatus::Verified),
+        anticheat: Some(ac),
+        ..Default::default()
+    };
+    let (_b, handle, page) = open_page_with_compat(cx, test_game().id(), compat);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for _ in 0..20 {
+        settle();
+        vcx.run_until_parked();
+        if vcx.debug_bounds("hero-badge-pc-check").is_some()
+            && vcx.debug_bounds("hero-badge-anticheat").is_some()
+        {
+            break;
+        }
+    }
+
+    for sel in [
+        "hero-compat-badges",
+        "hero-badge-protondb",
+        "hero-badge-anticheat",
+        "hero-badge-deck",
+        "hero-badge-pc-check",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "missing {sel}");
+    }
+
+    // Clicking the pre-download PC-check badge jumps straight to Requirements.
+    let pc_btn = vcx
+        .debug_bounds("hero-badge-pc-check")
+        .expect("hero-badge-pc-check");
+    vcx.simulate_click(pc_btn.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.update(|_, cx| page.read(cx).active_tab()),
+        crate::InfoTab::Requirements
+    );
+
+    // Clicking the anti-cheat badge jumps straight to Compatibility.
+    let ac_btn = vcx
+        .debug_bounds("hero-badge-anticheat")
+        .expect("hero-badge-anticheat");
+    vcx.simulate_click(ac_btn.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.update(|_, cx| page.read(cx).active_tab()),
+        crate::InfoTab::Compatibility
+    );
+}
+
+#[gpui_kit::test]
+fn install_modal_shows_anticheat_badge_and_collapsible_requirements(cx: &mut TestAppContext) {
+    let mut ac = crate::AnticheatReport::new(crate::AnticheatStatus::Supported);
+    ac.anticheats = vec!["Easy Anti-Cheat".into()];
+    let compat = crate::CompatibilityInfo {
+        protondb_tier: Some("Gold".into()),
+        steam_deck: Some(crate::SteamDeckStatus::Verified),
+        anticheat: Some(ac),
+        ..Default::default()
+    };
+    let id = test_game().id();
+    let (_b, handle, _page) = open_page_with_compat(cx, id.clone(), compat);
+
+    cx.update_window(handle, |_, window, cx| {
+        crate::open_install_sheet(id.clone(), window, cx);
+    })
+    .expect("window");
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for _ in 0..20 {
+        settle();
+        vcx.run_until_parked();
+        if vcx.debug_bounds("install-requirements-toggle").is_some() {
+            break;
+        }
+    }
+
+    if cfg!(target_os = "linux") {
+        assert!(
+            vcx.debug_bounds("install-protondb-badge").is_some(),
+            "missing install-protondb-badge"
+        );
+        assert!(
+            vcx.debug_bounds("install-anticheat-badge").is_some(),
+            "missing install-anticheat-badge"
+        );
+        assert!(
+            vcx.debug_bounds("install-deck-badge").is_some(),
+            "missing install-deck-badge"
+        );
+    }
+
+    let toggle = vcx
+        .debug_bounds("install-requirements-toggle")
+        .expect("install-requirements-toggle");
+    assert!(
+        vcx.debug_bounds("install-requirements-body").is_none(),
+        "requirements table must stay collapsed by default inside install modal"
+    );
+
+    vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("install-requirements-body").is_some(),
+        "clicking install-requirements-toggle must expand the requirements table"
+    );
+    assert!(
+        vcx.debug_bounds("install-requirements-pc-strip").is_some(),
+        "expanded install requirements must show the compact hardware comparison strip"
+    );
+
+    let toggle = vcx
+        .debug_bounds("install-requirements-toggle")
+        .expect("install-requirements-toggle after expand");
+    vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("install-requirements-body").is_none(),
+        "clicking install-requirements-toggle again must collapse the table"
+    );
 }

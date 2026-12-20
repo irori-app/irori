@@ -17,7 +17,9 @@ use irori_core::util::parse_rfc3339;
 use irori_extras::discounts::{self, CatalogProduct, DealBundle, DealsRegion, FreeGame, FreeStore};
 use irori_extras::wiki::ProtonDbTier;
 use irori_services::deals_wishlist::WishlistSource;
-use irori_ui::components::{CapsuleBtnVariant, Pill, StoreLogo, art_img, physical_width};
+use irori_ui::components::{
+    CapsuleBtnVariant, Pill, StoreLogo, art_img, physical_width, protondb_icon, protondb_tier_fg,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{TEXT_CONTRAST, legible};
@@ -27,8 +29,8 @@ use irori_ui::theme::UiColors;
 use crate::common::{cap_btn, card, muted_xs, row_between, title_sm, wrapped_tooltip};
 
 use super::{
-    DealsScopeTab, DealsSection, PROTONDB_SVG, discount_percent, display_money,
-    has_divergent_currency, open_external_url, open_free_url, product_cover_url, store_short_label,
+    DealsScopeTab, DealsSection, discount_percent, display_money, has_divergent_currency,
+    open_external_url, open_free_url, product_cover_url, store_short_label,
 };
 
 const PREVIEW_GAMES: usize = 4;
@@ -116,20 +118,12 @@ pub(super) fn render_steam_review_badge(pct: u8, cx: &App) -> AnyElement {
 }
 
 pub(super) fn render_proton_badge(tier: ProtonDbTier, cx: &App) -> Option<AnyElement> {
+    if matches!(tier, ProtonDbTier::Pending | ProtonDbTier::Unknown) {
+        return None;
+    }
     let c = UiColors::of(cx);
-    let col = match tier {
-        ProtonDbTier::Native => c.info,
-        ProtonDbTier::Platinum => c.success,
-        ProtonDbTier::Gold => c.warning,
-        ProtonDbTier::Silver | ProtonDbTier::Bronze => c.muted,
-        ProtonDbTier::Borked => c.danger,
-        ProtonDbTier::Pending | ProtonDbTier::Unknown => return None,
-    };
-    Some(signal_tag(
-        Icon::empty().data(PROTONDB_SVG),
-        tier.label(),
-        col,
-    ))
+    let col = protondb_tier_fg(tier.label(), &[c.bg, c.secondary], cx);
+    Some(signal_tag(protondb_icon(), tier.label(), col))
 }
 
 fn art_overlay_pill(border: Hsla, fg: Hsla, bold: bool) -> Div {

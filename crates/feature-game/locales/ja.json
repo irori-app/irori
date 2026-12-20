@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "プレフィックスをバックアップ…",
   "game.menu.restore_prefix": "プレフィックスを復元…",
-  "game.menu.prefix_snapshots": "プレフィックスのスナップショット…"
+  "game.menu.prefix_snapshots": "プレフィックスのスナップショット…",
+  "game.compat.anticheat_story_only": "ストーリーのみ",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "アンチチート: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "システム要件",
+  "game.pc_check.badge_tooltip": "システム要件: {verdict}"
 }

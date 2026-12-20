@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "프리픽스 백업…",
   "game.menu.restore_prefix": "프리픽스 복원…",
-  "game.menu.prefix_snapshots": "프리픽스 스냅샷…"
+  "game.menu.prefix_snapshots": "프리픽스 스냅샷…",
+  "game.compat.anticheat_story_only": "스토리만 가능",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "안티치트: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "시스템 요구 사양",
+  "game.pc_check.badge_tooltip": "시스템 요구 사양: {verdict}"
 }

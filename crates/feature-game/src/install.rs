@@ -9,6 +9,7 @@ mod offline;
 mod offline_detect;
 mod options;
 mod proton;
+mod requirements;
 mod sections;
 mod submit;
 #[cfg(test)]
@@ -101,6 +102,9 @@ pub struct InstallSheet {
     selection_made: bool,
     options_expanded: bool,
     compat: Option<CompatibilityInfo>,
+    requirements: Vec<irori_core::Requirement>,
+    pc_check: Option<irori_extras::pc_check::PcCheck>,
+    requirements_expanded: bool,
     anticheat_ack: bool,
     submitting: bool,
     offline: OfflineInstallerState,
@@ -489,6 +493,9 @@ impl InstallSheet {
             selection_made: false,
             options_expanded,
             compat: None,
+            requirements: Vec::new(),
+            pc_check: None,
+            requirements_expanded: false,
             anticheat_ack: false,
             submitting: false,
             offline: OfflineInstallerState::Idle,
@@ -498,6 +505,7 @@ impl InstallSheet {
         this.fetch_info(window, cx);
         this.fetch_wines(window, cx);
         this.fetch_compat(window, cx);
+        this.fetch_requirements(window, cx);
         this.refresh_disk(window, cx);
         this.probe_library_folders(window, cx);
         this.check_prefix(window, cx);
@@ -611,6 +619,7 @@ impl Render for InstallSheet {
         let location = self.render_location(cx);
         let sdl = self.info.ready().and_then(|i| self.render_sdl(i, cx));
         let dlcs = self.info.ready().and_then(|i| self.render_dlcs(i, cx));
+        let requirements = self.render_requirements(cx);
         let more_options = self.render_more_options(cx);
         let modify_loading = (self.is_modify()
             && self.info.is_loading()
@@ -641,6 +650,7 @@ impl Render for InstallSheet {
             .children(location)
             .children(sdl)
             .children(dlcs)
+            .children(requirements)
             .children(more_options)
             .children(modify_loading)
     }

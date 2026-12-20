@@ -18,7 +18,9 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 use irori_core::util::format_bytes;
-use irori_ui::components::{GameCover, Pill, PillTone, StoreLogo, pill_div};
+use irori_ui::components::{
+    GameCover, Pill, PillTone, StoreLogo, pill_div, protondb_badge_pill, protondb_tier_label,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{art_tint, caption};
 use irori_ui::surface::icon_halo;
@@ -26,33 +28,15 @@ use irori_ui::theme::{UiColors, reduce_transparency};
 
 use super::InstallSheet;
 use crate::hooks::{CompatibilityInfo, SteamDeckStatus};
+pub(super) use crate::page::compat::CompatBadgeTone;
 use crate::sizes::{DiskSpace, DiskVerdict, InstallSize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CompatBadgeTone {
-    Success,
-    Warning,
-    Danger,
-    Neutral,
-}
-
-impl CompatBadgeTone {
-    fn to_pill(self) -> PillTone {
-        match self {
-            Self::Success => PillTone::Success,
-            Self::Warning => PillTone::Warning,
-            Self::Danger => PillTone::Danger,
-            Self::Neutral => PillTone::Neutral,
-        }
-    }
-}
-
-pub(super) fn protondb_tone(tier: &str) -> CompatBadgeTone {
-    match tier.trim().to_ascii_lowercase().as_str() {
-        "platinum" | "native" => CompatBadgeTone::Success,
-        "gold" | "silver" | "bronze" => CompatBadgeTone::Warning,
-        "borked" => CompatBadgeTone::Danger,
-        _ => CompatBadgeTone::Neutral,
+fn tone_to_pill(tone: CompatBadgeTone) -> PillTone {
+    match tone {
+        CompatBadgeTone::Success => PillTone::Success,
+        CompatBadgeTone::Warning => PillTone::Warning,
+        CompatBadgeTone::Danger => PillTone::Danger,
+        CompatBadgeTone::Neutral => PillTone::Neutral,
     }
 }
 
@@ -67,12 +51,14 @@ pub(super) struct InstallHeader {
 fn compat_pill(
     id: &'static str,
     tone: CompatBadgeTone,
+    icon: Option<IconName>,
     label: SharedString,
     tip: SharedString,
     cx: &App,
 ) -> AnyElement {
-    pill_div(label, tone.to_pill(), None, false, cx)
+    pill_div(label, tone_to_pill(tone), icon, false, cx)
         .id(id)
+        .debug_selector(move || id.into())
         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
         .into_any_element()
 }
@@ -82,31 +68,61 @@ fn render_compat_pills(compat: Option<&CompatibilityInfo>, cx: &App) -> Vec<AnyE
     if cfg!(target_os = "linux")
         && let Some(comp) = compat
     {
+        let c = UiColors::of(cx);
         if let Some(tier) = &comp.protondb_tier {
-            let text = crate::page::compat::tier_label(tier);
+            let text = protondb_tier_label(tier);
+            let tip = t_args("game.header.protondb", &[("tier", &text)]);
+            pills.push(
+                protondb_badge_pill(tier, Some(text.into()), None, cx)
+                    .id("install-protondb-badge")
+                    .debug_selector(|| "install-protondb-badge".into())
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .into_any_element(),
+            );
+        }
+        if let Some(ac) = &comp.anticheat
+            && let Some(badge) = crate::page::compat::anticheat_badge(ac)
+        {
             pills.push(compat_pill(
-                "install-protondb-badge",
-                protondb_tone(tier),
-                text.clone().into(),
-                t_args("game.header.protondb", &[("tier", &text)]),
+                "install-anticheat-badge",
+                badge.tone,
+                Some(badge.icon),
+                badge.label,
+                badge.tooltip,
                 cx,
             ));
         }
         if let Some(deck) = comp.steam_deck.filter(|d| *d != SteamDeckStatus::Unknown) {
             let label = deck.label();
-            let tone = match deck {
-                SteamDeckStatus::Verified => CompatBadgeTone::Success,
-                SteamDeckStatus::Playable => CompatBadgeTone::Warning,
-                SteamDeckStatus::Unsupported => CompatBadgeTone::Danger,
-                SteamDeckStatus::Unknown => CompatBadgeTone::Neutral,
+            let (icon, accent) = match deck {
+                SteamDeckStatus::Verified => (IconName::CircleCheck, c.success),
+                SteamDeckStatus::Playable => (IconName::Info, c.warning),
+                SteamDeckStatus::Unsupported => (IconName::Ban, c.danger),
+                SteamDeckStatus::Unknown => (IconName::Info, c.muted),
             };
-            pills.push(compat_pill(
-                "install-deck-badge",
-                tone,
-                format!("Deck {label}").into(),
-                t_args("game.header.deck", &[("status", &label)]),
-                cx,
-            ));
+            let tip = t_args("game.header.deck", &[("status", &label)]);
+            pills.push(
+                h_flex()
+                    .id("install-deck-badge")
+                    .debug_selector(|| "install-deck-badge".into())
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(cx.theme().muted.opacity(0.48))
+                    .border_1()
+                    .border_color(c.hairline)
+                    .text_xs()
+                    .font_medium()
+                    .whitespace_nowrap()
+                    .text_color(c.fg)
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .child(Icon::new(icon).xsmall().flex_shrink_0().text_color(accent))
+                    .child("Steam Deck")
+                    .into_any_element(),
+            );
         }
     }
     pills

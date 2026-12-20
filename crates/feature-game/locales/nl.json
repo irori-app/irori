@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Back-up van prefix maken…",
   "game.menu.restore_prefix": "Prefix herstellen…",
-  "game.menu.prefix_snapshots": "Prefix-snapshots…"
+  "game.menu.prefix_snapshots": "Prefix-snapshots…",
+  "game.compat.anticheat_story_only": "Alleen verhaal",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Anti-cheat: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Systeemvereisten",
+  "game.pc_check.badge_tooltip": "Systeemvereisten: {verdict}"
 }
