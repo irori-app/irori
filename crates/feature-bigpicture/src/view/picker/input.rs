@@ -324,12 +324,14 @@ impl BigPictureView {
         irori_ui::run(cx, async move {
             let mut synced = None;
             b.settings.update_app(|app| {
+                let prev_active = app.controller.active_game_profile.clone();
                 for (k, sdl) in pads {
                     app.controller.sdl_profiles.entry(k).or_insert(sdl);
                 }
                 let actual_id = app
                     .controller
                     .create_game_profile_with_preset(&name, &keys, preset);
+                app.controller.active_game_profile = prev_active;
                 effective.controller_profile = actual_id;
                 synced = Some(app.controller.clone());
             });

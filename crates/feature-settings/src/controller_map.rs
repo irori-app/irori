@@ -426,10 +426,7 @@ impl ButtonMapPanel {
                 .placeholder(t("settings.controller_map.games.profile_name_placeholder"))
         });
         let mut subscriptions = vec![
-            cx.observe(&settings, |this, _, cx| {
-                this.profile_usage_for = None;
-                cx.notify();
-            }),
+            cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&selected, |_, _, cx| cx.notify()),
             cx.on_focus_out(&focus, window, |this, _, _, cx| this.stop_editing(cx)),
             cx.on_focus_lost(window, |this, _, cx| this.pause_active_session(cx)),

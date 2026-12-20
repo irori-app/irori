@@ -80,10 +80,9 @@ impl BigPictureView {
                 "bigpicture.options.save_interval",
                 "bigpicture.options.save_interval_desc",
             ),
-            PickerKind::GameControllerProfile { .. } => (
-                t("bigpicture.options.controller_profile"),
-                Some(t("bigpicture.options.controller_standard_desc")),
-            ),
+            PickerKind::GameControllerProfile { .. } => {
+                (t("bigpicture.options.controller_profile"), None)
+            }
             PickerKind::ControllerPreset { .. } => hdr(
                 "bigpicture.options.controller_preset_title",
                 "bigpicture.options.controller_preset_subtitle",

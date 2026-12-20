@@ -4786,6 +4786,10 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
         let created = &ctrl.game_profiles[0];
         assert_eq!(created.name, "Nintendo A/B");
         assert_eq!(
+            ctrl.active_game_profile, None,
+            "creating a per-game preset must not overwrite the global active_game_profile"
+        );
+        assert_eq!(
             view.read(cx)
                 .effective_game_settings(&alpha_id, cx)
                 .controller_profile,

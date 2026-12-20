@@ -160,6 +160,12 @@ impl SettingsForm {
         {
             return false;
         }
+        if f.path == "iroriScControllerProfile"
+            && !self.sc_controller.available
+            && !self.is_overridden(f)
+        {
+            return false;
+        }
         if let super::FormTarget::Game(id) = &self.target
             && !self.is_overridden(f)
             && (self.hardware_blocked(f)

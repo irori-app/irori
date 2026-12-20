@@ -149,10 +149,14 @@ impl BigPictureView {
         ctrl: &irori_core::controller_prefs::ControllerPrefs,
         cx: &App,
     ) -> SharedString {
-        let global_name = crate::view::picker::controller_profile_display_name(
-            ctrl,
-            ctrl.active_game_profile_id(),
-        );
+        let global_name = if ctrl.game_remap_enabled {
+            crate::view::picker::controller_profile_display_name(
+                ctrl,
+                ctrl.active_game_profile_id(),
+            )
+        } else {
+            t("bigpicture.toggle.off")
+        };
         if let Some(game_id) = self.page.as_ref().map(|p| &p.id) {
             let gs = self.effective_game_settings(game_id, cx);
             let raw = gs.controller_profile.trim();

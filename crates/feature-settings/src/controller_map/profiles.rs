@@ -114,6 +114,7 @@ impl ButtonMapPanel {
         next.active_game_profile = profile_id.filter(|id| id != DEFAULT_GAME_PROFILE_ID);
         Self::save(next, cx);
         self.profile_usage_for = None;
+        self.profile_usage_games.clear();
         self.profile_name_mode = None;
         self.stop_editing(cx);
         cx.notify();
@@ -125,6 +126,7 @@ impl ButtonMapPanel {
         }
         let target_id = active_id.to_owned();
         self.profile_usage_for = Some(target_id.clone());
+        self.profile_usage_games.clear();
         let games: Vec<(GameId, String)> = models(cx)
             .library
             .read(cx)
@@ -181,6 +183,7 @@ impl ButtonMapPanel {
             .unwrap_or_else(|| preset.default_name().to_owned());
         Self::save(next, cx);
         self.profile_usage_for = None;
+        self.profile_usage_games.clear();
         self.profile_name_mode = None;
         self.stop_editing(cx);
         window.push_notification(
@@ -343,6 +346,8 @@ impl ButtonMapPanel {
             .unwrap_or_else(|| profile_id.to_owned());
         if next.delete_game_profile(profile_id) {
             Self::save(next, cx);
+            self.profile_usage_for = None;
+            self.profile_usage_games.clear();
             self.profile_name_mode = None;
             self.stop_editing(cx);
             window.push_notification(

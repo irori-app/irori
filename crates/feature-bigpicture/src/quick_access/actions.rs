@@ -194,6 +194,7 @@ impl BigPictureView {
                 ];
                 if running.is_empty() {
                     rows.push(QuickRow::GameRemapEnabled);
+                    let on_game_page = self.page.is_some();
                     let has_game_override = self.page.as_ref().is_some_and(|p| {
                         !self
                             .effective_game_settings(&p.id, cx)
@@ -201,9 +202,12 @@ impl BigPictureView {
                             .trim()
                             .is_empty()
                     });
-                    if (ctrl.game_remap_enabled && !ctrl.game_profiles.is_empty())
-                        || has_game_override
-                    {
+                    let show_profile = if on_game_page {
+                        ctrl.game_remap_enabled || has_game_override
+                    } else {
+                        ctrl.game_remap_enabled && !ctrl.game_profiles.is_empty()
+                    };
+                    if show_profile {
                         rows.push(QuickRow::GameRemapProfile);
                     }
                 }
