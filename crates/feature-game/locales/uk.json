@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Прибрати з обраного",
   "game.menu.remove_from_library": "Прибрати з бібліотеки…",
   "game.menu.remove_from_recent": "Вилучити з нещодавніх",
+  "game.menu.pin_sidebar": "Закріпити на бічній панелі",
+  "game.menu.unpin_sidebar": "Відкріпити від бічної панелі",
   "game.menu.remove_from_steam": "Вилучити зі Steam",
   "game.menu.remove_shortcuts": "Видалити ярлики",
   "game.menu.run_exe": "Запустити програму в префіксі…",

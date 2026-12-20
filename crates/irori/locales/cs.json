@@ -289,6 +289,7 @@
   "shell.palette.latest_crash_report_keywords": "crash pád zpráva log chyba bug",
   "shell.notice.manage_rollback": "Spravovat / Vrátit zpět",
   "shell.nav.pinned": "Připnuté",
+  "shell.nav.drop_to_pin": "Pusťte k připnutí",
   "shell.nav.hide_recent": "Skrýt nedávné hry",
   "shell.palette.group.live": "Spuštěno",
   "shell.palette.group.current_game": "Tato hra",

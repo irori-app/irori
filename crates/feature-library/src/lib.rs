@@ -39,6 +39,7 @@ mod launchbox;
 mod layouts;
 mod random;
 mod selection;
+mod sidebar_pins;
 mod stats;
 mod top;
 mod value_search;
@@ -74,6 +75,12 @@ pub use launchbox::{download_launchbox, offers_launchbox};
 pub use random::{
     Pool as RandomPool, open_random_game, pick_from as pick_random_from, pools as random_pools,
 };
+pub use sidebar_pins::{
+    DraggedGame, PinnedSidebarEntry, SidebarPin, add_game_to_pin, any_sidebar_pin_active,
+    can_add_game_to_pin, can_pin_game, can_pin_sidebar, is_sidebar_pin_active, is_sidebar_pinned,
+    pinned_sidebar_entries, pinned_sidebar_menu, set_game_pinned, set_sidebar_pinned,
+    show_sidebar_pin,
+};
 pub use stats::StatsView;
 pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
 pub use view::LibraryView;
@@ -82,6 +89,7 @@ pub use view::details::{
 };
 pub use view::quick::pinned_category_menu;
 pub use view::remove::{removable_picks, remove_picked_from_library};
+pub use view::tabs_manager::DraggedTab;
 pub use views::{BuiltinView, active_view, apply_view, list as saved_view_list, saved_views};
 
 /// Requests for actions owned by other features. The shell routes them (for
@@ -369,6 +377,12 @@ pub fn set_grouping(group: Grouping, cx: &mut App) {
 pub fn category_list(cx: &App) -> Vec<irori_ui::categories::CategoryEntry> {
     let library = irori_ui::models(cx).library.read(cx);
     irori_ui::categories::entries(&library.user, &library.categories)
+}
+
+/// Whether `category` exists and is not yet pinned to the sidebar.
+pub fn can_pin_category(category: &irori_services::CategoryRef, cx: &App) -> bool {
+    let user = &irori_ui::models(cx).library.read(cx).user;
+    user.category_name(category).is_some() && !user.category_look(category).pinned
 }
 
 pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool, cx: &App) {

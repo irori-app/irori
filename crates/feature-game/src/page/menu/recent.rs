@@ -58,7 +58,7 @@ pub(super) fn build_recent_menu(
         return menu;
     };
     let key = id.key();
-    let (favourite, playtime_minutes, play_status, status_kind, collection_count) = {
+    let (favourite, pinned, playtime_minutes, play_status, status_kind, collection_count) = {
         let lib = models(cx).library.read(cx);
         let status = models(cx).statuses.read(cx).kind(id);
         let smart_count = readable_smart_categories(lib, id)
@@ -73,6 +73,7 @@ pub(super) fn build_recent_menu(
             .count();
         (
             lib.is_favourite(id),
+            lib.user.is_game_pinned(id, lib.snapshot.copies_of(id)),
             lib.playtime_minutes(id),
             lib.user.play_status(&key),
             status,
@@ -144,6 +145,26 @@ pub(super) fn build_recent_menu(
             .icon(star)
             .on_click(move |_, _, cx| ops::set_favourite(&i, !favourite, cx)),
     );
+    let pin_id = Arc::clone(&aid);
+    menu = menu.item(
+        PopupMenuItem::new(t(if pinned {
+            "game.menu.unpin_sidebar"
+        } else {
+            "game.menu.pin_sidebar"
+        }))
+        .icon(if pinned {
+            IconName::PinOff
+        } else {
+            IconName::Pin
+        })
+        .on_click(move |_, _, cx| {
+            let (b, id) = (backend(cx), (*pin_id).clone());
+            irori_ui::state::run_infallible(cx, async move {
+                b.userdata.set_game_pinned(&id, !pinned);
+            })
+            .detach();
+        }),
+    );
     let col_id = Arc::clone(&aid);
     let collections_label = if collection_count > 0 {
         t_args(
@@ -191,18 +212,26 @@ pub(super) fn build_recent_menu(
         },
     );
 
-    // 4. Footer: Remove from Recent + Uninstall (danger).
-    let i = Arc::clone(&aid);
-    menu = menu.separator().item(
-        PopupMenuItem::new(t("game.menu.remove_from_recent"))
-            .icon(IconName::Minus)
-            .on_click(move |_, _, cx| {
-                let (b, id) = (backend(cx), (*i).clone());
-                irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
+    // 4. Footer: Remove from Recent (unpinned rows only) + Uninstall (danger).
+    let uninstall = helpers::uninstall_danger_item(&aid, &game, flags);
+    if !pinned || uninstall.is_some() {
+        menu = menu.separator();
+    }
+    if !pinned {
+        let i = Arc::clone(&aid);
+        menu = menu.item(
+            PopupMenuItem::new(t("game.menu.remove_from_recent"))
+                .icon(IconName::Minus)
+                .on_click(move |_, _, cx| {
+                    let (b, id) = (backend(cx), (*i).clone());
+                    irori_ui::state::run_infallible(cx, async move {
+                        b.userdata.remove_recent(&id);
+                    })
                     .detach();
-            }),
-    );
-    if let Some(item) = helpers::uninstall_danger_item(&aid, &game, flags) {
+                }),
+        );
+    }
+    if let Some(item) = uninstall {
         menu = menu.item(item);
     }
     menu

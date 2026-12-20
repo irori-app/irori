@@ -39,6 +39,24 @@ fn logo_decode_width_rem(logo_max_rem: f32) -> f32 {
     (logo_max_rem * 1.5).min(CARD_LOGO_MAX_REM)
 }
 
+fn card_border_overlay(
+    radius: gpui_kit::Rems,
+    rest_edge: Hsla,
+    primary: Hsla,
+    group: SharedString,
+) -> AnyElement {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(radius)
+        .border_1()
+        .border_color(rest_edge)
+        .group_hover(group, move |s| {
+            s.border_2().border_color(primary.opacity(0.88))
+        })
+        .into_any_element()
+}
+
 /// Sizing and emphasis flags for a top-row spotlight card.
 #[derive(Clone, Copy)]
 pub(super) struct TopCardSpec {
@@ -323,27 +341,25 @@ impl LibraryView {
                     ),
             )
             // Rest glass hairline edge; upgrades to glowing accent ring on hover.
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(rest_edge)
-                    .group_hover(group.clone(), move |s| {
-                        s.border_2().border_color(c.primary.opacity(0.88))
-                    }),
-            );
+            .child(card_border_overlay(
+                radius,
+                rest_edge,
+                c.primary,
+                group.clone(),
+            ));
 
-        let view = cx.entity().downgrade();
-        let menu_game = game.clone();
-        let click_id = id.clone();
-        let debug_key = key.clone();
+        let (view, menu_game, click_id, debug_key) = (
+            cx.entity().downgrade(),
+            game.clone(),
+            id.clone(),
+            key.clone(),
+        );
         div()
             .id(ElementId::Name(format!("card:{key}").into()))
             .debug_selector(move || format!("top-card:{debug_key}"))
             .keyboard_focusable(cx)
             .group(group)
+            .map(|el| crate::DraggedGame::attach(el, true, game, &self.images))
             .w(width)
             .flex_shrink_0()
             .rounded(radius)

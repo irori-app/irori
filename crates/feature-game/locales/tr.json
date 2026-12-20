@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Favorilerden kaldır",
   "game.menu.remove_from_library": "Kitaplıktan kaldır…",
   "game.menu.remove_from_recent": "Son oynananlardan kaldır",
+  "game.menu.pin_sidebar": "Kenar çubuğuna sabitle",
+  "game.menu.unpin_sidebar": "Kenar çubuğundan kaldır",
   "game.menu.remove_from_steam": "Steam'den kaldır",
   "game.menu.remove_shortcuts": "Kısayolları kaldır",
   "game.menu.run_exe": "Prefix içinde program çalıştır…",

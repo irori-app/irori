@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "즐겨찾기에서 제거",
   "game.menu.remove_from_library": "라이브러리에서 제거…",
   "game.menu.remove_from_recent": "최근 항목에서 제거",
+  "game.menu.pin_sidebar": "사이드바에 고정",
+  "game.menu.unpin_sidebar": "사이드바에서 고정 해제",
   "game.menu.remove_from_steam": "Steam에서 제거",
   "game.menu.remove_shortcuts": "바로 가기 제거",
   "game.menu.run_exe": "프리픽스에서 프로그램 실행…",

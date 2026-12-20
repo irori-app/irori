@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Remover dos favoritos",
   "game.menu.remove_from_library": "Remover da biblioteca…",
   "game.menu.remove_from_recent": "Remover de Recentes",
+  "game.menu.pin_sidebar": "Afixar na barra lateral",
+  "game.menu.unpin_sidebar": "Desafixar da barra lateral",
   "game.menu.remove_from_steam": "Remover do Steam",
   "game.menu.remove_shortcuts": "Remover atalhos",
   "game.menu.run_exe": "Executar programa no prefixo…",

@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "取消收藏",
   "game.menu.remove_from_library": "從遊戲庫移除…",
   "game.menu.remove_from_recent": "從最近遊玩移除",
+  "game.menu.pin_sidebar": "釘選到側邊欄",
+  "game.menu.unpin_sidebar": "從側邊欄取消釘選",
   "game.menu.remove_from_steam": "從 Steam 中移除",
   "game.menu.remove_shortcuts": "移除捷徑",
   "game.menu.run_exe": "在前綴中執行程式…",

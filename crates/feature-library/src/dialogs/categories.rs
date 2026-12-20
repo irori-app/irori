@@ -5,38 +5,29 @@
 //! game; and the small "New category" dialog used from a game's menu.
 //! Names are unique across both kinds.
 
-use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{
-    Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, rems,
+    Subscription, Window, div,
 };
 use irori_core::GameId;
-use irori_services::smart_categories::format_hex_colour;
 use irori_services::{Backend, CategoryLook, CategoryRef};
 use irori_ui::categories::CategoryEntry;
-use irori_ui::components::{
-    ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset, Pill, close_modal_button,
-};
+use irori_ui::components::{Pill, close_modal_button};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use super::collection_look::{capsule_input, collection_quick_swatches, initial_wheel_hex};
+use super::categories_look::CategoriesLookPickers;
+use super::collection_look::capsule_input;
 use super::{
     CapsuleBtnExt as _, centered_empty, danger_btn, ghost_btn, icon_btn, inline_rename_row,
     labeled_input, muted_sm, muted_xs, open_modal, open_modal_focused, outline_btn, primary_btn,
@@ -100,108 +91,28 @@ fn userdata(cx: &App, f: impl FnOnce(&irori_services::UserDataService) + Send + 
 pub struct CategoriesDialog {
     editing: Option<(String, Entity<InputState>)>,
     confirm_delete: Option<CategoryRef>,
-    color_wheel: Entity<ColorWheel>,
-    open_colour_for: Option<CategoryRef>,
-    colour_target: Rc<RefCell<Option<CategoryRef>>>,
-    preview_colour: Option<(CategoryRef, Option<String>)>,
+    look_pickers: CategoriesLookPickers,
     _subscriptions: Vec<Subscription>,
     _editing_subscription: Option<Subscription>,
 }
 
 impl CategoriesDialog {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let colour_target: Rc<RefCell<Option<CategoryRef>>> = Rc::new(RefCell::new(None));
-        let (target_for_cb, weak_self) = (Rc::clone(&colour_target), cx.entity().downgrade());
-        let (fallback_hex, swatches) = (initial_wheel_hex(None, cx), collection_quick_swatches(cx));
-        let color_wheel = cx.new(|cx| {
-            ColorWheel::new(
-                &fallback_hex,
-                &fallback_hex,
-                ColorWheelReset::Clear { has_value: false },
-                None,
-                ColorWheelLabels::standard(
-                    t("library.categories.colour"),
-                    t("ui.category.colour.none"),
-                ),
-                swatches,
-                move |pick, released, _, cx| {
-                    let Some(category) = target_for_cb.borrow().clone() else {
-                        return;
-                    };
-                    let next_colour = match &pick {
-                        ColorWheelPick::Hex(hex) => format_hex_colour(hex),
-                        ColorWheelPick::Named(name) => Some(name.clone()),
-                        ColorWheelPick::Cleared => None,
-                    };
-                    let close = matches!(pick, ColorWheelPick::Named(_) | ColorWheelPick::Cleared);
-                    let _ = weak_self.update(cx, |this, cx| {
-                        if released {
-                            this.preview_colour = None;
-                            if close {
-                                this.open_colour_for = None;
-                            }
-                            let next = next_colour.clone();
-                            Self::set_look(&category, move |l| l.colour = next, cx);
-                        } else {
-                            this.preview_colour = Some((category.clone(), next_colour.clone()));
-                        }
-                        cx.notify();
-                    });
-                },
-                window,
-                cx,
-            )
-        });
+        let look_pickers = CategoriesLookPickers::new(
+            |this: &mut Self| &mut this.look_pickers,
+            |cat, colour, cx| Self::set_look(cat, move |l| l.colour = colour, cx),
+            |cat, icon, cx| Self::set_look(cat, move |l| l.icon = icon, cx),
+            window,
+            cx,
+        );
         let library = models(cx).library.clone();
         Self {
             editing: None,
             confirm_delete: None,
-            color_wheel,
-            open_colour_for: None,
-            colour_target,
-            preview_colour: None,
+            look_pickers,
             _subscriptions: vec![cx.observe(&library, |_, _, cx| cx.notify())],
             _editing_subscription: None,
         }
-    }
-
-    fn on_colour_popover_change(
-        &mut self,
-        category: CategoryRef,
-        name: String,
-        current: Option<String>,
-        open: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if open {
-            self.open_colour_for = Some(category.clone());
-            *self.colour_target.borrow_mut() = Some(category);
-            self.preview_colour = None;
-            let (initial_hex, fallback_hex, swatches) = (
-                initial_wheel_hex(current.as_deref(), cx),
-                initial_wheel_hex(None, cx),
-                collection_quick_swatches(cx),
-            );
-            self.color_wheel.update(cx, |w, cx| {
-                w.set_quick_swatches(swatches, cx);
-                w.rebind(
-                    name.into(),
-                    &initial_hex,
-                    &fallback_hex,
-                    ColorWheelReset::Clear {
-                        has_value: current.is_some(),
-                    },
-                    None,
-                    window,
-                    cx,
-                );
-            });
-        } else if self.open_colour_for.as_ref() == Some(&category) {
-            self.open_colour_for = None;
-            self.preview_colour = None;
-        }
-        cx.notify();
     }
 
     fn start_rename(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -256,7 +167,7 @@ impl CategoriesDialog {
         cx.notify();
     }
 
-    fn set_look(category: &CategoryRef, f: impl FnOnce(&mut CategoryLook), cx: &mut App) {
+    fn set_look(category: &CategoryRef, f: impl FnOnce(&mut CategoryLook), cx: &App) {
         let mut look = models(cx).library.read(cx).user.category_look(category);
         f(&mut look);
         let category = category.clone();
@@ -268,12 +179,7 @@ impl CategoriesDialog {
         entry: &CategoryEntry,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let (pin_cat, colour_cat, del_cat) = (
-            entry.category.clone(),
-            entry.category.clone(),
-            entry.category.clone(),
-        );
-        let current = entry.colour.clone();
+        let (pin_cat, del_cat) = (entry.category.clone(), entry.category.clone());
         let edit = match &entry.category {
             CategoryRef::Manual(name) => {
                 let name = name.clone();
@@ -302,11 +208,6 @@ impl CategoriesDialog {
             CategoryRef::Manual(name) => format!("manual-{name}"),
             CategoryRef::Smart(id) => format!("smart-{id}"),
         };
-        let (is_open, wheel, colour_name) = (
-            self.open_colour_for.as_ref() == Some(&entry.category),
-            self.color_wheel.clone(),
-            entry.name.clone(),
-        );
         h_flex()
             .gap_1()
             .flex_shrink_0()
@@ -327,34 +228,12 @@ impl CategoriesDialog {
                 )
                 .with_toggled(entry.pinned),
             )
-            .child(
-                Popover::new(SharedString::from(format!(
-                    "category-colour-popover-{row_key}"
-                )))
-                .appearance(false)
-                .anchor(Anchor::BottomRight)
-                .open(is_open)
-                .trigger(
-                    Button::new(SharedString::from(format!("category-colour-btn-{row_key}")))
-                        .small()
-                        .ghost()
-                        .rounded_full()
-                        .icon(IconName::Palette)
-                        .selected(is_open)
-                        .tooltip(t("library.categories.colour")),
-                )
-                .on_open_change(cx.listener(move |this, open: &bool, w, cx| {
-                    this.on_colour_popover_change(
-                        colour_cat.clone(),
-                        colour_name.clone(),
-                        current.clone(),
-                        *open,
-                        w,
-                        cx,
-                    );
-                }))
-                .content(move |_, _, cx| irori_ui::surface::popover_frame(wheel.clone(), cx)),
-            )
+            .child(self.look_pickers.render_colour_popover(
+                |this: &mut Self| &mut this.look_pickers,
+                entry,
+                &row_key,
+                cx,
+            ))
             .child(edit)
             .child(icon_btn(
                 "delete",
@@ -459,11 +338,7 @@ impl CategoriesDialog {
             );
         }
 
-        let shown_colour = self
-            .preview_colour
-            .as_ref()
-            .filter(|(cat, _)| *cat == entry.category)
-            .map_or(entry.colour.as_deref(), |(_, col)| col.as_deref());
+        let shown_colour = self.look_pickers.shown_colour(entry);
         let tone = irori_ui::categories::colour(shown_colour, cx).unwrap_or(c.primary);
         let unreadable = entry.is_smart() && !entry.readable;
         base.justify_between()
@@ -478,10 +353,10 @@ impl CategoriesDialog {
                     .min_w_0()
                     .gap_2p5()
                     .items_center()
-                    .child(icon_halo(
-                        irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref()),
+                    .child(self.look_pickers.render_icon_trigger(
+                        |this: &mut Self| &mut this.look_pickers,
+                        entry,
                         tone,
-                        rems(1.6),
                         cx,
                     ))
                     .child(

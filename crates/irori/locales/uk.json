@@ -289,6 +289,7 @@
   "shell.palette.latest_crash_report_keywords": "crash збій звіт журнал помилка bug",
   "shell.notice.manage_rollback": "Керувати / Відкотити",
   "shell.nav.pinned": "Закріплені",
+  "shell.nav.drop_to_pin": "Закріпити",
   "shell.nav.hide_recent": "Сховати нещодавні ігри",
   "shell.palette.group.live": "Запущено",
   "shell.palette.group.current_game": "Ця гра",

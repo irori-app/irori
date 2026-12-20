@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Aus Favoriten entfernen",
   "game.menu.remove_from_library": "Aus Bibliothek entfernen …",
   "game.menu.remove_from_recent": "Aus „Zuletzt gespielt“ entfernen",
+  "game.menu.pin_sidebar": "An die Seitenleiste anheften",
+  "game.menu.unpin_sidebar": "Von der Seitenleiste lösen",
   "game.menu.remove_from_steam": "Aus Steam entfernen",
   "game.menu.remove_shortcuts": "Verknüpfungen entfernen",
   "game.menu.run_exe": "Programm im Präfix ausführen …",

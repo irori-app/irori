@@ -481,6 +481,7 @@ impl LibraryView {
             .flatten();
         let row_inset = 0.5_f32;
         let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
+        let row = h_flex().id(ElementId::Name(format!("row:{key}").into()));
         div()
             .w_full()
             .h(rems(self.frame.metrics.list_row_rem))
@@ -489,8 +490,7 @@ impl LibraryView {
             .border_b_1()
             .border_color(c.hairline)
             .child(
-                h_flex()
-                    .id(ElementId::Name(format!("row:{key}").into()))
+                crate::DraggedGame::attach(row, !selecting, &game, &self.images)
                     .size_full()
                     .px(rems(inner_pad))
                     .gap_4()

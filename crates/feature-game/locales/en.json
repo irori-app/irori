@@ -505,6 +505,8 @@
   "game.menu.remove_favourite": "Remove from Favorites",
   "game.menu.remove_from_library": "Remove from library…",
   "game.menu.remove_from_recent": "Remove from Recent",
+  "game.menu.pin_sidebar": "Pin to the sidebar",
+  "game.menu.unpin_sidebar": "Unpin from the sidebar",
   "game.menu.remove_from_steam": "Remove from Steam",
   "game.menu.remove_shortcuts": "Remove shortcuts",
   "game.menu.rerun_setup": "Re-run first-launch setup",

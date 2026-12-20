@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "お気に入りから削除",
   "game.menu.remove_from_library": "ライブラリから削除…",
   "game.menu.remove_from_recent": "「最近」から削除",
+  "game.menu.pin_sidebar": "サイドバーにピン留め",
+  "game.menu.unpin_sidebar": "サイドバーのピン留めを外す",
   "game.menu.remove_from_steam": "Steam から削除",
   "game.menu.remove_shortcuts": "ショートカットを削除",
   "game.menu.run_exe": "プレフィックスでプログラムを実行…",

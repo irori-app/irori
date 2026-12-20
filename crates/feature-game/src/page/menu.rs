@@ -433,7 +433,32 @@ fn append_open_and_edit_submenus(
                     }),
             );
     }
-    menu.item(helpers::hide_toggle_item(&ctx.id, ctx.flags.hidden))
+    let pinned = {
+        let lib = irori_ui::models(cx).library.read(cx);
+        lib.user
+            .is_game_pinned(&ctx.id, lib.snapshot.copies_of(&ctx.id))
+    };
+    let pin_id = Arc::clone(&ctx.id);
+    menu.item(
+        PopupMenuItem::new(t(if pinned {
+            "game.menu.unpin_sidebar"
+        } else {
+            "game.menu.pin_sidebar"
+        }))
+        .icon(if pinned {
+            IconName::PinOff
+        } else {
+            IconName::Pin
+        })
+        .on_click(move |_, _, cx| {
+            let (b, id) = (backend(cx), (*pin_id).clone());
+            irori_ui::state::run_infallible(cx, async move {
+                b.userdata.set_game_pinned(&id, !pinned);
+            })
+            .detach();
+        }),
+    )
+    .item(helpers::hide_toggle_item(&ctx.id, ctx.flags.hidden))
 }
 
 fn append_danger_items(mut menu: PopupMenu, ctx: &MenuCtx) -> PopupMenu {

@@ -289,6 +289,7 @@
   "shell.palette.latest_crash_report_keywords": "crash krasch rapport logg bugg",
   "shell.notice.manage_rollback": "Hantera / Återställ",
   "shell.nav.pinned": "Fästa",
+  "shell.nav.drop_to_pin": "Släpp för att fästa",
   "shell.nav.hide_recent": "Dölj senaste spel",
   "shell.palette.group.live": "Körs",
   "shell.palette.group.current_game": "Detta spel",
