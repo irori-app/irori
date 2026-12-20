@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "+{count} więcej",
   "bigpicture.transfer.value_empty": "Domyślne",
   "bigpicture.transfer.dest_row": "Cel: {path}",
-  "bigpicture.transfer.wine_missing": "Wersja Wine nie jest zainstalowana na tym urządzeniu"
+  "bigpicture.transfer.wine_missing": "Wersja Wine nie jest zainstalowana na tym urządzeniu",
+  "bigpicture.options.refresh_details": "Odśwież szczegóły",
+  "bigpicture.options.desc.refresh_details": "Wczytaj ponownie opis, grafiki i szczegóły gry.",
+  "bigpicture.options.details_updated": "Szczegóły zaktualizowane"
 }

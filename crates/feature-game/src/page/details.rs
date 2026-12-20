@@ -416,10 +416,10 @@ impl GamePage {
         } else if let Some(names) = self
             .extra
             .ready()
+            .filter(|_| shows(DetailRow::Developer))
             .map(|e| e.developers.clone())
             .filter(|d| !d.is_empty())
         {
-            // A source that filled the page's gaps (VNDB) named them.
             rows.push(row(t("game.details.developer"), chips(names), muted));
         }
         if let Some(p) = game.publisher.as_ref().filter(|p| {
@@ -430,6 +430,37 @@ impl GamePage {
                 chips(vec![p.clone()]),
                 muted,
             ));
+        } else if let Some(names) = self
+            .extra
+            .ready()
+            .filter(|_| shows(DetailRow::Publisher))
+            .map(|e| e.publishers.clone())
+            .filter(|p| !p.is_empty())
+        {
+            rows.push(row(t("game.details.publisher"), chips(names), muted));
+        }
+        if shows(DetailRow::Series)
+            && let Some(series) = self
+                .extra
+                .ready()
+                .and_then(|e| e.series.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            rows.push(row(
+                t("game.details.series"),
+                chips(vec![series.to_owned()]),
+                muted,
+            ));
+        }
+        if shows(DetailRow::Themes)
+            && let Some(themes) = self
+                .extra
+                .ready()
+                .map(|e| e.themes.clone())
+                .filter(|t| !t.is_empty())
+        {
+            rows.push(row(t("game.details.themes"), chips(themes), muted));
         }
         rows
     }

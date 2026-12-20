@@ -78,26 +78,30 @@ fn web_filter_rejects_tiny_and_bad_aspect_images_and_ranks_best_first() {
 #[test]
 fn available_sources_prioritize_emulation_sources_when_emulated() {
     assert_eq!(
-        super::search::available_sources_for(true, false, false, false),
+        super::search::available_sources_for(true, false, false, false, false, false),
         [FetchSource::All, FetchSource::Libretro, FetchSource::Steam]
     );
     assert_eq!(
-        super::search::available_sources_for(true, true, true, true),
+        super::search::available_sources_for(true, true, true, true, true, true),
         [
             FetchSource::All,
             FetchSource::Libretro,
             FetchSource::LaunchBox,
             FetchSource::SteamGridDb,
             FetchSource::Igdb,
+            FetchSource::Lutris,
             FetchSource::Steam,
         ]
     );
     assert_eq!(
-        super::search::available_sources_for(false, true, true, false),
+        super::search::available_sources_for(false, true, true, false, true, true),
         [
             FetchSource::All,
             FetchSource::Steam,
-            FetchSource::SteamGridDb
+            FetchSource::GameDb,
+            FetchSource::LaunchBox,
+            FetchSource::Lutris,
+            FetchSource::SteamGridDb,
         ]
     );
 }
@@ -113,21 +117,21 @@ fn libretro_bundle_maps_boxart_snap_logo_and_fills_missing_from_sgdb() {
         logo_url: Some("https://raw.githubusercontent.com/logo.png".into()),
     };
     let sgdb: [Option<FetchedArt>; 6] = [
-        Some(FetchedArt {
-            url: "https://sgdb/cover.png".into(),
-            source: "SGDB",
-        }),
+        Some(FetchedArt::new(
+            "https://sgdb/cover.png".into(),
+            "SteamGridDB",
+        )),
         None,
         None,
-        Some(FetchedArt {
-            url: "https://sgdb/hero.png".into(),
-            source: "SGDB",
-        }),
+        Some(FetchedArt::new(
+            "https://sgdb/hero.png".into(),
+            "SteamGridDB",
+        )),
         None,
-        Some(FetchedArt {
-            url: "https://sgdb/icon.png".into(),
-            source: "SGDB",
-        }),
+        Some(FetchedArt::new(
+            "https://sgdb/icon.png".into(),
+            "SteamGridDB",
+        )),
     ];
     let bundle = super::search::build_libretro_bundle(
         Some(m),
@@ -139,21 +143,29 @@ fn libretro_bundle_maps_boxart_snap_logo_and_fills_missing_from_sgdb() {
     assert_eq!(bundle.title, "Pokemon - Yellow Version");
     assert_eq!(bundle.rom_system.as_deref(), Some("gb"));
     assert_eq!(
-        bundle.art[0].as_ref().map(|a| (a.url.as_str(), a.source)),
+        bundle.art[0]
+            .as_ref()
+            .map(|a| (a.url.as_str(), a.source.as_ref())),
         Some(("https://raw.githubusercontent.com/box.png", "Libretro"))
     );
     assert_eq!(
-        bundle.art[3].as_ref().map(|a| (a.url.as_str(), a.source)),
+        bundle.art[3]
+            .as_ref()
+            .map(|a| (a.url.as_str(), a.source.as_ref())),
         Some(("https://raw.githubusercontent.com/snap.png", "Libretro"))
     );
     assert_eq!(
-        bundle.art[4].as_ref().map(|a| (a.url.as_str(), a.source)),
+        bundle.art[4]
+            .as_ref()
+            .map(|a| (a.url.as_str(), a.source.as_ref())),
         Some(("https://raw.githubusercontent.com/logo.png", "Libretro"))
     );
     // Missing icon slot is filled from SteamGridDB while keeping Libretro cover/banner.
     assert_eq!(
-        bundle.art[5].as_ref().map(|a| (a.url.as_str(), a.source)),
-        Some(("https://sgdb/icon.png", "SGDB"))
+        bundle.art[5]
+            .as_ref()
+            .map(|a| (a.url.as_str(), a.source.as_ref())),
+        Some(("https://sgdb/icon.png", "SteamGridDB"))
     );
 }
 
@@ -186,7 +198,9 @@ fn metadata_fetcher_candidate_list_scrolls_to_last_result_and_fits_short_list(
                 subtitle: Some(format!("Steam #{}", 100_000 + ix)),
                 thumb_url: None,
                 steam_app_id: Some(100_000 + ix as u32),
+                gamedb_game: None,
                 igdb_game: None,
+                lutris_game: None,
                 sgdb_id: None,
                 libretro_match: None,
                 launchbox_game: None,
@@ -295,4 +309,107 @@ fn metadata_fetcher_candidate_list_scrolls_to_last_result_and_fits_short_list(
         (short_vp.bottom() - short_last.bottom()).abs() <= px(4.),
         "short list viewport must end right below the last row: {short_vp:?} vs {short_last:?}"
     );
+}
+
+#[gpui_kit::test]
+fn init_checks_selects_only_missing_fields_and_falls_back_when_all_filled(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::component::Root;
+    use gpui_kit::{
+        AppContext as _, Bounds, Context, IntoElement, Render, Window, WindowBounds, WindowOptions,
+        div, px, size,
+    };
+
+    use super::{ExistingMetadata, FetchedArt, FetcherMode, MetadataFetcher, ResolvedBundle};
+
+    struct Host;
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = || WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let bundle = ResolvedBundle {
+        title: "Celeste".into(),
+        developer: Some("Maddy Makes Games".into()),
+        description: Some("Climb the mountain.".into()),
+        art: [
+            Some(FetchedArt::new("https://img/cover.jpg".into(), "GameDB")),
+            None,
+            None,
+            Some(FetchedArt::new("https://img/bg.jpg".into(), "GameDB")),
+            None,
+            None,
+        ],
+        ..Default::default()
+    };
+
+    // Partially filled: only missing fields/art are pre-checked.
+    let partial = ExistingMetadata {
+        has_title: true,
+        has_developer: true,
+        has_description: false,
+        has_art: [true, false, false, false, false, false],
+        ..Default::default()
+    };
+    let (_, partial_fetcher) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts(), cx, |w, cx| {
+                let entity = cx.new(|cx| {
+                    let mut f = MetadataFetcher::new(FetcherMode::EditGame, "", partial, w, cx);
+                    f.init_checks(&bundle);
+                    f
+                });
+                let _root = cx.new(|cx| Root::new(cx.new(|_| Host), w, cx));
+                entity
+            })
+        })
+        .unwrap();
+    cx.read(|cx| {
+        let f = partial_fetcher.read(cx);
+        assert!(!f.field_checks.title);
+        assert!(!f.field_checks.developer);
+        assert!(f.field_checks.description);
+        assert!(!f.art_checks[0]);
+        assert!(f.art_checks[3]);
+    });
+
+    // Fully filled: falls back to checking every available field/art so Fix match is ready.
+    let full = ExistingMetadata {
+        has_title: true,
+        has_developer: true,
+        has_description: true,
+        has_art: [true, true, true, true, true, true],
+        ..Default::default()
+    };
+    let (_, full_fetcher) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts(), cx, |w, cx| {
+                let entity = cx.new(|cx| {
+                    let mut f = MetadataFetcher::new(FetcherMode::EditGame, "", full, w, cx);
+                    f.init_checks(&bundle);
+                    f
+                });
+                let _root = cx.new(|cx| Root::new(cx.new(|_| Host), w, cx));
+                entity
+            })
+        })
+        .unwrap();
+    cx.read(|cx| {
+        let f = full_fetcher.read(cx);
+        assert!(f.field_checks.title);
+        assert!(f.field_checks.developer);
+        assert!(f.field_checks.description);
+        assert!(f.art_checks[0]);
+        assert!(f.art_checks[3]);
+    });
 }

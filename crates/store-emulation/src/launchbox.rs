@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
 use irori_extras::launchbox::{self, Index, Lookup, MameName, MameNames};
-pub use irori_extras::launchbox::{BoxArt, LaunchBoxGame, Refreshed};
+pub use irori_extras::launchbox::{BoxArt, LaunchBoxDetails, LaunchBoxGame, Refreshed};
 use parking_lot::RwLock;
 
 use irori_core::GameInfo;
@@ -141,10 +141,18 @@ pub enum LaunchBoxStatus {
     Missing,
 }
 
-/// What a game was matched to, and under which title and index.
+/// Layer 1 LaunchBox art resolved for a matched ROM entry.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct LaunchBoxArt {
+    pub(crate) cover: Option<String>,
+    pub(crate) logo: Option<String>,
+    pub(crate) fanart: Option<String>,
+}
+/// What a game was matched to, and under which title, pin, and index.
 #[derive(Clone)]
 struct Checked {
     title: String,
+    pin: Option<String>,
     revision: u64,
     game: Option<Arc<LaunchBoxGame>>,
 }
@@ -160,6 +168,9 @@ pub(crate) struct Covers {
     /// The index's `updated_at`: lookups made against another are redone.
     revision: RwLock<u64>,
     downloading: AtomicBool,
+    /// Serializes concurrent LaunchBox downloads (background due check vs explicit button).
+    refresh_lock: tokio::sync::Mutex<()>,
+    pin_lookup: RwLock<Option<crate::LaunchBoxPinFn>>,
 }
 
 /// Match `entry` against LaunchBox's `lookup`, falling back to ScummVM's
@@ -215,7 +226,19 @@ impl Covers {
             machines: RwLock::new(Arc::default()),
             revision: RwLock::new(0),
             downloading: AtomicBool::new(false),
+            refresh_lock: tokio::sync::Mutex::new(()),
+            pin_lookup: RwLock::new(None),
         }
+    }
+
+    pub(crate) fn set_pin_lookup(&self, lookup: crate::LaunchBoxPinFn) {
+        *self.pin_lookup.write() = Some(lookup);
+    }
+
+    fn pin_of(&self, app_name: &str) -> Option<String> {
+        let raw = self.pin_lookup.read().as_ref().and_then(|f| f(app_name))?;
+        let trimmed = raw.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
     }
 
     pub(crate) fn status(&self) -> LaunchBoxStatus {
@@ -235,47 +258,112 @@ impl Covers {
         lookup_machine(&machines, entry).cloned()
     }
 
-    /// What the library shows for `entry`: its LaunchBox box, and when it
-    /// is a MAME machine ([`Self::machine`]), the machine's name, with its
-    /// version as tags.
-    pub(crate) fn game_info(&self, entry: &RomEntry) -> GameInfo {
+    /// What the library shows for `entry`: its LaunchBox art (box, clear logo,
+    /// fanart), cached Libretro probed art, and when it is a MAME machine
+    /// ([`Self::machine`]), the machine's name, with its version as tags.
+    pub(crate) fn game_info(
+        &self,
+        entry: &RomEntry,
+        probed: Option<&irori_extras::libretro_thumbs::probe::ProbedMedia>,
+    ) -> GameInfo {
         let Some(machine) = self.machine(entry) else {
-            return crate::game_info(entry, self.cover(entry));
+            return crate::game_info(entry, self.art_with_tags(entry, &entry.tags), probed);
         };
-        let cover = if machine.version.is_empty() {
-            self.cover(entry)
+        let art = if machine.version.is_empty() {
+            self.art_with_tags(entry, &entry.tags)
         } else if entry.tags.is_empty() {
-            self.cover_with_tags(entry, &machine.version)
+            self.art_with_tags(entry, &machine.version)
         } else {
             let mut tags = entry.tags.clone();
             tags.extend(machine.version.iter().cloned());
-            self.cover_with_tags(entry, &tags)
+            self.art_with_tags(entry, &tags)
         };
-        let mut info = crate::game_info(entry, cover);
+        let mut info = crate::game_info(entry, art, probed);
         info.title = machine.name;
         info.tags.extend(machine.version);
         // The sort key follows the name.
         info.finalize()
     }
 
-    /// The game `entry` was matched to, if it was and its title still holds.
+    /// The game `entry` was matched to, if it was and its title/pin still holds.
     pub(crate) fn game(&self, entry: &RomEntry) -> Option<Arc<LaunchBoxGame>> {
         let revision = *self.revision.read();
+        let pin = self.pin_of(&entry.app_name);
         self.checked
             .read()
             .get(&entry.app_name)
-            .filter(|c| c.title == entry.title && c.revision == revision)
+            .filter(|c| c.title == entry.title && c.revision == revision && c.pin == pin)
             .and_then(|c| c.game.clone())
+    }
+
+    /// Resolve `entry`'s LaunchBox match (honoring per-game `iroriLaunchBoxId`
+    /// pins and `"none"`), refreshing its cache entry when the pin changed.
+    /// Blocking; call off the UI thread.
+    pub(crate) fn resolve_entry(&self, entry: &RomEntry) -> Option<Arc<LaunchBoxGame>> {
+        let revision = *self.revision.read();
+        let pin = self.pin_of(&entry.app_name);
+        if let Some(c) = self.checked.read().get(&entry.app_name)
+            && c.title == entry.title
+            && c.revision == revision
+            && c.pin == pin
+        {
+            return c.game.clone();
+        }
+        let state = self.index.state();
+        let cur_rev = state.updated_at;
+        if cur_rev == 0 {
+            return None;
+        }
+        let game = match pin.as_deref() {
+            Some("none") => None,
+            Some(raw) => raw
+                .parse::<u32>()
+                .ok()
+                .filter(|&id| id > 0)
+                .and_then(|id| self.index.by_id(&entry.system, id))
+                .map(Arc::new),
+            None => self
+                .index
+                .load(&entry.system)
+                .and_then(|idx| {
+                    let machines = self.machines.read().clone();
+                    let machine = lookup_machine(&machines, entry);
+                    let title = machine.map_or(entry.title.as_str(), |m| m.name.as_str());
+                    lookup_game(&Lookup::new(&idx), title, entry).cloned()
+                })
+                .map(Arc::new),
+        };
+        self.checked.write().insert(
+            entry.app_name.clone(),
+            Checked {
+                title: entry.title.clone(),
+                pin,
+                revision: cur_rev,
+                game: game.clone(),
+            },
+        );
+        game
+    }
+
+    /// Read Layer 2 details from `details.sqlite` for LaunchBox `DatabaseID`. Blocking.
+    pub(crate) fn details(&self, id: u32) -> Option<LaunchBoxDetails> {
+        self.index.details(id)
     }
 
     /// The cover of `entry`: its region's box.
     pub(crate) fn cover(&self, entry: &RomEntry) -> Option<String> {
-        self.cover_with_tags(entry, &entry.tags)
+        self.art_with_tags(entry, &entry.tags).cover
     }
 
-    fn cover_with_tags(&self, entry: &RomEntry, tags: &[String]) -> Option<String> {
-        let game = self.game(entry)?;
-        launchbox::best(&game.boxes, tags).map(BoxArt::url)
+    fn art_with_tags(&self, entry: &RomEntry, tags: &[String]) -> LaunchBoxArt {
+        let Some(game) = self.game(entry) else {
+            return LaunchBoxArt::default();
+        };
+        LaunchBoxArt {
+            cover: launchbox::best(&game.boxes, tags).map(BoxArt::url),
+            logo: game.logo_url(),
+            fanart: game.fanart_url(),
+        }
     }
 
     /// Look up the entries not looked up against the current index yet.
@@ -297,23 +385,28 @@ impl Covers {
         if revision == 0 {
             return changed;
         }
-        let todo: Vec<&RomEntry> = {
+        let todo: Vec<(&RomEntry, Option<String>)> = {
             let checked = self.checked.read();
             entries
                 .iter()
-                .filter(|e| {
-                    checked
-                        .get(&e.app_name)
-                        .is_none_or(|c| c.title != e.title || c.revision != revision)
+                .filter_map(|e| {
+                    let pin = self.pin_of(&e.app_name);
+                    let stale = checked.get(&e.app_name).is_none_or(|c| {
+                        c.title != e.title || c.revision != revision || c.pin != pin
+                    });
+                    stale.then_some((e, pin))
                 })
                 .collect()
         };
         if todo.is_empty() {
             return changed;
         }
-        let mut by_system: HashMap<&str, Vec<&RomEntry>> = HashMap::new();
-        for entry in todo {
-            by_system.entry(&entry.system).or_default().push(entry);
+        let mut by_system: HashMap<&str, Vec<(&RomEntry, Option<String>)>> = HashMap::new();
+        for (entry, pin) in todo {
+            by_system
+                .entry(&entry.system)
+                .or_default()
+                .push((entry, pin));
         }
         let machines = self.machines.read().clone();
         let mut found = Vec::new();
@@ -325,18 +418,32 @@ impl Covers {
                 .then(|| self.index.load(system))
                 .flatten();
             let lookup = index.as_ref().map(Lookup::new);
-            for entry in entries {
+            for (entry, pin) in entries {
                 let machine = lookup_machine(&machines, entry);
                 changed |= machine.is_some();
                 let title = machine.map_or(entry.title.as_str(), |m| m.name.as_str());
-                let game = lookup
-                    .as_ref()
-                    .and_then(|l| lookup_game(l, title, entry))
-                    .map(|g| Arc::new(g.clone()));
+                let game = match pin.as_deref() {
+                    Some("none") => None,
+                    Some(raw) => raw
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|&id| id > 0)
+                        .and_then(|id| {
+                            index
+                                .as_ref()
+                                .and_then(|idx| idx.games.iter().find(|g| g.id == id))
+                        })
+                        .map(|g| Arc::new(g.clone())),
+                    None => lookup
+                        .as_ref()
+                        .and_then(|l| lookup_game(l, title, entry))
+                        .map(|g| Arc::new(g.clone())),
+                };
                 found.push((
                     entry.app_name.clone(),
                     Checked {
                         title: entry.title.clone(),
+                        pin,
                         revision,
                         game,
                     },
@@ -360,6 +467,7 @@ impl Covers {
             }
             return Ok(Refreshed::NotDue);
         }
+        let _guard = self.refresh_lock.lock().await;
         self.downloading.store(true, Ordering::Relaxed);
         let done = self.index.refresh(&platforms(), force).await;
         self.downloading.store(false, Ordering::Relaxed);
@@ -455,6 +563,8 @@ mod tests {
                     region: Some("North America".into()),
                     reconstructed: false,
                 }],
+                logo: None,
+                fanart: None,
             }],
         };
         let lookup = Lookup::new(&index);

@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "+{count} în plus",
   "bigpicture.transfer.value_empty": "Implicit",
   "bigpicture.transfer.dest_row": "Destinație: {path}",
-  "bigpicture.transfer.wine_missing": "Versiunea Wine nu este instalată pe acest dispozitiv"
+  "bigpicture.transfer.wine_missing": "Versiunea Wine nu este instalată pe acest dispozitiv",
+  "bigpicture.options.refresh_details": "Reîmprospătează detaliile",
+  "bigpicture.options.desc.refresh_details": "Reîncarcă descrierea, imaginile și detaliile jocului.",
+  "bigpicture.options.details_updated": "Detalii actualizate"
 }

@@ -28,6 +28,88 @@ impl BigPictureView {
         self.mutate_page_game_settings(id, f, cx);
     }
 
+    fn refresh_page_details(
+        &mut self,
+        id: GameId,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page.as_ref().is_some_and(|p| p.refreshing_details) {
+            return;
+        }
+        if let Some(page) = self.page.as_mut() {
+            page.refreshing_details = true;
+        }
+        let b = irori_ui::backend(cx);
+        let refresh_id = id.clone();
+        let reload_id = id;
+        let task = irori_ui::state::run_infallible(cx, async move {
+            b.refresh_details(std::slice::from_ref(&refresh_id)).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(report) = task.await else {
+                this.update(cx, |this, _| {
+                    if let Some(page) = this.page.as_mut() {
+                        page.refreshing_details = false;
+                    }
+                })
+                .ok();
+                return;
+            };
+            this.update_in(cx, |this, window, cx| {
+                if let Some(page) = this.page.as_mut() {
+                    page.refreshing_details = false;
+                    if page.id == reload_id {
+                        let (fresh_game, related) = {
+                            let lib = irori_ui::models(cx).library.read(cx);
+                            let g = lib.snapshot.enriched(&reload_id);
+                            let rel = g
+                                .as_ref()
+                                .map(|g| {
+                                    let extra_genres: &[String] = if lib
+                                        .snapshot
+                                        .store_tags(g)
+                                        .is_empty()
+                                    {
+                                        g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[])
+                                    } else {
+                                        &[]
+                                    };
+                                    irori_services::related::related_games(
+                                        g,
+                                        extra_genres,
+                                        &lib.snapshot,
+                                        &lib.user,
+                                        6,
+                                    )
+                                })
+                                .unwrap_or_default();
+                            (g, rel)
+                        };
+                        page._load_task = Some(Self::load_page_extras(
+                            reload_id.clone(),
+                            fresh_game,
+                            related,
+                            cx,
+                        ));
+                    }
+                }
+                let notice = if report.refreshed > 0 {
+                    Notification::success(t("bigpicture.options.details_updated")).title(title)
+                } else if let Some(err) = report.error {
+                    Notification::error(err).title(title)
+                } else {
+                    Notification::info(t("bigpicture.options.details_updated")).title(title)
+                };
+                window.push_notification(notice, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn default_install_dir(runner: irori_core::Runner, cx: &Context<Self>) -> std::path::PathBuf {
         irori_core::paths::expand_home(
             &irori_ui::models(cx)
@@ -99,6 +181,9 @@ impl BigPictureView {
                     )
                 };
                 self.open_file_picker(t(title_key), initial, target, cx);
+            }
+            OptionItem::RefreshDetails => {
+                self.refresh_page_details(id, game.title.clone(), window, cx);
             }
             OptionItem::ExportSettings => self.open_bp_export_settings(id, cx),
             OptionItem::ImportSettings => self.open_bp_import_settings(id, cx),

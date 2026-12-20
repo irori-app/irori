@@ -690,8 +690,8 @@
   "settings.field.language.label": "Idioma do jogo",
   "settings.field.language.placeholder": "Idioma da interface",
   "settings.field.language.tip": "Substitui o idioma do jogo quando suportado pela loja ou camada de compatibilidade (como pt-BR ou en-US). Deixe em branco para seguir o idioma do Irori.",
-  "settings.field.launchbox.label": "Capas ROM LaunchBox",
-  "settings.field.launchbox.tip": "Baixa a lista de jogos do LaunchBox Games Database (cerca de 110 MB) e a atualiza semanalmente enquanto sua biblioteca de ROMs tiver jogos.",
+  "settings.field.launchbox.label": "Banco de dados LaunchBox",
+  "settings.field.launchbox.tip": "Banco de dados offline (~110 MB) para detalhes, capas, logos e capturas de ROMs e PC retrô.",
   "settings.field.launcher_args.label": "Argumentos do jogo",
   "settings.field.launcher_args.tip": "Parâmetros extras adicionados ao executável do jogo ao iniciar (por exemplo, -novid, -skipintro ou -dx11).",
   "settings.field.launchers_rescan.label": "Varredura de launchers externos (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Substituir prefixos Wine existentes?",
   "settings.backup.restore_confirm_prefixes_description": "Restaurar os prefixos Wine incluídos vai substituir em segundo plano quaisquer pastas de prefixo existentes nesses caminhos. Prefixos ativos são ignorados.",
   "settings.backup.prefixes_restore_started_title": "Restaurando prefixos Wine",
-  "settings.backup.prefixes_restore_started": "Acompanhe o progresso ou cancele em Downloads."
+  "settings.backup.prefixes_restore_started": "Acompanhe o progresso ou cancele em Downloads.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Preenche descrições, detalhes e imagens ausentes de jogos de PC ao abrir o jogo.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Preenche descrições, gêneros e imagens ausentes ao abrir um jogo.",
+  "settings.field.wikipedia.label": "Wikipédia",
+  "settings.field.wikipedia.tip": "Resumo localizado em último caso quando nenhuma outra fonte tem descrição.",
+  "settings.launchbox.download": "Baixar (~110 MB)"
 }

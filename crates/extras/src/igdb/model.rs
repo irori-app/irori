@@ -2,7 +2,9 @@
 //! matching a library title to a search result and filling a store page's
 //! gaps with what IGDB knows.
 
-use irori_core::{AgeRating, CriticScore, ExtraInfo, RatingSystem, age_rating};
+use irori_core::{
+    AgeRating, CriticScore, ExtraInfo, GameMode, RatingSystem, age_rating, game_mode,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::title_match;
@@ -13,6 +15,7 @@ const IMAGE_BASE: &str = "https://images.igdb.com/igdb/image/upload";
 /// The fields every game query asks for: what the game page and the art
 /// picker use, nothing more.
 pub(crate) const GAME_FIELDS: &str = "name,summary,storyline,first_release_date,genres.name,\
+     themes.name,game_modes.name,collection.name,franchises.name,\
      involved_companies.company.name,involved_companies.developer,\
      involved_companies.publisher,cover.image_id,artworks.image_id,screenshots.image_id,url,\
      age_ratings.organization.name,age_ratings.rating_category.rating,\
@@ -38,6 +41,9 @@ pub struct IgdbGame {
     /// `YYYY-MM-DD`, in UTC.
     pub release_date: Option<String>,
     pub genres: Vec<String>,
+    pub themes: Vec<String>,
+    pub series: Option<String>,
+    pub game_modes: Vec<GameMode>,
     pub developers: Vec<String>,
     pub publishers: Vec<String>,
     pub cover: Option<String>,
@@ -125,6 +131,21 @@ pub(crate) fn search_query(title: &str) -> String {
         "search \"{}\"; fields {GAME_FIELDS}; limit {SEARCH_LIMIT};",
         escape(title)
     )
+}
+
+/// Query for an external Steam game entry (`external_game_source = 1`).
+pub(crate) fn steam_external_query(steam_app_id: u32) -> String {
+    format!("fields game; where external_game_source = 1 & uid = \"{steam_app_id}\"; limit 1;")
+}
+
+/// Extract the IGDB game ID from an `/external_games` response.
+pub(crate) fn parse_external_game_id(body: &[u8]) -> serde_json::Result<Option<u64>> {
+    #[derive(Deserialize)]
+    struct Row {
+        game: Option<u64>,
+    }
+    let rows: Vec<Row> = serde_json::from_slice(body)?;
+    Ok(rows.into_iter().filter_map(|r| r.game).find(|&id| id > 0))
 }
 
 /// The query for game `id`.
@@ -236,6 +257,10 @@ struct RawGame {
     storyline: Option<String>,
     first_release_date: Option<i64>,
     genres: Vec<Named>,
+    themes: Vec<Named>,
+    game_modes: Vec<Named>,
+    collection: Option<Named>,
+    franchises: Vec<Named>,
     involved_companies: Vec<Involved>,
     cover: Option<Image>,
     artworks: Vec<Image>,
@@ -259,6 +284,22 @@ fn date(unix: i64) -> Option<String> {
         u8::from(t.month()),
         t.day()
     ))
+}
+
+fn map_mode(name: &str) -> Option<GameMode> {
+    let key: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    match key.as_str() {
+        "singleplayer" => Some(GameMode::Single),
+        "cooperative" | "coop" => Some(GameMode::Coop),
+        "splitscreen" => Some(GameMode::Local),
+        "multiplayer" | "battleroyale" => Some(GameMode::Online),
+        "massivelymultiplayeronlinemmo" | "mmo" => Some(GameMode::Mmo),
+        _ => None,
+    }
 }
 
 impl From<RawGame> for IgdbGame {
@@ -300,6 +341,23 @@ impl From<RawGame> for IgdbGame {
                 .map(|g| g.name.trim().to_string())
                 .filter(|g| !g.is_empty())
                 .collect(),
+            themes: raw
+                .themes
+                .into_iter()
+                .map(|t| t.name.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect(),
+            series: raw
+                .collection
+                .map(|c| c.name)
+                .or_else(|| raw.franchises.into_iter().map(|f| f.name).next())
+                .and_then(|s| nonempty(Some(s))),
+            game_modes: game_mode::normalized(
+                raw.game_modes
+                    .iter()
+                    .filter_map(|m| map_mode(&m.name))
+                    .collect(),
+            ),
             url: nonempty(raw.url).filter(|u| u.starts_with("https://")),
             critic_rating: raw
                 .aggregated_rating
@@ -401,6 +459,44 @@ pub fn fill_extra(info: &mut ExtraInfo, game: &IgdbGame) -> bool {
     }
     if info.genres.is_empty() && !game.genres.is_empty() {
         info.genres = game.genres.clone();
+        filled = true;
+    }
+    if info.themes.is_empty() && !game.themes.is_empty() {
+        info.themes = game.themes.clone();
+        filled = true;
+    }
+    if info.series.is_none()
+        && let Some(series) = &game.series
+    {
+        info.series = Some(series.clone());
+        filled = true;
+    }
+    if info.game_modes.is_empty() && !game.game_modes.is_empty() {
+        info.game_modes = game.game_modes.clone();
+        filled = true;
+    }
+    if info.developers.is_empty() && !game.developers.is_empty() {
+        info.developers = game.developers.clone();
+        filled = true;
+    }
+    if info.publishers.is_empty() && !game.publishers.is_empty() {
+        info.publishers = game.publishers.clone();
+        filled = true;
+    }
+    if info.art_cover.is_none()
+        && let Some(cover) = game.cover_url(ImageSize::HD)
+    {
+        info.art_cover = Some(cover);
+        filled = true;
+    }
+    if info.art_background.is_none()
+        && let Some(bg) = game
+            .artworks
+            .first()
+            .or_else(|| game.screenshots.first())
+            .and_then(|id| image_url(id, ImageSize::FullHD))
+    {
+        info.art_background = Some(bg);
         filled = true;
     }
     if empty(&info.release_date)

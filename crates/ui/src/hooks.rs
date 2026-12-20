@@ -193,42 +193,32 @@ pub struct SteamLibraryHint {
 #[derive(Clone, Default)]
 pub struct Hooks {
     pub import_from_heroic: Option<ImportFn>,
-    /// Open the "Set up emulation" guide (it lives in the management
-    /// screens, which the library and Big Picture don't depend on).
+    /// Open the "Set up emulation" guide.
     pub open_emulation_setup: Option<OpenFn>,
+    /// Start the LaunchBox database download (`irori_library::download_launchbox`).
+    pub download_launchbox: Option<OpenFn>,
     /// Navigate to the Library screen with the Look popover already open.
     pub open_library_look: Option<OpenFn>,
-    /// Open the "Getting started" checklist modal (lives in `irori-manage`,
-    /// which `irori-settings` does not depend on).
+    /// Open the "Getting started" checklist modal.
     pub open_getting_started: Option<OpenFn>,
     pub import_from_lutris: Option<LutrisFn>,
     pub import_from_bottles: Option<LutrisFn>,
     pub import_from_faugus: Option<LutrisFn>,
     pub import_from_playnite: Option<LutrisFn>,
-    /// Make a view of one game for the library's Focus view and drawer (the
-    /// game page lives in the game feature, which the library doesn't
-    /// depend on).
+    /// Make a view of one game for the library's Focus view and drawer.
     pub game_panel: Option<GamePanelFn>,
-    /// Make the settings of one game for a screen that shows them in place
-    /// (Big Picture, which the settings feature doesn't depend on): its
-    /// Back calls the given function instead of leaving the screen.
+    /// Make the settings of one game for a screen that shows them in place (Big Picture).
     pub game_settings: Option<GameSettingsFn>,
     /// Show a page of a store's website (opens in the default browser).
     pub open_store_page: Option<StorePageFn>,
     pub steam_library_hint: Option<SteamLibraryHint>,
-    /// Show what a running game just unlocked over it (the notice window
-    /// lives in Big Picture, beside the in-game overlay). Returns false when
-    /// it can't, so they become a notice instead.
+    /// Show achievement unlocks over a running game; returns false when unavailable.
     pub show_unlocks: Option<UnlocksFn>,
-    /// Ask to uninstall a game (the confirmation lives in the game
-    /// feature, which the settings don't depend on).
+    /// Ask to uninstall a game.
     pub uninstall: Option<GameFn>,
-    /// Make the Setup card of one game for its page: what its settings
-    /// change, by section (the settings feature draws it).
+    /// Make the Setup card of one game for its page.
     pub game_setup: Option<GameViewFn>,
-    /// Make what the empty library shows: the game sources found on this
-    /// computer (the management screens draw it, from stores the library
-    /// doesn't know).
+    /// Make what the empty library shows: game sources found on this computer.
     pub found_sources: Option<ViewFn>,
     /// Make the Wine & Proton manager view shown inside Settings.
     pub wine_manager_view: Option<ViewFn>,
@@ -316,6 +306,16 @@ pub fn open_emulation_setup(window: &mut Window, cx: &mut App) {
     {
         Some(open) => open(window, cx),
         None => crate::navigate(crate::Route::Emulators, cx),
+    }
+}
+
+/// Download the local LaunchBox database when the hook is installed.
+pub fn download_launchbox(window: &mut Window, cx: &mut App) {
+    if let Some(run) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.download_launchbox.clone())
+    {
+        run(window, cx);
     }
 }
 

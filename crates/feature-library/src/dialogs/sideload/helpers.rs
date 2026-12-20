@@ -58,17 +58,30 @@ pub(super) fn game_overrides(b: &Backend, id: &GameId) -> Option<GameOverrides> 
     b.userdata.snapshot().overrides.get(&id.key()).cloned()
 }
 
-pub(super) fn apply_pending_links(
-    b: &Backend,
-    id: &GameId,
-    steam_link: Option<u32>,
-    igdb_id: Option<u64>,
-) {
-    if let Some(app_id) = steam_link {
+#[derive(Debug, Clone, Default)]
+pub(super) struct PendingLinks {
+    pub steam_link: Option<u32>,
+    pub igdb_id: Option<u64>,
+    pub gamedb_id: Option<u64>,
+    pub launchbox_id: Option<u32>,
+    pub lutris_slug: Option<String>,
+}
+
+pub(super) fn apply_pending_links(b: &Backend, id: &GameId, links: &PendingLinks) {
+    if let Some(app_id) = links.steam_link {
         b.set_steam_link(id, Some(app_id.to_string()));
     }
-    if let Some(igdb_id) = igdb_id {
+    if let Some(igdb_id) = links.igdb_id {
         b.set_igdb_match(id, Some(igdb_id.to_string()));
+    }
+    if let Some(gamedb_id) = links.gamedb_id {
+        b.set_gamedb_match(id, Some(gamedb_id.to_string()));
+    }
+    if let Some(lb_id) = links.launchbox_id {
+        b.set_launchbox_match(id, Some(lb_id.to_string()));
+    }
+    if let Some(ref slug) = links.lutris_slug {
+        b.set_lutris_match(id, Some(slug.clone()));
     }
 }
 

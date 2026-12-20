@@ -204,12 +204,16 @@ impl Render for SideloadDialog {
         let artwork_panel = self.render_artwork_panel(window, cx);
         let split = visible_size(window).width >= window.rem_size() * 48.;
 
+        let auto_match_strip = self.render_auto_match_strip(cx);
         let mut form = v_form()
             .child(
                 field()
                     .label(t("library.sideload.field.title"))
                     .child(cap_input(&self.title, window, cx)),
             )
+            .when_some(auto_match_strip, |f, strip| {
+                f.child(field().label_indent(false).child(strip))
+            })
             .child(
                 field()
                     .label(t("library.sideload.field.platform"))

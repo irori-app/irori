@@ -255,6 +255,8 @@ mod tests {
                     reconstructed: false,
                 })
                 .collect(),
+            logo: None,
+            fanart: None,
         }
     }
 

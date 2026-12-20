@@ -3,10 +3,11 @@
 //! and footer bar.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::MoveDown;
-use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -28,6 +29,121 @@ use super::{
     web_search_suffix,
 };
 
+impl ArtPicker {
+    fn render_source_bar(
+        &self,
+        offered: Vec<ArtSource>,
+        primary_ink: gpui_kit::Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let source = self.source;
+        let sgdb_ready = self.sources.key.is_some();
+        let has_all = offered.contains(&ArtSource::All);
+        let has_web = offered.contains(&ArtSource::Web);
+        let specifics: Vec<ArtSource> = offered
+            .iter()
+            .copied()
+            .filter(|s| !matches!(s, ArtSource::All | ArtSource::Web))
+            .collect();
+        let specific_active = !matches!(source, ArtSource::All | ArtSource::Web);
+        let pill_el = |option: ArtSource, cx: &mut Context<Self>| {
+            let id = format!("art-source-{}", option.slug());
+            let dbg = id.clone();
+            let active = source == option;
+            let text_col = if active { primary_ink } else { c.muted };
+            h_flex()
+                .id(SharedString::from(id))
+                .debug_selector(move || dbg.clone())
+                .cursor_pointer()
+                .items_center()
+                .gap_1p5()
+                .px_3()
+                .py_1()
+                .rounded_full()
+                .border_1()
+                .text_xs()
+                .font_semibold()
+                .text_color(text_col)
+                .when(active, |pill| {
+                    pill.bg(c.primary.opacity(0.16))
+                        .border_color(c.primary.opacity(0.55))
+                })
+                .when(!active, |pill| {
+                    pill.bg(c.secondary.opacity(0.45))
+                        .border_color(c.hairline)
+                        .hover(move |s| s.bg(c.secondary.opacity(0.8)).text_color(c.fg))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.set_source(option, cx)))
+                .child(source_icon(option, text_col))
+                .child(option.name())
+                .when(option == ArtSource::SteamGridDb, |pill| {
+                    pill.child(div().size(rems(0.375)).rounded_full().bg(if sgdb_ready {
+                        c.success
+                    } else {
+                        c.warning
+                    }))
+                })
+                .into_any_element()
+        };
+        let mut bar = h_flex().gap_1p5().items_center();
+        if self.sources.web_first && has_web {
+            bar = bar.child(pill_el(ArtSource::Web, cx));
+        }
+        if has_all {
+            bar = bar.child(pill_el(ArtSource::All, cx));
+        }
+        if specifics.len() == 1 {
+            if let Some(&only) = specifics.first() {
+                bar = bar.child(pill_el(only, cx));
+            }
+        } else if !specifics.is_empty() {
+            let entity = cx.entity().downgrade();
+            let label = if specific_active {
+                source.name()
+            } else {
+                t("library.meta_fetch.source_filter")
+            };
+            let mut menu_btn = Button::new("art-source-menu-btn")
+                .xsmall()
+                .rounded_full()
+                .label(label)
+                .icon(IconName::ChevronDown);
+            menu_btn = if specific_active {
+                menu_btn.primary()
+            } else {
+                menu_btn.outline()
+            };
+            bar = bar.child(
+                div()
+                    .id("art-source-menu")
+                    .debug_selector(|| "art-source-menu".to_string())
+                    .child(menu_btn.dropdown_menu(move |mut menu, _, _| {
+                        for &opt in &specifics {
+                            let entity = entity.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(opt.name())
+                                    .checked(source == opt)
+                                    .on_click(move |_, _, cx| {
+                                        entity
+                                            .update(cx, |this, cx| {
+                                                this.set_source(opt, cx);
+                                            })
+                                            .ok();
+                                    }),
+                            );
+                        }
+                        menu
+                    })),
+            );
+        }
+        if !self.sources.web_first && has_web {
+            bar = bar.child(pill_el(ArtSource::Web, cx));
+        }
+        bar.into_any_element()
+    }
+}
+
 impl Render for ArtPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = UiColors::of(cx);
@@ -35,6 +151,8 @@ impl Render for ArtPicker {
         let has_key = self.sources.key.is_some() || !matches!(self.phase, Phase::NoKey);
         let source = self.source;
         let offered = self.offered();
+        let source_bar =
+            (offered.len() > 1).then(|| self.render_source_bar(offered, primary_ink, cx));
         let busy = matches!(
             self.phase,
             Phase::Searching | Phase::Loading(_) | Phase::Downloading
@@ -157,15 +275,29 @@ impl Render for ArtPicker {
             .into_any_element(),
             Phase::Games => self.render_games(cx),
             Phase::Message(msg) => {
-                let action = web_browser_href.clone().map(|href| {
-                    outline_btn(
-                        "web-art-open-browser",
-                        t("library.art.open_in_browser"),
-                        move |_, _, cx| cx.open_url(&href),
+                let action = if let Some(href) = web_browser_href.clone() {
+                    Some(
+                        outline_btn(
+                            "web-art-open-browser",
+                            t("library.art.open_in_browser"),
+                            move |_, _, cx| cx.open_url(&href),
+                        )
+                        .with_icon(IconName::ExternalLink)
+                        .into_any_element(),
                     )
-                    .with_icon(IconName::ExternalLink)
-                    .into_any_element()
-                });
+                } else if source != ArtSource::Web && !query_str.trim().is_empty() {
+                    Some(
+                        primary_btn(
+                            "art-search-web-fallback",
+                            t("library.art.search_web_now"),
+                            cx.listener(|this, _, _, cx| this.set_source(ArtSource::Web, cx)),
+                        )
+                        .with_icon(IconName::Globe)
+                        .into_any_element(),
+                    )
+                } else {
+                    None
+                };
                 centered_empty(IconName::ImageOff, msg.clone(), action, cx).into_any_element()
             }
         };
@@ -178,8 +310,6 @@ impl Render for ArtPicker {
                 .child(content)
                 .into_any_element(),
         };
-
-        let sgdb_ready = self.sources.key.is_some();
 
         v_flex()
             .image_cache(self.images.clone())
@@ -217,57 +347,7 @@ impl Render for ArtPicker {
                 }
             }))
             .gap_3()
-            .when(offered.len() > 1, |el| {
-                el.child(
-                    h_flex()
-                        .gap_1p5()
-                        .flex_wrap()
-                        .children(offered.into_iter().map(|option| {
-                            let id = format!("art-source-{}", option.slug());
-                            let dbg = id.clone();
-                            let active = source == option;
-                            let text_col = if active { primary_ink } else { c.muted };
-                            h_flex()
-                                .id(SharedString::from(id))
-                                .debug_selector(move || dbg.clone())
-                                .cursor_pointer()
-                                .items_center()
-                                .gap_1p5()
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .border_1()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(text_col)
-                                .when(active, |pill| {
-                                    pill.bg(c.primary.opacity(0.16))
-                                        .border_color(c.primary.opacity(0.55))
-                                })
-                                .when(!active, |pill| {
-                                    pill.bg(c.secondary.opacity(0.45))
-                                        .border_color(c.hairline)
-                                        .hover(move |s| {
-                                            s.bg(c.secondary.opacity(0.8)).text_color(c.fg)
-                                        })
-                                })
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| this.set_source(option, cx)),
-                                )
-                                .child(source_icon(option, text_col))
-                                .child(option.name())
-                                .when(option == ArtSource::SteamGridDb, |pill| {
-                                    pill.child(
-                                        div().size(rems(0.375)).rounded_full().bg(if sgdb_ready {
-                                            c.success
-                                        } else {
-                                            c.warning
-                                        }),
-                                    )
-                                })
-                        })),
-                )
-            })
+            .children(source_bar)
             .when(has_key, |el| {
                 el.child(
                     h_flex()

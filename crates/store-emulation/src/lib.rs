@@ -86,6 +86,10 @@ pub(crate) struct State {
     pub(crate) games: Vec<Arc<GameInfo>>,
 }
 
+/// Callback returning the per-game pinned LaunchBox ID (`iroriLaunchBoxId`)
+/// for a ROM `app_name`, or `None` when unpinned.
+pub type LaunchBoxPinFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// The ROM library store.
 pub struct EmulationStore {
     me: Weak<EmulationStore>,
@@ -103,6 +107,9 @@ pub struct EmulationStore {
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     retro: retro::Retro,
     launchbox: launchbox::Covers,
+    libretro_cache: PathBuf,
+    libretro_endpoints: Mutex<Option<irori_extras::libretro_thumbs::probe::ProbeEndpoints>>,
+    probed_media: RwLock<HashMap<String, irori_extras::libretro_thumbs::probe::ProbedMedia>>,
     pub(crate) romm: romm::RommState,
 }
 
@@ -139,11 +146,17 @@ impl EmulationStore {
         launchbox_url: Option<String>,
     ) -> Arc<Self> {
         let retro = retro::Retro::new(&config_dir, &cache_dir, Default::default());
+        let online = launchbox_url.is_some();
         let launchbox = launchbox::Covers::new(cache_dir.join("launchbox"), launchbox_url);
         let romm = romm::RommState::new(&config_dir, &cache_dir);
+        let libretro_endpoints =
+            online.then(irori_extras::libretro_thumbs::probe::ProbeEndpoints::default);
         Arc::new_cyclic(|me| Self {
             retro,
             launchbox,
+            libretro_cache: cache_dir.join("libretro-media"),
+            libretro_endpoints: Mutex::new(libretro_endpoints),
+            probed_media: RwLock::new(HashMap::new()),
             romm,
             me: me.clone(),
             bus,
@@ -158,6 +171,25 @@ impl EmulationStore {
             watcher: Mutex::new(None),
             runtime: Mutex::new(None),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_libretro_endpoints(
+        &self,
+        ep: irori_extras::libretro_thumbs::probe::ProbeEndpoints,
+    ) {
+        *self.libretro_endpoints.lock() = Some(ep);
+    }
+
+    /// Register a callback returning each ROM's pinned `iroriLaunchBoxId` so
+    /// LaunchBox Layer 1 art and Layer 2 details honor per-game pins.
+    pub fn set_launchbox_pin_lookup(&self, lookup: LaunchBoxPinFn) {
+        self.launchbox.set_pin_lookup(lookup);
+    }
+
+    fn build_game_info(&self, entry: &RomEntry) -> Arc<GameInfo> {
+        let probed = self.probed_media.read().get(&entry.app_name).cloned();
+        Arc::new(self.launchbox.game_info(entry, probed.as_ref()))
     }
 
     /// Whether a scan is running.
@@ -432,9 +464,7 @@ impl EmulationStore {
         {
             let mut state = self.state.write();
             edit(&mut state);
-            library_file::rebuild_games(&mut state, &romm_entries, |e| {
-                Arc::new(self.launchbox.game_info(e))
-            });
+            library_file::rebuild_games(&mut state, &romm_entries, |e| self.build_game_info(e));
         }
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }
@@ -446,7 +476,7 @@ impl EmulationStore {
             Vec::new()
         };
         library_file::apply(file, &romm_entries, &mut self.state.write(), merge, |e| {
-            Arc::new(self.launchbox.game_info(e))
+            self.build_game_info(e)
         });
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }

@@ -690,8 +690,8 @@
   "settings.field.language.label": "Lingua del gioco",
   "settings.field.language.placeholder": "Lingua dell'interfaccia",
   "settings.field.language.tip": "Sostituisce la lingua del gioco quando supportato dallo store o dal runner di compatibilità (come pt-BR o en-US). Lascia vuoto per usare la lingua di Irori.",
-  "settings.field.launchbox.label": "Copertine ROM LaunchBox",
-  "settings.field.launchbox.tip": "Scarica l'elenco dei giochi del database LaunchBox Games (circa 110 MB) e lo aggiorna settimanalmente finché la tua libreria di ROM contiene giochi.",
+  "settings.field.launchbox.label": "Database LaunchBox",
+  "settings.field.launchbox.tip": "Database offline (~110 MB) per dettagli, copertine, loghi e schermate di ROM e giochi PC retro.",
   "settings.field.launcher_args.label": "Argomenti del gioco",
   "settings.field.launcher_args.tip": "Flag aggiuntivi passati all’eseguibile del gioco all’avvio (ad esempio -novid, -skipintro o -dx11).",
   "settings.field.launchers_rescan.label": "Scansione launcher esterni (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Sostituire i prefissi Wine esistenti?",
   "settings.backup.restore_confirm_prefixes_description": "Il ripristino dei prefissi Wine inclusi sostituirà in background le cartelle di prefisso esistenti in quei percorsi. I prefissi attivi vengono saltati.",
   "settings.backup.prefixes_restore_started_title": "Ripristino dei prefissi Wine",
-  "settings.backup.prefixes_restore_started": "Segui l’avanzamento o annulla da Download."
+  "settings.backup.prefixes_restore_started": "Segui l’avanzamento o annulla da Download.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Compila descrizioni, dettagli e immagini mancanti dei giochi PC quando apri un gioco.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Compila descrizioni, generi e immagini mancanti quando apri un gioco.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Riepilogo localizzato come ultima risorsa quando nessuna altra fonte ha una descrizione.",
+  "settings.launchbox.download": "Scarica (~110 MB)"
 }

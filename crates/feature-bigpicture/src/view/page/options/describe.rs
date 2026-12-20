@@ -75,6 +75,13 @@ fn describe_static_manage_item(item: &OptionItem) -> RowView {
             Some("bigpicture.options.section.library_files"),
             ACT,
         ),
+        OptionItem::RefreshDetails => desc_row(
+            IconName::RefreshCw,
+            "bigpicture.options.refresh_details",
+            "bigpicture.options.desc.refresh_details",
+            None,
+            ACT,
+        ),
         OptionItem::ExportSettings => {
             plain(IconName::Upload, "bigpicture.manage.export_settings", ACT)
         }
@@ -196,6 +203,7 @@ impl BigPictureView {
             ),
             OptionItem::MoveInstall
             | OptionItem::ImportExisting
+            | OptionItem::RefreshDetails
             | OptionItem::ExportSettings
             | OptionItem::ImportSettings
             | OptionItem::CopySettingsFrom

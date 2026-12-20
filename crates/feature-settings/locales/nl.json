@@ -690,8 +690,8 @@
   "settings.field.language.label": "Gametaal",
   "settings.field.language.placeholder": "Interfacetaal",
   "settings.field.language.tip": "Overschrijft de gametaal wanneer de winkel of compatibiliteitsrunner dit ondersteunt (zoals pt-BR of en-US). Laat leeg om de taal van Irori te volgen.",
-  "settings.field.launchbox.label": "LaunchBox ROM-hoezen",
-  "settings.field.launchbox.tip": "Downloadt de gamelijst van LaunchBox Games Database (ongeveer 110 MB) en vernieuwt deze wekelijks zolang je ROM-bibliotheek games bevat.",
+  "settings.field.launchbox.label": "LaunchBox-database",
+  "settings.field.launchbox.tip": "Offline database (~110 MB) voor details, covers, logo’s en screenshots van ROM’s en retro-pc-spellen.",
   "settings.field.launcher_args.label": "Game-argumenten",
   "settings.field.launcher_args.tip": "Extra vlaggen die bij het starten achter het uitvoerbare bestand worden gezet (bijvoorbeeld -novid, -skipintro of -dx11).",
   "settings.field.launchers_rescan.label": "Externe launchers scannen (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Bestaande Wine-prefixes vervangen?",
   "settings.backup.restore_confirm_prefixes_description": "Het herstellen van meegeleverde Wine-prefixes vervangt bestaande prefixmappen op die paden op de achtergrond. Actieve prefixes worden overgeslagen.",
   "settings.backup.prefixes_restore_started_title": "Wine-prefixes herstellen",
-  "settings.backup.prefixes_restore_started": "Volg de voortgang of annuleer via Downloads."
+  "settings.backup.prefixes_restore_started": "Volg de voortgang of annuleer via Downloads.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Vult ontbrekende beschrijvingen, details en afbeeldingen van pc-games aan wanneer je een game opent.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Vult ontbrekende beschrijvingen, genres en afbeeldingen aan wanneer je een game opent.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Gelokaliseerde samenvatting als laatste redmiddel wanneer geen andere bron een beschrijving heeft.",
+  "settings.launchbox.download": "Downloaden (~110 MB)"
 }

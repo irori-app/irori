@@ -1,5 +1,4 @@
-//! Game commands, launching, keyboard navigation, and layout or filter
-//! actions on [`LibraryView`].
+//! Game commands, launching, keyboard navigation, and layout/filter actions on [`LibraryView`].
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -24,8 +23,7 @@ use crate::launch::{self, LaunchChoice};
 use crate::views::{self, TabKey, TabViewPrefs};
 
 impl LibraryView {
-    /// Run a command on a game. Commands owned by other features are emitted
-    /// as [`LibraryEvent`]s.
+    /// Run a command on a game, emitting [`LibraryEvent`]s for other features.
     pub fn run_command(
         &mut self,
         id: &GameId,
@@ -91,6 +89,9 @@ impl LibraryView {
                 dialogs::categories::open_new_category_dialog(id, window, cx)
             }
             GameCommand::Edit => dialogs::edit_game::open_edit_game_dialog(&id, window, cx),
+            GameCommand::DownloadMetadata => {
+                dialogs::metadata_fetch::open_metadata_fetch_dialog(&id, window, cx)
+            }
             GameCommand::RemoveFromRecent => {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
                     .detach();
@@ -394,8 +395,7 @@ impl LibraryView {
         self.step_focus(step, false, window, cx);
     }
 
-    /// Move the selection by `step`; with `extend` (Shift), pick the games
-    /// from where the Shift steps began to the new one.
+    /// Move selection by `step`, extending the Shift range when `extend` is set.
     pub(super) fn step_focus(
         &mut self,
         step: Move,
@@ -403,8 +403,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Leave arrow keys on child controls (such as Continue playing cards
-        // or buttons inside a tile) to those controls.
+        // Leave arrow keys on child controls to those controls.
         if !self.grid_focus.is_focused(window) {
             cx.propagate();
             return;
@@ -814,8 +813,7 @@ impl LibraryView {
         }
     }
 
-    /// Scroll the selected game into view once the next render has laid
-    /// out the new view's rows.
+    /// Scroll the selected game into view after the next layout pass.
     pub(super) fn scroll_to_focused(&mut self) {
         self.scroll_pending = true;
     }

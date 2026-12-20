@@ -690,8 +690,8 @@
   "settings.field.language.label": "Мова гри",
   "settings.field.language.placeholder": "Мова інтерфейсу",
   "settings.field.language.tip": "Перевизначає мову гри, якщо це підтримує магазин або середовище сумісності (наприклад, pt-BR чи en-US). Залиште порожнім, щоб використовувати мову Irori.",
-  "settings.field.launchbox.label": "Обкладинки ROM із LaunchBox",
-  "settings.field.launchbox.tip": "Завантажує список ігор із бази LaunchBox Games Database (близько 110 МБ) і оновлює його щотижня, поки у вашій бібліотеці ROM є ігри.",
+  "settings.field.launchbox.label": "База даних LaunchBox",
+  "settings.field.launchbox.tip": "Офлайн-база (~110 МБ) з описами, обкладинками, логотипами та знімками для ROM і ретро-ПК.",
   "settings.field.launcher_args.label": "Аргументи гри",
   "settings.field.launcher_args.tip": "Додаткові прапорці, що додаються до виконуваного файлу гри під час запуску (наприклад, -novid, -skipintro або -dx11).",
   "settings.field.launchers_rescan.label": "Сканування зовнішніх лаунчерів (хв)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Замінити наявні префікси Wine?",
   "settings.backup.restore_confirm_prefixes_description": "Відновлення включених префіксів Wine замінить у фоні наявні теки префіксів за цими шляхами. Активні префікси пропускаються.",
   "settings.backup.prefixes_restore_started_title": "Відновлення префіксів Wine",
-  "settings.backup.prefixes_restore_started": "Відстежуйте перебіг або скасуйте в «Завантаженнях»."
+  "settings.backup.prefixes_restore_started": "Відстежуйте перебіг або скасуйте в «Завантаженнях».",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Доповнює відсутні описи, відомості та зображення для ПК-ігор під час відкриття гри.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Доповнює відсутні описи, жанри та зображення під час відкриття гри.",
+  "settings.field.wikipedia.label": "Вікіпедія",
+  "settings.field.wikipedia.tip": "Локалізований стислий опис в останню чергу, коли інші джерела не мають опису.",
+  "settings.launchbox.download": "Завантажити (~110 МБ)"
 }

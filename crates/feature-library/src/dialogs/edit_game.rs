@@ -143,6 +143,7 @@ pub struct EditGameDialog {
     linked_steam_app: Option<u32>,
     pending_steam_link: Option<u32>,
     pending_igdb_id: Option<u64>,
+    pending_fetched_extra: irori_services::FetchedApply,
     picker: Option<Entity<ArtPicker>>,
     fetcher: Option<Entity<MetadataFetcher>>,
     images: Entity<irori_ui::art::LruImageCache>,
@@ -217,6 +218,7 @@ impl EditGameDialog {
             linked_steam_app,
             pending_steam_link: None,
             pending_igdb_id: None,
+            pending_fetched_extra: Default::default(),
             picker: None,
             fetcher: None,
             images: irori_ui::art::LruImageCache::new(24, cx),
@@ -261,6 +263,7 @@ impl EditGameDialog {
             || !self.entered_metadata(cx).is_empty()
             || self.pending_steam_link.is_some()
             || self.pending_igdb_id.is_some()
+            || self.pending_fetched_extra != irori_services::FetchedApply::default()
     }
 
     fn dialog_title(&self, cx: &App) -> SharedString {
@@ -277,11 +280,22 @@ impl EditGameDialog {
         let query = Some(text(&self.title, cx))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| self.original.title.clone());
+        let (has_series, has_themes) = backend(cx).learned_series_and_themes(&self.id);
         let existing = ExistingMetadata {
+            game_id: Some(self.id.clone()),
             linked_steam_app: self.pending_steam_link.or(self.linked_steam_app),
             exe_path: irori_extras::shortcuts::icon::windows_program(&self.original),
             emulated: self.id.runner == Runner::Emulation,
             rom_system: self.original.system.clone(),
+            has_title: !text(&self.title, cx).is_empty(),
+            has_developer: !text(&self.developer, cx).is_empty(),
+            has_publisher: !text(&self.publisher, cx).is_empty(),
+            has_genres: !text(&self.genres, cx).is_empty(),
+            has_release_date: self.original.release_date.is_some(),
+            has_description: self.original.description.is_some(),
+            has_series,
+            has_themes,
+            has_art: ART_SLOTS.map(|kind| self.effective_art(kind).is_some()),
         };
         let fetcher =
             cx.new(|cx| MetadataFetcher::new(FetcherMode::EditGame, &query, existing, window, cx));
@@ -333,11 +347,32 @@ impl EditGameDialog {
         set(&self.developer, data.developer, window, cx);
         set(&self.publisher, data.publisher, window, cx);
         set(&self.genres, data.genres.map(|g| g.join(", ")), window, cx);
-        if let Some(app_id) = data.steam_app_id {
-            self.pending_steam_link = Some(app_id);
+        let has_structured_pin = data.steam_app_id.is_some()
+            || data.igdb_id.is_some()
+            || data.gamedb_id.is_some()
+            || data.launchbox_id.is_some()
+            || data.lutris_slug.is_some();
+        if has_structured_pin {
+            self.pending_steam_link = data.steam_app_id;
+            self.pending_igdb_id = data.igdb_id;
+            self.pending_fetched_extra.gamedb_id = data.gamedb_id;
+            self.pending_fetched_extra.launchbox_id = data.launchbox_id;
+            self.pending_fetched_extra.lutris_slug = data.lutris_slug;
         }
-        if let Some(igdb_id) = data.igdb_id {
-            self.pending_igdb_id = Some(igdb_id);
+        if data.release_date.is_some() {
+            self.pending_fetched_extra.release_date = data.release_date;
+        }
+        if data.description.is_some() {
+            self.pending_fetched_extra.description = data.description;
+        }
+        if data.series.is_some() {
+            self.pending_fetched_extra.series = data.series;
+        }
+        if data.themes.is_some() {
+            self.pending_fetched_extra.themes = data.themes;
+        }
+        if data.screenshots.is_some() {
+            self.pending_fetched_extra.screenshots = data.screenshots;
         }
         for (ix, url) in data.art.into_iter().enumerate() {
             if let Some(u) = url {
@@ -398,11 +433,12 @@ impl EditGameDialog {
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (overrides, meta, steam_link, igdb_id, b, id) = (
+        let (overrides, meta, steam_link, igdb_id, extra, b, id) = (
             self.entered_overrides(cx),
             self.entered_metadata(cx),
             self.pending_steam_link,
             self.pending_igdb_id,
+            self.pending_fetched_extra.clone(),
             backend(cx),
             self.id.clone(),
         );
@@ -421,6 +457,9 @@ impl EditGameDialog {
             }
             if let Some(igdb) = igdb_id {
                 b.set_igdb_match(&id, Some(igdb.to_string()));
+            }
+            if extra != irori_services::FetchedApply::default() {
+                b.apply_fetched_metadata(&id, extra).await;
             }
         })
         .detach();
@@ -447,6 +486,7 @@ impl EditGameDialog {
         self.existing_game_modes = None;
         self.pending_steam_link = None;
         self.pending_igdb_id = None;
+        self.pending_fetched_extra = irori_services::FetchedApply::default();
         cx.notify();
     }
 

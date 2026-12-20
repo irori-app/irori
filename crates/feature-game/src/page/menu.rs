@@ -376,6 +376,14 @@ fn append_open_and_edit_submenus(
             IconName::Pencil,
             GamePageEvent::RequestEdit((*ctx.id).clone()),
         ));
+        if !ctx.flags.viewer {
+            edit.push(emit_item(
+                page.clone(),
+                "game.menu.download_metadata",
+                IconName::Sparkles,
+                GamePageEvent::RequestMetadataFetch((*ctx.id).clone()),
+            ));
+        }
         edit.push(emit_item(
             page,
             "game.menu.categories",

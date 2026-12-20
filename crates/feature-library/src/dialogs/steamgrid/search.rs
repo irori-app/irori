@@ -12,8 +12,8 @@ use irori_ui::i18n::t;
 use super::super::text;
 use super::{
     ArtKind, ArtPicker, ArtSource, Found, FoundCache, MAX_IMAGES, Phase, SIZE_READS, SearchOutcome,
-    igdb_images, launchbox_images, pick_game, search_outcome, steam_images, vndb_images,
-    web_search_query,
+    gamedb_images, igdb_images, launchbox_images, lutris_images, pick_game, search_outcome,
+    steam_images, vndb_images, web_search_query,
 };
 
 fn named_game(id: u64, name: &str) -> SgdbGame {
@@ -154,12 +154,14 @@ impl ArtPicker {
         let key = match self.source {
             ArtSource::All => return self.search_all(cx),
             ArtSource::Steam => return self.search_steam(cx),
+            ArtSource::GameDb => return self.search_gamedb(cx),
             ArtSource::SteamGridDb => match self.sources.key.clone() {
                 Some(key) => Some(key),
                 None => return,
             },
             ArtSource::Igdb => None,
             ArtSource::LaunchBox => return self.search_launchbox(cx),
+            ArtSource::Lutris => return self.search_lutris(cx),
             ArtSource::Vndb => return self.search_vndb(cx),
             ArtSource::Web => return self.search_web(cx),
         };
@@ -264,6 +266,44 @@ impl ArtPicker {
         }));
     }
 
+    fn search_gamedb(&mut self, cx: &mut Context<Self>) {
+        let Some(query) = self.begin_search(cx) else {
+            return;
+        };
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.search_gamedb(&query).await });
+        self.spawn_game_search(
+            task,
+            |this, found| {
+                let games = found.iter().map(|g| named_game(g.id, &g.name)).collect();
+                this.found.gamedb = found;
+                games
+            },
+            cx,
+        );
+    }
+
+    fn search_lutris(&mut self, cx: &mut Context<Self>) {
+        let Some(query) = self.begin_search(cx) else {
+            return;
+        };
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.search_lutris_games(&query).await });
+        self.spawn_game_search(
+            task,
+            |this, found| {
+                let games = found
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, g)| named_game(ix as u64 + 1, &g.name))
+                    .collect();
+                this.found.lutris = found;
+                games
+            },
+            cx,
+        );
+    }
+
     fn search_vndb(&mut self, cx: &mut Context<Self>) {
         let Some(query) = self.begin_search(cx) else {
             return;
@@ -294,10 +334,13 @@ impl ArtPicker {
         };
         self.found = FoundCache::default();
         let (b, kind) = (backend(cx), self.kind);
-        let (key, steam_on, igdb_on) = (
+        let (key, steam_on, gamedb_on, igdb_on, lutris_on, launchbox_pc) = (
             self.sources.key.clone(),
             self.sources.steam_on,
+            self.sources.gamedb_on,
             self.sources.igdb_on,
+            self.sources.lutris_on,
+            self.sources.launchbox_pc,
         );
         let launchbox = self
             .sources
@@ -311,7 +354,7 @@ impl ArtPicker {
             .and_then(|(app, store)| store.launchbox_game(app));
         let attempted = searchable
             .iter()
-            .filter(|s| **s != ArtSource::LaunchBox || launchbox.is_some())
+            .filter(|s| **s != ArtSource::LaunchBox || launchbox.is_some() || launchbox_pc)
             .count();
         let language = irori_ui::i18n::language();
         let linked = self
@@ -352,6 +395,17 @@ impl ArtPicker {
                     Vec::new(),
                 )))
             };
+            let gamedb = async {
+                if !gamedb_on {
+                    return anyhow::Ok(None);
+                }
+                let found = b.search_gamedb(&query).await?;
+                Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
+                    let imgs =
+                        wrap_found(ArtSource::GameDb, gamedb_images(kind, g), Some(MAX_IMAGES));
+                    (g.name.clone(), imgs, Vec::new())
+                }))
+            };
             let igdb = async {
                 if !igdb_on {
                     return anyhow::Ok(None);
@@ -362,23 +416,43 @@ impl ArtPicker {
                     (g.name.clone(), imgs, Vec::new())
                 }))
             };
+            let lutris = async {
+                if !lutris_on {
+                    return anyhow::Ok(None);
+                }
+                let found = b.search_lutris_games(&query).await?;
+                Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
+                    let imgs = wrap_found(
+                        ArtSource::Lutris,
+                        lutris_images(kind, 1, g),
+                        Some(MAX_IMAGES),
+                    );
+                    (g.name.clone(), imgs, Vec::new())
+                }))
+            };
             let boxes = async {
-                let game = match (own, launchbox) {
-                    (Some(own), _) => Some(own),
-                    (None, Some((app, store))) => {
+                let game = match (own, launchbox, launchbox_pc) {
+                    (Some(own), _, _) => Some(own),
+                    (None, Some((app, store)), _) => {
                         let games = store.search_launchbox(&app, &query).await?;
+                        pick_record(&games, &query, |g| &g.name).cloned()
+                    }
+                    (None, None, true) => {
+                        let games = b.search_launchbox_pc(&query, 12).await;
                         pick_record(&games, &query, |g| &g.name).cloned()
                     }
                     _ => None,
                 };
                 Ok(game.map(|g| {
                     let (found, captions): (Vec<_>, Vec<_>) =
-                        launchbox_images(&g).into_iter().unzip();
+                        launchbox_images(kind, &g).into_iter().unzip();
                     (g.name, found, captions)
                 }))
             };
-            let (boxes, sgdb, steam, igdb) = futures::join!(boxes, sgdb, steam, igdb);
-            Ok([boxes, sgdb, steam, igdb].map(|ans| ans.map_err(|e| format!("{e:#}"))))
+            let (boxes, sgdb, steam, gamedb, igdb, lutris) =
+                futures::join!(boxes, sgdb, steam, gamedb, igdb, lutris);
+            Ok([boxes, sgdb, steam, gamedb, igdb, lutris]
+                .map(|ans| ans.map_err(|e| format!("{e:#}"))))
         });
         self._task = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -417,6 +491,29 @@ impl ArtPicker {
     }
 
     fn search_launchbox(&mut self, cx: &mut Context<Self>) {
+        if self.sources.rom.is_none() && self.sources.launchbox_pc {
+            let Some(query) = self.begin_search(cx) else {
+                return;
+            };
+            let b = backend(cx);
+            let task = irori_ui::run(
+                cx,
+                async move { Ok(b.search_launchbox_pc(&query, 12).await) },
+            );
+            self.spawn_game_search(
+                task,
+                |this, found| {
+                    let games = found
+                        .iter()
+                        .map(|g| named_game(u64::from(g.id), &g.name))
+                        .collect();
+                    this.found.launchbox = found;
+                    games
+                },
+                cx,
+            );
+            return;
+        }
         let (Some(store), Some(app)) = (crate::emulation_store(cx), self.sources.rom.clone())
         else {
             return;
@@ -531,12 +628,13 @@ impl ArtPicker {
         let name: SharedString = game.name.clone().into();
         match self.source {
             ArtSource::LaunchBox => {
+                let kind = self.kind;
                 let boxes = self
                     .found
                     .launchbox
                     .iter()
                     .find(|g| u64::from(g.id) == game.id)
-                    .map(launchbox_images)
+                    .map(|g| launchbox_images(kind, g))
                     .unwrap_or_default();
                 let found = boxes
                     .into_iter()
@@ -546,6 +644,25 @@ impl ArtPicker {
                     })
                     .collect();
                 self.finish_found(name, found, cx);
+            }
+            source @ (ArtSource::GameDb | ArtSource::Lutris) => {
+                let images = if source == ArtSource::GameDb {
+                    self.found
+                        .gamedb
+                        .iter()
+                        .find(|g| g.id == game.id)
+                        .map(|g| gamedb_images(self.kind, g))
+                } else {
+                    self.found
+                        .lutris
+                        .get(game.id.saturating_sub(1) as usize)
+                        .map(|g| lutris_images(self.kind, game.id, g))
+                };
+                self.finish_found(
+                    name,
+                    wrap_found(source, images.unwrap_or_default(), None),
+                    cx,
+                );
             }
             ArtSource::Steam => {
                 let record = self

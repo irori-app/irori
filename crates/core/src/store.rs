@@ -376,6 +376,10 @@ pub trait Store: Send + Sync + 'static {
     /// Store page details (description, requirements, changelog).
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo>;
 
+    /// Forget cached on-demand extra metadata/media for `app_name` (such as
+    /// Libretro probed media) when the user refreshes details or changes match.
+    async fn forget_extra_cache(&self, _app_name: &str) {}
+
     /// Sizes and options for the install dialog.
     async fn install_info(
         &self,

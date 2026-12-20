@@ -351,6 +351,7 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
             .as_deref()
             .and_then(irori_core::ControllerSupport::from_steam),
         supported_platforms,
+        ..ExtraInfo::default()
     }
 }
 

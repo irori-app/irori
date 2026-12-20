@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "ほか {count} 件",
   "bigpicture.transfer.value_empty": "デフォルト",
   "bigpicture.transfer.dest_row": "復元先: {path}",
-  "bigpicture.transfer.wine_missing": "このデバイスに Wine バージョンがインストールされていません"
+  "bigpicture.transfer.wine_missing": "このデバイスに Wine バージョンがインストールされていません",
+  "bigpicture.options.refresh_details": "詳細を更新",
+  "bigpicture.options.desc.refresh_details": "説明、アートワーク、ゲーム詳細を再読み込みします。",
+  "bigpicture.options.details_updated": "詳細を更新しました"
 }

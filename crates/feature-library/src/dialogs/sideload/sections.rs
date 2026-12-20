@@ -179,6 +179,7 @@ impl SideloadDialog {
                     let parsed = irori_emulation::parse_name(stem);
                     if !parsed.title.is_empty() {
                         set_input(&this.title, parsed.title, w, cx);
+                        this.schedule_auto_match(w, cx);
                         changed = true;
                     }
                 }
@@ -202,9 +203,12 @@ impl SideloadDialog {
             self.selected_rom_system(cx),
             optional_text(&self.title, cx),
         );
-        let (cover, bg, icon, dev) = (
+        let (cover, square, wide, bg, logo, icon, dev) = (
             optional_text(&self.cover, cx),
+            self.s.pending_square.clone(),
+            self.s.pending_wide.clone(),
             optional_text(&self.background, cx),
+            self.s.pending_logo.clone(),
             optional_text(&self.icon, cx),
             optional_text(&self.developer, cx),
         );
@@ -214,25 +218,43 @@ impl SideloadDialog {
             .filter(|g| !g.is_empty())
             .map(str::to_owned)
             .collect();
-        let (steam_link, igdb_id, b) = (
-            self.s.pending_steam_link,
-            self.s.pending_igdb_id,
-            irori_ui::backend(cx),
-        );
+        let mut pending_extra = self.s.pending_extra.clone();
+        let desc = self.description.read(cx).value().trim().to_owned();
+        if !desc.is_empty() {
+            pending_extra.description = Some(desc);
+        }
+        if let Some(rd) = optional_text(&self.release_date, cx) {
+            pending_extra.release_date = Some(rd);
+        }
+        let (pending_links, b) = (self.s.pending_links.clone(), irori_ui::backend(cx));
         (self.s.saving, self.error) = (true, None);
         cx.notify();
         let task = irori_ui::run(cx, async move {
             let id = store.add_game(&path, system.as_deref(), title).await?;
             if cover.is_some()
+                || square.is_some()
+                || wide.is_some()
                 || bg.is_some()
+                || logo.is_some()
                 || icon.is_some()
                 || dev.is_some()
                 || !genres.is_empty()
             {
                 let mut o = game_overrides(&b, &id).unwrap_or_default();
-                (o.art_cover, o.art_background, o.art_icon, o.developer) = (
+                (
+                    o.art_cover,
+                    o.art_square,
+                    o.art_wide,
+                    o.art_background,
+                    o.art_logo,
+                    o.art_icon,
+                    o.developer,
+                ) = (
                     cover.or(o.art_cover),
+                    square.or(o.art_square),
+                    wide.or(o.art_wide),
                     bg.or(o.art_background),
+                    logo.or(o.art_logo),
                     icon.or(o.art_icon),
                     dev.or(o.developer),
                 );
@@ -241,7 +263,10 @@ impl SideloadDialog {
                 }
                 b.userdata.set_overrides(&id, o);
             }
-            apply_pending_links(&b, &id, steam_link, igdb_id);
+            apply_pending_links(&b, &id, &pending_links);
+            if pending_extra != irori_services::FetchedApply::default() {
+                b.apply_fetched_metadata(&id, pending_extra).await;
+            }
             Ok(id)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -497,7 +522,16 @@ impl SideloadDialog {
             };
             Pill::tonal(lbl, PillTone::Primary).into_any_element()
         });
-        let summary = if count > 0 {
+        let detail_preview: Vec<String> = [
+            optional_text(&self.developer, cx),
+            optional_text(&self.genres, cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let summary: SharedString = if !detail_preview.is_empty() {
+            detail_preview.join(" · ").into()
+        } else if count > 0 {
             t("library.sideload.launch_details_configured")
         } else {
             t("library.sideload.launch_details_summary")

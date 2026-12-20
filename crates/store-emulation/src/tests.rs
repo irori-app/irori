@@ -1062,3 +1062,168 @@ async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
         "managed PCSX2 without BIOS must still return BiosMissing, got: {err:#}"
     );
 }
+
+#[tokio::test]
+async fn rom_extra_info_uses_launchbox_layer2_and_libretro_direct_probe() {
+    use irori_depot::test_server::{Resp, TestServer};
+    use irori_extras::libretro_thumbs::{Endpoints as GhEndpoints, probe::ProbeEndpoints};
+    use std::io::Write as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let roms = tmp.path().join("roms");
+    let snes_rom = roms.join("snes/Super Metroid (USA).sfc");
+    let gb_rom = roms.join("gb/Tetris (World).gb");
+    touch(&snes_rom, b"snes");
+    touch(&gb_rom, b"gb");
+
+    let xml = r#"<?xml version="1.0" standalone="yes"?>
+<LaunchBox>
+  <Game>
+    <Name>Super Metroid</Name>
+    <Overview>Samus explores Zebes.</Overview>
+    <ReleaseDate>1994-03-19T00:00:00Z</ReleaseDate>
+    <Developer>Nintendo R&amp;D1</Developer>
+    <Publisher>Nintendo</Publisher>
+    <Series>Metroid</Series>
+    <Genres>Action; Adventure</Genres>
+    <CommunityRating>4.8</CommunityRating>
+    <DatabaseID>501</DatabaseID>
+    <Platform>Super Nintendo Entertainment System</Platform>
+  </Game>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-box.jpg</FileName>
+    <Type>Box - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-logo.png</FileName>
+    <Type>Clear Logo</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-fanart.jpg</FileName>
+    <Type>Fanart - Background</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>501</DatabaseID>
+    <FileName>sm-shot.png</FileName>
+    <Type>Screenshot - Gameplay</Type>
+  </GameImage>
+</LaunchBox>"#;
+    let mut zip_buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut w = zip::ZipWriter::new(&mut zip_buf);
+        let opts = zip::write::SimpleFileOptions::default();
+        w.start_file("Metadata.xml", opts).unwrap();
+        w.write_all(xml.as_bytes()).unwrap();
+        w.finish().unwrap();
+    }
+    let zip_bytes = zip_buf.into_inner();
+    let mut png_head = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    png_head.extend_from_slice(&13u32.to_be_bytes());
+    png_head.extend_from_slice(b"IHDR");
+    png_head.extend_from_slice(&512u32.to_be_bytes());
+    png_head.extend_from_slice(&512u32.to_be_bytes());
+    png_head.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+
+    let server = TestServer::start(move |req| {
+        if req.path == "/Metadata.zip" {
+            Resp {
+                status: 200,
+                body: zip_bytes.clone(),
+                ..Default::default()
+            }
+        } else if req.path.contains("Tetris%20(World).png") {
+            Resp {
+                status: 206,
+                body: png_head.clone(),
+                ..Default::default()
+            }
+        } else {
+            Resp::status(404)
+        }
+    });
+
+    let rom_dir = roms.display().to_string();
+    let settings: irori_core::SettingsFn = Arc::new(move || {
+        Arc::new(AppSettings {
+            rom_folders: vec![rom_dir.clone()],
+            launchbox: false,
+            ..Default::default()
+        })
+    });
+    let s = EmulationStore::with_parts(
+        EventBus::new(),
+        settings,
+        tmp.path().join("cfg"),
+        tmp.path().join("cache"),
+        Some(server.url("/Metadata.zip")),
+    );
+    let pin_state: Arc<parking_lot::RwLock<Option<String>>> =
+        Arc::new(parking_lot::RwLock::new(None));
+    let pin_reader = Arc::clone(&pin_state);
+    s.set_launchbox_pin_lookup(Arc::new(move |_| pin_reader.read().clone()));
+    s.set_libretro_endpoints(ProbeEndpoints {
+        thumbnails_base: server.url("/thumbs"),
+        github: GhEndpoints {
+            api_base: server.url("/gh-api"),
+            raw_base: server.url("/gh-raw"),
+        },
+        pace: std::time::Duration::ZERO,
+    });
+    s.init().await.unwrap();
+    s.refresh(true).await.unwrap();
+    s.download_launchbox().await.unwrap();
+
+    let games = s.games();
+    let sm = games.iter().find(|g| g.title == "Super Metroid").unwrap();
+    assert_eq!(
+        sm.art_logo.as_deref(),
+        Some("https://images.launchbox-app.com/sm-logo.png")
+    );
+    assert_eq!(
+        sm.art_background.as_deref(),
+        Some("https://images.launchbox-app.com/sm-fanart.jpg")
+    );
+
+    let sm_extra = s.extra_info(&sm.app_name).await.unwrap();
+    assert_eq!(
+        sm_extra.description.as_deref(),
+        Some("Samus explores Zebes.")
+    );
+    assert_eq!(sm_extra.developers, ["Nintendo R&D1"]);
+    assert_eq!(sm_extra.publishers, ["Nintendo"]);
+    assert_eq!(sm_extra.series.as_deref(), Some("Metroid"));
+    assert_eq!(
+        sm_extra.screenshots,
+        ["https://images.launchbox-app.com/sm-shot.png"]
+    );
+    assert_eq!(sm_extra.details_from.as_deref(), Some("LaunchBox"));
+
+    // Pinning "none" suppresses LaunchBox details and Layer 1 art for Super Metroid.
+    *pin_state.write() = Some("none".into());
+    let suppressed = s.extra_info(&sm.app_name).await.unwrap();
+    assert!(suppressed.description.is_none());
+    assert!(suppressed.art_logo.is_none());
+
+    // Pinning DatabaseID "501" resolves Super Metroid again even when auto-matching is bypassed.
+    *pin_state.write() = Some("501".into());
+    let repinned = s.extra_info(&sm.app_name).await.unwrap();
+    assert_eq!(
+        repinned.description.as_deref(),
+        Some("Samus explores Zebes.")
+    );
+    *pin_state.write() = None;
+
+    let tetris = games.iter().find(|g| g.title == "Tetris").unwrap();
+    let tetris_extra = s.extra_info(&tetris.app_name).await.unwrap();
+    assert_eq!(tetris_extra.details_from.as_deref(), Some("Libretro"));
+    assert_eq!(tetris_extra.screenshots.len(), 2);
+    assert!(tetris_extra.art_logo.is_some());
+    // Square 512x512 boxart from PNG IHDR probe republishes into art_square.
+    let tetris_after = s.game(&tetris.app_name).unwrap();
+    assert!(tetris_after.art_square.is_some());
+    assert!(tetris_after.art_logo.is_some());
+}

@@ -21,7 +21,9 @@ use gpui_kit::{
 };
 use irori_core::{GameId, Runner};
 use irori_emulation::launchbox::LaunchBoxGame;
+use irori_extras::gamedb::GameDbGame;
 use irori_extras::igdb::IgdbGame;
+use irori_extras::lutris::LutrisGame;
 use irori_extras::steamgrid::{ApiKey, SgdbGame};
 #[cfg(test)]
 use irori_extras::steamgrid::{ImageFilter, SgdbImage};
@@ -38,9 +40,9 @@ use parts::ellipsize_caption;
 pub use sources::shown;
 use sources::web_search_suffix;
 pub use sources::{
-    ART_PICKER_CONTEXT, ArtKind, ArtSource, Found, SearchOutcome, Step, cycle, igdb_images,
-    launchbox_images, pick_game, search_outcome, source_counts, steam_images, step_cursor,
-    vndb_images, web_search_query,
+    ART_PICKER_CONTEXT, ArtKind, ArtSource, Found, SearchOutcome, Step, cycle, gamedb_images,
+    igdb_images, launchbox_images, lutris_images, pick_game, search_outcome, source_counts,
+    steam_images, step_cursor, vndb_images, web_search_query,
 };
 
 use super::{labeled_input, text};
@@ -76,7 +78,9 @@ enum Phase {
 struct FoundCache {
     games: Vec<SgdbGame>,
     steam: Vec<SteamArtMatch>,
+    gamedb: Vec<GameDbGame>,
     igdb: Vec<IgdbGame>,
+    lutris: Vec<LutrisGame>,
     vndb: Vec<VndbNovel>,
     launchbox: Vec<LaunchBoxGame>,
 }
@@ -114,9 +118,12 @@ struct Sources {
     key: Option<ApiKey>,
     steam_on: bool,
     linked_steam_app: Option<u64>,
+    gamedb_on: bool,
     igdb_on: bool,
+    lutris_on: bool,
     vndb_on: bool,
     rom: Option<String>,
+    launchbox_pc: bool,
     web_first: bool,
 }
 
@@ -155,19 +162,26 @@ impl ArtPicker {
         cx: &mut Context<Self>,
     ) -> Self {
         let app = &models(cx).settings.read(cx).app;
-        let (key, igdb_on, vndb_on) = (backend(cx).cached_steamgrid_api_key(), app.igdb, app.vndb);
+        let b = backend(cx);
+        let (key, igdb_on, vndb_on, gamedb_on, lutris_on) = (
+            b.cached_steamgrid_api_key(),
+            app.igdb,
+            app.vndb,
+            app.gamedb,
+            app.lutris,
+        );
+        let lb_kind = matches!(kind, ArtKind::Cover | ArtKind::Background | ArtKind::Logo);
+        let cover_or_bg = matches!(kind, ArtKind::Cover | ArtKind::Background);
         let rom = game
             .filter(|id| {
-                id.runner == Runner::Emulation
-                    && kind == ArtKind::Cover
-                    && crate::emulation_store(cx).is_some()
+                id.runner == Runner::Emulation && lb_kind && crate::emulation_store(cx).is_some()
             })
             .map(|id| id.app_name.to_string());
+        let launchbox_pc = rom.is_none() && lb_kind && b.launchbox_pc_ready();
         let linked_steam_app = game.and_then(|id| {
             if id.runner == Runner::Steam {
                 return id.app_name.parse::<u64>().ok().filter(|&app| app != 0);
             }
-            let b = backend(cx);
             let library = b.library();
             match b.steam_link(library.get(id)?) {
                 irori_services::SteamLink::Chosen(app) => Some(u64::from(app)),
@@ -181,9 +195,12 @@ impl ArtPicker {
                 key,
                 steam_on: steam_supported(kind),
                 linked_steam_app,
+                gamedb_on: gamedb_on && rom.is_none() && cover_or_bg,
                 igdb_on,
+                lutris_on: lutris_on && cover_or_bg,
                 vndb_on,
                 rom,
+                launchbox_pc,
                 ..Default::default()
             },
             window,
@@ -237,23 +254,31 @@ impl ArtPicker {
     ) -> Self {
         let source = if sources.web_first {
             ArtSource::Web
+        } else if sources.rom.is_some() {
+            ArtSource::LaunchBox
         } else {
-            match (
-                sources.rom.is_some(),
-                sources.key.is_some(),
-                sources.igdb_on,
-                sources.vndb_on,
-                sources.steam_on,
-            ) {
-                (true, _, _, _, _) => ArtSource::LaunchBox,
-                (_, true, true, _, _) | (_, true, false, _, true) | (_, false, true, _, true) => {
-                    ArtSource::All
-                }
-                (_, true, false, _, false) => ArtSource::SteamGridDb,
-                (_, false, true, _, false) => ArtSource::Igdb,
-                (_, false, false, true, _) => ArtSource::Vndb,
-                (_, false, false, false, true) => ArtSource::Steam,
-                _ => ArtSource::SteamGridDb,
+            let searchable_count = usize::from(sources.launchbox_pc)
+                + usize::from(sources.steam_on)
+                + usize::from(sources.gamedb_on)
+                + usize::from(sources.key.is_some())
+                + usize::from(sources.igdb_on)
+                + usize::from(sources.lutris_on);
+            if searchable_count >= 2 {
+                ArtSource::All
+            } else if sources.key.is_some() {
+                ArtSource::SteamGridDb
+            } else if sources.igdb_on {
+                ArtSource::Igdb
+            } else if sources.gamedb_on {
+                ArtSource::GameDb
+            } else if sources.lutris_on {
+                ArtSource::Lutris
+            } else if sources.vndb_on {
+                ArtSource::Vndb
+            } else if sources.steam_on {
+                ArtSource::Steam
+            } else {
+                ArtSource::SteamGridDb
             }
         };
         let trimmed = title.trim().to_owned();
@@ -368,10 +393,12 @@ impl ArtPicker {
     fn searchable(&self) -> Vec<ArtSource> {
         let s = &self.sources;
         [
-            (s.rom.is_some(), ArtSource::LaunchBox),
+            (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),
+            (s.gamedb_on, ArtSource::GameDb),
             (s.key.is_some(), ArtSource::SteamGridDb),
             (s.igdb_on, ArtSource::Igdb),
+            (s.lutris_on, ArtSource::Lutris),
         ]
         .into_iter()
         .filter_map(|(on, s)| on.then_some(s))
@@ -383,10 +410,12 @@ impl ArtPicker {
         [
             (s.web_first, ArtSource::Web),
             (self.searchable().len() >= 2, ArtSource::All),
-            (s.rom.is_some(), ArtSource::LaunchBox),
+            (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),
+            (s.gamedb_on, ArtSource::GameDb),
             (true, ArtSource::SteamGridDb),
             (s.igdb_on, ArtSource::Igdb),
+            (s.lutris_on, ArtSource::Lutris),
             (s.vndb_on, ArtSource::Vndb),
             (!s.web_first, ArtSource::Web),
         ]

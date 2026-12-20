@@ -690,8 +690,8 @@
   "settings.field.language.label": "Jazyk hry",
   "settings.field.language.placeholder": "Jazyk rozhraní",
   "settings.field.language.tip": "Přepíše jazyk hry, pokud to obchod nebo běhové prostředí podporuje (například pt-BR nebo en-US). Ponechte prázdné pro jazyk Irori.",
-  "settings.field.launchbox.label": "Obaly ROM z LaunchBoxu",
-  "settings.field.launchbox.tip": "Stáhne seznam her z LaunchBox Games Database (přibližně 110 MB) a týdně jej obnovuje, dokud vaše knihovna ROM obsahuje hry.",
+  "settings.field.launchbox.label": "Databáze LaunchBox",
+  "settings.field.launchbox.tip": "Offline databáze (~110 MB) pro podrobnosti, obaly, loga a snímky ROM a retro PC her.",
   "settings.field.launcher_args.label": "Argumenty hry",
   "settings.field.launcher_args.tip": "Další parametry přidané ke spustitelnému souboru hry při startu (například -novid, -skipintro nebo -dx11).",
   "settings.field.launchers_rescan.label": "Skenování externích spouštěčů (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Nahradit stávající Wine prefixy?",
   "settings.backup.restore_confirm_prefixes_description": "Obnovení přibalených Wine prefixů nahradí na pozadí stávající složky prefixů v těchto cestách. Aktivní prefixy se přeskočí.",
   "settings.backup.prefixes_restore_started_title": "Obnovování Wine prefixů",
-  "settings.backup.prefixes_restore_started": "Sledujte průběh nebo operaci zrušte ve Stahování."
+  "settings.backup.prefixes_restore_started": "Sledujte průběh nebo operaci zrušte ve Stahování.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Doplní chybějící popisy, podrobnosti a grafiku PC her při otevření hry.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Doplní chybějící popisy, žánry a grafiku při otevření hry.",
+  "settings.field.wikipedia.label": "Wikipedie",
+  "settings.field.wikipedia.tip": "Lokalizované shrnutí v krajním případě, pokud žádný jiný zdroj nemá popis.",
+  "settings.launchbox.download": "Stáhnout (~110 MB)"
 }

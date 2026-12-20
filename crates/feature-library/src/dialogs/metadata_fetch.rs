@@ -8,15 +8,20 @@
 //! icon directly inside the dialog.
 
 mod preview;
-mod search;
+mod resolve;
+pub(crate) mod search;
+mod standalone;
 #[cfg(test)]
 mod tests;
 mod ui;
 pub(crate) mod web_fallback;
 mod web_ui;
 
+pub use standalone::open_metadata_fetch_dialog;
+
 use std::path::PathBuf;
 
+use gpui_kit::SharedString;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::{
@@ -25,8 +30,10 @@ use gpui_kit::{
 };
 use irori_emulation::LaunchBoxStatus;
 use irori_emulation::launchbox::LaunchBoxGame;
+use irori_extras::gamedb::GameDbGame;
 use irori_extras::igdb::IgdbGame;
 use irori_extras::libretro_thumbs::ThumbMatch;
+use irori_extras::lutris::LutrisGame;
 use irori_extras::web_images::WebImage;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
@@ -34,7 +41,8 @@ use irori_ui::{backend, models};
 use super::sideload::rom_systems::{RomSystemItem, RomSystemSelect, rom_system_items};
 use super::steamgrid::{ArtKind, ArtPicker};
 use super::{labeled_input, subscribe_enter, text};
-use search::{SearchParams, resolve_candidate, search_candidates};
+use resolve::resolve_candidate;
+use search::{SearchParams, search_candidates};
 use web_fallback::{WebSlot, search_web_slot};
 
 /// Canonical artwork slot order shared across `Edit details` and `MetadataFetcher`.
@@ -59,16 +67,16 @@ pub enum FetcherMode {
 
 impl FetcherMode {
     pub(crate) fn slot_indices(self) -> &'static [usize] {
-        match self {
-            Self::EditGame => &[0, 1, 2, 3, 4, 5],
-            Self::Sideload => &[0, 3, 5],
-        }
+        // All 6 artwork slots are available in both EditGame and Sideload modes.
+        &[0, 1, 2, 3, 4, 5]
     }
 }
 
-/// Context passed from the parent dialog (`Edit details` or `Add game`).
+/// Context passed from the parent dialog (`Edit details`, `Add game`, or standalone modal).
 #[derive(Debug, Clone, Default)]
 pub struct ExistingMetadata {
+    /// Target game ID when editing or fixing an existing library game.
+    pub game_id: Option<irori_core::GameId>,
     pub linked_steam_app: Option<u32>,
     /// Local `.exe` path (when known), used to extract the game's own icon automatically.
     pub exe_path: Option<PathBuf>,
@@ -76,6 +84,16 @@ pub struct ExistingMetadata {
     pub emulated: bool,
     /// Selected emulated system id (for example `"gb"` or `"snes"`), when known.
     pub rom_system: Option<String>,
+    /// Fields already populated on the target game (left unchecked by default in Step 2).
+    pub has_title: bool,
+    pub has_developer: bool,
+    pub has_publisher: bool,
+    pub has_genres: bool,
+    pub has_release_date: bool,
+    pub has_description: bool,
+    pub has_series: bool,
+    pub has_themes: bool,
+    pub has_art: [bool; 6],
 }
 
 /// Payload emitted when the user clicks "Apply metadata".
@@ -87,8 +105,15 @@ pub struct FetchedMetadata {
     pub publisher: Option<String>,
     pub genres: Option<Vec<String>>,
     pub release_date: Option<String>,
+    pub description: Option<String>,
+    pub series: Option<String>,
+    pub themes: Option<Vec<String>>,
+    pub screenshots: Option<Vec<String>>,
     pub steam_app_id: Option<u32>,
     pub igdb_id: Option<u64>,
+    pub gamedb_id: Option<u64>,
+    pub launchbox_id: Option<u32>,
+    pub lutris_slug: Option<String>,
     /// Emulated system selected inside the fetcher (synced back to `Add game`).
     pub rom_system: Option<String>,
     /// Selected artwork URLs in [`ART_SLOTS`] order.
@@ -111,7 +136,9 @@ pub(crate) enum FetchSource {
     Libretro,
     LaunchBox,
     Steam,
+    GameDb,
     Igdb,
+    Lutris,
     SteamGridDb,
 }
 
@@ -124,6 +151,8 @@ pub(crate) struct Candidate {
     pub thumb_url: Option<String>,
     pub steam_app_id: Option<u32>,
     pub igdb_game: Option<IgdbGame>,
+    pub gamedb_game: Option<GameDbGame>,
+    pub lutris_game: Option<LutrisGame>,
     pub sgdb_id: Option<u64>,
     pub libretro_match: Option<ThumbMatch>,
     pub launchbox_game: Option<LaunchBoxGame>,
@@ -133,12 +162,15 @@ pub(crate) struct Candidate {
 #[derive(Debug, Clone)]
 pub(crate) struct FetchedArt {
     pub url: String,
-    pub source: &'static str,
+    pub source: SharedString,
 }
 
 impl FetchedArt {
-    pub(crate) fn new(url: String, source: &'static str) -> Self {
-        Self { url, source }
+    pub(crate) fn new(url: String, source: impl Into<SharedString>) -> Self {
+        Self {
+            url,
+            source: source.into(),
+        }
     }
 }
 
@@ -150,8 +182,15 @@ pub(crate) struct ResolvedBundle {
     pub publisher: Option<String>,
     pub genres: Vec<String>,
     pub release_date: Option<String>,
+    pub description: Option<String>,
+    pub series: Option<String>,
+    pub themes: Vec<String>,
+    pub screenshots: Vec<String>,
     pub steam_app_id: Option<u32>,
     pub igdb_id: Option<u64>,
+    pub gamedb_id: Option<u64>,
+    pub launchbox_id: Option<u32>,
+    pub lutris_slug: Option<String>,
     pub rom_system: Option<String>,
     pub source_label: String,
     pub art: [Option<FetchedArt>; 6],
@@ -164,8 +203,9 @@ pub(crate) struct FieldChecks {
     pub publisher: bool,
     pub genres: bool,
     pub release_date: bool,
-    pub link_steam: bool,
-    pub link_igdb: bool,
+    pub description: bool,
+    pub series: bool,
+    pub themes: bool,
 }
 
 pub(crate) enum FetcherStep {
@@ -193,9 +233,12 @@ pub struct MetadataFetcher {
     pub(crate) source: FetchSource,
     pub(crate) has_sgdb: bool,
     pub(crate) has_igdb: bool,
+    pub(crate) has_gamedb: bool,
+    pub(crate) has_lutris: bool,
     pub(crate) has_launchbox: bool,
     pub(crate) searching: bool,
     pub(crate) searched_once: bool,
+    pub(crate) last_searched_query: String,
     pub(crate) error: Option<String>,
     pub(crate) candidates: Vec<Candidate>,
     pub(crate) step: FetcherStep,
@@ -232,11 +275,18 @@ impl MetadataFetcher {
             window,
             cx,
         );
-        let has_sgdb = backend(cx).cached_steamgrid_api_key().is_some();
-        let has_igdb = models(cx).settings.read(cx).app.igdb;
-        let has_launchbox = existing.emulated
-            && crate::emulation_store(cx)
-                .is_some_and(|s| s.launchbox_status() == LaunchBoxStatus::Ready);
+        let b = backend(cx);
+        let app = &models(cx).settings.read(cx).app;
+        let has_sgdb = b.cached_steamgrid_api_key().is_some();
+        let has_igdb = app.igdb;
+        let has_gamedb = app.gamedb;
+        let has_lutris = app.lutris;
+        let has_launchbox = if existing.emulated {
+            crate::emulation_store(cx)
+                .is_some_and(|s| s.launchbox_status() == LaunchBoxStatus::Ready)
+        } else {
+            b.launchbox_pc_ready()
+        };
 
         let rom_system_select = existing.emulated.then(|| {
             let select = cx
@@ -250,7 +300,7 @@ impl MetadataFetcher {
         let store = irori_ui::art::art_store(cx);
         let mut subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
-            subscribe_enter(&search, window, cx, Self::run_search),
+            subscribe_enter(&search, window, cx, Self::on_search_enter),
         ];
         if let Some(sys_select) = &rom_system_select {
             subscriptions.push(cx.subscribe_in(
@@ -275,9 +325,12 @@ impl MetadataFetcher {
             source: FetchSource::All,
             has_sgdb,
             has_igdb,
+            has_gamedb,
+            has_lutris,
             has_launchbox,
             searching: false,
             searched_once: false,
+            last_searched_query: String::new(),
             error: None,
             candidates: Vec::new(),
             step: FetcherStep::Search,
@@ -324,6 +377,8 @@ impl MetadataFetcher {
             self.has_launchbox,
             self.has_sgdb,
             self.has_igdb,
+            self.has_gamedb,
+            self.has_lutris,
         )
     }
 
@@ -367,6 +422,19 @@ impl MetadataFetcher {
         })
     }
 
+    pub(crate) fn on_search_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.query_text(cx);
+        if !self.searching
+            && !self.candidates.is_empty()
+            && !query.is_empty()
+            && query == self.last_searched_query
+        {
+            self.pick_candidate(0, window, cx);
+            return;
+        }
+        self.run_search(window, cx);
+    }
+
     pub(crate) fn run_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query_text(cx);
         self.reset_web_fallback();
@@ -375,9 +443,11 @@ impl MetadataFetcher {
             self.error = None;
             self.searching = false;
             self.searched_once = false;
+            self.last_searched_query.clear();
             cx.notify();
             return;
         }
+        self.last_searched_query = query.clone();
         self.searching = true;
         self.error = None;
         self.step = FetcherStep::Search;
@@ -392,6 +462,8 @@ impl MetadataFetcher {
             source: self.source,
             language: irori_ui::i18n::language(),
             igdb_on: self.has_igdb,
+            gamedb_on: self.has_gamedb,
+            lutris_on: self.has_lutris,
             emulated: self.existing.emulated,
             rom_system: self.selected_rom_system(cx),
             has_launchbox: self.has_launchbox,
@@ -540,10 +612,11 @@ impl MetadataFetcher {
             task,
             window,
             cx,
-            |this, result, _, _| match result {
+            |this, result, window, cx| match result {
                 Ok(bundle) => {
                     this.init_checks(&bundle);
                     this.step = FetcherStep::Preview(Box::new(bundle));
+                    this.focus.focus(window, cx);
                 }
                 Err(e) => {
                     this.step = FetcherStep::Search;
@@ -557,19 +630,44 @@ impl MetadataFetcher {
         FieldChecks {
             title: !b.title.is_empty(),
             developer: b.developer.is_some(),
-            publisher: self.mode == FetcherMode::EditGame && b.publisher.is_some(),
+            publisher: b.publisher.is_some(),
             genres: !b.genres.is_empty(),
-            release_date: self.mode == FetcherMode::Sideload && b.release_date.is_some(),
-            link_steam: b.steam_app_id.is_some(),
-            link_igdb: b.igdb_id.is_some(),
+            release_date: b.release_date.is_some(),
+            description: b
+                .description
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty()),
+            series: b.series.as_deref().is_some_and(|s| !s.trim().is_empty()),
+            themes: !b.themes.is_empty(),
         }
     }
 
     fn init_checks(&mut self, b: &ResolvedBundle) {
-        self.field_checks = self.available_fields(b);
+        let a = self.available_fields(b);
+        let e = &self.existing;
+        // Smart default: pre-check only fields currently missing on the game so
+        // store titles or user data are never overwritten accidentally.
+        self.field_checks = FieldChecks {
+            title: a.title && !e.has_title,
+            developer: a.developer && !e.has_developer,
+            publisher: a.publisher && !e.has_publisher,
+            genres: a.genres && !e.has_genres,
+            release_date: a.release_date && !e.has_release_date,
+            description: a.description && !e.has_description,
+            series: a.series && !e.has_series,
+            themes: a.themes && !e.has_themes,
+        };
         self.art_checks = [false; 6];
         for &ix in self.mode.slot_indices() {
-            self.art_checks[ix] = b.art[ix].is_some();
+            self.art_checks[ix] = b.art[ix].is_some() && !e.has_art[ix];
+        }
+        // If every available field was already present (e.g. fixing a bad match),
+        // fall back to selecting available fields so Apply works in one press.
+        if self.selected_count(b) == 0 {
+            self.field_checks = a;
+            for &ix in self.mode.slot_indices() {
+                self.art_checks[ix] = b.art[ix].is_some();
+            }
         }
     }
 
@@ -581,8 +679,9 @@ impl MetadataFetcher {
             f.publisher && a.publisher,
             f.genres && a.genres,
             f.release_date && a.release_date,
-            f.link_steam && a.link_steam,
-            f.link_igdb && a.link_igdb,
+            f.description && a.description,
+            f.series && a.series,
+            f.themes && a.themes,
         ];
         fields.into_iter().filter(|&on| on).count()
             + self
@@ -610,15 +709,19 @@ impl MetadataFetcher {
             matched_name: b.title.clone(),
             title: (f.title && !b.title.is_empty()).then(|| b.title.clone()),
             developer: f.developer.then(|| b.developer.clone()).flatten(),
-            publisher: (f.publisher && self.mode == FetcherMode::EditGame)
-                .then(|| b.publisher.clone())
-                .flatten(),
+            publisher: f.publisher.then(|| b.publisher.clone()).flatten(),
             genres: (f.genres && !b.genres.is_empty()).then(|| b.genres.clone()),
-            release_date: (f.release_date && self.mode == FetcherMode::Sideload)
-                .then(|| b.release_date.clone())
-                .flatten(),
-            steam_app_id: f.link_steam.then_some(b.steam_app_id).flatten(),
-            igdb_id: f.link_igdb.then_some(b.igdb_id).flatten(),
+            release_date: f.release_date.then(|| b.release_date.clone()).flatten(),
+            description: f.description.then(|| b.description.clone()).flatten(),
+            series: f.series.then(|| b.series.clone()).flatten(),
+            themes: (f.themes && !b.themes.is_empty()).then(|| b.themes.clone()),
+            screenshots: (!b.screenshots.is_empty()).then(|| b.screenshots.clone()),
+            // Pin matched source IDs silently without exposing technical ID checkboxes.
+            steam_app_id: b.steam_app_id,
+            igdb_id: b.igdb_id,
+            gamedb_id: b.gamedb_id,
+            launchbox_id: b.launchbox_id,
+            lutris_slug: b.lutris_slug.clone(),
             rom_system: b
                 .rom_system
                 .clone()

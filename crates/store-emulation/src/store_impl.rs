@@ -31,9 +31,13 @@ static UDMABUF_WARNED: AtomicBool = AtomicBool::new(false);
 const NOT_INSTALLABLE: &str =
     "Games in your ROM folders are not installed by Irori; add the folder that holds them";
 
-/// What the library shows for an entry; `cover` is LaunchBox's box, when
-/// its database has the game.
-pub(crate) fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
+/// What the library shows for an entry; `lb` is LaunchBox's matched Layer 1
+/// art, and `probed` is disk-cached Libretro media (when previously probed).
+pub(crate) fn game_info(
+    e: &RomEntry,
+    lb: crate::launchbox::LaunchBoxArt,
+    probed: Option<&irori_extras::libretro_thumbs::probe::ProbedMedia>,
+) -> GameInfo {
     let native = HostPlatform::current().native();
     let exo = e.exo.as_ref();
     let romm = e.romm.as_ref();
@@ -69,20 +73,39 @@ pub(crate) fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
         None => exo.is_none_or(|x| x.installed),
     };
     let installable = romm.is_some() || exo.is_some_and(|x| x.archive_path.is_some());
-    let box_art = local_cover.or(cover).or_else(|| {
+    let probed_box = probed.and_then(|p| p.boxart_url.clone());
+    let from_probed = local_cover.is_none() && lb.cover.is_none() && probed_box.is_some();
+    let box_art = local_cover.or(lb.cover).or(probed_box).or_else(|| {
         system
             .filter(|s| !s.libretro.is_empty())
             .and_then(|s| thumbnail_url(&s.libretro, e.stem.trim()))
     });
+    let probed_slot = from_probed
+        .then(|| {
+            probed
+                .and_then(|p| p.boxart_size)
+                .map(|(w, h)| crate::cover::cover_slot_for_dimensions(w, h))
+        })
+        .flatten();
     let slot = box_art
         .as_deref()
         .and_then(cached_cover_slot)
+        .or(probed_slot)
         .unwrap_or(CoverSlot::Cover);
     let (art_cover, art_square, art_wide) = match slot {
         CoverSlot::Cover => (box_art, None, None),
         CoverSlot::Square => (None, box_art, None),
         CoverSlot::Wide => (None, None, box_art),
     };
+    let art_logo = exo
+        .and_then(|x| x.local_logo.as_deref())
+        .map(exo::media::path_to_file_url)
+        .or(lb.logo)
+        .or_else(|| probed.and_then(|p| p.logo_url.clone()));
+    let art_background = exo
+        .and_then(|x| x.local_background.as_deref())
+        .map(exo::media::path_to_file_url)
+        .or(lb.fanart);
     GameInfo {
         runner: Some(Runner::Emulation),
         app_name: e.app_name.clone(),
@@ -104,12 +127,8 @@ pub(crate) fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
         art_cover,
         art_square,
         art_wide,
-        art_logo: exo
-            .and_then(|x| x.local_logo.as_deref())
-            .map(exo::media::path_to_file_url),
-        art_background: exo
-            .and_then(|x| x.local_background.as_deref())
-            .map(exo::media::path_to_file_url),
+        art_logo,
+        art_background,
         is_installed,
         install: is_installed.then(|| InstalledInfo {
             install_path: install_dir.display().to_string(),
@@ -282,7 +301,11 @@ impl Store for EmulationStore {
         if let Some(romm) = entry.romm {
             return Ok(romm::extra_info(&romm));
         }
-        Ok(ExtraInfo::default())
+        Ok(self.rom_extra_info(&entry).await)
+    }
+
+    async fn forget_extra_cache(&self, app_name: &str) {
+        self.forget_rom_media(app_name).await;
     }
 
     async fn install_info(

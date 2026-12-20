@@ -14,12 +14,13 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 
-use super::super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
-use super::super::{CapsuleBtnExt as _, footer_bar, ghost_btn, muted_xs, outline_btn, primary_btn};
+use super::super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
+use super::super::{
+    CapsuleBtnExt as _, footer_bar, ghost_btn, icon_btn, muted_xs, outline_btn, primary_btn,
+};
 use super::ui::{image_placeholder, slot_short_label, tag_pill};
 use super::{
-    ART_SLOTS, FetchedArt, FetcherMode, FetcherStep, MetadataFetchEvent, MetadataFetcher,
-    ResolvedBundle,
+    ART_SLOTS, FetchedArt, FetcherStep, MetadataFetchEvent, MetadataFetcher, ResolvedBundle,
 };
 
 type FieldToggleFn = fn(&mut MetadataFetcher, bool);
@@ -45,31 +46,25 @@ impl MetadataFetcher {
             }
             _ => base_query,
         };
-        let start_web =
-            !self.has_sgdb && !matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background);
-        let picker = cx.new(|cx| {
-            let mut p = ArtPicker::for_sideload(kind, &query, window, cx);
-            if start_web {
-                p.set_source(ArtSource::Web, cx);
-            }
-            p
-        });
+        let game_id = self.existing.game_id.clone();
+        let picker = cx.new(|cx| ArtPicker::for_game(kind, game_id.as_ref(), &query, window, cx));
         picker.update(cx, |p, cx| p.focus(window, cx));
         self.slot_picker_sub = Some(cx.subscribe_in(
             &picker,
             window,
-            move |this, _, event: &ArtPickerEvent, _, cx| {
+            move |this, _, event: &ArtPickerEvent, window, cx| {
                 if let ArtPickerEvent::Picked(url) = event
                     && let FetcherStep::Preview(bundle) = &mut this.step
                     && let Some(slot) = bundle.art.get_mut(ix)
                 {
-                    *slot = Some(FetchedArt::new(url.clone(), "Picked"));
+                    *slot = Some(FetchedArt::new(url.clone(), t("library.meta_fetch.picked")));
                     if let Some(chk) = this.art_checks.get_mut(ix) {
                         *chk = true;
                     }
                 }
                 this.slot_picker = None;
                 this.slot_picker_sub = None;
+                this.focus.focus(window, cx);
                 cx.notify();
             },
         ));
@@ -188,7 +183,19 @@ impl MetadataFetcher {
             Some(a) => h_flex()
                 .items_center()
                 .gap_1()
-                .child(div().text_xs().text_color(c.muted).child(a.source))
+                .child(div().text_xs().text_color(c.muted).child(a.source.clone()))
+                .child(
+                    icon_btn(
+                        SharedString::from(format!("meta-art-swap-{ix}")),
+                        IconName::Search,
+                        t("library.meta_fetch.swap_art"),
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.pick_slot_art(ix, window, cx);
+                        }),
+                    )
+                    .with_size(gpui_kit::component::Size::XSmall),
+                )
                 .when(checked, |r| {
                     r.child(Icon::new(IconName::Check).xsmall().text_color(c.primary))
                 })
@@ -250,6 +257,66 @@ impl MetadataFetcher {
                 }
             }))
             .into_any_element()
+    }
+
+    fn render_description_check(
+        &self,
+        bundle: &ResolvedBundle,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let d = bundle
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let c = UiColors::of(cx);
+        let checked = self.field_checks.description;
+        Some(
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_2p5()
+                .px_2p5()
+                .py_2()
+                .rounded_lg()
+                .border_1()
+                .border_color(if checked {
+                    c.primary.opacity(0.5)
+                } else {
+                    c.hairline
+                })
+                .bg(if checked {
+                    c.primary.opacity(0.08)
+                } else {
+                    c.secondary.opacity(0.42)
+                })
+                .child(
+                    Checkbox::new("meta-chk-desc")
+                        .checked(checked)
+                        .on_change(cx.listener(|this, on: &bool, _, cx| {
+                            this.field_checks.description = *on;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(rems(0.08))
+                        .child(
+                            muted_xs(t("library.meta_fetch.field_description"), cx).font_semibold(),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .line_clamp(2)
+                                .text_xs()
+                                .text_color(c.fg)
+                                .child(d.to_owned()),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     pub(super) fn render_preview_step(
@@ -324,18 +391,14 @@ impl MetadataFetcher {
         push(
             "meta-chk-pub",
             t("library.metadata.publisher"),
-            (self.mode == FetcherMode::EditGame)
-                .then(|| bundle.publisher.clone())
-                .flatten(),
+            bundle.publisher.clone(),
             f.publisher,
             |this, on| this.field_checks.publisher = on,
         );
         push(
             "meta-chk-date",
             t("library.sideload.field.release_date"),
-            (self.mode == FetcherMode::Sideload)
-                .then(|| bundle.release_date.clone())
-                .flatten(),
+            bundle.release_date.clone(),
             f.release_date,
             |this, on| this.field_checks.release_date = on,
         );
@@ -347,19 +410,20 @@ impl MetadataFetcher {
             |this, on| this.field_checks.genres = on,
         );
         push(
-            "meta-chk-steam-link",
-            t("library.meta_fetch.link_steam"),
-            bundle.steam_app_id.map(|id| format!("#{id}")),
-            f.link_steam,
-            |this, on| this.field_checks.link_steam = on,
+            "meta-chk-series",
+            t("library.meta_fetch.field_series"),
+            bundle.series.clone(),
+            f.series,
+            |this, on| this.field_checks.series = on,
         );
         push(
-            "meta-chk-igdb-link",
-            t("library.meta_fetch.link_igdb"),
-            bundle.igdb_id.map(|id| format!("#{id}")),
-            f.link_igdb,
-            |this, on| this.field_checks.link_igdb = on,
+            "meta-chk-themes",
+            t("library.meta_fetch.field_themes"),
+            (!bundle.themes.is_empty()).then(|| bundle.themes.join(", ")),
+            f.themes,
+            |this, on| this.field_checks.themes = on,
         );
+        let desc_row = self.render_description_check(bundle, cx);
 
         let mut meta_grid = v_flex().w_full().gap_1p5();
         let mut iter = meta_rows.into_iter();
@@ -373,6 +437,9 @@ impl MetadataFetcher {
                         r.child(div().flex_1().min_w_0().child(right))
                     }),
             );
+        }
+        if let Some(desc) = desc_row {
+            meta_grid = meta_grid.child(desc);
         }
 
         let art_row = v_flex()

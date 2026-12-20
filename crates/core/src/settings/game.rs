@@ -488,6 +488,15 @@ pub struct GameSettings {
     /// game only. Irori-only.
     #[serde(rename = "iroriVndbId")]
     pub vndb_id: String,
+    /// Pinned LizardByte GameDB (IGDB) game id (`none` for no match). Irori-only.
+    #[serde(rename = "iroriGameDbId", default)]
+    pub gamedb_id: String,
+    /// Pinned LaunchBox `DatabaseID` (`none` for no match). Irori-only.
+    #[serde(rename = "iroriLaunchBoxId", default)]
+    pub launchbox_id: String,
+    /// Pinned Lutris game slug (`none` for no match). Irori-only.
+    #[serde(rename = "iroriLutrisSlug", default)]
+    pub lutris_slug: String,
     /// The Steam app the game is linked to, when the user chose one, or
     /// `none` for none: Steam's tags, store details, ProtonDB and the
     /// achievements read from game files follow it, and umu names the game
@@ -766,6 +775,9 @@ impl Default for GameSettings {
             hltb_id: String::new(),
             igdb_id: String::new(),
             vndb_id: String::new(),
+            gamedb_id: String::new(),
+            launchbox_id: String::new(),
+            lutris_slug: String::new(),
             steam_app_id: String::new(),
             umu_id: String::new(),
             replay: ReplaySettings::default(),

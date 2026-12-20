@@ -23,8 +23,10 @@ const ABOUT_CLAMP_REM: f32 = 10.;
 
 impl GamePage {
     fn has_description_or_body(&self, game: &GameInfo, cx: &Context<Self>) -> bool {
+        let viewer = irori_ui::models(cx).settings.read(cx).app.ui.viewer_mode;
         self.description_text(game, false).is_some()
             || matches!(self.extra, Load::Loading | Load::Failed(_))
+            || (!viewer && matches!(self.extra, Load::Ready(_)))
             || crate::redmod::applies(game, cx)
             || crate::recomp_setup::render_game_page_card(&self.id, cx).is_some()
     }

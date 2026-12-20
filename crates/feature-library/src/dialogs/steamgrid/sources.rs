@@ -3,7 +3,9 @@
 
 use gpui_kit::SharedString;
 use irori_emulation::launchbox::LaunchBoxGame;
+use irori_extras::gamedb::GameDbGame;
 use irori_extras::igdb::{IgdbGame, ImageSize, image_url};
+use irori_extras::lutris::LutrisGame;
 use irori_extras::steamgrid::{ImageFilter, SgdbGame, SgdbImage};
 use irori_extras::vndb::VndbNovel;
 use irori_extras::wiki::SteamArtMatch;
@@ -87,10 +89,14 @@ pub enum ArtSource {
     All,
     /// Public Steam Store search + official CDN (free, no API key needed).
     Steam,
+    /// LizardByte GameDB (keyless PC IGDB mirror).
+    GameDb,
     SteamGridDb,
     Igdb,
-    /// LaunchBox's box art, for a ROM's cover.
+    /// LaunchBox box art, Clear Logos, and fanart (ROMs and PC/DOS).
     LaunchBox,
+    /// Lutris keyless game catalogue.
+    Lutris,
     /// VNDB's visual novels, searched on their own.
     Vndb,
     /// Explicit on-demand web image search (DuckDuckGo -> Bing -> Google).
@@ -103,9 +109,11 @@ impl ArtSource {
         match self {
             ArtSource::All => t("library.art.source_all"),
             ArtSource::Steam => "Steam".into(),
+            ArtSource::GameDb => t("library.art.source.gamedb"),
             ArtSource::SteamGridDb => "SteamGridDB".into(),
             ArtSource::Igdb => "IGDB".into(),
             ArtSource::LaunchBox => irori_extras::launchbox::SOURCE_NAME.into(),
+            ArtSource::Lutris => t("library.art.source.lutris"),
             ArtSource::Vndb => "VNDB".into(),
             ArtSource::Web => t("library.art.source_web"),
         }
@@ -116,9 +124,11 @@ impl ArtSource {
         match self {
             ArtSource::All => "all",
             ArtSource::Steam => "steam",
+            ArtSource::GameDb => "gamedb",
             ArtSource::SteamGridDb => "sgdb",
             ArtSource::Igdb => "igdb",
             ArtSource::LaunchBox => "launchbox",
+            ArtSource::Lutris => "lutris",
             ArtSource::Vndb => "vndb",
             ArtSource::Web => "web",
         }
@@ -192,34 +202,89 @@ pub fn steam_images(kind: ArtKind, m: &SteamArtMatch) -> Vec<SgdbImage> {
     }
 }
 
-/// A LaunchBox game's boxes as pictures, with each one's caption (its
-/// region, as LaunchBox names it).
-pub fn launchbox_images(game: &LaunchBoxGame) -> Vec<(Found, SharedString)> {
-    game.boxes
-        .iter()
-        .map(|art| {
-            let url = art.url();
-            let found = Found {
-                source: ArtSource::LaunchBox,
-                image: SgdbImage {
-                    id: u64::from(game.id),
-                    thumb: url.clone(),
-                    url,
-                    width: None,
-                    height: None,
-                },
-            };
-            let caption = match (&art.region, art.reconstructed) {
-                (Some(region), false) => region.clone().into(),
-                (Some(region), true) => {
-                    t_args("library.art.launchbox.reconstructed", &[("region", region)])
-                }
-                (None, false) => t("library.art.launchbox.no_region"),
-                (None, true) => t("library.art.launchbox.reconstructed_no_region"),
-            };
-            (found, caption)
-        })
-        .collect()
+/// A LaunchBox game's pictures for `kind`: boxes for covers, Clear Logo for
+/// logos, and fanart for backgrounds.
+pub fn launchbox_images(kind: ArtKind, game: &LaunchBoxGame) -> Vec<(Found, SharedString)> {
+    let make = |url: String| Found {
+        source: ArtSource::LaunchBox,
+        image: SgdbImage {
+            id: u64::from(game.id),
+            thumb: url.clone(),
+            url,
+            width: None,
+            height: None,
+        },
+    };
+    match kind {
+        ArtKind::Cover => game
+            .boxes
+            .iter()
+            .map(|art| {
+                let caption = match (&art.region, art.reconstructed) {
+                    (Some(region), false) => region.clone().into(),
+                    (Some(region), true) => {
+                        t_args("library.art.launchbox.reconstructed", &[("region", region)])
+                    }
+                    (None, false) => t("library.art.launchbox.no_region"),
+                    (None, true) => t("library.art.launchbox.reconstructed_no_region"),
+                };
+                (make(art.url()), caption)
+            })
+            .collect(),
+        ArtKind::Logo => game
+            .logo_url()
+            .into_iter()
+            .map(|url| (make(url), t("library.art.launchbox.clear_logo")))
+            .collect(),
+        ArtKind::Background => game
+            .fanart_url()
+            .into_iter()
+            .map(|url| (make(url), t("library.art.launchbox.fanart")))
+            .collect(),
+        ArtKind::Square | ArtKind::Wide | ArtKind::Icon => Vec::new(),
+    }
+}
+
+/// LizardByte GameDB images of `game` for `kind`: cover or artworks/screenshots.
+pub fn gamedb_images(kind: ArtKind, game: &GameDbGame) -> Vec<SgdbImage> {
+    let img = |url: &str| SgdbImage {
+        id: game.id,
+        url: url.to_owned(),
+        thumb: url.to_owned(),
+        width: None,
+        height: None,
+    };
+    match kind {
+        ArtKind::Cover => game
+            .cover_url(ImageSize::CoverBig)
+            .into_iter()
+            .map(|u| img(&u))
+            .collect(),
+        ArtKind::Background => game
+            .artworks
+            .iter()
+            .chain(&game.screenshots)
+            .filter_map(|id| image_url(id, ImageSize::FullHD))
+            .map(|u| img(&u))
+            .collect(),
+        ArtKind::Square | ArtKind::Wide | ArtKind::Logo | ArtKind::Icon => Vec::new(),
+    }
+}
+
+/// Lutris images of `game` for `kind`: cover or background.
+pub fn lutris_images(kind: ArtKind, id: u64, game: &LutrisGame) -> Vec<SgdbImage> {
+    let img = |url: &str| SgdbImage {
+        id,
+        url: url.to_owned(),
+        thumb: url.to_owned(),
+        width: None,
+        height: None,
+    };
+    match kind {
+        ArtKind::Cover => game.cover_url.iter().map(|u| img(u)).collect(),
+        ArtKind::Background => game.background_url.iter().map(|u| img(u)).collect(),
+        ArtKind::Square | ArtKind::Wide | ArtKind::Logo | ArtKind::Icon => Vec::new(),
+    }
 }
 
 /// VNDB's images of `novel` for `kind`: its cover, or its screenshots as

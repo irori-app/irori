@@ -440,6 +440,44 @@ fn steam_sync_collections_defaults_off_and_round_trips() {
 }
 
 #[test]
+fn keyless_metadata_fallbacks_default_on_and_pins_round_trip() {
+    let defaults = AppSettings::default();
+    assert!(defaults.gamedb);
+    assert!(defaults.lutris);
+    assert!(defaults.wikipedia);
+
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(legacy.gamedb);
+    assert!(legacy.lutris);
+    assert!(legacy.wikipedia);
+
+    let disabled: AppSettings =
+        serde_json::from_str(r#"{"iroriGameDb":false,"iroriLutris":false,"iroriWikipedia":false}"#)
+            .expect("disabled metadata flags parse");
+    assert!(!disabled.gamedb);
+    assert!(!disabled.lutris);
+    assert!(!disabled.wikipedia);
+
+    let game: GameSettings = serde_json::from_str(
+        r#"{"iroriGameDbId":"1942","iroriLaunchBoxId":"42","iroriLutrisSlug":"portal-2"}"#,
+    )
+    .expect("source pins parse");
+    assert_eq!(game.gamedb_id, "1942");
+    assert_eq!(game.launchbox_id, "42");
+    assert_eq!(game.lutris_slug, "portal-2");
+
+    let serialized_app = serde_json::to_value(&disabled).expect("app serializes");
+    assert_eq!(serialized_app["iroriGameDb"], false);
+    assert_eq!(serialized_app["iroriLutris"], false);
+    assert_eq!(serialized_app["iroriWikipedia"], false);
+
+    let serialized_game = serde_json::to_value(&game).expect("game serializes");
+    assert_eq!(serialized_game["iroriGameDbId"], "1942");
+    assert_eq!(serialized_game["iroriLaunchBoxId"], "42");
+    assert_eq!(serialized_game["iroriLutrisSlug"], "portal-2");
+}
+
+#[test]
 fn a_click_opens_the_drawer_unless_turned_off() {
     assert!(UiPrefs::default().library_open_details_on_select);
     let ui: UiPrefs = serde_json::from_str(r#"{"libraryOpenDetailsOnSelect":false}"#).unwrap();

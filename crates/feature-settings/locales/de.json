@@ -690,8 +690,8 @@
   "settings.field.language.label": "Spielsprache",
   "settings.field.language.placeholder": "Sprache der Oberfläche",
   "settings.field.language.tip": "Überschreibt die Spielsprache, sofern Store oder Runner dies unterstützen (z. B. pt-BR oder en-US). Leer lassen für die Sprache von Irori.",
-  "settings.field.launchbox.label": "LaunchBox-ROM-Cover",
-  "settings.field.launchbox.tip": "Lädt die Spieleliste der LaunchBox Games Database (ca. 110 MB) herunter und aktualisiert sie wöchentlich, solange deine ROM-Bibliothek Spiele enthält.",
+  "settings.field.launchbox.label": "LaunchBox-Datenbank",
+  "settings.field.launchbox.tip": "Offline-Datenbank (~110 MB) für Details, Cover, Logos und Screenshots von ROMs und Retro-PC-Spielen.",
   "settings.field.launcher_args.label": "Spielargumente",
   "settings.field.launcher_args.tip": "Zusätzliche Parameter, die beim Start an die Spiel-Datei angehängt werden (etwa -novid, -skipintro oder -dx11).",
   "settings.field.launchers_rescan.label": "Externe Launcher scannen (Min.)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Vorhandene Wine-Präfixe ersetzen?",
   "settings.backup.restore_confirm_prefixes_description": "Das Wiederherstellen enthaltener Wine-Präfixe ersetzt vorhandene Präfix-Ordner an diesen Pfaden im Hintergrund. Aktive Präfixe werden übersprungen.",
   "settings.backup.prefixes_restore_started_title": "Wine-Präfixe werden wiederhergestellt",
-  "settings.backup.prefixes_restore_started": "Fortschritt verfolgen oder unter Downloads abbrechen."
+  "settings.backup.prefixes_restore_started": "Fortschritt verfolgen oder unter Downloads abbrechen.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Ergänzt fehlende Beschreibungen, Details und Artworks für PC-Spiele beim Öffnen eines Spiels.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Ergänzt fehlende Beschreibungen, Genres und Artworks beim Öffnen eines Spiels.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Lokalisierte Kurzbeschreibung als letzte Reserve, wenn keine andere Quelle eine bietet.",
+  "settings.launchbox.download": "Herunterladen (~110 MB)"
 }
