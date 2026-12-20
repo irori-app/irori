@@ -15,7 +15,8 @@ finish-args:
   - --share=ipc
   - --share=network
   - --socket=wayland
-  - --socket=fallback-x11
+  # Wine/Proton games and third-party Windows launchers require XWayland on Wayland sessions.
+  - --socket=x11
   - --socket=pulseaudio
   # GPUs and controllers
   - --device=dri

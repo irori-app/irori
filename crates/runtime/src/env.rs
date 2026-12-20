@@ -151,6 +151,44 @@ pub fn apply_fps_limit(env: &mut EnvMap, gs: &GameSettings, host: &HostEnv, incl
 mod env_steam;
 pub use env_steam::proton_display_and_upscaler_env;
 
+/// Apply Proton Wayland and HDR variables unless explicitly overridden in
+/// `gs.environment_options`.
+pub(crate) fn apply_proton_wayland_env(
+    env: &mut EnvMap,
+    gs: &GameSettings,
+    gamescope_active: bool,
+) {
+    if !gs.enable_wine_wayland || gamescope_active {
+        return;
+    }
+    let user_var = |key: &str| gs.environment_options.iter().rfind(|v| v.key.trim() == key);
+    let user_wayland = user_var("PROTON_ENABLE_WAYLAND");
+    let user_disabled_wayland = user_wayland.is_some_and(|v| {
+        let val = strip_quotes(v.value.trim());
+        val.is_empty() || val == "0" || val.eq_ignore_ascii_case("false")
+    });
+    if user_wayland.is_none() {
+        env.insert("PROTON_ENABLE_WAYLAND".into(), "1".into());
+    }
+    if gs.enable_hdr && !user_disabled_wayland && user_var("PROTON_ENABLE_HDR").is_none() {
+        env.insert("PROTON_ENABLE_HDR".into(), "1".into());
+    }
+}
+
+/// Apply Wine Wayland (`DISPLAY=""`) and `DXVK_HDR` unless explicitly
+/// overridden in `gs.environment_options`.
+fn apply_wine_wayland_env(env: &mut EnvMap, gs: &GameSettings) {
+    let user_var = |key: &str| gs.environment_options.iter().rfind(|v| v.key.trim() == key);
+    let user_display = user_var("DISPLAY");
+    let user_forced_x11 = user_display.is_some_and(|v| !strip_quotes(v.value.trim()).is_empty());
+    if user_display.is_none() {
+        env.insert("DISPLAY".into(), String::new());
+    }
+    if gs.enable_hdr && !user_forced_x11 && user_var("DXVK_HDR").is_none() {
+        env.insert("DXVK_HDR".into(), "1".into());
+    }
+}
+
 /// Insert every variable of `top` into `base`, overwriting existing keys.
 pub fn layer(base: &mut EnvMap, top: EnvMap) {
     base.extend(top);
@@ -532,21 +570,6 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
     if !gs.ntsync {
         set("PROTON_NO_NTSYNC", "1");
     }
-    // Gamescope gives its children an X server and no Wayland socket, so
-    // Wine's Wayland driver would leave gamescope's window empty.
-    if gs.enable_wine_wayland && !crate::wrappers::gamescope_enabled(&gs.gamescope) {
-        if proton {
-            set("PROTON_ENABLE_WAYLAND", "1");
-            if gs.enable_hdr {
-                set("PROTON_ENABLE_HDR", "1");
-            }
-        } else {
-            set("DISPLAY", "");
-            if gs.enable_hdr {
-                set("DXVK_HDR", "1");
-            }
-        }
-    }
     if proton && gs.proton_prefer_sdl {
         set("PROTON_PREFER_SDL", "1");
     }
@@ -690,6 +713,15 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
             input.wine.name
         );
         set("SteamVirtualGamepadInfo", "");
+    }
+    // Gamescope gives its children an X server and no Wayland socket, so
+    // Wine's Wayland driver would leave gamescope's window empty.
+    if gs.enable_wine_wayland && !crate::wrappers::gamescope_enabled(&gs.gamescope) {
+        if proton {
+            apply_proton_wayland_env(&mut env, gs, false);
+        } else {
+            apply_wine_wayland_env(&mut env, gs);
+        }
     }
     apply_fps_limit(&mut env, gs, input.host, true);
     env
