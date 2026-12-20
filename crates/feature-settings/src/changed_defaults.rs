@@ -154,6 +154,7 @@ pub(crate) fn hud_changed(app: &AppSettings) -> bool {
         irori_core::HudBackend::MetalHud => {
             app.hud.mode == irori_core::GlobalHudMode::IroriProfile || app.game.show_fps
         }
+        irori_core::HudBackend::Rtss => app.hud.mode == irori_core::GlobalHudMode::IroriProfile,
     }
 }
 

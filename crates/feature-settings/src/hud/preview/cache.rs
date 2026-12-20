@@ -3,8 +3,8 @@
 use gpui_kit::{Hsla, SharedString, rgb};
 use irori_core::hud::{sanitize_hex6, sanitize_hud_label, truncate_hud_label};
 use irori_core::{
-    HudOrientation, HudPosition, HudPreset, MangoHudProfile, MetalHudAlignment, MetalHudSettings,
-    ThemeHudColors,
+    HudBackend, HudOrientation, HudPosition, HudPreset, MangoHudProfile, MetalHudAlignment,
+    MetalHudSettings, ThemeHudColors,
 };
 use irori_runtime::hud::hardware_linux::{
     LinuxHudEnv, default_gpu_short_label, default_gpu_vendor,
@@ -175,12 +175,40 @@ fn fps_value_color(sim_fps: u32, profile: &MangoHudProfile, text: Hsla) -> Hsla 
     hex_to_hsla(hex, hex, 1.0)
 }
 
+fn build_preview_extras(
+    is_rtss: bool,
+    p: &MangoHudProfile,
+    text: Hsla,
+    gpu: Hsla,
+    battery: Hsla,
+    accent: Hsla,
+) -> Vec<PreviewCell> {
+    [
+        (p.resolution, "2560x1440", text),
+        (p.refresh_rate, "144Hz", text),
+        (!is_rtss && p.wine, "Proton 9.0", accent),
+        (!is_rtss && p.winesync, "NTSYNC", accent),
+        (!is_rtss && p.fsr, "FSR ON", gpu),
+        (p.hdr, "HDR ON", accent),
+        (!is_rtss && p.gamemode, "GAMEMODE ON", gpu),
+        (p.throttling_status, "THR: NO", text),
+        (p.device_battery, "BAT 82% · 18.4W", battery),
+        (p.gamepad_battery, "PAD 85%", battery),
+    ]
+    .into_iter()
+    .filter(|&(on, _, _)| on)
+    .map(|(_, txt, col)| PreviewCell::plain(txt, col))
+    .collect()
+}
+
 pub(super) fn build_cache(
+    backend: HudBackend,
     p: &MangoHudProfile,
     metal: &MetalHudSettings,
     env: &LinuxHudEnv,
     theme_colors: &ThemeHudColors,
 ) -> CachedPreview {
+    let is_rtss = backend == HudBackend::Rtss;
     let ctx = ConfRenderContext {
         gpu_vendor: default_gpu_vendor(&p.gpu_selection, &env.gpus),
         cpu_vendor: env.cpu_vendor,
@@ -305,7 +333,7 @@ pub(super) fn build_cache(
         );
     }
 
-    if p.fps || p.frametime || p.present_mode {
+    if p.fps || p.frametime || (!is_rtss && p.present_mode) {
         let mut cells = Vec::new();
         if p.fps {
             cells.push(PreviewCell::with_unit(fps_num.clone(), "FPS", fps_color));
@@ -313,11 +341,17 @@ pub(super) fn build_cache(
         if p.frametime {
             cells.push(PreviewCell::with_unit(ms_num, "ms", text));
         }
-        if p.present_mode {
+        if !is_rtss && p.present_mode {
             cells.push(PreviewCell::plain("Mailbox", text));
         }
         s.push(
-            if p.fps_use_label { "FPS" } else { "VULKAN" },
+            if p.fps_use_label {
+                "FPS"
+            } else if is_rtss {
+                "D3D12"
+            } else {
+                "VULKAN"
+            },
             engine,
             cells,
         );
@@ -348,22 +382,7 @@ pub(super) fn build_cache(
         });
     }
 
-    let extras: Vec<PreviewCell> = [
-        (p.resolution, "2560x1440", text),
-        (p.refresh_rate, "144Hz", text),
-        (p.wine, "Proton 9.0", accent),
-        (p.winesync, "NTSYNC", accent),
-        (p.fsr, "FSR ON", gpu),
-        (p.hdr, "HDR ON", accent),
-        (p.gamemode, "GAMEMODE ON", gpu),
-        (p.throttling_status, "THR: NO", text),
-        (p.device_battery, "BAT 82% · 18.4W", battery),
-        (p.gamepad_battery, "PAD 85%", battery),
-    ]
-    .into_iter()
-    .filter(|&(on, _, _)| on)
-    .map(|(_, txt, col)| PreviewCell::plain(txt, col))
-    .collect();
+    let extras = build_preview_extras(is_rtss, p, text, gpu, battery, accent);
 
     let minimal_fps_only = p.is_minimal_fps_only();
     let show_frametime_graph = p.frame_timing && !minimal_fps_only;

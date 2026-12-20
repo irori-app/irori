@@ -1,7 +1,9 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Selectable as _, Sizable as _, Size, StyledExt as _, h_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, Size, StyledExt as _, h_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, Hsla, InteractiveElement as _, IntoElement as _,
@@ -10,6 +12,8 @@ use gpui_kit::{
 };
 use irori_ui::components::{CAPSULE_RADIUS, CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
 
 /// Two-line tooltip combining a localized title and its help description.
@@ -17,16 +21,39 @@ pub(in crate::hud::panel) fn metric_tip(name_key: &str, help_key: &str) -> Share
     SharedString::from(format!("{}\n{}", t(name_key), t(help_key)))
 }
 
+pub(in crate::hud::panel) fn active_accent_variant(cx: &App) -> ButtonCustomVariant {
+    let theme = cx.theme();
+    let primary = theme.primary;
+    let active_fg = legible(
+        primary,
+        &[theme.background, theme.secondary],
+        TEXT_CONTRAST,
+        cx,
+    );
+    ButtonCustomVariant::new(cx)
+        .color(primary.opacity(0.18))
+        .foreground(active_fg)
+        .hover(primary.opacity(0.26))
+        .active(primary.opacity(0.32))
+}
+
 pub(in crate::hud::panel) fn choice_button(
     id: &'static str,
     label: SharedString,
     active: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
 ) -> Button {
-    Button::new(id)
-        .outline()
-        .selected(active)
-        .small()
+    let btn = if active {
+        Button::new(id)
+            .custom(active_accent_variant(cx))
+            .border_1()
+            .border_color(cx.theme().primary)
+            .selected(true)
+    } else {
+        Button::new(id).outline()
+    };
+    btn.small()
         .rounded(CAPSULE_RADIUS)
         .label(label)
         .on_click(on_click)
@@ -38,10 +65,56 @@ pub(in crate::hud::panel) fn metric_chip(
     help: SharedString,
     active: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Button {
-    choice_button(id, label, active, on_click)
-        .when(active, |b| b.icon(IconName::Check))
-        .tooltip(help)
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let primary = theme.primary;
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+    let hover_bg = theme.secondary_hover;
+    let inactive_border = hairline_strong(cx);
+    let active_fg = legible(
+        primary,
+        &[theme.background, theme.secondary],
+        TEXT_CONTRAST,
+        cx,
+    );
+
+    h_flex()
+        .id(id)
+        .keyboard_focusable(cx)
+        .max_w_full()
+        .h_7()
+        .px_2p5()
+        .gap_1p5()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .text_xs()
+        .cursor_pointer()
+        .when(active, |el| {
+            el.border_color(primary)
+                .bg(primary.opacity(0.18))
+                .text_color(active_fg)
+                .font_semibold()
+                .hover(move |s| s.bg(primary.opacity(0.26)))
+                .child(
+                    Icon::new(IconName::Check)
+                        .xsmall()
+                        .flex_shrink_0()
+                        .text_color(active_fg),
+                )
+        })
+        .when(!active, |el| {
+            el.border_color(inactive_border)
+                .text_color(muted)
+                .font_medium()
+                .hover(move |s| s.bg(hover_bg).text_color(fg))
+        })
+        .child(div().min_w_0().truncate().child(label))
+        .tooltip(move |window, cx| Tooltip::new(help.clone()).build(window, cx))
+        .on_click(on_click)
+        .into_any_element()
 }
 
 pub(in crate::hud::panel) fn locked_metric_chip(

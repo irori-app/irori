@@ -96,9 +96,9 @@ fn search_matches_labels_keywords_and_tags() {
         fps.contains(&"gamescope.fpsLimiterNoFocus"),
         cfg!(target_os = "linux")
     );
-    // `enableDXVKFpsLimit` is supported on Linux and macOS and carries the
-    // `gamescope`/`fps` keywords.
-    assert_eq!(fps.contains(&"enableDXVKFpsLimit"), !cfg!(windows));
+    // `enableDXVKFpsLimit` is supported on Linux, macOS, and Windows (RTSS)
+    // and carries the `gamescope`/`fps` keywords.
+    assert!(fps.contains(&"enableDXVKFpsLimit"));
     assert!(paths("   ").is_empty());
     assert!(paths("no such setting").is_empty());
 }
@@ -180,9 +180,18 @@ fn gpu_options_live_in_the_graphics_section() {
         FieldSection::Artwork
     );
     let paths = |q: &str| search(q).map(|f| f.path).collect::<Vec<_>>();
-    assert!(paths("frame generation").contains(&"iroriLsfg.enabled"));
-    assert!(paths("frame generation").contains(&"iroriSmoothMotion"));
-    assert!(paths("lossless").contains(&"iroriLsfg.multiplier"));
+    assert_eq!(
+        paths("frame generation").contains(&"iroriLsfg.enabled"),
+        cfg!(target_os = "linux")
+    );
+    assert_eq!(
+        paths("frame generation").contains(&"iroriSmoothMotion"),
+        cfg!(target_os = "linux")
+    );
+    assert_eq!(
+        paths("lossless").contains(&"iroriLsfg.multiplier"),
+        cfg!(target_os = "linux")
+    );
     // Each system shows one of the two card choosers.
     assert!(find("iroriGpu").unwrap().matches("graphics card"));
     let windows = find("iroriWindowsGpu").unwrap();
@@ -191,7 +200,7 @@ fn gpu_options_live_in_the_graphics_section() {
         paths("graphics card").contains(&"iroriWindowsGpu"),
         cfg!(windows)
     );
-    assert_eq!(windows.section, FieldSection::Gpu);
+    assert_eq!(windows.section, FieldSection::Launch);
     assert_eq!(windows.scope, Scope::Shared);
     assert_eq!(windows.supported_on_host(), cfg!(windows));
     assert_eq!(
@@ -506,11 +515,15 @@ fn steam_games_keep_only_what_irori_does_around_the_launch() {
         "useGameMode",
         "iroriGpu",
         "gamescope.iroriEnabled",
-        "enableDXVKFpsLimit",
         "enableWineWayland",
     ] {
         assert_eq!(applies(path), cfg!(target_os = "linux"), "{path}");
     }
+    assert_eq!(
+        applies("enableDXVKFpsLimit"),
+        cfg!(any(target_os = "linux", target_os = "windows")),
+        "enableDXVKFpsLimit"
+    );
     for path in [
         "wineVersion",
         "enviromentOptions",
@@ -552,7 +565,11 @@ fn performance_hud_and_legacy_overlay_visibility() {
     assert!(hud.applies_to_steam());
     assert_eq!(
         hud.supported_on_host(),
-        cfg!(any(target_os = "linux", target_os = "macos"))
+        cfg!(any(
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "windows"
+        ))
     );
 
     let legacy_mango = find("showMangohud").expect("showMangohud");
@@ -587,10 +604,7 @@ fn search_matches_tooltip_copy() {
     assert!(search("voice calls").any(|f| f.path == "maxDownloadSpeed"));
     assert!(search("stale metadata").any(|f| f.path == "iroriArtCacheLimit"));
     assert!(search("community covers").any(|f| f.path == "steamGridDbApiKey"));
-    assert_eq!(
-        search("laptop fans").any(|f| f.path == "enableDXVKFpsLimit"),
-        !cfg!(windows)
-    );
+    assert!(search("laptop fans").any(|f| f.path == "enableDXVKFpsLimit"));
 }
 
 #[test]

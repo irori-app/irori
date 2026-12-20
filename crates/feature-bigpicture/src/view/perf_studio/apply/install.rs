@@ -18,6 +18,38 @@ fn set_err_toast(st: &mut PerfStudioState, err: anyhow::Error) {
 }
 
 impl BigPictureView {
+    pub(crate) fn install_perf_rtss(&mut self, cx: &mut Context<Self>) {
+        let b = irori_ui::backend(cx);
+        self.spawn_perf_install(
+            t_args("bigpicture.perf.installing", &[("name", "RTSS")]),
+            |_| {},
+            async move {
+                let res = b
+                    .install_or_update_rtss(
+                        CancellationToken::new(),
+                        irori_core::install::ignore_progress(),
+                    )
+                    .await;
+                let status = b.rtss_status();
+                (res, status)
+            },
+            |_, st, (res, status), _| {
+                st.rtss_status = status;
+                match res {
+                    Ok(ver) => st.set_toast(
+                        t_args(
+                            "bigpicture.perf.installed_ok",
+                            &[("name", "RTSS"), ("ver", ver.as_str())],
+                        ),
+                        false,
+                    ),
+                    Err(err) => set_err_toast(st, err),
+                }
+            },
+            cx,
+        );
+    }
+
     fn spawn_perf_install<T: Send + 'static>(
         &mut self,
         busy_label: SharedString,

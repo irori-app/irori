@@ -1,9 +1,10 @@
 use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, IntoElement as _, ParentElement as _, Styled as _, div, rems,
+    AnyElement, Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
+    rems,
 };
-use irori_core::MangoHudProfile;
+use irori_core::{HudBackend, MangoHudProfile};
 use irori_ui::components::{CapsuleBtn, divided_stack};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
@@ -19,6 +20,7 @@ enum MetricGate {
     GpuLocked,
     CpuLocked,
     Wine,
+    MangoHudOnly,
     DeviceBattery,
 }
 
@@ -190,6 +192,7 @@ impl Metric {
             Self::GpuStats => MetricGate::GpuLocked,
             Self::CpuStats => MetricGate::CpuLocked,
             Self::Wine | Self::Winesync => MetricGate::Wine,
+            Self::PresentMode | Self::Gamemode | Self::Fsr => MetricGate::MangoHudOnly,
             Self::DeviceBattery => MetricGate::DeviceBattery,
             _ => MetricGate::Always,
         }
@@ -348,9 +351,16 @@ const BAND_SPECS: [BandSpec; 4] = {
     ]
 };
 
-fn gate_allows(gate: MetricGate, show_wine: bool, show_battery: bool, fallback: bool) -> bool {
+fn gate_allows(
+    gate: MetricGate,
+    show_wine: bool,
+    show_battery: bool,
+    is_rtss: bool,
+    fallback: bool,
+) -> bool {
     match gate {
-        MetricGate::Wine => show_wine || fallback,
+        MetricGate::Wine => !is_rtss && (show_wine || fallback),
+        MetricGate::MangoHudOnly => !is_rtss,
         MetricGate::DeviceBattery => show_battery || fallback,
         _ => true,
     }
@@ -360,13 +370,14 @@ pub(super) fn compute_band_counts(
     profile: &MangoHudProfile,
     show_wine: bool,
     has_battery: bool,
+    is_rtss: bool,
 ) -> [(usize, usize); 4] {
     std::array::from_fn(|ix| {
         let (_, _, _, chips, footer) = BAND_SPECS[ix];
         let (mut on, mut total) = (0usize, 0usize);
         for &m in chips.iter().chain(footer.iter()) {
             let active = m.get(profile);
-            if !gate_allows(m.gate(), show_wine, has_battery, active) {
+            if !gate_allows(m.gate(), show_wine, has_battery, is_rtss, active) {
                 continue;
             }
             total += 1;
@@ -387,10 +398,11 @@ fn set_band_metrics(
     on: bool,
     show_wine: bool,
     show_battery: bool,
+    is_rtss: bool,
 ) {
     let before = profile.custom_snapshot();
     for &m in band.3.iter().chain(band.4.iter()) {
-        if gate_allows(m.gate(), show_wine, show_battery, !on) {
+        if gate_allows(m.gate(), show_wine, show_battery, is_rtss, !on) {
             m.set(profile, on);
         }
     }
@@ -405,6 +417,7 @@ impl HudPanel {
         metrics: &'static [Metric],
         show_wine: bool,
         show_battery: bool,
+        is_rtss: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let profile = self.active_mangohud();
@@ -418,7 +431,8 @@ impl HudPanel {
                 let active = m.get(profile);
                 let label = t(m.label_key());
                 match m.gate() {
-                    MetricGate::Wine if !(show_wine || active) => return None,
+                    MetricGate::Wine if is_rtss || !(show_wine || active) => return None,
+                    MetricGate::MangoHudOnly if is_rtss => return None,
                     MetricGate::DeviceBattery if !show_battery => return None,
                     MetricGate::GpuLocked if gpu_locked => {
                         return Some(locked_metric_chip(
@@ -438,11 +452,16 @@ impl HudPanel {
                     }
                     _ => {}
                 }
+                let mut tip = metric_tip(full_key, m.help_key());
+                if is_rtss && matches!(m, Metric::CpuTemp | Metric::CpuPower) {
+                    tip =
+                        SharedString::from(format!("{tip}\n{}", t("settings.hud.rtss.hwinfo_tip")));
+                }
                 Some(
                     metric_chip(
                         id,
                         label,
-                        metric_tip(full_key, m.help_key()),
+                        tip,
                         active,
                         cx.listener(move |this, _, w, cx| {
                             this.edit_mangohud(w, cx, |p| {
@@ -450,6 +469,7 @@ impl HudPanel {
                                 p.mark_custom();
                             });
                         }),
+                        cx,
                     )
                     .into_any_element(),
                 )
@@ -462,6 +482,7 @@ impl HudPanel {
         spec: &'static BandSpec,
         show_wine: bool,
         show_battery: bool,
+        is_rtss: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
@@ -471,7 +492,7 @@ impl HudPanel {
             disabled,
             on_click: Some(Box::new(cx.listener(move |this, _, w, cx| {
                 this.edit_mangohud(w, cx, |p| {
-                    set_band_metrics(p, spec, on, show_wine, show_battery)
+                    set_band_metrics(p, spec, on, show_wine, show_battery, is_rtss)
                 });
             }))),
             ..CapsuleBtn::ghost(id, t(key))
@@ -530,7 +551,7 @@ impl HudPanel {
             .child(title_group)
             .child(actions);
 
-        let footer = (!spec.4.is_empty()).then(|| {
+        let footer = (!spec.4.is_empty() && !is_rtss).then(|| {
             let gs_label = h_flex()
                 .items_center()
                 .gap_1()
@@ -551,8 +572,15 @@ impl HudPanel {
                 .border_color(c.hairline)
                 .gap_1p5()
                 .child(gs_label)
-                .child(self.render_metric_chips(spec.4, show_wine, show_battery, cx))
+                .child(self.render_metric_chips(spec.4, show_wine, show_battery, is_rtss, cx))
         });
+
+        let main_chips = if is_rtss && !spec.4.is_empty() {
+            self.render_metric_chips(spec.3, show_wine, show_battery, true, cx)
+                .child(self.render_metric_chips(spec.4, show_wine, show_battery, true, cx))
+        } else {
+            self.render_metric_chips(spec.3, show_wine, show_battery, is_rtss, cx)
+        };
 
         v_flex()
             .w_full()
@@ -561,25 +589,27 @@ impl HudPanel {
             .py_3()
             .gap_2p5()
             .child(header)
-            .child(self.render_metric_chips(spec.3, show_wine, show_battery, cx))
+            .child(main_chips)
             .when_some(footer, |col, extra| col.child(extra))
             .into_any_element()
     }
 
     pub(super) fn render_metrics_tab(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = self.active_mangohud();
-        let show_wine = !matches!(
-            self.scope,
-            HudPanelScope::PerGame {
-                is_native_linux: true,
-                ..
-            }
-        );
+        let is_rtss = self.backend == HudBackend::Rtss;
+        let show_wine = !is_rtss
+            && !matches!(
+                self.scope,
+                HudPanelScope::PerGame {
+                    is_native_linux: true,
+                    ..
+                }
+            );
         let show_battery = self.env.has_battery || p.device_battery;
         let bands: Vec<AnyElement> = BAND_SPECS
             .iter()
             .enumerate()
-            .map(|(ix, spec)| self.render_band_card(ix, spec, show_wine, show_battery, cx))
+            .map(|(ix, spec)| self.render_band_card(ix, spec, show_wine, show_battery, is_rtss, cx))
             .collect();
 
         if wide {

@@ -247,13 +247,13 @@ fn graphics_and_artwork_tabs_draw_and_store_nested_values(cx: &mut TestAppContex
     let backend = cx.update(|cx| irori_ui::backend(cx));
     cx.update(|cx| {
         form.update(cx, |f, cx| f.set_sections(vec![FieldSection::Gpu], cx));
-        // GPU/Display options show on Linux and Windows (frame generation moved
-        // to its dedicated panel for per-game settings; macOS has no per-game
-        // GPU selector fields).
-        if cfg!(target_os = "macos") {
-            assert_eq!(form.read(cx).visible_count(), 0);
-        } else {
+        // GPU/Display options show on Linux only (frame generation moved to its
+        // dedicated panel; Windows per-game GPU fields live under Launch; macOS
+        // has no per-game GPU selector fields).
+        if cfg!(target_os = "linux") {
             assert!(form.read(cx).visible_count() >= 2);
+        } else {
+            assert_eq!(form.read(cx).visible_count(), 0);
         }
         form.update(cx, |f, cx| f.set_query("cover background logo", cx));
         assert_eq!(form.read(cx).visible_count(), 1);
@@ -431,10 +431,8 @@ fn steam_game_settings_show_only_what_applies(cx: &mut TestAppContext) {
     .unwrap();
     let expected_perf = if cfg!(target_os = "linux") {
         GameSection::DisplayPerformance
-    } else if cfg!(target_os = "macos") {
-        GameSection::PerformanceHud
     } else {
-        first
+        GameSection::PerformanceHud
     };
     cx.update(|cx| assert_eq!(view.read(cx).section(), expected_perf, "frame-rate"));
     cx.update_window(handle, |_, window, cx| {

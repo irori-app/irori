@@ -85,6 +85,10 @@ pub(super) fn cpu_placeholder(env: &LinuxHudEnv) -> String {
 }
 
 impl HudPanel {
+    pub(super) fn is_steam(&self) -> bool {
+        matches!(self.scope, HudPanelScope::PerGame { is_steam: true, .. })
+    }
+
     pub(super) fn persist_current(&mut self, cx: &mut Context<Self>) {
         self.persist_current_with_updates(None, None, cx);
     }
@@ -152,6 +156,23 @@ impl HudPanel {
         (fps_limit_update, no_display_update): (Option<Option<u32>>, Option<bool>),
         cx: &App,
     ) {
+        if self.backend == HudBackend::Rtss {
+            match &self.scope {
+                HudPanelScope::Global => {
+                    backend(cx).schedule_global_mangohud_live(fps_limit_update, no_display_update);
+                }
+                HudPanelScope::PerGame { id, .. } => {
+                    let profile = self.active_mangohud().clone();
+                    backend(cx).schedule_game_mangohud_live(
+                        id.clone(),
+                        profile,
+                        fps_limit_update,
+                        no_display_update,
+                    );
+                }
+            }
+            return;
+        }
         if self.backend != HudBackend::MangoHud {
             return;
         }
@@ -243,8 +264,9 @@ impl HudPanel {
         }
     }
 
+    /// Whether a live HUD preview test or RTSS operation is active.
     pub(crate) fn has_active_work(&self, cx: &App) -> bool {
-        self.preview.read(cx).has_active_work()
+        self.preview.read(cx).has_active_work() || self.rtss.has_active_work()
     }
 
     pub(super) fn on_color_popover_change(
@@ -442,6 +464,7 @@ impl HudPanel {
 
         for (rec, combo) in [
             (&self.shortcut, p.toggle_hud.clone()),
+            (&self.quick_shortcut, p.toggle_hud.clone()),
             (&self.preset_shortcut, p.toggle_preset.clone()),
             (&self.logging_shortcut, p.toggle_logging.clone()),
         ] {
@@ -611,6 +634,55 @@ pub(super) fn init_label_input(
             set_input_if_changed(state, clean.clone(), w, cx);
             if clean != get(this.active_mangohud()) {
                 this.edit_mangohud(w, cx, |p| set(p, clean));
+            }
+        },
+    )
+}
+
+pub(super) fn init_fps_cap_input(
+    scope: &HudPanelScope,
+    subs: &mut Vec<Subscription>,
+    window: &mut Window,
+    cx: &mut Context<HudPanel>,
+) -> Entity<InputState> {
+    let initial = {
+        let b = backend(cx);
+        let gs = match scope {
+            HudPanelScope::PerGame { id, .. } => b.settings.game(id),
+            HudPanelScope::Global => b.settings.app().game.clone(),
+        };
+        if gs.enable_dxvk_fps_limit {
+            irori_runtime::frame_limit::parse_fps(&gs.dxvk_fps_cap)
+                .map(|v| v.to_string())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        }
+    };
+    make_committed_input(
+        "FPS".into(),
+        initial,
+        subs,
+        window,
+        cx,
+        |this, state, w, cx| {
+            let raw = state.read(cx).value().trim().to_string();
+            let next = if raw.is_empty() || raw == "0" {
+                None
+            } else {
+                irori_runtime::frame_limit::parse_fps(&raw)
+            };
+            if next.is_some() || raw.is_empty() || raw == "0" {
+                this.apply_rtss_fps_cap(next, w, cx);
+            } else {
+                let cur = this
+                    .read_rtss_fps_cap(cx)
+                    .0
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                this.syncing_controls = true;
+                state.update(cx, |s, cx| s.set_value(cur, w, cx));
+                this.syncing_controls = false;
             }
         },
     )

@@ -285,7 +285,7 @@ fn performance_and_replay_fields_split_into_separate_subtabs() {
         .collect();
     if cfg!(target_os = "linux") {
         assert_eq!(tabs, ["hud", "performance", "optiscaler", "replay"]);
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(any(target_os = "macos", target_os = "windows")) {
         assert_eq!(tabs, ["hud", "performance", "optiscaler"]);
     } else {
         assert_eq!(tabs, ["optiscaler"]);
@@ -297,7 +297,7 @@ fn performance_and_replay_fields_split_into_separate_subtabs() {
         .collect();
     if cfg!(target_os = "linux") {
         assert_eq!(without_opti, ["hud", "performance", "replay"]);
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(any(target_os = "macos", target_os = "windows")) {
         assert_eq!(without_opti, ["hud", "performance"]);
     } else {
         assert!(without_opti.is_empty());
@@ -314,7 +314,17 @@ fn performance_and_replay_fields_split_into_separate_subtabs() {
         );
     } else if cfg!(target_os = "macos") {
         assert_eq!(steam_with_opti, ["hud", "optiscaler"]);
+    } else if cfg!(target_os = "windows") {
+        assert_eq!(steam_with_opti, ["hud", "performance", "optiscaler"]);
     } else {
         assert_eq!(steam_with_opti, ["optiscaler"]);
+    }
+
+    if cfg!(windows) {
+        let default_tabs: Vec<_> = supported_defaults_tabs()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(default_tabs, ["launch"]);
     }
 }

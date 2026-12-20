@@ -5,7 +5,7 @@ use super::options::{
 use super::types::{
     Condition, CustomKind,
     FieldKind::{self, Choice, Custom, Text, Toggle},
-    FieldSection::Gpu,
+    FieldSection::{Gpu, Launch},
     FieldSpec,
     Label::{Key, Verbatim},
     Need, TextKind, game, game_only, when,
@@ -108,10 +108,11 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "discrete",
     ])
     .needs(&[Need::LinuxGpu, Need::SeveralGpus]),
-    // Windows' own per-program choice, in place of `iroriGpu` there.
-    gpu(
+    // Windows' own per-program choice, placed under Launch on Windows.
+    game(
         "iroriWindowsGpu",
         "settings.field.windows_gpu.label",
+        Launch,
         G_CARD,
         Choice(WINDOWS_GPU),
     )
@@ -131,7 +132,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     game_only(
         "iroriHideGpu",
         "settings.field.hide_gpu.label",
-        Gpu,
+        Launch,
         G_CARD,
         Custom(CustomKind::HiddenGpu),
     )

@@ -133,7 +133,7 @@ impl HudPreview {
         cx: &mut Context<Self>,
     ) -> Self {
         let th = cx.theme();
-        let cache = build_cache(&profile, &metal, &env, &theme_hud_colors(th));
+        let cache = build_cache(backend, &profile, &metal, &env, &theme_hud_colors(th));
         Self {
             inspecting_badge: inspecting_badge(&profile, None),
             theme_stamp: (th.background, th.foreground, th.primary),
@@ -229,7 +229,13 @@ impl HudPreview {
             _ => self.profile.clone(),
         };
         self.inspecting_badge = inspecting_badge(&self.profile, self.inspect_preset);
-        self.cache = build_cache(&effective, &self.metal, &self.env, &theme_colors);
+        self.cache = build_cache(
+            self.backend,
+            &effective,
+            &self.metal,
+            &self.env,
+            &theme_colors,
+        );
     }
 
     fn close_vkcube_test(&mut self, cx: &mut Context<Self>) {
@@ -326,6 +332,7 @@ impl HudPreview {
 
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let c = UiColors::of(cx);
+        let is_rich = self.backend.uses_rich_profile();
         let is_mangohud = self.backend == HudBackend::MangoHud;
         let is_running = self.running.is_some();
         let scenes = [
@@ -363,9 +370,9 @@ impl HudPreview {
             .font_medium()
             .flex_shrink_0()
             .child(t("settings.hud.preview.title"));
-        let hidden_pill = (is_mangohud && self.cache.no_display)
+        let hidden_pill = (is_rich && self.cache.no_display)
             .then(|| Pill::neutral(t("settings.hud.preview.hidden_badge")));
-        let inspect_pill = is_mangohud
+        let inspect_pill = is_rich
             .then(|| self.inspecting_badge.clone())
             .flatten()
             .map(Pill::neutral);
@@ -432,7 +439,7 @@ impl Render for HudPreview {
             self.inspecting_badge = inspecting_badge(&self.profile, self.inspect_preset);
         }
         let c = UiColors::of(cx);
-        if self.backend == HudBackend::MangoHud
+        if self.backend.uses_rich_profile()
             && self.profile.palette == HudColorPalette::SyncIroriTheme
             && (c.bg, c.fg, c.primary) != self.theme_stamp
         {
@@ -449,7 +456,7 @@ impl Render for HudPreview {
             .overflow_hidden();
 
         let stage = match self.backend {
-            HudBackend::MangoHud if self.cache.is_empty => {
+            HudBackend::MangoHud | HudBackend::Rtss if self.cache.is_empty => {
                 stage.p_3().justify_center().items_center().child(
                     div()
                         .text_sm()
@@ -457,7 +464,7 @@ impl Render for HudPreview {
                         .child(t("settings.hud.preview.empty")),
                 )
             }
-            HudBackend::MangoHud => {
+            HudBackend::MangoHud | HudBackend::Rtss => {
                 let padded = if self.cache.hud_no_margin {
                     stage.p_0()
                 } else {
