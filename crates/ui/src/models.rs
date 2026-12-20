@@ -14,7 +14,7 @@ use irori_core::{
 };
 use irori_services::{
     AppUpdateStatus, CategoryIndex, ComponentReport, DownloadQueueSnapshot, LibrarySnapshot,
-    UserData, WebDownloadSnapshot,
+    LocalTaskSnapshot, UserData, WebDownloadSnapshot,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
@@ -116,6 +116,8 @@ pub struct DownloadsModel {
     pub files: Vec<irori_services::FileDownload>,
     /// Direct-link and opt-in BitTorrent downloads.
     pub web: WebDownloadSnapshot,
+    /// Local long-running tasks (prefix backup, restore, snapshot).
+    pub local_tasks: LocalTaskSnapshot,
 }
 
 /// What the update manager knows about components.
@@ -417,6 +419,7 @@ pub(crate) fn install(cx: &mut App) {
         queue: b.downloads(),
         files: b.file_downloads(),
         web: b.web_downloads(),
+        local_tasks: b.local_tasks(),
     });
     let (users, accounts) = accounts_now(cx);
     let accounts = cx.new(|_| AccountsModel {
@@ -523,7 +526,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::AccountChanged(_) => {
                 accounts = true;
             }
-            Event::DownloadQueueChanged => downloads = true,
+            Event::DownloadQueueChanged | Event::LocalTasksChanged => downloads = true,
             Event::SettingsChanged => {
                 settings = true;
                 library = true;
@@ -657,11 +660,17 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         });
     }
     if downloads {
-        let (queue, files, web) = (b.downloads(), b.file_downloads(), b.web_downloads());
+        let (queue, files, web, local_tasks) = (
+            b.downloads(),
+            b.file_downloads(),
+            b.web_downloads(),
+            b.local_tasks(),
+        );
         m.downloads.update(cx, |d, cx| {
             d.queue = queue;
             d.files = files;
             d.web = web;
+            d.local_tasks = local_tasks;
             cx.notify();
         });
     }

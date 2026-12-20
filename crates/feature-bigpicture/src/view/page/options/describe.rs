@@ -59,6 +59,51 @@ fn plain(icon: IconName, title_key: &str, control: ControlDisplay) -> RowView {
     t_row(icon, title_key, None, None, control)
 }
 
+fn describe_static_manage_item(item: &OptionItem) -> RowView {
+    match item {
+        OptionItem::MoveInstall => desc_row(
+            IconName::HardDrive,
+            "bigpicture.manage.move",
+            "bigpicture.options.desc.move",
+            None,
+            ACT,
+        ),
+        OptionItem::ImportExisting => desc_row(
+            IconName::FolderOpen,
+            "bigpicture.manage.import",
+            "bigpicture.options.desc.import",
+            Some("bigpicture.options.section.library_files"),
+            ACT,
+        ),
+        OptionItem::ExportSettings => {
+            plain(IconName::Upload, "bigpicture.manage.export_settings", ACT)
+        }
+        OptionItem::ImportSettings => {
+            plain(IconName::Download, "bigpicture.manage.import_settings", ACT)
+        }
+        OptionItem::CopySettingsFrom => {
+            plain(IconName::Copy, "bigpicture.manage.copy_settings", ACT)
+        }
+        OptionItem::BackupPrefix => plain(
+            IconName::FileArchive,
+            "bigpicture.manage.backup_prefix",
+            ACT,
+        ),
+        OptionItem::RestorePrefix => plain(
+            IconName::ArchiveRestore,
+            "bigpicture.manage.restore_prefix",
+            ACT,
+        ),
+        _ => desc_row(
+            IconName::Stethoscope,
+            "bigpicture.manage.diagnostics",
+            "bigpicture.options.desc.diagnostics",
+            None,
+            ACT,
+        ),
+    }
+}
+
 fn desc_row(
     icon: IconName,
     title_key: &str,
@@ -149,27 +194,14 @@ impl BigPictureView {
                 None,
                 ACT,
             ),
-            OptionItem::MoveInstall => desc_row(
-                IconName::HardDrive,
-                "bigpicture.manage.move",
-                "bigpicture.options.desc.move",
-                None,
-                ACT,
-            ),
-            OptionItem::ImportExisting => desc_row(
-                IconName::FolderOpen,
-                "bigpicture.manage.import",
-                "bigpicture.options.desc.import",
-                Some("bigpicture.options.section.library_files"),
-                ACT,
-            ),
-            OptionItem::Diagnostics => desc_row(
-                IconName::Stethoscope,
-                "bigpicture.manage.diagnostics",
-                "bigpicture.options.desc.diagnostics",
-                None,
-                ACT,
-            ),
+            OptionItem::MoveInstall
+            | OptionItem::ImportExisting
+            | OptionItem::ExportSettings
+            | OptionItem::ImportSettings
+            | OptionItem::CopySettingsFrom
+            | OptionItem::BackupPrefix
+            | OptionItem::RestorePrefix
+            | OptionItem::Diagnostics => describe_static_manage_item(item),
             OptionItem::HideFromLibrary => desc_row(
                 IconName::EyeOff,
                 "bigpicture.options.hide_from_library",

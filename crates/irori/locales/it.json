@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam preferiti favorites collezioni categorie importa sincronizza",
   "shell.notice.deals_price_alert_low": "Ha raggiunto un nuovo minimo storico nella tua lista dei desideri delle offerte.",
   "shell.notice.deals_price_alert_target": "È sceso al tuo prezzo obiettivo.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Backup del prefisso {name} completato",
+  "shell.notice.prefix_backup_failed": "Impossibile eseguire il backup del prefisso {name}",
+  "shell.notice.prefix_restore_done": "Prefisso {name} ripristinato",
+  "shell.notice.prefix_restore_failed": "Impossibile ripristinare il prefisso {name}",
+  "shell.notice.library_backup_done": "Backup della libreria salvato: {name}",
+  "shell.notice.library_backup_partial": "Backup della libreria salvato ({count} prefissi attivi saltati): {name}",
+  "shell.notice.library_backup_failed": "Backup della libreria non riuscito: {name}",
+  "shell.notice.library_restore_done": "Ripristinati {count} prefissi Wine da {name}",
+  "shell.notice.library_restore_partial": "Ripristinati {count} prefissi Wine ({skipped} saltati perché Wine è in esecuzione)",
+  "shell.notice.library_restore_failed": "Ripristino della libreria non riuscito: {name}"
 }

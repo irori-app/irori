@@ -404,6 +404,17 @@ fn append_open_and_edit_submenus(
         window,
         cx,
     );
+    if !ctx.flags.viewer {
+        let transfer_id = Arc::clone(&ctx.id);
+        menu = helpers::submenu(
+            menu,
+            IconName::SlidersHorizontal,
+            irori_ui::settings_transfer::submenu_label(),
+            window,
+            cx,
+            move |sub, _, _| irori_ui::settings_transfer::menu_items(sub, &transfer_id),
+        );
+    }
     menu = helpers::append_copies_submenu(menu, &ctx.id, Some(ctx.max_h), window, cx);
     if ctx.page.is_none() {
         menu = menu

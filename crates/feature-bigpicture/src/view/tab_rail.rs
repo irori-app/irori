@@ -210,6 +210,7 @@ pub(crate) fn bp_sheet_box(
         .max_w(rems(max_w_rems))
         .rounded(c.radius_lg)
         .shadow_lg()
+        .on_click(|_, _, cx| cx.stop_propagation())
 }
 
 /// Uppercase bold section caption used above Big Picture option/card groups.

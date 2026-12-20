@@ -1089,5 +1089,8 @@
   "game.windows_file.uri_title": "Link öffnen",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "Präfix sichern…",
+  "game.menu.restore_prefix": "Präfix wiederherstellen…",
+  "game.menu.prefix_snapshots": "Präfix-Snapshots…"
 }

@@ -36,6 +36,9 @@ pub(crate) enum OptionItem {
     VerifyRepair,
     MoveInstall,
     ImportExisting,
+    ExportSettings,
+    ImportSettings,
+    CopySettingsFrom,
     Diagnostics,
     HideFromLibrary,
     Uninstall,
@@ -46,6 +49,8 @@ pub(crate) enum OptionItem {
     Sync,
     WaylandDriver,
     Wow64,
+    BackupPrefix,
+    RestorePrefix,
     // Saves
     AutoSyncCloud,
     InstallLudusavi,
@@ -369,6 +374,11 @@ impl BigPictureView {
                 } else if !state.installed && can_manage_dir {
                     out.push(OptionItem::ImportExisting);
                 }
+                out.extend([
+                    OptionItem::ExportSettings,
+                    OptionItem::ImportSettings,
+                    OptionItem::CopySettingsFrom,
+                ]);
                 if state.installed {
                     out.push(OptionItem::Diagnostics);
                 }
@@ -378,14 +388,28 @@ impl BigPictureView {
                 }
                 out
             }
-            OptionsTab::Compatibility => vec![
-                OptionItem::CompatTool,
-                OptionItem::Nvapi,
-                OptionItem::WineD3d,
-                OptionItem::Sync,
-                OptionItem::WaylandDriver,
-                OptionItem::Wow64,
-            ],
+            OptionsTab::Compatibility => {
+                let mut out = vec![
+                    OptionItem::CompatTool,
+                    OptionItem::Nvapi,
+                    OptionItem::WineD3d,
+                    OptionItem::Sync,
+                    OptionItem::WaylandDriver,
+                    OptionItem::Wow64,
+                ];
+                let can_prefix = state.installed
+                    && !state.playing
+                    && !cfg!(windows)
+                    && id.runner != Runner::Emulation
+                    && irori_core::HostPlatform::current().needs_wine(
+                        game.installed_platform()
+                            .unwrap_or(irori_core::InstallPlatform::Windows),
+                    );
+                if can_prefix {
+                    out.extend([OptionItem::BackupPrefix, OptionItem::RestorePrefix]);
+                }
+                out
+            }
             OptionsTab::Saves => {
                 let mut out = vec![OptionItem::AutoSyncCloud];
                 if ludusavi_missing {

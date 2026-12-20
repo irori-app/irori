@@ -246,11 +246,33 @@ fn append_troubleshoot_wine_shortcuts(
     wine.push_ref(uses_wine, "Winetricks", IconName::Wrench, |id, w, cx| {
         ops::winetricks(id, w, cx).detach()
     });
+    let linux_steam = cfg!(target_os = "linux")
+        && ctx.id.runner == Runner::Steam
+        && ctx.game.installed_platform() != Some(irori_core::InstallPlatform::Linux);
     wine.push_ref(
-        cfg!(target_os = "linux") && ctx.id.runner == Runner::Steam,
+        linux_steam,
         "Protontricks",
         IconName::Wrench,
         |id, w, cx| ops::protontricks(id, w, cx).detach(),
+    );
+    let has_prefix = uses_wine || linux_steam;
+    wine.push_owned(
+        has_prefix,
+        "game.menu.backup_prefix",
+        IconName::FileArchive,
+        irori_ui::prefix_backup::open_backup_game_prefix_dialog,
+    );
+    wine.push_owned(
+        has_prefix,
+        "game.menu.restore_prefix",
+        IconName::ArchiveRestore,
+        irori_ui::prefix_backup::open_restore_game_prefix_picker,
+    );
+    wine.push_owned(
+        has_prefix,
+        "game.menu.prefix_snapshots",
+        IconName::Clock,
+        irori_ui::prefix_backup::open_game_prefix_snapshots_dialog,
     );
     menu = group(
         menu,

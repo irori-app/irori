@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favoriten favorites sammlungen kategorien importieren synchronisieren",
   "shell.notice.deals_price_alert_low": "Hat einen neuen historischen Tiefstpreis auf deiner Angebote-Wunschliste erreicht.",
   "shell.notice.deals_price_alert_target": "Auf deinen Zielpreis gefallen.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Präfix {name} gesichert",
+  "shell.notice.prefix_backup_failed": "Präfix {name} konnte nicht gesichert werden",
+  "shell.notice.prefix_restore_done": "Präfix {name} wiederhergestellt",
+  "shell.notice.prefix_restore_failed": "Präfix {name} konnte nicht wiederhergestellt werden",
+  "shell.notice.library_backup_done": "Bibliothekssicherung gespeichert: {name}",
+  "shell.notice.library_backup_partial": "Bibliothekssicherung gespeichert ({count} aktive Präfixe übersprungen): {name}",
+  "shell.notice.library_backup_failed": "Bibliothekssicherung fehlgeschlagen: {name}",
+  "shell.notice.library_restore_done": "{count} Wine-Präfixe aus {name} wiederhergestellt",
+  "shell.notice.library_restore_partial": "{count} Wine-Präfixe wiederhergestellt ({skipped} übersprungen, da Wine läuft)",
+  "shell.notice.library_restore_failed": "Wiederherstellung der Bibliothek fehlgeschlagen: {name}"
 }

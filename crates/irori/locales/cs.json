@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam oblíbené favorites kolekce kategorie importovat synchronizovat",
   "shell.notice.deals_price_alert_low": "Dosáhlo nového historického minima ve vašem seznamu přání nabídek.",
   "shell.notice.deals_price_alert_target": "Kleslo na vaši cílovou cenu.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Záloha prefixu {name} dokončena",
+  "shell.notice.prefix_backup_failed": "Prefix {name} se nepodařilo zálohovat",
+  "shell.notice.prefix_restore_done": "Prefix {name} obnoven",
+  "shell.notice.prefix_restore_failed": "Prefix {name} se nepodařilo obnovit",
+  "shell.notice.library_backup_done": "Záloha knihovny uložena: {name}",
+  "shell.notice.library_backup_partial": "Záloha knihovny uložena (přeskočeno aktivních prefixů: {count}): {name}",
+  "shell.notice.library_backup_failed": "Záloha knihovny selhala: {name}",
+  "shell.notice.library_restore_done": "Obnoveno {count} Wine prefixů z {name}",
+  "shell.notice.library_restore_partial": "Obnoveno {count} Wine prefixů ({skipped} přeskočeno, protože běží Wine)",
+  "shell.notice.library_restore_failed": "Obnovení knihovny selhalo: {name}"
 }

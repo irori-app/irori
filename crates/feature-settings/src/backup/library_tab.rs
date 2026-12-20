@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, Entity, IntoElement, ParentElement as _, SharedString,
     Styled as _, div,
 };
-use irori_core::{BackupPrefs, BackupSchedule};
+use irori_core::{BackupPrefs, BackupSchedule, MAX_PREFIX_SNAPSHOTS};
 use irori_services::BackupParts;
 use irori_services::backup_schedule::local_time;
 use irori_ui::UiColors;
@@ -81,6 +81,7 @@ pub(super) fn part_checkboxes(
     prefix: &'static str,
     parts: BackupParts,
     available: Option<BackupParts>,
+    locked: bool,
     panel: Entity<BackupPanel>,
     set: fn(&mut BackupPanel, BackupParts, &mut Context<BackupPanel>),
 ) -> impl IntoElement {
@@ -130,7 +131,7 @@ pub(super) fn part_checkboxes(
                     Checkbox::new(SharedString::from(format!("{prefix}-part-{ix}")))
                         .label(t(label))
                         .checked(checked && enabled)
-                        .disabled(!enabled)
+                        .disabled(!enabled || locked)
                         .small()
                         .on_change(move |v: &bool, _, cx| {
                             let val = *v;
@@ -175,6 +176,141 @@ impl BackupPanel {
             )
             .child(self.render_automatic_card(cx))
             .child(self.render_backups_restore_section(cx))
+            .when(!cfg!(windows), |col| {
+                col.child(self.render_prefix_snapshots_section(cx))
+            })
+    }
+
+    fn render_prefix_snapshots_section(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = backend(cx).settings.app();
+        let prefs = app.backups.clone();
+        let highlight_on = app.ui.highlight_changed_settings;
+        let def_backup = &crate::changed_defaults::default_app().backups;
+
+        let tools_label = t("settings.backup.prefix_snap_tools_label");
+        let tools_changed = highlight_on
+            && prefs.prefix_snapshots_before_tools != def_backup.prefix_snapshots_before_tools;
+        let def_tools = def_backup.prefix_snapshots_before_tools;
+        let mut tools_row = SettingRow::new(
+            tools_label.clone(),
+            Switch::new("prefix-snap-before-tools")
+                .checked(prefs.prefix_snapshots_before_tools)
+                .accessibility_label(tools_label)
+                .on_change(cx.listener(|this, v: &bool, _, cx| {
+                    let v = *v;
+                    this.update_prefs(cx, |p| p.prefix_snapshots_before_tools = v)
+                }))
+                .into_any_element(),
+        )
+        .tooltip(
+            SharedString::new_static("prefix-snap-tools"),
+            t("settings.backup.prefix_snap_tools_help"),
+        );
+        tools_row.changed_from_default = tools_changed;
+        tools_row.reset = tools_changed.then(|| {
+            let ent = cx.entity();
+            reset_default_btn("reset-prefix-snap-tools", false, move |_, cx| {
+                ent.update(cx, |this, cx| {
+                    this.update_prefs(cx, |p| p.prefix_snapshots_before_tools = def_tools)
+                });
+            })
+        });
+
+        let wine_label = t("settings.backup.prefix_snap_wine_label");
+        let wine_changed = highlight_on
+            && prefs.prefix_snapshots_before_wine_change
+                != def_backup.prefix_snapshots_before_wine_change;
+        let def_wine = def_backup.prefix_snapshots_before_wine_change;
+        let mut wine_row = SettingRow::new(
+            wine_label.clone(),
+            Switch::new("prefix-snap-before-wine")
+                .checked(prefs.prefix_snapshots_before_wine_change)
+                .accessibility_label(wine_label)
+                .on_change(cx.listener(|this, v: &bool, _, cx| {
+                    let v = *v;
+                    this.update_prefs(cx, |p| p.prefix_snapshots_before_wine_change = v)
+                }))
+                .into_any_element(),
+        )
+        .tooltip(
+            SharedString::new_static("prefix-snap-wine"),
+            t("settings.backup.prefix_snap_wine_help"),
+        );
+        wine_row.changed_from_default = wine_changed;
+        wine_row.reset = wine_changed.then(|| {
+            let ent = cx.entity();
+            reset_default_btn("reset-prefix-snap-wine", false, move |_, cx| {
+                ent.update(cx, |this, cx| {
+                    this.update_prefs(cx, |p| p.prefix_snapshots_before_wine_change = def_wine)
+                });
+            })
+        });
+
+        let show_keep =
+            prefs.prefix_snapshots_before_tools || prefs.prefix_snapshots_before_wine_change;
+        let keep_row = show_keep.then(|| {
+            let keep = prefs.prefix_snapshots_keep.clamp(1, MAX_PREFIX_SNAPSHOTS);
+            let keep_changed =
+                highlight_on && prefs.prefix_snapshots_keep != def_backup.prefix_snapshots_keep;
+            let def_keep = def_backup.prefix_snapshots_keep;
+            let ent_step = cx.entity();
+            let mut row = SettingRow::new(
+                t("settings.backup.prefix_snap_keep"),
+                stepper_ctrl(
+                    "prefix-snap-keep-less",
+                    "prefix-snap-keep-more",
+                    keep,
+                    1,
+                    MAX_PREFIX_SNAPSHOTS,
+                    move |next, _, cx| {
+                        ent_step.update(cx, |this, cx| {
+                            this.update_prefs(cx, |p| p.prefix_snapshots_keep = next)
+                        });
+                    },
+                ),
+            )
+            .tooltip(
+                SharedString::new_static("prefix-snap-keep"),
+                t("settings.backup.prefix_snap_keep_help"),
+            );
+            row.changed_from_default = keep_changed;
+            row.reset = keep_changed.then(|| {
+                let ent = cx.entity();
+                reset_default_btn("reset-prefix-snap-keep", false, move |_, cx| {
+                    ent.update(cx, |this, cx| {
+                        this.update_prefs(cx, |p| p.prefix_snapshots_keep = def_keep)
+                    });
+                })
+            });
+            row.into_any_element()
+        });
+
+        v_flex()
+            .w_full()
+            .pt_2()
+            .gap_2()
+            .child(
+                h_flex()
+                    .w_full()
+                    .pb_1()
+                    .gap_1()
+                    .items_center()
+                    .child(irori_ui::style::caption(
+                        t("settings.backup.prefix_snap_title"),
+                        cx,
+                    ))
+                    .child(info_tip_icon(
+                        "prefix-snap-desc",
+                        t("settings.backup.prefix_snap_description"),
+                        cx,
+                    )),
+            )
+            .child(
+                SectionCard::new()
+                    .row(tools_row.into_any_element())
+                    .row(wine_row.into_any_element())
+                    .opt_row(keep_row),
+            )
     }
 
     fn render_automatic_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -249,14 +385,12 @@ impl BackupPanel {
                 .into_any_element(),
         };
 
-        let mut now_btn = CapsuleBtn::primary(
-            "backup-now",
-            if busy {
-                t("settings.backup.running")
-            } else {
-                t("settings.backup.now")
-            },
-        );
+        let now_label = if busy {
+            t("settings.backup.running")
+        } else {
+            t("settings.backup.now")
+        };
+        let mut now_btn = CapsuleBtn::primary("backup-now", now_label);
         now_btn.icon = Some(IconName::Save);
         now_btn.loading = busy;
         now_btn.disabled = busy || !parts.any();
@@ -549,6 +683,7 @@ impl BackupPanel {
                             "schedule",
                             parts,
                             None,
+                            false,
                             cx.entity(),
                             |this, parts, cx| {
                                 this.update_prefs(cx, |p| {

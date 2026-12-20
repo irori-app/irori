@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam 즐겨찾기 favorites 컬렉션 카테고리 가져오기 동기화",
   "shell.notice.deals_price_alert_low": "할인 찜 목록에서 역대 최저가를 달성했습니다.",
   "shell.notice.deals_price_alert_target": "설정한 목표 가격에 도달했습니다.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "프리픽스 {name} 백업 완료",
+  "shell.notice.prefix_backup_failed": "프리픽스 {name}을(를) 백업할 수 없습니다",
+  "shell.notice.prefix_restore_done": "프리픽스 {name} 복원 완료",
+  "shell.notice.prefix_restore_failed": "프리픽스 {name}을(를) 복원할 수 없습니다",
+  "shell.notice.library_backup_done": "라이브러리 백업 저장됨: {name}",
+  "shell.notice.library_backup_partial": "라이브러리 백업 저장됨(실행 중인 프리픽스 {count}개 건너뜀): {name}",
+  "shell.notice.library_backup_failed": "라이브러리 백업 실패: {name}",
+  "shell.notice.library_restore_done": "{name}에서 Wine 프리픽스 {count}개 복원됨",
+  "shell.notice.library_restore_partial": "Wine 프리픽스 {count}개 복원됨(Wine 실행 중으로 {skipped}개 건너뜀)",
+  "shell.notice.library_restore_failed": "라이브러리 복원 실패: {name}"
 }

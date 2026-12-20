@@ -30,7 +30,8 @@ use gpui_kit::{
 };
 use irori_core::InstallProgress;
 use irori_services::{
-    DownloadQueueSnapshot, DownloadState, PowerCountdown, WebDownloadSnapshot, WebDownloadState,
+    DownloadQueueSnapshot, DownloadState, LocalTaskSnapshot, PowerCountdown, WebDownloadSnapshot,
+    WebDownloadState,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
@@ -55,8 +56,12 @@ pub(crate) struct Indicator {
     pub eta: Option<u64>,
     /// The queue (or its current download) is paused.
     pub paused: bool,
+    /// True when at least one pausable store or web download is active.
+    pub pausable: bool,
     /// Other active/transferring downloads running concurrently alongside the featured one.
     pub also_running: usize,
+    /// Active local background tasks (prefix backups/restores/snapshots) beyond the featured item.
+    pub local_also_running: usize,
     /// Downloads waiting in the queue (queued or paused) after the featured one.
     pub waiting: usize,
     /// Unqueued game updates plus non-skipped component updates, shown on the
@@ -95,9 +100,26 @@ impl Indicator {
         )
     }
 
+    #[cfg(test)]
     pub fn from_snapshots(
         queue: &DownloadQueueSnapshot,
         web: &WebDownloadSnapshot,
+        progress: Option<InstallProgress>,
+        pending_updates: usize,
+    ) -> Self {
+        Self::from_all_snapshots(
+            queue,
+            web,
+            &LocalTaskSnapshot::default(),
+            progress,
+            pending_updates,
+        )
+    }
+
+    pub fn from_all_snapshots(
+        queue: &DownloadQueueSnapshot,
+        web: &WebDownloadSnapshot,
+        local_tasks: &LocalTaskSnapshot,
         progress: Option<InstallProgress>,
         pending_updates: usize,
     ) -> Self {
@@ -138,54 +160,81 @@ impl Indicator {
             })
             .or_else(|| web.active.first());
 
-        let total_active = queue.active.len() + web.active.len();
+        let local_running = local_tasks.current();
+        let local_running_count = local_tasks.active.len();
+        let pausable = !queue.active.is_empty() || !web.active.is_empty();
+        let total_active = queue.active.len() + web.active.len() + local_running_count;
         let store_running_count = usize::from(store_running.is_some());
         let web_running_count = web.active.iter().filter(|w| web_item_running(w)).count();
-        let total_running = store_running_count + web_running_count;
-        let combined_paused = match (!queue.active.is_empty(), !web.active.is_empty()) {
-            (true, true) => store_paused && web_all_paused && web_running_count == 0,
-            (true, false) => store_paused,
-            (false, true) => web_all_paused && web_running_count == 0,
-            (false, false) => false,
+        let dl_running = store_running_count + web_running_count;
+        let total_running = dl_running + local_running_count;
+        let combined_paused = if local_running_count > 0 && dl_running == 0 {
+            false
+        } else {
+            match (!queue.active.is_empty(), !web.active.is_empty()) {
+                (true, true) => store_paused && web_all_paused && web_running_count == 0,
+                (true, false) => store_paused,
+                (false, true) => web_all_paused && web_running_count == 0,
+                (false, false) => false,
+            }
         };
 
         let store_speed = store_progress.download_speed.unwrap_or(0);
         let web_speed = if web_all_paused { 0 } else { web.total_speed };
         let combined_speed = store_speed.saturating_add(web_speed);
 
-        let (title, percent, eta, featured_running) = if let Some(cur) = store_running {
-            (
-                Some(cur.title.clone()),
-                store_progress
-                    .percent
-                    .map(|p| p.clamp(0.0, 100.0).floor() as u8),
-                store_progress.eta_secs,
-                true,
-            )
-        } else if let Some(w) = web_running {
-            let pct = (w.state == WebDownloadState::Running)
-                .then(|| {
-                    w.progress_percent()
-                        .map(|p| p.clamp(0.0, 100.0).floor() as u8)
-                })
-                .flatten();
-            let eta = w.state.is_network_active().then_some(w.eta_secs).flatten();
-            (Some(w.title.clone()), pct, eta, true)
-        } else if let Some(cur) = store_current {
-            (Some(cur.title.clone()), None, None, false)
-        } else if let Some(w) = web_primary {
-            (Some(w.title.clone()), None, None, false)
-        } else {
-            (None, None, None, false)
-        };
+        let (title, percent, eta, featured_running, featured_is_local) =
+            if let Some(cur) = store_running {
+                (
+                    Some(cur.title.clone()),
+                    store_progress
+                        .percent
+                        .map(|p| p.clamp(0.0, 100.0).floor() as u8),
+                    store_progress.eta_secs,
+                    true,
+                    false,
+                )
+            } else if let Some(w) = web_running {
+                let pct = (w.state == WebDownloadState::Running)
+                    .then(|| {
+                        w.progress_percent()
+                            .map(|p| p.clamp(0.0, 100.0).floor() as u8)
+                    })
+                    .flatten();
+                let eta = w.state.is_network_active().then_some(w.eta_secs).flatten();
+                (Some(w.title.clone()), pct, eta, true, false)
+            } else if let Some(lt) = local_running {
+                (Some(lt.title.clone()), lt.percent, None, true, true)
+            } else if let Some(cur) = store_current {
+                (Some(cur.title.clone()), None, None, false, false)
+            } else if let Some(w) = web_primary {
+                (Some(w.title.clone()), None, None, false, false)
+            } else {
+                (None, None, None, false, false)
+            };
 
-        let (also_running, waiting) = if featured_running {
+        let (also_running, local_also_running, waiting) = if featured_running {
+            let extra_dl = if featured_is_local {
+                dl_running
+            } else {
+                dl_running.saturating_sub(1)
+            };
+            let extra_local = if featured_is_local {
+                local_running_count.saturating_sub(1)
+            } else {
+                local_running_count
+            };
             (
-                total_running.saturating_sub(1),
+                extra_dl,
+                extra_local,
                 total_active.saturating_sub(total_running),
             )
         } else {
-            (0, total_active.saturating_sub(usize::from(title.is_some())))
+            (
+                0,
+                local_running_count,
+                total_active.saturating_sub(usize::from(title.is_some())),
+            )
         };
 
         Self {
@@ -196,7 +245,9 @@ impl Indicator {
                 .filter(|s| *s > 0)
                 .map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }),
             paused: combined_paused,
+            pausable,
             also_running,
+            local_also_running,
             waiting,
             pending_updates,
             countdown: queue.countdown,
@@ -205,7 +256,10 @@ impl Indicator {
 
     /// Anything to show: a download running, paused or waiting.
     pub fn is_active(&self) -> bool {
-        self.title.is_some() || self.also_running > 0 || self.waiting > 0
+        self.title.is_some()
+            || self.also_running > 0
+            || self.local_also_running > 0
+            || self.waiting > 0
     }
 
     /// Visual presentation mode of the title bar's [`DownloadsPill`].
@@ -241,6 +295,14 @@ impl Indicator {
                     "manage.downloads.summary.also_downloading_other",
                     &[("count", &count)],
                 )
+            });
+        }
+        if self.local_also_running > 0 {
+            let count = self.local_also_running.to_string();
+            parts.push(if self.local_also_running == 1 {
+                t_args("manage.downloads.local.active_one", &[("count", &count)])
+            } else {
+                t_args("manage.downloads.local.active_other", &[("count", &count)])
             });
         }
         if self.waiting > 0 {
@@ -289,9 +351,10 @@ impl Indicator {
             .count();
         let pending_components = m.components.read(cx).report.pending().count();
         let pending_app = usize::from(m.app_update.read(cx).status.has_update());
-        Self::from_snapshots(
+        Self::from_all_snapshots(
             queue,
             web,
+            &dl.local_tasks,
             progress,
             pending_games + pending_components + pending_app,
         )

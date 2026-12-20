@@ -9,6 +9,7 @@ mod add_dialog_parts;
 mod header;
 mod history;
 mod indicator;
+mod local_section;
 mod queue;
 mod sections;
 mod space;
@@ -355,6 +356,7 @@ impl DownloadsView {
     fn summary(
         &self,
         web: &irori_services::WebDownloadSnapshot,
+        local_tasks: &irori_services::LocalTaskSnapshot,
         checked_at: Option<u64>,
         app_update: &AppUpdateStatus,
     ) -> String {
@@ -395,6 +397,13 @@ impl DownloadsView {
             parts.push(t("manage.updates.updating"));
         } else if matches!(app_update.install, SelfInstall::Downloading { .. }) {
             parts.push(t("manage.downloads.summary.downloading"));
+        } else if !local_tasks.active.is_empty() {
+            let count = local_tasks.active.len().to_string();
+            parts.push(if local_tasks.active.len() == 1 {
+                t_args("manage.downloads.local.active_one", &[("count", &count)])
+            } else {
+                t_args("manage.downloads.local.active_other", &[("count", &count)])
+            });
         }
         let store_running_count =
             usize::from(self.queue.current.as_ref().is_some_and(|c| !c.paused));
@@ -494,9 +503,14 @@ impl Render for DownloadsView {
         let current = self.render_current(window, cx);
         let telemetry = self.render_telemetry(window, cx);
         let web_active = self.render_web_active(cx);
-        let (has_web_active, has_web_finished) = {
-            let w = &m.downloads.read(cx).web;
-            (!w.active.is_empty(), !w.finished.is_empty())
+        let local_tasks = self.render_local_tasks(cx);
+        let (has_web_active, has_web_finished, has_local_active) = {
+            let d = m.downloads.read(cx);
+            (
+                !d.web.active.is_empty(),
+                !d.web.finished.is_empty(),
+                !d.local_tasks.active.is_empty(),
+            )
         };
         let game_updates = self.render_game_updates(games, cx);
         let component_updates = self.render_component_updates(&report, cx);
@@ -505,6 +519,7 @@ impl Render for DownloadsView {
         let is_completely_idle = self.queue.is_empty()
             && !has_web_active
             && !has_web_finished
+            && local_tasks.is_none()
             && files.is_none()
             && game_updates.is_none()
             && component_updates.is_none()
@@ -513,6 +528,7 @@ impl Render for DownloadsView {
         let show_idle_banner = !is_completely_idle
             && !self.queue.has_active()
             && !has_web_active
+            && !has_local_active
             && game_updates.is_none()
             && component_updates.is_none()
             && irori.is_none();
@@ -560,6 +576,7 @@ impl Render for DownloadsView {
                 .when(show_idle_banner, |d| d.child(self.render_idle_banner(cx)))
                 .children(irori)
                 .children(current)
+                .children(local_tasks)
                 .children(telemetry)
                 .children(lower);
             div()
@@ -577,10 +594,6 @@ impl Render for DownloadsView {
                 .into_any_element()
         };
 
-        let drop_hint_bg = cx.theme().background.opacity(0.82);
-        let drop_border = cx.theme().primary;
-        let drop_fg = cx.theme().foreground;
-        let drop_muted = cx.theme().muted_foreground;
         let width_cell = self.viewport_width.clone();
         let measure = canvas(
             move |bounds, window, _| {
@@ -617,59 +630,66 @@ impl Render for DownloadsView {
                     .children(countdown.map(|c| when_done::countdown_banner(&c, cx))),
             )
             .child(body)
-            .child(
-                div()
-                    .id("downloads-drop-target")
-                    .absolute()
-                    .inset_0()
-                    .drag_over::<ExternalPaths>(move |style, _, _, cx| {
-                        style
-                            .bg(drop_hint_bg)
-                            .border_2()
-                            .border_dashed()
-                            .border_color(drop_border)
-                            .rounded(cx.theme().radius_lg)
-                    })
-                    .child(
-                        div()
-                            .size_full()
-                            .invisible()
-                            .drag_over::<ExternalPaths>(|style, _, _, _| style.visible())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                v_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_8()
-                                    .py_6()
-                                    .rounded(cx.theme().radius_lg)
-                                    .bg(cx.theme().group_box)
-                                    .border_1()
-                                    .border_color(drop_border)
-                                    .child(
-                                        Icon::new(IconName::Download)
-                                            .large()
-                                            .text_color(drop_border),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .text_color(drop_fg)
-                                            .child(t("manage.downloads.drop.title")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(drop_muted)
-                                            .child(t("manage.downloads.drop.description")),
-                                    ),
-                            ),
-                    ),
-            )
+            .child(render_drop_overlay(cx))
     }
+}
+
+fn render_drop_overlay(cx: &App) -> AnyElement {
+    let drop_hint_bg = cx.theme().background.opacity(0.82);
+    let drop_border = cx.theme().primary;
+    let drop_fg = cx.theme().foreground;
+    let drop_muted = cx.theme().muted_foreground;
+    div()
+        .id("downloads-drop-target")
+        .absolute()
+        .inset_0()
+        .drag_over::<ExternalPaths>(move |style, _, _, cx| {
+            style
+                .bg(drop_hint_bg)
+                .border_2()
+                .border_dashed()
+                .border_color(drop_border)
+                .rounded(cx.theme().radius_lg)
+        })
+        .child(
+            div()
+                .size_full()
+                .invisible()
+                .drag_over::<ExternalPaths>(|style, _, _, _| style.visible())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    v_flex()
+                        .items_center()
+                        .gap_2()
+                        .px_8()
+                        .py_6()
+                        .rounded(cx.theme().radius_lg)
+                        .bg(cx.theme().group_box)
+                        .border_1()
+                        .border_color(drop_border)
+                        .child(
+                            Icon::new(IconName::Download)
+                                .large()
+                                .text_color(drop_border),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(drop_fg)
+                                .child(t("manage.downloads.drop.title")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(drop_muted)
+                                .child(t("manage.downloads.drop.description")),
+                        ),
+                ),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]
@@ -680,8 +700,11 @@ impl DownloadsView {
 
     pub(crate) fn summary_for_tests(&self, cx: &App) -> String {
         let app_status = models(cx).app_update.read(cx).status.clone();
-        let web = models(cx).downloads.read(cx).web.clone();
-        self.summary(&web, None, &app_status)
+        let (web, local_tasks) = {
+            let d = models(cx).downloads.read(cx);
+            (d.web.clone(), d.local_tasks.clone())
+        };
+        self.summary(&web, &local_tasks, None, &app_status)
     }
 
     pub(crate) fn set_install_disks_for_tests(&mut self, disks: Vec<irori_services::QueueDisk>) {

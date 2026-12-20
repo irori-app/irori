@@ -191,6 +191,9 @@ impl BigPictureView {
                 }
                 this.overlay = None;
                 this.picker = None;
+                this.file_picker = None;
+                this.transfer_sheet = None;
+                this.transfer_task = None;
                 this.hud_customizer = None;
                 cx.notify();
             }));
@@ -199,6 +202,7 @@ impl BigPictureView {
             Overlay::InstallSheet { ix } => self.render_install_sheet(ix, c, m, cx),
             Overlay::ManageGame { id, ix } => self.render_manage_sheet(id, ix, c, m, cx),
             Overlay::FilePicker => self.render_file_picker(c, m, cx),
+            Overlay::TransferSheet => self.render_transfer_sheet(c, m, cx),
             Overlay::ModStore => self.render_mod_store(c, m, cx),
             Overlay::MediaActivity => self.render_media_activity(c, m, cx),
             Overlay::PerfStudio => self.render_perf_studio(c, m, cx),

@@ -467,5 +467,6 @@ pub fn any_download_busy(cx: &gpui_kit::App) -> bool {
         || dl.queue.countdown.is_some()
         || !dl.files.is_empty()
         || !dl.web.active.is_empty()
+        || !dl.local_tasks.active.is_empty()
         || !comp.running.is_empty()
 }

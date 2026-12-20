@@ -123,6 +123,8 @@ pub enum Event {
     /// Login state or user info of a store changed.
     AccountChanged(Runner),
     DownloadQueueChanged,
+    /// Long-running local tasks (prefix backup, restore, snapshot) changed.
+    LocalTasksChanged,
     WineVersionsChanged,
     /// An emulator, core or BIOS folder was installed, removed or rescanned.
     EnginesChanged,

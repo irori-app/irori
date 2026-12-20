@@ -632,7 +632,15 @@ pub(crate) fn server_for(wine: &WineInstallation, prefix: &Path) -> (Option<Path
             let server = wine_inside_proton(wine)
                 .and_then(|w| w.wineserver)
                 .map(PathBuf::from);
-            (server, prefix.join("pfx"))
+            let real_prefix = if prefix.join("pfx").is_dir()
+                && !prefix.join("system.reg").is_file()
+                && prefix.file_name().and_then(|n| n.to_str()) != Some("pfx")
+            {
+                prefix.join("pfx")
+            } else {
+                prefix.to_path_buf()
+            };
+            (server, real_prefix)
         }
         _ => {
             let server = wine
@@ -717,13 +725,29 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     Ok(())
 }
 
+pub mod archive;
+pub mod bundle;
 mod create;
 mod relocate;
+pub mod repair;
+pub mod wineserver;
 
+pub use archive::{
+    MANIFEST_ENTRY_NAME, PREFIX_BACKUP_FORMAT, PREFIX_BACKUP_VERSION, PrefixArchiveProgress,
+    PrefixBackupEstimate, PrefixBackupOptions, PrefixManifest, PrefixManifestGame,
+    detect_prefix_arch, estimate_prefix_backup, is_cache_rel_path, pack_prefix, prefix_layout_tag,
+    read_prefix_manifest, unpack_prefix,
+};
+pub use bundle::{
+    BundleExtractResult, LIBRARY_BACKUP_ENTRY, ZSTD_MAGIC, extract_bundle_prefixes,
+    is_zstd_archive, read_bundle_json, write_library_bundle,
+};
 pub use create::{
     CreatedPrefix, PreparedPrefix, apply_umu_game_id, attach_umu_identity, create_game_prefix,
     create_wine_prefix, ensure_prefix_games_dir, sanitized_game_folder_name, validate_prefix_path,
     validate_resolved_prefix_path, wait_with_timeout, wine_context_for_target,
 };
+pub use repair::{HostUserDirs, repair_restored_prefix};
+pub use wineserver::{is_prefix_active, prefix_wineserver_pids_in, stop_prefix_servers};
 #[cfg(test)]
 mod tests;

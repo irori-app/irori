@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam ulubione favorites kolekcje kategorie importuj synchronizuj",
   "shell.notice.deals_price_alert_low": "Osiągnięto nowe historyczne minimum na liście życzeń okazji.",
   "shell.notice.deals_price_alert_target": "Cena spadła do ustawionego progu.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Utworzono kopię zapasową prefiksu {name}",
+  "shell.notice.prefix_backup_failed": "Nie udało się utworzyć kopii zapasowej prefiksu {name}",
+  "shell.notice.prefix_restore_done": "Przywrócono prefiks {name}",
+  "shell.notice.prefix_restore_failed": "Nie udało się przywrócić prefiksu {name}",
+  "shell.notice.library_backup_done": "Kopia zapasowa biblioteki zapisana: {name}",
+  "shell.notice.library_backup_partial": "Kopia biblioteki zapisana (pominięto aktywne prefiksy: {count}): {name}",
+  "shell.notice.library_backup_failed": "Kopia zapasowa biblioteki nie powiodła się: {name}",
+  "shell.notice.library_restore_done": "Przywrócono prefiksy Wine ({count}) z {name}",
+  "shell.notice.library_restore_partial": "Przywrócono prefiksy Wine ({count}); pominięto {skipped}, ponieważ Wine jest uruchomiony",
+  "shell.notice.library_restore_failed": "Przywracanie biblioteki nie powiodło się: {name}"
 }

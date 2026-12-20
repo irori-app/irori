@@ -253,6 +253,82 @@ fn separates_concurrent_running_downloads_from_waiting_items() {
     assert_eq!(both_ind.waiting, 0);
 }
 
+#[test]
+fn surfaces_active_local_tasks_alone_and_alongside_store_downloads() {
+    use irori_services::{LocalTask, LocalTaskId, LocalTaskKind, LocalTaskState};
+
+    let local = LocalTaskSnapshot {
+        active: vec![LocalTask {
+            id: LocalTaskId(1),
+            kind: LocalTaskKind::PrefixBackup,
+            title: "Cyberpunk 2077".into(),
+            state: LocalTaskState::Running,
+            bytes_done: 500,
+            bytes_total: 1_000,
+            percent: Some(50),
+            error: None,
+            started_at: 1,
+            finished_at: None,
+        }],
+        finished: Vec::new(),
+    };
+
+    let alone = Indicator::from_all_snapshots(
+        &DownloadQueueSnapshot::default(),
+        &WebDownloadSnapshot::default(),
+        &local,
+        None,
+        2,
+    );
+    assert!(alone.is_active());
+    assert!(!alone.paused);
+    assert!(!alone.pausable);
+    assert_eq!(alone.title.as_deref(), Some("Cyberpunk 2077"));
+    assert_eq!(alone.percent, Some(50));
+    assert_eq!(alone.also_running, 0);
+    assert_eq!(alone.local_also_running, 0);
+    assert_eq!(alone.waiting, 0);
+    assert_eq!(alone.pill_mode(), PillMode::Running { percent: 50 });
+    assert_eq!(alone.badge().as_deref(), Some("50%"));
+
+    let queue = DownloadQueueSnapshot {
+        active: vec![item(Runner::Gog, "a", DownloadState::Running)],
+        ..Default::default()
+    };
+    let with_store = Indicator::from_all_snapshots(
+        &queue,
+        &WebDownloadSnapshot::default(),
+        &local,
+        progress(35.0, 2 * SPEED_STEP, 60),
+        0,
+    );
+    assert!(with_store.pausable);
+    assert_eq!(with_store.title.as_deref(), Some("A"));
+    assert_eq!(with_store.percent, Some(35));
+    assert_eq!(with_store.also_running, 0);
+    assert_eq!(with_store.local_also_running, 1);
+    assert_eq!(with_store.waiting, 0);
+    assert!(!with_store.paused);
+
+    let paused_store = DownloadQueueSnapshot {
+        active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
+        paused: true,
+        ..Default::default()
+    };
+    let with_paused_store = Indicator::from_all_snapshots(
+        &paused_store,
+        &WebDownloadSnapshot::default(),
+        &local,
+        None,
+        0,
+    );
+    assert!(with_paused_store.pausable);
+    assert!(!with_paused_store.paused);
+    assert_eq!(with_paused_store.title.as_deref(), Some("Cyberpunk 2077"));
+    assert_eq!(with_paused_store.percent, Some(50));
+    assert_eq!(with_paused_store.waiting, 1);
+}
+
 #[gpui_kit::test]
 fn idle_badge_counts_available_irori_update(cx: &mut gpui_kit::TestAppContext) {
     use irori_services::{InstallKind, Release, SelfInstall};

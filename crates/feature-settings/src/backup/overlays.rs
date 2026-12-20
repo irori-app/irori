@@ -3,18 +3,22 @@
 //! with 2-column checkbox grids and `Dialog::on_close` state cleanup.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
+    h_flex, v_flex,
 };
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
 use irori_ui::components::{
-    CapsuleBtn, Pill, PillTone, clamped_modal_width, modal_title_with_icon,
+    CapsuleBtn, Pill, PillTone, clamped_modal_height, clamped_modal_width, modal_title_with_icon,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 
 use crate::restore_paths::RestorePaths;
 use crate::widgets::{muted, plain_tooltip};
@@ -29,6 +33,8 @@ impl BackupPanel {
             return;
         }
         self.manual_save_dialog_open = true;
+        self.include_wine_prefixes = false;
+        self.load_prefixes_estimate(window, cx);
         cx.notify();
         let panel = cx.entity();
         let weak = panel.downgrade();
@@ -111,24 +117,88 @@ impl SaveCopyDialog {
 
 impl Render for SaveCopyDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let parts = self.panel.read(cx).parts;
+        let state = self.panel.read(cx);
+        let parts = state.parts;
+        let include_prefixes = state.include_wine_prefixes;
+        let estimate = state.prefixes_estimate;
+        let saving = state.saving;
         let muted_fg = cx.theme().muted_foreground;
-        let (cancel_panel, save_panel) = (self.panel.clone(), self.panel.clone());
+        let hairline = cx.theme().border.opacity(0.45);
+        let (cancel_panel, save_panel, pfx_panel) =
+            (self.panel.clone(), self.panel.clone(), self.panel.clone());
 
         let mut cancel_btn = CapsuleBtn::ghost("backup-save-cancel", t("settings.backup.cancel"));
         cancel_btn.size = Size::Medium;
         cancel_btn.debug_id = Some(SharedString::new_static("backup-save-cancel"));
+        cancel_btn.disabled = saving;
         cancel_btn.on_click = Some(Box::new(move |_, w, cx| {
             cancel_panel.update(cx, |this, cx| this.close_save_copy_dialog(w, cx));
         }));
 
+        let prefixes_ready_and_on =
+            include_prefixes && estimate.is_some_and(|e| e.count > 0) && !cfg!(windows);
         let mut save_btn = CapsuleBtn::primary("backup-save", t("settings.backup.save"));
         save_btn.size = Size::Medium;
         save_btn.icon = Some(IconName::Save);
-        save_btn.disabled = !parts.any();
+        save_btn.loading = saving;
+        save_btn.disabled = saving || (!parts.any() && !prefixes_ready_and_on);
         save_btn.on_click = Some(Box::new(move |_, w, cx| {
             save_panel.update(cx, |this, cx| this.save(w, cx));
         }));
+
+        let prefix_row = (!cfg!(windows)).then(|| {
+            let (detail, estimating, disabled) = match estimate {
+                None => (t("settings.backup.prefixes_estimating"), true, true),
+                Some(est) if est.count == 0 => (t("settings.backup.prefixes_none"), false, true),
+                Some(est) if est.count == 1 => (
+                    t_args(
+                        "settings.backup.prefixes_estimate_one",
+                        &[("size", &irori_core::util::format_bytes(est.total_bytes))],
+                    ),
+                    false,
+                    saving,
+                ),
+                Some(est) => (
+                    t_args(
+                        "settings.backup.prefixes_estimate_other",
+                        &[
+                            ("count", &est.count.to_string()),
+                            ("size", &irori_core::util::format_bytes(est.total_bytes)),
+                        ],
+                    ),
+                    false,
+                    saving,
+                ),
+            };
+            v_flex()
+                .w_full()
+                .pt_2p5()
+                .gap_1()
+                .border_t_1()
+                .border_color(hairline)
+                .child(
+                    Checkbox::new("backup-include-prefixes")
+                        .label(t("settings.backup.include_prefixes"))
+                        .checked(include_prefixes && !disabled)
+                        .disabled(disabled)
+                        .small()
+                        .on_change(move |v: &bool, _, cx| {
+                            let val = *v;
+                            pfx_panel.update(cx, |this, cx| {
+                                this.include_wine_prefixes = val;
+                                cx.notify();
+                            });
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .pl_5()
+                        .gap_1p5()
+                        .items_center()
+                        .children(estimating.then(|| Spinner::new().xsmall()))
+                        .child(div().text_xs().text_color(muted_fg).child(detail)),
+                )
+        });
 
         v_flex()
             .id("backup-manual-save-panel")
@@ -140,9 +210,11 @@ impl Render for SaveCopyDialog {
                 "backup",
                 parts,
                 None,
+                saving,
                 self.panel.clone(),
                 |this, parts, _| this.parts = parts,
             ))
+            .children(prefix_row)
             .child(
                 h_flex()
                     .w_full()
@@ -181,18 +253,21 @@ impl RestoreDialog {
 }
 
 impl Render for RestoreDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.panel.read(cx);
         let Some((path, backup)) = state.chosen.clone() else {
             return v_flex().id("backup-restore-preview").into_any_element();
         };
         let restore_parts = state.restore_parts;
+        let restore_prefixes = state.restore_wine_prefixes;
+        let has_prefixes = backup.has_wine_prefixes();
         let restoring = state.restoring;
         let available = backup.parts();
         let created = irori_ui::dates::localized_day(&backup.created);
         let fname: SharedString = file_name(&path).into();
         let paths_el = state.paths.render(self.panel.clone(), restoring, cx);
-        let (cancel_panel, restore_panel) = (self.panel.clone(), self.panel.clone());
+        let (cancel_panel, restore_panel, pfx_panel) =
+            (self.panel.clone(), self.panel.clone(), self.panel.clone());
 
         let mut cancel_btn = CapsuleBtn::ghost("backup-cancel", t("settings.backup.cancel"));
         cancel_btn.size = Size::Medium;
@@ -207,15 +282,42 @@ impl Render for RestoreDialog {
         restore_btn.debug_id = Some(SharedString::new_static("backup-restore"));
         restore_btn.icon = Some(IconName::ArchiveRestore);
         restore_btn.loading = restoring;
-        restore_btn.disabled = !restore_parts.any() || restoring;
+        let will_restore_prefixes = has_prefixes && restore_prefixes && !cfg!(windows);
+        restore_btn.disabled = restoring || !(restore_parts.any() || will_restore_prefixes);
         restore_btn.on_click = Some(Box::new(move |_, w, cx| {
             restore_panel.update(cx, |this, cx| this.request_restore(w, cx));
         }));
 
-        v_flex()
-            .id("backup-restore-preview")
-            .debug_selector(|| "backup-restore-preview".to_string())
+        let restore_prefixes_row = (has_prefixes && !cfg!(windows)).then(|| {
+            let count = backup.wine_prefixes.len();
+            let size = irori_core::util::format_bytes(backup.wine_prefixes_bytes());
+            let label = if count == 1 {
+                t_args("settings.backup.restore_prefixes_one", &[("size", &size)])
+            } else {
+                t_args(
+                    "settings.backup.restore_prefixes_other",
+                    &[("count", &count.to_string()), ("size", &size)],
+                )
+            };
+            Checkbox::new("restore-wine-prefixes")
+                .label(label)
+                .checked(restore_prefixes)
+                .disabled(restoring)
+                .small()
+                .on_change(move |v: &bool, _, cx| {
+                    let val = *v;
+                    pfx_panel.update(cx, |this, cx| {
+                        if !this.restoring {
+                            this.restore_wine_prefixes = val;
+                            cx.notify();
+                        }
+                    });
+                })
+        });
+
+        let body = v_flex()
             .w_full()
+            .min_w_0()
             .gap_3()
             .child(
                 h_flex()
@@ -240,6 +342,7 @@ impl Render for RestoreDialog {
                 "restore",
                 restore_parts,
                 Some(available),
+                restoring,
                 self.panel.clone(),
                 |this, parts, cx| {
                     if this.restoring {
@@ -249,8 +352,21 @@ impl Render for RestoreDialog {
                     this.plan_paths(cx);
                 },
             ))
+            .children(restore_prefixes_row)
             .children(paths_el)
-            .child(muted(t("settings.backup.restore_note"), cx))
+            .child(muted(t("settings.backup.restore_note"), cx));
+
+        v_flex()
+            .id("backup-restore-preview")
+            .debug_selector(|| "backup-restore-preview".to_string())
+            .w_full()
+            .min_w_0()
+            .gap_3()
+            .child(max_h_scroll(
+                "backup-restore-body-scroll",
+                clamped_modal_height(26.0, window),
+                body,
+            ))
             .child(DialogFooter::new().child(cancel_btn).child(restore_btn))
             .into_any_element()
     }
@@ -383,6 +499,7 @@ mod tests {
             playtime: None,
             origin: None,
             installs: Vec::new(),
+            wine_prefixes: Vec::new(),
         };
         let make_checks = || {
             let mut checks: Vec<PathCheck> = (0..10)
