@@ -487,15 +487,34 @@ impl Store for RecompStore {
     }
 
     async fn updatable_games(&self) -> Result<Vec<String>> {
-        let (installed, catalog) = {
+        let installed: Vec<(String, InstalledRecord)> = {
             let s = self.state.read();
-            let installed: Vec<(String, InstalledRecord)> = s
-                .installed
+            s.installed
                 .iter()
                 .filter(|(_, r)| !r.pinned_version && !r.tag.is_empty())
                 .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            (installed, s.catalog.clone())
+                .collect()
+        };
+        if installed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let configured = (self.settings)().recomps_catalog_url.clone();
+        let url = catalog::catalog_url(&self.layout, &configured);
+        let catalog = match catalog::fetch_or_cached(&self.layout, &url, false).await {
+            Ok(cat) => {
+                // Keep the in-memory copy fresh only when already loaded so idle
+                // checks do not re-pin the storefront catalog after eviction.
+                let mut s = self.state.write();
+                if s.catalog.is_some() {
+                    s.catalog = Some(cat.clone());
+                    s.recompose();
+                }
+                Some(cat)
+            }
+            Err(e) => {
+                tracing::debug!("refreshing Recomp catalog for update check: {e:#}");
+                self.state.read().catalog.clone()
+            }
         };
         let mut updatable = Vec::new();
         for (app, rec) in installed {

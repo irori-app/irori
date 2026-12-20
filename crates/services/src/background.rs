@@ -171,9 +171,7 @@ impl Backend {
             if has_active_profile {
                 b.refresh_compat_data().await;
             }
-            if b.settings.app().check_for_updates_on_startup
-                && (onboarding_done || any_account_signed_in)
-            {
+            if b.settings.app().check_for_updates_on_startup && has_active_profile {
                 b.refresh_all(false).await;
             }
             if has_active_profile {
