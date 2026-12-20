@@ -9,6 +9,7 @@ pub(crate) mod found;
 pub(crate) mod hub;
 mod hub_badge;
 pub(crate) mod launchers;
+mod source_cards;
 mod source_state;
 mod sources;
 
@@ -26,8 +27,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    PathPromptOptions, Pixels, Rems, Render, SharedString, Styled as _, Subscription, Window, div,
-    px, rems,
+    Pixels, Rems, Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_core::{LauncherPaths, Paths, Runner, json_store};
 use irori_ui::components::{BrandMark, BrandWordmark};
@@ -506,54 +506,7 @@ impl OnboardingView {
     }
 
     pub(super) fn locate_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("manage.onboarding.launcher.locate_prompt")),
-        });
-        let b = backend(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(folder) = paths.into_iter().next() else {
-                return;
-            };
-            let identified = b
-                .spawn_blocking(move || irori_extras::launchers_detect::identify_folder(&folder))
-                .await
-                .ok()
-                .flatten();
-            let _ = this.update_in(cx, |this, window, cx| match identified {
-                Some((kind, resolved)) => {
-                    let id = kind.id();
-                    let resolved_str = resolved.to_string_lossy().into_owned();
-                    backend_op(cx, move |b| {
-                        b.settings.update_app(|s| {
-                            s.launcher_paths.set_for_id(id, Some(resolved_str.clone()));
-                        });
-                    });
-                    this.launchers.insert_detected(Launcher::from_kind(kind));
-                    notify_success(
-                        t_args(
-                            "manage.onboarding.launcher.located",
-                            &[("launcher", kind.display_name())],
-                        ),
-                        window,
-                        cx,
-                    );
-                    cx.notify();
-                }
-                None => notify_error(
-                    t("manage.onboarding.launcher.locate_not_found"),
-                    &anyhow::anyhow!(""),
-                    window,
-                    cx,
-                ),
-            });
-        })
-        .detach();
+        launchers::spawn_locate_launcher(|v: &mut Self| &mut v.launchers, window, cx);
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {

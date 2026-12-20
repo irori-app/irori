@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Přihlaste se do Epic Games, GOG, Amazon Games nebo ZOOM a uvidíte zde své hry, nebo přidejte hru, která není z obchodu.",
   "library.empty.no_stores_title": "Žádný obchod není připojen",
   "library.empty.title": "Vaše knihovna je prázdná",
+  "library.empty.sources_hint": "Importujte z launcheru, přihlaste se do obchodu nebo přidejte hry ze složky.",
   "library.error.add_shortcut": "Nepodařilo se přidat zástupce pro {title}",
   "library.error.add_to_steam": "{title} se nepodařilo přidat do Steamu",
   "library.error.remove_from_steam": "{title} se nepodařilo odebrat ze Steamu",

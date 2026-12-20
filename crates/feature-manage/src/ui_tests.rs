@@ -4573,3 +4573,105 @@ fn onboarding_revamp_fits_steam_deck_without_scroll_and_spans_orphan_emulation_t
         );
     }
 }
+
+#[gpui_kit::test]
+fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_card(
+    cx: &mut TestAppContext,
+) {
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_out(Runner::Steam),
+            TestStore::signed_out(Runner::Legendary),
+            TestStore::signed_out(Runner::Gog),
+            TestStore::signed_out(Runner::Nile),
+            TestStore::signed_out(Runner::Zoom),
+            TestStore::signed_out(Runner::Itch),
+            TestStore::signed_out(Runner::GameJolt),
+            TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_out(Runner::Psn),
+        ]
+    });
+
+    for (w, h) in [
+        (1280., 800.),
+        (1600., 1000.),
+        (1920., 1080.),
+        (2560., 1080.),
+        (960., 600.),
+    ] {
+        let opts = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(w), px(h)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _view) = cx.update(|cx| {
+            gpui_kit::open_window(opts, cx, |window, cx| {
+                cx.new(|cx| {
+                    crate::onboarding::found::FoundSourcesView::with_state(
+                        vec![
+                            crate::onboarding::launchers::Launcher::Heroic,
+                            crate::onboarding::launchers::Launcher::Lutris,
+                            crate::onboarding::launchers::Launcher::Faugus,
+                        ],
+                        Some(crate::onboarding::found::Looked {
+                            rom_systems: 0,
+                            engines: 2,
+                        }),
+                        window,
+                        cx,
+                    )
+                })
+            })
+            .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            window.set_rem_size(px(18.));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+
+        let card = vcx
+            .debug_bounds("found-sources-card")
+            .expect("found-sources-card rendered");
+        let heroic = vcx
+            .debug_bounds("found-importer-heroic")
+            .expect("Heroic card has unique ID");
+        let lutris = vcx
+            .debug_bounds("found-importer-lutris")
+            .expect("Lutris card has unique ID");
+        let faugus = vcx
+            .debug_bounds("found-importer-faugus")
+            .expect("Faugus card has unique ID");
+        let emu = vcx
+            .debug_bounds("found-emulation")
+            .expect("Emulators and ROMs card rendered");
+        let gamejolt = vcx
+            .debug_bounds("found-enable-login-gamejolt")
+            .expect("Game Jolt included in Stores grid");
+        let pc = vcx
+            .debug_bounds("found-pc-launchers")
+            .expect("PC launchers footer strip rendered");
+
+        assert!(
+            heroic.origin != lutris.origin && lutris.origin != faugus.origin,
+            "{w}x{h}: launcher cards must render at distinct positions ({heroic:?}, {lutris:?}, {faugus:?})"
+        );
+        assert!(
+            f32::from(emu.size.width) >= f32::from(card.size.width) * 0.85,
+            "{w}x{h}: odd trailing emulation card must span full row ({emu:?} vs {card:?})"
+        );
+        assert!(
+            f32::from(gamejolt.right()) <= f32::from(card.right()) + 1.,
+            "{w}x{h}: Game Jolt store chip must stay within card ({gamejolt:?} vs {card:?})"
+        );
+        assert!(
+            f32::from(pc.right()) <= f32::from(card.right()) + 1.,
+            "{w}x{h}: PC launchers strip must stay within card ({pc:?} vs {card:?})"
+        );
+    }
+}

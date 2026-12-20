@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Войдите в Epic Games, GOG, Amazon Games или ZOOM, чтобы увидеть здесь свои игры, или добавьте игру не из магазина.",
   "library.empty.no_stores_title": "Нет подключённых магазинов",
   "library.empty.title": "Ваша библиотека пуста",
+  "library.empty.sources_hint": "Импортируйте из лаунчера, войдите в магазин или добавьте игры из папки.",
   "library.error.add_shortcut": "Не удалось создать ярлыки для {title}",
   "library.error.add_to_steam": "Не удалось добавить {title} в Steam",
   "library.error.remove_from_steam": "Не удалось удалить {title} из Steam",
