@@ -14,7 +14,11 @@ fn steam_style_menu_layout_keeps_top_level_concise_and_preserves_every_command()
     assert_eq!(layout.favourite, Some(GameCommand::ToggleFavourite));
     assert_eq!(
         layout.manage_edit,
-        vec![GameCommand::ToggleHidden, GameCommand::Edit]
+        vec![
+            GameCommand::ToggleHidden,
+            GameCommand::Edit,
+            GameCommand::DownloadMetadata,
+        ]
     );
     assert_eq!(
         layout.manage_shortcuts,

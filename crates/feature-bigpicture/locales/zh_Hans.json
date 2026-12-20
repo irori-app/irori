@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "另外 {count} 项",
   "bigpicture.transfer.value_empty": "默认",
   "bigpicture.transfer.dest_row": "目标位置：{path}",
-  "bigpicture.transfer.wine_missing": "此设备未安装该 Wine 版本"
+  "bigpicture.transfer.wine_missing": "此设备未安装该 Wine 版本",
+  "bigpicture.options.refresh_details": "刷新详情",
+  "bigpicture.options.desc.refresh_details": "重新加载简介、图片和游戏详情。",
+  "bigpicture.options.details_updated": "详情已更新"
 }

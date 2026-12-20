@@ -690,8 +690,8 @@
   "settings.field.language.label": "Oyun dili",
   "settings.field.language.placeholder": "Arayüz dili",
   "settings.field.language.tip": "Mağaza veya uyumluluk katmanı desteklediğinde oyun dilini geçersiz kılar (pt-BR veya en-US gibi). Irori'nin dilini izlemek için boş bırakın.",
-  "settings.field.launchbox.label": "LaunchBox ROM kapakları",
-  "settings.field.launchbox.tip": "LaunchBox Games Database oyun listesini (yaklaşık 110 MB) indirir ve ROM kütüphanenizde oyun bulunduğu sürece haftalık olarak yeniler.",
+  "settings.field.launchbox.label": "LaunchBox veritabanı",
+  "settings.field.launchbox.tip": "ROM ve retro PC ayrıntıları, kapaklar, logolar ve ekran görüntüleri için çevrimdışı veritabanı (~110 MB).",
   "settings.field.launcher_args.label": "Oyun argümanları",
   "settings.field.launcher_args.tip": "Başlatmada oyunun çalıştırılabilir dosyasının sonuna eklenen ek parametreler (örneğin -novid, -skipintro veya -dx11).",
   "settings.field.launchers_rescan.label": "Harici başlatıcı taraması (dk)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Mevcut Wine önekleri değiştirilsin mi?",
   "settings.backup.restore_confirm_prefixes_description": "Paketteki Wine öneklerini geri yüklemek, bu yollardaki mevcut önek klasörlerini arka planda değiştirir. Etkin önekler atlanır.",
   "settings.backup.prefixes_restore_started_title": "Wine önekleri geri yükleniyor",
-  "settings.backup.prefixes_restore_started": "İlerlemeyi İndirilenler bölümünden takip edin veya iptal edin."
+  "settings.backup.prefixes_restore_started": "İlerlemeyi İndirilenler bölümünden takip edin veya iptal edin.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Bir oyunu açtığınızda eksik PC açıklamalarını, ayrıntılarını ve görsellerini tamamlar.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Bir oyunu açtığınızda eksik açıklamaları, türleri ve görselleri tamamlar.",
+  "settings.field.wikipedia.label": "Vikipedi",
+  "settings.field.wikipedia.tip": "Diğer kaynaklarda açıklama olmadığında son çare olarak yerelleştirilmiş oyun özeti.",
+  "settings.launchbox.download": "İndir (~110 MB)"
 }

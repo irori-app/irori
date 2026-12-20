@@ -14,6 +14,7 @@
 
 pub mod anticheat;
 pub mod discounts;
+pub mod gamedb;
 pub mod heroic_import;
 pub mod igdb;
 pub mod image_size;
@@ -22,6 +23,7 @@ pub mod launchbox;
 pub mod launchers_detect;
 pub mod libretro_thumbs;
 pub mod logs;
+pub mod lutris;
 pub mod lutris_import;
 pub mod news_feeds;
 pub mod pc_check;
@@ -36,6 +38,7 @@ pub mod title_match;
 pub mod vndb;
 pub mod web_images;
 pub mod wiki;
+pub mod wikipedia;
 pub mod wine_launchers;
 
 mod util;

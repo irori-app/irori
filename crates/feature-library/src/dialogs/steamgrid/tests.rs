@@ -39,8 +39,10 @@ fn launchbox_boxes_are_captioned_by_region() {
             art("jp.png", Some("Japan"), true),
             art("x.png", None, false),
         ],
+        logo: Some("logo.png".into()),
+        fanart: Some("fanart.jpg".into()),
     };
-    let boxes = launchbox_images(&game);
+    let boxes = launchbox_images(ArtKind::Cover, &game);
     assert_eq!(boxes.len(), 3);
     let (first, caption) = &boxes[0];
     assert_eq!(first.source, ArtSource::LaunchBox);
@@ -49,6 +51,18 @@ fn launchbox_boxes_are_captioned_by_region() {
     assert_eq!(first.image.id, 7);
     assert_eq!(caption.as_ref(), "Europe");
     assert!(boxes[1].1.contains("Japan"));
+    let logos = launchbox_images(ArtKind::Logo, &game);
+    assert_eq!(logos.len(), 1);
+    assert_eq!(
+        logos[0].0.image.url,
+        "https://images.launchbox-app.com/logo.png"
+    );
+    let fanart = launchbox_images(ArtKind::Background, &game);
+    assert_eq!(fanart.len(), 1);
+    assert_eq!(
+        fanart[0].0.image.url,
+        "https://images.launchbox-app.com/fanart.jpg"
+    );
 }
 
 #[test]
@@ -234,4 +248,55 @@ fn ellipsize_caption_caps_long_labels_without_clipping_short_ones() {
         ellipsize_caption("North America (reconstructed)".into(), 14),
         "North America…"
     );
+}
+
+#[test]
+fn gamedb_lutris_and_launchbox_supply_expected_art_kinds() {
+    use irori_emulation::launchbox::BoxArt;
+    use irori_extras::gamedb::GameDbGame;
+    use irori_extras::lutris::LutrisGame;
+
+    let gdb = GameDbGame {
+        id: 42,
+        name: "Celeste".into(),
+        cover: Some("co1234".into()),
+        artworks: vec!["ar5678".into()],
+        screenshots: vec!["sc9012".into()],
+        ..Default::default()
+    };
+    let gdb_covers = gamedb_images(ArtKind::Cover, &gdb);
+    assert_eq!(gdb_covers.len(), 1);
+    assert!(gdb_covers[0].url.contains("/t_cover_big/co1234.jpg"));
+    let gdb_bgs = gamedb_images(ArtKind::Background, &gdb);
+    assert_eq!(gdb_bgs.len(), 2);
+    assert!(gdb_bgs[0].url.contains("/t_1080p/ar5678.jpg"));
+    assert!(gamedb_images(ArtKind::Logo, &gdb).is_empty());
+
+    let lutris = LutrisGame {
+        slug: "celeste".into(),
+        name: "Celeste".into(),
+        cover_url: Some("https://lutris.net/media/cover.jpg".into()),
+        background_url: Some("https://lutris.net/media/banner.jpg".into()),
+        ..Default::default()
+    };
+    assert_eq!(lutris_images(ArtKind::Cover, 7, &lutris).len(), 1);
+    assert_eq!(lutris_images(ArtKind::Background, 7, &lutris).len(), 1);
+    assert!(lutris_images(ArtKind::Logo, 7, &lutris).is_empty());
+
+    let lb = LaunchBoxGame {
+        id: 99,
+        name: "DOOM".into(),
+        alternate: Vec::new(),
+        boxes: vec![BoxArt {
+            file: "box.png".into(),
+            region: Some("North America".into()),
+            reconstructed: false,
+        }],
+        logo: Some("logo.png".into()),
+        fanart: Some("fanart.jpg".into()),
+    };
+    assert_eq!(launchbox_images(ArtKind::Cover, &lb).len(), 1);
+    assert_eq!(launchbox_images(ArtKind::Logo, &lb).len(), 1);
+    assert_eq!(launchbox_images(ArtKind::Background, &lb).len(), 1);
+    assert!(launchbox_images(ArtKind::Icon, &lb).is_empty());
 }

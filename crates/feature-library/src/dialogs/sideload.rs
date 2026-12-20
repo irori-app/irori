@@ -49,6 +49,7 @@ const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
 };
 
 mod artwork;
+mod auto_match;
 mod bios;
 mod helpers;
 mod installer;
@@ -65,9 +66,9 @@ mod tests;
 #[cfg(test)]
 pub(crate) use helpers::InstallerRun;
 use helpers::{
-    ArtUrlTarget, InstallerState, active_accent, apply_pending_links, effective_sideload_art,
-    env_placeholder, game_overrides, path_str, platform_icon, platform_label,
-    sync_saved_sideload_overrides,
+    ArtUrlTarget, InstallerState, PendingLinks, active_accent, apply_pending_links,
+    effective_sideload_art, env_placeholder, game_overrides, path_str, platform_icon,
+    platform_label, sync_saved_sideload_overrides,
 };
 pub use helpers::{SaveMode, save_mode};
 pub(crate) use helpers::{format_env_vars, parse_env_vars};
@@ -85,8 +86,14 @@ struct SideloadState {
     engine_statuses: Vec<EngineStatus>,
     _detect_rom_task: Option<Task<()>>,
     replaces: Option<GameId>,
-    pending_steam_link: Option<u32>,
-    pending_igdb_id: Option<u64>,
+    pending_links: PendingLinks,
+    pending_extra: irori_services::FetchedApply,
+    pending_square: Option<String>,
+    pending_wide: Option<String>,
+    pending_logo: Option<String>,
+    auto_match: Option<super::metadata_fetch::FetchedMetadata>,
+    auto_match_query: String,
+    _auto_match_task: Option<Task<()>>,
     saving: bool,
     saved: bool,
     provisional: Option<String>,
@@ -101,6 +108,17 @@ struct SideloadState {
     fetcher: Option<Entity<super::metadata_fetch::MetadataFetcher>>,
     _fetcher_subscription: Option<Subscription>,
     _picker_subscription: Option<Subscription>,
+}
+
+impl SideloadState {
+    fn with_overrides(user_ov: Option<&irori_core::GameOverrides>) -> Self {
+        Self {
+            pending_square: user_ov.and_then(|o| o.art_square.clone()),
+            pending_wide: user_ov.and_then(|o| o.art_wide.clone()),
+            pending_logo: user_ov.and_then(|o| o.art_logo.clone()),
+            ..Default::default()
+        }
+    }
 }
 
 pub struct SideloadDialog {
@@ -317,13 +335,16 @@ impl SideloadDialog {
                 }));
             }
         }
-        for state in [&title, &url, &env_vars] {
+        for (state, is_title) in [(&title, true), (&url, false), (&env_vars, false)] {
             subs.push(
-                cx.subscribe_in(state, window, |this, _, ev, w, cx| match ev {
+                cx.subscribe_in(state, window, move |this, _, ev, w, cx| match ev {
                     InputEvent::Change => {
                         this.error = None;
                         if matches!(this.s.prefix_state, prefix::PrefixCreateState::Failed(_)) {
                             this.s.prefix_state = prefix::PrefixCreateState::Idle;
+                        }
+                        if is_title {
+                            this.schedule_auto_match(w, cx);
                         }
                         cx.notify();
                     }
@@ -363,6 +384,7 @@ impl SideloadDialog {
             }));
         }
 
+        let initial_state = SideloadState::with_overrides(user_ov.as_ref());
         let mut this = Self {
             editing,
             title,
@@ -401,16 +423,26 @@ impl SideloadDialog {
             find_online_flash: None,
             picker: None,
             images: irori_ui::art::LruImageCache::new(16, cx),
-            s: SideloadState::default(),
+            s: initial_state,
             _subscriptions: subs,
         };
-        if this.editing.is_none() && crate::emulation_store(cx).is_some() {
-            this.load_bios(window, cx);
-        }
-        if this.editing.is_none() && !text(&this.executable, cx).is_empty() {
-            this.schedule_rom_detection(window, cx);
-        }
+        this.init_new_app_tasks(window, cx);
         this
+    }
+
+    fn init_new_app_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.is_some() {
+            return;
+        }
+        if crate::emulation_store(cx).is_some() {
+            self.load_bios(window, cx);
+        }
+        if !text(&self.executable, cx).is_empty() {
+            self.schedule_rom_detection(window, cx);
+        }
+        if !text(&self.title, cx).is_empty() {
+            self.schedule_auto_match(window, cx);
+        }
     }
 
     pub(super) fn wine_setup(&self, cx: &App) -> Option<WineSetup> {
@@ -500,10 +532,15 @@ impl SideloadDialog {
             backend(cx),
         );
         let settings = b.settings.app();
-        let (modes, steam_link, igdb_id, setup) = (
+        let (modes, pending_links, pending_extra, pending_extra_art, setup) = (
             self.existing_game_modes.clone(),
-            self.s.pending_steam_link,
-            self.s.pending_igdb_id,
+            self.s.pending_links.clone(),
+            self.s.pending_extra.clone(),
+            (
+                self.s.pending_square.clone(),
+                self.s.pending_wide.clone(),
+                self.s.pending_logo.clone(),
+            ),
             self.wine_setup(cx),
         );
         let (had_env, sb, had_sb, platform, replaces) = (
@@ -562,10 +599,27 @@ impl SideloadDialog {
                 );
             }
             let mut own = game_overrides(&b, &id).unwrap_or_default();
-            if sync_saved_sideload_overrides(&mut own, modes) {
+            let mut ov_changed = sync_saved_sideload_overrides(&mut own, modes);
+            let (sq, wide, logo) = pending_extra_art;
+            if let Some(u) = sq {
+                own.art_square = Some(u);
+                ov_changed = true;
+            }
+            if let Some(u) = wide {
+                own.art_wide = Some(u);
+                ov_changed = true;
+            }
+            if let Some(u) = logo {
+                own.art_logo = Some(u);
+                ov_changed = true;
+            }
+            if ov_changed {
                 b.userdata.set_overrides(&id, own);
             }
-            apply_pending_links(&b, &id, steam_link, igdb_id);
+            apply_pending_links(&b, &id, &pending_links);
+            if pending_extra != irori_services::FetchedApply::default() {
+                b.apply_fetched_metadata(&id, pending_extra).await;
+            }
             if !added {
                 b.refresh_game_shortcuts(&id).await;
                 return Ok(false);

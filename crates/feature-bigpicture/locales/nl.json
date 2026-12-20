@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "+{count} meer",
   "bigpicture.transfer.value_empty": "Standaard",
   "bigpicture.transfer.dest_row": "Doel: {path}",
-  "bigpicture.transfer.wine_missing": "Wine-versie niet geïnstalleerd op dit apparaat"
+  "bigpicture.transfer.wine_missing": "Wine-versie niet geïnstalleerd op dit apparaat",
+  "bigpicture.options.refresh_details": "Details vernieuwen",
+  "bigpicture.options.desc.refresh_details": "Laad de beschrijving, afbeeldingen en speldetails opnieuw.",
+  "bigpicture.options.details_updated": "Details bijgewerkt"
 }

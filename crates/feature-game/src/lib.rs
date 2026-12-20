@@ -24,7 +24,6 @@ mod dlc;
 mod hltb_match;
 mod hooks;
 mod i18n;
-mod igdb_match;
 mod import_installers;
 mod install;
 mod launch_options;
@@ -51,7 +50,6 @@ mod steam_match;
 mod sync_saves;
 #[cfg(test)]
 mod ui_tests;
-mod vndb_match;
 mod windows_file;
 
 use gpui_kit::{App, KeyBinding};

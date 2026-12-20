@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "+{count} daha",
   "bigpicture.transfer.value_empty": "Varsayılan",
   "bigpicture.transfer.dest_row": "Hedef: {path}",
-  "bigpicture.transfer.wine_missing": "Wine sürümü bu cihazda yüklü değil"
+  "bigpicture.transfer.wine_missing": "Wine sürümü bu cihazda yüklü değil",
+  "bigpicture.options.refresh_details": "Ayrıntıları yenile",
+  "bigpicture.options.desc.refresh_details": "Açıklamayı, görselleri ve oyun ayrıntılarını yeniden yükleyin.",
+  "bigpicture.options.details_updated": "Ayrıntılar güncellendi"
 }

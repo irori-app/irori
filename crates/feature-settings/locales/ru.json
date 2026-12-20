@@ -690,8 +690,8 @@
   "settings.field.language.label": "Язык игры",
   "settings.field.language.placeholder": "Язык интерфейса",
   "settings.field.language.tip": "Переопределяет язык игры, если это поддерживается магазином или слоем совместимости (например, pt-BR или en-US). Оставьте пустым, чтобы использовать язык Irori.",
-  "settings.field.launchbox.label": "Обложки ROM из LaunchBox",
-  "settings.field.launchbox.tip": "Загружает список игр из базы данных LaunchBox Games Database (около 110 МБ) и обновляет его еженедельно, пока в вашей библиотеке ROMs есть игры.",
+  "settings.field.launchbox.label": "База данных LaunchBox",
+  "settings.field.launchbox.tip": "Офлайн-база (~110 МБ) с описаниями, обложками, логотипами и скриншотами для ROM и ретро-ПК.",
   "settings.field.launcher_args.label": "Аргументы игры",
   "settings.field.launcher_args.tip": "Дополнительные флаги, передаваемые исполняемому файлу игры при запуске (например, -novid, -skipintro или -dx11).",
   "settings.field.launchers_rescan.label": "Сканирование внешних лаунчеров (мин)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Заменить существующие префиксы Wine?",
   "settings.backup.restore_confirm_prefixes_description": "Восстановление включённых префиксов Wine заменит в фоне существующие папки префиксов по этим путям. Активные префиксы пропускаются.",
   "settings.backup.prefixes_restore_started_title": "Восстановление префиксов Wine",
-  "settings.backup.prefixes_restore_started": "Отслеживайте ход выполнения или отмените в «Загрузках»."
+  "settings.backup.prefixes_restore_started": "Отслеживайте ход выполнения или отмените в «Загрузках».",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Дополняет отсутствующие описания, сведения и изображения для ПК-игр при открытии игры.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Дополняет отсутствующие описания, жанры и изображения при открытии игры.",
+  "settings.field.wikipedia.label": "Википедия",
+  "settings.field.wikipedia.tip": "Локализованная сводка в последнюю очередь, если у других источников нет описания.",
+  "settings.launchbox.download": "Скачать (~110 МБ)"
 }

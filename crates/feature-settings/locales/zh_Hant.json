@@ -690,8 +690,8 @@
   "settings.field.language.label": "遊戲語言",
   "settings.field.language.placeholder": "介面語言",
   "settings.field.language.tip": "在商店或相容層支援時覆寫遊戲語言（例如 pt-BR 或 en-US）。留空則跟隨 Irori 的介面語言。",
-  "settings.field.launchbox.label": "LaunchBox ROM 封面",
-  "settings.field.launchbox.tip": "下載 LaunchBox Games Database 遊戲清單（約 110 MB），並在你的 ROM 遊戲庫中有遊戲時每週更新一次。",
+  "settings.field.launchbox.label": "LaunchBox 資料庫",
+  "settings.field.launchbox.tip": "用於 ROM 與復古 PC 遊戲詳情、封面、標誌與截圖的離線資料庫（約 110 MB）。",
   "settings.field.launcher_args.label": "遊戲參數",
   "settings.field.launcher_args.tip": "啟動時附加在遊戲執行檔後方的額外旗標（例如 -novid、-skipintro 或 -dx11）。",
   "settings.field.launchers_rescan.label": "外部啟動器重掃間隔（分鐘）",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "要取代現有的 Wine 前綴嗎？",
   "settings.backup.restore_confirm_prefixes_description": "還原包含的 Wine 前綴會在背景取代這些路徑上現有的前綴資料夾。執行中的前綴會被略過。",
   "settings.backup.prefixes_restore_started_title": "正在還原 Wine 前綴",
-  "settings.backup.prefixes_restore_started": "可在「下載」頁面檢視進度或取消。"
+  "settings.backup.prefixes_restore_started": "可在「下載」頁面檢視進度或取消。",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "開啟遊戲時自動補全缺少的 PC 遊戲簡介、詳情與圖片。",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "開啟遊戲時自動補全缺少的簡介、類型與圖片。",
+  "settings.field.wikipedia.label": "維基百科",
+  "settings.field.wikipedia.tip": "當其他來源均無簡介時，作為最後備選取得在地化遊戲摘要。",
+  "settings.launchbox.download": "下載（約 110 MB）"
 }

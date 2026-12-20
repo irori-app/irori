@@ -690,8 +690,8 @@
   "settings.field.language.label": "Spelspråk",
   "settings.field.language.placeholder": "Gränssnittets språk",
   "settings.field.language.tip": "Åsidosätter spelets språk när butiken eller kompatibilitetslagret stöder det (som pt-BR eller en-US). Lämna tomt för att följa Iroris språk.",
-  "settings.field.launchbox.label": "LaunchBox ROM-omslag",
-  "settings.field.launchbox.tip": "Laddar ner spellistan från LaunchBox Games Database (cirka 110 MB) och uppdaterar den varje vecka så länge ditt ROM-bibliotek innehåller spel.",
+  "settings.field.launchbox.label": "LaunchBox-databas",
+  "settings.field.launchbox.tip": "Offlinedatabas (~110 MB) för detaljer, omslag, logotyper och skärmbilder för ROM-spel och retro-PC.",
   "settings.field.launcher_args.label": "Spelargument",
   "settings.field.launcher_args.tip": "Extra parametrar som läggs till efter spelprogrammets kommando vid start (till exempel -novid, -skipintro eller -dx11).",
   "settings.field.launchers_rescan.label": "Skanna externa startprogram (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Ersätta befintliga Wine-prefix?",
   "settings.backup.restore_confirm_prefixes_description": "Återställning av inkluderade Wine-prefix ersätter befintliga prefixmappar på dessa sökvägar i bakgrunden. Aktiva prefix hoppas över.",
   "settings.backup.prefixes_restore_started_title": "Återställer Wine-prefix",
-  "settings.backup.prefixes_restore_started": "Följ förloppet eller avbryt i Nedladdningar."
+  "settings.backup.prefixes_restore_started": "Följ förloppet eller avbryt i Nedladdningar.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Fyller i saknade beskrivningar, detaljer och bilder för PC-spel när du öppnar ett spel.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Fyller i saknade beskrivningar, genrer och bilder när du öppnar ett spel.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Lokaliserad sammanfattning i sista hand när ingen annan källa har en beskrivning.",
+  "settings.launchbox.download": "Hämta (~110 MB)"
 }

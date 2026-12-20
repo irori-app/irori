@@ -47,7 +47,8 @@ pub(super) fn source_icon(source: ArtSource, color: gpui_kit::Hsla) -> AnyElemen
     }
     let icon = match source {
         ArtSource::All => IconName::Layers,
-        ArtSource::Steam | ArtSource::LaunchBox => IconName::Gamepad2,
+        ArtSource::Steam | ArtSource::LaunchBox | ArtSource::Lutris => IconName::Gamepad2,
+        ArtSource::GameDb => IconName::DatabaseBackup,
         ArtSource::SteamGridDb => IconName::LayoutGrid,
         ArtSource::Igdb => IconName::DatabaseBackup,
         ArtSource::Vndb => IconName::BookOpen,
@@ -425,26 +426,15 @@ impl ArtPicker {
 
     /// Where the pictures come from, for the compact attribution pill.
     pub(super) fn attribution(&self) -> SharedString {
-        match self.source {
-            ArtSource::Steam => t("library.art.attribution_steam"),
-            ArtSource::SteamGridDb => t("library.art.attribution"),
-            ArtSource::Igdb => t("library.art.attribution_igdb"),
-            ArtSource::LaunchBox => t("library.art.attribution_launchbox"),
-            ArtSource::Vndb => t("library.art.attribution_vndb"),
-            ArtSource::Web => t("library.art.attribution_web"),
-            ArtSource::All => {
-                let searchable = self.searchable();
-                if searchable == [ArtSource::SteamGridDb, ArtSource::Igdb] {
-                    t("library.art.attribution_both")
-                } else {
-                    let names: Vec<SharedString> =
-                        searchable.into_iter().map(ArtSource::name).collect();
-                    t_args(
-                        "library.art.attribution_sources",
-                        &[("sources", &names.join(", "))],
-                    )
-                }
-            }
-        }
+        let names: String = match self.source {
+            ArtSource::All => self
+                .searchable()
+                .into_iter()
+                .map(|s| s.name().to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+            other => other.name().to_string(),
+        };
+        t_args("library.art.attribution_sources", &[("sources", &names)])
     }
 }

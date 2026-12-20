@@ -690,8 +690,8 @@
   "settings.field.language.label": "Idioma del juego",
   "settings.field.language.placeholder": "Idioma de la interfaz",
   "settings.field.language.tip": "Anula el idioma del juego cuando su tienda o entorno de compatibilidad lo admite (como pt-BR o en-US). Déjalo vacío para seguir el idioma de Irori.",
-  "settings.field.launchbox.label": "Carátulas ROM de LaunchBox",
-  "settings.field.launchbox.tip": "Descarga la lista de juegos de LaunchBox Games Database (unos 110 MB) y la actualiza semanalmente mientras tu biblioteca de ROMs tenga juegos.",
+  "settings.field.launchbox.label": "Base de datos de LaunchBox",
+  "settings.field.launchbox.tip": "Base de datos sin conexión (~110 MB) con detalles, carátulas, logotipos y capturas de ROMs y PC retro.",
   "settings.field.launcher_args.label": "Argumentos del juego",
   "settings.field.launcher_args.tip": "Opciones extra añadidas al ejecutable del juego al iniciarlo (por ejemplo, -novid, -skipintro o -dx11).",
   "settings.field.launchers_rescan.label": "Escaneo de lanzadores externos (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "¿Reemplazar los prefijos Wine existentes?",
   "settings.backup.restore_confirm_prefixes_description": "Restaurar los prefijos Wine incluidos reemplazará en segundo plano las carpetas de prefijo existentes en esas rutas. Los prefijos activos se omiten.",
   "settings.backup.prefixes_restore_started_title": "Restaurando prefijos Wine",
-  "settings.backup.prefixes_restore_started": "Sigue el progreso o cancela desde Descargas."
+  "settings.backup.prefixes_restore_started": "Sigue el progreso o cancela desde Descargas.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Rellena descripciones, detalles y arte que faltan en juegos de PC al abrir un juego.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Rellena descripciones, géneros y arte que faltan al abrir un juego.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Resumen localizado como último recurso cuando ninguna otra fuente tiene descripción.",
+  "settings.launchbox.download": "Descargar (~110 MB)"
 }

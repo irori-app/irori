@@ -1909,6 +1909,8 @@ fn a_roms_cover_picker_opens_on_its_launchbox_boxes(cx: &mut TestAppContext) {
                 name: "Super Mario Bros. 3".into(),
                 alternate: Vec::new(),
                 boxes: vec![art("us.jpg", "North America"), art("eu.jpg", "Europe")],
+                logo: None,
+                fanart: None,
             }],
         },
     )
@@ -3460,7 +3462,8 @@ fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &m
         assert!(web.left() < sgdb.left());
     }
 
-    // Manage -> Edit details keeps Steam first and Web last.
+    // Manage -> Edit details opens on All (Steam + GameDB + Lutris) with the
+    // compact All + Source dropdown + Web bar (Web last).
     let (edit_w, edit_picker) = cx
         .update(|cx| {
             let id = GameId::new(Runner::Gog, "3");
@@ -3472,15 +3475,15 @@ fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &m
     draw(edit_w, cx);
     assert_eq!(
         cx.read(|cx| edit_picker.read(cx).source()),
-        (ArtSource::Steam, false)
+        (ArtSource::All, false)
     );
     let mut vcx = gpui_kit::VisualTestContext::from_window(edit_w, cx);
-    let steam = vcx.debug_bounds("art-source-steam").expect("Steam tab");
-    let sgdb = vcx
-        .debug_bounds("art-source-sgdb")
-        .expect("SteamGridDB tab");
+    let all = vcx.debug_bounds("art-source-all").expect("All tab");
+    let menu = vcx
+        .debug_bounds("art-source-menu")
+        .expect("Source dropdown");
     let web = vcx.debug_bounds("art-source-web").expect("Web tab");
-    assert!(steam.left() < sgdb.left() && sgdb.left() < web.left());
+    assert!(all.left() < menu.left() && menu.left() < web.left());
 }
 
 #[gpui_kit::test]
@@ -5726,6 +5729,8 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
                         region: Some("North America".into()),
                         reconstructed: false,
                     }],
+                    logo: None,
+                    fanart: None,
                 },
                 LaunchBoxGame {
                     id: 11,
@@ -5736,6 +5741,8 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
                         region: Some("North America".into()),
                         reconstructed: false,
                     }],
+                    logo: None,
+                    fanart: None,
                 },
             ],
         },

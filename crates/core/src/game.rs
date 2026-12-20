@@ -478,9 +478,29 @@ pub struct ExtraInfo {
     )]
     pub game_modes: Vec<crate::GameMode>,
     /// Developers named by a source that filled the store page's gaps
-    /// (VNDB), for games whose library entry names none.
+    /// (VNDB, IGDB, GameDB, LaunchBox), for games whose library entry names none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub developers: Vec<String>,
+    /// Publishers named by a fallback metadata source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub publishers: Vec<String>,
+    /// Franchise or series name from IGDB, GameDB, or LaunchBox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<String>,
+    /// Thematic tags from IGDB or GameDB, separate from genres.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<String>,
+    /// Discovered fallback artwork URLs for empty library slots (never overwrite store art).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_cover: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_square: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_wide: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_logo: Option<String>,
     /// Whether the game has Steam Workshop support (Steam category 30).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_workshop: bool,

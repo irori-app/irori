@@ -6,11 +6,12 @@
 //! are migrated transparently on first load and removed from `settings.json`.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, Paths};
-use irori_extras::steamgrid::ApiKey;
-use parking_lot::RwLock;
+use irori_core::{Event, ExtraInfo, GameId, GameInfo, Paths};
+use irori_extras::steamgrid::{self, ApiKey, AutoLookup, Endpoints, NeededArt};
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
 use crate::Backend;
@@ -27,6 +28,9 @@ pub(crate) struct SteamGridState {
     /// `None` until loaded from disk; then the validated key (if any).
     /// Readable without blocking on the GPUI UI thread.
     cached: RwLock<Option<Option<ApiKey>>>,
+    /// Overridable API base for offline tests.
+    endpoints: Mutex<Endpoints>,
+    custom_endpoint: AtomicBool,
 }
 
 impl SteamGridState {
@@ -175,6 +179,84 @@ impl Backend {
         *self.steamgrid.cached.write() = Some(next);
         self.bus.emit(Event::SettingsChanged);
         Ok(())
+    }
+
+    /// Talk to another server than SteamGridDB's (tests).
+    #[cfg(test)]
+    pub(crate) fn set_steamgrid_endpoints(&self, endpoints: Endpoints) {
+        *self.steamgrid.endpoints.lock() = endpoints;
+        self.steamgrid
+            .custom_endpoint
+            .store(true, Ordering::Release);
+    }
+
+    /// Seed the in-memory SteamGridDB key cache for offline tests without
+    /// touching the process-shared secrets file.
+    #[cfg(test)]
+    pub(crate) fn set_test_steamgrid_key(&self, key: Option<ApiKey>) {
+        *self.steamgrid.cached.write() = Some(key);
+    }
+
+    fn steamgrid_auto_lookup(&self, game: &GameInfo) -> AutoLookup {
+        AutoLookup {
+            runner: game.runner(),
+            app_name: game.app_name.clone(),
+            title: game.title.clone(),
+            release_year: self
+                .library()
+                .release_date(game)
+                .and_then(|d| d.get(..4))
+                .and_then(|y| y.parse().ok()),
+            steam_app_id: self.steam_links.linked(game).app_id(),
+        }
+    }
+
+    /// Forget cached automatic SteamGridDB game-ID resolution for `game`.
+    pub(crate) async fn forget_steamgrid_auto(&self, game: &GameInfo) {
+        steamgrid::forget_auto(
+            &steamgrid::auto_cache_dir(),
+            &self.steamgrid_auto_lookup(game),
+        )
+        .await;
+    }
+
+    /// Fill only missing artwork slots in `info` when the user has saved their
+    /// own personal SteamGridDB API key. Never overwrites existing store or
+    /// user artwork.
+    pub(crate) async fn fill_missing_art_from_steamgrid(&self, id: &GameId, info: &mut ExtraInfo) {
+        if self.isolated && !self.steamgrid.custom_endpoint.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(key) = self.steamgrid_api_key().await else {
+            return;
+        };
+        let Some(game) = self.library().get(id).cloned() else {
+            return;
+        };
+        let needed = NeededArt {
+            cover: game.art_cover.is_none() && info.art_cover.is_none(),
+            square: game.art_square.is_none() && info.art_square.is_none(),
+            wide: game.art_wide.is_none() && info.art_wide.is_none(),
+            background: game.art_background.is_none() && info.art_background.is_none(),
+            logo: game.art_logo.is_none() && info.art_logo.is_none(),
+        };
+        if !needed.any() {
+            return;
+        }
+        let endpoints = self.steamgrid.endpoints.lock().clone();
+        let lookup = self.steamgrid_auto_lookup(&game);
+        if let Err(e) = steamgrid::resolve_missing_art(
+            &endpoints,
+            &steamgrid::auto_cache_dir(),
+            &key,
+            &lookup,
+            needed,
+            info,
+        )
+        .await
+        {
+            tracing::debug!("SteamGridDB auto art lookup for {}: {e:#}", id.key());
+        }
     }
 }
 

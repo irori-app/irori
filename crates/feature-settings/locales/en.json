@@ -690,8 +690,8 @@
   "settings.field.language.label": "Game language",
   "settings.field.language.placeholder": "Interface language",
   "settings.field.language.tip": "Overrides the game language when supported by its store or compatibility runner (such as pt-BR or en-US). Leave blank to follow Irori's language.",
-  "settings.field.launchbox.label": "LaunchBox ROM art",
-  "settings.field.launchbox.tip": "Downloads the LaunchBox Games Database game list (about 110 MB) and refreshes it weekly while your ROM library has games.",
+  "settings.field.launchbox.label": "LaunchBox database",
+  "settings.field.launchbox.tip": "Offline database (~110 MB) for ROM and retro PC details, box art, logos, and screenshots.",
   "settings.field.launcher_args.label": "Game arguments",
   "settings.field.launcher_args.tip": "Extra flags appended to the game executable on launch (for example -novid, -skipintro, or -dx11).",
   "settings.field.launchers_rescan.label": "External launcher rescan (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Replace existing Wine prefixes?",
   "settings.backup.restore_confirm_prefixes_description": "Restoring bundled Wine prefixes will replace any existing prefix folders at those paths in the background. Active prefixes are skipped.",
   "settings.backup.prefixes_restore_started_title": "Restoring Wine prefixes",
-  "settings.backup.prefixes_restore_started": "Track progress or cancel from Downloads."
+  "settings.backup.prefixes_restore_started": "Track progress or cancel from Downloads.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Fills in missing PC descriptions, details, and artwork when you open a game.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Fills in missing descriptions, genres, and artwork when you open a game.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Last-resort localized game summary when no other source has a description.",
+  "settings.launchbox.download": "Download (~110 MB)"
 }

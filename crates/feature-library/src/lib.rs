@@ -61,6 +61,7 @@ pub use dialogs::fields::open_fields_dialog;
 pub use dialogs::folder::open_add_folder_dialog;
 pub use dialogs::lutris::open_lutris_installer;
 pub use dialogs::metadata::open_metadata_dialog;
+pub use dialogs::metadata_fetch::open_metadata_fetch_dialog;
 pub use dialogs::sideload::{
     open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
     open_sideload_dialog_for_path,

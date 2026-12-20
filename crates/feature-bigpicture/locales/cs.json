@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "+{count} dalších",
   "bigpicture.transfer.value_empty": "Výchozí",
   "bigpicture.transfer.dest_row": "Cíl: {path}",
-  "bigpicture.transfer.wine_missing": "Verze Wine není na tomto zařízení nainstalována"
+  "bigpicture.transfer.wine_missing": "Verze Wine není na tomto zařízení nainstalována",
+  "bigpicture.options.refresh_details": "Obnovit podrobnosti",
+  "bigpicture.options.desc.refresh_details": "Znovu načíst popis, grafiku a podrobnosti o hře.",
+  "bigpicture.options.details_updated": "Podrobnosti aktualizovány"
 }

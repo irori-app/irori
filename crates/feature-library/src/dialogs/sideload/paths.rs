@@ -18,11 +18,12 @@ use super::helpers::{InstallerState, cap_input, path_str, set_input, title_from_
 use super::openers::new_app_prefix;
 
 impl SideloadDialog {
-    fn fill_title_from_path(&self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    fn fill_title_from_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if text(&self.title, cx).is_empty()
             && let Some(title) = title_from_executable(path)
         {
             set_input(&self.title, title, window, cx);
+            self.schedule_auto_match(window, cx);
         }
     }
 

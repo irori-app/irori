@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "і ще {count}",
   "bigpicture.transfer.value_empty": "Типово",
   "bigpicture.transfer.dest_row": "Призначення: {path}",
-  "bigpicture.transfer.wine_missing": "Версію Wine не встановлено на цьому пристрої"
+  "bigpicture.transfer.wine_missing": "Версію Wine не встановлено на цьому пристрої",
+  "bigpicture.options.refresh_details": "Оновити деталі",
+  "bigpicture.options.desc.refresh_details": "Перезавантажити опис, зображення та відомості про гру.",
+  "bigpicture.options.details_updated": "Відомості оновлено"
 }

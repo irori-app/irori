@@ -690,8 +690,8 @@
   "settings.field.language.label": "ゲームの言語",
   "settings.field.language.placeholder": "インターフェースの言語",
   "settings.field.language.tip": "ストアまたは互換ランナーが対応している場合、ゲームの言語を上書きします（pt-BR や en-US など）。空欄にすると Irori の言語に従います。",
-  "settings.field.launchbox.label": "LaunchBox ROM アート",
-  "settings.field.launchbox.tip": "LaunchBox Games Database のゲーム一覧（約 110 MB）をダウンロードし、ROM ライブラリにゲームがある間は毎週更新します。",
+  "settings.field.launchbox.label": "LaunchBox データベース",
+  "settings.field.launchbox.tip": "ROMやレトロPCの詳細、ボックスアート、ロゴ、スクリーンショット用オフラインデータベース（約110 MB）。",
   "settings.field.launcher_args.label": "ゲームの引数",
   "settings.field.launcher_args.tip": "起動時にゲームの実行ファイルへ追加されるフラグです（例: -novid、-skipintro、-dx11）。",
   "settings.field.launchers_rescan.label": "外部ランチャー再スキャン (分)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "既存の Wine プレフィックスを置き換えますか？",
   "settings.backup.restore_confirm_prefixes_description": "含まれている Wine プレフィックスを復元すると、該当パスの既存フォルダーがバックグラウンドで置き換えられます。実行中のプレフィックスはスキップされます。",
   "settings.backup.prefixes_restore_started_title": "Wine プレフィックスを復元中",
-  "settings.backup.prefixes_restore_started": "進捗の確認やキャンセルはダウンロード画面で行えます。"
+  "settings.backup.prefixes_restore_started": "進捗の確認やキャンセルはダウンロード画面で行えます。",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "ゲームを開いたときに不足しているPCゲームの説明、詳細、アートワークを補完します。",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "ゲームを開いたときに不足している説明、ジャンル、アートワークを補完します。",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "他のソースに説明がない場合の最終フォールバックとしてローカライズされた概要を取得します。",
+  "settings.launchbox.download": "ダウンロード（約110 MB）"
 }

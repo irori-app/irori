@@ -690,8 +690,8 @@
   "settings.field.language.label": "Język gry",
   "settings.field.language.placeholder": "Język interfejsu",
   "settings.field.language.tip": "Nadpisuje język gry, jeśli obsługuje to sklep lub środowisko uruchomieniowe (np. pt-BR lub en-US). Pozostaw puste, aby użyć języka Irori.",
-  "settings.field.launchbox.label": "Okładki ROM z LaunchBox",
-  "settings.field.launchbox.tip": "Pobiera listę gier z bazy LaunchBox Games Database (około 110 MB) i odświeża ją co tydzień, dopóki w bibliotece ROM są gry.",
+  "settings.field.launchbox.label": "Baza danych LaunchBox",
+  "settings.field.launchbox.tip": "Baza offline (~110 MB) z opisami, okładkami, logo i zrzutami ekranu dla ROM-ów i gier retro PC.",
   "settings.field.launcher_args.label": "Argumenty gry",
   "settings.field.launcher_args.tip": "Dodatkowe parametry dopisywane do pliku wykonywalnego gry przy starcie (na przykład -novid, -skipintro lub -dx11).",
   "settings.field.launchers_rescan.label": "Skanowanie zewnętrznych launcherów (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Zastąpić istniejące prefiksy Wine?",
   "settings.backup.restore_confirm_prefixes_description": "Przywracanie dołączonych prefiksów Wine zastąpi w tle istniejące foldery prefiksów w tych ścieżkach. Aktywne prefiksy są pomijane.",
   "settings.backup.prefixes_restore_started_title": "Przywracanie prefiksów Wine",
-  "settings.backup.prefixes_restore_started": "Śledź postęp lub anuluj w sekcji Pobrane."
+  "settings.backup.prefixes_restore_started": "Śledź postęp lub anuluj w sekcji Pobrane.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Uzupełnia brakujące opisy, szczegóły i grafiki gier PC po otwarciu gry.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Uzupełnia brakujące opisy, gatunki i grafiki po otwarciu gry.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Zlokalizowane streszczenie w ostateczności, gdy żadne inne źródło nie ma opisu.",
+  "settings.launchbox.download": "Pobierz (~110 MB)"
 }

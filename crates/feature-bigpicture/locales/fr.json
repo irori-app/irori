@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "+{count} de plus",
   "bigpicture.transfer.value_empty": "Par défaut",
   "bigpicture.transfer.dest_row": "Destination : {path}",
-  "bigpicture.transfer.wine_missing": "Version de Wine non installée sur cet appareil"
+  "bigpicture.transfer.wine_missing": "Version de Wine non installée sur cet appareil",
+  "bigpicture.options.refresh_details": "Actualiser les détails",
+  "bigpicture.options.desc.refresh_details": "Recharger la description, les illustrations et les détails du jeu.",
+  "bigpicture.options.details_updated": "Détails mis à jour"
 }

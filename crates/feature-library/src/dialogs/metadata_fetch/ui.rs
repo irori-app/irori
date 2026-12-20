@@ -5,13 +5,15 @@
 //! Step 2 (Playnite-style preview with selectable metadata rows and artwork strip).
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems,
+    AnyElement, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ObjectFit, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_ui::components::{Pill, PillTone, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
@@ -43,8 +45,10 @@ fn source_label(source: FetchSource) -> SharedString {
         FetchSource::Libretro => "Libretro".into(),
         FetchSource::LaunchBox => "LaunchBox".into(),
         FetchSource::Steam => "Steam".into(),
+        FetchSource::GameDb => t("library.art.source.gamedb"),
         FetchSource::Igdb => "IGDB".into(),
-        FetchSource::SteamGridDb => "SGDB".into(),
+        FetchSource::Lutris => t("library.art.source.lutris"),
+        FetchSource::SteamGridDb => "SteamGridDB".into(),
     }
 }
 
@@ -52,7 +56,8 @@ pub(super) fn source_badge(source: FetchSource, cx: &App) -> AnyElement {
     let tone = match source {
         FetchSource::Libretro | FetchSource::LaunchBox => PillTone::Custom(cx.theme().chart_5),
         FetchSource::Steam => PillTone::Info,
-        FetchSource::Igdb | FetchSource::SteamGridDb => PillTone::Primary,
+        FetchSource::GameDb | FetchSource::Igdb | FetchSource::SteamGridDb => PillTone::Primary,
+        FetchSource::Lutris => PillTone::Success,
         FetchSource::All => PillTone::Neutral,
     };
     Pill::tonal(source_label(source), tone).into_any_element()
@@ -86,21 +91,56 @@ pub(super) fn image_placeholder(cx: &App) -> Div {
 
 impl MetadataFetcher {
     fn render_source_rail(&self, cx: &mut Context<Self>) -> AnyElement {
-        let items: Vec<AnyElement> = self
+        let specifics: Vec<FetchSource> = self
             .available_sources()
             .into_iter()
-            .map(|src| {
-                track_pill(
-                    SharedString::from(format!("meta-fetch-src-{src:?}")),
-                    self.source == src,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, w, cx| this.set_source(src, w, cx)))
-                .child(source_label(src))
-                .into_any_element()
-            })
+            .filter(|&s| s != FetchSource::All)
             .collect();
-        segmented_pill_rail(items, cx)
+        let entity = cx.entity().downgrade();
+        let active = self.source;
+        let all_pill = track_pill(
+            SharedString::from("meta-fetch-src-All"),
+            active == FetchSource::All,
+            cx,
+        )
+        .on_click(cx.listener(|this, _, w, cx| this.set_source(FetchSource::All, w, cx)))
+        .child(source_label(FetchSource::All))
+        .into_any_element();
+        let filter_label = if active == FetchSource::All {
+            t("library.meta_fetch.source_filter")
+        } else {
+            source_label(active)
+        };
+        let mut filter_btn = Button::new("meta-fetch-src-menu")
+            .xsmall()
+            .rounded_full()
+            .label(filter_label)
+            .icon(IconName::ChevronDown);
+        filter_btn = if active != FetchSource::All {
+            filter_btn.primary()
+        } else {
+            filter_btn.ghost()
+        };
+        let dropdown = filter_btn
+            .dropdown_menu(move |mut menu, _, _| {
+                for &src in &specifics {
+                    let entity = entity.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(source_label(src))
+                            .checked(active == src)
+                            .on_click(move |_, window, cx| {
+                                entity
+                                    .update(cx, |this, cx| {
+                                        this.set_source(src, window, cx);
+                                    })
+                                    .ok();
+                            }),
+                    );
+                }
+                menu
+            })
+            .into_any_element();
+        segmented_pill_rail(vec![all_pill, dropdown], cx)
     }
 
     fn render_system_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -220,6 +260,14 @@ impl MetadataFetcher {
             .hover(move |s| s.bg(hover_bg).border_color(primary_border))
             .keyboard_focusable(cx)
             .on_click(cx.listener(move |this, _, w, cx| this.pick_candidate(index, w, cx)))
+            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, w, cx| {
+                if matches!(ev.keystroke.key.as_str(), "enter" | "space")
+                    && !ev.keystroke.modifiers.modified()
+                {
+                    cx.stop_propagation();
+                    this.pick_candidate(index, w, cx);
+                }
+            }))
             .child(div().flex_shrink_0().child(thumb))
             .child(
                 v_flex()
@@ -415,6 +463,27 @@ impl Render for MetadataFetcher {
             .w_full()
             .image_cache(self.images.clone())
             .track_focus(&self.focus)
+            .on_action(cx.listener(|_, _: &gpui_kit::component::dialog::Confirm, _, _| {}))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                if ev.keystroke.key != "enter" || ev.keystroke.modifiers.modified() {
+                    return;
+                }
+                match &this.step {
+                    FetcherStep::Search
+                        if !this.searching
+                            && !this.candidates.is_empty()
+                            && !this.search.focus_handle(cx).is_focused(window) =>
+                    {
+                        cx.stop_propagation();
+                        this.pick_candidate(0, window, cx);
+                    }
+                    FetcherStep::Preview(b) if this.selected_count(b) > 0 => {
+                        cx.stop_propagation();
+                        this.apply_selected(cx);
+                    }
+                    _ => {}
+                }
+            }))
             .child(content)
     }
 }

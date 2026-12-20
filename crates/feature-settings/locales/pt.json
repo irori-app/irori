@@ -690,8 +690,8 @@
   "settings.field.language.label": "Idioma do jogo",
   "settings.field.language.placeholder": "Idioma da interface",
   "settings.field.language.tip": "Substitui o idioma do jogo quando suportado pela loja ou ambiente de compatibilidade (como pt-BR ou en-US). Deixe vazio para seguir o idioma do Irori.",
-  "settings.field.launchbox.label": "Capas ROM LaunchBox",
-  "settings.field.launchbox.tip": "Transfere a lista de jogos da LaunchBox Games Database (cerca de 110 MB) e atualiza-a semanalmente enquanto a sua biblioteca de ROMs tiver jogos.",
+  "settings.field.launchbox.label": "Base de dados LaunchBox",
+  "settings.field.launchbox.tip": "Base de dados offline (~110 MB) para detalhes, capas, logótipos e capturas de ROMs e PC retro.",
   "settings.field.launcher_args.label": "Argumentos do jogo",
   "settings.field.launcher_args.tip": "Opções extra acrescentadas ao executável do jogo no arranque (por exemplo, -novid, -skipintro ou -dx11).",
   "settings.field.launchers_rescan.label": "Verificação de lançadores externos (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Substituir prefixos Wine existentes?",
   "settings.backup.restore_confirm_prefixes_description": "Restaurar os prefixos Wine incluídos vai substituir em segundo plano quaisquer pastas de prefixo existentes nesses caminhos. Prefixos ativos são ignorados.",
   "settings.backup.prefixes_restore_started_title": "A restaurar prefixos Wine",
-  "settings.backup.prefixes_restore_started": "Acompanhe o progresso ou cancele em Transferências."
+  "settings.backup.prefixes_restore_started": "Acompanhe o progresso ou cancele em Transferências.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Preenche descrições, detalhes e imagens em falta de jogos de PC ao abrir o jogo.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Preenche descrições, géneros e imagens em falta ao abrir um jogo.",
+  "settings.field.wikipedia.label": "Wikipédia",
+  "settings.field.wikipedia.tip": "Resumo localizado em último recurso quando nenhuma outra fonte tem descrição.",
+  "settings.launchbox.download": "Transferir (~110 MB)"
 }

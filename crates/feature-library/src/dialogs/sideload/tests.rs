@@ -638,3 +638,100 @@ fn detect_emulator_executable_matches_known_emulators_without_rom_false_positive
         );
     }
 }
+
+#[gpui_kit::test]
+fn sideload_apply_fetched_metadata_keeps_all_six_art_slots_extras_and_replaces_pins(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, None, w, cx))
+            })
+        })
+        .unwrap();
+
+    // First candidate (Steam #620) populates all 6 art slots, extras, and Steam pin.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.apply_fetched_metadata(
+                super::super::metadata_fetch::FetchedMetadata {
+                    matched_name: "Portal 2".into(),
+                    title: Some("Portal 2".into()),
+                    developer: Some("Valve".into()),
+                    publisher: Some("Valve".into()),
+                    genres: Some(vec!["Puzzle".into()]),
+                    release_date: Some("2011-04-19".into()),
+                    description: Some("Test with portals.".into()),
+                    series: Some("Portal".into()),
+                    themes: Some(vec!["Sci-Fi".into()]),
+                    screenshots: Some(vec!["https://cdn/s1.jpg".into()]),
+                    steam_app_id: Some(620),
+                    art: [
+                        Some("https://cdn/cover.jpg".into()),
+                        Some("https://cdn/square.jpg".into()),
+                        Some("https://cdn/wide.jpg".into()),
+                        Some("https://cdn/bg.jpg".into()),
+                        Some("https://cdn/logo.png".into()),
+                        Some("https://cdn/icon.png".into()),
+                    ],
+                    ..Default::default()
+                },
+                w,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert_eq!(
+            d.s.pending_square.as_deref(),
+            Some("https://cdn/square.jpg")
+        );
+        assert_eq!(d.s.pending_wide.as_deref(), Some("https://cdn/wide.jpg"));
+        assert_eq!(d.s.pending_logo.as_deref(), Some("https://cdn/logo.png"));
+        assert_eq!(d.s.pending_extra.publisher.as_deref(), Some("Valve"));
+        assert_eq!(d.s.pending_extra.series.as_deref(), Some("Portal"));
+        assert_eq!(d.s.pending_extra.themes, Some(vec!["Sci-Fi".into()]));
+        assert_eq!(
+            d.s.pending_extra.screenshots,
+            Some(vec!["https://cdn/s1.jpg".into()])
+        );
+        assert_eq!(d.s.pending_links.steam_link, Some(620));
+        assert_eq!(d.s.auto_match_query, "Portal 2");
+    });
+
+    // Switching to a GameDB candidate replaces the old Steam pin cleanly.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.apply_fetched_metadata(
+                super::super::metadata_fetch::FetchedMetadata {
+                    matched_name: "Portal 2 (GameDB)".into(),
+                    gamedb_id: Some(72),
+                    ..Default::default()
+                },
+                w,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert_eq!(d.s.pending_links.steam_link, None);
+        assert_eq!(d.s.pending_links.gamedb_id, Some(72));
+    });
+}

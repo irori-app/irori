@@ -23,6 +23,12 @@ fn apply_restored_queued_statuses(
     }
 }
 
+fn maybe_refresh_launchbox(b: &Backend, ev: &Event) {
+    if matches!(ev, Event::LibraryChanged(Runner::Emulation)) {
+        b.refresh_launchbox_ready_async();
+    }
+}
+
 impl Backend {
     pub(crate) fn restore_queued_statuses(&self) {
         let active = self.downloads().active;
@@ -30,9 +36,7 @@ impl Backend {
     }
 
     pub(crate) fn spawn_background_tasks(&self, interactive: bool) {
-        // Only the app: a command-line run may sit beside a running game.
-        // Games still running from before are followed again first, so
-        // their mods stay in while they play.
+        // Only the app: follow running games first so their mods stay active.
         if interactive {
             let b = self.clone();
             self.spawn(async move {
@@ -211,7 +215,8 @@ impl Backend {
                     None => rx.recv().await,
                 };
                 match next {
-                    Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => {
+                    Ok(ev @ (Event::LibraryChanged(_) | Event::GameChanged(_))) => {
+                        maybe_refresh_launchbox(&b, &ev);
                         if b.init_in_progress.load(Ordering::SeqCst) || b.defer_rebuild_to_refresh()
                         {
                             continue;
@@ -245,6 +250,7 @@ impl Backend {
                         });
                     }
                     Ok(Event::SettingsChanged) => {
+                        b.refresh_launchbox_ready_async();
                         let app = b.settings.app();
                         if app.download_proton_to_steam != proton_to_steam {
                             proton_to_steam = app.download_proton_to_steam;

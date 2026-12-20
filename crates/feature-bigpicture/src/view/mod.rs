@@ -350,6 +350,8 @@ pub(crate) struct GamePage {
     /// Dedicated background task for Ludusavi install / backup / restore actions.
     pub(crate) ludusavi_busy: bool,
     pub(crate) _ludusavi_task: Option<Task<()>>,
+    /// Guard preventing overlapping `Refresh details` requests on this page.
+    pub(crate) refreshing_details: bool,
 }
 
 impl GamePage {

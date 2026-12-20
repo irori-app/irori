@@ -24,11 +24,12 @@
 //! since renamed; [`Index::mame_names`] prefers LaunchBox's names.
 
 mod dat;
+mod details;
 mod mame;
 mod matching;
 mod parse;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -39,6 +40,7 @@ use irori_core::json_store;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt as _;
 
+pub use details::{LaunchBoxDetails, fill_extra};
 pub use mame::{MameName, MameNames};
 pub use matching::{Lookup, best, rank, wanted_regions};
 
@@ -70,8 +72,8 @@ const MAME_FILE: &str = "mame.json";
 /// The names read from the machine list at [`MAME_DAT_URL`].
 const DAT_FILE: &str = "mame-dat.json";
 /// What the index files hold: a new format builds them again, as a new
-/// platform table does ([`table_key`]). 2: the MAME machines' names.
-const FORMAT: u32 = 2;
+/// platform table does ([`table_key`]). 3: Layer 2 `details.sqlite` + logos/fanarts.
+const FORMAT: u32 = 3;
 
 /// One front box of a game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +95,7 @@ impl BoxArt {
     }
 }
 
-/// A game in LaunchBox's database with its front boxes.
+/// A game in LaunchBox's database with its front boxes and primary art.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchBoxGame {
     /// LaunchBox's `DatabaseID`.
@@ -103,6 +105,22 @@ pub struct LaunchBoxGame {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternate: Vec<String>,
     pub boxes: Vec<BoxArt>,
+    /// Preferred `Clear Logo` file name on LaunchBox's image server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+    /// Preferred `Fanart - Background` file name on LaunchBox's image server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fanart: Option<String>,
+}
+
+impl LaunchBoxGame {
+    pub fn logo_url(&self) -> Option<String> {
+        self.logo.as_deref().map(|f| format!("{IMAGE_BASE}{f}"))
+    }
+
+    pub fn fanart_url(&self) -> Option<String> {
+        self.fanart.as_deref().map(|f| format!("{IMAGE_BASE}{f}"))
+    }
 }
 
 /// One system's games that have a front box, sorted by name.
@@ -235,6 +253,16 @@ impl Index {
                 None
             }
         }
+    }
+
+    /// Read one game's Layer 2 details (`details.sqlite`) by `DatabaseID`. Blocking.
+    pub fn details(&self, id: u32) -> Option<LaunchBoxDetails> {
+        details::read_details(&self.dir, id)
+    }
+
+    /// Find one game in `system` by its exact `DatabaseID`. Blocking.
+    pub fn by_id(&self, system: &str, id: u32) -> Option<LaunchBoxGame> {
+        self.load(system)?.games.into_iter().find(|g| g.id == id)
     }
 
     /// The game of each MAME machine, if the index has them: LaunchBox's,
@@ -418,6 +446,8 @@ impl Index {
             }
             for name in [
                 "state.json",
+                details::DETAILS_FILE,
+                details::DETAILS_PART,
                 MAME_FILE,
                 DAT_FILE,
                 dat::DAT_PART,
@@ -464,7 +494,8 @@ fn build(
     let xml = archive
         .by_name(XML_NAME)
         .context("LaunchBox's games database holds no game list")?;
-    let systems: BTreeMap<String, SystemIndex> = parse::read(xml.take(MAX_XML), platforms)?;
+    let (systems, detail_rows) = parse::read_with_details(xml.take(MAX_XML), platforms)?;
+    details::write_db(dir, &detail_rows)?;
     // The machines' names only name arcade sets: covers don't wait on them.
     let mame = match archive.by_name(MAME_XML) {
         Ok(xml) => mame::read(xml.take(MAX_XML))
@@ -508,179 +539,4 @@ fn build(
 }
 
 #[cfg(test)]
-pub(super) mod tests {
-    use std::io::Write as _;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use irori_depot::test_server::{Resp, TestServer};
-
-    use super::*;
-
-    pub(super) fn archive(xml: &str) -> Vec<u8> {
-        let mut buf = std::io::Cursor::new(Vec::new());
-        {
-            let mut w = zip::ZipWriter::new(&mut buf);
-            let opts = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated);
-            w.start_file("Platforms.xml", opts).unwrap();
-            w.write_all(b"<LaunchBox />").unwrap();
-            w.start_file(XML_NAME, opts).unwrap();
-            w.write_all(xml.as_bytes()).unwrap();
-            w.start_file(MAME_XML, opts).unwrap();
-            w.write_all(mame::tests::FIXTURE.as_bytes()).unwrap();
-            w.finish().unwrap();
-        }
-        buf.into_inner()
-    }
-
-    #[tokio::test]
-    async fn downloads_builds_and_asks_again_with_the_etag() {
-        let body = archive(parse::tests::FIXTURE);
-        let hits = Arc::new(AtomicUsize::new(0));
-        let counted = hits.clone();
-        let server = TestServer::start(move |req| {
-            counted.fetch_add(1, Ordering::SeqCst);
-            if req.header("If-None-Match") == Some("\"v1\"") {
-                return Resp::status(304);
-            }
-            Resp {
-                status: 200,
-                headers: vec![
-                    ("ETag".into(), "\"v1\"".into()),
-                    ("Content-Type".into(), "application/x-zip-compressed".into()),
-                ],
-                body: body.clone(),
-                ..Default::default()
-            }
-        });
-        let dir = tempfile::tempdir().unwrap();
-        // A system the database no longer has is removed.
-        std::fs::create_dir_all(dir.path().join("systems")).unwrap();
-        std::fs::write(dir.path().join("systems/psx.json"), "{\"games\":[]}").unwrap();
-        let index = Index::with_url(dir.path().to_path_buf(), server.url("/Metadata.zip"));
-        let platforms = parse::tests::platforms();
-
-        let done = index.refresh(&platforms, false).await.unwrap();
-        assert_eq!(done, Refreshed::Updated { games: 2 });
-        assert!(!dir.path().join("Metadata.zip").exists());
-        assert!(!dir.path().join("systems/psx.json").exists());
-        let names = index.mame_names().unwrap();
-        assert_eq!(names["3countb"].name, "3 Count Bout");
-        let state = index.state();
-        assert!(state.has_index());
-        assert_eq!(state.etag.as_deref(), Some("\"v1\""));
-        assert_eq!(state.systems, ["genesis", "nes"]);
-        let nes = index.load("nes").unwrap();
-        assert_eq!(nes.find("Super Mario Bros. 3").unwrap().boxes.len(), 3);
-        assert!(index.load("psx").is_none());
-        assert!(index.load("../state").is_none());
-
-        // Fresh: nothing is asked.
-        assert_eq!(
-            index.refresh(&platforms, false).await.unwrap(),
-            Refreshed::NotDue
-        );
-        assert_eq!(hits.load(Ordering::SeqCst), 1);
-        // Asked anyway: LaunchBox says nothing changed.
-        assert_eq!(
-            index.refresh(&platforms, true).await.unwrap(),
-            Refreshed::Unchanged
-        );
-        assert_eq!(hits.load(Ordering::SeqCst), 2);
-        assert_eq!(index.load("nes"), Some(nes));
-        assert!(index.size() > 0);
-
-        // A new platform table builds the files again, without the ETag.
-        let mut more = platforms.clone();
-        more.insert("Sony Playstation".into(), "psx".into());
-        assert!(
-            index
-                .state()
-                .is_due(&table_key(&more), now() + RETRY_AFTER.as_secs())
-        );
-
-        // Removed, nothing is left and the next refresh is due.
-        index.remove().await.unwrap();
-        assert_eq!(index.size(), 0);
-        assert!(!index.state().has_index());
-        assert!(index.load("nes").is_none());
-        index.remove().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_failed_download_waits_before_trying_again() {
-        let server = TestServer::start(|_| Resp::status(500));
-        let dir = tempfile::tempdir().unwrap();
-        let index = Index::with_url(dir.path().to_path_buf(), server.url("/Metadata.zip"));
-        let platforms = parse::tests::platforms();
-        let err = index.refresh(&platforms, false).await.unwrap_err();
-        assert!(
-            format!("{err:#}").contains("could not be downloaded"),
-            "{err:#}"
-        );
-        let state = index.state();
-        assert!(!state.has_index());
-        assert!(state.attempted_at > 0);
-        assert_eq!(
-            index.refresh(&platforms, false).await.unwrap(),
-            Refreshed::NotDue
-        );
-        assert_eq!(server.requests().len(), 1);
-        assert!(index.refresh(&platforms, true).await.is_err());
-        assert_eq!(server.requests().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn an_archive_without_the_game_list_is_refused() {
-        let mut buf = std::io::Cursor::new(Vec::new());
-        {
-            let mut w = zip::ZipWriter::new(&mut buf);
-            w.start_file("Other.xml", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            w.write_all(b"<x/>").unwrap();
-            w.finish().unwrap();
-        }
-        let body = buf.into_inner();
-        let server = TestServer::start(move |_| Resp {
-            status: 200,
-            body: body.clone(),
-            ..Default::default()
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let index = Index::with_url(dir.path().to_path_buf(), server.url("/Metadata.zip"));
-        let err = index
-            .refresh(&parse::tests::platforms(), true)
-            .await
-            .unwrap_err();
-        assert!(format!("{err:#}").contains("no game list"), "{err:#}");
-        assert!(!dir.path().join("Metadata.zip").exists());
-        assert!(!index.state().has_index());
-    }
-
-    #[test]
-    fn due_after_a_week_or_a_new_table() {
-        let state = IndexState {
-            updated_at: 1_000,
-            attempted_at: 1_000,
-            table: "t".into(),
-            ..Default::default()
-        };
-        assert!(!state.is_due("t", 1_000 + 3600));
-        assert!(state.is_due("t", 1_000 + REFRESH_AFTER.as_secs()));
-        // A new table, but a download was tried an hour ago.
-        assert!(!state.is_due("u", 1_000 + 3600));
-        assert!(state.is_due("u", 1_000 + RETRY_AFTER.as_secs()));
-        assert!(IndexState::default().is_due("t", 1));
-    }
-
-    #[test]
-    fn box_urls_point_at_launchboxs_image_server() {
-        let art = BoxArt {
-            file: "a-b.png".into(),
-            region: None,
-            reconstructed: false,
-        };
-        assert_eq!(art.url(), "https://images.launchbox-app.com/a-b.png");
-    }
-}
+pub(super) mod tests;

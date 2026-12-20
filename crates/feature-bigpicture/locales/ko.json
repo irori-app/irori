@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "외 {count}개",
   "bigpicture.transfer.value_empty": "기본값",
   "bigpicture.transfer.dest_row": "대상: {path}",
-  "bigpicture.transfer.wine_missing": "이 기기에 Wine 버전이 설치되어 있지 않습니다"
+  "bigpicture.transfer.wine_missing": "이 기기에 Wine 버전이 설치되어 있지 않습니다",
+  "bigpicture.options.refresh_details": "세부 정보 새로 고침",
+  "bigpicture.options.desc.refresh_details": "설명, 아트워크 및 게임 세부 정보를 다시 불러옵니다.",
+  "bigpicture.options.details_updated": "세부 정보가 업데이트되었습니다"
 }

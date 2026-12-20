@@ -690,8 +690,8 @@
   "settings.field.language.label": "Limba jocului",
   "settings.field.language.placeholder": "Limba interfeței",
   "settings.field.language.tip": "Suprascrie limba jocului când magazinul sau mediul de compatibilitate o permite (cum ar fi pt-BR sau en-US). Lasă gol pentru limba Irori.",
-  "settings.field.launchbox.label": "Coperți ROM LaunchBox",
-  "settings.field.launchbox.tip": "Descarcă lista de jocuri LaunchBox Games Database (aproximativ 110 MB) și o reîmprospătează săptămânal cât timp biblioteca ta ROM conține jocuri.",
+  "settings.field.launchbox.label": "Baza de date LaunchBox",
+  "settings.field.launchbox.tip": "Bază de date offline (~110 MB) pentru detalii, coperți, sigle și capturi ROM și PC retro.",
   "settings.field.launcher_args.label": "Argumentele jocului",
   "settings.field.launcher_args.tip": "Argumente suplimentare adăugate executabilului jocului la pornire (de exemplu -novid, -skipintro sau -dx11).",
   "settings.field.launchers_rescan.label": "Scanare lansatoare externe (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Înlocuiești prefixele Wine existente?",
   "settings.backup.restore_confirm_prefixes_description": "Restaurarea prefixelor Wine incluse va înlocui în fundal dosarele de prefix existente din acele căi. Prefixe active sunt omise.",
   "settings.backup.prefixes_restore_started_title": "Se restaurează prefixele Wine",
-  "settings.backup.prefixes_restore_started": "Urmărește progresul sau anulează din Descărcări."
+  "settings.backup.prefixes_restore_started": "Urmărește progresul sau anulează din Descărcări.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Completează descrierile, detaliile și imaginile lipsă pentru jocurile PC când deschizi un joc.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Completează descrierile, genurile și imaginile lipsă când deschizi un joc.",
+  "settings.field.wikipedia.label": "Wikipedia",
+  "settings.field.wikipedia.tip": "Rezumat localizat ca ultimă soluție când nicio altă sursă nu are o descriere.",
+  "settings.launchbox.download": "Descarcă (~110 MB)"
 }

@@ -364,6 +364,29 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     )
     .tooltip("settings.field.steam_tag_limit.tip")
     .keywords(&["steam", "tags", "limit", "metadata"]),
+    adv("iroriGameDb", "settings.field.gamedb.label", G_ART, Toggle)
+        .tooltip("settings.field.gamedb.tip")
+        .keywords(&[
+            "gamedb",
+            "lizardbyte",
+            "metadata",
+            "description",
+            "genres",
+            "artwork",
+            "cover",
+            "screenshots",
+        ]),
+    adv("iroriLutris", "settings.field.lutris.label", G_ART, Toggle)
+        .tooltip("settings.field.lutris.tip")
+        .keywords(&["lutris", "metadata", "description", "cover", "artwork"]),
+    adv(
+        "iroriWikipedia",
+        "settings.field.wikipedia.label",
+        G_ART,
+        Toggle,
+    )
+    .tooltip("settings.field.wikipedia.tip")
+    .keywords(&["wikipedia", "metadata", "description", "summary"]),
     adv("iroriVndb", "settings.field.vndb.label", G_ART, Toggle)
         .tooltip("settings.field.vndb.tip")
         .keywords(&[

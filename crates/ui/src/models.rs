@@ -33,11 +33,16 @@ pub struct LibraryModel {
     categories_stale: bool,
     /// A store refresh is in progress.
     pub refreshing: bool,
-    /// Queued follow-up refresh requested while one was already in flight (`full`).
     pending_refresh: Option<bool>,
+    /// Per-game counter bumped on `Event::GameChanged` so open pages reload `extra_info`.
+    extra_revisions: HashMap<GameId, u64>,
 }
 
 impl LibraryModel {
+    pub fn extra_revision(&self, id: &GameId) -> u64 {
+        self.extra_revisions.get(id).copied().unwrap_or(0)
+    }
+
     pub fn is_favourite(&self, id: &GameId) -> bool {
         self.user.favourites.contains(&id.key())
     }
@@ -160,9 +165,7 @@ impl AccountsModel {
         self.expired.get(&runner).map(String::as_str)
     }
 
-    /// Whether the user is signed in to a store with accounts. Stores without
-    /// one (added games, Steam, the ROM library, launchers) always report a
-    /// local user, so they never count.
+    /// Whether the user is signed in to a store with accounts.
     pub fn any_logged_in(&self) -> bool {
         self.users
             .iter()
@@ -233,11 +236,7 @@ pub struct SessionModel {
 #[derive(Default)]
 pub struct NowPlayingModel {
     pub state: irori_services::now_playing::NowPlayingState,
-    /// Cache key `(art_url, art_rev)` for [`Self::local_art`].
     local_art_key: Option<(String, u64)>,
-    /// In-memory thumbnail for local `file://` MPRIS artwork so players that
-    /// overwrite the same temp file in place (e.g. KDE Plasma browser
-    /// integration) always render the current track's cover.
     local_art: Option<Arc<gpui_kit::Image>>,
 }
 
@@ -270,25 +269,17 @@ fn sync_now_playing_local_art(
         .active_player()
         .and_then(|p| p.art_url.as_deref().map(|u| (u.to_string(), p.art_rev)))
         .filter(|(url, _)| is_local_art_url(url));
-
-    let current_key = entity.read(cx).local_art_key.clone();
-    if current_key == desired {
+    if entity.read(cx).local_art_key == desired {
         return;
     }
-
     let Some((url, rev)) = desired else {
         entity.update(cx, |np, cx| {
-            np.local_art_key = None;
-            np.local_art = None;
+            (np.local_art_key, np.local_art) = (None, None);
             cx.notify();
         });
         return;
     };
-
-    entity.update(cx, |np, _| {
-        np.local_art_key = Some((url.clone(), rev));
-    });
-
+    entity.update(cx, |np, _| np.local_art_key = Some((url.clone(), rev)));
     let load_url = url.clone();
     let job = b.spawn_blocking(move || load_local_media_art(&load_url));
     let entity = entity.clone();
@@ -406,6 +397,7 @@ pub(crate) fn install(cx: &mut App) {
         categories_stale: false,
         refreshing: false,
         pending_refresh: None,
+        extra_revisions: HashMap::new(),
     });
     let statuses = cx.new(|_| StatusModel {
         statuses: b
@@ -511,16 +503,20 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
     let mut news = false;
     let mut now_playing = resync;
     let mut statuses: Vec<Event> = Vec::new();
+    let mut changed_games: Vec<GameId> = Vec::new();
     let mut changed_game = None;
 
     for event in batch {
         match event {
             Event::LibraryUpdated(_) => {
                 library = true;
-                // Each account's game counts.
                 accounts = true;
             }
-            Event::GameChanged(_) => library = true,
+            Event::GameChanged(id) => {
+                library = true;
+                changed_games.push(id);
+            }
+            Event::LibraryChanged(Runner::Emulation) => library = true,
             Event::LibraryChanged(_) => {}
             Event::Status(_) | Event::StatusCleared(_) => statuses.push(event),
             Event::AccountChanged(_) => {
@@ -615,17 +611,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         });
     }
     if library {
-        let (snapshot, user, updates) = (b.library(), b.userdata.snapshot(), b.updates());
-        let inputs = b.category_inputs();
-        m.library.update(cx, |l, cx| {
-            l.categories =
-                crate::categories::index_for(Some(&l.categories), &snapshot, &user, &inputs);
-            l.categories_stale = false;
-            l.snapshot = snapshot;
-            l.user = user;
-            l.updates = updates;
-            cx.notify();
-        });
+        apply_library_update(&b, &m, changed_games, cx);
     }
     if components {
         let report = b.component_updates();
@@ -761,39 +747,27 @@ pub fn refresh_library(full: bool, cx: &mut App) {
     .detach();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn accounts(users: &[(Runner, bool)]) -> AccountsModel {
-        let local = || UserInfo {
-            account_id: "local".into(),
-            display_name: "Local".into(),
-        };
-        AccountsModel {
-            users: users
-                .iter()
-                .map(|&(runner, signed_in)| (runner, signed_in.then(local)))
-                .collect(),
-            accounts: BTreeMap::new(),
-            expired: BTreeMap::new(),
-            online: true,
+fn apply_library_update(
+    b: &irori_services::Backend,
+    m: &Models,
+    changed_games: Vec<GameId>,
+    cx: &mut App,
+) {
+    let (snapshot, user, updates) = (b.library(), b.userdata.snapshot(), b.updates());
+    let inputs = b.category_inputs();
+    m.library.update(cx, |l, cx| {
+        l.categories = crate::categories::index_for(Some(&l.categories), &snapshot, &user, &inputs);
+        l.categories_stale = false;
+        l.snapshot = snapshot;
+        l.user = user;
+        l.updates = updates;
+        for id in changed_games {
+            let rev = l.extra_revisions.entry(id).or_insert(0);
+            *rev = rev.wrapping_add(1);
         }
-    }
-
-    #[test]
-    fn stores_without_accounts_do_not_count_as_logged_in() {
-        let fresh = accounts(&[
-            (Runner::Legendary, false),
-            (Runner::Gog, false),
-            (Runner::Steam, true),
-            (Runner::Sideload, true),
-            (Runner::Emulation, true),
-            (Runner::Launchers, true),
-        ]);
-        assert!(!fresh.any_logged_in());
-
-        let signed_in = accounts(&[(Runner::Gog, true), (Runner::Emulation, true)]);
-        assert!(signed_in.any_logged_in());
-    }
+        cx.notify();
+    });
 }
+
+#[cfg(test)]
+mod tests;

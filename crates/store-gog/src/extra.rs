@@ -294,6 +294,7 @@ impl GogStore {
             supported_platforms: Vec::new(),
             has_workshop: false,
             has_vac: false,
+            ..ExtraInfo::default()
         };
         if v2.is_some() || product.is_some() {
             cache.insert(

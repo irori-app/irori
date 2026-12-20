@@ -690,8 +690,8 @@
   "settings.field.language.label": "Langue du jeu",
   "settings.field.language.placeholder": "Langue de l’interface",
   "settings.field.language.tip": "Remplace la langue du jeu lorsque la boutique ou le moteur de compatibilité le prend en charge (comme pt-BR ou en-US). Laissez vide pour suivre la langue d'Irori.",
-  "settings.field.launchbox.label": "Jaquettes ROM LaunchBox",
-  "settings.field.launchbox.tip": "Télécharge la liste des jeux de LaunchBox Games Database (environ 110 Mo) et l'actualise chaque semaine tant que votre bibliothèque de ROMs contient des jeux.",
+  "settings.field.launchbox.label": "Base de données LaunchBox",
+  "settings.field.launchbox.tip": "Base hors ligne (~110 Mo) pour les détails, jaquettes, logos et captures des ROMs et jeux PC rétro.",
   "settings.field.launcher_args.label": "Arguments du jeu",
   "settings.field.launcher_args.tip": "Options ajoutées à l’exécutable du jeu au démarrage (par exemple -novid, -skipintro ou -dx11).",
   "settings.field.launchers_rescan.label": "Analyse des lanceurs externes (min)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "Remplacer les préfixes Wine existants ?",
   "settings.backup.restore_confirm_prefixes_description": "La restauration des préfixes Wine inclus remplacera en arrière-plan les dossiers de préfixe existants à ces emplacements. Les préfixes actifs sont ignorés.",
   "settings.backup.prefixes_restore_started_title": "Restauration des préfixes Wine",
-  "settings.backup.prefixes_restore_started": "Suivez la progression ou annulez depuis Téléchargements."
+  "settings.backup.prefixes_restore_started": "Suivez la progression ou annulez depuis Téléchargements.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "Complète les descriptions, détails et illustrations manquants des jeux PC à l'ouverture d'un jeu.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "Complète les descriptions, genres et illustrations manquants à l'ouverture d'un jeu.",
+  "settings.field.wikipedia.label": "Wikipédia",
+  "settings.field.wikipedia.tip": "Résumé localisé en dernier recours lorsqu’aucune autre source n’a de description.",
+  "settings.launchbox.download": "Télécharger (~110 Mo)"
 }

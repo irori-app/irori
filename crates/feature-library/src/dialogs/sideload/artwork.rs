@@ -94,12 +94,21 @@ impl SideloadDialog {
 
     pub(super) fn open_metadata_fetcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = text(&self.title, cx);
-        let linked_steam_app = self.s.pending_steam_link.or_else(|| {
+        let linked_steam_app = self.s.pending_links.steam_link.or_else(|| {
             let b = backend(cx);
             let id = GameId::new(Runner::Sideload, self.editing.as_deref()?);
             b.steam_link(b.library().get(&id)?).app_id()
         });
+        let game_id = self
+            .editing
+            .as_deref()
+            .map(|name| GameId::new(Runner::Sideload, name));
+        let (has_series, has_themes) = game_id
+            .as_ref()
+            .map(|id| backend(cx).learned_series_and_themes(id))
+            .unwrap_or((false, false));
         let existing = ExistingMetadata {
+            game_id,
             linked_steam_app,
             exe_path: optional_text(&self.executable, cx).map(std::path::PathBuf::from),
             emulated: self.s.emulated,
@@ -108,6 +117,22 @@ impl SideloadDialog {
                 .emulated
                 .then(|| self.selected_rom_system(cx))
                 .flatten(),
+            has_title: !text(&self.title, cx).is_empty(),
+            has_developer: !text(&self.developer, cx).is_empty(),
+            has_publisher: self.s.pending_extra.publisher.is_some(),
+            has_genres: !text(&self.genres, cx).is_empty(),
+            has_release_date: !text(&self.release_date, cx).is_empty(),
+            has_description: !self.description.read(cx).value().trim().is_empty(),
+            has_series: has_series || self.s.pending_extra.series.is_some(),
+            has_themes: has_themes || self.s.pending_extra.themes.is_some(),
+            has_art: [
+                !text(&self.cover, cx).is_empty(),
+                self.s.pending_square.is_some(),
+                self.s.pending_wide.is_some(),
+                !text(&self.background, cx).is_empty(),
+                self.s.pending_logo.is_some(),
+                !text(&self.icon, cx).is_empty(),
+            ],
         };
         let fetcher =
             cx.new(|cx| MetadataFetcher::new(FetcherMode::Sideload, &query, existing, window, cx));
@@ -140,13 +165,13 @@ impl SideloadDialog {
         cx.notify();
     }
 
-    fn apply_fetched_metadata(
+    pub(super) fn apply_fetched_metadata(
         &mut self,
         data: FetchedMetadata,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let [cover, _, _, bg, _, icon] = data.art;
+        let [cover, square, wide, bg, logo, icon] = data.art;
         for (input, val) in [
             (&self.title, data.title),
             (&self.developer, data.developer),
@@ -160,14 +185,53 @@ impl SideloadDialog {
                 set_input(input, val, window, cx);
             }
         }
+        if let Some(desc) = data.description {
+            self.description
+                .update(cx, |s, cx| s.set_value(desc, window, cx));
+        }
+        if data.publisher.is_some() {
+            self.s.pending_extra.publisher = data.publisher;
+        }
+        if data.series.is_some() {
+            self.s.pending_extra.series = data.series;
+        }
+        if data.themes.is_some() {
+            self.s.pending_extra.themes = data.themes;
+        }
+        if data.screenshots.is_some() {
+            self.s.pending_extra.screenshots = data.screenshots;
+        }
+        if square.is_some() {
+            self.s.pending_square = square;
+        }
+        if wide.is_some() {
+            self.s.pending_wide = wide;
+        }
+        if logo.is_some() {
+            self.s.pending_logo = logo;
+        }
         if self.s.emulated
             && let Some(sys_id) = data.rom_system
         {
             self.rom_system_select
                 .update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
         }
-        self.s.pending_steam_link = data.steam_app_id.or(self.s.pending_steam_link);
-        self.s.pending_igdb_id = data.igdb_id.or(self.s.pending_igdb_id);
+        let has_structured_pin = data.steam_app_id.is_some()
+            || data.igdb_id.is_some()
+            || data.gamedb_id.is_some()
+            || data.launchbox_id.is_some()
+            || data.lutris_slug.is_some();
+        if has_structured_pin {
+            self.s.pending_links = PendingLinks {
+                steam_link: data.steam_app_id,
+                igdb_id: data.igdb_id,
+                gamedb_id: data.gamedb_id,
+                launchbox_id: data.launchbox_id,
+                lutris_slug: data.lutris_slug,
+            };
+        }
+        self.s.auto_match_query = text(&self.title, cx);
+        self.s.auto_match = None;
         self.find_online_flash = None;
         if !data.matched_name.is_empty() {
             let msg = t_args(
@@ -419,6 +483,43 @@ impl SideloadDialog {
             .into_any_element()
     }
 
+    fn render_artwork_header(
+        &self,
+        has_cover: bool,
+        has_bg: bool,
+        has_icon: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let filled = usize::from(has_cover)
+            + usize::from(self.s.pending_square.is_some())
+            + usize::from(self.s.pending_wide.is_some())
+            + usize::from(has_bg)
+            + usize::from(self.s.pending_logo.is_some())
+            + usize::from(has_icon);
+        let pill = (filled > 0).then(|| {
+            Pill::tonal(
+                t_args(
+                    "library.sideload.art_ready",
+                    &[("filled", &filled.to_string()), ("total", "6")],
+                ),
+                PillTone::Success,
+            )
+        });
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                muted_xs(t("library.sideload.preview.title"), cx)
+                    .min_w_0()
+                    .font_semibold()
+                    .truncate(),
+            )
+            .children(pill)
+            .into_any_element()
+    }
+
     pub(super) fn render_artwork_panel(
         &self,
         window: &mut Window,
@@ -629,12 +730,7 @@ impl SideloadDialog {
             .bg(c.secondary.opacity(0.36))
             .border_1()
             .border_color(c.hairline)
-            .child(
-                muted_xs(t("library.sideload.preview.title"), cx)
-                    .w_full()
-                    .font_semibold()
-                    .truncate(),
-            )
+            .child(self.render_artwork_header(has_cover, has_bg, has_icon, cx))
             .child(cover_card)
             .child(banner_card)
             .child(icon_card)

@@ -41,6 +41,7 @@ mod follow;
 pub mod frame_gen;
 pub mod game_settings_io;
 pub mod game_window;
+mod gamedb;
 mod games;
 mod github;
 pub mod gpu_hide;
@@ -55,10 +56,12 @@ mod installer_run;
 mod itad;
 pub mod journal;
 mod keyring_unlock;
+mod launchbox_pc;
 mod library;
 pub mod local_tasks;
 pub mod ludusavi;
 mod ludusavi_actions;
+mod lutris;
 pub mod mangohud;
 pub mod media;
 pub mod mod_store;
@@ -119,6 +122,7 @@ pub mod userdata_collections;
 pub mod vkbasalt;
 mod vndb;
 pub mod web_downloads;
+mod wikipedia;
 mod windows_files;
 pub mod windows_sandbox;
 
@@ -209,7 +213,7 @@ pub use steam_launch_compose::compose_steam_launch_line;
 pub use steam_link::{STEAM_NONE, SteamAppMetadata, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
-pub use store_facts::{DetailsReport, ScoreFetchProgress, ScoreFetchReport};
+pub use store_facts::{DetailsReport, FetchedApply, ScoreFetchProgress, ScoreFetchReport};
 pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };
@@ -367,6 +371,14 @@ pub struct Inner {
     troubleshoot: troubleshoot::TroubleshootState,
     /// The user's IGDB application.
     igdb: igdb::IgdbState,
+    /// Cached LaunchBox index availability on disk (refreshed off the UI thread).
+    launchbox_ready: AtomicBool,
+    /// LizardByte GameDB keyless PC fallback client.
+    gamedb: gamedb::GameDbState,
+    /// Lutris keyless fallback client.
+    lutris: lutris::LutrisState,
+    /// Wikipedia keyless localized summary fallback client.
+    wikipedia: wikipedia::WikipediaState,
     /// The VNDB client, shared so requests stay spaced.
     vndb: vndb::VndbState,
     /// Optional personal API keys (`irori_secrets`: ITAD BYOK, GitHub, SteamGridDB).
@@ -534,6 +546,10 @@ impl Backend {
             sunshine: Default::default(),
             troubleshoot: Default::default(),
             igdb: Default::default(),
+            launchbox_ready: AtomicBool::new(false),
+            gamedb: Default::default(),
+            lutris: Default::default(),
+            wikipedia: Default::default(),
             vndb: Default::default(),
             itad: Default::default(),
             deals_wishlist: Default::default(),
@@ -563,6 +579,9 @@ impl Backend {
             backend.spawn_rtss_auto_update_if_due();
         }
         backend.wire_prefix_snapshot_hooks();
+        if !isolated {
+            backend.refresh_launchbox_ready_async();
+        }
         backend.spawn_background_tasks(interactive);
         if interactive && !isolated {
             backend.start_now_playing_watcher();

@@ -170,6 +170,35 @@ impl LibrarySnapshot {
     }
 }
 
+fn apply_display_overrides(cloned: &mut GameInfo, o: &irori_core::GameOverrides) {
+    if let Some(t) = &o.title
+        && *t != cloned.title
+    {
+        cloned
+            .alt_titles
+            .push(std::mem::replace(&mut cloned.title, t.clone()));
+    }
+    if let Some(c) = &o.art_cover {
+        cloned.art_cover = Some(c.clone());
+    }
+    if let Some(s) = &o.art_square {
+        cloned.art_square = Some(s.clone());
+    }
+    if let Some(w) = &o.art_wide {
+        cloned.art_wide = Some(w.clone());
+    }
+    if let Some(b) = &o.art_background {
+        cloned.art_background = Some(b.clone());
+    }
+    if let Some(l) = &o.art_logo {
+        cloned.art_logo = Some(l.clone());
+    }
+    if let Some(i) = &o.art_icon {
+        cloned.art_icon = Some(i.clone());
+        cloned.custom_art_icon = true;
+    }
+}
+
 impl Backend {
     /// Current aggregated library.
     pub fn library(&self) -> Arc<LibrarySnapshot> {
@@ -248,38 +277,21 @@ impl Backend {
                 .map(|g| {
                     let key = g.key_str();
                     let override_entry = user.overrides.get(key.as_str());
-                    let mut owned: Option<GameInfo> = override_entry
-                        .filter(|o| o.would_change_display(g.as_ref()))
-                        .map(|o| {
+                    // Apply learned gap-fill metadata and artwork strictly
+                    // before FieldRules and GameOverrides, cloning only when
+                    // an empty field is actually populated.
+                    let mut owned: Option<GameInfo> = store_facts
+                        .would_fill_gaps(key.as_str(), g.as_ref())
+                        .then(|| {
                             let mut cloned = (*g).clone();
-                            if let Some(t) = &o.title
-                                && *t != cloned.title
-                            {
-                                cloned
-                                    .alt_titles
-                                    .push(std::mem::replace(&mut cloned.title, t.clone()));
-                            }
-                            if let Some(c) = &o.art_cover {
-                                cloned.art_cover = Some(c.clone());
-                            }
-                            if let Some(s) = &o.art_square {
-                                cloned.art_square = Some(s.clone());
-                            }
-                            if let Some(w) = &o.art_wide {
-                                cloned.art_wide = Some(w.clone());
-                            }
-                            if let Some(b) = &o.art_background {
-                                cloned.art_background = Some(b.clone());
-                            }
-                            if let Some(l) = &o.art_logo {
-                                cloned.art_logo = Some(l.clone());
-                            }
-                            if let Some(i) = &o.art_icon {
-                                cloned.art_icon = Some(i.clone());
-                                cloned.custom_art_icon = true;
-                            }
+                            store_facts.apply_gaps(key.as_str(), &mut cloned);
                             cloned
                         });
+                    if let Some(o) = override_entry
+                        && o.would_change_display(owned.as_ref().unwrap_or(g.as_ref()))
+                    {
+                        apply_display_overrides(owned.get_or_insert_with(|| (*g).clone()), o);
+                    }
 
                     let current = owned.as_ref().unwrap_or(g.as_ref());
                     if has_field_rules && user.field_rules.would_apply(current) {

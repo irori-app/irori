@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "+{count} till",
   "bigpicture.transfer.value_empty": "Standard",
   "bigpicture.transfer.dest_row": "Mål: {path}",
-  "bigpicture.transfer.wine_missing": "Wine-versionen är inte installerad på den här enheten"
+  "bigpicture.transfer.wine_missing": "Wine-versionen är inte installerad på den här enheten",
+  "bigpicture.options.refresh_details": "Uppdatera detaljer",
+  "bigpicture.options.desc.refresh_details": "Ladda om beskrivning, bilder och speldetaljer.",
+  "bigpicture.options.details_updated": "Detaljer uppdaterade"
 }

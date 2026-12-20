@@ -690,8 +690,8 @@
   "settings.field.language.label": "게임 언어",
   "settings.field.language.placeholder": "인터페이스 언어",
   "settings.field.language.tip": "스토어나 호환성 러너가 지원하는 경우 게임 언어를 덮어씁니다(예: pt-BR 또는 en-US). 비워 두면 Irori의 언어를 따릅니다.",
-  "settings.field.launchbox.label": "LaunchBox ROM 아트워크",
-  "settings.field.launchbox.tip": "LaunchBox Games Database 게임 목록(약 110 MB)을 다운로드하고, ROM 라이브러리에 게임이 있는 동안 매주 새로고침합니다.",
+  "settings.field.launchbox.label": "LaunchBox 데이터베이스",
+  "settings.field.launchbox.tip": "ROM 및 레트로 PC 세부 정보, 박스 아트, 로고, 스크린샷용 오프라인 데이터베이스(약 110 MB).",
   "settings.field.launcher_args.label": "게임 인수",
   "settings.field.launcher_args.tip": "실행 시 게임 실행 파일 뒤에 덧붙이는 추가 플래그입니다(예: -novid, -skipintro 또는 -dx11).",
   "settings.field.launchers_rescan.label": "외부 런처 다시 스캔 (분)",
@@ -3277,5 +3277,12 @@
   "settings.backup.restore_confirm_prefixes_title": "기존 Wine 프리픽스를 덮어쓸까요?",
   "settings.backup.restore_confirm_prefixes_description": "포함된 Wine 프리픽스를 복원하면 해당 경로의 기존 프리픽스 폴더를 백그라운드에서 교체합니다. 실행 중인 프리픽스는 건너뜁니다.",
   "settings.backup.prefixes_restore_started_title": "Wine 프리픽스 복원 중",
-  "settings.backup.prefixes_restore_started": "다운로드 화면에서 진행 상황을 확인하거나 취소할 수 있습니다."
+  "settings.backup.prefixes_restore_started": "다운로드 화면에서 진행 상황을 확인하거나 취소할 수 있습니다.",
+  "settings.field.gamedb.label": "GameDB",
+  "settings.field.gamedb.tip": "게임을 열 때 비어 있는 PC 게임 설명, 세부 정보 및 아트워크를 채웁니다.",
+  "settings.field.lutris.label": "Lutris",
+  "settings.field.lutris.tip": "게임을 열 때 비어 있는 설명, 장르 및 아트워크를 채웁니다.",
+  "settings.field.wikipedia.label": "위키백과",
+  "settings.field.wikipedia.tip": "다른 소스에 설명이 없을 때 마지막 수단으로 번역된 게임 요약을 가져옵니다.",
+  "settings.launchbox.download": "다운로드 (~110 MB)"
 }

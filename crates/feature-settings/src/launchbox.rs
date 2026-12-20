@@ -31,17 +31,23 @@ pub(crate) struct LaunchBoxPanel {
     store: Arc<dyn LaunchBoxStore>,
     stored: Option<Option<u64>>,
     removing: bool,
+    downloading: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl LaunchBoxPanel {
     pub(crate) fn new(store: Arc<dyn LaunchBoxStore>, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
+        let library = models(cx).library.clone();
         let mut this = Self {
             store,
             stored: None,
             removing: false,
-            _subscriptions: vec![cx.observe(&settings, |this, _, cx| this.measure(cx))],
+            downloading: false,
+            _subscriptions: vec![
+                cx.observe(&settings, |this, _, cx| this.measure(cx)),
+                cx.observe(&library, |this, _, cx| this.measure(cx)),
+            ],
         };
         this.measure(cx);
         this
@@ -58,7 +64,11 @@ impl LaunchBoxPanel {
         cx.spawn(async move |this, cx| {
             let stored = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.stored = Some(stored.flatten());
+                let measured = stored.flatten();
+                if measured.is_some() {
+                    this.downloading = false;
+                }
+                this.stored = Some(measured);
                 cx.notify();
             });
         })
@@ -146,6 +156,25 @@ impl Render for LaunchBoxPanel {
                     .flex_wrap()
                     .child(badge)
                     .child(div().flex_1().min_w_0().text_xs().child(text))
+                    .when(on && stored.is_none(), |row| {
+                        row.child(
+                            Button::new("launchbox-download-now")
+                                .primary()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::ArrowDown)
+                                .label(t("settings.launchbox.download"))
+                                .disabled(self.downloading)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.downloading {
+                                        return;
+                                    }
+                                    this.downloading = true;
+                                    cx.notify();
+                                    irori_ui::hooks::download_launchbox(window, cx);
+                                })),
+                        )
+                    })
                     .when_some(stored.filter(|_| !on), |row, size| {
                         row.child(
                             Button::new("launchbox-remove")

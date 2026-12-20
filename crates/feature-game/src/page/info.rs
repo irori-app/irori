@@ -298,83 +298,83 @@ impl GamePage {
                 cx.listener(|this, _, window, cx| this.load_extra(window, cx)),
                 cx,
             ),
-            _ => sm(t("game.info.no_description"), UiColors::of(cx).muted).into_any_element(),
+            _ => {
+                let viewer = models(cx).settings.read(cx).app.ui.viewer_mode;
+                let offer_launchbox = !viewer
+                    && self.id.runner == irori_core::Runner::Emulation
+                    && !crate::is_romm_game(&self.id)
+                    && !backend(cx).launchbox_pc_ready();
+                let mut row = h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(sm(t("game.info.no_description"), UiColors::of(cx).muted));
+                if !viewer {
+                    row = row.child(
+                        Button::new("about-download-metadata")
+                            .outline()
+                            .xsmall()
+                            .icon(IconName::Sparkles)
+                            .label(t("game.menu.download_metadata"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.emit(super::GamePageEvent::RequestMetadataFetch(
+                                    this.id.clone(),
+                                ));
+                            })),
+                    );
+                }
+                if offer_launchbox {
+                    row = row.child(
+                        Button::new("about-download-launchbox")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::ArrowDown)
+                            .label(t("game.info.download_launchbox"))
+                            .on_click(|_, window, cx| {
+                                irori_ui::hooks::download_launchbox(window, cx);
+                            }),
+                    );
+                }
+                row.into_any_element()
+            }
         };
-        let app = backend(cx).settings.app();
-        let igdb = app.igdb.then(|| {
-            self.render_metadata_source(
-                game,
-                irori_extras::igdb::SOURCE_NAME,
-                ("game.igdb.details_from", "game.igdb.nothing_added"),
-                ("igdb-change-match", "game.igdb.change_match"),
-                crate::igdb_match::open_igdb_match_dialog,
-                cx,
-            )
-        });
-        let vndb = app.vndb.then(|| {
-            self.render_metadata_source(
-                game,
-                irori_extras::vndb::SOURCE_NAME,
-                ("game.vndb.details_from", "game.vndb.nothing_added"),
-                ("vndb-change-match", "game.vndb.change_match"),
-                crate::vndb_match::open_vndb_match_dialog,
-                cx,
-            )
-        });
+        let attribution = self.render_metadata_attribution(cx);
         v_flex()
             .max_w(rems(52.))
             .gap_6()
             .children(crate::recomp_setup::render_game_page_card(&self.id, cx))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(body)
-                    .children(igdb.flatten())
-                    .children(vndb.flatten()),
-            )
+            .child(v_flex().gap_2().child(body).children(attribution))
             .children(self.render_redmod(game, cx))
             .into_any_element()
     }
 
-    fn render_metadata_source(
-        &self,
-        game: &Arc<GameInfo>,
-        source_name: &str,
-        (filled_key, empty_key): (&str, &str),
-        (btn_id, btn_key): (&'static str, &str),
-        open_dialog: fn(GameId, String, crate::igdb_match::OnChosen, &mut Window, &mut App),
-        cx: &Context<Self>,
-    ) -> Option<AnyElement> {
+    fn render_metadata_attribution(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let extra = self.extra.ready()?;
-        let (page, id, title) = (cx.entity().downgrade(), self.id.clone(), game.title.clone());
-        let text = t(if extra.filled_by(source_name) {
-            filled_key
-        } else {
-            empty_key
-        });
-        Some(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(div().min_w_0().truncate().child(text))
-                .child(
-                    Button::new(btn_id)
-                        .ghost()
-                        .xsmall()
-                        .label(t(btn_key))
-                        .on_click(move |_, window, cx| {
-                            let page = page.clone();
-                            let on_chosen: crate::igdb_match::OnChosen =
-                                std::rc::Rc::new(move |window, cx| {
-                                    page.update(cx, |this, cx| this.load_extra(window, cx)).ok();
-                                });
-                            open_dialog(id.clone(), title.clone(), on_chosen, window, cx);
-                        }),
-                )
-                .into_any_element(),
-        )
+        let sources = extra.details_from.as_deref()?.trim();
+        if sources.is_empty() {
+            return None;
+        }
+        let viewer = models(cx).settings.read(cx).app.ui.viewer_mode;
+        let label = t_args("game.info.details_from_sources", &[("sources", sources)]);
+        let mut row = h_flex()
+            .gap_2()
+            .items_center()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(div().min_w_0().truncate().child(label));
+        if !viewer {
+            row = row.child(
+                Button::new("about-fix-match")
+                    .ghost()
+                    .xsmall()
+                    .label(t("game.info.fix_match"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.emit(super::GamePageEvent::RequestMetadataFetch(this.id.clone()));
+                    })),
+            );
+        }
+        Some(row.into_any_element())
     }
 
     fn render_mods(

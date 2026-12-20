@@ -24,6 +24,7 @@ dirs.workspace = true
 url.workspace = true
 time.workspace = true
 md-5.workspace = true
+sha2.workspace = true
 plist.workspace = true
 rusqlite.workspace = true
 serde_yaml_ng.workspace = true

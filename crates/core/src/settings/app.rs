@@ -376,24 +376,24 @@ serde_flat::define_app_settings! {
     /// their own executable. Irori-only.
     #[serde(rename = "iroriFileAchievements")]
     pub file_achievements: bool,
-    /// Fill what store pages leave out (descriptions, genres, release
-    /// dates, screenshots) from IGDB, and offer its art in the art picker.
-    /// Needs the user's own Twitch application, kept with `irori_secrets`;
-    /// off by default. Irori-only.
+    /// Fill gaps from IGDB (requires personal Twitch app in `irori_secrets`). Off by default.
     #[serde(rename = "iroriIgdb")]
     pub igdb: bool,
-    /// Fill what store pages and IGDB leave out of visual novels
-    /// (descriptions, release dates, developers, covers, screenshots) from
-    /// VNDB, and offer its covers in the art picker. VNDB's public API
-    /// needs no account; off by default. Irori-only.
+    /// Fill visual novel gaps from VNDB (public API, no account). Off by default.
     #[serde(rename = "iroriVndb")]
     pub vndb: bool,
-    /// Box art for the ROM library from the LaunchBox Games Database: its
-    /// game list (about 110 MB) is downloaded, and again once a week while
-    /// the ROM library has games. Off by default; the art picker's and the
-    /// palette's download turn it on. Irori-only.
+    /// Off by default; the art picker's and the palette's download turn it on. Irori-only.
     #[serde(rename = "iroriLaunchBox", default)]
     pub launchbox: bool,
+    /// Keyless PC metadata and artwork fallback from LizardByte GameDB (on demand).
+    #[serde(rename = "iroriGameDb")]
+    pub gamedb: bool,
+    /// Keyless metadata and artwork fallback from Lutris (on demand).
+    #[serde(rename = "iroriLutris")]
+    pub lutris: bool,
+    /// Last-resort localized description fallback from Wikipedia (on demand).
+    #[serde(rename = "iroriWikipedia")]
+    pub wikipedia: bool,
     /// Link games of other stores to the Steam app of their exact title
     /// (edition words aside, and a release year apart at most), for
     /// Steam's tags, ProtonDB and screenshots, when no source names their
@@ -535,6 +535,9 @@ impl Default for AppSettings {
             igdb: false,
             vndb: false,
             launchbox: false,
+            gamedb: true,
+            lutris: true,
+            wikipedia: true,
             steam_title_match: false,
             steam_tag_limit: DEFAULT_STEAM_TAG_LIMIT,
             news: true,

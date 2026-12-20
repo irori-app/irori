@@ -890,5 +890,8 @@
   "bigpicture.transfer.more_changes": "и ещё {count}",
   "bigpicture.transfer.value_empty": "По умолчанию",
   "bigpicture.transfer.dest_row": "Назначение: {path}",
-  "bigpicture.transfer.wine_missing": "Версия Wine не установлена на этом устройстве"
+  "bigpicture.transfer.wine_missing": "Версия Wine не установлена на этом устройстве",
+  "bigpicture.options.refresh_details": "Обновить сведения",
+  "bigpicture.options.desc.refresh_details": "Перезагрузить описание, изображения и сведения об игре.",
+  "bigpicture.options.details_updated": "Сведения обновлены"
 }
