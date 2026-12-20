@@ -4011,19 +4011,24 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
     assert_eq!(b.settings.game(&id_uninit).wine_prefix, shared_str);
 
     // `create_wine_prefix` with `prefix: None` inherits the active shared default prefix.
-    let fake_wine = dir.path().join("fake-wine");
+    let fake_wine = dir.path().join("wine");
     std::fs::write(
         &fake_wine,
-        "#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\"\nexit 0\n",
+        "#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\" \"$WINEPREFIX/dosdevices\"\ntouch \"$WINEPREFIX/system.reg\" \"$WINEPREFIX/user.reg\" \"$WINEPREFIX/userdef.reg\"\nexit 0\n",
     )
     .unwrap();
     std::fs::set_permissions(&fake_wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let fake_wineserver = dir.path().join("wineserver");
+    std::fs::write(&fake_wineserver, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&fake_wineserver, std::fs::Permissions::from_mode(0o755)).unwrap();
     let wine = irori_core::WineInstallation {
         bin: fake_wine.display().to_string(),
         name: "Fake Wine".into(),
+        wineserver: Some(fake_wineserver.display().to_string()),
         kind: irori_core::WineKind::Wine,
         ..Default::default()
     };
+    assert!(irori_runtime::discovery::is_usable(&wine));
     let created = rt
         .block_on(b.create_wine_prefix(
             "Silksong",
