@@ -112,7 +112,7 @@ Steps to submit the initial PR:
    ```
 3. Pin the manifest to the latest release tag and commit using `packaging/release_manifests.py`:
    ```bash
-   TAG="v1.6.7"
+   TAG="v1.6.8"
    COMMIT="$(git -C /path/to/irori rev-list -n 1 "$TAG")"
    python3 -c '
    from pathlib import Path
@@ -121,7 +121,7 @@ Steps to submit the initial PR:
    import release_manifests
    manifest = Path("/path/to/irori/packaging/flatpak/app.irori.Irori.yml").read_text()
    Path("app.irori.Irori.yml").write_text(
-       release_manifests.flathub("1.6.7", "irori-app/irori", "'"$COMMIT"'", manifest)
+       release_manifests.flathub("1.6.8", "irori-app/irori", "'"$COMMIT"'", manifest)
    )
    '
    bash /path/to/irori/packaging/flatpak/generate-cargo-sources.sh "$PWD/cargo-sources.json"
@@ -193,7 +193,7 @@ Steps to publish `irori` on the AUR:
    cd /tmp/aur-irori
    makepkg --printsrcinfo > .SRCINFO
    git add PKGBUILD .SRCINFO
-   git commit -m "Initial upload: irori 1.6.7"
+   git commit -m "Initial upload: irori 1.6.8"
    git push -u origin master
    ```
 3. Request inclusion in Chaotic-AUR (`https://github.com/chaotic-aur/packages` or `chaotic-aur/pkgbuilds` issue tracker):
@@ -249,8 +249,8 @@ We already prepared a `fedpkg`/`mock`-compatible `irori.spec` that builds comple
 ## 3. Manual maintainer action items
 
 1. Flathub account and initial submission: open the `new-pr` pull request on `flathub/flathub` and respond to reviewer questions on `org.freedesktop.Flatpak` and `org.kde.KWin`.
-2. Domain verification for `irori.app`: once Flathub generates the verification token, commit `website/public/.well-known/org.flathub.VerifiedApps.txt` and deploy the site (currently HTTP 404).
-3. Screenshots review: all 7 URLs in `packaging/linux/app.irori.Irori.metainfo.xml` return HTTP 200; verify they reflect the current v1.6.7 UI before Flathub review.
+2. Domain verification for `irori.app`: `website/public/.well-known/org.flathub.VerifiedApps.txt` is committed for the v1.6.8 website deploy; confirm `curl -fsSI https://irori.app/.well-known/org.flathub.VerifiedApps.txt` returns HTTP 200 after publishing.
+3. Screenshots review: all 7 URLs in `packaging/linux/app.irori.Irori.metainfo.xml` return HTTP 200; verify they reflect the current v1.6.8 UI before Flathub review.
 4. AUR account and `irori` upload: create the `irori` package base on `aur.archlinux.org` (distinct from `irori-bin`), run `bash packaging/cachyos/validate.sh --chroot` once `devtools` and `namcap` are installed, and submit the Chaotic-AUR request.
 5. CachyOS-PKGBUILDS follow-up: after `irori` accumulates stable releases on the AUR, open the PR in `CachyOS/CachyOS-PKGBUILDS`.
 6. Nobara coordination and mock test: test `bash packaging/nobara-fedora/validate.sh` on Fedora/Nobara with `fedpkg`, `mock`, and `rpmlint`, and post the Discord inquiry before opening a PR in `Nobara-Project/rpm-sources`.

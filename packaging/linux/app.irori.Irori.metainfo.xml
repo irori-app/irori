@@ -86,6 +86,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.8" date="2026-12-20">
+      <description>
+        <p>Focuses on bug fixes, getting Irori ready for Flathub, and strengthening the foundation behind the scenes, plus easier game metadata and artwork, shared Wine prefixes, prefix backups, and a more useful sidebar.</p>
+        <ul>
+          <li>Updated Flatpak to work inside the standard sandbox with native notifications and better support for 32-bit Windows games and launchers like Ubisoft Connect</li>
+          <li>Fixed Epic Games Launcher detection, rare Epic download errors, GOG Galaxy tracking, itch.io login, RomM folders and cleanup, a Nexus Mods crash, the Workshop tab, PC port update checks, smoother Wayland scrolling, and Proton updates</li>
+          <li>Added free, no-API-key game details and cover art with one-click Download metadata, a cleaner Wine &amp; Proton manager with shared prefixes and backups, synced recent games and a compact collapsed sidebar, pre-download compatibility and PC requirement checks, Steam China toggle, OptiScaler ANR FG, Windows RTSS overlay, ScummVM import, and a Big Picture launch splash</li>
+          <li>Cleaned up internal code structure and added automatic safety checks to help prevent crashes, protect game folders, and keep future updates reliable</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.7" date="2026-12-16">
       <description>
         <p>Brings the redesigned desktop Library, side panel, Game Page, Focus mode, and Achievements view alongside official IsThereAnyDeal Deals, revamped News and Mod Store, Controller Studio, split OptiScaler and Frame gen tabs, and major startup, search, and binary-size optimizations.</p>
