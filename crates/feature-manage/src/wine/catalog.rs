@@ -30,7 +30,7 @@ use crate::common::{info_tip, row_between, title_sm};
 
 const SPLIT_MIN_HEIGHT_REM: f32 = 34.;
 const CATALOG_CAPSULE_MIN_REM: f32 = 19.5;
-const CATALOG_CAPSULE_MAX_COLS: u16 = 5;
+const CATALOG_CAPSULE_MAX_COLS: u16 = 4;
 
 impl WineManagerView {
     fn render_more_sources_popover(
@@ -418,6 +418,7 @@ impl WineManagerView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let c = UiColors::of(cx);
         let picker: AnyElement = if total_installed > 0 {
             div()
                 .w(if is_narrow { rems(16.5) } else { rems(22.5) })
@@ -432,6 +433,11 @@ impl WineManagerView {
             .debug_selector(|| "wine-controls".into())
             .w_full()
             .flex_shrink_0()
+            .px_6()
+            .py_2p5()
+            .bg(inset_fill(cx))
+            .border_b_1()
+            .border_color(c.hairline)
             .items_center()
             .justify_between()
             .gap_3()
@@ -444,7 +450,7 @@ impl WineManagerView {
                     .child(circle_halo(
                         IconName::Star,
                         Some(PillTone::Primary),
-                        rems(1.65),
+                        rems(1.55),
                         cx,
                     ))
                     .child(muted_xs(t("manage.wine.controls.default_label"), cx).font_semibold())
@@ -511,15 +517,19 @@ impl WineManagerView {
                 .into_any_element(),
         };
 
+        let padded_workbench = v_flex()
+            .w_full()
+            .when(inner_scroll, |d| d.flex_1().min_h_0())
+            .px_6()
+            .py_3p5()
+            .child(workbench);
+
         let content = v_flex()
             .id("wine-content")
             .debug_selector(|| "wine-content".into())
             .w_full()
-            .px_6()
-            .py_3p5()
-            .gap_3()
             .children(controls)
-            .child(workbench);
+            .child(padded_workbench);
         if page_scroll {
             page_scroll_wrap("wine-content-scroll", content)
         } else {

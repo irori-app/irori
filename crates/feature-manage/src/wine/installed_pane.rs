@@ -452,21 +452,13 @@ impl WineManagerView {
         }
 
         if !f_detected.is_empty() {
-            let total: usize = f_detected.iter().map(|(_, l)| l.len()).sum();
-            col = col.child(section_bar(
-                t("manage.wine.installed.section_detected"),
-                total,
-                None,
-                !has_section,
-                cx,
-            ));
             for (gix, (o, list)) in f_detected.into_iter().enumerate() {
                 col = col.child(self.render_origin_group(
                     o,
                     list,
                     default_bin,
                     query.is_empty(),
-                    gix == 0,
+                    !has_section && gix == 0,
                     cx,
                 ));
             }

@@ -8,23 +8,23 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::SelectItem;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{IndexPath, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div,
+    IntoElement, ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div, px,
     rems,
 };
-use irori_core::{Event, ProtonCpuLevel};
+use irori_core::{Event, Paths, ProtonCpuLevel};
 use irori_runtime::manager::wants_x86_64_v3;
-use irori_ui::components::{Pill, PillTone, SectionCard, SettingRow};
+use irori_ui::components::{Pill, PillTone, SectionCard, SettingRow, label_with_tooltip};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models};
 
 use super::WineManagerView;
-use super::ui::{page_scroll_wrap, pill_btn, wine_capsule_input, wine_capsule_select};
+use super::ui::{page_scroll_wrap, pill_btn, wine_capsule_select, wine_folder_capsule_input};
 use crate::common::backend_op;
 
 const CROSSOVER_DEFAULT_PLACEHOLDER: &str = "~/Library/Application Support/CrossOver/Bottles";
+const OPTIONS_TWO_COL_REM: f32 = 76.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct CpuLevelChoice {
@@ -143,6 +143,7 @@ impl WineManagerView {
             window,
             cx,
         );
+        sync_input_if_unfocused(&self.shared_prefix_input, &app.game.wine_prefix, window, cx);
     }
 
     pub(super) fn commit_all_folder_fields(&self, cx: &mut Context<Self>) {
@@ -244,50 +245,73 @@ impl WineManagerView {
     ) -> AnyElement {
         let (id, label, tip) = (field.id(), field.label(), field.tip());
         let input = self.folder_input(field);
-        let customized = !input.read(cx).value().trim().is_empty();
+        let raw_val = input.read(cx).value().trim().to_owned();
+        let customized = !raw_val.is_empty();
         let prompt = label.clone();
         let reset_sel: SharedString = format!("{id}-reset").into();
         let reset_tip = t("manage.wine.settings.reset_default");
-        let control = h_flex()
-            .w(rems(24.))
-            .max_w_full()
-            .gap_1p5()
-            .items_center()
-            .flex_shrink_0()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(wine_capsule_input(&input, false, false, true, window, cx)),
-            )
-            .when(customized, |row| {
-                row.child(
-                    Button::new(ElementId::Name(reset_sel.clone()))
-                        .debug_selector(move || reset_sel.to_string())
-                        .ghost()
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::RotateCcw)
-                        .tooltip(reset_tip.clone())
-                        .accessibility_label(reset_tip)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.reset_folder(field, window, cx);
-                        })),
-                )
-            })
-            .child(
-                pill_btn(
-                    ElementId::Name(format!("{id}-browse").into()),
-                    t("manage.wine.settings.browse"),
-                )
-                .outline()
+        let app = models(cx).settings.read(cx).app.clone();
+        let open_target = if customized {
+            irori_core::paths::expand_home(&raw_val)
+        } else {
+            match field {
+                FolderField::CompatTools => Paths::get().tools_dir(),
+                FolderField::PrefixDir => app.wine_prefixes_root(),
+                FolderField::CrossoverBottles => {
+                    irori_core::paths::expand_home(CROSSOVER_DEFAULT_PLACEHOLDER)
+                }
+            }
+        };
+
+        let mut suffix: Vec<AnyElement> = Vec::with_capacity(3);
+        if customized {
+            suffix.push(
+                Button::new(ElementId::Name(reset_sel.clone()))
+                    .debug_selector(move || reset_sel.to_string())
+                    .ghost()
+                    .xsmall()
+                    .rounded_full()
+                    .icon(IconName::RotateCcw)
+                    .tooltip(reset_tip.clone())
+                    .accessibility_label(reset_tip)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.reset_folder(field, window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        suffix.push(
+            Button::new(ElementId::Name(format!("{id}-open").into()))
+                .ghost()
+                .xsmall()
+                .rounded_full()
+                .icon(IconName::ExternalLink)
+                .tooltip(t("manage.wine.open_folder"))
+                .accessibility_label(t("manage.wine.open_folder"))
+                .on_click(move |_, _, cx| cx.open_with_system(&open_target))
+                .into_any_element(),
+        );
+        suffix.push(
+            Button::new(ElementId::Name(format!("{id}-browse").into()))
+                .ghost()
+                .xsmall()
+                .rounded_full()
+                .icon(IconName::FolderOpen)
+                .tooltip(t("manage.wine.settings.browse"))
+                .accessibility_label(t("manage.wine.settings.browse"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.browse_folder(field, prompt.clone(), window, cx);
-                })),
-            )
-            .into_any_element();
-        SettingRow::new(label, control)
-            .tooltip(id.into(), tip)
+                }))
+                .into_any_element(),
+        );
+
+        v_flex()
+            .w_full()
+            .px_4()
+            .py_3()
+            .gap_1p5()
+            .child(label_with_tooltip(label, Some((id.into(), tip)), cx))
+            .child(wine_folder_capsule_input(&input, suffix, window, cx))
             .into_any_element()
     }
 
@@ -298,6 +322,9 @@ impl WineManagerView {
     ) -> AnyElement {
         let app = models(cx).settings.read(cx).app.clone();
         let (_, irori_protons) = self.build_counts();
+        let width = self.viewport_dims(window).width;
+        let two_col = width == px(0.) || width / window.rem_size() >= OPTIONS_TWO_COL_REM;
+
         let steam_section = cfg!(target_os = "linux").then(|| {
             let linked_pill = (app.download_proton_to_steam && irori_protons > 0).then(|| {
                 Pill::tonal(
@@ -365,8 +392,11 @@ impl WineManagerView {
                 .into_any_element()
         });
 
+        let prefix_mode_card =
+            self.render_prefix_mode_card(two_col || !cfg!(target_os = "linux"), window, cx);
+
         let folders_card = SectionCard::new()
-            .first(!cfg!(target_os = "linux"))
+            .first(two_col && !cfg!(target_os = "linux"))
             .title(t("manage.wine.settings.group.folders"))
             .row(self.render_folder_row(FolderField::CompatTools, window, cx))
             .row(self.render_folder_row(FolderField::PrefixDir, window, cx))
@@ -399,23 +429,66 @@ impl WineManagerView {
             t("manage.wine.settings.tool_updates_info"),
         );
         updates_row.status = Some(updates_pill.into_any_element());
+        let updates_card = SectionCard::new()
+            .title(t("manage.wine.settings.group.updates"))
+            .row(updates_row.into_any_element());
 
-        let wrap = v_flex()
-            .id("wine-settings-content")
-            .debug_selector(|| "wine-settings-content".into())
-            .w_full()
-            .max_w(rems(52.))
-            .px_6()
-            .py_4()
-            .pb_8()
-            .gap_2()
-            .children(steam_section)
-            .child(folders_card)
-            .child(
-                SectionCard::new()
-                    .title(t("manage.wine.settings.group.updates"))
-                    .row(updates_row.into_any_element()),
-            );
+        let wrap = if two_col {
+            let (left_col, right_col) = if let Some(steam) = steam_section {
+                (
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(steam)
+                        .child(updates_card),
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(prefix_mode_card)
+                        .child(folders_card),
+                )
+            } else {
+                (
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(prefix_mode_card)
+                        .child(updates_card),
+                    v_flex().flex_1().min_w_0().gap_2().child(folders_card),
+                )
+            };
+            h_flex()
+                .id("wine-settings-content")
+                .debug_selector(|| "wine-settings-content".into())
+                .w_full()
+                .max_w(rems(84.))
+                .px_6()
+                .py_4()
+                .pb_8()
+                .gap_5()
+                .items_start()
+                .child(left_col)
+                .child(right_col)
+                .into_any_element()
+        } else {
+            v_flex()
+                .id("wine-settings-content")
+                .debug_selector(|| "wine-settings-content".into())
+                .w_full()
+                .max_w(rems(52.))
+                .px_6()
+                .py_4()
+                .pb_8()
+                .gap_2()
+                .children(steam_section)
+                .child(prefix_mode_card)
+                .child(folders_card)
+                .child(updates_card)
+                .into_any_element()
+        };
 
         page_scroll_wrap("wine-settings-scroll", wrap)
     }

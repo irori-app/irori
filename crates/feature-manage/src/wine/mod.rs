@@ -12,6 +12,7 @@ mod installed_rows;
 mod modals;
 #[cfg(test)]
 pub(crate) use modals::{WineConfirmSpec, open_wine_confirm_dialog};
+mod prefix_mode_bar;
 mod prefixes;
 mod release_card;
 mod settings_tab;
@@ -174,6 +175,9 @@ pub struct WineManagerView {
     compat_tools_input: Entity<InputState>,
     prefix_dir_input: Entity<InputState>,
     crossover_bottles_input: Entity<InputState>,
+    shared_prefix_input: Entity<InputState>,
+    last_shared_prefix: Option<String>,
+    prefix_choices: Option<Vec<irori_services::PrefixChoice>>,
     viewport_size: Rc<Cell<Size<Pixels>>>,
     catalog_grid_width: Rc<Cell<Pixels>>,
     system: Option<SystemState>,
@@ -243,6 +247,11 @@ impl WineManagerView {
         let crossover_bottles_input = make_input(
             crossover_placeholder().into(),
             app.crossover_bottles_path.clone(),
+            cx,
+        );
+        let shared_prefix_input = make_input(
+            t("manage.wine.prefixes.shared_prefix"),
+            app.game.wine_prefix.clone(),
             cx,
         );
         let default_select =
@@ -340,6 +349,17 @@ impl WineManagerView {
                 }),
             );
         }
+        subscriptions.push(cx.subscribe_in(
+            &shared_prefix_input,
+            window,
+            |this, _, event, window, cx| match event {
+                InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                    this.commit_shared_prefix_input(window, cx);
+                }
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            },
+        ));
         let seen_revision = ops.read(cx).revision;
         let selected_source = initial_releases
             .as_ref()
@@ -372,6 +392,9 @@ impl WineManagerView {
             compat_tools_input,
             prefix_dir_input,
             crossover_bottles_input,
+            shared_prefix_input,
+            last_shared_prefix: None,
+            prefix_choices: None,
             viewport_size: Rc::new(Cell::new(Size::default())),
             catalog_grid_width: Rc::new(Cell::new(px(0.))),
             system: None,
@@ -408,6 +431,7 @@ impl WineManagerView {
             self.load_prefixes(window, cx);
         } else if tab == WineTab::Settings {
             self.sync_settings_controls(window, cx);
+            self.load_prefix_choices_for_options(window, cx);
         }
         cx.notify();
     }
@@ -458,6 +482,7 @@ impl WineManagerView {
                 self.sync_settings_controls(window, cx);
                 self.load_system(window, cx);
                 self.load_prefixes(window, cx);
+                self.load_prefix_choices_for_options(window, cx);
             }
         }
     }
@@ -535,6 +560,10 @@ impl WineManagerView {
             (
                 &self.prefix_dir_input,
                 t("manage.wine.settings.prefixes_folder_placeholder"),
+            ),
+            (
+                &self.shared_prefix_input,
+                t("manage.wine.prefixes.shared_prefix"),
             ),
         ] {
             input.update(cx, |s, cx| s.set_placeholder(ph, window, cx));
