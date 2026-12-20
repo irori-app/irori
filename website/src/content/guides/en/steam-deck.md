@@ -20,10 +20,13 @@ open Konsole and run:
 
 ```bash
 flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform.Compat.i386//26.08 org.freedesktop.Platform.GL32.default//26.08
 flatpak install --user ./Irori-*-linux.flatpak
 ```
 
-Irori isn’t on Flathub yet, so install each new version the same way.
+Irori isn’t on Flathub yet, so install each new version the same way. The `Compat.i386` and `GL32`
+extensions provide 32-bit libraries and Mesa Vulkan drivers for Windows games and launchers, since
+single-file `.flatpak` bundles do not auto-install app extensions from Flathub.
 
 ## 2. Sign in and install games
 
