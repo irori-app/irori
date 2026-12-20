@@ -19,8 +19,15 @@ pub async fn gamescope_version() -> Option<String> {
 }
 
 fn parse_gamescope_version(text: &str) -> Option<&str> {
-    if let Some((_, version)) = text.split_once("gamescope version ") {
-        return version.split_whitespace().next();
+    for line in text.lines() {
+        if let Some((_, rest)) = line.split_once("gamescope version")
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+        {
+            return rest
+                .split_whitespace()
+                .next()
+                .filter(|token| !token.starts_with('('));
+        }
     }
     text.lines()
         .find_map(|line| line.split_whitespace().next_back())
@@ -250,6 +257,32 @@ mod tests {
             parse_gamescope_version("gamescope version 3.17.1-rc1 (clang 20.1.0)"),
             Some("3.17.1-rc1")
         );
+    }
+
+    #[test]
+    fn gamescope_version_handles_colored_logs_after_a_warning() {
+        let output = "warning: preload failed\n\
+            [gamescope] [\x1b[0;34mInfo\x1b[0m]  \x1b[0;37mconsole:\x1b[0m \
+            gamescope version 3.17.1 (gcc 16.2.0)\n";
+        assert_eq!(parse_gamescope_version(output), Some("3.17.1"));
+    }
+
+    #[test]
+    fn gamescope_version_stops_at_the_end_of_the_line() {
+        let output = "gamescope version \n[gamescope] [Warn] fallback\n";
+        assert_eq!(parse_gamescope_version(output), None);
+        assert_eq!(parse_gamescope_version("gamescope version\n"), None);
+    }
+
+    #[test]
+    fn gamescope_version_rejects_compiler_details_without_a_version() {
+        let output = "gamescope version  (gcc 16.2.0)";
+        assert_eq!(parse_gamescope_version(output), None);
+    }
+
+    #[test]
+    fn gamescope_version_preserves_the_short_output_fallback() {
+        assert_eq!(parse_gamescope_version("gamescope 3.17.1"), Some("3.17.1"));
         assert_eq!(parse_gamescope_version("3.17.1"), Some("3.17.1"));
         assert_eq!(parse_gamescope_version("  \n"), None);
     }
