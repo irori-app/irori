@@ -15,9 +15,15 @@ pub async fn gamescope_version() -> Option<String> {
     } else {
         out.stdout
     };
+    parse_gamescope_version(&text).map(str::to_owned)
+}
+
+fn parse_gamescope_version(text: &str) -> Option<&str> {
+    if let Some((_, version)) = text.split_once("gamescope version ") {
+        return version.split_whitespace().next();
+    }
     text.lines()
-        .find(|l| !l.trim().is_empty())
-        .map(|l| l.trim().to_string())
+        .find_map(|line| line.split_whitespace().next_back())
 }
 
 /// Whether games run inside gamescope.
@@ -232,6 +238,22 @@ fn shlex_quote(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gamescope_version_ignores_the_compiler() {
+        let output = "[gamescope] [Info] console: gamescope version 3.17.1 (gcc 16.2.0)\n";
+        assert_eq!(parse_gamescope_version(output), Some("3.17.1"));
+        assert_eq!(
+            parse_gamescope_version("gamescope version 3.16.24"),
+            Some("3.16.24")
+        );
+        assert_eq!(
+            parse_gamescope_version("gamescope version 3.17.1-rc1 (clang 20.1.0)"),
+            Some("3.17.1-rc1")
+        );
+        assert_eq!(parse_gamescope_version("3.17.1"), Some("3.17.1"));
+        assert_eq!(parse_gamescope_version("  \n"), None);
+    }
+
     #[test]
     fn any_gamescope_option_enables_it() {
         let mut gs = GamescopeSettings::default();

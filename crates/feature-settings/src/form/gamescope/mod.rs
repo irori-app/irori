@@ -229,14 +229,7 @@ impl SettingsForm {
         });
 
         let version_badge = match &self.gamescope_version {
-            Some(Some(ver)) => {
-                let short = ver.split_whitespace().last().unwrap_or(ver.as_str());
-                Some(semantic_pill_tag(
-                    format!("gamescope {short}"),
-                    c.success,
-                    cx,
-                ))
-            }
+            Some(Some(ver)) => Some(semantic_pill_tag(format!("gamescope {ver}"), c.success, cx)),
             Some(None) => Some(semantic_pill_tag(
                 t("settings.gamescope.not_installed"),
                 c.warning,
