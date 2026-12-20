@@ -366,7 +366,7 @@ impl GameSettingsView {
             (
                 "optiscaler",
                 GameSection::OptiScaler,
-                "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher reflex latencyflex antilag anti-lag xell",
+                "optiscaler upscaling dlss xess fsr fsr4 upscaler fakenvapi optipatcher anr apex neural rendering reflex latencyflex antilag anti-lag xell",
             ),
             (
                 "frame-gen",

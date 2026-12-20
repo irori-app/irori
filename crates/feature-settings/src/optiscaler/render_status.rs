@@ -90,17 +90,8 @@ impl OptiscalerPanel {
                     })
                     .into_any_element(),
             );
-            if status.update_available()
-                && !incomplete
-                && let Some(latest) = status.latest.as_ref()
-            {
-                let mut upd = CapsuleBtn::outline(
-                    "optiscaler-update",
-                    t_args(
-                        "settings.optiscaler.update",
-                        &[("version", &latest.version)],
-                    ),
-                );
+            if !incomplete && let Some(label) = hero_update_label(status) {
+                let mut upd = CapsuleBtn::outline("optiscaler-update", label);
                 upd.disabled = busy;
                 upd.on_click = Some(Box::new(cx.listener(|this, _, w, cx| this.install(w, cx))));
                 card.actions.push(upd.into_any_element());
@@ -177,25 +168,11 @@ impl OptiscalerPanel {
             }));
             btn
         };
-        let open_ini_btn = status.manifest.as_ref().map(|m| {
-            open_file_btn(
-                "optiscaler-open-ini",
-                t("settings.optiscaler.open_ini"),
-                m.dir.join("OptiScaler.ini"),
-            )
-        });
-        let open_fake_ini_btn = status.manifest.as_ref().and_then(|m| {
-            m.files
-                .iter()
-                .any(|r| r.path == Path::new("fakenvapi.ini"))
-                .then(|| {
-                    open_file_btn(
-                        "optiscaler-open-fakenvapi-ini",
-                        t("settings.optiscaler.open_fakenvapi_ini"),
-                        m.dir.join("fakenvapi.ini"),
-                    )
-                })
-        });
+        let ini_buttons = status
+            .manifest
+            .as_ref()
+            .map(hero_ini_buttons)
+            .unwrap_or_default();
 
         let parts = target_parts(status, self.chosen_exe.as_deref());
         let is_helper_warning = !installed && parts.as_ref().is_some_and(|(_, _, helper)| *helper);
@@ -312,8 +289,7 @@ impl OptiscalerPanel {
                     .gap_1p5()
                     .child(choose_btn)
                     .when(!is_helper_warning, |r| r.child(open_folder_btn))
-                    .children(open_ini_btn)
-                    .children(open_fake_ini_btn),
+                    .children(ini_buttons),
             );
 
         card.footer = Some(
@@ -336,4 +312,47 @@ impl OptiscalerPanel {
         );
         card.into_any_element()
     }
+}
+
+fn hero_update_label(status: &OptiscalerStatus) -> Option<SharedString> {
+    if status.optiscaler_update_available()
+        && let Some(latest) = status.latest.as_ref()
+    {
+        return Some(t_args(
+            "settings.optiscaler.update",
+            &[("version", &latest.version)],
+        ));
+    }
+    if status.anr_fg_update_available()
+        && let Some(latest_anr) = status.latest_anr_fg.as_ref()
+    {
+        return Some(t_args(
+            "settings.optiscaler.update_anr_fg",
+            &[("version", &latest_anr.version)],
+        ));
+    }
+    None
+}
+
+fn hero_ini_buttons(m: &Manifest) -> Vec<AnyElement> {
+    let mut btns = vec![open_file_btn(
+        "optiscaler-open-ini",
+        t("settings.optiscaler.open_ini"),
+        m.dir.join("OptiScaler.ini"),
+    )];
+    if m.files.iter().any(|r| r.path == Path::new("fakenvapi.ini")) {
+        btns.push(open_file_btn(
+            "optiscaler-open-fakenvapi-ini",
+            t("settings.optiscaler.open_fakenvapi_ini"),
+            m.dir.join("fakenvapi.ini"),
+        ));
+    }
+    if let Some(rel) = irori_reshade::optiscaler::anr_fg_ini_rel_path(m) {
+        btns.push(open_file_btn(
+            "optiscaler-open-nr-fg-ini",
+            t("settings.optiscaler.open_nr_fg_ini"),
+            m.dir.join(rel),
+        ));
+    }
+    btns
 }

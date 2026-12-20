@@ -51,6 +51,7 @@ fn error_text(e: &anyhow::Error) -> SharedString {
 
 const OPTIPATCHER_SUPPORTED_GAMES_URL: &str =
     "https://github.com/optiscaler/OptiPatcher/blob/main/GameSupport.md";
+const ANR_FG_WEBSITE_URL: &str = "https://apexcompute.com/neural-rendering";
 
 /// Which pipeline lane is expanded in the OptiScaler master-detail editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +78,6 @@ enum Busy {
     Removing,
 }
 
-pub(crate) use self::labels::fg_output_display;
 use self::labels::*;
 
 pub(crate) struct OptiscalerPanel {
@@ -283,13 +283,34 @@ impl OptiscalerPanel {
         is_generating_fg_output(out).then_some(out)
     }
 
+    /// Display name of the active OptiScaler frame generator (`ANR FG`, `OptiFG`,
+    /// `FSR FG`, `Nukem's`) when OptiScaler is installed and enabled.
+    pub(crate) fn active_fg_display(&self) -> Option<SharedString> {
+        let manifest = self.current_manifest()?;
+        if !manifest.complete || !manifest.enabled {
+            return None;
+        }
+        let anr_on = if self.config_initialized {
+            self.config.enable_anr_fg
+        } else {
+            manifest
+                .optiscaler
+                .as_ref()
+                .is_some_and(|c| c.enable_anr_fg)
+        };
+        if anr_on {
+            return Some(SharedString::new_static("ANR FG"));
+        }
+        self.active_fg_output().map(fg_output_display)
+    }
+
     /// Name of the conflicting `Frame gen` engine when both OptiScaler FG and a
     /// Linux frame generation layer are enabled for this game.
     pub(crate) fn has_frame_gen_conflict(&self, cx: &App) -> Option<SharedString> {
         let generating = if self.current_manifest().is_some() {
-            self.active_fg_output().is_some()
+            self.active_fg_display().is_some()
         } else {
-            is_generating_fg_output(self.config.fg_output)
+            self.config.enable_anr_fg || is_generating_fg_output(self.config.fg_output)
         };
         if !generating {
             return None;
@@ -308,7 +329,10 @@ impl OptiscalerPanel {
                     || c.spoof_dxgi != g.spoof_dxgi
             }
             OptiLane::FrameGen => {
-                c.fg_input != g.fg_input
+                c.enable_anr_fg != g.enable_anr_fg
+                    || c.anr_fg_max_generated != g.anr_fg_max_generated
+                    || c.anr_fg_scene_cut != g.anr_fg_scene_cut
+                    || c.fg_input != g.fg_input
                     || c.fg_output != g.fg_output
                     || c.streamline_spoofing != g.streamline_spoofing
                     || c.force_mlfg_rdna3 != g.force_mlfg_rdna3
@@ -436,6 +460,9 @@ impl OptiscalerPanel {
                 }
                 match result {
                     Ok(status) => {
+                        this.config.anr_fg_version = status
+                            .installed_config()
+                            .and_then(|c| c.anr_fg_version.clone());
                         this.local_manifest = status.manifest.clone();
                         this.load = Load::Ready(Box::new(status));
                     }
@@ -476,6 +503,10 @@ impl OptiscalerPanel {
                                 this.reload(window, cx);
                                 return;
                             }
+                        } else {
+                            this.config.anr_fg_version = status
+                                .installed_config()
+                                .and_then(|c| c.anr_fg_version.clone());
                         }
                         this.local_manifest = status.manifest.clone();
                         this.load = Load::Ready(Box::new(status));
@@ -542,6 +573,18 @@ impl OptiscalerPanel {
     #[cfg(test)]
     pub(crate) fn set_fg_output_for_test(&mut self, out: FgOutput, cx: &mut Context<Self>) {
         self.config.fg_output = out;
+        self.config_initialized = true;
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_anr_fg_for_test(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.config.enable_anr_fg = enabled;
+        if enabled {
+            self.config.fg_input = FgInput::NvngxFg;
+            self.config.fg_output = FgOutput::Auto;
+            self.config.channel = OptiscalerChannel::Nightly;
+        }
         self.config_initialized = true;
         cx.notify();
     }

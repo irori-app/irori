@@ -395,6 +395,7 @@ pub(crate) fn step_text(step: Step) -> SharedString {
         Step::DownloadingOptiscaler => t("settings.optiscaler.step.downloading"),
         Step::DownloadingFakenvapi => t("settings.optiscaler.step.fakenvapi"),
         Step::DownloadingOptipatcher => t("settings.optiscaler.step.optipatcher"),
+        Step::DownloadingAnrFg => t("settings.optiscaler.step.anr_fg"),
         Step::Writing => t("settings.reshade.step.writing"),
     }
 }

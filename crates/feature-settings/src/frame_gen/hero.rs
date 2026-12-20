@@ -18,8 +18,6 @@ use irori_ui::perf::perf_domain::visible_frame_gen_methods;
 use irori_ui::style::{KeyboardFocusable as _, caption};
 use irori_ui::surface::{hairline_strong, hover_wash};
 
-use crate::optiscaler::fg_output_display;
-
 use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
 use super::{FrameGenPanel, Method, OpenOptiscalerFgRequested};
 
@@ -277,8 +275,7 @@ impl FrameGenPanel {
         method: Method,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let fg_out = self.optiscaler_fg_conflict(method, cx)?;
-        let output_name = fg_output_display(fg_out);
+        let output_name = self.optiscaler_fg_conflict(method, cx)?;
         let engine_name = method_display_name(method);
         let message = t_args(
             "settings.framegen.optifg_conflict",

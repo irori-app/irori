@@ -262,6 +262,8 @@ pub(crate) struct PerfStudioState {
     pub(crate) optiscaler_enabled: Option<bool>,
     /// Installed OptiScaler version tag when managed by Irori (e.g. `v0.9.5` or `nightly-20261213`).
     pub(crate) optiscaler_version: Option<SharedString>,
+    /// Whether the installed OptiScaler manifest enables Apex Neural Rendering FG.
+    pub(crate) optiscaler_anr_fg: bool,
     /// Unmanaged/manual OptiScaler detected on disk without an Irori manifest.
     pub(crate) optiscaler_unmanaged: Option<irori_services::ExistingDllKind>,
     /// True while installing, toggling, or removing OptiScaler for the scoped game.
@@ -311,6 +313,7 @@ impl PerfStudioState {
             optiscaler_installed: None,
             optiscaler_enabled: None,
             optiscaler_version: None,
+            optiscaler_anr_fg: false,
             optiscaler_unmanaged: None,
             opti_busy: false,
             steam_extras: SteamGameLaunchExtras::default(),

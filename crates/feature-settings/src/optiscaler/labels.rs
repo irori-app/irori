@@ -35,10 +35,20 @@ pub(super) fn fg_input_label(choice: FgInput) -> SharedString {
         FgInput::Auto => t("settings.optiscaler.fg.auto"),
         FgInput::NoFg => t("settings.optiscaler.fg.nofg"),
         FgInput::Dlssg => t("settings.optiscaler.fg.dlssg"),
+        FgInput::NvngxFg => SharedString::new_static("NvngxFG"),
         FgInput::FsrFg => t("settings.optiscaler.fg.fsrfg"),
         FgInput::XeFg => t("settings.optiscaler.fg.xefg"),
         FgInput::Nukems => t("settings.optiscaler.fg.nukems"),
     }
+}
+
+pub(super) fn anr_max_gen_multiplier(max_generated: u8) -> u8 {
+    let generated = if max_generated == 0 {
+        5
+    } else {
+        max_generated.clamp(1, 5)
+    };
+    generated + 1
 }
 
 pub(crate) fn fg_output_display(choice: FgOutput) -> SharedString {
@@ -151,6 +161,9 @@ pub(crate) fn setup_summary(
     ];
     if config.enable_optipatcher {
         parts.push(t("settings.optiscaler.optipatcher.label").to_string());
+    }
+    if config.enable_anr_fg {
+        parts.push("ANR FG".to_string());
     }
     parts.join(" · ").into()
 }
@@ -279,6 +292,9 @@ pub(crate) fn pending_change_count(
             inst.spoof_dxgi != config.spoof_dxgi,
             inst.fg_input != config.fg_input,
             inst.fg_output != config.fg_output,
+            inst.enable_anr_fg != config.enable_anr_fg,
+            inst.anr_fg_max_generated != config.anr_fg_max_generated,
+            inst.anr_fg_scene_cut != config.anr_fg_scene_cut,
             inst.streamline_spoofing != config.streamline_spoofing,
             inst.force_mlfg_rdna3 != config.force_mlfg_rdna3,
             inst.effective_low_latency() != config.effective_low_latency(),
@@ -286,7 +302,7 @@ pub(crate) fn pending_change_count(
             inst.force_reflex != config.force_reflex,
         ];
         count += diffs.into_iter().filter(|&b| b).count();
-        if count == 0 && inst != config {
+        if count == 0 && !inst.user_options_eq(config) {
             count = 1;
         }
     }

@@ -33,6 +33,9 @@ pub struct OptiscalerStatus {
     pub channel: OptiscalerChannel,
     /// Latest release in [`Self::channel`], when GitHub or cache could be read.
     pub latest: Option<OptiscalerRelease>,
+    /// Latest Apex Neural Rendering FG release, when ANR FG is installed and
+    /// GitHub or cache could be read.
+    pub latest_anr_fg: Option<OptiscalerRelease>,
     /// Why the release check failed, if it did.
     pub catalog_error: Option<String>,
     /// Auto-detected 64-bit game executable and target folder, when found.
@@ -43,10 +46,10 @@ pub struct OptiscalerStatus {
 }
 
 impl OptiscalerStatus {
-    /// Whether a newer release than the installed one is available in
+    /// Whether the OptiScaler binary itself has a newer release in
     /// [`Self::channel`], or the selected channel differs from the installed
     /// channel.
-    pub fn update_available(&self) -> bool {
+    pub fn optiscaler_update_available(&self) -> bool {
         let (Some(manifest), Some(latest)) = (&self.manifest, &self.latest) else {
             return false;
         };
@@ -61,6 +64,29 @@ impl OptiscalerStatus {
             return true;
         }
         optiscaler::is_newer_release(self.channel, &manifest.version, &latest.version)
+    }
+
+    /// Whether an installed ANR FG companion has a newer release available.
+    pub fn anr_fg_update_available(&self) -> bool {
+        let (Some(manifest), Some(latest_anr)) = (&self.manifest, &self.latest_anr_fg) else {
+            return false;
+        };
+        if !manifest.complete {
+            return false;
+        }
+        manifest.optiscaler.as_ref().is_some_and(|cfg| {
+            cfg.enable_anr_fg
+                && optiscaler::is_newer_anr_fg_release(
+                    cfg.anr_fg_version.as_deref(),
+                    &latest_anr.version,
+                )
+        })
+    }
+
+    /// Whether a newer release of OptiScaler or its enabled ANR FG companion is
+    /// available, or the selected channel differs from the installed channel.
+    pub fn update_available(&self) -> bool {
+        self.optiscaler_update_available() || self.anr_fg_update_available()
     }
 
     /// Persisted OptiScaler options of the installed manifest, if present.
@@ -259,6 +285,24 @@ impl Backend {
             }
         };
 
+        let anr_fg_installed = manifest
+            .as_ref()
+            .and_then(|m| m.optiscaler.as_ref())
+            .is_some_and(|cfg| cfg.enable_anr_fg);
+        let anr_fg_fut = async {
+            if !anr_fg_installed {
+                return None;
+            }
+            let endpoints = endpoints?;
+            match optiscaler::fetch_anr_fg_release(endpoints, &cache, false).await {
+                Ok(rel) => Some(rel),
+                Err(e) => {
+                    tracing::info!("ANR FG version check: {e:#}");
+                    None
+                }
+            }
+        };
+
         let already_complete = manifest.as_ref().is_some_and(|m| m.complete);
         let detect_fut = async {
             if already_complete {
@@ -273,13 +317,14 @@ impl Backend {
             .unwrap_or(None)
         };
 
-        let ((latest, catalog_error), detected, anticheat) =
-            tokio::join!(release_fut, detect_fut, anticheat_of(&game));
+        let ((latest, catalog_error), latest_anr_fg, detected, anticheat) =
+            tokio::join!(release_fut, anr_fg_fut, detect_fut, anticheat_of(&game));
 
         Ok(OptiscalerStatus {
             manifest,
             channel,
             latest,
+            latest_anr_fg,
             catalog_error,
             detected,
             anticheat,
@@ -318,6 +363,7 @@ impl Backend {
         let latest = same_channel
             .then(|| previous.as_ref().and_then(|p| p.latest.clone()))
             .flatten();
+        let latest_anr_fg = previous.as_ref().and_then(|p| p.latest_anr_fg.clone());
         let catalog_error = same_channel
             .then(|| previous.as_ref().and_then(|p| p.catalog_error.clone()))
             .flatten();
@@ -344,6 +390,7 @@ impl Backend {
             manifest,
             channel,
             latest,
+            latest_anr_fg,
             catalog_error,
             detected,
             anticheat,
@@ -379,8 +426,13 @@ impl Backend {
         cfg.dx11_upscaler = from_def.dx11_upscaler;
         cfg.spoof_dxgi = from_def.spoof_dxgi;
         cfg.streamline_spoofing = from_def.streamline_spoofing;
-        cfg.fg_input = from_def.fg_input;
-        cfg.fg_output = from_def.fg_output;
+        // Preserve ANR FG's `FGInput=nvngxfg` / `FGOutput=auto` pipeline when
+        // ANR FG is enabled on this game so Big Picture default syncs do not
+        // clobber it.
+        if !cfg.enable_anr_fg {
+            cfg.fg_input = from_def.fg_input;
+            cfg.fg_output = from_def.fg_output;
+        }
         cfg.force_reflex = from_def.force_reflex;
         cfg.force_latency_flex = from_def.force_latency_flex;
         cfg.latency_flex_mode = from_def.latency_flex_mode;

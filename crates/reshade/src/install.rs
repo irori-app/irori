@@ -28,6 +28,8 @@ pub enum Step {
     DownloadingFakenvapi,
     /// Downloading the OptiPatcher ASI plugin.
     DownloadingOptipatcher,
+    /// Downloading the Apex Neural Rendering FG custom provider.
+    DownloadingAnrFg,
     Writing,
 }
 
