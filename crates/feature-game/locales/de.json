@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Präfix sichern…",
   "game.menu.restore_prefix": "Präfix wiederherstellen…",
-  "game.menu.prefix_snapshots": "Präfix-Snapshots…"
+  "game.menu.prefix_snapshots": "Präfix-Snapshots…",
+  "game.compat.anticheat_story_only": "Nur Story",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Anti-Cheat: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Systemanforderungen",
+  "game.pc_check.badge_tooltip": "Systemanforderungen: {verdict}"
 }

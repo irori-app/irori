@@ -477,7 +477,6 @@ impl Backend {
             .then(|| crate::follow::Handoff::new(pid));
         let started = Instant::now();
         let started_at = util::now_rfc3339();
-        // Open until everything after the session is done, below.
         let open = crate::power::OpenSession::new(self);
         self.running.lock().insert(
             id.clone(),
@@ -492,6 +491,7 @@ impl Backend {
                 handoff: handoff.clone(),
                 wine_prefix: None,
                 background: Default::default(),
+                auto_play_revert: None,
             },
         );
         self.rtss.set_session_pid(id, pid);
@@ -692,7 +692,8 @@ impl Backend {
         } else {
             0
         };
-        let stopped = removed.is_some_and(|r| r.stopping);
+        let stopped = removed.as_ref().is_some_and(|r| r.stopping);
+        let auto_play_revert = removed.and_then(|r| r.auto_play_revert);
         // A session followed again after a restart has no exit status to
         // judge, and has run for longer than a failed start anyway.
         let status = exit.flatten();
@@ -720,9 +721,11 @@ impl Backend {
             // After the history, so screens redrawn for the new playtime
             // also count the new session.
             self.userdata.record_session(&id, seconds);
-            if !crashed && seconds >= crate::userdata::AUTO_PLAYING_MIN_SECS {
-                self.userdata.auto_mark_playing(&id);
-            }
+        }
+        if (crashed || !record_session)
+            && let Some(revert) = auto_play_revert
+        {
+            self.userdata.revert_auto_playing(&id, &revert);
         }
         if let Some(store) = self.store(id.runner)
             && let Err(e) = store.after_exit(&id.app_name, seconds).await

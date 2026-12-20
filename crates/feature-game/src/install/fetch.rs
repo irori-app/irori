@@ -320,6 +320,31 @@ impl InstallSheet {
         .detach();
     }
 
+    pub(super) fn fetch_requirements(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_modify() || self.id.runner == irori_core::Runner::Emulation {
+            return;
+        }
+        let (b, id) = (backend(cx), self.id.clone());
+        let task = irori_ui::run(cx, async move {
+            let (extra, pc) = futures::join!(b.extra_info(&id), crate::page::pc_check::this_pc());
+            let requirements = extra.map(|e| e.requirements).unwrap_or_default();
+            Ok((requirements, pc))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok((requirements, pc)) = task.await else {
+                return;
+            };
+            let Ok(()) = this.update(cx, |this, cx| {
+                this.pc_check = irori_extras::pc_check::check(&requirements, &pc);
+                this.requirements = requirements;
+                cx.notify();
+            }) else {
+                return;
+            };
+        })
+        .detach();
+    }
+
     pub(super) fn install_dir(&self, cx: &App) -> PathBuf {
         irori_core::paths::expand_home(self.path.read(cx).value().trim())
     }

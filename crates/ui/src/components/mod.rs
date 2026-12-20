@@ -10,6 +10,7 @@ pub mod color_wheel;
 mod cover;
 pub mod fomod;
 pub mod match_dialog;
+mod protondb;
 mod status;
 mod store_badge;
 mod store_logo;
@@ -59,6 +60,9 @@ pub use modal_shell::{
 };
 pub use page::{PageHeader, SectionTitle};
 pub use pill::{CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner};
+pub use protondb::{
+    protondb_badge_pill, protondb_tier_accent, protondb_tier_fg, protondb_tier_label,
+};
 pub use section_card::{SectionCard, divided_stack};
 pub use setting_row::{
     DisclosureRow, PairedSettingRow, RowClickFn, SettingRow, capsule_input_shell,

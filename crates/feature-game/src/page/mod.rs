@@ -28,7 +28,7 @@ mod left_off;
 mod menu;
 mod news;
 mod overlay;
-mod pc_check;
+pub(crate) mod pc_check;
 mod prepare_strip;
 mod reception;
 mod related;

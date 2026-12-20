@@ -166,6 +166,7 @@ impl Backend {
                         handoff: handoff.clone(),
                         wine_prefix: Some((prepared.wine.clone(), prepared.prefix.clone())),
                         background: Default::default(),
+                        auto_play_revert: None,
                     },
                 );
                 (true, handoff)

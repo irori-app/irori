@@ -107,6 +107,9 @@ pub struct RunningGame {
     /// Safe background minimization state (audio mute, temporary FPS cap,
     /// paused playtime accounting).
     pub(crate) background: crate::background_game::BackgroundState,
+    /// Rollback token when launching automatically promoted an unstarted game
+    /// to [`crate::PlayStatus::Playing`], reverted on startup crash.
+    pub(crate) auto_play_revert: Option<crate::userdata::AutoPlayRevert>,
 }
 
 impl RunningGame {

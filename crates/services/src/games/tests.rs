@@ -552,3 +552,102 @@ fn carrying_a_game_over_moves_its_sessions_with_its_playtime() {
         Some(20)
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Instant;
+
+    crate::tests::isolate_paths();
+    let b = Backend::start_headless(|_, _| Vec::new()).unwrap();
+    let id = GameId::new(irori_core::Runner::Gog, "auto-play-immediate");
+    let game = Arc::new(irori_core::GameInfo {
+        runner: Some(irori_core::Runner::Gog),
+        app_name: "auto-play-immediate".into(),
+        title: "Auto Play Immediate".into(),
+        ..Default::default()
+    });
+    b.userdata
+        .set_play_status(&id, Some(crate::PlayStatus::PlanToPlay));
+
+    let start_running = |b: &Backend| {
+        b.running.lock().insert(
+            id.clone(),
+            RunningGame {
+                pid: 0,
+                started: Instant::now(),
+                stopping: false,
+                watch: None,
+                sandbox: None,
+                sandbox_job: None,
+                elevated: false,
+                handoff: None,
+                wine_prefix: None,
+                background: Default::default(),
+                auto_play_revert: None,
+            },
+        );
+        super::watch_start::DeferredPlayStart {
+            backend: b.clone(),
+            id: id.clone(),
+            game: game.clone(),
+            discord: None,
+            discord_active: Arc::new(AtomicBool::new(false)),
+            started_timing: Arc::new(parking_lot::Mutex::new((
+                Instant::now(),
+                irori_core::util::now_rfc3339(),
+            ))),
+            max_recent_games: 10,
+            guard: None,
+        }
+        .activate(false);
+    };
+
+    // 1. Activate immediately sets PlayStatus::Playing; startup crash reverts to PlanToPlay.
+    start_running(&b);
+    assert_eq!(
+        b.userdata.snapshot().play_status(&id.key()),
+        Some(crate::PlayStatus::Playing)
+    );
+    b.runtime().block_on(b.finish_session(SessionEnd {
+        id: id.clone(),
+        game: Some(game.clone()),
+        settings: Default::default(),
+        started: Instant::now(),
+        started_at: irori_core::util::now_rfc3339(),
+        exit: Some(Some(std::process::ExitStatus::from_raw(1 << 8))),
+        mods: false,
+        record_session: true,
+        delegated_launch: false,
+        log_file: PathBuf::new(),
+    }));
+    assert_eq!(
+        b.userdata.snapshot().play_status(&id.key()),
+        Some(crate::PlayStatus::PlanToPlay)
+    );
+
+    // 2. Clean exit (even a short session) keeps PlayStatus::Playing.
+    start_running(&b);
+    assert_eq!(
+        b.userdata.snapshot().play_status(&id.key()),
+        Some(crate::PlayStatus::Playing)
+    );
+    b.runtime().block_on(b.finish_session(SessionEnd {
+        id: id.clone(),
+        game: Some(game),
+        settings: Default::default(),
+        started: Instant::now(),
+        started_at: irori_core::util::now_rfc3339(),
+        exit: Some(Some(std::process::ExitStatus::from_raw(0))),
+        mods: false,
+        record_session: true,
+        delegated_launch: false,
+        log_file: PathBuf::new(),
+    }));
+    assert_eq!(
+        b.userdata.snapshot().play_status(&id.key()),
+        Some(crate::PlayStatus::Playing)
+    );
+}

@@ -234,6 +234,7 @@ define_irori_icons!(
     Settings2,
     Shield,
     ShieldAlert,
+    ShieldBan,
     ShieldCheck,
     ShieldOff,
     ShoppingBag,

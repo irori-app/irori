@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod auto_play;
 mod helpers;
 mod service;
-pub use auto_play::AUTO_PLAYING_MIN_SECS;
+pub(crate) use auto_play::AutoPlayRevert;
 use helpers::apply_play_status;
 #[cfg(test)]
 use helpers::*;

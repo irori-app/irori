@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Öneki yedekle…",
   "game.menu.restore_prefix": "Öneki geri yükle…",
-  "game.menu.prefix_snapshots": "Önek anlık görüntüleri…"
+  "game.menu.prefix_snapshots": "Önek anlık görüntüleri…",
+  "game.compat.anticheat_story_only": "Yalnızca hikâye",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Anti-cheat: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Sistem gereksinimleri",
+  "game.pc_check.badge_tooltip": "Sistem gereksinimleri: {verdict}"
 }

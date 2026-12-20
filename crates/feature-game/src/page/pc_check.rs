@@ -4,13 +4,15 @@
 //! tell. Worked out once when the store page and this computer's details
 //! are both read, never per frame.
 
+use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Window, div, px, rems,
+    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window, div, px, rems,
 };
 use irori_extras::pc_check::{self, Fit, PartCheck, PartKind, PcCheck, ThisPc, Verdict};
 use irori_ui::components::{Pill, PillTone, pill_div};
@@ -22,7 +24,7 @@ use super::GamePage;
 use super::ui::{between_row, ghost_icon_btn, sm, tag_pill, trunc_sm, trunc_xs};
 
 /// What this computer has, from the system details Irori reads once.
-async fn this_pc() -> ThisPc {
+pub(crate) async fn this_pc() -> ThisPc {
     let info = irori_runtime::sysinfo::get(false).await;
     // Vulkan reports exact model names on Linux (e.g. "AMD Radeon RX 9070 XT
     // (RADV GFX1201)") where pci.ids often groups several SKUs under one ID.
@@ -46,15 +48,138 @@ async fn this_pc() -> ThisPc {
     }
 }
 
+/// Verdict translation key.
+fn verdict_key(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Recommended => "game.pc_check.verdict.recommended",
+        Verdict::Minimum => "game.pc_check.verdict.minimum",
+        Verdict::Below => "game.pc_check.verdict.below",
+        Verdict::Unknown => "game.pc_check.verdict.unknown",
+    }
+}
+
 /// The verdict's text and colour.
 pub(super) fn verdict_tag(verdict: Verdict) -> Tag {
-    let (tag, key) = match verdict {
-        Verdict::Recommended => (Tag::success(), "game.pc_check.verdict.recommended"),
-        Verdict::Minimum => (Tag::warning(), "game.pc_check.verdict.minimum"),
-        Verdict::Below => (Tag::danger(), "game.pc_check.verdict.below"),
-        Verdict::Unknown => (Tag::secondary(), "game.pc_check.verdict.unknown"),
+    let tag = match verdict {
+        Verdict::Recommended => Tag::success(),
+        Verdict::Minimum => Tag::warning(),
+        Verdict::Below => Tag::danger(),
+        Verdict::Unknown => Tag::secondary(),
     };
-    tag_pill(tag, t(key))
+    tag_pill(tag, t(verdict_key(verdict)))
+}
+
+/// Explicit verdict label for pre-download badges and disclosures (`None`
+/// when nothing could be compared).
+pub(crate) fn verdict_badge_label(verdict: Verdict) -> Option<SharedString> {
+    match verdict {
+        Verdict::Recommended => Some(t("game.pc_check.verdict.recommended")),
+        Verdict::Minimum => Some(t("game.pc_check.verdict.minimum")),
+        Verdict::Below => Some(t("game.pc_check.verdict.below")),
+        Verdict::Unknown => None,
+    }
+}
+
+/// Compact single-row hardware comparison strip for the Install Modal's
+/// expanded System Requirements card.
+pub(crate) fn render_compact_pc_strip(check: &PcCheck, cx: &App) -> AnyElement {
+    let c = UiColors::of(cx);
+    let dark = cx.theme().mode.is_dark();
+    let cols = check.parts.len().clamp(1, 3) as u16;
+    let tile_bg = c.bg.opacity(if dark { 0.42 } else { 0.72 });
+    div()
+        .debug_selector(|| "install-requirements-pc-strip".into())
+        .w_full()
+        .grid()
+        .grid_cols(cols)
+        .gap_2()
+        .children(check.parts.iter().enumerate().map(|(ix, part)| {
+            let (fit, _) = fit_text(part);
+            let tip: SharedString = match target_line(part) {
+                Some(target) => format!("{fit} · {target}").into(),
+                None => fit,
+            };
+            let (accent, status_icon) = match (part.at_minimum, part.at_recommended) {
+                (Fit::Short, _) => (c.danger, IconName::CircleX),
+                (_, Fit::Meets) => (c.success, IconName::CircleCheck),
+                (Fit::Meets, _) => (c.warning, IconName::CircleCheck),
+                _ => (c.muted, IconName::CircleQuestionMark),
+            };
+            let known = part.have.is_some();
+            let have = part
+                .have
+                .clone()
+                .unwrap_or_else(|| t("game.pc_check.have_unknown").to_string());
+            v_flex()
+                .id(("install-pc-part", ix))
+                .min_w_0()
+                .px_2p5()
+                .py_2()
+                .gap_1()
+                .rounded(cx.theme().radius)
+                .bg(tile_bg)
+                .border_1()
+                .border_color(c.hairline)
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .child(
+                    between_row()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .min_w_0()
+                                .child(Icon::new(part_icon(part.kind)).xsmall().text_color(accent))
+                                .child(trunc_xs(part_label(part.kind), c.muted).font_semibold()),
+                        )
+                        .child(
+                            Icon::new(status_icon)
+                                .xsmall()
+                                .flex_shrink_0()
+                                .text_color(accent),
+                        ),
+                )
+                .child(
+                    trunc_xs(have, if known { c.fg } else { c.muted })
+                        .w_full()
+                        .font_bold(),
+                )
+        }))
+        .into_any_element()
+}
+
+/// Tooltip for the compact PC-check badge.
+pub(crate) fn verdict_badge_tooltip(check: &PcCheck) -> SharedString {
+    let verdict = t(verdict_key(check.verdict));
+    irori_ui::i18n::t_args("game.pc_check.badge_tooltip", &[("verdict", &verdict)])
+}
+
+/// Concise single-line summary of parts below minimum requirements, for
+/// compact pre-download warnings.
+pub(crate) fn below_minimum_summary(check: &PcCheck) -> Option<String> {
+    let items: Vec<String> = check
+        .parts
+        .iter()
+        .filter(|p| p.at_minimum == Fit::Short)
+        .map(|p| {
+            let label = part_label(p.kind);
+            let have = p
+                .have
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("?");
+            match p
+                .minimum
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(min) => format!("{label}: {have} / {min}"),
+                None => format!("{label}: {have}"),
+            }
+        })
+        .collect();
+    (!items.is_empty()).then(|| items.join(" · "))
 }
 
 fn verdict_visual(verdict: Verdict, cx: &App) -> (IconName, Hsla) {
@@ -184,12 +309,12 @@ impl GamePage {
                         .child(ghost_icon_btn("pc-check-info", IconName::Info, tip)),
                 )
                 .child(
-                    div()
-                        .w_full()
-                        .grid()
-                        .grid_cols(cols)
-                        .gap_2p5()
-                        .children(check.parts.iter().map(|p| part_tile(p, &c, cx))),
+                    div().w_full().grid().grid_cols(cols).gap_2p5().children(
+                        check
+                            .parts
+                            .iter()
+                            .map(|p| part_tile(p, check.verdict, &c, cx)),
+                    ),
                 )
                 .into_any_element(),
         )
@@ -214,7 +339,7 @@ fn summary(check: &PcCheck) -> SharedString {
     text.into()
 }
 
-fn part_tile(part: &PartCheck, c: &UiColors, cx: &App) -> AnyElement {
+fn part_tile(part: &PartCheck, overall: Verdict, c: &UiColors, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let dark = theme.mode.is_dark();
     let (fit, icon) = fit_text(part);
@@ -223,6 +348,19 @@ fn part_tile(part: &PartCheck, c: &UiColors, cx: &App) -> AnyElement {
         (_, Fit::Meets) => c.success,
         (Fit::Meets, _) => c.warning,
         _ => c.muted,
+    };
+    let matches_recommended = overall == Verdict::Recommended
+        && part.at_minimum != Fit::Short
+        && part.at_recommended == Fit::Meets;
+    let status_el: AnyElement = if matches_recommended {
+        Icon::new(IconName::CircleCheck)
+            .small()
+            .text_color(accent)
+            .into_any_element()
+    } else {
+        pill_div(fit, PillTone::Custom(accent), icon, false, cx)
+            .max_w(rems(11.))
+            .into_any_element()
     };
     let track = c.fg.opacity(if dark { 0.11 } else { 0.10 });
     let (min_bar, rec_bar) = match (part.at_minimum, part.at_recommended) {
@@ -256,7 +394,7 @@ fn part_tile(part: &PartCheck, c: &UiColors, cx: &App) -> AnyElement {
                         .child(icon_halo(part_icon(part.kind), accent, rems(1.6), cx))
                         .child(trunc_xs(part_label(part.kind), c.muted).font_semibold()),
                 )
-                .child(pill_div(fit, PillTone::Custom(accent), icon, false, cx).max_w(rems(11.))),
+                .child(status_el),
         )
         .child(
             trunc_sm(have, if known { c.fg } else { c.muted })
@@ -376,128 +514,138 @@ fn requirement_sections(requirements: &[irori_core::Requirement]) -> Vec<SpecSec
     sections
 }
 
+/// Reusable side-by-side Minimum / Recommended requirements table shared by
+/// the Requirements tab and the Install modal disclosure.
+pub(crate) fn render_requirements_table(
+    requirements: &[irori_core::Requirement],
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    let theme = cx.theme();
+    let zebra = c
+        .secondary
+        .opacity(if theme.mode.is_dark() { 0.24 } else { 0.42 });
+    let sections = requirement_sections(requirements);
+    let single_heading = sections
+        .first()
+        .filter(|_| sections.len() == 1)
+        .and_then(|s| s.heading.clone());
+    let cell = |value: &str| {
+        let empty = value.is_empty();
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_color(if empty { c.muted } else { c.fg })
+            .child(if empty {
+                SharedString::new_static("-")
+            } else {
+                SharedString::from(value.to_owned())
+            })
+    };
+
+    let header = h_flex()
+        .w_full()
+        .gap_4()
+        .px_3p5()
+        .py_2p5()
+        .bg(c.secondary.opacity(0.65))
+        .text_xs()
+        .font_bold()
+        .text_color(c.muted)
+        .child(
+            div()
+                .w(rems(8.5))
+                .flex_shrink_0()
+                .truncate()
+                .child(single_heading.clone().unwrap_or_default()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(t("game.info.requirements_minimum")),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(t("game.info.requirements_recommended")),
+        );
+
+    let sep_row = || {
+        h_flex()
+            .w_full()
+            .px_3p5()
+            .border_t_1()
+            .border_color(c.hairline)
+            .text_xs()
+    };
+    let mut body_rows: Vec<AnyElement> = Vec::new();
+    let mut row_index = 0usize;
+    for section in &sections {
+        if single_heading.is_none()
+            && let Some(heading) = &section.heading
+        {
+            body_rows.push(
+                sep_row()
+                    .py_1p5()
+                    .bg(c.secondary.opacity(0.45))
+                    .font_bold()
+                    .text_color(c.fg)
+                    .child(heading.clone())
+                    .into_any_element(),
+            );
+        }
+        for row in &section.rows {
+            body_rows.push(
+                sep_row()
+                    .gap_4()
+                    .py_2()
+                    .items_start()
+                    .when(row_index % 2 == 1, |el| el.bg(zebra))
+                    .child(
+                        div()
+                            .w(rems(8.5))
+                            .flex_shrink_0()
+                            .font_semibold()
+                            .text_color(c.muted)
+                            .child(row.label.clone()),
+                    )
+                    .child(cell(&row.minimum))
+                    .child(cell(&row.recommended))
+                    .into_any_element(),
+            );
+            row_index += 1;
+        }
+        if !section.notes.is_empty() {
+            body_rows.push(
+                sep_row()
+                    .py_2()
+                    .bg(c.secondary.opacity(0.22))
+                    .text_color(c.muted)
+                    .child(section.notes.join(" · "))
+                    .into_any_element(),
+            );
+        }
+    }
+
+    v_flex()
+        .w_full()
+        .rounded(theme.radius_lg)
+        .overflow_hidden()
+        .border_1()
+        .border_color(c.hairline)
+        .child(header)
+        .children(body_rows)
+        .into_any_element()
+}
+
 impl GamePage {
     pub(super) fn render_requirements(&self, cx: &App) -> AnyElement {
         let Some(extra) = self.extra.ready() else {
             return div().into_any_element();
         };
-        let c = UiColors::of(cx);
-        let theme = cx.theme();
-        let zebra = c
-            .secondary
-            .opacity(if theme.mode.is_dark() { 0.24 } else { 0.42 });
-        let sections = requirement_sections(&extra.requirements);
-        let single_heading = sections
-            .first()
-            .filter(|_| sections.len() == 1)
-            .and_then(|s| s.heading.clone());
-        let cell = |value: &str| {
-            let empty = value.is_empty();
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(if empty { c.muted } else { c.fg })
-                .child(if empty {
-                    SharedString::new_static("-")
-                } else {
-                    SharedString::from(value.to_owned())
-                })
-        };
-
-        let header = h_flex()
-            .w_full()
-            .gap_4()
-            .px_3p5()
-            .py_2p5()
-            .bg(c.secondary.opacity(0.65))
-            .text_xs()
-            .font_bold()
-            .text_color(c.muted)
-            .child(
-                div()
-                    .w(rems(8.5))
-                    .flex_shrink_0()
-                    .truncate()
-                    .child(single_heading.clone().unwrap_or_default()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(t("game.info.requirements_minimum")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(t("game.info.requirements_recommended")),
-            );
-
-        let sep_row = || {
-            h_flex()
-                .w_full()
-                .px_3p5()
-                .border_t_1()
-                .border_color(c.hairline)
-                .text_xs()
-        };
-        let mut body_rows: Vec<AnyElement> = Vec::new();
-        let mut row_index = 0usize;
-        for section in &sections {
-            if single_heading.is_none()
-                && let Some(heading) = &section.heading
-            {
-                body_rows.push(
-                    sep_row()
-                        .py_1p5()
-                        .bg(c.secondary.opacity(0.45))
-                        .font_bold()
-                        .text_color(c.fg)
-                        .child(heading.clone())
-                        .into_any_element(),
-                );
-            }
-            for row in &section.rows {
-                body_rows.push(
-                    sep_row()
-                        .gap_4()
-                        .py_2()
-                        .items_start()
-                        .when(row_index % 2 == 1, |el| el.bg(zebra))
-                        .child(
-                            div()
-                                .w(rems(8.5))
-                                .flex_shrink_0()
-                                .font_semibold()
-                                .text_color(c.muted)
-                                .child(row.label.clone()),
-                        )
-                        .child(cell(&row.minimum))
-                        .child(cell(&row.recommended))
-                        .into_any_element(),
-                );
-                row_index += 1;
-            }
-            if !section.notes.is_empty() {
-                body_rows.push(
-                    sep_row()
-                        .py_2()
-                        .bg(c.secondary.opacity(0.22))
-                        .text_color(c.muted)
-                        .child(section.notes.join(" · "))
-                        .into_any_element(),
-                );
-            }
-        }
-
-        let table = v_flex()
-            .w_full()
-            .rounded(theme.radius_lg)
-            .overflow_hidden()
-            .border_1()
-            .border_color(c.hairline)
-            .child(header)
-            .children(body_rows);
+        let table = render_requirements_table(&extra.requirements, cx);
         v_flex()
             .gap_3p5()
             .children(self.render_pc_check(cx))
@@ -508,7 +656,9 @@ impl GamePage {
 
 #[cfg(test)]
 mod tests {
-    use super::requirement_sections;
+    use irori_extras::pc_check::{Fit, PartCheck, PartKind, PcCheck, Verdict};
+
+    use super::{below_minimum_summary, requirement_sections, verdict_badge_label};
 
     #[test]
     fn requirement_sections_aligns_steam_multiline_specs_row_for_row() {
@@ -531,5 +681,70 @@ mod tests {
         assert_eq!(sections[0].rows[3].label, "DirectX");
         assert_eq!(sections[0].rows[3].minimum, "");
         assert_eq!(sections[0].rows[3].recommended, "Version 12");
+    }
+
+    #[test]
+    fn below_minimum_summary_lists_only_short_parts() {
+        crate::i18n::register();
+        let passing = PcCheck {
+            verdict: Verdict::Recommended,
+            partial: false,
+            system: Some("Windows".into()),
+            parts: vec![PartCheck {
+                kind: PartKind::Memory,
+                minimum: Some("8 GB RAM".into()),
+                recommended: Some("16 GB RAM".into()),
+                have: Some("32 GiB".into()),
+                at_minimum: Fit::Meets,
+                at_recommended: Fit::Meets,
+            }],
+        };
+        assert_eq!(below_minimum_summary(&passing), None);
+
+        let failing = PcCheck {
+            verdict: Verdict::Below,
+            partial: false,
+            system: Some("Windows".into()),
+            parts: vec![
+                PartCheck {
+                    kind: PartKind::Memory,
+                    minimum: Some("16 GB RAM".into()),
+                    recommended: Some("32 GB RAM".into()),
+                    have: Some("8 GiB".into()),
+                    at_minimum: Fit::Short,
+                    at_recommended: Fit::Short,
+                },
+                PartCheck {
+                    kind: PartKind::Processor,
+                    minimum: Some("i5-9400F".into()),
+                    recommended: Some("i7-12700K".into()),
+                    have: Some("i5-9400F".into()),
+                    at_minimum: Fit::Meets,
+                    at_recommended: Fit::Short,
+                },
+            ],
+        };
+        assert_eq!(
+            below_minimum_summary(&failing).as_deref(),
+            Some("Memory: 8 GiB / 16 GB RAM")
+        );
+    }
+
+    #[test]
+    fn verdict_badge_label_maps_known_verdicts_and_hides_unknown() {
+        crate::i18n::register();
+        assert_eq!(
+            verdict_badge_label(Verdict::Recommended).as_deref(),
+            Some("Meets the recommended")
+        );
+        assert_eq!(
+            verdict_badge_label(Verdict::Minimum).as_deref(),
+            Some("Meets the minimum")
+        );
+        assert_eq!(
+            verdict_badge_label(Verdict::Below).as_deref(),
+            Some("Below the minimum")
+        );
+        assert_eq!(verdict_badge_label(Verdict::Unknown), None);
     }
 }

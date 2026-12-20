@@ -1094,5 +1094,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Säkerhetskopiera prefix…",
   "game.menu.restore_prefix": "Återställ prefix…",
-  "game.menu.prefix_snapshots": "Prefix-ögonblicksbilder…"
+  "game.menu.prefix_snapshots": "Prefix-ögonblicksbilder…",
+  "game.compat.anticheat_story_only": "Endast kampanj",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Antifusk: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "Systemkrav",
+  "game.pc_check.badge_tooltip": "Systemkrav: {verdict}"
 }

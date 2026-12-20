@@ -1150,5 +1150,10 @@
   "game.mods.workshop.enable_aurelia": "Enable Aurelia",
   "game.menu.backup_prefix": "Back up prefix…",
   "game.menu.restore_prefix": "Restore prefix…",
-  "game.menu.prefix_snapshots": "Prefix snapshots…"
+  "game.menu.prefix_snapshots": "Prefix snapshots…",
+  "game.compat.anticheat_story_only": "Story only",
+  "game.header.anticheat_tip": "{products} · {status} (AreWeAntiCheatYet)",
+  "game.header.anticheat_tip_unnamed": "Anti-cheat: {status} (AreWeAntiCheatYet)",
+  "game.install.system_requirements": "System requirements",
+  "game.pc_check.badge_tooltip": "System requirements: {verdict}"
 }
