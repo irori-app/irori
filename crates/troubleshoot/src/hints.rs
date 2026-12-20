@@ -113,6 +113,8 @@ impl LaunchHint {
                 "vk_error_incompatible_driver",
                 "vk_error_initialization_failed",
                 "failed to load vulkan",
+                "failed to create vulkan instance",
+                "cannot determine ld.so for i386-linux-gnu",
                 "no vulkan",
                 "dxvk: no adapters",
             ]),

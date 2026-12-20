@@ -192,6 +192,7 @@ export const INSTALL: Record<Platform, { id: InstallOptionId; commands: string[]
       commands: [
         [
           'flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo',
+          'flatpak install --user flathub org.freedesktop.Platform.Compat.i386//26.08',
           'flatpak install --user ./Irori-*-linux.flatpak',
         ].join('\n'),
       ],

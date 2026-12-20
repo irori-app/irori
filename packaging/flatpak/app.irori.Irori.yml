@@ -22,7 +22,9 @@ finish-args:
   - --device=dri
   - --device=input
   - --device-if=all:!has-input-device
-  # 32-bit Wine needs the multiarch personality.
+  # 32-bit Wine needs multiarch; Wine/Proton and Windows launchers (such as
+  # Ubisoft Connect) also need ptrace/perf_event_open (`--allow=devel`).
+  - --allow=devel
   - --allow=multiarch
   - --allow=per-app-dev-shm
   # Game libraries, Wine prefixes, ROM folders, host ~/.local/share/applications
@@ -63,14 +65,15 @@ add-extensions:
   org.freedesktop.Platform.GL32:
     directory: lib/i386-linux-gnu/GL
     version: '1.4'
-    versions: 26.08;1.4
+    versions: 26.08;26.08-extra;1.4
     subdirectories: true
     no-autodownload: true
     autodelete: false
     add-ld-path: lib
-    merge-dirs: vulkan/icd.d;glvnd/egl_vendor.d;OpenCL/vendors;lib/dri;lib/d3d;vulkan/explicit_layer.d;vulkan/implicit_layer.d
+    merge-dirs: vulkan/icd.d;glvnd/egl_vendor.d;egl/egl_external_platform.d;OpenCL/vendors;lib/dri;lib/d3d;lib/gbm;vulkan/explicit_layer.d;vulkan/implicit_layer.d
     download-if: active-gl-driver
     enable-if: active-gl-driver
+    autoprune-unless: active-gl-driver
 
 modules:
   - name: i386-compat

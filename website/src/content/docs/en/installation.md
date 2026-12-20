@@ -50,12 +50,16 @@ Desktop Mode):
 
 ```bash
 flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform.Compat.i386//26.08
 flatpak install --user ./Irori-*-linux.flatpak
 ```
 
-Irori isn’t on Flathub yet, so install each new version the same way. In Flatpak, game and
-launcher menu shortcuts, autostart entries and URL/file handlers write directly to your host
-desktop folders so your desktop menu picks them up cleanly.
+Irori isn’t on Flathub yet, so install each new version the same way. Single-file `.flatpak`
+bundles do not auto-install app extensions from Flathub, so installing `Compat.i386//26.08` on
+`x86_64` (plus `org.freedesktop.Platform.GL32.default//26.08` on AMD/Intel GPUs if not already
+present) is required for 32-bit Windows games and launchers such as Ubisoft Connect. In Flatpak,
+game and launcher menu shortcuts, autostart entries and URL/file handlers write directly to your
+host desktop folders so your desktop menu picks them up cleanly.
 
 ### NixOS and Nix
 

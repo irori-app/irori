@@ -318,9 +318,42 @@ fn read_distro_ids() -> Vec<String> {
     distro_ids(&os_release)
 }
 
+/// Suggest installing the matching `Compat.i386` extension when an x86-64
+/// Flatpak sandbox is missing `/lib/ld-linux.so.2` (common with single-file
+/// `.flatpak` bundles, which do not auto-install app extensions from Flathub).
+#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), test))]
+fn flatpak_missing_i386_command(
+    flatpak_info: Option<&str>,
+    ld_linux_32_exists: bool,
+) -> Option<String> {
+    if ld_linux_32_exists {
+        return None;
+    }
+    let (branch, prefer_user) = flatpak_info
+        .map(crate::mangohud::install::parse_flatpak_info)
+        .unwrap_or_else(|| {
+            (
+                crate::mangohud::install::DEFAULT_FLATPAK_BRANCH.to_string(),
+                true,
+            )
+        });
+    let scope = if prefer_user { "--user " } else { "" };
+    Some(format!(
+        "flatpak install {scope}flathub org.freedesktop.Platform.Compat.i386//{branch}"
+    ))
+}
+
 /// The command installing this system's Vulkan driver: the distribution from
 /// os-release (the host's inside a Flatpak), the GPUs from sysfs.
 fn read_vulkan_command_for(ids: &[String]) -> Option<String> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if irori_core::host::is_flatpak() {
+        let info = std::fs::read_to_string("/.flatpak-info").ok();
+        let ld_exists = Path::new("/lib/ld-linux.so.2").exists();
+        if let Some(cmd) = flatpak_missing_i386_command(info.as_deref(), ld_exists) {
+            return Some(cmd);
+        }
+    }
     if ids.is_empty() {
         return None;
     }
@@ -531,5 +564,48 @@ mod tests {
         let mut pids = prefix_servers(&proc, &[prefix.clone(), prefix.join("pfx")]);
         pids.sort();
         assert_eq!(pids, [100, 101]);
+    }
+
+    #[test]
+    fn flatpak_missing_i386_command_uses_runtime_branch_and_install_scope() {
+        let user_info = "\
+[Application]
+name=app.irori.Irori
+runtime=org.gnome.Platform/x86_64/51
+
+[Instance]
+app-path=/home/user/.local/share/flatpak/app/app.irori.Irori/x86_64/master/active/files
+
+[Extension org.freedesktop.Platform.Compat.i386]
+directory=lib/i386-linux-gnu
+version=26.08
+";
+        assert_eq!(
+            flatpak_missing_i386_command(Some(user_info), false).as_deref(),
+            Some("flatpak install --user flathub org.freedesktop.Platform.Compat.i386//26.08")
+        );
+        assert_eq!(flatpak_missing_i386_command(Some(user_info), true), None);
+
+        let system_info = "\
+[Instance]
+app-path=/var/lib/flatpak/app/app.irori.Irori/x86_64/master/active/files
+
+[Extension org.freedesktop.Platform.Compat.i386]
+version=25.08
+";
+        assert_eq!(
+            flatpak_missing_i386_command(Some(system_info), false).as_deref(),
+            Some("flatpak install flathub org.freedesktop.Platform.Compat.i386//25.08")
+        );
+        assert_eq!(
+            flatpak_missing_i386_command(None, false).as_deref(),
+            Some(
+                format!(
+                    "flatpak install --user flathub org.freedesktop.Platform.Compat.i386//{}",
+                    crate::mangohud::install::DEFAULT_FLATPAK_BRANCH
+                )
+                .as_str()
+            )
+        );
     }
 }
