@@ -16,7 +16,7 @@
 #   hundreds of missing `rust-*` packages and unbundling those C libraries.
 
 Name:           irori
-Version:        1.6.7
+Version:        1.6.8
 Release:        1%{?dist}
 Summary:        Every game you own, around one fire
 
@@ -142,5 +142,8 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metai
 %{_datadir}/wayland-sessions/irori-session.desktop
 
 %changelog
+* Sun Dec 20 2026 Irori developers <https://github.com/irori-app/irori> - 1.6.8-1
+- Release 1.6.8: bug fixes, Flathub sandbox and portal readiness, and architecture hardening
+
 * Sat Dec 19 2026 Irori developers <https://github.com/irori-app/irori> - 1.6.7-1
 - Initial source-built RPM specification for Nobara and Fedora mock chroots
