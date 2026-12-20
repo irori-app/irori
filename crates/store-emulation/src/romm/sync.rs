@@ -504,6 +504,7 @@ fn build_rom_entry(
             fs_extension: rom.fs_extension.clone(),
             remote_size_bytes: rom.fs_size_bytes,
             multi: rom.is_multi_file(),
+            nested_single: rom.has_nested_single_file,
             cover_source,
             local_cover,
             summary,
