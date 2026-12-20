@@ -31,7 +31,10 @@ impl Backend {
         if let Some(wine) = wine {
             settings.wine_version = wine;
         }
-        settings.wine_prefix = match prefix.map(str::trim).filter(|s| !s.is_empty()) {
+        settings.wine_prefix = match prefix.map(str::trim).filter(|s| !s.is_empty()).or_else(|| {
+            let shared = app.game.wine_prefix.trim();
+            (!shared.is_empty()).then_some(shared)
+        }) {
             Some(raw) => irori_runtime::prefix::validate_prefix_path(raw)?
                 .to_string_lossy()
                 .into_owned(),

@@ -108,10 +108,6 @@ impl SettingsView {
         self.defaults_form.as_ref()
     }
 
-    pub(crate) fn defaults_tab(&self) -> &'static str {
-        self.defaults_tab
-    }
-
     #[cfg(test)]
     pub(crate) fn open_section(
         &mut self,

@@ -3927,3 +3927,119 @@ fn removes_an_emulation_game_that_was_never_downloaded() {
         vec![("romm:42".to_string(), false)]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    isolate_paths();
+    let dir = tempfile::tempdir().unwrap();
+    let prefixes_root = dir.path().join("Prefixes");
+    let hades_pfx = prefixes_root.join("Hades II");
+    let pinned_pfx = prefixes_root.join("PinnedCustom");
+    let shared_pfx = prefixes_root.join("Default");
+    std::fs::create_dir_all(hades_pfx.join("drive_c")).unwrap();
+    std::fs::write(hades_pfx.join("system.reg"), "").unwrap();
+    std::fs::create_dir_all(pinned_pfx.join("drive_c")).unwrap();
+    std::fs::write(pinned_pfx.join("system.reg"), "").unwrap();
+
+    let make_game = |app_name: &str, title: &str| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Sideload),
+                app_name: app_name.into(),
+                title: title.into(),
+                is_installed: true,
+                install: Some(irori_core::InstalledInfo {
+                    install_path: dir.path().join(app_name).display().to_string(),
+                    platform: InstallPlatform::Windows,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let g_hades = make_game("hades-2-pfx", "Hades II");
+    let g_uninit = make_game("celeste-uninit", "Celeste");
+    let g_pinned = make_game("pinned-game", "Pinned Game");
+    let id_hades = g_hades.id();
+    let id_uninit = g_uninit.id();
+    let id_pinned = g_pinned.id();
+
+    let store: irori_core::DynStore = Arc::new(ListStore {
+        runner: Runner::Sideload,
+        games: vec![g_hades, g_uninit, g_pinned],
+    });
+    let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
+    let rt = b.runtime();
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+
+    b.settings.update_app(|a| {
+        a.default_wine_prefix_dir = prefixes_root.display().to_string();
+        a.game.wine_prefix.clear();
+        a.game.disable_umu = true;
+    });
+    b.settings.set_game_value(
+        &id_pinned,
+        "winePrefix",
+        Some(serde_json::Value::String(pinned_pfx.display().to_string())),
+    );
+
+    // `all_prefix_choices` includes every initialized prefix without excluding any game.
+    let choices = b.all_prefix_choices();
+    assert!(choices.iter().any(|c| c.path == hades_pfx));
+    assert!(choices.iter().any(|c| c.path == pinned_pfx));
+
+    // Only `Hades II` is unpinned AND has an initialized prefix on disk.
+    let shared_str = shared_pfx.display().to_string();
+    let affected = rt.block_on(b.games_affected_by_default_prefix_change(Some(&shared_str)));
+    assert_eq!(affected.len(), 1);
+    assert_eq!(affected[0].id, id_hades);
+    assert_eq!(affected[0].current_prefix, hades_pfx);
+
+    // Switching with `keep_existing` pins Hades II to its old prefix and leaves Celeste inheriting Shared.
+    b.switch_default_wine_prefix(Some(shared_str.clone()), &affected);
+    assert_eq!(b.settings.app().game.wine_prefix, shared_str);
+    assert!(b.settings.overrides(&id_hades).is_overridden("winePrefix"));
+    assert_eq!(
+        b.settings.game(&id_hades).wine_prefix,
+        hades_pfx.display().to_string()
+    );
+    assert!(!b.settings.overrides(&id_uninit).is_overridden("winePrefix"));
+    assert_eq!(b.settings.game(&id_uninit).wine_prefix, shared_str);
+
+    // `create_wine_prefix` with `prefix: None` inherits the active shared default prefix.
+    let fake_wine = dir.path().join("fake-wine");
+    std::fs::write(
+        &fake_wine,
+        "#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\"\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let wine = irori_core::WineInstallation {
+        bin: fake_wine.display().to_string(),
+        name: "Fake Wine".into(),
+        kind: irori_core::WineKind::Wine,
+        ..Default::default()
+    };
+    let created = rt
+        .block_on(b.create_wine_prefix(
+            "Silksong",
+            Some(wine),
+            None,
+            irori_core::process::CancellationToken::new(),
+        ))
+        .unwrap();
+    assert_eq!(created.prefix, shared_pfx);
+
+    // Switching back to Per-game without `keep_existing` updates unpinned Celeste directly.
+    b.switch_default_wine_prefix(None, &[]);
+    assert!(b.settings.app().game.wine_prefix.is_empty());
+    assert!(b.settings.game(&id_uninit).wine_prefix.is_empty());
+    assert_eq!(
+        b.settings.game(&id_hades).wine_prefix,
+        hades_pfx.display().to_string()
+    );
+}

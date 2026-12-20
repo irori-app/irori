@@ -144,7 +144,8 @@ impl SideloadDialog {
                         && this.created_prefix.is_none()
                         && let Some(wine) = &this.wine
                         && wine.read(cx).setup(cx).prefix.is_empty()
-                        && let Some(detected) = irori_runtime::enclosing_wine_prefix(&path)
+                        && let Some(detected) =
+                            super::openers::detected_non_shared_prefix(&path, cx)
                     {
                         wine.update(cx, |w, cx| w.set_prefix(&detected, window, cx));
                     }

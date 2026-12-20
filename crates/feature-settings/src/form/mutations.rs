@@ -42,6 +42,42 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
+        if path == "winePrefix" && matches!(self.target, FormTarget::Defaults) {
+            let trimmed = value.as_str().map(str::trim).unwrap_or("");
+            let current = b.settings.app().game.wine_prefix.trim().to_owned();
+            if trimmed.is_empty() {
+                if !current.is_empty() {
+                    if let Some(input) = self.texts.get("winePrefix") {
+                        let restore = current.clone();
+                        input.update(cx, |s, cx| s.set_value(restore, window, cx));
+                    }
+                    window.push_notification(
+                        irori_ui::toast::Toast::info(t(
+                            "settings.game_defaults.wine.shared_prefix_restored",
+                        ))
+                        .build(cx),
+                        cx,
+                    );
+                }
+                return;
+            }
+            if trimmed == current {
+                return;
+            }
+            self.last_shared_prefix = Some(trimmed.to_owned());
+            let view = cx.entity().downgrade();
+            irori_ui::default_prefix_switch::request_default_prefix_switch(
+                Some(trimmed.to_owned()),
+                Some(Box::new(move |_, window, cx| {
+                    if let Err(e) = view.update(cx, |this, cx| this.reload(window, cx)) {
+                        tracing::debug!("settings form dropped before prefix reload: {e:#}");
+                    }
+                })),
+                window,
+                cx,
+            );
+            return;
+        }
         if path == "githubApiToken" && matches!(self.target, FormTarget::App | FormTarget::Defaults)
         {
             self.save_github_token(value, window, cx);

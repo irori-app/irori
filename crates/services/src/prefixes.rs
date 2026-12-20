@@ -32,6 +32,15 @@ pub struct PrefixEntry {
     pub is_launcher: bool,
 }
 
+/// An installed Wine game currently inheriting the global default prefix whose
+/// active prefix on disk would change if `app.game.wine_prefix` changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AffectedDefaultPrefixGame {
+    pub id: GameId,
+    pub title: String,
+    pub current_prefix: PathBuf,
+}
+
 impl PrefixEntry {
     /// The folder name.
     pub fn name(&self) -> String {
@@ -275,6 +284,96 @@ impl Backend {
         })
         .await
         .unwrap_or_default()
+    }
+
+    /// Installed non-DLC Windows games that currently inherit the global default
+    /// prefix, whose resolved prefix already exists on disk, and whose prefix
+    /// would change if `app.game.wine_prefix` changed to `next_shared_prefix`.
+    /// Runs disk checks off the UI thread.
+    pub async fn games_affected_by_default_prefix_change(
+        &self,
+        next_shared_prefix: Option<&str>,
+    ) -> Vec<AffectedDefaultPrefixGame> {
+        let app = self.settings.app();
+        let next_raw = next_shared_prefix
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_default();
+        if app.game.wine_prefix.trim() == next_raw {
+            return Vec::new();
+        }
+        let mut next_app = (*app).clone();
+        next_app.game.wine_prefix = next_raw;
+        let settings = self.settings.clone();
+        let games: Vec<_> = self
+            .library()
+            .all_games()
+            .filter(|g| !g.is_dlc && g.is_installed)
+            .filter(|game| {
+                let platform = game
+                    .installed_platform()
+                    .unwrap_or(InstallPlatform::Windows);
+                uses_prefix(game.runner(), platform, game.browser_url.is_some())
+            })
+            .cloned()
+            .collect();
+        irori_core::task::spawn_blocking(move || {
+            let mut affected = Vec::new();
+            for game in &games {
+                let id = game.id();
+                let overrides = settings.overrides(&id);
+                if overrides.is_overridden("winePrefix") {
+                    continue;
+                }
+                let current_gs = settings.game(&id);
+                let current = irori_runtime::prefix_path(&app, &current_gs, game);
+                let mut next_gs = current_gs.clone();
+                next_gs.wine_prefix = next_app.game.wine_prefix.clone();
+                let next = irori_runtime::prefix_path(&next_app, &next_gs, game);
+                if resolve(&current) != resolve(&next) && irori_runtime::is_prefix(&current) {
+                    affected.push(AffectedDefaultPrefixGame {
+                        id,
+                        title: game.title.clone(),
+                        current_prefix: current,
+                    });
+                }
+            }
+            affected.sort_by(|a, b| {
+                a.title
+                    .to_lowercase()
+                    .cmp(&b.title.to_lowercase())
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            affected
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Update the global default Wine prefix (`None` = per-game prefixes,
+    /// `Some(path)` = shared prefix). Any games in `keep_existing` have their
+    /// current prefix path saved as a per-game `winePrefix` override first so
+    /// their local saves and configs stay intact.
+    pub fn switch_default_wine_prefix(
+        &self,
+        next_shared_prefix: Option<String>,
+        keep_existing: &[AffectedDefaultPrefixGame],
+    ) {
+        for game in keep_existing {
+            self.settings.set_game_value(
+                &game.id,
+                "winePrefix",
+                Some(serde_json::Value::String(
+                    game.current_prefix.to_string_lossy().into_owned(),
+                )),
+            );
+        }
+        let next = next_shared_prefix
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .unwrap_or_default();
+        self.settings.update_app(|s| s.game.wine_prefix = next);
     }
 }
 

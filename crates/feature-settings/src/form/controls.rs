@@ -349,10 +349,12 @@ impl SettingsForm {
                 FormTarget::Game(id) => {
                     let b = backend(cx);
                     match b.game(id) {
-                        Some(game) => irori_runtime::default_prefix(&b.settings.app(), &game)
-                            .to_string_lossy()
-                            .to_string()
-                            .into(),
+                        Some(game) => {
+                            irori_runtime::effective_default_prefix(&b.settings.app(), &game)
+                                .to_string_lossy()
+                                .to_string()
+                                .into()
+                        }
                         None => spec.placeholder_text(),
                     }
                 }

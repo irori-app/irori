@@ -90,15 +90,20 @@ impl SettingsForm {
         .detach();
     }
 
-    /// Look for the prefixes a game could share (its prefix menu).
+    /// Look for the prefixes a game (or Game defaults) could share (its prefix menu).
     pub(super) fn load_prefix_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let FormTarget::Game(id) = &self.target else {
-            return;
+        let exclude = match &self.target {
+            FormTarget::Game(id) => Some(id.clone()),
+            FormTarget::Defaults => None,
+            FormTarget::App => return,
         };
-        let (b, id) = (backend(cx), id.clone());
+        let b = backend(cx);
         let job = b.spawn_blocking({
             let b = b.clone();
-            move || b.prefix_choices(&id)
+            move || match exclude {
+                Some(ref id) => b.prefix_choices(id),
+                None => b.all_prefix_choices(),
+            }
         });
         let task = irori_ui::run(cx, async move { Ok(job.await?) });
         cx.spawn_in(window, async move |this, cx| {
@@ -249,12 +254,12 @@ impl SettingsForm {
         .detach();
     }
 
-    /// The menu beside a game's prefix field: the prefixes in the prefixes
-    /// folder and those other games play in, to share one.
+    /// The menu beside a game's (or Game defaults') prefix field: the prefixes
+    /// in the prefixes folder and those installed games play in, to share one.
     pub(super) fn prefix_menu(&self, disabled: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let FormTarget::Game(_) = &self.target else {
+        if !matches!(self.target, FormTarget::Game(_) | FormTarget::Defaults) {
             return None;
-        };
+        }
         let choices = self.prefix_choices.clone();
         let view = cx.entity().downgrade();
         Some(

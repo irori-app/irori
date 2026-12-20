@@ -3691,6 +3691,93 @@ fn highlight_changed_settings_marks_sections_subtabs_skips_dormant_and_resets(
         // Clean up shared test settings for sibling tests.
         irori_ui::backend(cx)
             .settings
-            .replace_app(irori_core::AppSettings::default());
+            .update_app(|s| s.game.wine_prefix.clear());
     });
+}
+
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn game_defaults_prefix_mode_switches_between_per_game_and_shared(cx: &mut TestAppContext) {
+    use gpui_kit::VisualTestContext;
+
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("game-defaults".into(), window, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.game.wine_prefix.clear());
+        view.update(cx, |v, cx| v.set_subtab_for_test("wine", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("row-defaults-prefix-mode").is_some());
+    assert!(vcx.debug_bounds("defaults-prefix-mode-per-game").is_some());
+    assert!(vcx.debug_bounds("defaults-prefix-mode-shared").is_some());
+    assert!(
+        vcx.debug_bounds("row-defaultWinePrefixDir-shortcut")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("row-winePrefix").is_none());
+
+    // Switching to Shared populates `<prefixes_root>/Default` and reveals `row-winePrefix`.
+    let shared_btn = vcx
+        .debug_bounds("defaults-prefix-mode-shared")
+        .expect("Shared segment button");
+    vcx.simulate_click(shared_btn.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        let app = irori_ui::backend(cx).settings.app();
+        assert_eq!(
+            app.game.wine_prefix,
+            irori_runtime::suggested_shared_prefix(&app)
+                .to_string_lossy()
+                .as_ref()
+        );
+    });
+    assert!(vcx.debug_bounds("row-winePrefix").is_some());
+    assert!(
+        vcx.debug_bounds("row-defaultWinePrefixDir-shortcut")
+            .is_none()
+    );
+
+    // Switching back to Per game clears `app.game.wine_prefix` and restores the root shortcut.
+    let per_game_btn = vcx
+        .debug_bounds("defaults-prefix-mode-per-game")
+        .expect("Per game segment button");
+    vcx.simulate_click(per_game_btn.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        assert!(
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .game
+                .wine_prefix
+                .is_empty()
+        );
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.game.wine_prefix.clear());
+    });
+    assert!(
+        vcx.debug_bounds("row-defaultWinePrefixDir-shortcut")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("row-winePrefix").is_none());
 }
