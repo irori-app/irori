@@ -170,6 +170,108 @@ fn populate_manage_submenu(
     sub
 }
 
+struct OrganizeCtx<'a> {
+    view: &'a WeakEntity<LibraryView>,
+    game: &'a Arc<GameInfo>,
+    id: &'a GameId,
+    collection_count: usize,
+    play_status: Option<irori_services::PlayStatus>,
+}
+
+/// Append Pin-to-sidebar, Collections, active smart-collection toggle, and Play status items.
+fn append_organize_items(
+    mut menu: PopupMenu,
+    ctx: OrganizeCtx<'_>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let OrganizeCtx {
+        view,
+        game,
+        id,
+        collection_count,
+        play_status: current_play_status,
+    } = ctx;
+    let pinned = {
+        let lib = models(cx).library.read(cx);
+        lib.user.is_game_pinned(id, lib.snapshot.copies_of(id))
+    };
+    let pin_id = id.clone();
+    menu = menu.item(
+        PopupMenuItem::new(t(if pinned {
+            "library.categories.unpin"
+        } else {
+            "library.categories.pin"
+        }))
+        .icon(Icon::new(if pinned {
+            IconName::PinOff
+        } else {
+            IconName::Pin
+        }))
+        .on_click(move |_, _, cx| crate::set_game_pinned(&pin_id, !pinned, cx)),
+    );
+    let col_view = view.clone();
+    let col_game = game.clone();
+    let collections_label = if collection_count > 0 {
+        t_args(
+            "library.menu.collections_count",
+            &[("count", &collection_count.to_string())],
+        )
+    } else {
+        t("library.menu.collections")
+    };
+    menu = menu.submenu_with_icon(
+        Some(Icon::new(IconName::Layers)),
+        collections_label,
+        window,
+        cx,
+        move |sub, _, cx| collections_menu(sub, &col_view, &col_game, cx),
+    );
+    let active_smart = view
+        .upgrade()
+        .map(|v| {
+            v.read(cx)
+                .filters
+                .read(cx)
+                .filter()
+                .smart_categories
+                .clone()
+        })
+        .unwrap_or_default();
+    if let Some((sid, sname)) = smart_categories_of(id, cx)
+        .into_iter()
+        .find(|(sid, _)| active_smart.contains(sid))
+    {
+        menu = menu.item(toggle_collection_item(
+            sid,
+            sname,
+            game.clone(),
+            true,
+            true,
+            None,
+        ));
+    }
+    let status_id = id.clone();
+    let status_icon = super::menu_header::play_status_submenu_icon(current_play_status, cx);
+    let status_label = match current_play_status {
+        Some(st) => {
+            let status_name = irori_ui::play_status::label(st);
+            t_args(
+                "library.menu.play_status_current",
+                &[("status", status_name.as_ref())],
+            )
+        }
+        None => irori_ui::play_status::title(),
+    };
+    menu.submenu_with_icon(
+        Some(status_icon),
+        status_label,
+        window,
+        cx,
+        move |sub, _, cx| irori_ui::play_status::menu(sub, &status_id, cx),
+    )
+}
+
 /// Build a game's menu (used by the context menu and the "…" button).
 pub(super) fn game_menu(
     menu: PopupMenu,
@@ -243,75 +345,23 @@ pub(super) fn game_menu(
         );
     }
 
-    // 2. Organize: Favorites, Collections >, Play status >.
+    // 2. Organize: Favorites, Pin to sidebar, Collections >, Play status >.
     menu = menu.separator();
     if let Some(fav) = plan.favourite {
         menu = menu.item(command_item(view, &id, fav, &state, cx));
     }
-    {
-        let col_view = view.clone();
-        let col_game = game.clone();
-        let collections_label = if collection_count > 0 {
-            t_args(
-                "library.menu.collections_count",
-                &[("count", &collection_count.to_string())],
-            )
-        } else {
-            t("library.menu.collections")
-        };
-        menu = menu.submenu_with_icon(
-            Some(Icon::new(IconName::Layers)),
-            collections_label,
-            window,
-            cx,
-            move |sub, _, cx| collections_menu(sub, &col_view, &col_game, cx),
-        );
-    }
-    let active_smart = view
-        .upgrade()
-        .map(|v| {
-            v.read(cx)
-                .filters
-                .read(cx)
-                .filter()
-                .smart_categories
-                .clone()
-        })
-        .unwrap_or_default();
-    if let Some((sid, sname)) = smart_categories_of(&id, cx)
-        .into_iter()
-        .find(|(sid, _)| active_smart.contains(sid))
-    {
-        menu = menu.item(toggle_collection_item(
-            sid,
-            sname,
-            game.clone(),
-            true,
-            true,
-            None,
-        ));
-    }
-    {
-        let status_id = id.clone();
-        let status_icon = super::menu_header::play_status_submenu_icon(current_play_status, cx);
-        let status_label = match current_play_status {
-            Some(st) => {
-                let status_name = irori_ui::play_status::label(st);
-                t_args(
-                    "library.menu.play_status_current",
-                    &[("status", status_name.as_ref())],
-                )
-            }
-            None => irori_ui::play_status::title(),
-        };
-        menu = menu.submenu_with_icon(
-            Some(status_icon),
-            status_label,
-            window,
-            cx,
-            move |sub, _, cx| irori_ui::play_status::menu(sub, &status_id, cx),
-        );
-    }
+    menu = append_organize_items(
+        menu,
+        OrganizeCtx {
+            view,
+            game,
+            id: &id,
+            collection_count,
+            play_status: current_play_status,
+        },
+        window,
+        cx,
+    );
 
     // 3. Manage > submenu: Files & Prefix -> Mods & Shortcuts -> Settings -> Edit & Details.
     let manage = ManageSubmenuInput {

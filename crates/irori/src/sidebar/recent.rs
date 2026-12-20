@@ -1,0 +1,389 @@
+//! Pinned and recently played games in the sidebar, in both expanded and
+//! collapsed modes.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, px,
+    rems,
+};
+use irori_core::{GameId, GameInfo, Runner};
+use irori_ui::art::LruImageCache;
+use irori_ui::components::art_img;
+use irori_ui::i18n::t;
+use irori_ui::models::models;
+use irori_ui::nav::{self, Route, navigator};
+use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, caption};
+use irori_ui::theme::UiColors;
+
+/// How many unpinned recently played games are listed.
+const RECENT_GAMES: usize = 5;
+
+fn resolve_game(key: &str, library: &irori_ui::models::LibraryModel) -> Option<Arc<GameInfo>> {
+    let (runner, app) = key.split_once(':')?;
+    library
+        .snapshot
+        .get(&GameId::new(Runner::from_id(runner)?, app))
+        .cloned()
+}
+
+/// Recently played games, newest first: merges Irori's launch history with
+/// synced store `last_played` timestamps.
+pub(crate) fn recent_games(cx: &App) -> Vec<Arc<GameInfo>> {
+    let library = models(cx).library.read(cx);
+    let user = &library.user;
+    user.recent_keys()
+        .iter()
+        .filter(|k| !user.hidden.contains(*k))
+        .filter_map(|k| resolve_game(k, library))
+        .take(RECENT_GAMES)
+        .collect()
+}
+
+/// Explicitly pinned games in user-pinned order (excluding hidden games).
+fn pinned_games(cx: &App) -> Vec<Arc<GameInfo>> {
+    let library = models(cx).library.read(cx);
+    let user = &library.user;
+    let mut seen = HashSet::new();
+    user.pinned_games
+        .iter()
+        .filter(|k| !user.hidden.contains(*k))
+        .filter_map(|k| resolve_game(k, library))
+        .filter(|g| seen.insert(g.id()))
+        .collect()
+}
+
+/// Cached per-row identifiers for [`RecentGames`] so route and art refreshes
+/// avoid recomputing keys and `format!` strings every frame.
+struct CachedRecentRow {
+    game: Arc<GameInfo>,
+    id: Arc<GameId>,
+    row_id: SharedString,
+    group_name: SharedString,
+    play_btn_id: SharedString,
+    pinned: bool,
+}
+
+fn make_row(game: Arc<GameInfo>, pinned: bool) -> CachedRecentRow {
+    let id = Arc::new(game.id());
+    let key = id.key();
+    CachedRecentRow {
+        game,
+        id,
+        row_id: SharedString::from(format!("recent:{key}")),
+        group_name: SharedString::from(format!("recent-row-{key}")),
+        play_btn_id: SharedString::from(format!("recent-play:{key}")),
+        pinned,
+    }
+}
+
+fn build_recent_cache(cx: &App) -> (Vec<CachedRecentRow>, bool) {
+    let show_recent = models(cx).settings.read(cx).app.ui.sidebar_recent_games;
+    let pinned = pinned_games(cx);
+    let mut seen: HashSet<GameId> = HashSet::with_capacity(pinned.len() + RECENT_GAMES);
+    let mut rows: Vec<CachedRecentRow> = pinned
+        .into_iter()
+        .filter(|g| seen.insert(g.id()))
+        .map(|g| make_row(g, true))
+        .collect();
+    let mut has_unpinned_recent = false;
+    if show_recent {
+        for game in recent_games(cx) {
+            if seen.insert(game.id()) {
+                rows.push(make_row(game, false));
+                has_unpinned_recent = true;
+            }
+        }
+    }
+    (rows, has_unpinned_recent)
+}
+
+/// The sidebar games list (pinned games first, then recent games), a view of
+/// its own so cover art arriving redraws only it.
+pub(crate) struct RecentGames {
+    images: Entity<LruImageCache>,
+    cached: Vec<CachedRecentRow>,
+    has_unpinned_recent: bool,
+    collapsed: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl RecentGames {
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        let m = models(cx).clone();
+        let (cached, has_unpinned_recent) = build_recent_cache(cx);
+        let on_change = |this: &mut Self, cx: &mut Context<Self>| {
+            let (rows, has_recent) = build_recent_cache(cx);
+            this.cached = rows;
+            this.has_unpinned_recent = has_recent;
+            cx.notify();
+        };
+        Self {
+            images: LruImageCache::new(RECENT_GAMES * 4, cx),
+            cached,
+            has_unpinned_recent,
+            collapsed: false,
+            _subscriptions: vec![
+                cx.observe(&m.library, move |this, _, cx| on_change(this, cx)),
+                cx.observe(&m.settings, move |this, _, cx| on_change(this, cx)),
+                cx.observe(&irori_ui::art::art_store(cx), |_, _, cx| cx.notify()),
+                cx.observe(&navigator(cx), |_, _, cx| cx.notify()),
+            ],
+        }
+    }
+
+    pub(crate) fn set_collapsed(&mut self, collapsed: bool) {
+        self.collapsed = collapsed;
+    }
+}
+
+fn hide_recent_in_sidebar(cx: &mut App) {
+    let backend = irori_ui::backend(cx);
+    cx.background_spawn(async move {
+        backend
+            .settings
+            .update_app(|s| s.ui.sidebar_recent_games = false);
+    })
+    .detach();
+}
+
+#[derive(Clone, Copy)]
+struct RowStyle {
+    collapsed: bool,
+    thumb_width: u32,
+    viewer_mode: bool,
+    palette: SidebarPalette,
+}
+
+fn render_recent_header(palette: SidebarPalette, cx: &App) -> AnyElement {
+    let hide_tip = t("shell.nav.hide_recent");
+    h_flex()
+        .id("sidebar-recent-header")
+        .group("sidebar-recent-hdr")
+        .w_full()
+        .items_center()
+        .justify_between()
+        .pl_3()
+        .pr_1p5()
+        .pt_5()
+        .pb_2()
+        .child(caption(t("shell.nav.recent"), cx).text_color(palette.caption))
+        .child(
+            div()
+                .flex_none()
+                .opacity(0.)
+                .group_hover("sidebar-recent-hdr", |s| s.opacity(1.))
+                .child(
+                    Button::new("sidebar-hide-recent")
+                        .xsmall()
+                        .ghost()
+                        .rounded_full()
+                        .icon(IconName::EyeOff)
+                        .accessibility_label(hide_tip.clone())
+                        .tooltip(hide_tip)
+                        .on_click(|_, _, cx| hide_recent_in_sidebar(cx)),
+                ),
+        )
+        .context_menu(|menu, _, _| {
+            menu.item(
+                PopupMenuItem::new(t("shell.nav.hide_recent"))
+                    .icon(Icon::new(IconName::EyeOff))
+                    .on_click(|_, _, cx| hide_recent_in_sidebar(cx)),
+            )
+        })
+        .into_any_element()
+}
+
+impl RecentGames {
+    fn render_row(
+        &self,
+        entry: &CachedRecentRow,
+        current: &Route,
+        style: RowStyle,
+        cx: &mut App,
+    ) -> AnyElement {
+        let collapsed = style.collapsed;
+        let c = UiColors::of(cx);
+        let primary_fg = cx.theme().primary_foreground;
+        let hover_bg = irori_ui::surface::hover_wash(cx);
+        let (active_bg, active_fg, fg) = (
+            style.palette.highlight,
+            style.palette.selected_text,
+            style.palette.text,
+        );
+        let game = &entry.game;
+        let (id, menu_id, play_id) = (
+            Arc::clone(&entry.id),
+            Arc::clone(&entry.id),
+            Arc::clone(&entry.id),
+        );
+        let menu_images = self.images.clone();
+        let can_play = !collapsed && game.is_installed && !style.viewer_mode;
+        let active = matches!(current, Route::Game(g) if g == id.as_ref());
+        let thumb = game
+            .cover_art()
+            .and_then(|url| art_img(url, style.thumb_width, false, cx));
+        let has_thumb = thumb.is_some();
+        let group_name = entry.group_name.clone();
+        let selector = entry.row_id.clone();
+        let tooltip = SharedString::from(game.title.clone());
+        let cover = div()
+            .relative()
+            .w(rems(if collapsed { 1.75 } else { 1.55 }))
+            .h(rems(if collapsed { 2.2 } else { 1.95 }))
+            .flex_shrink_0()
+            .rounded(rems(if collapsed { 0.4 } else { 0.35 }))
+            .overflow_hidden()
+            .border_1()
+            .border_color(if entry.pinned && collapsed {
+                c.primary.opacity(0.6)
+            } else {
+                c.hairline
+            })
+            .bg(c.muted_bg)
+            .when_some(thumb, |d, img| {
+                d.child(
+                    img.image_cache(&self.images)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+            })
+            .when(collapsed && !has_thumb, |d| {
+                d.flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(IconName::Gamepad2).xsmall().text_color(c.muted))
+            })
+            .when(collapsed && entry.pinned, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(3.))
+                        .right(px(3.))
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(c.primary),
+                )
+            });
+        h_flex()
+            .id(ElementId::Name(entry.row_id.clone()))
+            .debug_selector(move || selector.to_string())
+            .group(group_name.clone())
+            .keyboard_focusable(cx)
+            .h(rems(2.65))
+            .when_else(
+                collapsed,
+                |d| d.justify_center().px_0().border_1(),
+                |d| d.px_2().gap_2p5(),
+            )
+            .rounded(rems(0.72))
+            .cursor_pointer()
+            .text_sm()
+            .text_color(if active { active_fg } else { fg })
+            .when(active, |d| {
+                d.bg(active_bg)
+                    .when(collapsed, |d| d.border_color(c.primary.opacity(0.45)))
+                    .font_semibold()
+            })
+            .when(!active, |d| {
+                d.when(collapsed, |d| d.border_color(gpui_kit::transparent_black()))
+                    .hover(move |s| s.bg(hover_bg).text_color(active_fg))
+            })
+            .child(cover)
+            .when(!collapsed, |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(game.title.clone()),
+                )
+            })
+            .when(!collapsed && entry.pinned, |d| {
+                d.child(
+                    Icon::new(IconName::Pin)
+                        .xsmall()
+                        .flex_shrink_0()
+                        .text_color(c.primary.opacity(0.75)),
+                )
+            })
+            .when(collapsed, |d| {
+                d.tooltip(move |window, cx| irori_ui::tooltip::plain(tooltip.clone(), window, cx))
+            })
+            .when(can_play, |d| {
+                d.child(
+                    div()
+                        .id(ElementId::Name(entry.play_btn_id.clone()))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(rems(1.55))
+                        .rounded_full()
+                        .bg(c.primary.opacity(0.16))
+                        .text_color(c.primary)
+                        .opacity(0.)
+                        .group_hover(group_name, |s| s.opacity(1.))
+                        .hover(move |s| s.bg(c.primary).text_color(primary_fg))
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            irori_ui::hooks::play_game((*play_id).clone(), window, cx);
+                        })
+                        .child(Icon::new(IconName::Play).xsmall()),
+                )
+            })
+            .on_click(move |_, _, cx| nav::navigate(Route::Game((*id).clone()), cx))
+            .context_menu(move |menu, window, cx| {
+                irori_game::recent_game_menu(menu, &menu_id, menu_images.clone(), window, cx)
+            })
+            .into_any_element()
+    }
+}
+
+impl Render for RecentGames {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.cached.is_empty() {
+            return v_flex();
+        }
+        let collapsed = self.collapsed;
+        let show_recent_header =
+            self.has_unpinned_recent && models(cx).settings.read(cx).app.ui.sidebar_recent_games;
+        let current = navigator(cx).read(cx).current().clone();
+        let palette = SidebarPalette::new(cx);
+        let style = RowStyle {
+            collapsed,
+            thumb_width: irori_ui::components::physical_width(rems(2.), window),
+            viewer_mode: irori_ui::models::viewer_mode(cx),
+            palette,
+        };
+        let rows: Vec<AnyElement> = self
+            .cached
+            .iter()
+            .map(|entry| self.render_row(entry, &current, style, cx))
+            .collect();
+
+        v_flex()
+            .w_full()
+            .when_else(collapsed, |d| d.gap_1(), |d| d.gap_0p5())
+            .when_else(
+                collapsed,
+                |d| d.child(super::collapsed_divider(cx)),
+                |d| {
+                    if show_recent_header {
+                        d.child(render_recent_header(palette, cx))
+                    } else {
+                        d.pt_3()
+                    }
+                },
+            )
+            .children(rows)
+    }
+}

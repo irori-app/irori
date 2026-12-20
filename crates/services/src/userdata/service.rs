@@ -135,6 +135,28 @@ impl UserDataService {
         self.update(Some(id), |d| toggle(&mut d.favourites, &keys, on));
     }
 
+    /// Pin or unpin a game in the sidebar, deduplicating across store copies.
+    pub fn set_game_pinned(&self, id: &GameId, pinned: bool) {
+        let keys = self.keys_with_copies(std::slice::from_ref(id));
+        let primary = id.key();
+        self.update_if(Some(id), |d| {
+            let had = d.pinned_games.iter().any(|k| keys.contains(k));
+            if pinned {
+                if had {
+                    return false;
+                }
+                d.pinned_games.push(primary.clone());
+                true
+            } else {
+                if !had {
+                    return false;
+                }
+                d.pinned_games.retain(|k| !keys.contains(k));
+                true
+            }
+        });
+    }
+
     /// Mark or unmark several games as favourites in one change.
     pub fn set_favourites(&self, ids: &[GameId], on: bool) {
         let keys = self.keys_with_copies(ids);
@@ -662,9 +684,9 @@ impl UserDataService {
 
     /// Take a store's own last-played times (RFC 3339 by app name) into
     /// account: each game keeps the later of Irori's last session and the
-    /// store's, so a game played outside Irori sorts as recently played.
-    /// Only the store's games (not DLC) count. Writes only when a time
-    /// moved forward; returns how many did.
+    /// store's, so a game played outside Irori sorts as recently played and
+    /// re-enters Recent if previously dismissed. Only the store's games (not
+    /// DLC) count. Writes only when a time moved forward; returns how many did.
     pub fn merge_store_last_played(
         &self,
         runner: irori_core::Runner,
@@ -673,7 +695,14 @@ impl UserDataService {
     ) -> usize {
         let later = later_last_played(&self.snapshot(), runner, games, times);
         if !later.is_empty() {
+            let undismiss = with_copies(
+                &self.copies.read(),
+                later.iter().map(|(key, _)| key.clone()),
+            );
             self.update(None, |d| {
+                for key in &undismiss {
+                    d.recent_dismissed.remove(key);
+                }
                 for (key, at) in &later {
                     let rec = d.playtime.entry(key.clone()).or_default();
                     rec.last_played = Some(at.clone());

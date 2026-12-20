@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Ta bort från favoriter",
   "game.menu.remove_from_library": "Ta bort från biblioteket…",
   "game.menu.remove_from_recent": "Ta bort från Senaste",
+  "game.menu.pin_sidebar": "Fäst i sidofältet",
+  "game.menu.unpin_sidebar": "Lossa från sidofältet",
   "game.menu.remove_from_steam": "Ta bort från Steam",
   "game.menu.remove_shortcuts": "Ta bort genvägar",
   "game.menu.run_exe": "Kör program i prefixet…",

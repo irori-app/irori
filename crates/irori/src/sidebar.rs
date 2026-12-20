@@ -2,27 +2,22 @@
 //! categories, recently played games, the management pages and the way into
 //! Big Picture.
 
-use std::sync::Arc;
+mod pinned;
+mod recent;
+
+pub(crate) use pinned::SavedViewsNav;
+pub(crate) use recent::{RecentGames, recent_games};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
-    rems,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
-use irori_core::{GameId, GameInfo, Runner};
-use irori_services::CategoryRef;
-use irori_ui::art::LruImageCache;
-use irori_ui::components::art_img;
 use irori_ui::i18n::t;
-use irori_ui::models::models;
-use irori_ui::nav::{self, Route, navigator};
-use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, caption};
+use irori_ui::nav::{self, Route};
+use irori_ui::style::{KeyboardFocusable as _, SidebarPalette};
 use irori_ui::theme::UiColors;
 
 /// Windows narrower than this (in rem; 1088 px at the default text size)
@@ -31,8 +26,6 @@ pub(crate) const NARROW_WINDOW_REM: f32 = 68.;
 /// Width of the expanded and collapsed sidebar (247.5 px at the 18 px desktop base).
 pub(crate) const WIDTH_REM: f32 = 13.75;
 pub(crate) const COLLAPSED_REM: f32 = 4.25;
-/// How many recently played games are listed.
-const RECENT_GAMES: usize = 5;
 
 /// Routes that carry their own inner navigation rail and therefore collapse the
 /// outer main sidebar to a slim icon rail to avoid double sidebars.
@@ -45,6 +38,142 @@ pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
             | Route::WineManager
             | Route::Emulators
     )
+}
+
+/// Thin horizontal separator between icon groups in the collapsed sidebar.
+pub(super) fn collapsed_divider(cx: &App) -> AnyElement {
+    div()
+        .h(px(1.))
+        .mx_1()
+        .my_1()
+        .flex_shrink_0()
+        .bg(irori_ui::surface::hairline_color(cx))
+        .into_any_element()
+}
+
+/// Whether a dragged library tab represents an unpinned preset or collection.
+pub(crate) fn can_drop_tab_to_pin(value: &dyn std::any::Any, _: &mut Window, cx: &mut App) -> bool {
+    value
+        .downcast_ref::<irori_library::DraggedTab>()
+        .and_then(irori_library::DraggedTab::sidebar_pin)
+        .is_some_and(|pin| irori_library::can_pin_sidebar(&pin, cx))
+}
+
+/// Whether a dragged game card is not yet pinned to the sidebar.
+pub(crate) fn can_drop_game_to_pin(
+    value: &dyn std::any::Any,
+    _: &mut Window,
+    cx: &mut App,
+) -> bool {
+    value
+        .downcast_ref::<irori_library::DraggedGame>()
+        .is_some_and(|game| irori_library::can_pin_game(game.id(), cx))
+}
+
+/// Whether a dragged library tab or game card represents an unpinned item that
+/// can be dropped onto the sidebar to pin it.
+pub(crate) fn can_drop_to_pin(
+    value: &dyn std::any::Any,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    can_drop_tab_to_pin(value, window, cx) || can_drop_game_to_pin(value, window, cx)
+}
+
+/// Pin a library tab (preset or collection) dropped onto the sidebar.
+pub(crate) fn on_drop_tab_to_pin(
+    dragged: &irori_library::DraggedTab,
+    _: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(pin) = dragged.sidebar_pin()
+        && irori_library::can_pin_sidebar(&pin, cx)
+    {
+        irori_library::set_sidebar_pinned(&pin, true, cx);
+    }
+}
+
+/// Pin an individual game card dropped onto the sidebar.
+pub(crate) fn on_drop_game_to_pin(
+    dragged: &irori_library::DraggedGame,
+    _: &mut Window,
+    cx: &mut App,
+) {
+    if irori_library::can_pin_game(dragged.id(), cx) {
+        irori_library::set_game_pinned(dragged.id(), true, cx);
+    }
+}
+
+fn drop_pin_frame(
+    id: &'static str,
+    collapsed: bool,
+    cx: &App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let theme = cx.theme();
+    let primary = theme.primary;
+    let wash = primary.opacity(if theme.mode.is_dark() { 0.14 } else { 0.11 });
+    let pill_bg = theme.popover.opacity(0.95);
+    let pill_fg = theme.popover_foreground;
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .absolute()
+        .inset_0()
+        .p_1()
+        .invisible()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(rems(0.75))
+        .border_2()
+        .border_dashed()
+        .border_color(primary.opacity(0.8))
+        .bg(wash)
+        .child(
+            h_flex()
+                .max_w_full()
+                .items_center()
+                .justify_center()
+                .gap_1p5()
+                .when_else(collapsed, |d| d.size(rems(2.2)), |d| d.px_3().py_1p5())
+                .rounded_full()
+                .border_1()
+                .border_color(primary.opacity(0.65))
+                .bg(pill_bg)
+                .text_color(pill_fg)
+                .shadow_md()
+                .text_xs()
+                .font_semibold()
+                .child(
+                    Icon::new(IconName::Pin)
+                        .xsmall()
+                        .flex_shrink_0()
+                        .text_color(primary),
+                )
+                .when(!collapsed, |d| {
+                    d.child(div().min_w_0().truncate().child(t("shell.nav.drop_to_pin")))
+                }),
+        )
+}
+
+/// Non-blocking drop cue shown over the sidebar's scrollable middle area while
+/// dragging an unpinned library tab anywhere over `#main-sidebar`.
+pub(crate) fn drop_tab_overlay(collapsed: bool, cx: &App) -> AnyElement {
+    drop_pin_frame("sidebar-drop-pin-overlay", collapsed, cx)
+        .can_drop(can_drop_tab_to_pin)
+        .drag_over::<irori_library::DraggedTab>(|style, _, _, _| style.visible())
+        .group_drag_over::<irori_library::DraggedTab>("main-sidebar", |style| style.visible())
+        .into_any_element()
+}
+
+/// Non-blocking drop cue shown over the sidebar games / free-space region below
+/// pinned collections while dragging an unpinned game card over it, leaving
+/// pinned collection rows uncovered so games can be dropped directly onto them.
+pub(crate) fn drop_game_overlay(collapsed: bool, cx: &App) -> AnyElement {
+    drop_pin_frame("sidebar-drop-game-overlay", collapsed, cx)
+        .can_drop(can_drop_game_to_pin)
+        .drag_over::<irori_library::DraggedGame>(|style, _, _, _| style.visible())
+        .into_any_element()
 }
 
 /// One destination of the sidebar.
@@ -134,394 +263,6 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Recently played games, newest first: Irori's own history, or the recorded
-/// playtime when that is empty (such as right after importing from Heroic).
-pub(crate) fn recent_games(cx: &App) -> Vec<Arc<GameInfo>> {
-    let library = models(cx).library.read(cx);
-    let user = &library.user;
-    user.recent_keys()
-        .iter()
-        .filter(|k| !user.hidden.contains(*k))
-        .filter_map(|k| {
-            let (runner, app) = k.split_once(':')?;
-            library
-                .snapshot
-                .get(&GameId::new(Runner::from_id(runner)?, app))
-                .cloned()
-        })
-        .take(RECENT_GAMES)
-        .collect()
-}
-
-/// Cached per-row identifiers for [`RecentGames`] so route and art refreshes
-/// avoid recomputing keys and `format!` strings every frame.
-struct CachedRecentRow {
-    game: Arc<GameInfo>,
-    id: Arc<GameId>,
-    row_id: SharedString,
-    group_name: SharedString,
-    play_btn_id: SharedString,
-}
-
-fn build_recent_cache(cx: &App) -> Vec<CachedRecentRow> {
-    recent_games(cx)
-        .into_iter()
-        .map(|game| {
-            let id = Arc::new(game.id());
-            let key = id.key();
-            CachedRecentRow {
-                game,
-                id,
-                row_id: SharedString::from(format!("recent:{key}")),
-                group_name: SharedString::from(format!("recent-row-{key}")),
-                play_btn_id: SharedString::from(format!("recent-play:{key}")),
-            }
-        })
-        .collect()
-}
-
-/// The "Recent" list, a view of its own so cover art arriving redraws only it.
-pub(crate) struct RecentGames {
-    images: Entity<LruImageCache>,
-    cached: Vec<CachedRecentRow>,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl RecentGames {
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
-        let m = models(cx).clone();
-        let cached = build_recent_cache(cx);
-        let on_change = |this: &mut Self, cx: &mut Context<Self>| {
-            this.cached = build_recent_cache(cx);
-            cx.notify();
-        };
-        Self {
-            images: LruImageCache::new(RECENT_GAMES * 2, cx),
-            cached,
-            _subscriptions: vec![
-                cx.observe(&m.library, move |this, _, cx| on_change(this, cx)),
-                cx.observe(&m.settings, move |this, _, cx| on_change(this, cx)),
-                cx.observe(&irori_ui::art::art_store(cx), |_, _, cx| cx.notify()),
-                cx.observe(&navigator(cx), |_, _, cx| cx.notify()),
-            ],
-        }
-    }
-}
-
-fn hide_recent_in_sidebar(cx: &mut App) {
-    let backend = irori_ui::backend(cx);
-    cx.background_spawn(async move {
-        backend
-            .settings
-            .update_app(|s| s.ui.sidebar_recent_games = false);
-    })
-    .detach();
-}
-
-impl Render for RecentGames {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !models(cx).settings.read(cx).app.ui.sidebar_recent_games {
-            return v_flex();
-        }
-        let current = navigator(cx).read(cx).current().clone();
-        let thumb_width = irori_ui::components::physical_width(rems(2.), window);
-        let c = UiColors::of(cx);
-        let primary_fg = cx.theme().primary_foreground;
-        let palette = SidebarPalette::new(cx);
-        let hover_bg = irori_ui::surface::hover_wash(cx);
-        let (active_bg, active_fg, fg) = (palette.highlight, palette.selected_text, palette.text);
-        let viewer_mode = irori_ui::models::viewer_mode(cx);
-        let rows: Vec<AnyElement> = self
-            .cached
-            .iter()
-            .map(|entry| {
-                let game = &entry.game;
-                let (id, menu_id, play_id) = (
-                    Arc::clone(&entry.id),
-                    Arc::clone(&entry.id),
-                    Arc::clone(&entry.id),
-                );
-                let menu_images = self.images.clone();
-                let can_play = game.is_installed && !viewer_mode;
-                let active = matches!(&current, Route::Game(g) if g == id.as_ref());
-                let thumb = game
-                    .cover_art()
-                    .and_then(|url| art_img(url, thumb_width, false, cx));
-                let group_name = entry.group_name.clone();
-                h_flex()
-                    .id(ElementId::Name(entry.row_id.clone()))
-                    .group(group_name.clone())
-                    .keyboard_focusable(cx)
-                    .h(rems(2.65))
-                    .px_2()
-                    .gap_2p5()
-                    .rounded(rems(0.72))
-                    .cursor_pointer()
-                    .text_sm()
-                    .text_color(if active { active_fg } else { fg })
-                    .when(active, |d| d.bg(active_bg).font_semibold())
-                    .when(!active, |d| {
-                        d.hover(move |s| s.bg(hover_bg).text_color(active_fg))
-                    })
-                    .child(
-                        div()
-                            .w(rems(1.55))
-                            .h(rems(1.95))
-                            .flex_shrink_0()
-                            .rounded(rems(0.35))
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(c.hairline)
-                            .bg(c.muted_bg)
-                            .when_some(thumb, |d, img| {
-                                d.child(
-                                    img.image_cache(&self.images)
-                                        .size_full()
-                                        .object_fit(ObjectFit::Cover),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(game.title.clone()),
-                    )
-                    .when(can_play, |d| {
-                        d.child(
-                            div()
-                                .id(ElementId::Name(entry.play_btn_id.clone()))
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .justify_center()
-                                .size(rems(1.55))
-                                .rounded_full()
-                                .bg(c.primary.opacity(0.16))
-                                .text_color(c.primary)
-                                .opacity(0.)
-                                .group_hover(group_name, |s| s.opacity(1.))
-                                .hover(move |s| s.bg(c.primary).text_color(primary_fg))
-                                .on_click(move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    irori_ui::hooks::play_game((*play_id).clone(), window, cx);
-                                })
-                                .child(Icon::new(IconName::Play).xsmall()),
-                        )
-                    })
-                    .on_click(move |_, _, cx| nav::navigate(Route::Game((*id).clone()), cx))
-                    // Concise Steam-style context menu for Recent sidebar rows.
-                    .context_menu(move |menu, window, cx| {
-                        irori_game::recent_game_menu(
-                            menu,
-                            &menu_id,
-                            menu_images.clone(),
-                            window,
-                            cx,
-                        )
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        v_flex().w_full().gap_0p5().when(!rows.is_empty(), |d| {
-            let hide_tip = t("shell.nav.hide_recent");
-            d.child(
-                h_flex()
-                    .id("sidebar-recent-header")
-                    .group("sidebar-recent-hdr")
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .pl_3()
-                    .pr_1p5()
-                    .pt_5()
-                    .pb_2()
-                    .child(caption(t("shell.nav.recent"), cx).text_color(palette.caption))
-                    .child(
-                        div()
-                            .flex_none()
-                            .opacity(0.)
-                            .group_hover("sidebar-recent-hdr", |s| s.opacity(1.))
-                            .child(
-                                Button::new("sidebar-hide-recent")
-                                    .xsmall()
-                                    .ghost()
-                                    .rounded_full()
-                                    .icon(IconName::EyeOff)
-                                    .accessibility_label(hide_tip.clone())
-                                    .tooltip(hide_tip)
-                                    .on_click(|_, _, cx| hide_recent_in_sidebar(cx)),
-                            ),
-                    )
-                    .context_menu(|menu, _, _| {
-                        menu.item(
-                            PopupMenuItem::new(t("shell.nav.hide_recent"))
-                                .icon(Icon::new(IconName::EyeOff))
-                                .on_click(|_, _, cx| hide_recent_in_sidebar(cx)),
-                        )
-                    }),
-            )
-            .children(rows)
-        })
-    }
-}
-
-/// Cached pinned category row metadata so route switches avoid rescanning
-/// `category_list` and reformatting element IDs on every render.
-struct CachedPinnedCategory {
-    category: CategoryRef,
-    id: SharedString,
-    name: SharedString,
-    glyph: IconName,
-    colour: Option<String>,
-}
-
-fn build_pinned_cache(cx: &App) -> Vec<CachedPinnedCategory> {
-    irori_library::category_list(cx)
-        .into_iter()
-        .filter(|entry| entry.pinned)
-        .map(|entry| {
-            let id: SharedString = match &entry.category {
-                CategoryRef::Manual(name) => format!("pinned-category:{name}").into(),
-                CategoryRef::Smart(id) => format!("pinned-smart-category:{id}").into(),
-            };
-            let glyph = irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref());
-            CachedPinnedCategory {
-                category: entry.category,
-                id,
-                name: SharedString::from(entry.name),
-                glyph,
-                colour: entry.colour,
-            }
-        })
-        .collect()
-}
-
-/// The pinned categories, one click from anywhere. Hides itself when no
-/// category is pinned. A view of its own so pinning, renaming or recolouring
-/// categories redraws only it.
-pub(crate) struct SavedViewsNav {
-    /// Following the library's criteria, once a library view exists, to
-    /// mark the category it shows.
-    filters: Option<Subscription>,
-    cached: Vec<CachedPinnedCategory>,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl SavedViewsNav {
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
-        let library = models(cx).library.clone();
-        let cached = build_pinned_cache(cx);
-        Self {
-            filters: None,
-            cached,
-            _subscriptions: vec![
-                // Categories pinned, renamed or recoloured.
-                cx.observe(&library, |this, _, cx| {
-                    this.cached = build_pinned_cache(cx);
-                    cx.notify();
-                }),
-                cx.observe(&navigator(cx), |_, _, cx| cx.notify()),
-            ],
-        }
-    }
-}
-
-impl Render for SavedViewsNav {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.filters.is_none()
-            && let Some(filters) = irori_library::active_filters(cx)
-        {
-            self.filters = Some(cx.observe(&filters, |_, _, cx| cx.notify()));
-        }
-        let on_library = *navigator(cx).read(cx).current() == Route::Library;
-        let theme = cx.theme();
-        let palette = SidebarPalette::new(cx);
-        let hover_bg = irori_ui::surface::hover_wash(cx);
-        let (active_fg, fg) = (palette.selected_text, palette.text);
-        let primary = theme.primary;
-        let sidebar_surfaces =
-            irori_ui::glass::chrome_surfaces(&[theme.sidebar, theme.sidebar_accent], cx);
-        let rows: Vec<AnyElement> = self
-            .cached
-            .iter()
-            .map(|entry| {
-                let selected =
-                    on_library && irori_library::shows_only_category(&entry.category, cx);
-                let colour = irori_ui::categories::colour(entry.colour.as_deref(), cx);
-                let selector = entry.id.clone();
-                let click_category = entry.category.clone();
-                let menu_category = entry.category.clone();
-                let tone = colour.unwrap_or(primary);
-                let row_text_colour = if selected {
-                    colour.map_or(active_fg, |c| {
-                        irori_ui::style::legible(
-                            c,
-                            &sidebar_surfaces,
-                            irori_ui::style::TEXT_CONTRAST,
-                            cx,
-                        )
-                    })
-                } else {
-                    fg
-                };
-                h_flex()
-                    .id(ElementId::Name(entry.id.clone()))
-                    .debug_selector(move || selector.to_string())
-                    .keyboard_focusable(cx)
-                    .h(rems(2.2))
-                    .px_2()
-                    .gap_2()
-                    .rounded_full()
-                    .border_1()
-                    .cursor_pointer()
-                    .text_sm()
-                    .text_color(row_text_colour)
-                    .when(selected, |d| {
-                        d.bg(tone.opacity(0.16))
-                            .border_color(tone.opacity(0.45))
-                            .font_semibold()
-                    })
-                    .when(!selected, |d| {
-                        d.border_color(gpui_kit::transparent_black())
-                            .hover(move |s| s.bg(hover_bg).text_color(active_fg))
-                    })
-                    .child(irori_ui::surface::icon_halo(
-                        entry.glyph,
-                        tone,
-                        rems(1.45),
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(entry.name.clone()),
-                    )
-                    .on_click(move |_, _, cx| {
-                        irori_library::show_category(click_category.clone(), cx)
-                    })
-                    .context_menu(move |menu, _, cx| {
-                        irori_library::pinned_category_menu(menu, &menu_category, cx)
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        v_flex().w_full().gap_0p5().when(!rows.is_empty(), |d| {
-            d.child(
-                div()
-                    .px_3()
-                    .pt_5()
-                    .pb_2()
-                    .child(caption(t("shell.nav.pinned"), cx).text_color(palette.caption)),
-            )
-            .children(rows)
-        })
-    }
-}
-
 /// Bottom of the sidebar: the Big Picture entry point.
 pub(crate) fn footer(collapsed: bool, cx: &App) -> AnyElement {
     div()
@@ -590,24 +331,4 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::route_has_inner_nav;
-    use irori_ui::nav::Route;
-
-    #[test]
-    fn routes_with_inner_nav_collapse_outer_sidebar() {
-        use irori_core::{GameId, Runner};
-
-        assert!(route_has_inner_nav(&Route::Stores));
-        assert!(route_has_inner_nav(&Route::Settings("general".into())));
-        assert!(route_has_inner_nav(&Route::GameSettings(
-            GameId::new(Runner::Steam, "620"),
-            "launch".into(),
-        )));
-        assert!(route_has_inner_nav(&Route::WineManager));
-        assert!(route_has_inner_nav(&Route::Emulators));
-        assert!(!route_has_inner_nav(&Route::Library));
-        assert!(!route_has_inner_nav(&Route::Stats));
-        assert!(!route_has_inner_nav(&Route::Downloads));
-    }
-}
+mod tests;

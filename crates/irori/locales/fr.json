@@ -289,6 +289,7 @@
   "shell.palette.latest_crash_report_keywords": "crash plantage rapport journal log bug",
   "shell.notice.manage_rollback": "Gérer / Revenir en arrière",
   "shell.nav.pinned": "Épinglés",
+  "shell.nav.drop_to_pin": "Déposer pour épingler",
   "shell.nav.hide_recent": "Masquer les jeux récents",
   "shell.palette.group.live": "En cours",
   "shell.palette.group.current_game": "Ce jeu",

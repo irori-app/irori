@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Odebrat z oblíbených",
   "game.menu.remove_from_library": "Odebrat z knihovny…",
   "game.menu.remove_from_recent": "Odebrat z nedávných",
+  "game.menu.pin_sidebar": "Připnout na boční panel",
+  "game.menu.unpin_sidebar": "Odepnout z bočního panelu",
   "game.menu.remove_from_steam": "Odebrat ze Steamu",
   "game.menu.remove_shortcuts": "Odebrat zástupce",
   "game.menu.run_exe": "Spustit program v prefixu…",

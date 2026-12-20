@@ -49,7 +49,6 @@
   "crates/feature-library/src/view/look.rs::render_look_popover": 231,
   "crates/feature-library/src/view/look/card_preview.rs::live_cover_preview": 239,
   "crates/feature-library/src/view/look/sections.rs::build_layout_tab": 210,
-  "crates/feature-library/src/view/menus.rs::game_menu": 295,
   "crates/feature-library/src/view/quick.rs::render_view_tabs": 248,
   "crates/feature-library/src/view/render_focus_list.rs::render_focus_list_row": 288,
   "crates/feature-library/src/view/render_grid/tile.rs::render_tile": 359,

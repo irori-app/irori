@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Usuń z ulubionych",
   "game.menu.remove_from_library": "Usuń z biblioteki…",
   "game.menu.remove_from_recent": "Usuń z Ostatnich",
+  "game.menu.pin_sidebar": "Przypnij do paska bocznego",
+  "game.menu.unpin_sidebar": "Odepnij od paska bocznego",
   "game.menu.remove_from_steam": "Usuń ze Steama",
   "game.menu.remove_shortcuts": "Usuń skróty",
   "game.menu.run_exe": "Uruchom program w prefiksie…",

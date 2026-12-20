@@ -175,6 +175,18 @@ pub enum TabKey {
 }
 
 impl TabKey {
+    /// Whether this tab is one of the built-in library presets.
+    pub fn is_preset(&self) -> bool {
+        matches!(
+            self,
+            TabKey::All
+                | TabKey::Installed
+                | TabKey::Favorites
+                | TabKey::Emulated
+                | TabKey::RecentlyAdded
+        )
+    }
+
     /// Canonical JSON map key for per-tab visualization preferences.
     pub fn storage_key(&self) -> String {
         match self {
@@ -291,6 +303,9 @@ pub struct SavedViews {
     /// remain distinct even when sort was customized.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_tab: Option<TabKey>,
+    /// Built-in preset tabs pinned to the sidebar, in user-pinned order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_presets: Vec<TabKey>,
 }
 
 impl SavedViews {
@@ -499,6 +514,30 @@ impl SavedViews {
     /// combinations).
     pub fn set_active_tab(&mut self, key: Option<TabKey>) {
         self.active_tab = key;
+    }
+
+    /// Whether built-in preset tab `key` is pinned to the sidebar.
+    pub fn is_preset_pinned(&self, key: &TabKey) -> bool {
+        key.is_preset() && self.pinned_presets.contains(key)
+    }
+
+    /// Pin or unpin a built-in preset tab in the sidebar. Returns `true` when
+    /// the pinned list changed.
+    pub fn set_preset_pinned(&mut self, key: &TabKey, pinned: bool) -> bool {
+        if !key.is_preset() {
+            return false;
+        }
+        if pinned {
+            if self.pinned_presets.contains(key) {
+                return false;
+            }
+            self.pinned_presets.push(key.clone());
+            true
+        } else {
+            let before = self.pinned_presets.len();
+            self.pinned_presets.retain(|k| k != key);
+            self.pinned_presets.len() != before
+        }
     }
 
     /// Remove and return the saved visualization preferences for `key` (used

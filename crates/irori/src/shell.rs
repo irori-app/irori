@@ -188,6 +188,9 @@ pub struct AppShell {
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
     /// Fallback LRU image cache so shell images never hit GPUI's unbounded cache.
     images: Entity<irori_ui::art::LruImageCache>,
+    /// Follows library filters once the library view mounts so the top Library
+    /// button avoids double-highlighting alongside an active pinned item.
+    library_filters: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -202,11 +205,13 @@ impl AppShell {
         crate::autostart::sync(autostart.0, autostart.1, crate::autostart::Trigger::Start);
         let m = models(cx).clone();
         let nav = navigator(cx);
+        let saved_views_model = irori_library::saved_views(cx);
         let subs = vec![
             cx.observe_in(&nav, window, |this, _, window, cx| {
                 this.sync_glass(window, cx);
                 cx.notify();
             }),
+            cx.observe(&saved_views_model, |_, _, cx| cx.notify()),
             cx.observe_in(&m.downloads, window, |this, _, window, cx| {
                 this.sync_power_countdown(window, cx);
                 this.pages.evict_idle_downloads(cx);
@@ -364,6 +369,7 @@ impl AppShell {
             start_maximized,
             middle_scroll: Default::default(),
             images: irori_ui::art::LruImageCache::new(12, cx),
+            library_filters: None,
             _subscriptions: subs,
         }
     }

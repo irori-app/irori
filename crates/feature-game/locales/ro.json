@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Elimină din favorite",
   "game.menu.remove_from_library": "Elimină din bibliotecă…",
   "game.menu.remove_from_recent": "Elimină din Recente",
+  "game.menu.pin_sidebar": "Fixează în bara laterală",
+  "game.menu.unpin_sidebar": "Anulează fixarea în bara laterală",
   "game.menu.remove_from_steam": "Elimină din Steam",
   "game.menu.remove_shortcuts": "Elimină scurtăturile",
   "game.menu.run_exe": "Rulează un program în prefix…",

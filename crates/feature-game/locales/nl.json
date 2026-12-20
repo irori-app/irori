@@ -479,6 +479,8 @@
   "game.menu.remove_favourite": "Verwijderen uit favorieten",
   "game.menu.remove_from_library": "Uit bibliotheek verwijderen…",
   "game.menu.remove_from_recent": "Verwijderen uit Recent",
+  "game.menu.pin_sidebar": "Vastmaken aan de zijbalk",
+  "game.menu.unpin_sidebar": "Losmaken van de zijbalk",
   "game.menu.remove_from_steam": "Verwijderen uit Steam",
   "game.menu.remove_shortcuts": "Snelkoppelingen verwijderen",
   "game.menu.run_exe": "Programma uitvoeren in prefix…",

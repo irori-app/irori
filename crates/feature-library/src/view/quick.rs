@@ -129,6 +129,8 @@ fn render_view_tab_pill(
         label: spec.label.clone(),
     };
     let drop_target = spec.tab_key.clone();
+    let game_drop_pin = crate::SidebarPin::from_tab_key(&spec.tab_key);
+    let can_drop_pin = game_drop_pin.clone();
     let click_key = spec.tab_key;
     let menu_fn = spec.menu;
     let has_trailing = spec.trailing.is_some();
@@ -164,10 +166,27 @@ fn render_view_tab_pill(
             }
         })
         .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+        .can_drop(move |value, _, cx| {
+            if value.downcast_ref::<DraggedTab>().is_some() {
+                return true;
+            }
+            if let Some(game) = value.downcast_ref::<crate::DraggedGame>() {
+                return can_drop_pin
+                    .as_ref()
+                    .is_some_and(|pin| crate::can_add_game_to_pin(game.id(), pin, cx));
+            }
+            false
+        })
         .drag_over::<DraggedTab>(|style, _, _, cx| {
             style
                 .bg(cx.theme().drop_target)
                 .border_color(cx.theme().primary.opacity(0.65))
+        })
+        .drag_over::<crate::DraggedGame>(move |style, _, _, _| {
+            style
+                .bg(tone.opacity(0.28))
+                .border_color(tone)
+                .text_color(tone_fg)
         })
         .on_drop(move |d: &DraggedTab, _, cx| {
             let from = d.key.clone();
@@ -176,6 +195,11 @@ fn render_view_tab_pill(
             views::saved_views(cx).update(cx, |m, cx| {
                 m.update(|v| v.move_tab_all(&from, &to, &cols), cx)
             });
+        })
+        .on_drop(move |game: &crate::DraggedGame, window, cx| {
+            if let Some(pin) = game_drop_pin.as_ref() {
+                crate::add_game_to_pin(game.id(), game.title(), pin, window, cx);
+            }
         })
         .child(
             Icon::new(spec.icon)
@@ -190,6 +214,36 @@ fn render_view_tab_pill(
         }))
         .context_menu(move |menu, window, cx| menu_fn(menu, window, cx))
         .into_any_element()
+}
+
+fn manual_collection_tab_spec(
+    name: String,
+    count: usize,
+    selected: bool,
+    menu: TabMenuFn,
+    tab_key: TabKey,
+    user: &irori_services::UserData,
+    cx: &App,
+) -> ViewTabSpec {
+    let cat_ref = CategoryRef::Manual(name.clone());
+    let look = user.category_look(&cat_ref);
+    let tint = irori_ui::categories::colour(look.colour.as_deref(), cx);
+    let icon = irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
+    let tab_id: SharedString = format!("manual-collection-tab:{name}").into();
+    ViewTabSpec {
+        id: ElementId::Name(tab_id.clone()),
+        debug_id: Some(tab_id),
+        menu,
+        tab_key,
+        label: SharedString::from(name),
+        icon,
+        tint,
+        selected,
+        selected_bg_alpha: 0.18,
+        selected_border_alpha: 0.68,
+        count: Some(count),
+        trailing: None,
+    }
 }
 
 fn tabs_overflow_state(scroll: &gpui_kit::ScrollHandle) -> (bool, bool) {
@@ -411,27 +465,17 @@ impl LibraryView {
                             if !user.categories.contains_key(&name) {
                                 return None;
                             }
-                            let cat_ref = CategoryRef::Manual(name.clone());
-                            let look = user.category_look(&cat_ref);
-                            let tint = irori_ui::categories::colour(look.colour.as_deref(), cx);
-                            let icon =
-                                irori_ui::categories::icon_for(&cat_ref, look.icon.as_deref());
                             let tab_key = TabKey::ManualCollection(name.clone());
                             let count = self.frame.chip_counts.manual_collection(&name);
-                            Some(ViewTabSpec {
-                                id: ElementId::Name(format!("manual-collection-tab:{name}").into()),
-                                debug_id: None,
-                                menu: simple_menu(tab_key.clone()),
-                                tab_key,
-                                label: SharedString::from(name),
-                                icon,
-                                tint,
+                            Some(manual_collection_tab_spec(
+                                name,
+                                count,
                                 selected,
-                                selected_bg_alpha: 0.18,
-                                selected_border_alpha: 0.68,
-                                count: Some(count),
-                                trailing: None,
-                            })
+                                simple_menu(tab_key.clone()),
+                                tab_key,
+                                user,
+                                cx,
+                            ))
                         }
                         _ => None,
                     }

@@ -44,6 +44,9 @@ pub struct UserData {
     /// `playtime` fallback does not put them back until they are launched again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub recent_dismissed: BTreeSet<String>,
+    /// Individual games explicitly pinned to the sidebar, in user-pinned order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_games: Vec<String>,
     /// Category name → game keys.
     pub categories: BTreeMap<String, BTreeSet<String>>,
     pub playtime: BTreeMap<String, PlaytimeRecord>,
@@ -185,27 +188,68 @@ impl BulkSnapshot {
 }
 
 impl UserData {
-    /// Recently played game keys, newest first: Irori's own history, or
-    /// recorded playtime when that history is empty (such as right after
-    /// importing from Heroic). Games explicitly removed by the user stay out
-    /// until launched again.
+    /// Recently played game keys, newest first: merges Irori's launch history
+    /// with recorded playtime `last_played` timestamps (including synced store
+    /// activity such as Steam, itch, PSN, and launchers), sorted chronologically
+    /// with launch order as tie-breaker. Games explicitly removed by the user
+    /// stay out until launched again or a newer `last_played` timestamp arrives.
     pub fn recent_keys(&self) -> Vec<String> {
-        if self.recent.is_empty() {
-            let mut played: Vec<(&String, &str)> = self
+        let mut recent_pos: std::collections::HashMap<&str, usize> =
+            std::collections::HashMap::with_capacity(self.recent.len());
+        for (idx, key) in self.recent.iter().enumerate() {
+            recent_pos.entry(key.as_str()).or_insert(idx);
+        }
+
+        let mut seen: std::collections::HashSet<&str> =
+            std::collections::HashSet::with_capacity(self.recent.len() + self.playtime.len());
+        let mut entries: Vec<(&str, Option<i64>, Option<usize>)> = Vec::new();
+
+        for key in self.recent.iter().map(String::as_str).chain(
+            self.playtime
+                .iter()
+                .filter(|(_, r)| r.last_played.is_some())
+                .map(|(k, _)| k.as_str()),
+        ) {
+            if self.recent_dismissed.contains(key) || !seen.insert(key) {
+                continue;
+            }
+            let last_secs = self
                 .playtime
-                .iter()
-                .filter(|(k, _)| !self.recent_dismissed.contains(*k))
-                .filter_map(|(k, r)| Some((k, r.last_played.as_deref()?)))
-                .collect();
-            // RFC 3339 timestamps in one offset sort chronologically as text.
-            irori_core::util::sort_by(&mut played, |a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-            played.into_iter().map(|(k, _)| k.clone()).collect()
+                .get(key)
+                .and_then(|r| r.last_played.as_deref())
+                .and_then(util::parse_rfc3339);
+            entries.push((key, last_secs, recent_pos.get(key).copied()));
+        }
+
+        irori_core::util::sort_by(&mut entries, |a, b| {
+            match (a.1, b.1) {
+                (Some(ta), Some(tb)) => tb.cmp(&ta),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+            .then_with(|| match (a.2, b.2) {
+                (Some(pa), Some(pb)) => pa.cmp(&pb),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            })
+            .then_with(|| a.0.cmp(b.0))
+        });
+
+        entries.into_iter().map(|(k, _, _)| k.to_string()).collect()
+    }
+
+    /// Whether `id` (or any of its store `copies`) is pinned to the sidebar.
+    pub fn is_game_pinned(&self, id: &GameId, copies: &[GameId]) -> bool {
+        if copies.is_empty() {
+            let key = id.key();
+            self.pinned_games.iter().any(|k| k == &key)
         } else {
-            self.recent
-                .iter()
-                .filter(|k| !self.recent_dismissed.contains(*k))
-                .cloned()
-                .collect()
+            copies.iter().any(|copy| {
+                let key = copy.key();
+                self.pinned_games.iter().any(|k| k == &key)
+            })
         }
     }
 
@@ -234,6 +278,12 @@ impl UserData {
             self.recent.retain(|k| k != to);
             if let Some(at) = self.recent.iter().position(|k| k == from) {
                 self.recent[at] = to.to_string();
+            }
+        }
+        if self.pinned_games.iter().any(|k| k == from) {
+            self.pinned_games.retain(|k| k != to);
+            if let Some(at) = self.pinned_games.iter().position(|k| k == from) {
+                self.pinned_games[at] = to.to_string();
             }
         }
         for games in self.categories.values_mut() {

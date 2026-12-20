@@ -4,6 +4,7 @@
 //! script, and saving and managing library views.
 
 pub mod categories;
+mod categories_look;
 pub mod collection;
 pub(crate) mod collection_games;
 pub(crate) mod collection_look;

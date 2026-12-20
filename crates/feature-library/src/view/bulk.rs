@@ -622,7 +622,7 @@ pub(super) fn counted(keys: (&str, &str), count: usize, args: &[(&str, &str)]) -
 }
 
 /// Push a notification with an Undo action that restores `before`.
-pub(super) fn push_undo_notification(
+pub(crate) fn push_undo_notification(
     button_id: &'static str,
     note: Notification,
     before: irori_services::BulkSnapshot,
