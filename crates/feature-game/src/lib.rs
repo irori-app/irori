@@ -32,6 +32,7 @@ mod load;
 mod logs;
 mod manage;
 mod mods;
+mod music;
 pub mod ops;
 mod page;
 #[cfg(test)]

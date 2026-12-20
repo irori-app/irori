@@ -67,6 +67,7 @@ pub mod media;
 pub mod mod_store;
 mod mod_store_detail;
 pub mod mods;
+pub mod music;
 mod network;
 pub mod news;
 pub mod news_feeds;

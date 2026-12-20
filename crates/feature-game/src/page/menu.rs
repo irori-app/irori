@@ -316,6 +316,13 @@ fn append_open_and_edit_submenus(
         false,
         ops::open_captures_folder,
     ));
+    open.push(id_item(
+        &ctx.id,
+        t("game.menu.music_folder"),
+        IconName::Music,
+        false,
+        crate::music::open_music_folder,
+    ));
     if let Some(url) = ctx.store_url.as_ref().filter(|u| !u.is_empty()).cloned() {
         let runner = ctx.id.runner;
         open.push(
