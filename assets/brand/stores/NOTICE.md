@@ -42,6 +42,7 @@ The following marks come directly from their open-source launcher repositories a
 | `playnite.svg` | Playnite | https://github.com/JosefNemec/Playnite (normalized monochrome controller emblem) |
 | `romm.svg` | RomM | https://github.com/rommapp/romm/blob/c952d561c0f165ceb324646661db69f74f603d3b/frontend/assets/isotipo.svg (AGPL-3.0; the four colour fills merged into one silhouette: the controller and its buttons inside a ring) |
 | `nexusmods.svg` | Nexus Mods | https://github.com/Nexus-Mods/NexusMods.App/blob/main/src/NexusMods.App.UI/Assets/nexus-logo.svg (normalized monochrome four-arrow mark scaled to `viewBox="0 0 24 24"`) |
+| `scummvm.svg` | ScummVM | https://github.com/scummvm/scummvm/blob/master/icons/scummvm.svg (GPL-3.0-or-later; foreground "S" glyph normalized to a single-colour `viewBox="0 0 24 24"` silhouette) |
 
 Not here because the current Simple Icons release no longer carries them (removed at the
 brand owner's request) or never did: Xbox, Amazon / Prime Gaming, ZOOM Platform (Simple

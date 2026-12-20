@@ -69,6 +69,7 @@ pub enum Launcher {
     Bottles,
     Faugus,
     Playnite,
+    Scummvm,
 }
 
 impl Launcher {
@@ -79,6 +80,7 @@ impl Launcher {
             ExternalLauncherKind::Bottles => Launcher::Bottles,
             ExternalLauncherKind::Faugus => Launcher::Faugus,
             ExternalLauncherKind::Playnite => Launcher::Playnite,
+            ExternalLauncherKind::Scummvm => Launcher::Scummvm,
         }
     }
 
@@ -89,6 +91,7 @@ impl Launcher {
             Launcher::Bottles => ExternalLauncherKind::Bottles,
             Launcher::Faugus => ExternalLauncherKind::Faugus,
             Launcher::Playnite => ExternalLauncherKind::Playnite,
+            Launcher::Scummvm => ExternalLauncherKind::Scummvm,
         }
     }
 
@@ -118,6 +121,14 @@ impl Launcher {
             Launcher::Bottles => hooks::import_from_bottles(cx),
             Launcher::Faugus => hooks::import_from_faugus(cx),
             Launcher::Playnite => hooks::import_from_playnite(cx),
+            Launcher::Scummvm => {
+                return cx.spawn(async move |_| {
+                    Ok(ImportOutcome::Launcher(LutrisSummary {
+                        launcher: Some("ScummVM".into()),
+                        ..Default::default()
+                    }))
+                });
+            }
         };
         cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
     }
@@ -165,6 +176,10 @@ pub(crate) fn spawn_import<V: 'static>(
     window: &mut gpui_kit::Window,
     cx: &mut gpui_kit::Context<V>,
 ) {
+    if launcher == Launcher::Scummvm {
+        spawn_scummvm_import(imports, this, window, cx);
+        return;
+    }
     let Some(task) = imports(this).start(launcher, cx) else {
         return;
     };
@@ -243,6 +258,75 @@ pub(crate) fn spawn_locate_launcher<V: 'static>(
     .detach();
 }
 
+fn spawn_scummvm_import<V: 'static>(
+    imports: impl Fn(&mut V) -> &mut Imports + Copy + 'static,
+    this: &mut V,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::Context<V>,
+) {
+    if !imports(this).mark_running(Launcher::Scummvm) {
+        return;
+    }
+    cx.notify();
+    let custom = models(cx)
+        .settings
+        .read(cx)
+        .app
+        .launcher_paths
+        .scummvm_path();
+    let plan_task = irori_ui::run(cx, async move {
+        irori_extras::scummvm_import::plan_async(custom).await
+    });
+    cx.spawn_in(window, async move |this, cx| {
+        let result = plan_task.await;
+        if let Err(e) = this.update_in(cx, |this, window, cx| match result {
+            Ok(plan) => {
+                let found = plan.games.len();
+                let warnings = plan.warnings.clone();
+                let view = cx.entity().downgrade();
+                crate::scummvm_import::open_scummvm_import_dialog(
+                    plan,
+                    Box::new(move |report, _window, cx| {
+                        if let Err(e) = view.update(cx, |this, cx| {
+                            match report {
+                                Some(rep) => {
+                                    let summary = LutrisSummary {
+                                        launcher: Some("ScummVM".into()),
+                                        found,
+                                        imported: rep.imported + rep.updated,
+                                        matched: rep.unchanged,
+                                        warnings: warnings.clone(),
+                                        ..Default::default()
+                                    };
+                                    imports(this).finish(
+                                        Launcher::Scummvm,
+                                        Ok(ImportOutcome::Launcher(summary)),
+                                    );
+                                }
+                                None => imports(this).reset_idle(Launcher::Scummvm),
+                            }
+                            cx.notify();
+                        }) {
+                            tracing::debug!(
+                                "onboarding view dropped before ScummVM import closed: {e:#}"
+                            );
+                        }
+                    }),
+                    window,
+                    cx,
+                );
+            }
+            Err(e) => {
+                imports(this).finish(Launcher::Scummvm, Err(e));
+                cx.notify();
+            }
+        }) {
+            tracing::debug!("onboarding view dropped before ScummVM plan completed: {e:#}");
+        }
+    })
+    .detach();
+}
+
 /// Where one import stands.
 #[derive(Debug, Clone, Default)]
 pub enum ImportState {
@@ -304,6 +388,25 @@ impl Imports {
         }
         *state = ImportState::Running;
         Some(launcher.import(cx))
+    }
+
+    /// Mark `launcher` as running without dispatching a direct hook task.
+    pub fn mark_running(&mut self, launcher: Launcher) -> bool {
+        let Some((_, state)) = self.entries.iter_mut().find(|(l, _)| *l == launcher) else {
+            return false;
+        };
+        if matches!(state, ImportState::Running) {
+            return false;
+        }
+        *state = ImportState::Running;
+        true
+    }
+
+    /// Return `launcher` to idle (for example when an interactive picker is cancelled).
+    pub fn reset_idle(&mut self, launcher: Launcher) {
+        if let Some((_, state)) = self.entries.iter_mut().find(|(l, _)| *l == launcher) {
+            *state = ImportState::Idle;
+        }
     }
 
     /// Record how the import of `launcher` ended.

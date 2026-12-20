@@ -158,6 +158,7 @@ fn launcher_detail_text(launcher: Launcher, state: &ImportState) -> SharedString
             Launcher::Faugus => t("manage.onboarding.sources.faugus_detail"),
             Launcher::Bottles => t("manage.onboarding.sources.bottles_detail"),
             Launcher::Playnite => t("manage.onboarding.sources.playnite_detail"),
+            Launcher::Scummvm => t("manage.onboarding.sources.scummvm_detail"),
         },
         ImportState::Done(ImportOutcome::Heroic(summary)) => {
             if let Some(stores) = heroic_stores_label(summary) {
