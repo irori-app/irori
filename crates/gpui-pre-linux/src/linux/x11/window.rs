@@ -1424,6 +1424,15 @@ impl X11WindowStatePtr {
         if !state.surface_unconfigured {
             return true;
         }
+        if state
+            .renderer
+            .as_ref()
+            .is_some_and(WgpuRenderer::device_lost)
+        {
+            state.surface_unconfigured = false;
+            state.force_render_after_recovery = true;
+            return true;
+        }
         let Some(instance) = state
             .gpu_context
             .borrow()
@@ -2216,4 +2225,59 @@ impl accesskit::DeactivationHandler for TrivialDeactivationHandler {
     fn deactivate_accessibility(&mut self) {
         (self.callback)();
     }
+}
+
+#[test]
+fn unconfigure_clears_atlas_after_renderer_release() -> anyhow::Result<()> {
+    use as_raw_xcb_connection::AsRawXcbConnection as _;
+    use gpui::{AtlasKey, ImageId, RenderImageParams};
+    use std::borrow::Cow;
+
+    let (xcb, screen_id) = XCBConnection::connect(None)?;
+    let screen = &xcb.setup().roots[screen_id];
+    let window_id = xcb.generate_id()?;
+    xcb.create_window(
+        screen.root_depth,
+        window_id,
+        screen.root,
+        0,
+        0,
+        16,
+        16,
+        0,
+        xproto::WindowClass::INPUT_OUTPUT,
+        screen.root_visual,
+        &xproto::CreateWindowAux::default(),
+    )?
+    .check()?;
+    let window = RawWindow {
+        connection: xcb.as_raw_xcb_connection().cast(),
+        screen_id,
+        window_id,
+        visual_id: screen.root_visual,
+    };
+    let config = WgpuSurfaceConfig {
+        size: gpui::size(DevicePixels(16), DevicePixels(16)),
+        transparent: false,
+        preferred_present_mode: None,
+    };
+    let mut renderer = WgpuRenderer::new(Default::default(), &window, config, None)?;
+    let atlas = renderer.sprite_atlas().clone();
+    let key = AtlasKey::Image(RenderImageParams {
+        image_id: ImageId(1),
+        frame_index: 0,
+    });
+    let size = gpui::size(DevicePixels(1), DevicePixels(1));
+    let tile = atlas
+        .get_or_insert_with(key.clone(), &mut || {
+            Ok(Some((size, Cow::Borrowed(&[0, 0, 0, 255]))))
+        })?
+        .context("expected an atlas tile")?;
+    assert!(atlas.get_texture_info(tile.texture_id).is_some());
+
+    renderer.destroy();
+    renderer.unconfigure_surface();
+    assert!(atlas.get_texture_info(tile.texture_id).is_none());
+    assert!(atlas.get_or_insert_with(key, &mut || Ok(None))?.is_none());
+    Ok(())
 }

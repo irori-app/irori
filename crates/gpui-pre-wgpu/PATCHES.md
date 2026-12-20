@@ -57,6 +57,26 @@ Now:
   (`force_render` -> `window.refresh()`) after `replace_surface`, repopulating the
   atlas on the first restored frame.
 
+### Device loss during drawing, surface cleanup and resize (`src/wgpu_renderer.rs`)
+
+If submission loses the device, wgpu 29.0.4 can reject both presentation
+and discard before releasing the acquired image. Dropping the unpresented
+frame can panic in discard. The renderer consumes the frame through
+`present`, then uses the retained view to destroy the image on device loss.
+This releases the Vulkan semaphore references before swapchain teardown.
+The renderer requests a redraw so X11 also schedules recovery.
+
+In wgpu 29.0.4, `Device::poll` can panic when a Vulkan fence wait or query
+reports device loss. A check before the wait misses this case. Surface cleanup
+and resize use the owning instance's `poll_all` and check the device loss
+callback flag afterward. On loss, the renderer releases its surface and core
+so the next visible draw can recover. The renderer still owns the sprite
+atlas, so unconfigure clears its tiles and textures even after core release.
+
+Recovery preserves the requested transparency. An opaque X11 window may use
+`Inherit`. Inferring transparency from that mode can leave a premultiplied
+pipeline in use when a later restore selects `Inherit` again.
+
 ### Isolate oversized (`> 1024 px`) atlas tiles (`src/wgpu_atlas.rs`)
 
 Upstream `WgpuAtlasTextures::allocate` padded oversized tiles (`> 1024 px`) to at

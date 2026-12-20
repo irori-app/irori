@@ -64,6 +64,16 @@ Now:
 - `x11/window.rs`: on `WindowVisibility::Hidden` (`UnmapNotify` /
   `FULLY_OBSCURED`), call `renderer.unconfigure_surface()` and restore via
   `renderer.replace_surface(...)` when visible again.
+- The X11 test `unconfigure_clears_atlas_after_renderer_release` uses an
+  unmapped window to check that cleanup drops atlas pages and tile keys
+  after the renderer releases its core. Run it under Xvfb with `test-support`.
+- Both backends skip surface replacement when the renderer has lost its device.
+  The next draw runs the existing recovery path, even if the shared context
+  is temporarily empty after a failed recovery attempt. X11 forces this
+  redraw even when no Expose event follows a visibility change.
+- Wayland checks for device loss again after drawing. A successful draw
+  can still leave the surface without a committed frame. Treating that
+  draw as a failed presentation lets the existing retry path wake recovery.
 - `wayland/client.rs`: always call `token.destroy()` in
   `xdg_activation_token_v1::Event::Done` even when `get_window` returns `None`.
 - `wayland/cursor.rs` & `wayland/clipboard.rs` & `wayland/client.rs`: defer

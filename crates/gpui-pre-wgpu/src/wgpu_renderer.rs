@@ -155,6 +155,7 @@ enum InstanceData {
 
 /// GPU resources that must be dropped together during device recovery.
 struct WgpuResources {
+    instance: wgpu::Instance,
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     pipelines: WgpuPipelines,
@@ -228,6 +229,7 @@ pub struct WgpuRenderer {
     state: RendererState,
     surface_config: wgpu::SurfaceConfiguration,
     atlas: Arc<WgpuAtlas>,
+    transparent: bool,
     transparent_alpha_mode: wgpu::CompositeAlphaMode,
     opaque_alpha_mode: wgpu::CompositeAlphaMode,
     max_texture_size: u32,
@@ -444,6 +446,7 @@ impl WgpuRenderer {
             state: RendererState::Ready { surface, core },
             surface_config,
             atlas,
+            transparent: config.transparent,
             transparent_alpha_mode,
             opaque_alpha_mode,
             max_texture_size,
@@ -941,18 +944,11 @@ impl WgpuRenderer {
         self.surface_config.width = clamped_width.max(1);
         self.surface_config.height = clamped_height.max(1);
 
+        self.poll_surface_device(true);
         let Some(core) = self.core_mut() else {
             return;
         };
         let resources = &mut core.resources;
-
-        // Wait for any in-flight GPU work to complete before destroying textures
-        if let Err(e) = resources.device.poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        }) {
-            warn!("Failed to poll device during resize: {e:?}");
-        }
 
         // Destroy old textures before allocating new ones to avoid GPU memory spikes
         if let Some(ref texture) = resources.path_intermediate_texture {
@@ -980,6 +976,7 @@ impl WgpuRenderer {
     }
 
     pub fn update_transparency(&mut self, transparent: bool) {
+        self.transparent = transparent;
         let new_alpha_mode = if transparent {
             self.transparent_alpha_mode
         } else {
@@ -1126,10 +1123,17 @@ impl WgpuRenderer {
             wgpu::Color::TRANSPARENT,
         ) {
             log::error!("{error:#}");
-            return false;
+            if !self.device_lost() {
+                return false;
+            }
         }
 
         frame.present();
+        if self.device_lost() {
+            // wgpu 29 can leave the acquired image attached when present fails on a lost device.
+            frame_view.texture().destroy();
+            self.needs_redraw = true;
+        }
         true
     }
 }
@@ -1261,6 +1265,7 @@ impl WgpuRendererCore {
 
         Self {
             resources: WgpuResources {
+                instance: context.instance.clone(),
                 device,
                 queue,
                 pipelines,
@@ -2065,22 +2070,23 @@ impl WgpuRendererCore {
 }
 
 impl WgpuRenderer {
-    /// Mark the surface as unconfigured so rendering is skipped until a new
-    /// surface is provided via [`replace_surface`](Self::replace_surface).
-    ///
-    /// This does **not** drop the renderer — the device, queue, atlas, and
-    /// pipelines stay alive.  Use this when the native window is destroyed
-    /// (e.g. Android `TerminateWindow`) but you intend to re-create the
-    /// surface later without losing cached atlas textures.
-    pub fn unconfigure_surface(&mut self) {
-        if let Some(core) = self.core_mut() {
-            if let Err(e) = core.resources.device.poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: None,
-            }) {
-                warn!("Failed to poll device during surface unconfigure: {e:?}");
-            }
+    fn poll_surface_device(&mut self, wait: bool) {
+        let Some(core) = self.core() else {
+            return;
+        };
+        // Device::poll can panic if the driver reports loss during the wait.
+        // Instance::poll_all still runs the lost callback in that case.
+        if !self.device_lost() {
+            core.resources.instance.poll_all(wait);
         }
+        if self.device_lost() {
+            self.destroy();
+        }
+    }
+
+    /// Drop the surface and keep a healthy device for reuse on restore.
+    pub fn unconfigure_surface(&mut self) {
+        self.poll_surface_device(true);
         self.state = match std::mem::replace(&mut self.state, RendererState::Released) {
             RendererState::Ready { core, surface } => {
                 drop(surface);
@@ -2100,10 +2106,10 @@ impl WgpuRenderer {
             }
             core.resources.invalidate_intermediate_textures();
             core.resources.atlas_texture_bind_groups.clear();
-            core.atlas.clear();
             core.reset_instance_data_if_oversized();
-            let _ = core.resources.device.poll(wgpu::PollType::Poll);
         }
+        self.atlas.clear();
+        self.poll_surface_device(false);
     }
 
     /// Replace the wgpu surface with a new one (e.g. after Android destroys
@@ -2138,6 +2144,7 @@ impl WgpuRenderer {
 
         self.surface_config.width = width;
         self.surface_config.height = height;
+        self.transparent = config.transparent;
         self.surface_config.alpha_mode = alpha_mode;
         if let Some(mode) = config.preferred_present_mode {
             self.surface_config.present_mode = mode;
@@ -2234,7 +2241,7 @@ impl WgpuRenderer {
                 width: gpui::DevicePixels(self.surface_config.width as i32),
                 height: gpui::DevicePixels(self.surface_config.height as i32),
             },
-            transparent: self.surface_config.alpha_mode != wgpu::CompositeAlphaMode::Opaque,
+            transparent: self.transparent,
             preferred_present_mode: Some(self.surface_config.present_mode),
         };
         let gpu_context = Rc::clone(gpu_context);
