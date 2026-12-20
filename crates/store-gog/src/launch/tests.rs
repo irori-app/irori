@@ -306,3 +306,69 @@ async fn galaxy_handoff_delegates_launch_skips_comet_and_playtime_and_tracks_fol
     store.after_exit("1487652667", 600).await.unwrap();
     assert!(!store.paths().playtime_queue_file().exists());
 }
+
+/// With Galaxy already running, `GalaxyClient.exe` passes `runGame` to it and
+/// exits with `-1` although the game starts: that must not fail the launch.
+#[cfg(unix)]
+#[tokio::test]
+async fn galaxy_handoff_survives_client_exiting_with_error_status() {
+    use irori_core::{AppSettings, EventBus, GameSettings, GogLaunchMode, Store as _};
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::Arc;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let game_dir = tmp.path().join("WDC");
+    std::fs::create_dir_all(&game_dir).unwrap();
+    std::fs::write(
+        game_dir.join("goggame-1487652667.info"),
+        r#"{"gameId":"1487652667","rootGameId":"1487652667","name":"TWD","playTasks":[{"type":"FileTask","path":"WDC.exe","isPrimary":true}]}"#,
+    )
+    .unwrap();
+    let log_file = tmp.path().join("game.log");
+    std::fs::write(&log_file, "").unwrap();
+    let client_exe = tmp.path().join("GalaxyClient");
+    std::fs::write(&client_exe, "#!/bin/sh\nexit 255\n").unwrap();
+    std::fs::set_permissions(&client_exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let store = GogStore::with_paths(
+        EventBus::new(),
+        Arc::new(|| Arc::new(AppSettings::default())),
+        crate::GogPaths::under(&tmp.path().join("store")),
+    );
+    *store.galaxy_client_override.lock() = Some(client_exe);
+    store
+        .put_record(InstalledRecord {
+            app_name: "1487652667".into(),
+            platform: InstallPlatform::Windows,
+            install_path: game_dir.to_string_lossy().into_owned(),
+            imported_from_galaxy: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let plan = store
+        .launch(
+            "1487652667",
+            &LaunchRequest {
+                settings: GameSettings {
+                    gog_launch_mode: GogLaunchMode::Galaxy,
+                    ..Default::default()
+                },
+                environment: LaunchEnvironment::default(),
+                option: None,
+                extra_args: Vec::new(),
+                offline: false,
+                skip_version_check: false,
+                log_file: log_file.clone(),
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+
+    assert!(plan.watch.is_some(), "the game's folder is still followed");
+    let logged = std::fs::read_to_string(&log_file).unwrap();
+    assert!(logged.contains("Handed to GOG Galaxy:"), "{logged}");
+    assert!(logged.contains("exited at once"), "{logged}");
+}

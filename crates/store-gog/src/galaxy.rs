@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -17,8 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::GogStore;
 
-/// How long to wait for a direct `GalaxyClient.exe` invocation to report an
-/// immediate startup failure before detaching it from Irori.
+/// How long to wait for a direct `GalaxyClient.exe` invocation to exit before
+/// detaching it from Irori. Its exit status is only logged (see
+/// [`GalaxyOpener::open`]).
 const DIRECT_LAUNCH_WAIT: Duration = Duration::from_millis(1500);
 
 /// How a GOG Galaxy handoff command is executed.
@@ -30,13 +32,18 @@ pub(crate) struct GalaxyOpener {
 }
 
 impl GalaxyOpener {
-    pub(crate) async fn open(&self, command: &CommandSpec) -> Result<()> {
+    /// Start `command`. Only failing to start `GalaxyClient.exe` is an error:
+    /// it can exit at once with `-1` although Galaxy goes on to start the game
+    /// (seen on Windows 11 with Galaxy 2.0 already running), so an early exit
+    /// status is only returned for the log, and the folder watch decides
+    /// whether the game ran.
+    pub(crate) async fn open(&self, command: &CommandSpec) -> Result<Option<ExitStatus>> {
         #[cfg(test)]
         if let Some(list) = self.recorded.lock().as_mut() {
             list.push(command.clone());
-            return Ok(());
+            return Ok(None);
         }
-        irori_core::process::open_detached_within(command, DIRECT_LAUNCH_WAIT).await
+        irori_core::process::start_detached_within(command, DIRECT_LAUNCH_WAIT).await
     }
 
     #[cfg(test)]
@@ -253,10 +260,21 @@ pub(crate) fn handed_over() -> CommandSpec {
     }
 }
 
-/// Append a note to `log_file` recording the Galaxy handoff command.
-pub(crate) async fn log_handover(log_file: &Path, command: &CommandSpec) {
+/// Append a note to `log_file` recording the Galaxy handoff command, and
+/// the exit status of `GalaxyClient.exe` when it ended at once.
+pub(crate) async fn log_handover(
+    log_file: &Path,
+    command: &CommandSpec,
+    exited: Option<ExitStatus>,
+) {
     use tokio::io::AsyncWriteExt as _;
-    let line = format!("Handed to GOG Galaxy: {command}\n");
+    let mut line = format!("Handed to GOG Galaxy: {command}\n");
+    if let Some(status) = exited.filter(|s| !s.success()) {
+        tracing::info!("GalaxyClient.exe exited at once ({status}); following the game's folder");
+        line.push_str(&format!(
+            "GalaxyClient.exe exited at once ({status}); waiting for the game to start\n"
+        ));
+    }
     let written = async {
         let mut file = tokio::fs::OpenOptions::new()
             .create(true)
