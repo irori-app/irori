@@ -1,7 +1,9 @@
 //! A game's own music on its page (`irori_services::music`): its folder,
-//! and the "Music…" dialog to manage its songs ([`dialog`]).
+//! the "Music…" dialog to manage its songs ([`dialog`]), and the music
+//! played while the page is open ([`page_music`]).
 
 mod dialog;
+pub(crate) mod page_music;
 
 use gpui_kit::{App, Window};
 use irori_core::GameId;
@@ -27,4 +29,12 @@ pub(crate) fn open_music_folder(id: &GameId, window: &mut Window, cx: &mut App) 
         ops::open_path,
     )
     .detach();
+}
+
+/// A song's name as shown: its file name without the extension.
+pub(crate) fn song_title(file_name: &str) -> &str {
+    std::path::Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(file_name)
 }

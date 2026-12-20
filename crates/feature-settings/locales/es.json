@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Elige cualquier tipografía instalada en tu sistema para usarla en lugar de la fuente predeterminada de la interfaz.",
   "settings.field.ui_font_size.label": "Tamaño de la interfaz",
   "settings.field.ui_font_size.tip": "Escala a la vez texto, botones y espaciado de la interfaz. Útil en pantallas 4K/HiDPI o cuando te sientas más lejos.",
+  "settings.field.ui_game_page_music.help": "Al abrir la página de un juego suenan las canciones añadidas en Música…, la principal primero. Se pausa mientras un tráiler suena con sonido y se para mientras juegas. El volumen es el de la música de Big Picture.",
+  "settings.field.ui_game_page_music.label": "Música del juego en su página",
   "settings.field.ui_group_copies.label": "Agrupar copias entre tiendas",
   "settings.field.ui_group_copies.tip": "Une los juegos que tienes en varias tiendas en una sola ficha y permite cambiar de copia desde la página del juego.",
   "settings.field.ui_language.label": "Idioma",

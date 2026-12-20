@@ -29,12 +29,14 @@ use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::choice::{muted_xs, open_entity_modal};
+use crate::music::song_title;
 use crate::ops::title_of;
 
 /// Open "Music…" for `id`.
 pub fn open_music_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let title = title_of(&id, cx);
+    super::page_music::dialog_opened(&id, cx);
     let dialog = cx.new(|cx| MusicDialog::new(id, cx));
     open_entity_modal(
         t_args("game.music.dialog_title", &[("title", &title)]),
@@ -83,6 +85,8 @@ impl MusicDialog {
             download: Download::Idle,
         };
         dialog.reload(true, cx);
+        cx.on_release(|dialog, cx| super::page_music::dialog_closed(&dialog.id, cx))
+            .detach();
         dialog
     }
 
@@ -536,13 +540,6 @@ impl Render for MusicDialog {
 }
 
 /// A song as the dialog names it: its file name without the extension.
-fn song_title(file_name: &str) -> &str {
-    std::path::Path::new(file_name)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or(file_name)
-}
-
 /// "1 song", "12 songs", "No songs".
 fn song_count(count: usize) -> SharedString {
     match count {

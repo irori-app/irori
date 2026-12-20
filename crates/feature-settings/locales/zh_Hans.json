@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "选择系统上已安装的任意字体，替代默认界面字体。",
   "settings.field.ui_font_size.label": "界面大小",
   "settings.field.ui_font_size.tip": "将界面文字、按钮和间距一并放大或缩小。在 4K/HiDPI 屏幕上或坐得较远时很有帮助。",
+  "settings.field.ui_game_page_music.help": "打开游戏页面时播放在“音乐…”中添加的歌曲，先播放主曲。带声音的预告片播放时暂停，游戏运行时停止。音量使用 Big Picture 的音乐音量。",
+  "settings.field.ui_game_page_music.label": "在游戏页面播放游戏音乐",
   "settings.field.ui_group_copies.label": "跨商店合并游戏副本",
   "settings.field.ui_group_copies.tip": "将你在多个商店拥有的同一款游戏合并为一张卡片，并允许在游戏页面中切换要启动的副本。",
   "settings.field.ui_language.label": "语言",

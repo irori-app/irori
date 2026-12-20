@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "選擇系統上已安裝的任何字體，取代預設的介面字型。",
   "settings.field.ui_font_size.label": "介面大小",
   "settings.field.ui_font_size.tip": "一併放大或縮小介面文字、按鈕與間距。在 4K/HiDPI 螢幕上或坐得較遠時相當實用。",
+  "settings.field.ui_game_page_music.help": "開啟遊戲頁面時播放在「音樂…」中加入的歌曲，先播放主曲。有聲預告片播放時暫停，遊戲執行時停止。音量使用 Big Picture 的音樂音量。",
+  "settings.field.ui_game_page_music.label": "在遊戲頁面播放遊戲音樂",
   "settings.field.ui_group_copies.label": "跨商店合併遊戲副本",
   "settings.field.ui_group_copies.tip": "將你在多個商店擁有的同一款遊戲合併為一張卡片，並允許在遊戲頁面切換不同商店的副本。",
   "settings.field.ui_language.label": "語言",

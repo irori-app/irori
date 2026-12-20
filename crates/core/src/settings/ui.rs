@@ -299,6 +299,9 @@ pub struct UiPrefs {
     /// A game page's first trailer starts on its own, muted
     /// (`trailerAutoplay`, off unless turned on).
     pub trailer_autoplay: bool,
+    /// Play a game's own music while its page is open (`gamePageMusic`,
+    /// off unless turned on; Big Picture has its own setting).
+    pub game_page_music: bool,
     /// Quick sort, install, favourites and grouping controls in the
     /// library's header, shown as far as its width allows
     /// (`libraryQuickControls`, on unless turned off).
@@ -665,6 +668,7 @@ impl Default for UiPrefs {
             store_priority: Vec::new(),
             program_icon_art: true,
             trailer_autoplay: false,
+            game_page_music: false,
             library_quick_controls: true,
             library_top_collapsed: false,
             sidebar_recent_games: true,

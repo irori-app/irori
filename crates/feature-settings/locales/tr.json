@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Varsayılan arayüz yazı tipi yerine sisteminizde kurulu herhangi bir yazı tipini seçin.",
   "settings.field.ui_font_size.label": "Arayüz boyutu",
   "settings.field.ui_font_size.tip": "Arayüz metnini, düğmeleri ve boşlukları birlikte büyütür veya küçültür. 4K/HiDPI ekranlarda veya daha uzaktan bakarken yararlıdır.",
+  "settings.field.ui_game_page_music.help": "Bir oyunun sayfası açılınca Müzik… altında eklenen şarkılar, önce ana şarkı çalar. Fragman sesli oynarken duraklar, oyun çalışırken durur. Ses düzeyi Big Picture müzik ses düzeyidir.",
+  "settings.field.ui_game_page_music.label": "Oyun sayfasında oyunun müziği",
   "settings.field.ui_group_copies.label": "Mağazalar arası kopyaları grupla",
   "settings.field.ui_group_copies.tip": "Birden çok mağazada sahip olduğunuz oyunları tek kartta birleştirir ve oyunun sayfasından kopyalar arasında geçiş yapmanızı sağlar.",
   "settings.field.ui_language.label": "Dil",

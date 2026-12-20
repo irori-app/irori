@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Wähle jede auf deinem System installierte Schriftart statt der Standardschrift.",
   "settings.field.ui_font_size.label": "Größe der Oberfläche",
   "settings.field.ui_font_size.tip": "Skaliert Oberflächentexte, Schaltflächen und Abstände gemeinsam größer oder kleiner. Praktisch auf 4K/HiDPI-Bildschirmen oder bei größerem Sitzabstand.",
+  "settings.field.ui_game_page_music.help": "Beim Öffnen einer Spielseite laufen die unter Musik… hinzugefügten Titel, der Haupttitel zuerst. Sie pausiert, während ein Trailer mit Ton läuft, und stoppt, solange ein Spiel läuft. Die Lautstärke ist die Musiklautstärke von Big Picture.",
+  "settings.field.ui_game_page_music.label": "Spielmusik auf der Spielseite",
   "settings.field.ui_group_copies.label": "Kopien über Stores hinweg gruppieren",
   "settings.field.ui_group_copies.tip": "Fasst Spiele, die du in mehreren Stores besitzt, in einer Karte zusammen und lässt dich die Version direkt auf der Spielseite wechseln.",
   "settings.field.ui_language.label": "Sprache",

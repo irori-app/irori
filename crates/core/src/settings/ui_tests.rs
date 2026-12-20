@@ -39,6 +39,19 @@ fn shuffle_sounds_defaults_on_and_round_trips() {
 }
 
 #[test]
+fn game_page_music_defaults_off_and_round_trips() {
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert!(!ui.game_page_music, "gamePageMusic defaults to false");
+
+    let on: UiPrefs = serde_json::from_str(r#"{"gamePageMusic":true}"#).unwrap();
+    assert!(on.game_page_music);
+    assert_eq!(
+        serde_json::to_value(&on).unwrap()["gamePageMusic"],
+        Value::Bool(true)
+    );
+}
+
+#[test]
 fn highlight_changed_settings_defaults_off_and_round_trips() {
     let ui: UiPrefs = serde_json::from_str("{}").unwrap();
     assert!(

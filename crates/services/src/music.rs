@@ -1,7 +1,7 @@
 //! A game's own music: the songs the user gives it, kept in a folder per
 //! game under Irori's data (not its cache, as they are the user's copies),
 //! the main one leading ([`songs`]), and playing them while Big Picture
-//! has the game focused ([`Backend::play_game_music`]).
+//! has the game focused or its page is open ([`Backend::play_game_music`]).
 //!
 //! Irori links no audio library. ffmpeg decodes a song to raw samples,
 //! Irori scales them for the volume and the fades ([`player`]), and the
@@ -88,6 +88,23 @@ struct Control {
 pub struct GameMusic {
     control: watch::Sender<Control>,
     stop: CancellationToken,
+    now: watch::Receiver<Option<String>>,
+}
+
+/// Which song a game's music is on (its file name), to show it and to
+/// hear when it changes. `None` before the first song starts.
+#[derive(Debug, Clone)]
+pub struct NowPlaying(watch::Receiver<Option<String>>);
+
+impl NowPlaying {
+    pub fn song(&self) -> Option<String> {
+        self.0.borrow().clone()
+    }
+
+    /// Wait for the next song. `false` once the music has ended.
+    pub async fn changed(&mut self) -> bool {
+        self.0.changed().await.is_ok()
+    }
 }
 
 impl GameMusic {
@@ -107,6 +124,10 @@ impl GameMusic {
             c.paused = paused;
             changed
         });
+    }
+
+    pub fn now_playing(&self) -> NowPlaying {
+        NowPlaying(self.now.clone())
     }
 }
 
@@ -130,13 +151,14 @@ impl Backend {
     ) -> GameMusic {
         let stop = CancellationToken::new();
         let (control, receiver) = watch::channel(Control { volume, paused });
+        let (song, now) = watch::channel(None);
         let (backend, folder, token) = (self.clone(), folder(id), stop.clone());
         self.spawn(async move {
-            if let Err(e) = play(backend, folder, first, receiver, token).await {
+            if let Err(e) = play(backend, folder, first, receiver, song, token).await {
                 tracing::warn!("game music: {e:#}");
             }
         });
-        GameMusic { control, stop }
+        GameMusic { control, stop, now }
     }
 }
 
@@ -145,6 +167,7 @@ async fn play(
     folder: PathBuf,
     first: Option<String>,
     control: watch::Receiver<Control>,
+    song: watch::Sender<Option<String>>,
     stop: CancellationToken,
 ) -> Result<()> {
     let mut songs = backend
@@ -165,7 +188,7 @@ async fn play(
         tracing::info!("game music needs ffmpeg, and there is none");
         return Ok(());
     };
-    player::run(ffmpeg, songs, control, stop).await
+    player::run(ffmpeg, songs, control, song, stop).await
 }
 
 #[cfg(test)]

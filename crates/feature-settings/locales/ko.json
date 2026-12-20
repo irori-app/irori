@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "기본 인터페이스 글꼴 대신 시스템에 설치된 원하는 서체를 선택합니다.",
   "settings.field.ui_font_size.label": "인터페이스 크기",
   "settings.field.ui_font_size.tip": "인터페이스 글자, 버튼, 간격을 함께 키우거나 줄입니다. 4K/HiDPI 화면이나 화면에서 떨어져 앉을 때 유용합니다.",
+  "settings.field.ui_game_page_music.help": "게임 페이지를 열면 음악…에 추가한 곡이 메인 곡부터 재생됩니다. 트레일러가 소리와 함께 재생되는 동안 일시정지하고 게임 실행 중에는 멈춥니다. 볼륨은 Big Picture 음악 볼륨을 따릅니다.",
+  "settings.field.ui_game_page_music.label": "게임 페이지에서 게임 음악 재생",
   "settings.field.ui_group_copies.label": "스토어 간 사본 묶기",
   "settings.field.ui_group_copies.tip": "여러 스토어에서 보유한 게임을 카드 하나로 합치고 게임 페이지에서 어떤 사본을 실행할지 전환할 수 있게 합니다.",
   "settings.field.ui_language.label": "언어",

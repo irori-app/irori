@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Kies een willekeurig lettertype dat op je systeem is geïnstalleerd in plaats van het standaardlettertype.",
   "settings.field.ui_font_size.label": "Interfacegrootte",
   "settings.field.ui_font_size.tip": "Schaalt teksten, knoppen en afstanden in de interface samen groter of kleiner. Handig op 4K/HiDPI-schermen of op grotere kijkafstand.",
+  "settings.field.ui_game_page_music.help": "Bij het openen van een spelpagina spelen de nummers die bij Muziek… zijn toegevoegd, het hoofdnummer eerst. Pauzeert terwijl een trailer met geluid speelt en stopt terwijl een spel draait. Het volume is het muziekvolume van Big Picture.",
+  "settings.field.ui_game_page_music.label": "Spelmuziek op de spelpagina",
   "settings.field.ui_group_copies.label": "Exemplaren uit verschillende winkels groeperen",
   "settings.field.ui_group_copies.tip": "Voegt games die je bij meerdere winkels bezit samen op één kaart en laat je op de gamepagina van winkelversie wisselen.",
   "settings.field.ui_language.label": "Taal",

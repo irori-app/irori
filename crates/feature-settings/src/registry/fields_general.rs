@@ -332,6 +332,12 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .tooltip("settings.field.ui_trailer_autoplay.help")
     .keywords(&["trailer", "video", "movie", "autoplay", "ffmpeg"]),
     lib(
+        "iroriUi.gamePageMusic",
+        "settings.field.ui_game_page_music.label",
+    )
+    .tooltip("settings.field.ui_game_page_music.help")
+    .keywords(&["music", "song", "soundtrack", "audio", "ost", "ffmpeg"]),
+    lib(
         "iroriUi.libraryOpenDetailsOnSelect",
         "settings.field.ui_open_details_on_select.label",
     )

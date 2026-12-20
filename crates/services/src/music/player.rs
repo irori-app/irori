@@ -242,6 +242,7 @@ pub(super) async fn run(
     ffmpeg: Arc<Ffmpeg>,
     songs: Vec<PathBuf>,
     control: watch::Receiver<Control>,
+    now: watch::Sender<Option<String>>,
     stop: CancellationToken,
 ) -> Result<()> {
     let mut output = Output::open(&ffmpeg).await?;
@@ -256,6 +257,8 @@ pub(super) async fn run(
     let mut playlist = Playlist::new(songs);
     let mut silent_in_a_row = 0;
     while let Some(song) = playlist.next().map(Path::to_path_buf) {
+        let name = song.file_name().map(|n| n.to_string_lossy().into_owned());
+        now.send_replace(name);
         match play_once(&ffmpeg, &song, &mut session, &mut output).await? {
             Pass::Stopped => break,
             Pass::Played(0) => {

@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Vyberte jakékoli písmo nainstalované v systému namísto výchozího písma rozhraní.",
   "settings.field.ui_font_size.label": "Velikost rozhraní",
   "settings.field.ui_font_size.tip": "Zvětšuje nebo zmenšuje texty, tlačítka a rozestupy rozhraní společně. Užitečné na obrazovkách 4K/HiDPI nebo při větší vzdálenosti od obrazovky.",
+  "settings.field.ui_game_page_music.help": "Při otevření stránky hry hrají skladby přidané v Hudba…, hlavní jako první. Pozastaví se, když hraje upoutávka se zvukem, a zastaví se, když běží hra. Hlasitost je hlasitost hudby v Big Picture.",
+  "settings.field.ui_game_page_music.label": "Hudba hry na její stránce",
   "settings.field.ui_group_copies.label": "Seskupovat kopie napříč obchody",
   "settings.field.ui_group_copies.tip": "Spojí hry vlastněné ve více obchodech do jedné karty a umožní přepínat kopie přímo na stránce hry.",
   "settings.field.ui_language.label": "Jazyk",

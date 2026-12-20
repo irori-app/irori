@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Alege orice font instalat pe sistemul tău în locul fontului implicit al interfeței.",
   "settings.field.ui_font_size.label": "Dimensiunea interfeței",
   "settings.field.ui_font_size.tip": "Mărește sau micșorează împreună textul, butoanele și spațierea interfeței. Util pe ecrane 4K/HiDPI sau când stai mai departe de ecran.",
+  "settings.field.ui_game_page_music.help": "La deschiderea paginii unui joc se aud melodiile adăugate în Muzică…, întâi cea principală. Se oprește temporar cât rulează un trailer cu sunet și se oprește cât rulează un joc. Volumul este cel al muzicii din Big Picture.",
+  "settings.field.ui_game_page_music.label": "Muzica jocului pe pagina lui",
   "settings.field.ui_group_copies.label": "Grupează copiile din magazine",
   "settings.field.ui_group_copies.tip": "Unește jocurile deținute în mai multe magazine într-un singur card și îți permite să schimbi copia din pagina jocului.",
   "settings.field.ui_language.label": "Limbă",

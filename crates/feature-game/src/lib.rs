@@ -131,6 +131,7 @@ pub(crate) fn is_romm_game(id: &irori_core::GameId) -> bool {
 /// `gpui_kit::init`.
 pub fn init(cx: &mut App) {
     i18n::register();
+    music::page_music::install(cx);
     let ctx = Some(GAME_PAGE_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("ctrl-enter", RunPrimaryAction, ctx),

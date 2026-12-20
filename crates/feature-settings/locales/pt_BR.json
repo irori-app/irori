@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Escolha qualquer fonte instalada no sistema para usar no lugar da fonte padrão da interface.",
   "settings.field.ui_font_size.label": "Tamanho da interface",
   "settings.field.ui_font_size.tip": "Aumenta ou diminui textos, botões e espaçamentos da interface juntos. Útil em telas 4K/HiDPI ou quando você se senta mais longe.",
+  "settings.field.ui_game_page_music.help": "Ao abrir a página de um jogo, tocam as músicas adicionadas em Música…, a principal primeiro. Pausa enquanto um trailer toca com som e para enquanto um jogo está rodando. O volume é o da música do Big Picture.",
+  "settings.field.ui_game_page_music.label": "Música do jogo na página dele",
   "settings.field.ui_group_copies.label": "Agrupar cópias entre lojas",
   "settings.field.ui_group_copies.tip": "Une jogos que você possui em várias lojas em um único cartão e permite alternar entre as cópias na página do jogo.",
   "settings.field.ui_language.label": "Idioma",

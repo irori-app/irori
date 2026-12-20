@@ -162,7 +162,7 @@ impl GamePage {
         .outline()
         .small()
         .rounded(PILL);
-        let top_right = self.render_hero_store_pill(game, store, cx);
+        let top_right = self.render_hero_right(game, store, window, cx);
         let primary = self
             .primary_action(cx)
             .filter(|a| *a != PrimaryAction::ReadOnly)
@@ -307,6 +307,28 @@ impl GamePage {
         }
         root.child(inner)
             .context_menu(self.page_menu_builder(game, false, cx))
+            .into_any_element()
+    }
+
+    /// The game's music while it plays, then the store pill.
+    fn render_hero_right(
+        &self,
+        game: &GameInfo,
+        store: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pill = window.use_keyed_state("game-music-pill", cx, |window, cx| {
+            music_pill::MusicPill::new(self.id.clone(), window, cx)
+        });
+        pill.update(cx, |pill, cx| {
+            pill.follow(&self.id, self.ink, self.trailer.as_ref(), cx)
+        });
+        h_flex()
+            .items_center()
+            .gap_2()
+            .child(pill)
+            .child(self.render_hero_store_pill(game, store, cx))
             .into_any_element()
     }
 
@@ -643,5 +665,6 @@ impl GamePage {
 }
 
 mod actions;
+mod music_pill;
 use actions::back_button;
 pub(super) use actions::open_page_button;

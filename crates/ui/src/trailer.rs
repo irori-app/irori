@@ -246,6 +246,12 @@ impl TrailerPlayer {
         matches!(self.state, State::Starting | State::Playing)
     }
 
+    /// Whether a trailer is playing with its sound on (a game's music
+    /// keeps quiet meanwhile).
+    pub fn sounding(&self) -> bool {
+        self.playing() && !self.muted && self.ffmpeg.is_some_and(|f| f.sound)
+    }
+
     /// Play, or pause what plays.
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.playing() {

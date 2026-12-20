@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Choisissez n’importe quelle police installée sur votre système à la place de la police d’interface par défaut.",
   "settings.field.ui_font_size.label": "Taille de l’interface",
   "settings.field.ui_font_size.tip": "Agrandit ou réduit ensemble textes, boutons et espacements de l’interface. Utile sur écran 4K/HiDPI ou en étant assis plus loin.",
+  "settings.field.ui_game_page_music.help": "Ouvrir la page d'un jeu joue les morceaux ajoutés dans Musique…, le principal en premier. Elle se met en pause quand une bande-annonce joue avec le son et s'arrête pendant qu'un jeu tourne. Le volume est celui de la musique de Big Picture.",
+  "settings.field.ui_game_page_music.label": "Musique du jeu sur sa page",
   "settings.field.ui_group_copies.label": "Regrouper les copies entre boutiques",
   "settings.field.ui_group_copies.tip": "Réunit les jeux possédés sur plusieurs boutiques en une seule fiche et permet de changer de copie depuis la page du jeu.",
   "settings.field.ui_language.label": "Langue",

@@ -168,6 +168,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriUi.showAgeRatings"
         | "iroriUi.ageRatingBoard"
         | "iroriUi.trailerAutoplay"
+        | "iroriUi.gamePageMusic"
         | "iroriUi.libraryOpenDetailsOnSelect"
         | "iroriUi.sidebarRecentGames"
         | "maxRecentGames"

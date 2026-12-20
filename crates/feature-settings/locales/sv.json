@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Välj vilket teckensnitt som helst som finns installerat på systemet i stället för standardteckensnittet.",
   "settings.field.ui_font_size.label": "Gränssnittsstorlek",
   "settings.field.ui_font_size.tip": "Skalar text, knappar och avstånd i gränssnittet upp eller ner tillsammans. Praktiskt på 4K/HiDPI-skärmar eller när du sitter längre bort.",
+  "settings.field.ui_game_page_music.help": "När du öppnar ett spels sida spelas låtarna som lagts till under Musik…, huvudlåten först. Pausar medan en trailer spelas med ljud och stoppar medan ett spel körs. Volymen är Big Pictures musikvolym.",
+  "settings.field.ui_game_page_music.label": "Spelets musik på dess sida",
   "settings.field.ui_group_copies.label": "Gruppera kopior över butiker",
   "settings.field.ui_group_copies.tip": "Slår ihop spel du äger i flera butiker till ett kort och låter dig byta kopia direkt på spelets sida.",
   "settings.field.ui_language.label": "Språk",

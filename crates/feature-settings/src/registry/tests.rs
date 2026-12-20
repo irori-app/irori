@@ -622,6 +622,7 @@ fn appearance_deduplication_and_relocations() {
         "iroriUi.showAgeRatings",
         "iroriUi.ageRatingBoard",
         "iroriUi.trailerAutoplay",
+        "iroriUi.gamePageMusic",
         "iroriUi.libraryOpenDetailsOnSelect",
         "iroriUi.sidebarRecentGames",
         "maxRecentGames",

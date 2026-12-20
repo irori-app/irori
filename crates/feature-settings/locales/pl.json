@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Wybierz dowolny krój pisma zainstalowany w systemie zamiast domyślnej czcionki interfejsu.",
   "settings.field.ui_font_size.label": "Rozmiar interfejsu",
   "settings.field.ui_font_size.tip": "Skaluje wspólnie teksty interfejsu, przyciski i odstępy w górę lub w dół. Pomocne na ekranach 4K/HiDPI lub przy siedzeniu dalej.",
+  "settings.field.ui_game_page_music.help": "Po otwarciu strony gry grają utwory dodane w Muzyka…, najpierw główny. Wstrzymuje się, gdy zwiastun gra z dźwiękiem, i zatrzymuje, gdy gra jest uruchomiona. Głośność to głośność muzyki w Big Picture.",
+  "settings.field.ui_game_page_music.label": "Muzyka gry na jej stronie",
   "settings.field.ui_group_copies.label": "Grupuj kopie ze wszystkich sklepów",
   "settings.field.ui_group_copies.tip": "Scala gry posiadane w kilku sklepach w jedną kartę i pozwala przełączać egzemplarze na stronie gry.",
   "settings.field.ui_language.label": "Język",

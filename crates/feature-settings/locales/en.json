@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "Choose any typeface installed on your system instead of the default interface font.",
   "settings.field.ui_font_size.label": "Interface size",
   "settings.field.ui_font_size.tip": "Scales interface text, buttons, and spacing up or down together. Helpful on 4K/HiDPI screens or when sitting farther back.",
+  "settings.field.ui_game_page_music.help": "Opening a game's page plays the songs added under Music…, the main one first. It pauses while a trailer plays with sound and stops while a game runs. The volume is Big Picture's music volume.",
+  "settings.field.ui_game_page_music.label": "Play game music on its page",
   "settings.field.ui_group_copies.label": "Group copies across stores",
   "settings.field.ui_group_copies.tip": "Merges games you own on multiple stores into one card and lets you switch copies from the game’s page.",
   "settings.field.ui_language.label": "Language",

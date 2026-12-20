@@ -933,6 +933,8 @@
   "settings.field.ui_font_family.tip": "既定のインターフェースフォントの代わりに、システムへインストールされている任意の書体を選べます。",
   "settings.field.ui_font_size.label": "インターフェースのサイズ",
   "settings.field.ui_font_size.tip": "画面の文字、ボタン、余白をまとめて大きくまたは小さく調整します。4K や HiDPI 画面、あるいは画面から離れて座るときに便利です。",
+  "settings.field.ui_game_page_music.help": "ゲームページを開くと「音楽…」で追加した曲がメインの曲から再生されます。音声付きのトレーラー再生中は一時停止し、ゲーム実行中は停止します。音量は Big Picture の音楽音量です。",
+  "settings.field.ui_game_page_music.label": "ゲームページでゲーム音楽を再生",
   "settings.field.ui_group_copies.label": "ストア間でコピーをまとめる",
   "settings.field.ui_group_copies.tip": "複数のストアで所有しているゲームを 1 枚のカードに統合し、ゲームページからどのストア版を起動するか切り替えられるようにします。",
   "settings.field.ui_language.label": "言語",
