@@ -342,6 +342,77 @@ fn steam_silent_launch_defaults_on_and_round_trips() {
 }
 
 #[test]
+fn steam_china_defaults_off_and_round_trips() {
+    let defaults = AppSettings::default();
+    assert!(!defaults.steam_china);
+    let serialized_default = serde_json::to_string(&defaults).expect("serializes");
+    assert!(!serialized_default.contains("iroriSteamChina"));
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(!legacy.steam_china);
+    let on: AppSettings =
+        serde_json::from_str(r#"{"iroriSteamChina":true}"#).expect("steam_china parses");
+    assert!(on.steam_china);
+    let serialized = serde_json::to_string(&on).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamChina":true"#));
+}
+
+#[test]
+fn effective_steam_client_args_combines_and_deduplicates() {
+    let mut app = AppSettings::default();
+    assert!(app.effective_steam_client_args(false).is_empty());
+
+    app.steam_china = true;
+    assert_eq!(app.effective_steam_client_args(false), vec!["-steamchina"]);
+
+    app.steam_client_args = "-nochatui".into();
+    assert_eq!(
+        app.effective_steam_client_args(false),
+        vec!["-steamchina", "-nochatui"]
+    );
+
+    // Redundant -steamchina in freeform args is deduplicated case-insensitively.
+    app.steam_client_args = "-SteamChina -nochatui".into();
+    assert_eq!(
+        app.effective_steam_client_args(false),
+        vec!["-SteamChina", "-nochatui"]
+    );
+
+    // Windows quoting preserves backslashes for macOS Windows Steam bottles.
+    app.steam_client_args = r#"-log C:\Steam\logs"#.into();
+    assert_eq!(
+        app.effective_steam_client_args(true),
+        vec!["-steamchina", "-log", r"C:\Steam\logs"]
+    );
+}
+
+#[test]
+fn migrate_legacy_steam_china_extracts_flag_and_preserves_other_args() {
+    let mut only_china = AppSettings {
+        steam_client_args: "-steamchina".into(),
+        ..Default::default()
+    };
+    assert!(only_china.migrate_legacy_steam_china());
+    assert!(only_china.steam_china);
+    assert!(only_china.steam_client_args.is_empty());
+
+    let mut mixed = AppSettings {
+        steam_client_args: r#"-foo "bar baz" -SteamChina -nochatui"#.into(),
+        ..Default::default()
+    };
+    assert!(mixed.migrate_legacy_steam_china());
+    assert!(mixed.steam_china);
+    assert_eq!(mixed.steam_client_args, r#"-foo "bar baz" -nochatui"#);
+
+    let mut unrelated = AppSettings {
+        steam_client_args: "-nochatui".into(),
+        ..Default::default()
+    };
+    assert!(!unrelated.migrate_legacy_steam_china());
+    assert!(!unrelated.steam_china);
+    assert_eq!(unrelated.steam_client_args, "-nochatui");
+}
+
+#[test]
 fn steam_client_args_defaults_empty_and_round_trips() {
     let defaults = AppSettings::default();
     assert!(defaults.steam_client_args.is_empty());

@@ -137,7 +137,7 @@ pub fn bottle_command(
         Vec::new()
     } else {
         let already_silent = steam_args.iter().any(|a| a.eq_ignore_ascii_case("-silent"));
-        irori_core::process::split_program_args(true, &app.steam_client_args)
+        app.effective_steam_client_args(true)
             .into_iter()
             .filter(|a| !(already_silent && a.eq_ignore_ascii_case("-silent")))
             .collect()

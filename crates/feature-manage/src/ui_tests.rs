@@ -4459,15 +4459,16 @@ fn steam_detail_toggles_silent_launch_setting(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn steam_detail_edits_and_clears_steam_client_args(cx: &mut TestAppContext) {
+fn steam_detail_toggles_steam_china_and_edits_collapsed_launch_flags(cx: &mut TestAppContext) {
     setup_with(cx, || vec![TestStore::signed_in(Runner::Steam, "gordon")]);
     let _settings_guard = SHARED_SETTINGS_LOCK
         .write()
         .unwrap_or_else(|e| e.into_inner());
     cx.update(|cx| {
-        irori_ui::backend(cx)
-            .settings
-            .update_app(|s| s.steam_client_args.clear());
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.steam_china = false;
+            s.steam_client_args.clear();
+        });
     });
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -4494,19 +4495,53 @@ fn steam_detail_edits_and_clears_steam_client_args(cx: &mut TestAppContext) {
     let card_bounds = vcx
         .debug_bounds("store-install-folder-steam")
         .expect("Steam folder card renders");
+
+    // 1-click Steam China toggle sits inside the Steam folder card and persists.
+    let china_bounds = vcx
+        .debug_bounds("steam-china-switch")
+        .expect("Stores > Steam renders the Steam China switch");
+    assert!(
+        china_bounds.right() <= card_bounds.right() + px(1.),
+        "Steam China switch fits inside Steam folder card"
+    );
+    click(&mut vcx, "steam-china-switch");
+    wait_for_settings_model(
+        &mut vcx,
+        "toggling steam-china-switch enables steam_china",
+        |app| app.steam_china,
+    );
+    click(&mut vcx, "steam-china-switch");
+    wait_for_settings_model(
+        &mut vcx,
+        "toggling steam-china-switch again disables steam_china",
+        |app| !app.steam_china,
+    );
+
+    // Freeform launch flags stay collapsed by default with no 0-count badge.
+    assert!(
+        vcx.debug_bounds("steam-client-args-input").is_none(),
+        "Steam launch flags input starts collapsed"
+    );
+    assert!(
+        vcx.debug_bounds("steam-client-args-active-badge").is_none(),
+        "No count badge renders when launch flags are empty"
+    );
+
+    // Expanding the disclosure reveals the input inside the Steam folder card.
+    click(&mut vcx, "steam-client-args-toggle");
     let input_bounds = vcx
         .debug_bounds("steam-client-args-input")
-        .expect("Stores > Steam renders the Steam launch flags input");
+        .expect("Expanding disclosure reveals the Steam launch flags input");
     assert!(
         input_bounds.right() <= card_bounds.right() + px(1.),
         "Steam launch flags input fits inside Steam folder card"
     );
 
-    // Typing flags and pressing Enter trims and persists to AppSettings.
+    // Typing flags and pressing Enter trims, persists, and shows the count badge.
     vcx.update(|window, cx| {
         let input = view.read(cx).steam_client_args_input().clone();
         input.update(cx, |state, cx| {
-            state.set_value("  -steamchina  ", window, cx);
+            state.set_value("  -nochatui  ", window, cx);
             cx.emit(gpui_kit::component::input::InputEvent::PressEnter {
                 secondary: false,
                 shift: false,
@@ -4516,7 +4551,14 @@ fn steam_detail_edits_and_clears_steam_client_args(cx: &mut TestAppContext) {
     wait_for_settings_model(
         &mut vcx,
         "PressEnter commits trimmed steam_client_args",
-        |app| app.steam_client_args == "-steamchina",
+        |app| app.steam_client_args == "-nochatui",
+    );
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("steam-client-args-active-badge").is_some(),
+        "Active flag count badge appears when launch flags are set"
     );
     assert_eq!(
         cx.update(|cx| {
@@ -4526,11 +4568,11 @@ fn steam_detail_edits_and_clears_steam_client_args(cx: &mut TestAppContext) {
                 .steam_client_args
                 .clone()
         }),
-        "-steamchina"
+        "-nochatui"
     );
 
-    // Clearing the field via the clear button path (`clean`) emits Change and
-    // persists immediately without requiring blur.
+    // Clearing the field via the clear button path (`clean`) emits Change,
+    // persists immediately without requiring blur, and hides the count badge.
     vcx.update(|window, cx| {
         let input = view.read(cx).steam_client_args_input().clone();
         input.update(cx, |state, cx| {
@@ -4541,6 +4583,13 @@ fn steam_detail_edits_and_clears_steam_client_args(cx: &mut TestAppContext) {
         &mut vcx,
         "clearing steam_client_args persists immediately",
         |app| app.steam_client_args.is_empty(),
+    );
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("steam-client-args-active-badge").is_none(),
+        "Active flag count badge hides when launch flags are cleared"
     );
     assert!(cx.update(|cx| {
         irori_ui::backend(cx)

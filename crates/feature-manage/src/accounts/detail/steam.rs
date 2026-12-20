@@ -5,6 +5,8 @@ use std::time::Duration;
 use gpui_kit::{App, Focusable as _};
 use irori_ui::backend;
 use irori_ui::components::Pill;
+use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::surface::hover_wash;
 
 use crate::common::{
     capsule_input, info_tip, notify_error, notify_info, notify_success, notify_warning,
@@ -109,10 +111,27 @@ impl AccountsView {
 
     fn render_steam_launch_controls(
         &self,
-        silent_launch: bool,
+        app: &irori_core::AppSettings,
         window: &Window,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let hover_bg = hover_wash(cx);
+        let flag_count = irori_core::process::split_args(&app.steam_client_args).len();
+        let active_badge = match flag_count {
+            0 => None,
+            1 => Some(t("manage.steam.client_args.active_one")),
+            n => Some(t_args(
+                "manage.steam.client_args.active_other",
+                &[("count", &n.to_string())],
+            )),
+        };
+        let chevron = if self.steam_flags_open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        };
+
         v_flex()
             .w_full()
             .gap_3()
@@ -122,7 +141,7 @@ impl AccountsView {
                     t("manage.steam.silent_launch.title"),
                     t("manage.steam.silent_launch.tip"),
                 ),
-                silent_launch,
+                app.steam_silent_launch,
                 (true, true),
                 Box::new(|val, _, cx| {
                     let on = *val;
@@ -132,32 +151,84 @@ impl AccountsView {
                 }),
                 cx,
             ))
+            .child(toggle_row(
+                ("steam-china-switch", "steam-china-tip"),
+                (t("manage.steam.china.title"), t("manage.steam.china.tip")),
+                app.steam_china,
+                (true, true),
+                Box::new(|val, _, cx| {
+                    let on = *val;
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.steam_china = on);
+                    });
+                }),
+                cx,
+            ))
             .child(
-                inner_box(cx).px_3p5().py_3().child(
-                    v_flex()
-                        .w_full()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
+                inner_box(cx)
+                    .child(
+                        h_flex()
+                            .id("steam-client-args-toggle")
+                            .debug_selector(|| "steam-client-args-toggle".into())
+                            .keyboard_focusable(cx)
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_3p5()
+                            .py_2p5()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.steam_flags_open = !this.steam_flags_open;
+                                cx.notify();
+                            }))
+                            .child(
+                                h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        Icon::new(chevron)
+                                            .xsmall()
+                                            .text_color(c.muted)
+                                            .flex_shrink_0(),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_medium()
+                                            .text_color(c.muted)
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(t("manage.steam.client_args.title")),
+                                    )
+                                    .child(info_tip(
+                                        "steam-client-args-tip",
+                                        t("manage.steam.client_args.tip"),
+                                        cx,
+                                    )),
+                            )
+                            .when_some(active_badge, |row, label| {
+                                row.child(
                                     div()
-                                        .text_xs()
-                                        .font_medium()
-                                        .child(t("manage.steam.client_args.title")),
+                                        .id("steam-client-args-active-badge")
+                                        .debug_selector(|| "steam-client-args-active-badge".into())
+                                        .flex_shrink_0()
+                                        .child(Pill::neutral(label)),
                                 )
-                                .child(info_tip(
-                                    "steam-client-args-tip",
-                                    t("manage.steam.client_args.tip"),
-                                    cx,
-                                )),
-                        )
-                        .child(
+                            }),
+                    )
+                    .when(self.steam_flags_open, |box_el| {
+                        box_el.child(
                             div()
                                 .id("steam-client-args-input")
                                 .debug_selector(|| "steam-client-args-input".into())
                                 .w_full()
+                                .px_3p5()
+                                .pb_3()
+                                .pt_1()
                                 .child(capsule_input(
                                     &self.steam_client_args,
                                     None,
@@ -166,8 +237,8 @@ impl AccountsView {
                                     window,
                                     cx,
                                 )),
-                        ),
-                ),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -406,7 +477,7 @@ impl AccountsView {
                 None,
                 cx,
             ))
-            .child(self.render_steam_launch_controls(app.steam_silent_launch, window, cx));
+            .child(self.render_steam_launch_controls(app, window, cx));
 
         let local_count_label = found.then(|| match card_data.installed {
             1 => t("manage.accounts.installed_one"),

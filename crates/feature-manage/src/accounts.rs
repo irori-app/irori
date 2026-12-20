@@ -94,6 +94,7 @@ pub struct AccountsView {
     romm_detail: Entity<romm_detail::RommDetailPanel>,
     steam_client_args: Entity<InputState>,
     steam_client_args_debounce: Option<Task<()>>,
+    steam_flags_open: bool,
     xbox_market: Entity<InputState>,
     #[cfg(target_os = "linux")]
     xbox_live: irori_launchers::XboxAccountStatus,
@@ -225,6 +226,7 @@ impl AccountsView {
             romm_detail,
             steam_client_args,
             steam_client_args_debounce: None,
+            steam_flags_open: false,
             xbox_market,
             #[cfg(target_os = "linux")]
             xbox_live: irori_launchers::XboxAccountStatus::default(),
