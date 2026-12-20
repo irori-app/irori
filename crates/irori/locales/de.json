@@ -22,6 +22,8 @@
   "shell.palette.detail_rows_keywords": "details zeilen felder ausblenden anzeigen info bereich",
   "shell.palette.captures_folder": "Screenshot-Ordner von {title} öffnen",
   "shell.palette.captures_folder_keywords": "screenshots aufnahmen clips bilder ordner album",
+  "shell.palette.game_music": "Musik von {title}",
+  "shell.palette.game_music_keywords": "musik songs soundtrack ost hinzufügen",
   "shell.palette.link_picked": "{count} ausgewählte Spiele auf Steam über den Titel finden",
   "shell.palette.refresh_picked": "Details von {count} ausgewählten Spielen neu abrufen",
   "shell.palette.refresh_picked_keywords": "details metadaten aktualisieren abrufen igdb wiki neu",

@@ -131,6 +131,7 @@ pub(crate) enum PaletteTarget {
     EditActions(GameId),
     SteamLink(GameId),
     GameLinks(GameId),
+    GameMusic(GameId),
     DetailRows,
     EditPlaytime(GameId),
     InstallCopy(GameId),

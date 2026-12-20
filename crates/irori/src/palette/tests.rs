@@ -812,7 +812,7 @@ fn games_of_other_stores_offer_a_steam_link_in_their_level() {
 }
 
 #[test]
-fn every_game_offers_its_links_in_its_level() {
+fn every_game_offers_its_links_and_music_in_its_level() {
     for runner in [Runner::Gog, Runner::Steam, Runner::Emulation] {
         let g = GameInfo {
             runner: Some(runner),
@@ -820,10 +820,15 @@ fn every_game_offers_its_links_in_its_level() {
             title: "Hades".into(),
             ..Default::default()
         };
+        let rows = game::level_rows(&g, &game::GameFacts::default());
         assert!(
-            game::level_rows(&g, &game::GameFacts::default())
-                .into_iter()
+            rows.iter()
                 .any(|(_, target)| matches!(target, PaletteTarget::GameLinks(_))),
+            "{runner:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|(_, target)| matches!(target, PaletteTarget::GameMusic(_))),
             "{runner:?}"
         );
     }

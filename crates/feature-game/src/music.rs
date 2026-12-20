@@ -1,4 +1,7 @@
-//! A game's own music on its page (`irori_services::music`).
+//! A game's own music on its page (`irori_services::music`): its folder,
+//! and the "Music…" dialog to manage its songs ([`dialog`]).
+
+mod dialog;
 
 use gpui_kit::{App, Window};
 use irori_core::GameId;
@@ -6,6 +9,7 @@ use irori_ui::backend;
 use irori_ui::i18n::t;
 
 use crate::ops;
+pub use dialog::open_music_dialog;
 
 /// Open the game's music folder, creating it the first time so the user
 /// has somewhere to drop the songs.

@@ -119,14 +119,28 @@ fn write_main(folder: &Path, main: Option<String>) -> Result<()> {
 }
 
 /// Copy the songs among `sources` into `folder` (created if needed),
-/// leaving the originals where they are. A name already taken gets a
-/// number: "Theme (2).mp3". Songs already in `folder` are left alone.
-/// Answers how many were copied.
+/// leaving the originals where they are. A folder among `sources` gives
+/// the songs directly inside it, not its subfolders, so dropping a large
+/// folder by mistake copies little. A name already taken gets a number:
+/// "Theme (2).mp3". Songs already in `folder` are left alone. Answers how
+/// many were copied.
 pub fn add(folder: &Path, sources: &[PathBuf]) -> Result<usize> {
     std::fs::create_dir_all(folder)
         .with_context(|| format!("couldn't create {}", folder.display()))?;
+    let songs: Vec<PathBuf> = sources
+        .iter()
+        .flat_map(|source| {
+            if source.is_dir() {
+                songs_in(source)
+            } else if is_song(source) {
+                vec![source.clone()]
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
     let mut copied = 0;
-    for source in sources.iter().filter(|p| is_song(p)) {
+    for source in &songs {
         if source.parent() == Some(folder) {
             continue;
         }
@@ -270,6 +284,21 @@ mod tests {
             source.path().join("Theme.mp3").exists(),
             "the original stays"
         );
+    }
+
+    #[test]
+    fn a_folder_adds_the_songs_directly_inside_it() {
+        let source = tempfile::tempdir().unwrap();
+        touch(source.path(), &["a.mp3", "b.flac", "cover.jpg"]);
+        let disc2 = source.path().join("Disc 2");
+        std::fs::create_dir(&disc2).unwrap();
+        touch(&disc2, &["c.mp3"]);
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(
+            add(folder.path(), &[source.path().to_path_buf()]).unwrap(),
+            2
+        );
+        assert_eq!(names(folder.path()), ["a.mp3", "b.flac"]);
     }
 
     #[test]

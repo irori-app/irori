@@ -22,6 +22,8 @@
   "shell.palette.detail_rows_keywords": "detaljer rader fält dölj visa info panel",
   "shell.palette.captures_folder": "Öppna mappen med skärmbilder från {title}",
   "shell.palette.captures_folder_keywords": "skärmbilder inspelningar klipp bilder mapp album",
+  "shell.palette.game_music": "Musik för {title}",
+  "shell.palette.game_music_keywords": "musik låtar soundtrack ost lägg till",
   "shell.palette.link_picked": "Hitta {count} valda spel på Steam via titeln",
   "shell.palette.refresh_picked": "Hämta detaljerna igen för {count} valda spel",
   "shell.palette.refresh_picked_keywords": "detaljer metadata uppdatera hämta igdb wiki igen",

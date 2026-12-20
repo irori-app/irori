@@ -119,6 +119,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_game::open_steam_link_dialog(id, w, cx)
         }),
         P::GameLinks(id) => window.defer(cx, move |w, cx| irori_game::open_links_dialog(id, w, cx)),
+        P::GameMusic(id) => window.defer(cx, move |w, cx| irori_game::open_music_dialog(id, w, cx)),
         P::DetailRows => window.defer(cx, irori_game::open_detail_rows_dialog),
         P::EditPlaytime(id) => {
             window.defer(cx, move |w, cx| irori_game::open_playtime_dialog(id, w, cx))

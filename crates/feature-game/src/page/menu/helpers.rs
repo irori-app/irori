@@ -194,6 +194,12 @@ pub(super) fn push_common_edit_items(
         crate::links::open_links_dialog,
     );
     b.push_owned(
+        true,
+        "game.menu.music",
+        IconName::Music,
+        crate::music::open_music_dialog,
+    );
+    b.push_owned(
         !matches!(id.runner, Runner::Steam | Runner::Emulation),
         "game.menu.steam_link",
         IconName::Link,

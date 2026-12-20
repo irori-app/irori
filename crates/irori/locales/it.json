@@ -22,6 +22,8 @@
   "shell.palette.detail_rows_keywords": "dettagli righe campi nascondi mostra info pannello",
   "shell.palette.captures_folder": "Apri la cartella degli screenshot di {title}",
   "shell.palette.captures_folder_keywords": "screenshot catture clip immagini cartella album",
+  "shell.palette.game_music": "Musica di {title}",
+  "shell.palette.game_music_keywords": "musica brani colonna sonora ost aggiungi",
   "shell.palette.link_picked": "Trova {count} giochi scelti su Steam per titolo",
   "shell.palette.refresh_picked": "Recupera di nuovo i dettagli di {count} giochi scelti",
   "shell.palette.refresh_picked_keywords": "dettagli metadati aggiorna recupera igdb wiki",

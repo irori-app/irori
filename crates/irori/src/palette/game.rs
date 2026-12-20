@@ -297,6 +297,13 @@ pub(super) fn level_rows(game: &GameInfo, facts: &GameFacts) -> Vec<(Entry, Pale
     );
     add(
         &mut out,
+        "shell.palette.game_music",
+        "shell.palette.game_music_keywords",
+        I::Music,
+        P::GameMusic(id.clone()),
+    );
+    add(
+        &mut out,
         "shell.palette.edit_metadata",
         "shell.palette.edit_metadata_keywords",
         I::Tags,

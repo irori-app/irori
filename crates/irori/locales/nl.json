@@ -22,6 +22,8 @@
   "shell.palette.detail_rows_keywords": "details rijen velden verbergen tonen info paneel",
   "shell.palette.captures_folder": "Map met schermafbeeldingen van {title} openen",
   "shell.palette.captures_folder_keywords": "schermafbeeldingen opnames clips afbeeldingen map album",
+  "shell.palette.game_music": "Muziek van {title}",
+  "shell.palette.game_music_keywords": "muziek nummers soundtrack ost toevoegen",
   "shell.palette.link_picked": "{count} gekozen spellen op Steam vinden op titel",
   "shell.palette.refresh_picked": "Gegevens van {count} gekozen spellen opnieuw ophalen",
   "shell.palette.refresh_picked_keywords": "gegevens metadata vernieuwen ophalen igdb wiki opnieuw",

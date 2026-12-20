@@ -22,6 +22,8 @@
   "shell.palette.detail_rows_keywords": "detalhes linhas campos ocultar mostrar informação painel",
   "shell.palette.captures_folder": "Abrir a pasta de capturas de {title}",
   "shell.palette.captures_folder_keywords": "capturas clipes imagens pasta álbum",
+  "shell.palette.game_music": "Música de {title}",
+  "shell.palette.game_music_keywords": "música faixas trilha sonora ost adicionar",
   "shell.palette.link_picked": "Encontrar {count} jogos escolhidos na Steam pelo título",
   "shell.palette.refresh_picked": "Buscar de novo os detalhes de {count} jogos escolhidos",
   "shell.palette.refresh_picked_keywords": "detalhes metadados atualizar buscar igdb wiki",
