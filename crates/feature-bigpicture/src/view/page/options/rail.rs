@@ -49,9 +49,14 @@ fn perf_flags(
                 s.optiscaler_enabled == Some(true)
             }
     });
+    let opti_anr_fg = view
+        .perf_studio
+        .as_ref()
+        .is_some_and(|s| s.optiscaler_anr_fg);
     let fg_out = snap.optiscaler.fg_output.trim();
     let optifg_active = opti_active
-        && (snap.optiscaler.force_mlfg_rdna3
+        && (opti_anr_fg
+            || snap.optiscaler.force_mlfg_rdna3
             || (!fg_out.is_empty()
                 && !fg_out.eq_ignore_ascii_case("auto")
                 && !fg_out.eq_ignore_ascii_case("nofg")));

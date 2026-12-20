@@ -39,6 +39,7 @@ impl BigPictureView {
             st.optiscaler_installed = None;
             st.optiscaler_enabled = None;
             st.optiscaler_version = None;
+            st.optiscaler_anr_fg = false;
             st.optiscaler_unmanaged = None;
             st.steam_extras = Default::default();
             st.steam_probe = None;
@@ -99,6 +100,9 @@ impl BigPictureView {
                     st.optiscaler_installed = Some(manifest.is_some());
                     st.optiscaler_enabled = Some(manifest.is_some_and(|m| m.enabled));
                     st.optiscaler_version = manifest.map(|m| SharedString::from(m.version.clone()));
+                    st.optiscaler_anr_fg = manifest
+                        .and_then(|m| m.optiscaler.as_ref())
+                        .is_some_and(|c| c.enable_anr_fg);
                     st.optiscaler_unmanaged = unmanaged;
                     st.steam_extras = extras;
                     this.recompute_steam_sync_status(cx);

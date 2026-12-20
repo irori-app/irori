@@ -450,6 +450,7 @@ pub fn low_latency_brand(raw: &str) -> Option<&'static str> {
 pub fn fg_input_brand(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "dlssg" => Some("DLSS-G"),
+        "nvngxfg" => Some("NvngxFG"),
         "fsrfg" => Some("FSR FG"),
         "xefg" => Some("XeFG"),
         "nukems" => Some("Nukems"),

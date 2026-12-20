@@ -149,6 +149,19 @@ fn optiscaler_panel_renders_lanes_switches_on_click_and_shows_save_bar(cx: &mut 
         panel.update(cx, |p, cx| p.clear_busy_for_test(cx));
     });
     draw_twice(&mut vcx);
+
+    // Enabling ANR FG surfaces its max-multiplier controls and keeps the save bar visible.
+    if !cfg!(target_os = "macos") {
+        vcx.update(|_, cx| {
+            panel.update(cx, |p, cx| p.set_anr_fg_for_test(true, cx));
+        });
+        draw_twice(&mut vcx);
+        assert!(
+            vcx.debug_bounds("optiscaler-anr-max-auto").is_some(),
+            "ANR FG max-multiplier chips should render when ANR FG is enabled"
+        );
+        assert!(vcx.debug_bounds("optiscaler-save-bar").is_some());
+    }
 }
 
 #[gpui_kit::test]
@@ -253,6 +266,24 @@ fn frame_gen_mako_fixed_adaptive_and_conflict_banner(cx: &mut TestAppContext) {
             .debug_bounds("fg-optifg-conflict")
             .expect("fg-optifg-conflict banner");
         assert_bounds_in_viewport("fg-optifg-conflict", conflict, 1280., 800.);
+
+        // Pair with an active ANR FG manifest (fg_output = Auto) -> conflict banner must also appear.
+        let anr_cfg = OptiscalerConfig {
+            enable_anr_fg: true,
+            ..Default::default()
+        };
+        let anr_status = OptiscalerStatus {
+            manifest: Some(sample_optiscaler_manifest(anr_cfg, true)),
+            ..Default::default()
+        };
+        vcx.update(|window, cx| {
+            opti.update(cx, |o, cx| o.set_status_for_test(anr_status, window, cx));
+        });
+        draw_twice(&mut vcx);
+        let anr_conflict = vcx
+            .debug_bounds("fg-optifg-conflict")
+            .expect("fg-optifg-conflict banner for ANR FG");
+        assert_bounds_in_viewport("fg-optifg-conflict", anr_conflict, 1280., 800.);
 
         // Turning off Frame Gen clears sidebar dot and conflict banner.
         let none_tile = vcx.debug_bounds("fg-method-none").unwrap();

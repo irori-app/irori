@@ -180,6 +180,7 @@ fn optiscaler_steps_have_localized_text() {
         Step::DownloadingOptiscaler,
         Step::DownloadingFakenvapi,
         Step::DownloadingOptipatcher,
+        Step::DownloadingAnrFg,
     ] {
         let text = step_text(step);
         assert!(!text.is_empty(), "{step:?} returned empty text");
@@ -228,6 +229,14 @@ fn optiscaler_and_replay_route_ids_open_dedicated_sections() {
         Some((crate::game_view::GameSection::OptiScaler, None))
     );
     assert_eq!(
+        crate::game_view::GameSection::parse_route("anr"),
+        Some((crate::game_view::GameSection::OptiScaler, None))
+    );
+    assert_eq!(
+        crate::game_view::GameSection::parse_route("apex"),
+        Some((crate::game_view::GameSection::OptiScaler, None))
+    );
+    assert_eq!(
         crate::game_view::GameSection::parse_route("frame-gen"),
         Some((crate::game_view::GameSection::FrameGen, None))
     );
@@ -258,9 +267,17 @@ fn pending_change_count_and_setup_summary_track_revamp_fields() {
     assert_eq!(pending_change_count(&status, &edited, None), 3);
 
     edited.enable_optipatcher = true;
+    edited.enable_anr_fg = true;
+    edited.anr_fg_version = Some("FG-V.B20".into());
     let summary = setup_summary(&edited, None);
     assert!(summary.contains("dxgi.dll"), "{summary}");
     assert!(summary.contains("OptiPatcher"), "{summary}");
+    assert!(summary.contains("ANR FG"), "{summary}");
+
+    // Installer-managed `anr_fg_version` metadata alone must not trigger unsaved state.
+    let mut version_only = base.clone();
+    version_only.anr_fg_version = Some("FG-V.B20".into());
+    assert_eq!(pending_change_count(&status, &version_only, None), 0);
 }
 
 #[test]

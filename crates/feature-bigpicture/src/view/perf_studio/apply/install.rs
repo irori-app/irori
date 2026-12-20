@@ -248,6 +248,10 @@ impl BigPictureView {
                     st.optiscaler_installed = Some(true);
                     st.optiscaler_enabled = Some(manifest.enabled);
                     st.optiscaler_version = Some(SharedString::from(manifest.version.clone()));
+                    st.optiscaler_anr_fg = manifest
+                        .optiscaler
+                        .as_ref()
+                        .is_some_and(|c| c.enable_anr_fg);
                     st.optiscaler_unmanaged = None;
                     st.set_toast(
                         t_args(
@@ -309,6 +313,7 @@ impl BigPictureView {
                 Ok(report) => {
                     st.optiscaler_installed = Some(false);
                     st.optiscaler_enabled = Some(false);
+                    st.optiscaler_anr_fg = false;
                     st.set_toast(
                         t_args(
                             "bigpicture.perf.pack_uninstalled",

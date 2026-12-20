@@ -85,7 +85,9 @@ impl GameSection {
             "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => {
                 (GameSection::PerformanceHud, None)
             }
-            "optiscaler" | "upscaling" | "upscaling-frame-gen" => (GameSection::OptiScaler, None),
+            "optiscaler" | "upscaling" | "upscaling-frame-gen" | "anr" | "apex" => {
+                (GameSection::OptiScaler, None)
+            }
             "frame-gen" | "frame-generation" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
                 (GameSection::FrameGen, None)
             }

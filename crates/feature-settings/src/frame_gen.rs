@@ -22,7 +22,6 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::{AfmfSettings, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings};
-use irori_reshade::FgOutput;
 use irori_runtime::frame_gen_install::{FrameGenTool, install_frame_gen_layer};
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
@@ -89,9 +88,9 @@ impl FrameGenPanel {
         self
     }
 
-    pub(super) fn optiscaler_fg_conflict(&self, method: Method, cx: &App) -> Option<FgOutput> {
+    pub(super) fn optiscaler_fg_conflict(&self, method: Method, cx: &App) -> Option<SharedString> {
         (method != Method::Off)
-            .then(|| self.optiscaler.as_ref()?.read(cx).active_fg_output())
+            .then(|| self.optiscaler.as_ref()?.read(cx).active_fg_display())
             .flatten()
     }
 

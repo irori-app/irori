@@ -47,12 +47,23 @@ pub const FAKENVAPI_RELEASE_URL: &str =
 /// Official GitHub API endpoint for the latest OptiPatcher release.
 pub const OPTIPATCHER_RELEASE_URL: &str =
     "https://api.github.com/repos/optiscaler/OptiPatcher/releases/latest";
+/// Official GitHub API endpoint for Apex Neural Rendering (ANR) releases.
+/// Lists recent releases rather than `/releases/latest` so non-FG releases
+/// (such as `nr-record` or future SR/RR packages) do not shadow ANR FG.
+pub const ANR_FG_RELEASES_URL: &str =
+    "https://api.github.com/repos/apex-compute/ANR/releases?per_page=10";
 
 /// Minimum TTL before revalidating a cached GitHub release response (15 minutes).
 pub const CATALOG_TTL: Duration = Duration::from_secs(15 * 60);
 
 /// Relative install path for OptiPatcher inside the game directory.
 pub const OPTIPATCHER_REL_PATH: &str = "plugins/OptiPatcher.asi";
+/// Custom provider folder name expected by OptiScaler's `FGNvngxReplacement`.
+pub const ANR_FG_PROVIDER_NAME: &str = "Apex Neural Rendering FG";
+/// Relative path to ANR FG's DLL inside its custom provider folder.
+pub const ANR_FG_DLL_REL: &str = "dlssg/nvngx_dlssg.dll";
+/// Relative path to ANR FG's INI inside its custom provider folder.
+pub const ANR_FG_INI_REL: &str = "dlssg/nr_fg.ini";
 
 /// Bounds on extracted archive contents to prevent decompression bombs.
 const MAX_ARCHIVE_FILES: usize = 2048;
@@ -242,6 +253,7 @@ pub enum FgInput {
     Auto,
     NoFg,
     Dlssg,
+    NvngxFg,
     FsrFg,
     XeFg,
     Nukems,
@@ -252,6 +264,7 @@ impl FgInput {
         FgInput::Auto,
         FgInput::NoFg,
         FgInput::Dlssg,
+        FgInput::NvngxFg,
         FgInput::FsrFg,
         FgInput::XeFg,
         FgInput::Nukems,
@@ -262,6 +275,7 @@ impl FgInput {
             FgInput::Auto => "auto",
             FgInput::NoFg => "nofg",
             FgInput::Dlssg => "dlssg",
+            FgInput::NvngxFg => "nvngxfg",
             FgInput::FsrFg => "fsrfg",
             FgInput::XeFg => "xefg",
             FgInput::Nukems => "nukems",
@@ -273,6 +287,7 @@ impl FgInput {
             "auto" => Some(FgInput::Auto),
             "nofg" => Some(FgInput::NoFg),
             "dlssg" => Some(FgInput::Dlssg),
+            "nvngxfg" => Some(FgInput::NvngxFg),
             "fsrfg" => Some(FgInput::FsrFg),
             "xefg" => Some(FgInput::XeFg),
             "nukems" => Some(FgInput::Nukems),
@@ -365,6 +380,17 @@ pub struct OptiscalerConfig {
     pub low_latency_output: LowLatencyOutput,
     /// `[FSR] Fsr4GpuSupport` override (`Auto`, `Fp8`, `Int8`, `Int8Lite`).
     pub fsr4_gpu_mode: Fsr4GpuMode,
+    /// Install and configure Apex Neural Rendering FG (`custom/Apex Neural Rendering FG`).
+    pub enable_anr_fg: bool,
+    /// Installed ANR FG release tag (e.g. `"FG-V.B20"`), managed by the installer
+    /// for independent update checks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anr_fg_version: Option<String>,
+    /// `nr_fg.ini` `max_generated` override (`0` = package default `5` / up to 6x, or `1..=5`).
+    pub anr_fg_max_generated: u8,
+    /// `nr_fg.ini` `scene_cut` override (`None` = package default on, `Some(true)` = `1`, `Some(false)` = `0`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anr_fg_scene_cut: Option<bool>,
 }
 
 /// Normalize the global default shortcut key from [`irori_core::OptiscalerDefaults`],
@@ -384,6 +410,7 @@ pub struct OptiscalerEndpoints {
     pub nightly: String,
     pub fakenvapi: String,
     pub optipatcher: String,
+    pub anr_fg: String,
     /// Allowed download URL prefixes (ASCII case-insensitive).
     pub allowed_download_prefixes: Vec<String>,
 }
@@ -396,6 +423,7 @@ impl OptiscalerEndpoints {
             nightly: NIGHTLY_RELEASES_URL.into(),
             fakenvapi: FAKENVAPI_RELEASE_URL.into(),
             optipatcher: OPTIPATCHER_RELEASE_URL.into(),
+            anr_fg: ANR_FG_RELEASES_URL.into(),
             allowed_download_prefixes: vec![
                 "https://github.com/".into(),
                 "https://objects.githubusercontent.com/".into(),
@@ -437,6 +465,7 @@ pub struct OptiscalerCatalog {
     pub nightly: Option<OptiscalerRelease>,
     pub fakenvapi: Option<OptiscalerRelease>,
     pub optipatcher: Option<OptiscalerRelease>,
+    pub anr_fg: Option<OptiscalerRelease>,
 }
 
 impl OptiscalerCatalog {
@@ -497,6 +526,19 @@ pub struct OptiscalerInstallResult {
     pub release: OptiscalerRelease,
     pub fakenvapi: Option<OptiscalerRelease>,
     pub optipatcher: Option<OptiscalerRelease>,
+    pub anr_fg: Option<OptiscalerRelease>,
+}
+
+/// Compare an installed ANR FG release tag (e.g. `"FG-V.B20"`) against the latest tag.
+pub fn is_newer_anr_fg_release(installed: Option<&str>, latest: &str) -> bool {
+    let latest = latest.trim();
+    if latest.is_empty() {
+        return false;
+    }
+    match installed.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(cur) => !cur.eq_ignore_ascii_case(latest),
+        None => true,
+    }
 }
 
 /// Compare an installed version tag against the latest release tag for `channel`.
@@ -539,6 +581,7 @@ enum AssetKind {
     Nightly,
     FakeNvapi,
     OptiPatcher,
+    AnrFg,
 }
 
 impl AssetKind {
@@ -548,6 +591,7 @@ impl AssetKind {
             AssetKind::Nightly => "OptiScaler (Nightly)",
             AssetKind::FakeNvapi => "FakeNVAPI",
             AssetKind::OptiPatcher => "OptiPatcher",
+            AssetKind::AnrFg => "ANR FG",
         }
     }
 
@@ -557,6 +601,7 @@ impl AssetKind {
             AssetKind::Nightly => "nightly.json",
             AssetKind::FakeNvapi => "fakenvapi.json",
             AssetKind::OptiPatcher => "optipatcher.json",
+            AssetKind::AnrFg => "anr_fg.json",
         }
     }
 
@@ -603,6 +648,9 @@ impl AssetKind {
                 } else {
                     Some(1)
                 }
+            }
+            AssetKind::AnrFg => {
+                (lower.starts_with("anr-fg-") && lower.ends_with("-addon.zip")).then_some(2)
             }
         }
     }
@@ -728,6 +776,14 @@ pub fn parse_optipatcher_release(
     endpoints: &OptiscalerEndpoints,
 ) -> Result<OptiscalerRelease> {
     parse_release_response(body, AssetKind::OptiPatcher, endpoints)
+}
+
+/// Parse a GitHub release JSON body for Apex Neural Rendering FG (`anr-fg-*-addon.zip`).
+pub fn parse_anr_fg_release(
+    body: &str,
+    endpoints: &OptiscalerEndpoints,
+) -> Result<OptiscalerRelease> {
+    parse_release_response(body, AssetKind::AnrFg, endpoints)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -980,7 +1036,25 @@ pub async fn fetch_optipatcher_release(
     .await
 }
 
-/// Fetch all four official release entries concurrently using the ETag/TTL cache.
+/// Fetch the latest Apex Neural Rendering FG add-on release (using ETag and
+/// 15-minute TTL cache).
+pub async fn fetch_anr_fg_release(
+    endpoints: &OptiscalerEndpoints,
+    cache: &Path,
+    force_refresh: bool,
+) -> Result<OptiscalerRelease> {
+    fetch_release_with_ttl(
+        AssetKind::AnrFg,
+        &endpoints.anr_fg,
+        endpoints,
+        cache,
+        CATALOG_TTL,
+        force_refresh,
+    )
+    .await
+}
+
+/// Fetch all official release entries concurrently using the ETag/TTL cache.
 /// Individual companion failures are logged and left as `None`; fails only if
 /// neither Stable nor Nightly OptiScaler release can be resolved.
 pub async fn fetch_catalog(
@@ -988,11 +1062,12 @@ pub async fn fetch_catalog(
     cache: &Path,
     force_refresh: bool,
 ) -> Result<OptiscalerCatalog> {
-    let (stable, nightly, fakenvapi, optipatcher) = tokio::join!(
+    let (stable, nightly, fakenvapi, optipatcher, anr_fg) = tokio::join!(
         fetch_channel_release(OptiscalerChannel::Stable, endpoints, cache, force_refresh),
         fetch_channel_release(OptiscalerChannel::Nightly, endpoints, cache, force_refresh),
         fetch_fakenvapi_release(endpoints, cache, force_refresh),
         fetch_optipatcher_release(endpoints, cache, force_refresh),
+        fetch_anr_fg_release(endpoints, cache, force_refresh),
     );
     let stable_err = stable.as_ref().err().map(|e| format!("{e:#}"));
     let stable = stable.ok();
@@ -1017,6 +1092,13 @@ pub async fn fetch_catalog(
             None
         }
     };
+    let anr_fg = match anr_fg {
+        Ok(r) => Some(r),
+        Err(e) => {
+            tracing::info!("ANR FG catalog: {e:#}");
+            None
+        }
+    };
     if stable.is_none() && nightly.is_none() {
         bail!(
             "Could not load OptiScaler release catalog: {}",
@@ -1028,6 +1110,7 @@ pub async fn fetch_catalog(
         nightly,
         fakenvapi,
         optipatcher,
+        anr_fg,
     })
 }
 
@@ -1167,10 +1250,114 @@ fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> R
 
 mod ini;
 pub use ini::{
-    Fsr4GpuMode, LowLatencyOutput, patch_fakenvapi_ini, patch_fakenvapi_ini_for_config, patch_ini,
-    patch_optiscaler_ini,
+    Fsr4GpuMode, LowLatencyOutput, patch_anr_fg_ini, patch_fakenvapi_ini,
+    patch_fakenvapi_ini_for_config, patch_flat_ini, patch_ini, patch_optiscaler_ini,
 };
-use ini::{PatchOptions, has_asi_plugins, patch_optiscaler_ini_with_options};
+use ini::{PatchOptions, has_asi_plugins, patch_optiscaler_ini_with_options, read_ini_value};
+
+/// Resolve OptiScaler's relative `custom` providers folder matching upstream
+/// `OptiScaler/dllmain.cpp`:
+/// 1. `[Libraries] OptiDllPath` in `ini_text` when non-empty, not `auto`, and
+///    a safe relative path inside `game_dir`.
+/// 2. `OptiScaler/custom` when `OptiScaler/` is already present or staged.
+/// 3. `custom` beside OptiScaler's proxy DLL otherwise (never creating a brand
+///    new `OptiScaler/` folder that would shift `MainDllPath` away from
+///    `game_dir`).
+pub fn resolve_custom_providers_rel(
+    game_dir: &Path,
+    ini_text: &str,
+    staged_has_optiscaler_dir: bool,
+) -> PathBuf {
+    if let Some(raw) = read_ini_value(ini_text, "Libraries", "OptiDllPath")
+        && !raw.eq_ignore_ascii_case("auto")
+    {
+        let normalized = raw.replace('\\', "/");
+        if let Some(safe) = relative_entry_path(Path::new(&normalized)) {
+            return safe.join("custom");
+        }
+    }
+    if staged_has_optiscaler_dir || game_dir.join("OptiScaler").is_dir() {
+        PathBuf::from("OptiScaler").join("custom")
+    } else {
+        PathBuf::from("custom")
+    }
+}
+
+/// Relative path of ANR FG's `nr_fg.ini` inside `manifest.dir`, if ANR FG is
+/// installed for this manifest.
+pub fn anr_fg_ini_rel_path(manifest: &Manifest) -> Option<PathBuf> {
+    if let Some(rec) = manifest.files.iter().find(|r| {
+        r.path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("nr_fg.ini"))
+            && r.path
+                .components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case(ANR_FG_PROVIDER_NAME))
+    }) {
+        return Some(rec.path.clone());
+    }
+    if !manifest
+        .optiscaler
+        .as_ref()
+        .is_some_and(|cfg| cfg.enable_anr_fg)
+    {
+        return None;
+    }
+    let ini_text = read_small_text(&manifest.dir.join("OptiScaler.ini")).unwrap_or_default();
+    let candidate = resolve_custom_providers_rel(&manifest.dir, &ini_text, false)
+        .join(ANR_FG_PROVIDER_NAME)
+        .join(ANR_FG_INI_REL);
+    manifest.dir.join(&candidate).is_file().then_some(candidate)
+}
+
+struct ExtractedAnrFg {
+    /// `(relative_path_inside_provider_dir, full_staged_path, is_nr_fg_ini)`
+    files: Vec<(PathBuf, PathBuf, bool)>,
+}
+
+fn extract_anr_fg_addon(
+    archive: &Path,
+    stage_dir: &Path,
+    cancel: &CancellationToken,
+) -> Result<ExtractedAnrFg> {
+    extract_archive(archive, stage_dir, cancel)?;
+    let all_files = collect_files(stage_dir)?;
+    let mut files = Vec::new();
+    let mut dll_path: Option<PathBuf> = None;
+
+    for (rel, full) in all_files {
+        let mut comps = rel.components();
+        let Some(first) = comps.next() else {
+            continue;
+        };
+        if !first.as_os_str().eq_ignore_ascii_case(ANR_FG_PROVIDER_NAME) {
+            continue;
+        }
+        let inner: PathBuf = comps.collect();
+        if inner.as_os_str().is_empty() || is_setup_script(&inner) {
+            continue;
+        }
+        let inner_norm = inner.to_string_lossy().replace('\\', "/");
+        if inner_norm.eq_ignore_ascii_case(ANR_FG_DLL_REL) {
+            dll_path = Some(full.clone());
+        }
+        let is_ini = inner_norm.eq_ignore_ascii_case(ANR_FG_INI_REL);
+        files.push((inner, full, is_ini));
+    }
+
+    let dll_src = dll_path.context(
+        "The ANR FG archive does not contain Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll",
+    )?;
+    verify_x64_pe(&dll_src, "ANR FG nvngx_dlssg.dll")?;
+
+    Ok(ExtractedAnrFg { files })
+}
+
+fn is_anr_fg_provider_path(path: &Path) -> bool {
+    path.components()
+        .any(|c| c.as_os_str().eq_ignore_ascii_case(ANR_FG_PROVIDER_NAME))
+}
 
 /// Detect the 64-bit game executable and install folder for OptiScaler.
 /// Blocking.
@@ -1346,24 +1533,22 @@ pub async fn install(
     let optiscaler_archive =
         download_verified_asset(&release, &req.cache, &progress, &cancel).await?;
 
-    let (fakenvapi_rel, fakenvapi_archive) = match req.config.gpu_driver {
-        GpuDriverMode::MesaAuto => {
-            step(Step::DownloadingFakenvapi);
-            let rel = fetch_fakenvapi_release(&req.endpoints, &req.cache, false).await?;
-            let archive = download_verified_asset(&rel, &req.cache, &progress, &cancel).await?;
-            (Some(rel), Some(archive))
-        }
-        GpuDriverMode::Nvidia => (None, None),
-    };
-
-    let (optipatcher_rel, optipatcher_file) = if req.config.enable_optipatcher {
-        step(Step::DownloadingOptipatcher);
-        let rel = fetch_optipatcher_release(&req.endpoints, &req.cache, false).await?;
-        let file = download_verified_asset(&rel, &req.cache, &progress, &cancel).await?;
-        (Some(rel), Some(file))
-    } else {
-        (None, None)
-    };
+    let DownloadedCompanions {
+        fakenvapi_rel,
+        fakenvapi_archive,
+        optipatcher_rel,
+        optipatcher_file,
+        anr_fg_rel,
+        anr_fg_archive,
+    } = download_install_companions(
+        &req.config,
+        &req.endpoints,
+        &req.cache,
+        &step,
+        &progress,
+        &cancel,
+    )
+    .await?;
 
     if cancel.is_cancelled() {
         bail!(irori_runtime::Cancelled);
@@ -1371,22 +1556,27 @@ pub async fn install(
 
     step(Step::Writing);
     let version = release.version.clone();
-    let config = req.config.clone();
+    let mut config = req.config.clone();
+    config.anr_fg_version = anr_fg_rel.as_ref().map(|r| r.version.clone());
     let overwrite_proxy = req.overwrite_proxy;
     let default_shortcut_key = req.default_shortcut_key.clone();
     let journal_path = req.journal.clone();
     let cache = req.cache.clone();
     let cancel_bg = cancel.clone();
-    let mut keep_assets = vec![optiscaler_archive.clone()];
-    if let Some(p) = &fakenvapi_archive {
-        keep_assets.push(p.clone());
-    }
-    if let Some(p) = &optipatcher_file {
-        keep_assets.push(p.clone());
-    }
+    let keep_assets: Vec<PathBuf> = [
+        Some(&optiscaler_archive),
+        fakenvapi_archive.as_ref(),
+        optipatcher_file.as_ref(),
+        anr_fg_archive.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .cloned()
+    .collect();
 
     let pruned_fakenvapi = fakenvapi_rel.is_some();
     let pruned_optipatcher = optipatcher_rel.is_some();
+    let pruned_anr_fg = anr_fg_rel.is_some();
     let manifest = irori_core::task::spawn_blocking(move || -> Result<Manifest> {
         let staging = StagingDir::new(&cache)?;
         let opti_stage = staging.path().join("optiscaler");
@@ -1434,28 +1624,12 @@ pub async fn install(
         // update_staged / apply_staged and only surgically patched for
         // Irori-managed keys ([Plugins] and [fakenvapi]).
         let existing_ini_path = found.dir.join("OptiScaler.ini");
-        let existing_ini_was_modified_or_untracked = if existing_ini_path.is_file() {
-            match &previous_in_dir {
-                Some(prev) => match prev
-                    .files
-                    .iter()
-                    .find(|r| r.path == Path::new("OptiScaler.ini"))
-                {
-                    Some(rec) => {
-                        let unmodified = std::fs::symlink_metadata(&existing_ini_path)
-                            .ok()
-                            .is_some_and(|m| m.is_file() && m.len() == rec.size)
-                            && journal::sha256_file_with_size(&existing_ini_path)
-                                .is_ok_and(|(h, _)| h == rec.sha256);
-                        !unmodified
-                    }
-                    None => true,
-                },
-                None => true,
-            }
-        } else {
-            false
-        };
+        let existing_ini_was_modified_or_untracked = existing_ini_path.is_file()
+            && !is_tracked_unmodified_file(
+                &existing_ini_path,
+                Path::new("OptiScaler.ini"),
+                previous_in_dir.as_ref(),
+            );
         let template_ini = match optiscaler_ini {
             Some(path) => read_small_text(&path)?,
             None => String::new(),
@@ -1484,53 +1658,28 @@ pub async fn install(
             ),
         ];
 
+        let staged_has_optiscaler_dir = extra_files.iter().any(|(rel, _)| {
+            rel.components()
+                .next()
+                .is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("OptiScaler"))
+        });
         for (rel, full) in extra_files {
             staged.push(StagedFile::from_file(rel, full, Existing::Keep));
         }
 
-        let mut installed_nvapi64 = false;
-        if let Some(fake_archive) = fakenvapi_archive {
-            let fake_stage = staging.path().join("fakenvapi");
-            extract_archive(&fake_archive, &fake_stage, &cancel_bg)?;
-            let fake_files = collect_files(&fake_stage)?;
-
-            let picked = fake_files
-                .iter()
-                .find_map(|(rel, full)| {
-                    let name = rel.file_name()?.to_str()?;
-                    if name.eq_ignore_ascii_case("fakenvapi.dll")
-                        || name.eq_ignore_ascii_case("nvapi64.dll")
-                    {
-                        Some((name.to_ascii_lowercase(), full.clone()))
-                    } else {
-                        None
-                    }
-                })
-                .or(bundled_fakenvapi_dll);
-            let (fake_name, fake_src) = picked
-                .context("The FakeNVAPI archive does not contain fakenvapi.dll or nvapi64.dll")?;
-            verify_x64_pe(&fake_src, &fake_name)?;
-            installed_nvapi64 = fake_name.eq_ignore_ascii_case("nvapi64.dll");
-            staged.push(StagedFile::from_file(fake_name, fake_src, Existing::Keep));
-
-            let fake_ini_raw = fake_files
-                .iter()
-                .find(|(rel, _)| {
-                    rel.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.eq_ignore_ascii_case("fakenvapi.ini"))
-                })
-                .map(|(_, full)| read_small_text(full))
-                .or_else(|| bundled_fakenvapi_ini.as_deref().map(read_small_text))
-                .transpose()?
-                .unwrap_or_else(|| "[fakenvapi]\r\n".to_string());
-            let patched_fake_ini = patch_fakenvapi_ini_for_config(&fake_ini_raw, None, &config);
-            staged.push(StagedFile::from_bytes(
-                "fakenvapi.ini",
-                patched_fake_ini.into_bytes(),
-                Existing::Keep,
-            ));
-        }
+        let installed_nvapi64 = if let Some(fake_archive) = fakenvapi_archive {
+            stage_fakenvapi_for_install(
+                &fake_archive,
+                staging.path(),
+                bundled_fakenvapi_dll,
+                bundled_fakenvapi_ini.as_deref(),
+                &config,
+                &cancel_bg,
+                &mut staged,
+            )?
+        } else {
+            false
+        };
 
         if let Some(asi_src) = optipatcher_file {
             verify_x64_pe(&asi_src, "OptiPatcher.asi")?;
@@ -1540,6 +1689,25 @@ pub async fn install(
                 Existing::Keep,
             ));
         }
+
+        let anr_ini_state = if let Some(anr_archive) = anr_fg_archive {
+            stage_anr_fg_for_install(
+                &anr_archive,
+                AnrFgStageCtx {
+                    game_dir: &found.dir,
+                    existing_ini_path: &existing_ini_path,
+                    template_ini: &template_ini,
+                    staged_has_optiscaler_dir,
+                    previous_in_dir: previous_in_dir.as_ref(),
+                    config: &config,
+                    staging_root: staging.path(),
+                    cancel: &cancel_bg,
+                },
+                &mut staged,
+            )?
+        } else {
+            None
+        };
 
         let mut overrides = Vec::new();
         if let Some(stem) = config.proxy_dll.override_stem() {
@@ -1602,12 +1770,21 @@ pub async fn install(
             }
         }
 
+        if let Some((ini_rel, true)) = anr_ini_state {
+            patch_kept_anr_fg_ini(
+                &found.dir.join(ini_rel),
+                previous_in_dir.as_ref().and_then(|p| p.optiscaler.as_ref()),
+                &patch_config,
+            )?;
+        }
+
         prune_cache_assets(
             &cache,
             &journal_path,
             &keep_assets,
             pruned_fakenvapi,
             pruned_optipatcher,
+            pruned_anr_fg,
         );
         Ok(result_manifest)
     })
@@ -1619,6 +1796,7 @@ pub async fn install(
         release,
         fakenvapi: fakenvapi_rel,
         optipatcher: optipatcher_rel,
+        anr_fg: anr_fg_rel,
     })
 }
 
@@ -1668,7 +1846,7 @@ pub async fn reconfigure(
 pub async fn reconfigure_with(
     journal_path: PathBuf,
     mut manifest: Manifest,
-    new_config: OptiscalerConfig,
+    mut new_config: OptiscalerConfig,
     options: OptiscalerReconfigureOptions,
     cache: PathBuf,
     endpoints: OptiscalerEndpoints,
@@ -1682,6 +1860,7 @@ pub async fn reconfigure_with(
     let need_fakenvapi = old_config.gpu_driver != GpuDriverMode::MesaAuto
         && new_config.gpu_driver == GpuDriverMode::MesaAuto;
     let need_optipatcher = !old_config.enable_optipatcher && new_config.enable_optipatcher;
+    let need_anr_fg = !old_config.enable_anr_fg && new_config.enable_anr_fg;
 
     let fakenvapi_archive = if need_fakenvapi {
         if cancel.is_cancelled() {
@@ -1702,6 +1881,22 @@ pub async fn reconfigure_with(
         let rel = fetch_optipatcher_release(&endpoints, &cache, false).await?;
         Some(download_verified_asset(&rel, &cache, &progress, &cancel).await?)
     } else {
+        None
+    };
+
+    let anr_fg_archive = if need_anr_fg {
+        if cancel.is_cancelled() {
+            bail!(irori_runtime::Cancelled);
+        }
+        step(Step::DownloadingAnrFg);
+        let rel = fetch_anr_fg_release(&endpoints, &cache, false).await?;
+        new_config.anr_fg_version = Some(rel.version.clone());
+        Some(download_verified_asset(&rel, &cache, &progress, &cancel).await?)
+    } else if new_config.enable_anr_fg {
+        new_config.anr_fg_version = old_config.anr_fg_version.clone();
+        None
+    } else {
+        new_config.anr_fg_version = None;
         None
     };
 
@@ -1798,6 +1993,7 @@ pub async fn reconfigure_with(
                 options.default_shortcut_key.as_deref(),
                 fakenvapi_archive.as_deref(),
                 optipatcher_file.as_deref(),
+                anr_fg_archive.as_deref(),
                 &cancel_bg,
             )
             .and_then(|()| {
@@ -1817,6 +2013,7 @@ pub async fn reconfigure_with(
                 options.default_shortcut_key.as_deref(),
                 fakenvapi_archive.as_deref(),
                 optipatcher_file.as_deref(),
+                anr_fg_archive.as_deref(),
                 &cancel_bg,
             )?;
             manifest.optiscaler = Some(new_config);
@@ -1842,6 +2039,7 @@ fn apply_reconfigure_companions(
     default_shortcut_key: Option<&str>,
     fakenvapi_archive: Option<&Path>,
     optipatcher_file: Option<&Path>,
+    anr_fg_archive: Option<&Path>,
     cancel: &CancellationToken,
 ) -> Result<()> {
     // 2. FakeNVAPI companion updates.
@@ -1971,7 +2169,12 @@ fn apply_reconfigure_companions(
         }
     }
 
-    // 4. Surgical OptiScaler.ini & fakenvapi.ini patches when INI options changed.
+    // 3b. ANR FG companion toggle.
+    if old_config.enable_anr_fg != new_config.enable_anr_fg {
+        reconfigure_anr_fg_companion(dir, cache, manifest, new_config, anr_fg_archive, cancel)?;
+    }
+
+    // 4. Surgical OptiScaler.ini, fakenvapi.ini, & nr_fg.ini patches when INI options changed.
     if old_config.ini_differs_from(new_config) {
         let _ = patch_tracked_ini_in_place(dir, manifest, Path::new("OptiScaler.ini"), |raw| {
             patch_optiscaler_ini_with_options(
@@ -1992,7 +2195,298 @@ fn apply_reconfigure_companions(
             patch_fakenvapi_ini_for_config(raw, Some(old_config), new_config)
         })?;
     }
+    if old_config.enable_anr_fg
+        && new_config.enable_anr_fg
+        && old_config.anr_fg_ini_differs_from(new_config)
+        && let Some(ini_rel) = anr_fg_ini_rel_path(manifest)
+    {
+        patch_tracked_ini_in_place(dir, manifest, &ini_rel, |raw| {
+            patch_anr_fg_ini(raw, Some(old_config), new_config)
+        })?;
+    }
 
+    Ok(())
+}
+
+struct DownloadedCompanions {
+    fakenvapi_rel: Option<OptiscalerRelease>,
+    fakenvapi_archive: Option<PathBuf>,
+    optipatcher_rel: Option<OptiscalerRelease>,
+    optipatcher_file: Option<PathBuf>,
+    anr_fg_rel: Option<OptiscalerRelease>,
+    anr_fg_archive: Option<PathBuf>,
+}
+
+async fn download_install_companions(
+    config: &OptiscalerConfig,
+    endpoints: &OptiscalerEndpoints,
+    cache: &Path,
+    step: &Arc<dyn Fn(Step) + Send + Sync>,
+    progress: &ProgressSink,
+    cancel: &CancellationToken,
+) -> Result<DownloadedCompanions> {
+    let (fakenvapi_rel, fakenvapi_archive) = match config.gpu_driver {
+        GpuDriverMode::MesaAuto => {
+            step(Step::DownloadingFakenvapi);
+            let rel = fetch_fakenvapi_release(endpoints, cache, false).await?;
+            let archive = download_verified_asset(&rel, cache, progress, cancel).await?;
+            (Some(rel), Some(archive))
+        }
+        GpuDriverMode::Nvidia => (None, None),
+    };
+
+    let (optipatcher_rel, optipatcher_file) = if config.enable_optipatcher {
+        step(Step::DownloadingOptipatcher);
+        let rel = fetch_optipatcher_release(endpoints, cache, false).await?;
+        let file = download_verified_asset(&rel, cache, progress, cancel).await?;
+        (Some(rel), Some(file))
+    } else {
+        (None, None)
+    };
+
+    let (anr_fg_rel, anr_fg_archive) = if config.enable_anr_fg {
+        step(Step::DownloadingAnrFg);
+        let rel = fetch_anr_fg_release(endpoints, cache, false).await?;
+        let archive = download_verified_asset(&rel, cache, progress, cancel).await?;
+        (Some(rel), Some(archive))
+    } else {
+        (None, None)
+    };
+
+    Ok(DownloadedCompanions {
+        fakenvapi_rel,
+        fakenvapi_archive,
+        optipatcher_rel,
+        optipatcher_file,
+        anr_fg_rel,
+        anr_fg_archive,
+    })
+}
+
+fn stage_fakenvapi_for_install(
+    fake_archive: &Path,
+    staging_root: &Path,
+    bundled_dll: Option<(String, PathBuf)>,
+    bundled_ini: Option<&Path>,
+    config: &OptiscalerConfig,
+    cancel: &CancellationToken,
+    staged: &mut Vec<StagedFile>,
+) -> Result<bool> {
+    let fake_stage = staging_root.join("fakenvapi");
+    extract_archive(fake_archive, &fake_stage, cancel)?;
+    let fake_files = collect_files(&fake_stage)?;
+
+    let picked = fake_files
+        .iter()
+        .find_map(|(rel, full)| {
+            let name = rel.file_name()?.to_str()?;
+            if name.eq_ignore_ascii_case("fakenvapi.dll")
+                || name.eq_ignore_ascii_case("nvapi64.dll")
+            {
+                Some((name.to_ascii_lowercase(), full.clone()))
+            } else {
+                None
+            }
+        })
+        .or(bundled_dll);
+    let (fake_name, fake_src) =
+        picked.context("The FakeNVAPI archive does not contain fakenvapi.dll or nvapi64.dll")?;
+    verify_x64_pe(&fake_src, &fake_name)?;
+    let installed_nvapi64 = fake_name.eq_ignore_ascii_case("nvapi64.dll");
+    staged.push(StagedFile::from_file(fake_name, fake_src, Existing::Keep));
+
+    let fake_ini_raw = fake_files
+        .iter()
+        .find(|(rel, _)| {
+            rel.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case("fakenvapi.ini"))
+        })
+        .map(|(_, full)| read_small_text(full))
+        .or_else(|| bundled_ini.map(read_small_text))
+        .transpose()?
+        .unwrap_or_else(|| "[fakenvapi]\r\n".to_string());
+    let patched_fake_ini = patch_fakenvapi_ini_for_config(&fake_ini_raw, None, config);
+    staged.push(StagedFile::from_bytes(
+        "fakenvapi.ini",
+        patched_fake_ini.into_bytes(),
+        Existing::Keep,
+    ));
+    Ok(installed_nvapi64)
+}
+
+struct AnrFgStageCtx<'a> {
+    game_dir: &'a Path,
+    existing_ini_path: &'a Path,
+    template_ini: &'a str,
+    staged_has_optiscaler_dir: bool,
+    previous_in_dir: Option<&'a Manifest>,
+    config: &'a OptiscalerConfig,
+    staging_root: &'a Path,
+    cancel: &'a CancellationToken,
+}
+
+fn stage_anr_fg_for_install(
+    anr_archive: &Path,
+    ctx: AnrFgStageCtx<'_>,
+    staged: &mut Vec<StagedFile>,
+) -> Result<Option<(PathBuf, bool)>> {
+    let ini_for_path = if ctx.existing_ini_path.is_file() {
+        read_small_text(ctx.existing_ini_path).unwrap_or_else(|_| ctx.template_ini.to_string())
+    } else {
+        ctx.template_ini.to_string()
+    };
+    let provider_rel =
+        resolve_custom_providers_rel(ctx.game_dir, &ini_for_path, ctx.staged_has_optiscaler_dir)
+            .join(ANR_FG_PROVIDER_NAME);
+    let anr_stage = ctx.staging_root.join("anr_fg");
+    let extracted = extract_anr_fg_addon(anr_archive, &anr_stage, ctx.cancel)?;
+
+    let mut ini_state: Option<(PathBuf, bool)> = None;
+    for (inner_rel, full_src, is_ini) in extracted.files {
+        let target_rel = provider_rel.join(inner_rel);
+        if is_ini {
+            let target_path = ctx.game_dir.join(&target_rel);
+            let modified_or_untracked = target_path.is_file()
+                && !is_tracked_unmodified_file(&target_path, &target_rel, ctx.previous_in_dir);
+            let raw = read_small_text(&full_src)?;
+            let patched = patch_anr_fg_ini(&raw, None, ctx.config);
+            ini_state = Some((target_rel.clone(), modified_or_untracked));
+            staged.push(StagedFile::from_bytes(
+                target_rel,
+                patched.into_bytes(),
+                Existing::Keep,
+            ));
+        } else {
+            staged.push(StagedFile::from_file(
+                target_rel,
+                full_src,
+                Existing::Overwrite,
+            ));
+        }
+    }
+    Ok(ini_state)
+}
+
+fn is_tracked_unmodified_file(
+    target_path: &Path,
+    target_rel: &Path,
+    previous: Option<&Manifest>,
+) -> bool {
+    let Some(rec) = previous.and_then(|p| p.files.iter().find(|r| r.path == target_rel)) else {
+        return false;
+    };
+    std::fs::symlink_metadata(target_path)
+        .ok()
+        .is_some_and(|m| m.is_file() && m.len() == rec.size)
+        && journal::sha256_file_with_size(target_path).is_ok_and(|(h, _)| h == rec.sha256)
+}
+
+fn patch_kept_anr_fg_ini(
+    anr_ini_path: &Path,
+    prev_cfg: Option<&OptiscalerConfig>,
+    config: &OptiscalerConfig,
+) -> Result<()> {
+    if !anr_ini_path.is_file() {
+        return Ok(());
+    }
+    let current_text = read_small_text(anr_ini_path)?;
+    let patched = patch_anr_fg_ini(&current_text, prev_cfg, config);
+    if patched != current_text {
+        json_store::write_bytes(anr_ini_path, patched.as_bytes())
+            .with_context(|| format!("Could not save {}", anr_ini_path.display()))?;
+    }
+    Ok(())
+}
+
+fn reconfigure_anr_fg_companion(
+    dir: &Path,
+    cache: &Path,
+    manifest: &mut Manifest,
+    new_config: &OptiscalerConfig,
+    anr_fg_archive: Option<&Path>,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    if !new_config.enable_anr_fg {
+        let anr_paths: Vec<PathBuf> = manifest
+            .files
+            .iter()
+            .filter(|r| is_anr_fg_provider_path(&r.path))
+            .map(|r| r.path.clone())
+            .collect();
+        for rel in anr_paths {
+            remove_unmodified_tracked(dir, manifest, &rel);
+        }
+        let mut kept_dirs = Vec::new();
+        for d in manifest.created_dirs.iter().rev() {
+            let still_used = manifest.files.iter().any(|r| r.path.starts_with(d));
+            if still_used {
+                kept_dirs.push(d.clone());
+            } else if let Err(err) = std::fs::remove_dir(dir.join(d)) {
+                tracing::debug!("keeping non-empty directory {}: {err}", d.display());
+            }
+        }
+        kept_dirs.reverse();
+        manifest.created_dirs = kept_dirs;
+        return Ok(());
+    }
+
+    let Some(anr_archive) = anr_fg_archive else {
+        return Ok(());
+    };
+    let ini_text = read_small_text(&dir.join("OptiScaler.ini")).unwrap_or_default();
+    let provider_rel =
+        resolve_custom_providers_rel(dir, &ini_text, false).join(ANR_FG_PROVIDER_NAME);
+    let staging = StagingDir::new(cache)?;
+    let anr_stage = staging.path().join("anr_fg");
+    let extracted = extract_anr_fg_addon(anr_archive, &anr_stage, cancel)?;
+
+    for (inner_rel, src_path, is_ini) in extracted.files {
+        let rel = provider_rel.join(inner_rel);
+        ensure_no_symlinks(dir, &rel)?;
+        let target = dir.join(&rel);
+        if let Some(parent) = rel.parent() {
+            let mut acc = PathBuf::new();
+            for part in parent.components() {
+                acc.push(part);
+                let full = dir.join(&acc);
+                if std::fs::symlink_metadata(&full).is_err() {
+                    std::fs::create_dir(&full)?;
+                    if !manifest.created_dirs.contains(&acc) {
+                        manifest.created_dirs.push(acc.clone());
+                    }
+                }
+            }
+        }
+
+        if is_ini {
+            if std::fs::symlink_metadata(&target).is_err() {
+                let raw = read_small_text(&src_path)?;
+                let patched = patch_anr_fg_ini(&raw, None, new_config);
+                let bytes = patched.into_bytes();
+                let sha256 = journal::sha256_bytes(&bytes);
+                let size = bytes.len() as u64;
+                json_store::write_bytes(&target, &bytes)?;
+                manifest.files.retain(|r| r.path != rel);
+                manifest.files.push(journal::FileRecord {
+                    path: rel,
+                    sha256,
+                    size,
+                });
+            } else {
+                patch_kept_anr_fg_ini(&target, None, new_config)?;
+            }
+        } else {
+            let (sha256, size) = journal::sha256_file_with_size(&src_path)?;
+            journal::copy_file_atomic_pub(&src_path, &target)?;
+            manifest.files.retain(|r| r.path != rel);
+            manifest.files.push(journal::FileRecord {
+                path: rel,
+                sha256,
+                size,
+            });
+        }
+    }
     Ok(())
 }
 
@@ -2093,6 +2587,7 @@ pub fn prune_cache_assets(
     keep_paths: &[PathBuf],
     pruned_fakenvapi: bool,
     pruned_optipatcher: bool,
+    pruned_anr_fg: bool,
 ) {
     let assets_dir = cache.join("assets");
     let Ok(entries) = std::fs::read_dir(&assets_dir) else {
@@ -2109,10 +2604,12 @@ pub fn prune_cache_assets(
         let is_optiscaler = lower.contains("optiscaler");
         let is_fakenvapi = lower.contains("fakenvapi");
         let is_optipatcher = lower.contains("optipatcher");
+        let is_anr_fg = lower.contains("anr-fg-");
 
         let should_prune = (is_optiscaler && !version_in_use(&lower, &in_use_versions))
             || (pruned_fakenvapi && is_fakenvapi)
-            || (pruned_optipatcher && is_optipatcher);
+            || (pruned_optipatcher && is_optipatcher)
+            || (pruned_anr_fg && is_anr_fg);
 
         if should_prune {
             let _ = std::fs::remove_file(&path);

@@ -49,13 +49,24 @@ impl OptiscalerPanel {
             format!("{dx11_label} {dx11_str}").into()
         };
 
-        let fg_value = fg_output_display(self.config.fg_output);
-        let fg_detail: SharedString = format!(
-            "{} {}",
-            t("settings.optiscaler.fg_input.label"),
-            fg_input_label(self.config.fg_input)
-        )
-        .into();
+        let (fg_value, fg_detail): (SharedString, SharedString) = if self.config.enable_anr_fg {
+            let mult = anr_max_gen_multiplier(self.config.anr_fg_max_generated);
+            let detail = match self.config.anr_fg_version.as_deref() {
+                Some(ver) if !ver.is_empty() => format!("DLSS-G · {mult}× · {ver}"),
+                _ => format!("DLSS-G · {mult}×"),
+            };
+            (SharedString::new_static("ANR FG"), detail.into())
+        } else {
+            (
+                fg_output_display(self.config.fg_output),
+                format!(
+                    "{} {}",
+                    t("settings.optiscaler.fg_input.label"),
+                    fg_input_label(self.config.fg_input)
+                )
+                .into(),
+            )
+        };
 
         let eff_ll = self.config.effective_low_latency();
         let reflex_lbl = t("settings.optiscaler.reflex.label");

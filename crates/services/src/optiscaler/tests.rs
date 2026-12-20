@@ -663,3 +663,128 @@ fn install_params_from_defaults_preserves_channel_and_overwrite_flag() {
     assert!(params.config.force_mlfg_rdna3);
     assert!(params.overwrite_proxy);
 }
+
+#[test]
+fn anr_fg_update_available_triggers_even_when_optiscaler_version_matches() {
+    let manifest = optiscaler_manifest(
+        OptiscalerConfig {
+            channel: OptiscalerChannel::Nightly,
+            enable_anr_fg: true,
+            anr_fg_version: Some("FG-V.B19".into()),
+            ..Default::default()
+        },
+        &["dxgi"],
+    );
+    let status = OptiscalerStatus {
+        manifest: Some(manifest),
+        channel: OptiscalerChannel::Nightly,
+        latest: Some(OptiscalerRelease {
+            version: "v0.7.7".into(),
+            asset_name: "OptiScaler.7z".into(),
+            download_url: "https://github.com/optiscaler/OptiScaler-nightly/releases/download/v0.7.7/OptiScaler.7z".into(),
+            sha256: "a".repeat(64),
+            size: 100,
+            published_at: "2026-12-20".into(),
+        }),
+        latest_anr_fg: Some(OptiscalerRelease {
+            version: "FG-V.B20".into(),
+            asset_name: "anr-fg-V.B20-addon.zip".into(),
+            download_url: "https://github.com/apex-compute/ANR/releases/download/FG-V.B20/anr-fg-V.B20-addon.zip".into(),
+            sha256: "b".repeat(64),
+            size: 100,
+            published_at: "2026-11-19".into(),
+        }),
+        ..Default::default()
+    };
+    assert!(!status.optiscaler_update_available());
+    assert!(status.anr_fg_update_available());
+    assert!(status.update_available());
+}
+
+#[test]
+fn sync_installed_optiscaler_defaults_preserves_anr_fg_pipeline() {
+    use irori_core::{GameInfo, InstallPlatform, InstalledInfo, Runner};
+    use irori_reshade::journal::{Existing, Planned};
+
+    crate::tests::isolate_paths();
+    let dir = tempfile::tempdir().unwrap();
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "optiscaler-anr-sync".into(),
+            title: "OptiScaler ANR Sync".into(),
+            is_installed: true,
+            install: Some(InstalledInfo {
+                install_path: dir.path().display().to_string(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let id = game.id();
+    let store: irori_core::DynStore = Arc::new(crate::tests::PlayStore {
+        game,
+        command: irori_core::process::CommandSpec::new("true"),
+        saves_fail: false,
+    });
+    let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
+    let rt = b.runtime();
+
+    let cfg = OptiscalerConfig {
+        channel: OptiscalerChannel::Nightly,
+        gpu_driver: GpuDriverMode::Nvidia,
+        proxy_dll: ProxyDll::Dxgi,
+        enable_anr_fg: true,
+        anr_fg_version: Some("FG-V.B20".into()),
+        fg_input: irori_reshade::FgInput::NvngxFg,
+        fg_output: irori_reshade::FgOutput::Auto,
+        ..Default::default()
+    };
+    let mut base = optiscaler_manifest(cfg, &["dxgi"]);
+    base.dir = dir.path().to_path_buf();
+    base.exe = dir.path().join("Game.exe");
+    let ini = b"[FrameGen]\r\nFGInput=nvngxfg\r\nFGNvngxReplacement=Apex Neural Rendering FG\r\nDisableHudless=false\r\n[Upscalers]\r\nDx12Upscaler=auto\r\n";
+    journal::apply(
+        &GraphicsMod::Optiscaler.journal_path(&id),
+        base,
+        vec![
+            Planned::new("dxgi.dll", b"optiscaler".to_vec(), Existing::Refuse),
+            Planned::new("OptiScaler.ini", ini.to_vec(), Existing::Refuse),
+        ],
+        &|| false,
+    )
+    .unwrap();
+
+    // Big Picture syncs defaults with fg_input="auto", fg_output="auto", dx12_upscaler="xess".
+    let defaults = irori_core::OptiscalerDefaults {
+        dx12_upscaler: "xess".into(),
+        fg_input: "auto".into(),
+        fg_output: "auto".into(),
+        ..Default::default()
+    };
+    let synced = rt
+        .block_on(b.sync_installed_optiscaler_defaults(&id, &defaults, false))
+        .unwrap();
+    assert!(synced);
+
+    let updated = rt.block_on(b.optiscaler_manifest(&id)).unwrap();
+    let updated_cfg = updated.optiscaler.unwrap();
+    assert!(updated_cfg.enable_anr_fg);
+    assert_eq!(updated_cfg.anr_fg_version.as_deref(), Some("FG-V.B20"));
+    assert_eq!(updated_cfg.fg_input, irori_reshade::FgInput::NvngxFg);
+    assert_eq!(updated_cfg.fg_output, irori_reshade::FgOutput::Auto);
+    assert_eq!(
+        updated_cfg.dx12_upscaler,
+        irori_reshade::UpscalerChoice::Xess
+    );
+
+    let ini_after = std::fs::read_to_string(dir.path().join("OptiScaler.ini")).unwrap();
+    assert!(ini_after.contains("FGInput=nvngxfg"), "{ini_after}");
+    assert!(
+        ini_after.contains("FGNvngxReplacement=Apex Neural Rendering FG"),
+        "{ini_after}"
+    );
+    assert!(ini_after.contains("Dx12Upscaler=xess"), "{ini_after}");
+}

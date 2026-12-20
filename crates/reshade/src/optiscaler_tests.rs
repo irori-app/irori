@@ -586,6 +586,7 @@ async fn catalog_respects_ttl_and_uses_etag_conditional_requests() {
         nightly: server.url("/nightly"),
         fakenvapi: server.url("/fakenvapi"),
         optipatcher: server.url("/optipatcher"),
+        anr_fg: server.url("/anr_fg"),
         allowed_download_prefixes: vec![server.base()],
     };
     let cache = tempfile::tempdir().unwrap();
@@ -618,6 +619,7 @@ async fn catalog_respects_ttl_and_uses_etag_conditional_requests() {
         nightly: "http://127.0.0.1:9/nightly".into(),
         fakenvapi: "http://127.0.0.1:9/fakenvapi".into(),
         optipatcher: "http://127.0.0.1:9/optipatcher".into(),
+        anr_fg: "http://127.0.0.1:9/anr_fg".into(),
         allowed_download_prefixes: vec![server.base()],
     };
     let r4 = fetch_channel_release(OptiscalerChannel::Stable, &offline, cache.path(), true)
@@ -652,12 +654,28 @@ impl MockOptiscalerServer {
 
         let patcher_asi = x64_pe(&["kernel32.dll"]);
 
+        let anr_dll = x64_pe(&["kernel32.dll", "vulkan-1.dll"]);
+        let anr_ini = b"; ANR FG\nbuild = user\npath = auto\nnits_per_unit = 80\nmax_generated = 5\nscene_cut = 1\n";
+        let anr_pack = b"nrx-pack-bytes";
+        let anr_archive = build_zip(&[
+            ("Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll", &anr_dll),
+            ("Apex Neural Rendering FG/dlssg/nr_fg.ini", anr_ini),
+            (
+                "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-dp4a-srgb8/pack.nrx",
+                anr_pack,
+            ),
+            ("install.sh", b"#!/bin/sh\n"),
+            ("README.txt", b"ANR FG"),
+        ]);
+
         let opti_sha = sha(&opti_archive);
         let fake_sha = sha(&fake_archive);
         let patcher_sha = sha(&patcher_asi);
+        let anr_sha = sha(&anr_archive);
         let opti_len = opti_archive.len() as u64;
         let fake_len = fake_archive.len() as u64;
         let patcher_len = patcher_asi.len() as u64;
+        let anr_len = anr_archive.len() as u64;
 
         let served_opti = if tamper_optiscaler {
             b"corrupted-archive-bytes".to_vec()
@@ -666,6 +684,7 @@ impl MockOptiscalerServer {
         };
         let served_fake = fake_archive;
         let served_patcher = patcher_asi.clone();
+        let served_anr = anr_archive;
 
         let base = Arc::new(std::sync::Mutex::new(String::new()));
         let base_in = base.clone();
@@ -713,6 +732,24 @@ impl MockOptiscalerServer {
                         patcher_len,
                     )]
                 })),
+                "/anr_fg" => Resp::json(serde_json::json!([{
+                    "tag_name": "FG-V.B20",
+                    "draft": false,
+                    "assets": [
+                        github_asset(
+                            "anr-fg-V.B20-full.zip",
+                            &format!("{b}/dl/anr-fg-V.B20-full.zip"),
+                            Some(&format!("sha256:{anr_sha}")),
+                            anr_len,
+                        ),
+                        github_asset(
+                            "anr-fg-V.B20-addon.zip",
+                            &format!("{b}/dl/anr-fg-V.B20-addon.zip"),
+                            Some(&format!("sha256:{anr_sha}")),
+                            anr_len,
+                        ),
+                    ]
+                }])),
                 "/dl/OptiScaler_0.7.7.7z" | "/dl/OptiScaler_nightly.7z" => Resp {
                     status: 200,
                     body: served_opti.clone(),
@@ -726,6 +763,11 @@ impl MockOptiscalerServer {
                 "/dl/OptiPatcher.asi" => Resp {
                     status: 200,
                     body: served_patcher.clone(),
+                    ..Default::default()
+                },
+                "/dl/anr-fg-V.B20-addon.zip" => Resp {
+                    status: 200,
+                    body: served_anr.clone(),
                     ..Default::default()
                 },
                 _ => Resp::status(404),
@@ -746,6 +788,7 @@ impl MockOptiscalerServer {
             nightly: self.server.url("/nightly"),
             fakenvapi: self.server.url("/fakenvapi"),
             optipatcher: self.server.url("/optipatcher"),
+            anr_fg: self.server.url("/anr_fg"),
             allowed_download_prefixes: vec![self.server.base()],
         }
     }
@@ -1055,6 +1098,7 @@ async fn reconfigure_renames_proxy_without_network_and_preserves_custom_ini() {
         nightly: "http://127.0.0.1:1/nightly".into(),
         fakenvapi: "http://127.0.0.1:1/fakenvapi".into(),
         optipatcher: "http://127.0.0.1:1/optipatcher".into(),
+        anr_fg: "http://127.0.0.1:1/anr_fg".into(),
         allowed_download_prefixes: vec!["http://127.0.0.1:".into()],
     };
     let renamed = reconfigure(
@@ -1866,4 +1910,302 @@ fn has_asi_plugins_reads_custom_plugins_path_and_rejects_traversal() {
     // Path traversal falls back to default plugins/ folder safely.
     let traversal_ini = "[Plugins]\r\nPath = ../outside\r\n";
     assert!(!has_asi_plugins(dir.path(), traversal_ini));
+}
+
+#[test]
+fn parse_anr_fg_release_picks_addon_zip_and_ignores_non_addon() {
+    let ep = OptiscalerEndpoints::official();
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let body = serde_json::json!([
+        {
+            "tag_name": "nr-record-1.3",
+            "draft": false,
+            "assets": [
+                github_asset(
+                    "nr-record-1.3-linux.tar.gz",
+                    "https://github.com/apex-compute/ANR/releases/download/nr-record-1.3/nr-record-1.3-linux.tar.gz",
+                    Some(&digest),
+                    1000,
+                )
+            ]
+        },
+        {
+            "tag_name": "FG-V.B20",
+            "draft": false,
+            "assets": [
+                github_asset(
+                    "anr-fg-V.B20-full.zip",
+                    "https://github.com/apex-compute/ANR/releases/download/FG-V.B20/anr-fg-V.B20-full.zip",
+                    Some(&digest),
+                    11_000_000,
+                ),
+                github_asset(
+                    "anr-fg-V.B20-addon.zip",
+                    "https://github.com/apex-compute/ANR/releases/download/FG-V.B20/anr-fg-V.B20-addon.zip",
+                    Some(&digest),
+                    4_100_000,
+                ),
+            ]
+        }
+    ])
+    .to_string();
+
+    let rel = parse_anr_fg_release(&body, &ep).unwrap();
+    assert_eq!(rel.version, "FG-V.B20");
+    assert_eq!(rel.asset_name, "anr-fg-V.B20-addon.zip");
+
+    assert!(is_newer_anr_fg_release(Some("FG-V.B19"), "FG-V.B20"));
+    assert!(!is_newer_anr_fg_release(Some("FG-V.B20"), "FG-V.B20"));
+    assert!(is_newer_anr_fg_release(None, "FG-V.B20"));
+}
+
+#[test]
+fn patch_optiscaler_ini_configures_and_clears_anr_fg_including_legacy_nvngxfg() {
+    let base_ini = "[FrameGen]\r\nFGInput=auto\r\nFGNvngxReplacement=auto\r\nDisableHudless=true\r\n\r\n[NvngxFG]\r\nDisableHudless=true\r\n";
+    let anr_cfg = OptiscalerConfig {
+        channel: OptiscalerChannel::Nightly,
+        enable_anr_fg: true,
+        fg_input: FgInput::NvngxFg,
+        ..Default::default()
+    };
+    let enabled = patch_optiscaler_ini(base_ini, &anr_cfg);
+    assert!(enabled.contains("FGInput=nvngxfg\r\n"), "{enabled}");
+    assert!(
+        enabled.contains("FGNvngxReplacement=Apex Neural Rendering FG\r\n"),
+        "{enabled}"
+    );
+    assert!(
+        enabled.contains("[FrameGen]\r\nFGInput=nvngxfg\r\nFGNvngxReplacement=Apex Neural Rendering FG\r\nDisableHudless=false\r\n"),
+        "{enabled}"
+    );
+    assert!(
+        enabled.contains("[NvngxFG]\r\nDisableHudless=false\r\n"),
+        "{enabled}"
+    );
+
+    let off_cfg = OptiscalerConfig {
+        channel: OptiscalerChannel::Nightly,
+        enable_anr_fg: false,
+        fg_input: FgInput::Auto,
+        ..Default::default()
+    };
+    let disabled = patch_optiscaler_ini_with_options(
+        &enabled,
+        &off_cfg,
+        PatchOptions {
+            previous: Some(&anr_cfg),
+            default_shortcut_key: None,
+            keep_asi_plugins: true,
+        },
+    );
+    assert!(disabled.contains("FGInput=auto\r\n"), "{disabled}");
+    assert!(
+        disabled.contains("FGNvngxReplacement=auto\r\n"),
+        "{disabled}"
+    );
+}
+
+#[test]
+fn patch_anr_fg_ini_edits_flat_keys_preserving_unmanaged_values() {
+    let raw = "; ANR FG\nbuild = user\npath = coopmat\nnits_per_unit = 200\nmax_generated = 5\nscene_cut = 1\n";
+    let default_cfg = OptiscalerConfig {
+        enable_anr_fg: true,
+        ..Default::default()
+    };
+    assert_eq!(patch_anr_fg_ini(raw, None, &default_cfg), raw);
+
+    let tuned_cfg = OptiscalerConfig {
+        enable_anr_fg: true,
+        anr_fg_max_generated: 2,
+        anr_fg_scene_cut: Some(false),
+        ..Default::default()
+    };
+    let patched = patch_anr_fg_ini(raw, Some(&default_cfg), &tuned_cfg);
+    assert!(patched.contains("path = coopmat\n"), "{patched}");
+    assert!(patched.contains("nits_per_unit = 200\n"), "{patched}");
+    assert!(patched.contains("max_generated = 2\n"), "{patched}");
+    assert!(patched.contains("scene_cut = 0\n"), "{patched}");
+}
+
+#[test]
+fn resolve_custom_providers_rel_respects_opti_dll_path_and_blocks_traversal() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        resolve_custom_providers_rel(dir.path(), "[Libraries]\nOptiDllPath=auto\n", false),
+        PathBuf::from("custom")
+    );
+    assert_eq!(
+        resolve_custom_providers_rel(dir.path(), "[Libraries]\nOptiDllPath=auto\n", true),
+        PathBuf::from("OptiScaler/custom")
+    );
+    assert_eq!(
+        resolve_custom_providers_rel(dir.path(), "[Libraries]\nOptiDllPath=sub\\opti\n", false),
+        PathBuf::from("sub/opti/custom")
+    );
+    assert_eq!(
+        resolve_custom_providers_rel(dir.path(), "[Libraries]\nOptiDllPath=..\\escape\n", false),
+        PathBuf::from("custom")
+    );
+
+    std::fs::create_dir_all(dir.path().join("OptiScaler")).unwrap();
+    assert_eq!(
+        resolve_custom_providers_rel(dir.path(), "[Libraries]\nOptiDllPath=auto\n", false),
+        PathBuf::from("OptiScaler/custom")
+    );
+}
+
+#[tokio::test]
+async fn installs_and_reconfigures_anr_fg_with_manual_takeover_and_clean_removal() {
+    let mock = MockOptiscalerServer::start(false);
+    let game = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let journal_path = state.path().join("optiscaler/legendary/AnrGame.json");
+
+    let exe = game.path().join("Game.exe");
+    std::fs::write(&exe, x64_pe(&["d3d12.dll"])).unwrap();
+
+    // Seed a pre-existing manual ANR FG install with a user-edited nr_fg.ini
+    // and an outdated nvngx_dlssg.dll to verify Existing::Overwrite + nr_fg.ini preservation.
+    let manual_dlssg = game.path().join("custom/Apex Neural Rendering FG/dlssg");
+    std::fs::create_dir_all(&manual_dlssg).unwrap();
+    std::fs::write(manual_dlssg.join("nvngx_dlssg.dll"), b"old-manual-dll").unwrap();
+    std::fs::write(
+        manual_dlssg.join("nr_fg.ini"),
+        "path = dp4a\nmax_generated = 5\nscene_cut = 1\n",
+    )
+    .unwrap();
+
+    let req = OptiscalerInstallRequest {
+        game_root: game.path().to_path_buf(),
+        configured_exe: Some(exe.clone()),
+        chosen_exe: None,
+        config: OptiscalerConfig {
+            channel: OptiscalerChannel::Nightly,
+            gpu_driver: GpuDriverMode::Nvidia,
+            proxy_dll: ProxyDll::Dxgi,
+            enable_anr_fg: true,
+            fg_input: FgInput::NvngxFg,
+            anr_fg_max_generated: 3,
+            ..Default::default()
+        },
+        journal: journal_path.clone(),
+        cache: cache.path().to_path_buf(),
+        endpoints: mock.endpoints(),
+        previous: None,
+        overwrite_proxy: false,
+        default_shortcut_key: None,
+    };
+
+    let result = install(req, no_steps(), no_progress(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        result.anr_fg.as_ref().map(|r| r.version.as_str()),
+        Some("FG-V.B20")
+    );
+    assert_eq!(
+        result
+            .manifest
+            .optiscaler
+            .as_ref()
+            .and_then(|c| c.anr_fg_version.as_deref()),
+        Some("FG-V.B20")
+    );
+
+    // Pre-existing manual DLL was overwritten with the verified x64 DLL.
+    assert_ne!(
+        std::fs::read(manual_dlssg.join("nvngx_dlssg.dll")).unwrap(),
+        b"old-manual-dll"
+    );
+    // Pre-existing nr_fg.ini kept user's `path = dp4a` while patching `max_generated = 3`.
+    let ini_after = std::fs::read_to_string(manual_dlssg.join("nr_fg.ini")).unwrap();
+    assert!(ini_after.contains("path = dp4a\n"), "{ini_after}");
+    assert!(ini_after.contains("max_generated = 3\n"), "{ini_after}");
+    assert!(anr_fg_ini_rel_path(&result.manifest).is_some());
+
+    // OptiScaler.ini has ANR FG configured.
+    let opti_ini = std::fs::read_to_string(game.path().join("OptiScaler.ini")).unwrap();
+    assert!(opti_ini.contains("FGInput=nvngxfg"), "{opti_ini}");
+    assert!(
+        opti_ini.contains("FGNvngxReplacement=Apex Neural Rendering FG"),
+        "{opti_ini}"
+    );
+    assert!(opti_ini.contains("DisableHudless=false"), "{opti_ini}");
+
+    // In-place nr_fg.ini edit via reconfigure makes zero network calls.
+    let offline = OptiscalerEndpoints {
+        stable: "http://127.0.0.1:1/stable".into(),
+        nightly: "http://127.0.0.1:1/nightly".into(),
+        fakenvapi: "http://127.0.0.1:1/fakenvapi".into(),
+        optipatcher: "http://127.0.0.1:1/optipatcher".into(),
+        anr_fg: "http://127.0.0.1:1/anr_fg".into(),
+        allowed_download_prefixes: vec!["http://127.0.0.1:".into()],
+    };
+    let mut tuned = result.manifest.optiscaler.clone().unwrap();
+    tuned.anr_fg_max_generated = 1;
+    tuned.anr_fg_scene_cut = Some(false);
+    let reconf = reconfigure(
+        journal_path.clone(),
+        result.manifest,
+        tuned,
+        cache.path().to_path_buf(),
+        offline.clone(),
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        reconf
+            .optiscaler
+            .as_ref()
+            .and_then(|c| c.anr_fg_version.as_deref()),
+        Some("FG-V.B20")
+    );
+    let ini_reconf = std::fs::read_to_string(manual_dlssg.join("nr_fg.ini")).unwrap();
+    assert!(ini_reconf.contains("max_generated = 1\n"), "{ini_reconf}");
+    assert!(ini_reconf.contains("scene_cut = 0\n"), "{ini_reconf}");
+
+    // Drop a runtime log file in dlssg/ and disable ANR FG: tracked DLL + pack
+    // are removed cleanly, runtime log and user-owned nr_fg.ini are preserved,
+    // and OptiScaler.ini resets FGNvngxReplacement to auto.
+    std::fs::write(manual_dlssg.join("nr_fg-2026.log"), b"log").unwrap();
+    let mut disabled_cfg = reconf.optiscaler.clone().unwrap();
+    disabled_cfg.enable_anr_fg = false;
+    disabled_cfg.fg_input = FgInput::Auto;
+    let disabled = reconfigure(
+        journal_path.clone(),
+        reconf,
+        disabled_cfg,
+        cache.path().to_path_buf(),
+        offline,
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(!manual_dlssg.join("nvngx_dlssg.dll").exists());
+    assert!(
+        !manual_dlssg
+            .join("programs/fg-lite-any-dp4a-srgb8/pack.nrx")
+            .exists()
+    );
+    assert!(manual_dlssg.join("nr_fg-2026.log").exists());
+    assert!(manual_dlssg.join("nr_fg.ini").exists());
+    assert_eq!(
+        disabled
+            .optiscaler
+            .as_ref()
+            .and_then(|c| c.anr_fg_version.as_deref()),
+        None
+    );
+    let opti_ini_after = std::fs::read_to_string(game.path().join("OptiScaler.ini")).unwrap();
+    assert!(
+        opti_ini_after.contains("FGNvngxReplacement=auto"),
+        "{opti_ini_after}"
+    );
+    assert!(opti_ini_after.contains("FGInput=auto"), "{opti_ini_after}");
 }

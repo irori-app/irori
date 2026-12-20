@@ -92,6 +92,9 @@ impl OptiscalerPanel {
                 self.config.spoof_dxgi = g.spoof_dxgi;
             }
             OptiLane::FrameGen => {
+                self.config.enable_anr_fg = false;
+                self.config.anr_fg_max_generated = 0;
+                self.config.anr_fg_scene_cut = None;
                 self.config.fg_input = g.fg_input;
                 self.config.fg_output = g.fg_output;
                 self.config.streamline_spoofing = g.streamline_spoofing;
