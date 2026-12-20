@@ -278,7 +278,7 @@ impl SideloadDialog {
                         if let Some(det) = existing
                             .executable
                             .as_deref()
-                            .and_then(irori_runtime::enclosing_wine_prefix)
+                            .and_then(|p| openers::detected_non_shared_prefix(p, cx))
                         {
                             choice.set_prefix(&det, window, cx);
                         }

@@ -3292,6 +3292,75 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
     });
 }
 
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn sideload_dialog_uses_shared_default_prefix_without_pinning_override(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    let root = std::env::temp_dir().join(format!("irori-shared-pfx-ui-{}", std::process::id()));
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let shared_prefix = root.join("Default");
+    let exe_dir = shared_prefix.join("drive_c/Games/Hollow Knight");
+    std::fs::create_dir_all(&exe_dir).expect("drive_c dir");
+    std::fs::write(shared_prefix.join("system.reg"), "").expect("system.reg");
+    let exe_path = exe_dir.join("hollow_knight.exe");
+    std::fs::write(&exe_path, b"MZ").expect("fake exe");
+
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|a| {
+            a.default_wine_prefix_dir = root.display().to_string();
+            a.game.wine_prefix = shared_prefix.display().to_string();
+        });
+    });
+
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let prefill = irori_sideload::SideloadApp {
+        title: "Hollow Knight".into(),
+        platform: irori_sideload::SideloadPlatform::Windows,
+        executable: Some(exe_path),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, Some(prefill), w, cx))
+            })
+        })
+        .expect("window opens");
+
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("Hollow Knight: Silksong", w, cx);
+            d.toggle_compat_for_test(true, cx);
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let setup = dialog
+            .read(cx)
+            .wine_setup_for_test(cx)
+            .expect("Windows sideload app should have wine setup");
+        assert!(
+            setup.prefix.is_empty(),
+            "exe inside active shared prefix must stay unpinned so it inherits Game defaults, got: {:?}",
+            setup.prefix
+        );
+        irori_ui::backend(cx)
+            .settings
+            .replace_app(irori_core::AppSettings::default());
+    });
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
+}
+
 #[gpui_kit::test]
 fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &mut TestAppContext) {
     use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtSource};

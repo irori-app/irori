@@ -253,6 +253,9 @@ pub struct SettingsForm {
     wine_advanced_expanded: bool,
     /// Whether the Gamescope Studio `Advanced` disclosure card is manually expanded.
     gamescope_advanced_expanded: bool,
+    /// Remembered shared prefix path within this Settings session so toggling
+    /// `Shared -> Per game -> Shared` restores it instead of resetting to `Default`.
+    last_shared_prefix: Option<String>,
     /// Language of the retained placeholders and select items.
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
@@ -344,6 +347,7 @@ impl SettingsForm {
             scripts_expanded: false,
             wine_advanced_expanded: false,
             gamescope_advanced_expanded: false,
+            last_shared_prefix: None,
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),
         };

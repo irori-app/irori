@@ -98,6 +98,12 @@ pub(super) fn new_app_prefix(title: &str, cx: &App) -> PathBuf {
     irori_runtime::default_prefix(&backend(cx).settings.app(), &game)
 }
 
+pub(super) fn detected_non_shared_prefix(path: &std::path::Path, cx: &App) -> Option<PathBuf> {
+    let detected = irori_runtime::enclosing_wine_prefix(path)?;
+    let shared = irori_runtime::shared_default_prefix(&backend(cx).settings.app());
+    (shared.as_deref() != Some(detected.as_path())).then_some(detected)
+}
+
 pub(super) fn installer_error(error: &anyhow::Error) -> SharedString {
     t_args(
         "library.sideload.error.installer",

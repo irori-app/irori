@@ -191,6 +191,7 @@ pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_t
 pub use play_status::{EffectiveStatus, PlayStatus, PlayStatusRecord, StatusChange, StatusHistory};
 pub use power::{Permission, PowerAction, PowerSystem};
 pub use prefix_backup::*;
+pub use prefixes::AffectedDefaultPrefixGame;
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
 pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};

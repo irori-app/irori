@@ -552,6 +552,17 @@ impl Backend {
     /// the titles of the games using it. Only prefixes that exist are
     /// listed. Reads folders; call off the UI thread.
     pub fn prefix_choices(&self, id: &GameId) -> Vec<PrefixChoice> {
+        self.prefix_choices_excluding(Some(id))
+    }
+
+    /// All existing Wine prefixes on disk (in the prefixes folder or used by
+    /// installed games), for Game defaults and Add game pickers where no
+    /// specific `GameId` is being excluded. Reads folders; call off the UI thread.
+    pub fn all_prefix_choices(&self) -> Vec<PrefixChoice> {
+        self.prefix_choices_excluding(None)
+    }
+
+    fn prefix_choices_excluding(&self, exclude: Option<&GameId>) -> Vec<PrefixChoice> {
         let app = self.settings.app();
         let mut choices: Vec<PrefixChoice> =
             irori_runtime::prefixes_in(&irori_runtime::prefixes_root(&app))
@@ -565,7 +576,7 @@ impl Backend {
         for game in library.all_games() {
             if game.is_dlc
                 || !game.is_installed
-                || game.id() == *id
+                || exclude.is_some_and(|ex| game.id() == *ex)
                 || !game.runner().manages_installs()
                 || !Self::target_platform(game).needs_wine()
             {

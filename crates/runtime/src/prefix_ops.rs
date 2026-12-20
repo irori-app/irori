@@ -345,7 +345,10 @@ pub async fn kill_game_prefix(
     prefix::kill(&wine, &prefix).await
 }
 
-pub use crate::prefix_paths::{default_prefix, prefixes_root};
+pub use crate::prefix_paths::{
+    default_prefix, effective_default_prefix, prefixes_root, shared_default_prefix,
+    suggested_shared_prefix,
+};
 
 /// The prefixes directly inside `root` (folders holding an initialised
 /// prefix, flat or Proton's `pfx/`), sorted by name. Reads the folder; call

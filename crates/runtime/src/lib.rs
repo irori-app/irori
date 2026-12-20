@@ -80,11 +80,12 @@ pub use prefix::{
 };
 use prefix_ops::compat_mounts_for_args;
 pub use prefix_ops::{
-    PreparedPrefixCommand, apply_prefix_profile, default_prefix, enclosing_wine_prefix,
-    install_prefix, is_prefix, kill_game_prefix, kill_prefix, kill_wine_prefix, open_prefix_folder,
-    open_uri_in_prefix, prefix_is_shared, prefix_path, prefixes_in, prefixes_root,
-    prepare_in_prefix, prepare_uri_in_prefix, regedit, run_exe, run_in_prefix, set_dx_tool,
-    wait_prefix, wait_wine_prefix, wait_wine_prefix_timeout, wine_installations,
+    PreparedPrefixCommand, apply_prefix_profile, default_prefix, effective_default_prefix,
+    enclosing_wine_prefix, install_prefix, is_prefix, kill_game_prefix, kill_prefix,
+    kill_wine_prefix, open_prefix_folder, open_uri_in_prefix, prefix_is_shared, prefix_path,
+    prefixes_in, prefixes_root, prepare_in_prefix, prepare_uri_in_prefix, regedit, run_exe,
+    run_in_prefix, set_dx_tool, shared_default_prefix, suggested_shared_prefix, wait_prefix,
+    wait_wine_prefix, wait_wine_prefix_timeout, wine_installations,
     wine_installations_with_sources, winecfg, winetricks,
 };
 #[cfg(test)]

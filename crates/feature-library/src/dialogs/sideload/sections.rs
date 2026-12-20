@@ -404,13 +404,14 @@ impl SideloadDialog {
         wine: Entity<WineChoice>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (build_name, customized, no_builds, custom_pfx) = {
+        let (build_name, customized, no_builds, custom_pfx, shared_pfx) = {
             let w = wine.read(cx);
             (
                 w.build_summary(cx),
                 w.is_customized(cx),
                 w.has_no_builds(),
-                !w.setup(cx).prefix.is_empty(),
+                w.has_custom_prefix(cx),
+                w.uses_shared_default(cx),
             )
         };
         let expanded = self.compat_expanded || no_builds;
@@ -419,9 +420,14 @@ impl SideloadDialog {
                 "library.sideload.compat_summary_custom",
                 &[("build", build_name.as_ref())],
             )
+        } else if shared_pfx {
+            t_args(
+                "library.sideload.compat_summary_shared",
+                &[("build", build_name.as_ref())],
+            )
         } else {
             t_args(
-                "library.sideload.compat_summary_auto",
+                "library.sideload.compat_summary_per_game",
                 &[("build", build_name.as_ref())],
             )
         };

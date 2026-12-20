@@ -271,9 +271,12 @@ impl SideloadDialog {
         cx: &mut Context<Self>,
     ) {
         if let Some(wine) = &self.wine {
+            let shared = irori_runtime::shared_default_prefix(&backend(cx).settings.app());
             wine.update(cx, |w, cx| {
                 w.set_default_prefix(&created.prefix, window, cx);
-                w.set_prefix(&created.prefix, window, cx);
+                if shared.as_deref() != Some(created.prefix.as_path()) {
+                    w.set_prefix(&created.prefix, window, cx);
+                }
             });
         }
         self.created_prefix = Some(created);

@@ -214,7 +214,11 @@ pub(super) fn release_tile(installed: bool, cx: &App) -> Div {
             t.success.opacity(0.52),
         )
     } else {
-        (inset_fill(cx), transparent_black(), hairline_strong(cx))
+        (
+            inset_fill(cx),
+            UiColors::of(cx).hairline,
+            hairline_strong(cx),
+        )
     };
     v_flex()
         .w_full()
@@ -345,6 +349,46 @@ pub(super) fn wine_capsule_input(
     } else {
         el
     }
+}
+
+/// Full-width monospace capsule text input with inline trailing icon buttons.
+pub(super) fn wine_folder_capsule_input(
+    state: &Entity<InputState>,
+    suffix: Vec<AnyElement>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    let border = if state.focus_handle(cx).is_focused(window) {
+        c.primary.opacity(0.65)
+    } else {
+        hairline_strong(cx)
+    };
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .h(rems(2.05))
+        .items_center()
+        .gap_0p5()
+        .pl_3()
+        .pr_1()
+        .rounded_full()
+        .bg(c.bg)
+        .border_1()
+        .border_color(border)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family(cx.theme().mono_font_family.clone())
+                .child(
+                    gpui_kit::component::input::Input::new(state)
+                        .small()
+                        .appearance(false),
+                ),
+        )
+        .children(suffix)
+        .into_any_element()
 }
 
 /// Capsule select dropdown (`appearance(false)`).

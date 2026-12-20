@@ -538,3 +538,103 @@ fn prefixes_overflow_chip_stays_visible_and_modals_open_cleanly(cx: &mut TestApp
     draw(&mut vcx);
     assert!(!vcx.update(|w, cx| w.has_active_dialog(cx)));
 }
+
+#[gpui_kit::test]
+fn wine_prefixes_and_options_switch_prefix_mode_between_per_game_and_shared(
+    cx: &mut TestAppContext,
+) {
+    setup(cx);
+    let _lock = write_settings_lock();
+    let options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1280.), px(800.)),
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| WineManagerView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        crate::common::backend_op(cx, |b| {
+            b.settings.update_app(|s| s.game.wine_prefix.clear());
+        });
+    });
+    wait_for_setting(&mut vcx, |a| a.game.wine_prefix.is_empty());
+    draw(&mut vcx);
+
+    // Prefixes tab renders full-width Prefix mode bar and wide inline actions.
+    click(&mut vcx, "wine-tab-prefixes");
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("wine-prefixes-mode-strip").is_some());
+    assert!(vcx.debug_bounds("prefixes-mode-per-game").is_some());
+    assert!(vcx.debug_bounds("prefixes-mode-shared").is_some());
+
+    vcx.update(|window, cx| {
+        let row_height = window.rem_size() * 5.75;
+        let list = vec![
+            PrefixEntry {
+                path: PathBuf::from("/tmp/prefixes/active-game"),
+                games: vec![(GameId::new(Runner::Gog, "1"), "Diablo IV".into())],
+                former: Vec::new(),
+                is_default: false,
+                is_launcher: false,
+            },
+            PrefixEntry {
+                path: PathBuf::from("/tmp/prefixes/unused-old"),
+                games: Vec::new(),
+                former: vec!["Cyberpunk 2077".into()],
+                is_default: false,
+                is_launcher: false,
+            },
+        ];
+        view.update(cx, |this, cx| {
+            this.prefixes_task = None;
+            this.prefixes = Some(PrefixState::Loaded {
+                list: Rc::new(list),
+                visible: Rc::new(vec![0, 1]),
+                sizes: Rc::new(vec![size(px(0.), row_height); 2]),
+                row_height,
+            });
+            cx.notify();
+        });
+    });
+    draw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("prefix-default-0").is_some(),
+        "active prefix row promotes Set default inline"
+    );
+    assert!(
+        vcx.debug_bounds("prefix-snapshots-0").is_some(),
+        "desktop width promotes Snapshots inline on active prefix rows"
+    );
+    assert!(
+        vcx.debug_bounds("prefix-default-1").is_none(),
+        "unused prefix row keeps Set default inside overflow menu"
+    );
+    assert!(vcx.debug_bounds("prefix-trash-1").is_some());
+
+    // Switch to Shared mode from the Prefixes top bar.
+    click(&mut vcx, "prefixes-mode-shared");
+    wait_for_setting(&mut vcx, |a| !a.game.wine_prefix.trim().is_empty());
+    // Clear the top-right confirmation toast before clicking the top-right Options tab.
+    vcx.update(|window, cx| window.clear_notifications(cx));
+    draw(&mut vcx);
+
+    // Options tab shows the Prefixes card with Shared prefix input visible.
+    click(&mut vcx, "wine-tab-settings");
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("wine-settings-content").is_some());
+    assert!(vcx.debug_bounds("wine-options-prefix-mode").is_some());
+    assert!(vcx.debug_bounds("wine-options-shared-prefix").is_some());
+
+    // Switching back to Per game hides the Shared prefix input.
+    click(&mut vcx, "wine-opt-mode-per-game");
+    wait_for_setting(&mut vcx, |a| a.game.wine_prefix.trim().is_empty());
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("wine-options-shared-prefix").is_none());
+}

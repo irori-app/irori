@@ -33,9 +33,11 @@ use crate::common::{info_tip, plain_tooltip, row_between, title_sm};
 /// Height of one row in rem: name + status pills, path, and optional single-line game chips.
 const ROW_REMS: f32 = 5.75;
 /// Maximum game chips displayed inline on desktop vs compact/Deck widths.
-const MAX_INLINE_GAME_CHIPS_WIDE: usize = 3;
+const MAX_INLINE_GAME_CHIPS_WIDE: usize = 5;
 const MAX_INLINE_GAME_CHIPS_NARROW: usize = 2;
 const PREFIX_NARROW_WIDTH_REM: f32 = 58.;
+/// Minimum viewport width to promote `Snapshots` inline on active prefix rows.
+const PREFIX_WIDE_ACTIONS_REM: f32 = 60.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PrefixFilter {
@@ -188,17 +190,123 @@ impl WineManagerView {
             return Vec::new();
         };
         let width = self.viewport_dims(window).width;
-        let max_chips = if width > px(0.) && width / window.rem_size() < PREFIX_NARROW_WIDTH_REM {
+        let rem = window.rem_size();
+        let max_chips = if width > px(0.) && width / rem < PREFIX_NARROW_WIDTH_REM {
             MAX_INLINE_GAME_CHIPS_NARROW
         } else {
             MAX_INLINE_GAME_CHIPS_WIDE
         };
+        let wide_actions = width == px(0.) || width / rem >= PREFIX_WIDE_ACTIONS_REM;
         let (list, visible) = (list.clone(), visible.clone());
         range
             .filter_map(|row| {
-                Some(self.render_prefix_row(row, list.get(*visible.get(row)?)?, max_chips, cx))
+                Some(self.render_prefix_row(
+                    row,
+                    list.get(*visible.get(row)?)?,
+                    max_chips,
+                    wide_actions,
+                    cx,
+                ))
             })
             .collect()
+    }
+
+    fn render_prefix_actions(
+        &self,
+        ix: usize,
+        entry: &PrefixEntry,
+        wide_actions: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let unused = entry.unused();
+        let promote_default = !entry.is_launcher && !unused;
+        let promote_snapshots = wide_actions && !unused;
+        let open_path = entry.path.clone();
+        let default_path = entry.path.clone();
+        let is_default = entry.is_default;
+        let snap_path = entry.path.clone();
+        let snap_name = entry.name();
+        let trash_path = entry.path.clone();
+        let trash_name = entry.name();
+        let more_btn = prefix_more_button(
+            ix,
+            entry.path.clone(),
+            entry.name(),
+            entry.is_default,
+            !entry.is_launcher && !promote_default,
+            !promote_snapshots,
+        );
+
+        h_flex()
+            .gap_1()
+            .items_center()
+            .flex_shrink_0()
+            .when(promote_default, |row| {
+                let (label, icon) = if is_default {
+                    (t("manage.wine.prefixes.clear_default"), IconName::X)
+                } else {
+                    (t("manage.wine.prefixes.set_default"), IconName::Star)
+                };
+                row.child(
+                    pill_btn(eid("prefix-default", ix), label)
+                        .debug_selector(move || format!("prefix-default-{ix}"))
+                        .ghost()
+                        .icon(icon)
+                        .on_click(move |_, window, cx| {
+                            let next =
+                                (!is_default).then(|| default_path.to_string_lossy().into_owned());
+                            irori_ui::default_prefix_switch::request_default_prefix_switch(
+                                next, None, window, cx,
+                            );
+                        }),
+                )
+            })
+            .child(
+                pill_btn(
+                    eid("prefix-open", ix),
+                    t("manage.wine.prefixes.open_folder"),
+                )
+                .ghost()
+                .icon(IconName::FolderOpen)
+                .on_click(move |_, _, cx| cx.open_with_system(&open_path)),
+            )
+            .when(promote_snapshots, |row| {
+                row.child(
+                    pill_btn(
+                        eid("prefix-snapshots", ix),
+                        t("manage.wine.prefixes.snapshots_inline"),
+                    )
+                    .debug_selector(move || format!("prefix-snapshots-{ix}"))
+                    .ghost()
+                    .icon(IconName::Clock)
+                    .on_click(move |_, window, cx| {
+                        irori_ui::prefix_backup::open_prefix_snapshots_dialog(
+                            snap_path.clone(),
+                            Some(snap_name.clone()),
+                            window,
+                            cx,
+                        );
+                    }),
+                )
+            })
+            .when(unused, |row| {
+                row.child(
+                    danger_ghost_button(eid("prefix-trash", ix), cx)
+                        .debug_selector(move || format!("prefix-trash-{ix}"))
+                        .icon(IconName::Trash)
+                        .label(t("manage.wine.prefixes.trash"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.confirm_trash_prefix(
+                                trash_name.clone(),
+                                trash_path.clone(),
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+            })
+            .child(more_btn)
+            .into_any_element()
     }
 
     fn render_prefix_row(
@@ -206,13 +314,12 @@ impl WineManagerView {
         ix: usize,
         entry: &PrefixEntry,
         max_chips: usize,
+        wide_actions: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let (mono, hover) = (cx.theme().mono_font_family.clone(), hover_wash(cx));
         let unused = entry.unused();
-        let (path, trash_path, trash_name) = (entry.path.clone(), entry.path.clone(), entry.name());
-        let more_btn = prefix_more_button(ix, entry.path.clone(), entry.name());
         let full_path: SharedString = entry.path.display().to_string().into();
 
         let halo_tone = if entry.is_default {
@@ -286,6 +393,7 @@ impl WineManagerView {
             .px_4()
             .items_center()
             .when(ix > 0, |r| r.border_t_1().border_color(c.hairline))
+            .when(entry.is_default, |r| r.bg(c.primary.opacity(0.05)))
             .hover(move |s| s.bg(hover))
             .child(circle_halo(IconName::Folder, halo_tone, rems(1.8), cx))
             .child(
@@ -334,38 +442,7 @@ impl WineManagerView {
                     )
                     .children(usage_line),
             )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .flex_shrink_0()
-                    .child(
-                        pill_btn(
-                            eid("prefix-open", ix),
-                            t("manage.wine.prefixes.open_folder"),
-                        )
-                        .ghost()
-                        .icon(IconName::FolderOpen)
-                        .on_click(move |_, _, cx| cx.open_with_system(&path)),
-                    )
-                    .child(more_btn)
-                    .when(unused, |row| {
-                        row.child(
-                            danger_ghost_button(eid("prefix-trash", ix), cx)
-                                .debug_selector(move || format!("prefix-trash-{ix}"))
-                                .icon(IconName::Trash)
-                                .label(t("manage.wine.prefixes.trash"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.confirm_trash_prefix(
-                                        trash_name.clone(),
-                                        trash_path.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                })),
-                        )
-                    }),
-            )
+            .child(self.render_prefix_actions(ix, entry, wide_actions, cx))
             .into_any_element()
     }
 
@@ -536,14 +613,28 @@ impl WineManagerView {
             .w_full()
             .flex_1()
             .min_h_0()
-            .px_6()
-            .py_3p5()
-            .child(body)
+            .child(self.render_prefixes_mode_strip(cx))
+            .child(
+                v_flex()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .px_6()
+                    .py_3p5()
+                    .child(body),
+            )
             .into_any_element()
     }
 }
 
-fn prefix_more_button(ix: usize, path: std::path::PathBuf, name: String) -> impl IntoElement {
+fn prefix_more_button(
+    ix: usize,
+    path: std::path::PathBuf,
+    name: String,
+    is_default: bool,
+    include_default_item: bool,
+    include_snapshots_item: bool,
+) -> impl IntoElement {
     Button::new(eid("prefix-more", ix))
         .ghost()
         .small()
@@ -551,12 +642,48 @@ fn prefix_more_button(ix: usize, path: std::path::PathBuf, name: String) -> impl
         .icon(IconName::Ellipsis)
         .tooltip(t("manage.wine.prefixes.actions"))
         .accessibility_label(t("manage.wine.prefixes.actions"))
-        .dropdown_menu(move |menu, _, _| {
+        .dropdown_menu(move |mut menu, _, _| {
             let bp = path.clone();
             let bn = name.clone();
             let rp = path.clone();
             let sp = path.clone();
             let sn = name.clone();
+            let mut has_top_group = false;
+            if include_default_item {
+                let dp = path.clone();
+                let (label, icon) = if is_default {
+                    (t("manage.wine.prefixes.clear_default"), IconName::X)
+                } else {
+                    (t("manage.wine.prefixes.set_default"), IconName::Star)
+                };
+                menu = menu.item(PopupMenuItem::new(label).icon(icon).on_click(
+                    move |_, window, cx| {
+                        let next = (!is_default).then(|| dp.to_string_lossy().into_owned());
+                        irori_ui::default_prefix_switch::request_default_prefix_switch(
+                            next, None, window, cx,
+                        );
+                    },
+                ));
+                has_top_group = true;
+            }
+            if include_snapshots_item {
+                menu = menu.item(
+                    PopupMenuItem::new(t("manage.wine.prefixes.snapshots"))
+                        .icon(IconName::Clock)
+                        .on_click(move |_, window, cx| {
+                            irori_ui::prefix_backup::open_prefix_snapshots_dialog(
+                                sp.clone(),
+                                Some(sn.clone()),
+                                window,
+                                cx,
+                            );
+                        }),
+                );
+                has_top_group = true;
+            }
+            if has_top_group {
+                menu = menu.separator();
+            }
             menu.item(
                 PopupMenuItem::new(t("manage.wine.prefixes.backup"))
                     .icon(IconName::FileArchive)
@@ -576,18 +703,6 @@ fn prefix_more_button(ix: usize, path: std::path::PathBuf, name: String) -> impl
                         irori_ui::prefix_backup::open_restore_prefix_picker(
                             Some(rp.clone()),
                             None,
-                            window,
-                            cx,
-                        );
-                    }),
-            )
-            .item(
-                PopupMenuItem::new(t("manage.wine.prefixes.snapshots"))
-                    .icon(IconName::Clock)
-                    .on_click(move |_, window, cx| {
-                        irori_ui::prefix_backup::open_prefix_snapshots_dialog(
-                            sp.clone(),
-                            Some(sn.clone()),
                             window,
                             cx,
                         );
