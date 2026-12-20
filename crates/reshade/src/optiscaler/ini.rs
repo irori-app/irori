@@ -343,7 +343,7 @@ pub fn patch_ini(input: &str, updates: &[(&str, &str, &str)]) -> String {
     result
 }
 
-fn parse_section_header(trimmed_start: &str) -> Option<&str> {
+pub(super) fn parse_section_header(trimmed_start: &str) -> Option<&str> {
     let (name, after) = trimmed_start.strip_prefix('[')?.split_once(']')?;
     let after = after.trim();
     if after.is_empty() || after.starts_with(';') || after.starts_with('#') {
@@ -356,7 +356,7 @@ fn parse_section_header(trimmed_start: &str) -> Option<&str> {
 
 /// Replace the value portion of `lhs=rhs` while preserving whitespace around
 /// `=` and any trailing inline comment (`;...` or `#...`).
-fn replace_ini_value(lhs: &str, rhs: &str, new_val: &str) -> String {
+pub(super) fn replace_ini_value(lhs: &str, rhs: &str, new_val: &str) -> String {
     let after_ws = rhs.trim_start();
     let leading_ws = rhs.strip_suffix(after_ws).unwrap_or_default();
 
@@ -719,122 +719,4 @@ pub fn patch_fakenvapi_ini_for_config(
         updates.push(("fakenvapi", "force_reflex", val));
     }
     patch_ini(input, &updates)
-}
-
-/// Surgically patch top-level key/value pairs in a sectionless INI file such as
-/// ANR FG's `nr_fg.ini`, preserving comments, spacing around `=`, line endings,
-/// and all unmanaged keys (`path`, `nits_per_unit`, `build`, `model_size`, etc.).
-pub fn patch_flat_ini(input: &str, updates: &[(&str, &str)]) -> String {
-    if updates.is_empty() {
-        return input.to_string();
-    }
-
-    let (has_bom, body) = match input.strip_prefix('\u{feff}') {
-        Some(rest) => (true, rest),
-        None => (false, input),
-    };
-    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
-
-    let mut applied = vec![false; updates.len()];
-    let mut out_lines: Vec<String> = Vec::new();
-    let mut in_section = false;
-
-    for raw_line in body.split_inclusive('\n') {
-        let (line_no_eol, line_eol) = if let Some(s) = raw_line.strip_suffix("\r\n") {
-            (s, "\r\n")
-        } else if let Some(s) = raw_line.strip_suffix('\n') {
-            (s, "\n")
-        } else {
-            (raw_line, "")
-        };
-
-        let trimmed = line_no_eol.trim_start();
-        if trimmed.starts_with(';') || trimmed.starts_with('#') || trimmed.is_empty() {
-            out_lines.push(raw_line.to_string());
-            continue;
-        }
-        if parse_section_header(trimmed).is_some() {
-            in_section = true;
-            out_lines.push(raw_line.to_string());
-            continue;
-        }
-        if !in_section && let Some((lhs, rhs)) = line_no_eol.split_once('=') {
-            let key_trimmed = lhs.trim();
-            if let Some((idx, &(_, new_val))) = updates
-                .iter()
-                .enumerate()
-                .find(|(_, (k, _))| k.eq_ignore_ascii_case(key_trimmed))
-            {
-                let patched = replace_ini_value(lhs, rhs, new_val);
-                applied[idx] = true;
-                out_lines.push(format!("{patched}{line_eol}"));
-                continue;
-            }
-        }
-        out_lines.push(raw_line.to_string());
-    }
-
-    for (idx, &(key, val)) in updates.iter().enumerate() {
-        if !applied[idx] {
-            if let Some(last) = out_lines.last_mut()
-                && !last.ends_with('\n')
-            {
-                last.push_str(eol);
-            }
-            out_lines.push(format!("{key} = {val}{eol}"));
-        }
-    }
-
-    let mut result = String::with_capacity(input.len() + 32);
-    if has_bom {
-        result.push('\u{feff}');
-    }
-    for line in out_lines {
-        result.push_str(&line);
-    }
-    result
-}
-
-/// Surgically patch ANR FG's sectionless `nr_fg.ini` from `config`. Leaves the
-/// file untouched when managed keys (`max_generated`, `scene_cut`) remain at
-/// package defaults on fresh installs or unchanged from `previous`.
-pub fn patch_anr_fg_ini(
-    input: &str,
-    previous: Option<&OptiscalerConfig>,
-    config: &OptiscalerConfig,
-) -> String {
-    let should_write = |changed_from_prev: bool, non_default_for_fresh: bool| match previous {
-        Some(_) => changed_from_prev,
-        None => non_default_for_fresh,
-    };
-
-    let mut updates: Vec<(&str, &str)> = Vec::with_capacity(2);
-    let max_gen = if config.anr_fg_max_generated == 0 {
-        5
-    } else {
-        config.anr_fg_max_generated.clamp(1, 5)
-    };
-    let max_gen_str = match max_gen {
-        1 => "1",
-        2 => "2",
-        3 => "3",
-        4 => "4",
-        _ => "5",
-    };
-    if should_write(
-        previous.is_some_and(|p| p.anr_fg_max_generated != config.anr_fg_max_generated),
-        config.anr_fg_max_generated != 0 && max_gen != 5,
-    ) {
-        updates.push(("max_generated", max_gen_str));
-    }
-
-    let scene_cut_on = config.anr_fg_scene_cut.unwrap_or(true);
-    if should_write(
-        previous.is_some_and(|p| p.anr_fg_scene_cut != config.anr_fg_scene_cut),
-        !scene_cut_on,
-    ) {
-        updates.push(("scene_cut", if scene_cut_on { "1" } else { "0" }));
-    }
-
-    patch_flat_ini(input, &updates)
 }

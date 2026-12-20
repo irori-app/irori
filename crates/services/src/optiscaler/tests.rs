@@ -701,6 +701,7 @@ fn anr_fg_update_available_triggers_even_when_optiscaler_version_matches() {
     assert!(status.update_available());
 }
 
+#[cfg(unix)]
 #[test]
 fn sync_installed_optiscaler_defaults_preserves_anr_fg_pipeline() {
     use irori_core::{GameInfo, InstallPlatform, InstalledInfo, Runner};
