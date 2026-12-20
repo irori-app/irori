@@ -7,6 +7,7 @@
   "library.art.launchbox.no_region": "Bölge yok",
   "library.art.launchbox.reconstructed": "{region}, yeniden oluşturulmuş",
   "library.art.launchbox.reconstructed_no_region": "Yeniden oluşturulmuş",
+  "library.command.music": "Müzik…",
   "library.launchbox.done": "LaunchBox kutu görselleri güncel",
   "library.launchbox.confirm_title": "LaunchBox oyun listesi indirilsin mi?",
   "library.launchbox.failed": "LaunchBox oyun listesi indirilemedi",

@@ -245,6 +245,8 @@ pub struct Hooks {
     pub install: Option<GameFn>,
     /// Open the unified Diagnostics sheet for one game (the game feature).
     pub open_diagnostics: Option<GameFn>,
+    /// Open the music dialog for one game (the game feature).
+    pub open_game_music: Option<GameFn>,
     /// Run first-launch/prefix preparation for an installed Windows game.
     pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).

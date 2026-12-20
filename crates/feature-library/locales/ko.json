@@ -7,6 +7,7 @@
   "library.art.launchbox.no_region": "지역 없음",
   "library.art.launchbox.reconstructed": "{region}, 재구성",
   "library.art.launchbox.reconstructed_no_region": "재구성",
+  "library.command.music": "음악…",
   "library.launchbox.done": "LaunchBox 박스 아트가 최신 상태입니다",
   "library.launchbox.confirm_title": "LaunchBox 게임 목록을 다운로드할까요?",
   "library.launchbox.failed": "LaunchBox 게임 목록을 다운로드하지 못했습니다",

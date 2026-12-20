@@ -27,6 +27,8 @@ pub enum GameCommand {
     NewCategory,
     Edit,
     DownloadMetadata,
+    /// Open the game's music dialog (owned by the game feature).
+    Music,
     RemoveFromRecent,
     AddShortcut,
     RemoveShortcut,
@@ -175,6 +177,7 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
     if !state.viewer_mode {
         library.push(DownloadMetadata);
     }
+    library.push(Music);
     if !state.viewer_mode && state.rom && !busy && !playing {
         library.push(PlayAsPcGame);
     }
@@ -243,6 +246,7 @@ impl GameCommand {
             Edit if state.sideload => "library.command.edit_app",
             Edit => "library.command.edit_details",
             DownloadMetadata => "library.command.download_metadata",
+            Music => "library.command.music",
             RemoveFromRecent => "library.command.remove_from_recent",
             AddShortcut => "library.command.add_shortcut",
             RemoveShortcut => "library.command.remove_shortcut",
@@ -280,6 +284,7 @@ impl GameCommand {
             NewCategory => IconName::Plus,
             Edit => IconName::Pencil,
             DownloadMetadata => IconName::Sparkles,
+            Music => IconName::Music,
             RemoveFromRecent => IconName::Minus,
             AddShortcut => IconName::Link2,
             RemoveShortcut => IconName::Link2Off,

@@ -223,6 +223,7 @@ pub fn hooks() -> Hooks {
         resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
         install: Some(Arc::new(crate::shell::install_game)),
         open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
+        open_game_music: Some(Arc::new(irori_game::open_music_dialog)),
         prepare_game: viewer_guard(|id, w, cx| irori_game::ops::prepare_game(&id, w, cx).detach()),
         open_mod_store: Some(Arc::new(|id, _, cx| {
             irori_manage::request_mod_store(Some(id), cx);

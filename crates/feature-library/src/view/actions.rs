@@ -72,19 +72,7 @@ impl LibraryView {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.set_hidden(&id, on) })
                     .detach();
             }
-            GameCommand::ToggleCategory(name) => {
-                let member = models(cx)
-                    .library
-                    .read(cx)
-                    .user
-                    .categories
-                    .get(&name)
-                    .is_some_and(|set| set.contains(&id.key()));
-                irori_ui::state::run_infallible(cx, async move {
-                    b.userdata.set_category(&id, &name, !member)
-                })
-                .detach();
-            }
+            GameCommand::ToggleCategory(name) => super::helpers::toggle_category(id, name, cx),
             GameCommand::NewCategory => {
                 dialogs::categories::open_new_category_dialog(id, window, cx)
             }
@@ -92,6 +80,7 @@ impl LibraryView {
             GameCommand::DownloadMetadata => {
                 dialogs::metadata_fetch::open_metadata_fetch_dialog(&id, window, cx)
             }
+            GameCommand::Music => super::helpers::open_game_music(id, window, cx),
             GameCommand::RemoveFromRecent => {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
                     .detach();

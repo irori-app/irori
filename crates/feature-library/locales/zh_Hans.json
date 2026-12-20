@@ -7,6 +7,7 @@
   "library.art.launchbox.no_region": "无地区",
   "library.art.launchbox.reconstructed": "{region}（重建）",
   "library.art.launchbox.reconstructed_no_region": "重建",
+  "library.command.music": "音乐…",
   "library.launchbox.done": "LaunchBox 包装图已是最新",
   "library.launchbox.confirm_title": "下载 LaunchBox 游戏列表？",
   "library.launchbox.failed": "无法下载 LaunchBox 游戏列表",

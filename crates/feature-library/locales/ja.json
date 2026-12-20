@@ -7,6 +7,7 @@
   "library.art.launchbox.no_region": "地域なし",
   "library.art.launchbox.reconstructed": "{region}（再構成）",
   "library.art.launchbox.reconstructed_no_region": "再構成",
+  "library.command.music": "音楽…",
   "library.launchbox.done": "LaunchBox のパッケージ画像は最新です",
   "library.launchbox.confirm_title": "LaunchBox のゲーム一覧をダウンロードしますか？",
   "library.launchbox.failed": "LaunchBox のゲーム一覧をダウンロードできませんでした",

@@ -235,6 +235,34 @@ pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
+/// Add the game to the category, or take it out when it is already there.
+pub(super) fn toggle_category(id: GameId, name: String, cx: &mut App) {
+    let member = models(cx)
+        .library
+        .read(cx)
+        .user
+        .categories
+        .get(&name)
+        .is_some_and(|set| set.contains(&id.key()));
+    let b = backend(cx);
+    irori_ui::state::run_infallible(
+        cx,
+        async move { b.userdata.set_category(&id, &name, !member) },
+    )
+    .detach();
+}
+
+/// Open the game's music dialog. It lives in the game feature, which the
+/// library doesn't depend on, so it goes through the shell's hook.
+pub(super) fn open_game_music(id: GameId, window: &mut Window, cx: &mut App) {
+    let hook = cx
+        .try_global::<irori_ui::hooks::Hooks>()
+        .and_then(|hooks| hooks.open_game_music.clone());
+    if let Some(open) = hook {
+        open(id, window, cx);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

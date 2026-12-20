@@ -7,6 +7,7 @@
   "library.art.launchbox.no_region": "Nessuna regione",
   "library.art.launchbox.reconstructed": "{region}, ricostruita",
   "library.art.launchbox.reconstructed_no_region": "Ricostruita",
+  "library.command.music": "Musica…",
   "library.launchbox.done": "Le copertine di LaunchBox sono aggiornate",
   "library.launchbox.confirm_title": "Scaricare l’elenco giochi di LaunchBox?",
   "library.launchbox.failed": "Impossibile scaricare l’elenco giochi di LaunchBox",

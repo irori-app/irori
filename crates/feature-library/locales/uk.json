@@ -7,6 +7,7 @@
   "library.art.launchbox.no_region": "Без регіону",
   "library.art.launchbox.reconstructed": "{region}, реконструкція",
   "library.art.launchbox.reconstructed_no_region": "Реконструкція",
+  "library.command.music": "Музика…",
   "library.launchbox.done": "Обкладинки LaunchBox оновлено",
   "library.launchbox.confirm_title": "Завантажити список ігор LaunchBox?",
   "library.launchbox.failed": "Не вдалося завантажити список ігор LaunchBox",
