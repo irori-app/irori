@@ -166,10 +166,18 @@ serde_flat::define_app_settings! {
     /// Defaults to `true`. Irori-only.
     #[serde(rename = "iroriSteamSilentLaunch")]
     pub steam_silent_launch: bool,
-    /// Extra command-line arguments passed to the Steam client executable
-    /// (for example `-steamchina` to launch Steam China). When set, direct
-    /// Steam invocation is preferred over the OS `steam://` URL handler so
-    /// the flags reach the client. Irori-only.
+    /// Launch Steam in Steam China mode (`-steamchina`) for games and Steam
+    /// links. Takes effect the next time the Steam client starts. Irori-only.
+    #[serde(
+        default,
+        rename = "iroriSteamChina",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub steam_china: bool,
+    /// Extra command-line arguments passed to the Steam client executable.
+    /// When set (or when `steam_china` is enabled), direct Steam invocation
+    /// is preferred over the OS `steam://` URL handler so flags reach the
+    /// client. Irori-only.
     #[serde(
         default,
         rename = "iroriSteamClientArgs",
@@ -612,6 +620,7 @@ impl Default for AppSettings {
             xbox_market: String::new(),
             steam_local: true,
             steam_silent_launch: true,
+            steam_china: false,
             steam_client_args: String::new(),
             steam_sync_collections: false,
             steam_use_aurelia: false,

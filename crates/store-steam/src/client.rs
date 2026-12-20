@@ -226,6 +226,7 @@ pub(crate) async fn steam_program(steam_dir: &Path) -> Option<CommandSpec> {
 }
 
 /// Parse configured extra Steam client flags using the host OS quoting rules.
+#[cfg(test)]
 pub(crate) fn client_args(raw: &str) -> Vec<String> {
     irori_core::process::split_args(raw)
 }
@@ -408,9 +409,10 @@ pub(crate) fn bottle_link_commands(
 }
 
 impl crate::SteamStore {
-    /// Parsed extra arguments configured for the Steam client executable.
+    /// Effective extra arguments configured for the Steam client executable,
+    /// combining the dedicated Steam China toggle and freeform launch flags.
     pub(crate) fn steam_client_args(&self) -> Vec<String> {
-        client_args(&(self.settings)().steam_client_args)
+        (self.settings)().effective_steam_client_args(cfg!(windows))
     }
 
     /// Start the Steam client silently in the background (`-silent`) so it

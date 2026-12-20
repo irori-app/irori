@@ -611,9 +611,14 @@ async fn steam_client_args_flow_into_launch_relaunch_and_links() {
         &steam,
         AppSettings {
             steam_silent_launch: true,
-            steam_client_args: "-steamchina".into(),
+            steam_china: true,
+            steam_client_args: "-nochatui".into(),
             ..Default::default()
         },
+    );
+    assert_eq!(
+        s.steam_client_args(),
+        vec!["-steamchina".to_string(), "-nochatui".to_string()]
     );
     s.init().await.unwrap();
     let request = LaunchRequest {
@@ -652,6 +657,7 @@ async fn steam_client_args_flow_into_launch_relaunch_and_links() {
         assert!(
             opened[0].ends_with(&[
                 "-steamchina".into(),
+                "-nochatui".into(),
                 "-silent".into(),
                 "-applaunch".into(),
                 "620".into(),
@@ -659,19 +665,31 @@ async fn steam_client_args_flow_into_launch_relaunch_and_links() {
             "{opened:?}"
         );
         assert!(
-            opened[1].ends_with(&["-steamchina".into(), "-silent".into()]),
+            opened[1].ends_with(&["-steamchina".into(), "-nochatui".into(), "-silent".into()]),
             "{opened:?}"
         );
         assert!(
-            opened[2].ends_with(&["-steamchina".into(), "steam://validate/620".into()]),
+            opened[2].ends_with(&[
+                "-steamchina".into(),
+                "-nochatui".into(),
+                "steam://validate/620".into(),
+            ]),
             "{opened:?}"
         );
         assert!(
-            opened[3].ends_with(&["-steamchina".into(), "steam://open/friends".into()]),
+            opened[3].ends_with(&[
+                "-steamchina".into(),
+                "-nochatui".into(),
+                "steam://open/friends".into(),
+            ]),
             "{opened:?}"
         );
         assert!(
-            opened[4].ends_with(&["-steamchina".into(), "steam://open/main".into()]),
+            opened[4].ends_with(&[
+                "-steamchina".into(),
+                "-nochatui".into(),
+                "steam://open/main".into(),
+            ]),
             "{opened:?}"
         );
     } else {

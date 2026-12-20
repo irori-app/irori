@@ -70,6 +70,17 @@ fn legacy_steam_was_hidden(raw: &Value) -> bool {
             == Some(false)
 }
 
+/// Migrate legacy fields in a loaded `config.json` that predate their current
+/// dedicated `AppSettings` flags.
+fn apply_legacy_migrations(raw: &Value, app: &mut AppSettings) {
+    if legacy_steam_was_hidden(raw) {
+        app.steam_local = false;
+    }
+    if raw.get("iroriSteamChina").is_none() {
+        app.migrate_legacy_steam_china();
+    }
+}
+
 impl SettingsService {
     pub fn load(bus: EventBus) -> Self {
         let path = Paths::get().settings_file();
@@ -78,9 +89,8 @@ impl SettingsService {
         let mut app: AppSettings = json_store::read_or_default(&path);
         if path.exists()
             && let Ok(Some(raw)) = json_store::read::<Value>(&path)
-            && legacy_steam_was_hidden(&raw)
         {
-            app.steam_local = false;
+            apply_legacy_migrations(&raw, &mut app);
         }
         // Before any game's settings are read: lists written before they
         // merged with the defaults keep what they left out.
@@ -550,5 +560,40 @@ mod tests {
         svc.set_game(&id, &back);
         assert!(!svc.overrides(&id).is_overridden("iroriSandbox"));
         assert_eq!(svc.game(&id).sandbox, store_sb);
+    }
+
+    #[test]
+    fn legacy_steam_china_migration_promotes_flag_and_stays_off_after_disable() {
+        let raw: serde_json::Value = serde_json::json!({
+            "iroriSteamClientArgs": "-steamchina -nochatui"
+        });
+        let mut app: irori_core::settings::AppSettings =
+            serde_json::from_value(raw.clone()).expect("parses legacy config");
+        super::apply_legacy_migrations(&raw, &mut app);
+        assert!(app.steam_china);
+        assert_eq!(app.steam_client_args, "-nochatui");
+
+        // Disabling Steam China and persisting drops both `iroriSteamChina`
+        // and the legacy `-steamchina` token so reload does not re-enable it.
+        app.steam_china = false;
+        let saved: serde_json::Value = serde_json::to_value(&app).expect("serializes");
+        assert!(saved.get("iroriSteamChina").is_none());
+        let mut reloaded: irori_core::settings::AppSettings =
+            serde_json::from_value(saved.clone()).expect("reloads");
+        super::apply_legacy_migrations(&saved, &mut reloaded);
+        assert!(!reloaded.steam_china);
+        assert_eq!(reloaded.steam_client_args, "-nochatui");
+
+        // Explicit `iroriSteamChina: false` suppresses legacy migration even
+        // if the user deliberately keeps `-steamchina` in freeform flags.
+        let explicit_false: serde_json::Value = serde_json::json!({
+            "iroriSteamChina": false,
+            "iroriSteamClientArgs": "-steamchina"
+        });
+        let mut kept: irori_core::settings::AppSettings =
+            serde_json::from_value(explicit_false.clone()).expect("parses explicit false");
+        super::apply_legacy_migrations(&explicit_false, &mut kept);
+        assert!(!kept.steam_china);
+        assert_eq!(kept.steam_client_args, "-steamchina");
     }
 }
