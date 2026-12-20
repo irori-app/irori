@@ -130,25 +130,40 @@ pub fn bottle_command(
         "No Windows Steam bottle folder is configured"
     );
     let steam_exe = steam_exe_windows_path(&prefix);
-    if config.kind == MacSteamBottleKind::CrossOver || runtime.kind == WineKind::Crossover {
-        return bottle_program_command(config, app, runtime, steam_exe, steam_args);
-    }
-
     let is_shutdown = steam_args
         .iter()
         .any(|a| a.eq_ignore_ascii_case("-shutdown"));
-    let mut args = Vec::with_capacity(3 + steam_args.len());
+    let client_args: Vec<String> = if is_shutdown {
+        Vec::new()
+    } else {
+        let already_silent = steam_args.iter().any(|a| a.eq_ignore_ascii_case("-silent"));
+        irori_core::process::split_program_args(true, &app.steam_client_args)
+            .into_iter()
+            .filter(|a| !(already_silent && a.eq_ignore_ascii_case("-silent")))
+            .collect()
+    };
+    if config.kind == MacSteamBottleKind::CrossOver || runtime.kind == WineKind::Crossover {
+        let mut args = Vec::with_capacity(client_args.len() + steam_args.len());
+        args.extend(client_args);
+        args.extend(steam_args.iter().cloned());
+        return bottle_program_command(config, app, runtime, steam_exe, &args);
+    }
+
+    let mut args = Vec::with_capacity(3 + client_args.len() + steam_args.len());
     if !is_shutdown {
         for flag in [
             "-no-cef-sandbox",
             "-cef-disable-gpu",
             "-cef-disable-gpu-compositing",
         ] {
-            if !steam_args.iter().any(|a| a.eq_ignore_ascii_case(flag)) {
+            if !steam_args.iter().any(|a| a.eq_ignore_ascii_case(flag))
+                && !client_args.iter().any(|a| a.eq_ignore_ascii_case(flag))
+            {
                 args.push(flag.to_string());
             }
         }
     }
+    args.extend(client_args);
     args.extend(steam_args.iter().cloned());
     bottle_program_command(config, app, runtime, steam_exe, &args)
 }

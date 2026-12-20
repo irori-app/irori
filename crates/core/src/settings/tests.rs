@@ -342,6 +342,21 @@ fn steam_silent_launch_defaults_on_and_round_trips() {
 }
 
 #[test]
+fn steam_client_args_defaults_empty_and_round_trips() {
+    let defaults = AppSettings::default();
+    assert!(defaults.steam_client_args.is_empty());
+    let serialized_default = serde_json::to_string(&defaults).expect("serializes");
+    assert!(!serialized_default.contains("iroriSteamClientArgs"));
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(legacy.steam_client_args.is_empty());
+    let custom: AppSettings = serde_json::from_str(r#"{"iroriSteamClientArgs":"-steamchina"}"#)
+        .expect("steam_client_args parses");
+    assert_eq!(custom.steam_client_args, "-steamchina");
+    let serialized = serde_json::to_string(&custom).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamClientArgs":"-steamchina""#));
+}
+
+#[test]
 fn steam_sync_collections_defaults_off_and_round_trips() {
     assert!(!AppSettings::default().steam_sync_collections);
     let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");

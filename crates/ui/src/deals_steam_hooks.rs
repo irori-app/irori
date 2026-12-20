@@ -36,6 +36,7 @@ pub struct SteamCollectionsRemoveSummary {
 }
 
 pub type OpenDealsWishlistFn = Arc<dyn Fn(&mut App) + Send + Sync>;
+pub type OpenSteamUrlFn = Arc<dyn Fn(&str, &mut App) + Send + Sync>;
 pub type ImportSteamSelectedFn = Arc<
     dyn Fn(
             SteamCollectionsSelection,
@@ -58,6 +59,7 @@ pub type SteamSyncSnapshotFn =
 #[derive(Clone, Default)]
 pub struct DealsSteamHooks {
     pub open_deals_wishlist: Option<OpenDealsWishlistFn>,
+    pub open_steam_url: Option<OpenSteamUrlFn>,
     pub import_steam_selected: Option<ImportSteamSelectedFn>,
     pub remove_steam_imported: Option<RemoveSteamImportedFn>,
     pub steam_sync_snapshot: Option<SteamSyncSnapshotFn>,
@@ -76,6 +78,20 @@ pub fn open_deals_wishlist(cx: &mut App) {
         .and_then(|h| h.open_deals_wishlist.clone());
     if let Some(f) = f {
         f(cx);
+    }
+}
+
+/// Open a `steam://` URL through the Steam store adapter when installed so
+/// configured Steam client launch flags (such as `-steamchina`) are preserved,
+/// falling back to `cx.open_url` otherwise.
+pub fn open_steam_url(url: &str, cx: &mut App) {
+    let f = cx
+        .try_global::<DealsSteamHooks>()
+        .and_then(|h| h.open_steam_url.clone());
+    if let Some(f) = f {
+        f(url, cx);
+    } else {
+        cx.open_url(url);
     }
 }
 
