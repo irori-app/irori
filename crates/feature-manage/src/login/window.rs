@@ -72,27 +72,55 @@ pub(crate) fn helper() -> Option<Helper> {
         })
 }
 
-/// Show `url` in the sign-in window until the page yields a match of `capture`,
-/// the window closes, or `cancel` fires (which closes the window). When `hint`
-/// is non-empty, the window shows it as a top banner to guide the user. When
-/// `after_sign_in` is set (`(url, button_label)`), the window also offers a
-/// 1-click advance (and auto-advances after Sony auth) to that URL.
+/// Options for the generic sign-in window (`irori-sign-in`).
+pub(super) struct SignInRequest {
+    pub(super) url: String,
+    pub(super) capture: String,
+    pub(super) capture_url: Option<String>,
+    pub(super) title: String,
+    pub(super) hint: Option<String>,
+    pub(super) after_sign_in: Option<(String, String)>,
+}
+
+/// Show `request.url` in the sign-in window until the page yields a match of
+/// `request.capture`, the window closes, or `cancel` fires (which closes the
+/// window). When `request.capture_url` is set, matches are only accepted on
+/// pages under that URL prefix. When `request.hint` is non-empty, the window
+/// shows it as a top banner to guide the user. When `request.after_sign_in` is
+/// set (`(url, button_label)`), the window also offers a 1-click advance (and
+/// auto-advances after Sony auth) to that URL.
 pub(super) async fn sign_in(
     helper: Helper,
-    url: String,
-    capture: String,
-    title: String,
-    hint: Option<String>,
-    after_sign_in: Option<(String, String)>,
+    request: SignInRequest,
     cancel: CancellationToken,
 ) -> Result<WindowOutcome> {
-    let mut args = vec!["--url", &url, "--capture", &capture, "--title", &title];
-    let hint = hint.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let mut args = vec![
+        "--url",
+        &request.url,
+        "--capture",
+        &request.capture,
+        "--title",
+        &request.title,
+    ];
+    let capture_url = request
+        .capture_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(capture_url) = capture_url {
+        args.push("--capture-url");
+        args.push(capture_url);
+    }
+    let hint = request
+        .hint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if let Some(hint) = hint {
         args.push("--hint");
         args.push(hint);
     }
-    if let Some((after_url, after_label)) = after_sign_in.as_ref() {
+    if let Some((after_url, after_label)) = request.after_sign_in.as_ref() {
         args.push("--after-sign-in");
         args.push(after_url);
         args.push("--after-label");
