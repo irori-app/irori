@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "下载 LaunchBox（约 110 MB）",
   "game.play_with.install": "安装",
   "game.play_with.install_failed": "无法安装模拟器",
-  "game.play_with.portable": "便携版"
+  "game.play_with.portable": "便携版",
+  "game.mods.loot_reset": "重置 LOOT 顺序",
+  "game.mods.loot_sort": "使用 LOOT 排序",
+  "game.mods.loot_sort_tip": "仅排序插件。哪个模组覆盖文件仍以列表顺序为准。",
+  "game.mods.loot_sorted": "LOOT 已排序 {count} 个插件",
+  "game.mods.plugin_one": "插件 #{n}",
+  "game.mods.plugin_range": "插件 #{first}-{last}",
+  "game.mods.loot_align": "按 LOOT 调整列表",
+  "game.mods.loot_align_tip": "按插件顺序移动模组。这会改变两个模组含相同文件时由哪个生效。"
 }

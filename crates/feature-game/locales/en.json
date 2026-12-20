@@ -1143,5 +1143,13 @@
   "game.info.download_launchbox": "Download LaunchBox (~110 MB)",
   "game.play_with.install": "Install",
   "game.play_with.install_failed": "Couldn’t install emulator",
-  "game.play_with.portable": "Portable"
+  "game.play_with.portable": "Portable",
+  "game.mods.loot_reset": "Reset LOOT order",
+  "game.mods.loot_sort": "Sort with LOOT",
+  "game.mods.loot_sort_tip": "Sorts plugins only. Which mod overwrites files stays as listed.",
+  "game.mods.loot_sorted": "LOOT sorted {count} plugins",
+  "game.mods.plugin_one": "Plugin #{n}",
+  "game.mods.plugin_range": "Plugins #{first}-{last}",
+  "game.mods.loot_align": "Match list to LOOT",
+  "game.mods.loot_align_tip": "Move the mods so they follow the plugin order. This changes which mod wins when two provide the same file."
 }

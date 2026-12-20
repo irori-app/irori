@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "Скачать LaunchBox (~110 МБ)",
   "game.play_with.install": "Установить",
   "game.play_with.install_failed": "Не удалось установить эмулятор",
-  "game.play_with.portable": "Портативный"
+  "game.play_with.portable": "Портативный",
+  "game.mods.loot_reset": "Сбросить порядок LOOT",
+  "game.mods.loot_sort": "Сортировать через LOOT",
+  "game.mods.loot_sort_tip": "Сортирует только плагины. Какой мод заменяет файлы, по-прежнему определяет список.",
+  "game.mods.loot_sorted": "LOOT отсортировал плагины: {count}",
+  "game.mods.plugin_one": "Плагин № {n}",
+  "game.mods.plugin_range": "Плагины № {first}-{last}",
+  "game.mods.loot_align": "Выровнять список по LOOT",
+  "game.mods.loot_align_tip": "Перемещает моды по порядку плагинов. Меняется, какой мод побеждает при одинаковых файлах."
 }

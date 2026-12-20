@@ -1,0 +1,84 @@
+//! The LOOT buttons of a Bethesda game: sort the plugins, or drop the sort.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Disableable as _, h_flex};
+use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
+use irori_services::ModsView;
+use irori_ui::backend;
+use irori_ui::i18n::{t, t_args};
+
+use super::{ModsPanel, btn_ghost, btn_outline};
+use crate::ops::{notify_error, notify_success};
+
+impl ModsPanel {
+    pub(super) fn render_loot(
+        &self,
+        view: &ModsView,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let sorted = view.plugins_sorted?;
+        let locked = self.running(cx) || self.is_busy() || self.sorting;
+        let sort = btn_outline("mods-loot-sort", t("game.mods.loot_sort"))
+            .icon(IconName::ArrowDownUp)
+            .tooltip(t("game.mods.loot_sort_tip"))
+            .loading(self.sorting)
+            .disabled(locked)
+            .on_click(cx.listener(|this, _, w, cx| this.sort_with_loot(w, cx)));
+        let reset = sorted.then(|| {
+            btn_ghost("mods-loot-reset", t("game.mods.loot_reset"))
+                .disabled(locked)
+                .on_click(cx.listener(|this, _, w, cx| {
+                    this.change(w, cx, t("game.mods.change_failed"), |b, id| {
+                        Box::pin(async move { b.reset_plugin_order(&id).await })
+                    });
+                }))
+        });
+        let align = sorted.then(|| {
+            btn_outline("mods-loot-align", t("game.mods.loot_align"))
+                .tooltip(t("game.mods.loot_align_tip"))
+                .disabled(locked)
+                .on_click(cx.listener(|this, _, w, cx| {
+                    this.change(w, cx, t("game.mods.change_failed"), |b, id| {
+                        Box::pin(async move { b.align_mods_to_plugins(&id).await })
+                    });
+                }))
+        });
+        Some(
+            h_flex()
+                .gap_2()
+                .flex_wrap()
+                .justify_end()
+                .children(reset)
+                .children(align)
+                .child(sort)
+                .into_any_element(),
+        )
+    }
+
+    fn sort_with_loot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sorting {
+            return;
+        }
+        self.sorting = true;
+        cx.notify();
+        let (b, id) = (backend(cx).clone(), self.id.clone());
+        let task = irori_ui::run(cx, async move { b.sort_plugins(&id).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |this, w, cx| {
+                this.sorting = false;
+                match result {
+                    Ok(count) => notify_success(
+                        w,
+                        cx,
+                        t_args("game.mods.loot_sorted", &[("count", &count.to_string())]),
+                    ),
+                    Err(e) => notify_error(w, cx, t("game.mods.change_failed"), &e),
+                }
+                this.reload(w, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+}

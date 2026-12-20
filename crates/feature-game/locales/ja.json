@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "LaunchBoxをダウンロード（約110 MB）",
   "game.play_with.install": "インストール",
   "game.play_with.install_failed": "エミュレーターをインストールできませんでした",
-  "game.play_with.portable": "ポータブル"
+  "game.play_with.portable": "ポータブル",
+  "game.mods.loot_reset": "LOOTの順番を解除",
+  "game.mods.loot_sort": "LOOTで並べ替え",
+  "game.mods.loot_sort_tip": "プラグインのみを並べ替えます。ファイルを上書きするModは一覧の順番のままです。",
+  "game.mods.loot_sorted": "LOOTが{count}個のプラグインを並べ替えました",
+  "game.mods.plugin_one": "プラグイン #{n}",
+  "game.mods.plugin_range": "プラグイン #{first}-{last}",
+  "game.mods.loot_align": "リストを LOOT に合わせる",
+  "game.mods.loot_align_tip": "プラグインの順序に合わせて MOD を並べ替えます。同じファイルを持つ MOD の優先が変わります。"
 }

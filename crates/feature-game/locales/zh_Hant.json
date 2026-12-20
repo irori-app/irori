@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "下載 LaunchBox（約 110 MB）",
   "game.play_with.install": "安裝",
   "game.play_with.install_failed": "無法安裝模擬器",
-  "game.play_with.portable": "可攜版"
+  "game.play_with.portable": "可攜版",
+  "game.mods.loot_reset": "重設 LOOT 順序",
+  "game.mods.loot_sort": "使用 LOOT 排序",
+  "game.mods.loot_sort_tip": "僅排序外掛。哪個模組覆蓋檔案仍以清單順序為準。",
+  "game.mods.loot_sorted": "LOOT 已排序 {count} 個外掛",
+  "game.mods.plugin_one": "外掛 #{n}",
+  "game.mods.plugin_range": "外掛 #{first}-{last}",
+  "game.mods.loot_align": "依 LOOT 調整清單",
+  "game.mods.loot_align_tip": "依外掛順序移動模組。這會改變兩個模組含相同檔案時由哪個生效。"
 }

@@ -6,6 +6,7 @@ mod details;
 mod fomod;
 mod link;
 mod list;
+mod loot;
 mod nexus;
 mod render;
 #[cfg(test)]
@@ -60,6 +61,8 @@ pub struct ModsPanel {
     /// The mod whose details show under the list.
     selected: Option<String>,
     busy: Option<Busy>,
+    /// LOOT is sorting the plugins.
+    sorting: bool,
     community: Load<Option<Community>>,
     tab: workshop::ModsTab,
     workshop: Option<Entity<workshop::WorkshopPanel>>,
@@ -100,6 +103,7 @@ impl ModsPanel {
             view: Load::Idle,
             selected: None,
             busy: None,
+            sorting: false,
             community: Load::Idle,
             tab: workshop::ModsTab::Installed,
             workshop: None,
@@ -475,6 +479,7 @@ impl Render for ModsPanel {
                     let details = self.render_details(&view, window, cx);
                     v_flex()
                         .gap_4()
+                        .children(self.render_loot(&view, cx))
                         .child(list)
                         .children(details)
                         .child(self.render_options(&view, cx))

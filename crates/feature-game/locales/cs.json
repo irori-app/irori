@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "Stáhnout LaunchBox (~110 MB)",
   "game.play_with.install": "Nainstalovat",
   "game.play_with.install_failed": "Emulátor se nepodařilo nainstalovat",
-  "game.play_with.portable": "Přenosný"
+  "game.play_with.portable": "Přenosný",
+  "game.mods.loot_reset": "Zrušit řazení LOOT",
+  "game.mods.loot_sort": "Seřadit pomocí LOOT",
+  "game.mods.loot_sort_tip": "Řadí jen pluginy. Které mody přepisují soubory, zůstává podle seznamu.",
+  "game.mods.loot_sorted": "LOOT seřadil pluginy: {count}",
+  "game.mods.plugin_one": "Plugin č. {n}",
+  "game.mods.plugin_range": "Pluginy č. {first}-{last}",
+  "game.mods.loot_align": "Přizpůsobit seznam LOOT",
+  "game.mods.loot_align_tip": "Přesune módy podle pořadí pluginů. Změní se, který mód vyhraje u stejných souborů."
 }

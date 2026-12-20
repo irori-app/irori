@@ -18,6 +18,7 @@ use gpui_kit::{
     ObjectFit, ParentElement, StatefulInteractiveElement as _, Styled, StyledImage as _, Window,
     div, rems,
 };
+use irori_mods::ModEntry;
 use irori_services::ModsView;
 use irori_ui::components::{DraggedItem, Pill, PillTone, art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
@@ -29,8 +30,43 @@ use super::{ModsPanel, muted_xs, source_label, vlist_sizes};
 
 /// Height of one row, in rems.
 const ROW_REMS: f32 = 3.5;
-/// Rows visible before the list scrolls.
-const VISIBLE_ROWS: usize = 8;
+/// Rows shown at full height; longer lists scroll inside their box so the
+/// virtual list stays small (the page itself scrolls below this).
+const VISIBLE_ROWS: usize = 50;
+
+/// The pills after a mod's name: where its plugins load among the mods'
+/// plugins, and what it wins or loses against other mods.
+fn row_tags(view: &ModsView, m: &ModEntry) -> Vec<AnyElement> {
+    let mut tags = Vec::new();
+    if let Some(&(first, last)) = view.plugin_numbers.get(&m.id) {
+        tags.push(Pill::neutral(if first == last {
+            t_args("game.mods.plugin_one", &[("n", &first.to_string())])
+        } else {
+            t_args(
+                "game.mods.plugin_range",
+                &[("first", &first.to_string()), ("last", &last.to_string())],
+            )
+        }));
+    }
+    match view.conflicts.of(&m.id) {
+        _ if !m.enabled => {}
+        Some(c) if c.hidden => {
+            tags.push(Pill::tonal(t("game.mods.overridden"), PillTone::Warning));
+        }
+        Some(c) if !c.loses_to.is_empty() || !c.wins_over.is_empty() => {
+            let (lost, won): (usize, usize) =
+                (c.loses_to.values().sum(), c.wins_over.values().sum());
+            tags.push(Pill::neutral(t_args(
+                "game.mods.conflict_counts",
+                &[("won", &won.to_string()), ("lost", &lost.to_string())],
+            )));
+        }
+        _ => {}
+    }
+    tags.into_iter()
+        .map(IntoElement::into_any_element)
+        .collect()
+}
 
 pub(crate) struct GameModDrag;
 
@@ -96,21 +132,6 @@ impl ModsPanel {
             .filter_map(|ix| {
                 let m = view.list.mods.get(ix)?.clone();
                 let is_selected = selected.as_deref() == Some(m.id.as_str());
-                let tag = match view.conflicts.of(&m.id) {
-                    _ if !m.enabled => None,
-                    Some(c) if c.hidden => {
-                        Some(Pill::tonal(t("game.mods.overridden"), PillTone::Warning))
-                    }
-                    Some(c) if !c.loses_to.is_empty() || !c.wins_over.is_empty() => {
-                        let (lost, won): (usize, usize) =
-                            (c.loses_to.values().sum(), c.wins_over.values().sum());
-                        Some(Pill::neutral(t_args(
-                            "game.mods.conflict_counts",
-                            &[("won", &won.to_string()), ("lost", &lost.to_string())],
-                        )))
-                    }
-                    _ => None,
-                };
                 let meta = [
                     m.version.clone().map(|v| format!("v{v}")),
                     m.author.clone(),
@@ -210,7 +231,7 @@ impl ModsPanel {
                                 )
                                 .child(muted_xs(meta, cx).truncate()),
                         )
-                        .children(tag)
+                        .children(row_tags(&view, &m))
                         .child(move_btn(
                             "mod-up",
                             IconName::ArrowUp,

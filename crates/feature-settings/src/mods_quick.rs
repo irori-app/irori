@@ -6,6 +6,7 @@
 
 mod actions;
 mod fomod;
+mod loot;
 mod render_deploy;
 mod render_hero;
 mod render_list;

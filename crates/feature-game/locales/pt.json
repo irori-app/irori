@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "Transferir LaunchBox (~110 MB)",
   "game.play_with.install": "Instalar",
   "game.play_with.install_failed": "Não foi possível instalar o emulador",
-  "game.play_with.portable": "Portátil"
+  "game.play_with.portable": "Portátil",
+  "game.mods.loot_reset": "Repor ordem do LOOT",
+  "game.mods.loot_sort": "Ordenar com LOOT",
+  "game.mods.loot_sort_tip": "Ordena apenas os plugins. O mod que substitui ficheiros continua conforme a lista.",
+  "game.mods.loot_sorted": "O LOOT ordenou {count} plugins",
+  "game.mods.plugin_one": "Plugin n.º {n}",
+  "game.mods.plugin_range": "Plugins n.º {first}-{last}",
+  "game.mods.loot_align": "Ajustar lista ao LOOT",
+  "game.mods.loot_align_tip": "Move os mods conforme a ordem dos plugins. Muda qual mod vence quando dois têm o mesmo ficheiro."
 }

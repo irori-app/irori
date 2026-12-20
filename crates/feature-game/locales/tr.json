@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "LaunchBox indir (~110 MB)",
   "game.play_with.install": "Yükle",
   "game.play_with.install_failed": "Emülatör yüklenemedi",
-  "game.play_with.portable": "Taşınabilir"
+  "game.play_with.portable": "Taşınabilir",
+  "game.mods.loot_reset": "LOOT sırasını sıfırla",
+  "game.mods.loot_sort": "LOOT ile sırala",
+  "game.mods.loot_sort_tip": "Yalnızca eklentileri sıralar. Hangi modun dosyaların üzerine yazacağı listedeki gibi kalır.",
+  "game.mods.loot_sorted": "LOOT {count} eklentiyi sıraladı",
+  "game.mods.plugin_one": "Eklenti no. {n}",
+  "game.mods.plugin_range": "Eklentiler no. {first}-{last}",
+  "game.mods.loot_align": "Listeyi LOOT'a uydur",
+  "game.mods.loot_align_tip": "Modları eklenti sırasına göre taşır. Aynı dosyada hangi modun kazandığını değiştirir."
 }

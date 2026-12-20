@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "Ladda ner LaunchBox (~110 MB)",
   "game.play_with.install": "Installera",
   "game.play_with.install_failed": "Kunde inte installera emulatorn",
-  "game.play_with.portable": "Portabel"
+  "game.play_with.portable": "Portabel",
+  "game.mods.loot_reset": "Återställ LOOT-ordningen",
+  "game.mods.loot_sort": "Sortera med LOOT",
+  "game.mods.loot_sort_tip": "Sorterar bara insticksfiler. Vilken modd som skriver över filer följer listan.",
+  "game.mods.loot_sorted": "LOOT sorterade {count} insticksfiler",
+  "game.mods.plugin_one": "Plugin nr {n}",
+  "game.mods.plugin_range": "Plugins nr {first}-{last}",
+  "game.mods.loot_align": "Anpassa listan efter LOOT",
+  "game.mods.loot_align_tip": "Flyttar mods efter pluginordningen. Det ändrar vilken mod som vinner vid samma fil."
 }
