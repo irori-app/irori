@@ -425,20 +425,29 @@ impl Render for EosOverlayPanel {
     }
 }
 
+/// The Epic Games Launcher's data folder on Windows: EGL 2's, which replaces
+/// v1 (and deletes v1's `ProgramData` folder) on its first run.
+fn windows_egl_dir() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local).join(irori_epic::EGL2_DATA_DIR))
+}
+
 fn egl_path_hint() -> SharedString {
-    if cfg!(windows) {
-        r"C:\ProgramData\Epic\EpicGamesLauncher\Data".into()
-    } else {
-        t("manage.epic.egl.prefix_placeholder")
+    match windows_egl_dir() {
+        Some(dir) => dir.to_string_lossy().into_owned().into(),
+        None => t("manage.epic.egl.prefix_placeholder"),
     }
 }
 
 /// Validate the prefix typed for EGL sync: the expanded path, or why it
-/// can't be used.
+/// can't be used. Left empty on Windows, it is the launcher's own folder.
 pub(crate) fn egl_prefix_from_text(text: &str) -> Result<PathBuf, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(t("manage.epic.egl.prefix_required").into());
+        return windows_egl_dir().ok_or_else(|| t("manage.epic.egl.prefix_required").into());
     }
     Ok(irori_core::paths::expand_home(text))
 }
@@ -710,44 +719,4 @@ impl Render for EglSyncPanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overlay_updates_need_two_known_versions() {
-        assert!(overlay_update_available(Some("1.0"), Some("1.1")));
-        assert!(!overlay_update_available(Some("1.1"), Some(" 1.1 ")));
-        assert!(!overlay_update_available(None, Some("1.1")));
-        assert!(!overlay_update_available(Some("1.0"), None));
-        assert!(!overlay_update_available(Some(""), Some("1.1")));
-    }
-
-    #[test]
-    fn overlay_status_lines() {
-        crate::i18n::register();
-        let missing = EosOverlayStatus::default();
-        assert_eq!(overlay_status_text(&missing, None), "Not installed");
-        let installed = EosOverlayStatus {
-            installed: true,
-            version: Some("1.0".into()),
-            install_path: None,
-        };
-        assert_eq!(
-            overlay_status_text(&installed, Some("1.0")),
-            "Installed · version 1.0"
-        );
-        assert_eq!(
-            overlay_status_text(&installed, Some("1.2")),
-            "Installed · version 1.0 · version 1.2 is available"
-        );
-    }
-
-    #[test]
-    fn egl_prefix_needs_a_path() {
-        assert!(egl_prefix_from_text("  ").is_err());
-        assert_eq!(
-            egl_prefix_from_text(" /games/egl ").unwrap(),
-            PathBuf::from("/games/egl")
-        );
-    }
-}
+mod tests;
