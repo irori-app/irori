@@ -194,6 +194,16 @@ impl BigPictureView {
                     ACT,
                 )
             }
+            OptionItem::Music => {
+                let songs = self.page.as_ref().map_or(0, |p| p.extras.songs);
+                row(
+                    IconName::Music,
+                    t("bigpicture.music.title"),
+                    Some(t("bigpicture.options.desc.music")),
+                    None,
+                    ControlDisplay::ModalLink(super::music::song_count(songs)),
+                )
+            }
             OptionItem::VerifyRepair => desc_row(
                 IconName::ShieldCheck,
                 "bigpicture.manage.repair",

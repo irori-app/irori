@@ -202,6 +202,7 @@ impl BigPictureView {
             Overlay::InstallSheet { ix } => self.render_install_sheet(ix, c, m, cx),
             Overlay::ManageGame { id, ix } => self.render_manage_sheet(id, ix, c, m, cx),
             Overlay::FilePicker => self.render_file_picker(c, m, cx),
+            Overlay::Music(dialog) => self.render_music_dialog(*dialog, c, m, cx),
             Overlay::TransferSheet => self.render_transfer_sheet(c, m, cx),
             Overlay::ModStore => self.render_mod_store(c, m, cx),
             Overlay::MediaActivity => self.render_media_activity(c, m, cx),

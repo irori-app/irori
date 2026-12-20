@@ -562,6 +562,7 @@ impl BigPictureView {
             Overlay::FilePicker => {
                 self.file_picker_input(input, window, cx);
             }
+            Overlay::Music(dialog) => self.music_dialog_input(*dialog, input, window, cx),
             Overlay::TransferSheet => {
                 self.transfer_sheet_input(input, window, cx);
             }

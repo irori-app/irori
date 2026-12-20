@@ -439,6 +439,8 @@ pub(crate) enum Overlay {
     },
     /// Controller-driven 10-foot folder and drive picker.
     FilePicker,
+    /// A game's songs: listen, make main, remove, add (`page::options::MusicDialog`).
+    Music(Box<page::options::MusicDialog>),
     /// 10-foot settings transfer and Wine/Proton prefix backup/restore sheet.
     TransferSheet,
     /// Native 10-foot Mod Store & Steam Workshop browser.
@@ -1026,9 +1028,7 @@ impl BigPictureView {
         this.show_requested_game(cx);
         this.hero = this.focused_game().cloned();
         this.schedule_idle(cx);
-        if irori_ui::backend(cx).running_games().is_empty() {
-            this.start_intro(window, cx);
-        }
+        this.start_intro(window, cx);
         this.sync_music(cx);
         this
     }

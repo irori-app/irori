@@ -15,10 +15,12 @@ use crate::view::perf_studio::steam_sync::SteamSyncStatus;
 use crate::view::perf_studio::{PerfConflict, PerfRow, PerfScope, PerfTab};
 use crate::view::picker::PickerKind;
 use crate::view::{BigPictureView, OptionsFocus, OptionsTab, PageView};
+pub(crate) use music::MusicDialog;
 
 /// Interactive row inside `PageView::Options`.
 mod actions;
 mod describe;
+mod music;
 mod rail;
 mod render;
 
@@ -33,6 +35,7 @@ pub(crate) enum OptionItem {
     LogFilter,
     SyncRomm,
     Mods,
+    Music,
     VerifyRepair,
     MoveInstall,
     ImportExisting,
@@ -291,6 +294,7 @@ impl BigPictureView {
     pub(crate) fn enter_options_view(&mut self, game: &Arc<GameInfo>, cx: &mut Context<Self>) {
         let id = game.id();
         let title = game.title.clone();
+        self.reload_game_songs(id.clone(), false, cx);
         self.ensure_game_perf_state(id, title, PerfTab::Hud, cx);
         if let Some(page) = self.page.as_mut() {
             page.view = PageView::Options;
@@ -388,6 +392,7 @@ impl BigPictureView {
                 }
                 out.extend([
                     OptionItem::RefreshDetails,
+                    OptionItem::Music,
                     OptionItem::ExportSettings,
                     OptionItem::ImportSettings,
                     OptionItem::CopySettingsFrom,

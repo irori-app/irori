@@ -41,6 +41,12 @@ struct Music {
     scene: Option<Scene>,
     launch: Option<Launch>,
     playing: Option<(GameId, GameMusic)>,
+    /// A game whose songs are being changed: its music stays off until
+    /// [`play_from`] brings it back.
+    hushed: Option<GameId>,
+    /// The song (a file name) the next music started for the game plays
+    /// first.
+    first: Option<(GameId, String)>,
 }
 
 impl Global for Music {}
@@ -128,6 +134,29 @@ pub(crate) fn hold_for_launch(id: GameId, cx: &mut App) {
     .detach();
 }
 
+/// Start `id`'s music again from `song` (a file name), or from its main
+/// song, if Big Picture is playing it or would be: to listen to a song, or
+/// after its songs changed.
+pub(crate) fn play_from(id: &GameId, song: Option<String>, cx: &mut App) {
+    let music = cx.default_global::<Music>();
+    if music.hushed.as_ref() == Some(id) {
+        music.hushed = None;
+    }
+    if music.playing.as_ref().is_some_and(|(now, _)| now == id) {
+        music.playing = None;
+    }
+    music.first = song.map(|song| (id.clone(), song));
+    refresh(cx);
+    cx.default_global::<Music>().first = None;
+}
+
+/// Fade `id`'s music out and keep it off, so its songs can be changed
+/// without one of them being read, until [`play_from`].
+pub(crate) fn hush(id: &GameId, cx: &mut App) {
+    cx.default_global::<Music>().hushed = Some(id.clone());
+    refresh(cx);
+}
+
 /// Big Picture closed: stop the music and forget what it showed.
 pub(crate) fn stop(cx: &mut App) {
     if cx.has_global::<Music>() {
@@ -158,6 +187,10 @@ fn refresh(cx: &mut App) {
     }
     let game_busy = running || music.launch.is_some();
     let (id, paused) = match wanted(music.scene.as_ref(), enabled, game_busy) {
+        Wanted::Paused(id) | Wanted::Playing(id) if music.hushed.as_ref() == Some(&id) => {
+            music.playing = None;
+            return;
+        }
         Wanted::Nothing => {
             // Dropping it fades it out.
             music.playing = None;
@@ -180,7 +213,12 @@ fn refresh(cx: &mut App) {
         // Tests never play sound on the computer running them.
         return;
     }
-    let started = backend.play_game_music(&id, volume, false);
+    let first = music
+        .first
+        .take()
+        .filter(|(game, _)| *game == id)
+        .map(|(_, song)| song);
+    let started = backend.play_game_music(&id, first, volume, false);
     cx.default_global::<Music>().playing = Some((id, started));
 }
 

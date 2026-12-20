@@ -1,7 +1,7 @@
 //! A game's own music: the songs the user gives it, kept in a folder per
 //! game under Irori's data (not its cache, as they are the user's copies),
-//! and playing them while Big Picture has the game focused
-//! ([`Backend::play_game_music`]).
+//! the main one leading ([`songs`]), and playing them while Big Picture
+//! has the game focused ([`Backend::play_game_music`]).
 //!
 //! Irori links no audio library. ffmpeg decodes a song to raw samples,
 //! Irori scales them for the volume and the fades ([`player`]), and the
@@ -11,6 +11,7 @@
 //! output trailers use. Nothing runs while no music plays.
 
 mod player;
+mod songs;
 
 #[cfg(windows)]
 #[path = "music/waveout.rs"]
@@ -27,10 +28,7 @@ use irori_core::{GameId, Paths};
 use tokio::sync::watch;
 
 use crate::Backend;
-
-/// The kinds of file played as music, by extension. ffmpeg decodes more,
-/// but these are the ones people keep songs in.
-const SONG_EXTENSIONS: &[&str] = &["mp3", "ogg", "opus", "flac", "wav", "m4a", "aac", "wma"];
+pub use songs::{SONG_SUFFIXES, Song, is_song};
 
 /// Where a game's songs are kept.
 pub fn folder(id: &GameId) -> PathBuf {
@@ -52,24 +50,28 @@ pub fn ensure_folder(id: &GameId) -> Result<PathBuf> {
     Ok(folder)
 }
 
-/// The songs in `folder`, by name. A missing folder has none. Touches the
-/// disk: call off the UI thread.
-pub fn songs_in(folder: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut songs: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| is_song(path) && path.is_file())
-        .collect();
-    songs.sort_by_key(|path| path.file_name().map(|n| n.to_string_lossy().to_lowercase()));
-    songs
+/// The game's songs, the main one first. Touches the disk: call off the UI
+/// thread.
+pub fn game_songs(id: &GameId) -> Vec<Song> {
+    songs::list(&folder(id))
 }
 
-fn is_song(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| SONG_EXTENSIONS.iter().any(|s| e.eq_ignore_ascii_case(s)))
+/// Make `song` (a file name) the game's main song. Touches the disk.
+pub fn set_main_song(id: &GameId, song: &str) -> Result<()> {
+    songs::set_main(&folder(id), song)
+}
+
+/// Copy the songs among `sources` into the game's music folder, answering
+/// how many. Touches the disk.
+pub fn add_songs(id: &GameId, sources: &[PathBuf]) -> Result<usize> {
+    songs::add(&folder(id), sources)
+}
+
+/// Move `song` (a file name) to the system's trash, or delete Irori's copy
+/// where there is no trash. Touches the disk, and may wait a moment while
+/// the song is still being read.
+pub fn remove_song(id: &GameId, song: &str) -> Result<()> {
+    songs::remove(&folder(id), song, crate::trash::trash)
 }
 
 /// What a playing game's music is told while it plays.
@@ -116,14 +118,21 @@ impl Drop for GameMusic {
 
 impl Backend {
     /// Play `id`'s music at `volume` (0 to 1), fading in unless `paused`.
-    /// Its first song plays, then the others at random. Nothing plays when
-    /// the game has no songs or there is no ffmpeg that can play sound here.
-    pub fn play_game_music(&self, id: &GameId, volume: f32, paused: bool) -> GameMusic {
+    /// `first` (a file name) plays first, else its main song, then the
+    /// others at random. Nothing plays when the game has no songs or there
+    /// is no ffmpeg that can play sound here.
+    pub fn play_game_music(
+        &self,
+        id: &GameId,
+        first: Option<String>,
+        volume: f32,
+        paused: bool,
+    ) -> GameMusic {
         let stop = CancellationToken::new();
         let (control, receiver) = watch::channel(Control { volume, paused });
         let (backend, folder, token) = (self.clone(), folder(id), stop.clone());
         self.spawn(async move {
-            if let Err(e) = play(backend, folder, receiver, token).await {
+            if let Err(e) = play(backend, folder, first, receiver, token).await {
                 tracing::warn!("game music: {e:#}");
             }
         });
@@ -134,10 +143,21 @@ impl Backend {
 async fn play(
     backend: Backend,
     folder: PathBuf,
+    first: Option<String>,
     control: watch::Receiver<Control>,
     stop: CancellationToken,
 ) -> Result<()> {
-    let songs = backend.spawn_blocking(move || songs_in(&folder)).await?;
+    let mut songs = backend
+        .spawn_blocking(move || songs::playlist(&folder))
+        .await?;
+    if let Some(at) = first.and_then(|first| {
+        songs
+            .iter()
+            .position(|p| p.file_name().is_some_and(|n| *n == *first))
+    }) {
+        let song = songs.remove(at);
+        songs.insert(0, song);
+    }
     if songs.is_empty() || stop.is_cancelled() {
         return Ok(());
     }
@@ -168,20 +188,5 @@ mod tests {
             folder_in(data, &escape),
             Path::new("/r/data/music/sideload/_")
         );
-    }
-
-    #[test]
-    fn only_song_files_count_sorted_by_name() {
-        let dir = tempfile::tempdir().unwrap();
-        for name in ["b.OGG", "A.mp3", "cover.jpg", "notes.txt", "c.flac"] {
-            std::fs::write(dir.path().join(name), b"").unwrap();
-        }
-        std::fs::create_dir(dir.path().join("d.mp3")).unwrap();
-        let names: Vec<String> = songs_in(dir.path())
-            .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(names, ["A.mp3", "b.OGG", "c.flac"]);
-        assert!(songs_in(&dir.path().join("missing")).is_empty());
     }
 }

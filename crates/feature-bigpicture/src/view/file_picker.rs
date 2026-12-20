@@ -71,6 +71,8 @@ pub(crate) enum FilePickerTarget {
     RestorePrefixArchive(GameId),
     /// Choose a custom destination folder when restoring `archive` for `GameId`.
     RestorePrefixDest { id: GameId, archive: PathBuf },
+    /// Add a song (or every song in the folder) to the game's music.
+    AddMusic(GameId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -412,6 +414,16 @@ impl BigPictureView {
                     }
                     FilePickerMode::OpenFile { .. } => {}
                 },
+                GamepadInput::Search => {
+                    if let FilePickerTarget::AddMusic(id) = &fp.target
+                        && !fp.files.is_empty()
+                    {
+                        let id = id.clone();
+                        let files = fp.files.iter().map(|(_, path)| path.clone()).collect();
+                        self.file_picker = None;
+                        self.add_game_music(id, files, cx);
+                    }
+                }
                 GamepadInput::Confirm => {
                     if let Some(row) = rows.get(fp.ix).cloned() {
                         self.activate_picker_row(row, window, cx);
@@ -420,6 +432,10 @@ impl BigPictureView {
                 GamepadInput::Back => {
                     let target = fp.target.clone();
                     self.file_picker = None;
+                    if let FilePickerTarget::AddMusic(id) = target {
+                        self.open_music_dialog(id, cx);
+                        return;
+                    }
                     self.overlay = match target {
                         FilePickerTarget::InstallDir if self.install_sheet.is_some() => {
                             Some(Overlay::InstallSheet { ix: 0 })
@@ -534,6 +550,7 @@ impl BigPictureView {
             FilePickerTarget::RestorePrefixDest { id, archive } => {
                 self.update_bp_restore_prefix_dest(id, archive, chosen, window, cx);
             }
+            FilePickerTarget::AddMusic(id) => self.add_game_music(id, vec![chosen], cx),
         }
         cx.notify();
     }

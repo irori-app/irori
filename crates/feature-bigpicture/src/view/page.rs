@@ -129,6 +129,8 @@ pub(crate) struct PageExtras {
     pub(crate) wine_builds: Vec<WineInstallation>,
     pub(crate) ludusavi_installed: Option<bool>,
     pub(crate) ludusavi_backups: Option<GameBackups>,
+    /// How many songs the game's music folder has, read when Options opens.
+    pub(crate) songs: usize,
 }
 
 impl BigPictureView {

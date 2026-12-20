@@ -93,6 +93,7 @@ impl BigPictureView {
                 | Overlay::ManageGame { .. }
                 | Overlay::TransferSheet => vec![select(), close()],
                 Overlay::FilePicker => self.file_picker_hints(),
+                Overlay::Music(_) => self.music_dialog_hints(),
                 Overlay::ModStore => match self.mod_store.as_ref() {
                     None => vec![close()],
                     Some(ms) if ms.detail.is_some() || ms.confirm_remove.is_some() => {
@@ -370,14 +371,22 @@ impl BigPictureView {
     }
 
     fn file_picker_hints(&self) -> Vec<Hint> {
-        use crate::view::file_picker::FilePickerMode;
+        use crate::view::file_picker::{FilePickerMode, FilePickerTarget};
         use GamepadInput::*;
         let one = |k, key| (vec![k], t(key));
         let select = one(Confirm, "bigpicture.hint.select");
         let back = one(Back, "bigpicture.hint.back");
-        match self.file_picker.as_ref().map(|fp| &fp.mode) {
-            Some(FilePickerMode::OpenFile { .. }) => vec![select, back],
-            Some(FilePickerMode::SaveFile { .. }) => {
+        match self.file_picker.as_ref().map(|fp| (&fp.mode, &fp.target)) {
+            Some((FilePickerMode::OpenFile { .. }, FilePickerTarget::AddMusic(_)))
+                if self
+                    .file_picker
+                    .as_ref()
+                    .is_some_and(|fp| !fp.files.is_empty()) =>
+            {
+                vec![select, one(Search, "bigpicture.music.add_all"), back]
+            }
+            Some((FilePickerMode::OpenFile { .. }, _)) => vec![select, back],
+            Some((FilePickerMode::SaveFile { .. }, _)) => {
                 vec![select, one(Alt, "bigpicture.picker.save_here"), back]
             }
             _ => vec![select, one(Alt, "bigpicture.picker.select_folder"), back],

@@ -163,6 +163,7 @@ impl BigPictureView {
                 self.open_log_filter(window, cx);
             }
             OptionItem::Mods => self.open_mod_store(Some(id), cx),
+            OptionItem::Music => self.open_music_dialog(id, cx),
             OptionItem::VerifyRepair => {
                 if irori_ui::backend(cx).store_manages_installs(id.runner) {
                     self.repair_game(id, window, cx);

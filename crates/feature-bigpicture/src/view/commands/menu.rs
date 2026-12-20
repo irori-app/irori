@@ -233,7 +233,7 @@ impl BigPictureView {
                     .collect(),
                 wine_builds,
                 ludusavi_installed: Some(ludusavi_opt.is_some()),
-                ludusavi_backups: None,
+                ..Default::default()
             })
         });
 
