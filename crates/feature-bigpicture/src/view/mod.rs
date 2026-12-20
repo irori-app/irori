@@ -797,6 +797,7 @@ impl BigPictureView {
                     this.launch_splash_lost_focus(cx);
                 }
                 this.was_window_active = active;
+                this.sync_music(cx);
             }),
             cx.on_focus_lost(window, |this, window, cx| {
                 if !this.library.searching
@@ -1024,11 +1025,11 @@ impl BigPictureView {
         }
         this.show_requested_game(cx);
         this.hero = this.focused_game().cloned();
-        this.follow_music(cx);
         this.schedule_idle(cx);
         if irori_ui::backend(cx).running_games().is_empty() {
             this.start_intro(window, cx);
         }
+        this.sync_music(cx);
         this
     }
 

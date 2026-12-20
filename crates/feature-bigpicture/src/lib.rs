@@ -66,6 +66,7 @@ pub fn init(cx: &mut App) {
     gamepad::install(cx);
     overlay::install(cx);
     nav_sound::install(cx);
+    music::install(cx);
 }
 
 /// Keyboard equivalents of the controller inputs inside Big Picture: arrows

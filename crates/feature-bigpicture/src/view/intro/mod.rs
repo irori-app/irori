@@ -347,6 +347,7 @@ impl BigPictureView {
     fn finish_intro(&mut self, cx: &mut Context<Self>) {
         if let Some(state) = self.intro.take() {
             state.cleanup(cx);
+            self.sync_music(cx);
             cx.notify();
         }
     }

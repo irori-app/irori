@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, Paths};
+use tokio::sync::watch;
 
 use crate::Backend;
 
@@ -71,10 +72,40 @@ fn is_song(path: &Path) -> bool {
         .is_some_and(|e| SONG_EXTENSIONS.iter().any(|s| e.eq_ignore_ascii_case(s)))
 }
 
-/// A game's music while it plays. Dropping it fades the music out.
+/// What a playing game's music is told while it plays.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Control {
+    /// 0 to 1.
+    volume: f32,
+    /// Faded out and waiting, to go on from there when resumed.
+    paused: bool,
+}
+
+/// A game's music while it plays. Dropping it fades the music out for good.
 #[derive(Debug)]
 pub struct GameMusic {
+    control: watch::Sender<Control>,
     stop: CancellationToken,
+}
+
+impl GameMusic {
+    /// Glide to `volume` (0 to 1).
+    pub fn set_volume(&self, volume: f32) {
+        self.control.send_if_modified(|c| {
+            let changed = c.volume != volume;
+            c.volume = volume;
+            changed
+        });
+    }
+
+    /// Fade out and wait (`true`), or fade back in from where the song was.
+    pub fn set_paused(&self, paused: bool) {
+        self.control.send_if_modified(|c| {
+            let changed = c.paused != paused;
+            c.paused = paused;
+            changed
+        });
+    }
 }
 
 impl Drop for GameMusic {
@@ -84,39 +115,37 @@ impl Drop for GameMusic {
 }
 
 impl Backend {
-    /// Play `id`'s music at `volume` (0 to 1), fading in. Its first song
-    /// plays, over and over. Nothing plays when the game has no songs or
-    /// there is no ffmpeg that can play sound here.
-    pub fn play_game_music(&self, id: &GameId, volume: f32) -> GameMusic {
+    /// Play `id`'s music at `volume` (0 to 1), fading in unless `paused`.
+    /// Its first song plays, then the others at random. Nothing plays when
+    /// the game has no songs or there is no ffmpeg that can play sound here.
+    pub fn play_game_music(&self, id: &GameId, volume: f32, paused: bool) -> GameMusic {
         let stop = CancellationToken::new();
+        let (control, receiver) = watch::channel(Control { volume, paused });
         let (backend, folder, token) = (self.clone(), folder(id), stop.clone());
         self.spawn(async move {
-            if let Err(e) = play(backend, folder, volume, token).await {
+            if let Err(e) = play(backend, folder, receiver, token).await {
                 tracing::warn!("game music: {e:#}");
             }
         });
-        GameMusic { stop }
+        GameMusic { control, stop }
     }
 }
 
 async fn play(
     backend: Backend,
     folder: PathBuf,
-    volume: f32,
+    control: watch::Receiver<Control>,
     stop: CancellationToken,
 ) -> Result<()> {
     let songs = backend.spawn_blocking(move || songs_in(&folder)).await?;
-    let Some(song) = songs.into_iter().next() else {
-        return Ok(());
-    };
-    if stop.is_cancelled() {
+    if songs.is_empty() || stop.is_cancelled() {
         return Ok(());
     }
     let Some(ffmpeg) = crate::media::ffmpeg::find().await else {
         tracing::info!("game music needs ffmpeg, and there is none");
         return Ok(());
     };
-    player::run(ffmpeg, song, volume, stop).await
+    player::run(ffmpeg, songs, control, stop).await
 }
 
 #[cfg(test)]

@@ -392,7 +392,7 @@ impl BigPictureView {
         let target = self.focused_game().map(|g| g.id());
         if self.hero.as_ref().map(|g| g.id()) == target {
             self.hero_task = None;
-            self.follow_music(cx);
+            self.sync_music(cx);
             return;
         }
         self.hero_task = Some(cx.spawn(async move |this, cx| {
@@ -402,15 +402,21 @@ impl BigPictureView {
                 this.hero_prev = this.hero.take();
                 this.hero = next;
                 this.hero_gen += 1;
-                this.follow_music(cx);
+                this.sync_music(cx);
                 cx.notify();
             });
         }));
     }
 
-    /// Play the backdrop's game's music (`crate::music`).
-    pub(super) fn follow_music(&self, cx: &mut App) {
-        crate::music::follow(self.hero.as_ref().map(|g| g.id()), cx);
+    /// Tell the music what Big Picture shows (`crate::music`): the
+    /// backdrop's game, whether the window is active and the intro plays.
+    pub(super) fn sync_music(&self, cx: &mut App) {
+        let scene = crate::music::Scene {
+            focused: self.hero.as_ref().map(|g| g.id()),
+            window_active: self.was_window_active,
+            intro: self.intro.is_some(),
+        };
+        crate::music::sync(scene, cx);
     }
 }
 
