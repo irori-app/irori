@@ -242,7 +242,7 @@ impl AccountsView {
                 .w_full()
                 .gap_4()
                 .child(hero)
-                .child(self.render_steam_detail_body(card_data, &app, cx))
+                .child(self.render_steam_detail_body(card_data, &app, window, cx))
                 .into_any_element();
         }
 

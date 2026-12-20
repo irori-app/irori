@@ -4459,6 +4459,99 @@ fn steam_detail_toggles_silent_launch_setting(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn steam_detail_edits_and_clears_steam_client_args(cx: &mut TestAppContext) {
+    setup_with(cx, || vec![TestStore::signed_in(Runner::Steam, "gordon")]);
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_client_args.clear());
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    click(&mut vcx, "account-steam");
+    let card_bounds = vcx
+        .debug_bounds("store-install-folder-steam")
+        .expect("Steam folder card renders");
+    let input_bounds = vcx
+        .debug_bounds("steam-client-args-input")
+        .expect("Stores > Steam renders the Steam launch flags input");
+    assert!(
+        input_bounds.right() <= card_bounds.right() + px(1.),
+        "Steam launch flags input fits inside Steam folder card"
+    );
+
+    // Typing flags and pressing Enter trims and persists to AppSettings.
+    vcx.update(|window, cx| {
+        let input = view.read(cx).steam_client_args_input().clone();
+        input.update(cx, |state, cx| {
+            state.set_value("  -steamchina  ", window, cx);
+            cx.emit(gpui_kit::component::input::InputEvent::PressEnter {
+                secondary: false,
+                shift: false,
+            });
+        });
+    });
+    wait_for_settings_model(
+        &mut vcx,
+        "PressEnter commits trimmed steam_client_args",
+        |app| app.steam_client_args == "-steamchina",
+    );
+    assert_eq!(
+        cx.update(|cx| {
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .steam_client_args
+                .clone()
+        }),
+        "-steamchina"
+    );
+
+    // Clearing the field via the clear button path (`clean`) emits Change and
+    // persists immediately without requiring blur.
+    vcx.update(|window, cx| {
+        let input = view.read(cx).steam_client_args_input().clone();
+        input.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+    });
+    wait_for_settings_model(
+        &mut vcx,
+        "clearing steam_client_args persists immediately",
+        |app| app.steam_client_args.is_empty(),
+    );
+    assert!(cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .steam_client_args
+            .is_empty()
+    }));
+}
+
+#[gpui_kit::test]
 fn onboarding_revamp_fits_steam_deck_without_scroll_and_spans_orphan_emulation_tile(
     cx: &mut TestAppContext,
 ) {

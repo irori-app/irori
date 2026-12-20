@@ -215,7 +215,7 @@ impl super::SteamStore {
         use anyhow::Context;
 
         self.opener
-            .open_link(&self.steam_dir(), &link.url())
+            .open_link(&self.steam_dir(), &link.url(), &self.steam_client_args())
             .await
             .context("Steam didn't open")
     }

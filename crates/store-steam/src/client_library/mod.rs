@@ -659,7 +659,11 @@ impl SteamStore {
     /// Start the Steam client (its window opens on the library).
     async fn start_steam(&self) -> Result<()> {
         self.opener
-            .open_link(&self.steam_dir(), "steam://open/games")
+            .open_link(
+                &self.steam_dir(),
+                "steam://open/games",
+                &self.steam_client_args(),
+            )
             .await
             .context("Steam didn't start")
     }

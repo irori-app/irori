@@ -1,10 +1,14 @@
 //! Steam store detail panel body.
 
-use gpui_kit::App;
+use std::time::Duration;
+
+use gpui_kit::{App, Focusable as _};
 use irori_ui::backend;
 use irori_ui::components::Pill;
 
-use crate::common::{notify_error, notify_info, notify_success, notify_warning};
+use crate::common::{
+    capsule_input, info_tip, notify_error, notify_info, notify_success, notify_warning,
+};
 
 use super::super::widgets::{card_header, card_title, inner_box, inner_row, tip_wrap, toggle_row};
 use super::*;
@@ -32,7 +36,142 @@ fn steam_info_box(
         .into_any_element()
 }
 
+/// Debounce delay for persisting typed Steam client flags before blur/Enter.
+const STEAM_ARGS_SAVE_DEBOUNCE: Duration = Duration::from_millis(400);
+
 impl AccountsView {
+    pub(in crate::accounts) fn sync_steam_client_args(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .steam_client_args
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+        {
+            return;
+        }
+        let current = models(cx).settings.read(cx).app.steam_client_args.clone();
+        if self.steam_client_args.read(cx).value().as_ref() != current {
+            self.steam_client_args
+                .update(cx, |s, cx| s.set_value(current, window, cx));
+        }
+    }
+
+    fn persist_steam_client_args(&self, cx: &mut Context<Self>) {
+        let next = self.steam_client_args.read(cx).value().trim().to_string();
+        if models(cx).settings.read(cx).app.steam_client_args != next {
+            backend_op(cx, move |b| {
+                b.settings.update_app(|s| s.steam_client_args = next)
+            });
+        }
+    }
+
+    pub(in crate::accounts) fn commit_steam_client_args(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.steam_client_args_debounce = None;
+        let next = self.steam_client_args.read(cx).value().trim().to_string();
+        if self.steam_client_args.read(cx).value().as_ref() != next {
+            self.steam_client_args
+                .update(cx, |s, cx| s.set_value(next.clone(), window, cx));
+        }
+        self.persist_steam_client_args(cx);
+    }
+
+    pub(in crate::accounts) fn on_steam_client_args_changed(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.steam_client_args.read(cx).value().trim().is_empty() {
+            self.steam_client_args_debounce = None;
+            self.persist_steam_client_args(cx);
+            return;
+        }
+        let task = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(STEAM_ARGS_SAVE_DEBOUNCE)
+                .await;
+            if let Err(e) = this.update(cx, |this, cx| {
+                this.steam_client_args_debounce = None;
+                this.persist_steam_client_args(cx);
+            }) {
+                tracing::debug!("skipped debounced Steam args save after unmount: {e:#}");
+            }
+        });
+        self.steam_client_args_debounce = Some(task);
+    }
+
+    fn render_steam_launch_controls(
+        &self,
+        silent_launch: bool,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        v_flex()
+            .w_full()
+            .gap_3()
+            .child(toggle_row(
+                ("steam-silent-launch-switch", "steam-silent-launch-tip"),
+                (
+                    t("manage.steam.silent_launch.title"),
+                    t("manage.steam.silent_launch.tip"),
+                ),
+                silent_launch,
+                (true, true),
+                Box::new(|val, _, cx| {
+                    let on = *val;
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.steam_silent_launch = on);
+                    });
+                }),
+                cx,
+            ))
+            .child(
+                inner_box(cx).px_3p5().py_3().child(
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_medium()
+                                        .child(t("manage.steam.client_args.title")),
+                                )
+                                .child(info_tip(
+                                    "steam-client-args-tip",
+                                    t("manage.steam.client_args.tip"),
+                                    cx,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("steam-client-args-input")
+                                .debug_selector(|| "steam-client-args-input".into())
+                                .w_full()
+                                .child(capsule_input(
+                                    &self.steam_client_args,
+                                    None,
+                                    true,
+                                    true,
+                                    window,
+                                    cx,
+                                )),
+                        ),
+                ),
+            )
+            .into_any_element()
+    }
+
     /// Refresh Steam (local files and signed-in accounts) and immediately pull
     /// total playtime and last-played timestamps into Irori.
     pub(super) fn sync_steam_playtime(
@@ -97,6 +236,7 @@ impl AccountsView {
         &self,
         card_data: &StoreCard,
         app: &irori_core::AppSettings,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
@@ -266,22 +406,7 @@ impl AccountsView {
                 None,
                 cx,
             ))
-            .child(toggle_row(
-                ("steam-silent-launch-switch", "steam-silent-launch-tip"),
-                (
-                    t("manage.steam.silent_launch.title"),
-                    t("manage.steam.silent_launch.tip"),
-                ),
-                app.steam_silent_launch,
-                (true, true),
-                Box::new(|val, _, cx| {
-                    let on = *val;
-                    backend_op(cx, move |b| {
-                        b.settings.update_app(|s| s.steam_silent_launch = on);
-                    });
-                }),
-                cx,
-            ));
+            .child(self.render_steam_launch_controls(app.steam_silent_launch, window, cx));
 
         let local_count_label = found.then(|| match card_data.installed {
             1 => t("manage.accounts.installed_one"),

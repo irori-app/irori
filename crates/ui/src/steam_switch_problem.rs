@@ -42,7 +42,7 @@ pub fn resolve_with_title(
                 .label(t("ui.steam_switch.open_steam"))
                 .on_click(cx.listener(|note, _, window, cx| {
                     cx.stop_propagation();
-                    cx.open_url("steam://open/main");
+                    crate::deals_steam_hooks::open_steam_url("steam://open/main", cx);
                     note.dismiss(window, cx);
                 }))
         })
