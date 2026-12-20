@@ -35,7 +35,9 @@ use crate::state::completion_percent;
 
 mod parts;
 pub(super) use parts::{ach_pct_pill, copy_path_button, header_pill};
-use parts::{card, card_header, card_value, focus_tracks, mini_capsule, path_pill};
+use parts::{
+    card, card_header, card_value, focus_tracks, mini_capsule, path_pill, scummvm_target_pill,
+};
 
 const BENTO_TWO_COL_REM: f32 = 42.0;
 const TRACK_GAP_REM: f32 = 1.25;
@@ -503,8 +505,23 @@ impl GamePage {
                 .child(pill)
         };
         let install = install_pill.map(|p| labelled(t("game.setup.install_path"), p));
+        let scummvm_target = show_location
+            .then(|| {
+                game.install
+                    .as_ref()
+                    .and_then(|i| i.scummvm_target.as_deref())
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+            })
+            .flatten()
+            .map(|target| {
+                labelled(
+                    t("game.setup.scummvm_target"),
+                    scummvm_target_pill(target, self.ink.text, cx),
+                )
+            });
         let prefix = prefix_pill.map(|p| labelled(t("game.setup.prefix_path"), p));
-        (install.is_some() || prefix.is_some()).then(|| {
+        (install.is_some() || scummvm_target.is_some() || prefix.is_some()).then(|| {
             v_flex()
                 .id("game-setup-paths")
                 .debug_selector(|| "game-setup-paths".into())
@@ -512,6 +529,7 @@ impl GamePage {
                 .min_w_0()
                 .gap_2p5()
                 .children(install)
+                .children(scummvm_target)
                 .children(prefix)
                 .into_any_element()
         })

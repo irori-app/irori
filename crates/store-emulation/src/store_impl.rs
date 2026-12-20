@@ -14,7 +14,7 @@ use irori_core::{
     InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, Notice, NoticeLevel,
     OpContext, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, json_store,
 };
-use irori_engines::launch::{GameFile, LaunchInput};
+use irori_engines::launch::LaunchInput;
 use irori_engines::{
     BiosMissing, EngineKind, EngineMissing, EngineUnavailable, Host, Origin, bios, systems,
 };
@@ -117,6 +117,7 @@ pub(crate) fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
             install_size: String::new(),
             install_size_bytes: e.size,
             platform: native,
+            scummvm_target: e.scummvm.as_ref().map(|m| m.target.clone()),
             ..Default::default()
         }),
         installable,
@@ -525,10 +526,7 @@ impl Store for EmulationStore {
             settings.engine_own_settings,
             choice.core.clone(),
         );
-        let game = GameFile {
-            path: game_path,
-            system: sys_id,
-        };
+        let game = crate::scummvm::game_file(game_path, sys_id, &entry);
         let m2 = m.clone();
         let installation = irori_core::task::spawn_blocking(move || -> Result<_> {
             let state = irori_engines::state::load();

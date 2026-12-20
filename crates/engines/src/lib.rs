@@ -63,7 +63,9 @@ use serde_json::Value;
 
 pub use discovery::{Installation, Origin};
 pub use host::{Host, Os};
-pub use launch::{BiosMissing, EngineMissing, EngineUnavailable, GameFile, Unavailable};
+pub use launch::{
+    BiosMissing, EngineMissing, EngineUnavailable, GameFile, ScummvmLaunch, Unavailable,
+};
 pub use manifest::{
     BiosLayout, EngineKind, EngineManifest, EngineOption, OptionKind, ReleaseChannel,
 };

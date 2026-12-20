@@ -162,6 +162,23 @@ pub(crate) struct Covers {
     downloading: AtomicBool,
 }
 
+/// Match `entry` against LaunchBox's `lookup`, falling back to ScummVM's
+/// `game_id` when the display title (for example a custom or target-derived
+/// name) does not match directly.
+fn lookup_game<'a>(
+    lookup: &'a Lookup<'a>,
+    title: &str,
+    entry: &RomEntry,
+) -> Option<&'a LaunchBoxGame> {
+    lookup.find(title).or_else(|| {
+        entry
+            .scummvm
+            .as_ref()
+            .and_then(|m| m.game_id.as_deref())
+            .and_then(|gid| lookup.find(gid))
+    })
+}
+
 /// Look up the MAME machine `entry` is in `machines`, when it is an arcade
 /// set still titled by its file name.
 fn lookup_machine<'a>(machines: &'a MameNames, entry: &RomEntry) -> Option<&'a MameName> {
@@ -314,7 +331,7 @@ impl Covers {
                 let title = machine.map_or(entry.title.as_str(), |m| m.name.as_str());
                 let game = lookup
                     .as_ref()
-                    .and_then(|l| l.find(title))
+                    .and_then(|l| lookup_game(l, title, entry))
                     .map(|g| Arc::new(g.clone()));
                 found.push((
                     entry.app_name.clone(),
@@ -424,5 +441,44 @@ mod tests {
                 system.id
             );
         }
+    }
+
+    #[test]
+    fn scummvm_lookup_falls_back_to_game_id() {
+        let index = irori_extras::launchbox::SystemIndex {
+            games: vec![LaunchBoxGame {
+                id: 42,
+                name: "Blade Runner".into(),
+                alternate: Vec::new(),
+                boxes: vec![BoxArt {
+                    file: "blade-runner.jpg".into(),
+                    region: Some("North America".into()),
+                    reconstructed: false,
+                }],
+            }],
+        };
+        let lookup = Lookup::new(&index);
+        let entry = RomEntry {
+            app_name: "abc123".into(),
+            system: "scummvm".into(),
+            title: "bladerunner-final-win".into(),
+            tags: Vec::new(),
+            path: PathBuf::from("/games/bladerunner"),
+            discs: Vec::new(),
+            size: 0,
+            stem: "bladerunner-final-win".into(),
+            root: PathBuf::from("/games"),
+            exo: None,
+            romm: None,
+            scummvm: Some(crate::ScummvmMeta {
+                target: "bladerunner-final-win".into(),
+                from_config: true,
+                game_id: Some("bladerunner".into()),
+                engine_id: Some("bladerunner".into()),
+                config_path: None,
+            }),
+        };
+        let matched = lookup_game(&lookup, &entry.title, &entry);
+        assert_eq!(matched.map(|g| g.name.as_str()), Some("Blade Runner"));
     }
 }
