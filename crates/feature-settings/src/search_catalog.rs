@@ -523,6 +523,14 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                         Some(s.to_string().into())
                     }
                 }
+                CustomKind::ScControllerProfile => {
+                    let s = val.and_then(Value::as_str).unwrap_or_default().trim();
+                    if s.is_empty() {
+                        Some(t("settings.field.sc_controller_profile.none"))
+                    } else {
+                        Some(s.to_string().into())
+                    }
+                }
                 _ => None,
             }
         }

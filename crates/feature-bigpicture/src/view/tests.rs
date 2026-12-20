@@ -3231,8 +3231,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
 
     if cfg!(target_os = "linux") {
-        // Verify 7-tab Options rail has zero global Background rows.
-        assert_eq!(super::OptionsTab::ALL.len(), 7);
+        // Verify 8-tab Options rail has zero global Background rows.
+        assert_eq!(super::OptionsTab::ALL.len(), 8);
         let game = cx.read(|cx| view.read(cx).page_game(cx).unwrap());
         let state = cx.read(|cx| view.read(cx).page_state(&game, cx));
         for tab in super::OptionsTab::ALL {
@@ -4665,4 +4665,186 @@ fn back_on_home_never_exits_big_picture_and_system_sheets_and_game_osk_render(
     });
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| assert_eq!(view.read(cx).system_hub.wifi_prompt_ssid, None));
+}
+
+#[gpui_kit::test]
+fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+    };
+    let alpha_id = GameId::new(Runner::Gog, "a");
+
+    // Open game page and enter Options -> Controller tab.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |v, cx| {
+            let alpha = v.find_game(&alpha_id).unwrap().clone();
+            v.open_page(alpha_id.clone(), cx);
+            v.enter_options_view(&alpha, cx);
+            v.set_options_tab(super::OptionsTab::Controller, cx);
+        });
+    })
+    .unwrap();
+    draw(cx);
+
+    // Without SC Controller daemon, only ControllerProfile + ControllerCreatePreset appear.
+    let (alpha, state) = cx.read(|cx| {
+        let v = view.read(cx);
+        let g = v.find_game(&alpha_id).unwrap().clone();
+        let st = v.page_state(&g, cx);
+        (g, st)
+    });
+    cx.read(|cx| {
+        let items = view
+            .read(cx)
+            .options_items(&alpha, state, super::OptionsTab::Controller, cx);
+        assert_eq!(
+            items,
+            vec![
+                super::page::options::OptionItem::ControllerProfile,
+                super::page::options::OptionItem::ControllerCreatePreset,
+            ]
+        );
+    });
+
+    // Select "Off for this game" via PickerKind::GameControllerProfile (index 1).
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_option_item(
+                super::page::options::OptionItem::ControllerProfile,
+                &alpha,
+                window,
+                cx,
+            );
+            assert_eq!(
+                v.picker.as_ref().map(|p| p.kind.clone()),
+                Some(super::picker::PickerKind::GameControllerProfile {
+                    id: alpha_id.clone()
+                })
+            );
+            v.apply_picker_selection(
+                super::picker::PickerKind::GameControllerProfile {
+                    id: alpha_id.clone(),
+                },
+                1,
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .effective_game_settings(&alpha_id, cx)
+            .controller_profile
+            == irori_core::controller_prefs::GAME_PROFILE_OFF
+    });
+
+    // Create and assign a Nintendo A/B preset in 1 click via PickerKind::ControllerPreset (index 1).
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_option_item(
+                super::page::options::OptionItem::ControllerCreatePreset,
+                &alpha,
+                window,
+                cx,
+            );
+            assert_eq!(
+                v.picker.as_ref().map(|p| p.kind.clone()),
+                Some(super::picker::PickerKind::ControllerPreset {
+                    id: alpha_id.clone()
+                })
+            );
+            v.apply_picker_selection(
+                super::picker::PickerKind::ControllerPreset {
+                    id: alpha_id.clone(),
+                },
+                1,
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    wait_for(cx, |cx| {
+        !irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .controller
+            .game_profiles
+            .is_empty()
+    });
+    cx.read(|cx| {
+        let ctrl = &irori_ui::models(cx).settings.read(cx).app.controller;
+        let created = &ctrl.game_profiles[0];
+        assert_eq!(created.name, "Nintendo A/B");
+        assert_eq!(
+            view.read(cx)
+                .effective_game_settings(&alpha_id, cx)
+                .controller_profile,
+            created.id
+        );
+    });
+
+    // Quick Access -> Controllers tab exposes GameRemapProfile when viewing a game with override.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.open_quick_access(crate::quick_access::QuickTab::Controllers, cx);
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let rows = view.read(cx).quick_rows(cx);
+        assert!(rows.contains(&crate::quick_access::QuickRow::GameRemapProfile));
+    });
+    draw(cx);
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.overlay = None;
+            if let Some(page) = v.page.as_mut() {
+                page.extras.sc_controller = irori_services::sc_controller::ScControllerStatus {
+                    available: true,
+                    profiles: vec!["Desktop".into(), "Elden Ring".into()],
+                };
+            }
+            cx.notify();
+        });
+    })
+    .unwrap();
+
+    // When SC Controller daemon is available, ScControllerProfile row appears and persists.
+    cx.read(|cx| {
+        let items = view
+            .read(cx)
+            .options_items(&alpha, state, super::OptionsTab::Controller, cx);
+        assert!(items.contains(&super::page::options::OptionItem::ScControllerProfile));
+    });
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.apply_picker_selection(
+                super::picker::PickerKind::ScControllerProfile {
+                    id: alpha_id.clone(),
+                },
+                2,
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .effective_game_settings(&alpha_id, cx)
+            .sc_controller_profile
+            .as_deref()
+            == Some("Elden Ring")
+    });
+    draw(cx);
 }

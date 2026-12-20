@@ -96,7 +96,6 @@
   "crates/feature-settings/src/appearance/preview.rs::render_preview_card": 273,
   "crates/feature-settings/src/backup/library_tab.rs::render_automatic_card": 404,
   "crates/feature-settings/src/controller_map/calibrate/dashboard.rs::render_cal_stage_wing": 202,
-  "crates/feature-settings/src/controller_map/games.rs::render_games_toolbar": 203,
   "crates/feature-settings/src/controller_map/overview/diagram_stage.rs::render_nav_diagram": 220,
   "crates/feature-settings/src/controller_map/stage/overlays.rs::build_front_overlays": 241,
   "crates/feature-settings/src/form/frame_rate.rs::render_frame_rate_card": 351,

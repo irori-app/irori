@@ -117,7 +117,40 @@ pub(super) struct OptionsRailArgs<'a> {
     pub(super) rail_bg: Hsla,
 }
 
+fn rail_install_size_pill(game: &GameInfo, c: Colors) -> Option<AnyElement> {
+    raw_install_size(game).map(|sz| {
+        h_flex()
+            .pt_0p5()
+            .child(
+                bp_bordered_pill(sz.into(), c.foreground, 0.08, 0.12)
+                    .px_2()
+                    .font_semibold()
+                    .text_color(c.muted_foreground),
+            )
+            .into_any_element()
+    })
+}
+
 impl BigPictureView {
+    fn controller_rail_label(&self, game: &GameInfo, cx: &gpui_kit::App) -> Option<SharedString> {
+        let gs = self.effective_game_settings(&game.id(), cx);
+        let raw = gs.controller_profile.trim();
+        let has_sdl = !raw.is_empty();
+        let has_scc = gs
+            .sc_controller_profile
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        match (raw, has_sdl, has_scc) {
+            (irori_core::controller_prefs::GAME_PROFILE_OFF, _, false) => {
+                Some(t("bigpicture.toggle.off"))
+            }
+            (_, true, true) => Some(SharedString::new_static("SDL+SCC")),
+            (_, true, false) => Some(SharedString::new_static("SDL")),
+            (_, false, true) => Some(SharedString::new_static("SCC")),
+            _ => None,
+        }
+    }
+
     pub(super) fn render_options_rail(
         &self,
         args: OptionsRailArgs<'_>,
@@ -214,6 +247,9 @@ impl BigPictureView {
 
         let flags = perf_flags(self, snap, false);
         let saves_badge = ludusavi_missing.then(|| bp_dot(0.5, c.danger).into_any_element());
+        let controller_badge = self
+            .controller_rail_label(game, cx)
+            .map(|lbl| rail_pill(lbl, OptionsTab::Controller));
         let perf_badge = snap
             .hud_profile
             .fps_limit
@@ -249,17 +285,7 @@ impl BigPictureView {
                 .pt_2()
                 .pb_0p5()
         };
-        let size_el = raw_install_size(game).map(|sz| {
-            h_flex()
-                .pt_0p5()
-                .child(
-                    bp_bordered_pill(sz.into(), c.foreground, 0.08, 0.12)
-                        .px_2()
-                        .font_semibold()
-                        .text_color(c.muted_foreground),
-                )
-                .into_any_element()
-        });
+        let size_el = rail_install_size_pill(game, c);
         let override_summary = if override_count == 0 {
             t("bigpicture.options.profile_default")
         } else {
@@ -294,6 +320,11 @@ impl BigPictureView {
                     .child(render_rail_item(OptionsTab::Manage, None, cx))
                     .child(render_rail_item(OptionsTab::Compatibility, None, cx))
                     .child(render_rail_item(OptionsTab::Saves, saves_badge, cx))
+                    .child(render_rail_item(
+                        OptionsTab::Controller,
+                        controller_badge,
+                        cx,
+                    ))
                     .child(group_cap("bigpicture.page.performance"))
                     .child(render_rail_item(OptionsTab::Performance, perf_badge, cx))
                     .child(render_rail_item(

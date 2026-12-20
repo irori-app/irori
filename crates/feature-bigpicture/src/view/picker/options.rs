@@ -2,9 +2,10 @@
 
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{App, AppContext as _, Context, Hsla, ScrollHandle, SharedString, Window};
+use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset};
 use irori_core::{GameId, GameSettings, HudVsync, WineInstallation, WineKind};
 use irori_services::{BackupItem, PlayStatus};
-use irori_ui::i18n::t;
+use irori_ui::i18n::{t, t_args};
 
 use super::super::page::header::status_color;
 use super::super::perf_studio::rows::vsync_label;
@@ -302,6 +303,89 @@ impl BigPictureView {
         }
     }
 
+    fn controller_picker_options(&self, kind: &PickerKind, cx: &App) -> Option<Vec<PickerOption>> {
+        Some(match kind {
+            PickerKind::GameControllerProfile { id } => {
+                let gs = self.effective_game_settings(id, cx);
+                let ctrl = &irori_ui::models(cx).settings.read(cx).app.controller;
+                let cur = gs.controller_profile.trim();
+                let global_name =
+                    controller_profile_display_name(ctrl, ctrl.active_game_profile_id());
+                let inherit_sub = if ctrl.game_remap_enabled {
+                    t_args(
+                        "bigpicture.options.controller_inherit_desc",
+                        &[("profile", global_name.as_ref())],
+                    )
+                } else {
+                    t("bigpicture.options.controller_inherit_off_desc")
+                };
+                let remap_sub = |profile_id: &str| {
+                    let count = ctrl.remap_count_for_profile(profile_id, None);
+                    if count > 0 {
+                        t_args(
+                            "bigpicture.options.controller_remaps_count",
+                            &[("count", &count.to_string())],
+                        )
+                    } else {
+                        t("bigpicture.options.controller_standard_desc")
+                    }
+                };
+                let mut opts = vec![
+                    opt_sub(
+                        t("bigpicture.options.controller_inherit"),
+                        Some(inherit_sub),
+                        cur.is_empty(),
+                    ),
+                    opt_sub(
+                        t("bigpicture.options.controller_off_label"),
+                        Some(t("bigpicture.options.controller_off_desc")),
+                        cur == GAME_PROFILE_OFF,
+                    ),
+                    opt_sub(
+                        t("bigpicture.quick.remap_default"),
+                        Some(remap_sub(DEFAULT_GAME_PROFILE_ID)),
+                        cur == DEFAULT_GAME_PROFILE_ID,
+                    ),
+                ];
+                for p in &ctrl.game_profiles {
+                    opts.push(opt_sub(
+                        SharedString::from(p.name.clone()),
+                        Some(remap_sub(&p.id)),
+                        cur == p.id,
+                    ));
+                }
+                opts
+            }
+            PickerKind::ControllerPreset { .. } => GameRemapPreset::ALL
+                .into_iter()
+                .map(|preset| opt_sub(preset_label(preset), Some(preset_desc(preset)), false))
+                .collect(),
+            PickerKind::ScControllerProfile { id } => {
+                let gs = self.effective_game_settings(id, cx);
+                let cur = gs
+                    .sc_controller_profile
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let mut opts = vec![opt_sub(
+                    t("bigpicture.options.sc_controller_none"),
+                    Some(t("bigpicture.options.sc_controller_none_desc")),
+                    cur.is_none(),
+                )];
+                if let Some(page) = self.page.as_ref().filter(|p| &p.id == id) {
+                    for name in &page.extras.sc_controller.profiles {
+                        opts.push(opt(
+                            SharedString::from(name.clone()),
+                            cur == Some(name.as_str()),
+                        ));
+                    }
+                }
+                opts
+            }
+            _ => return None,
+        })
+    }
+
     pub(super) fn picker_options(
         &self,
         kind: &PickerKind,
@@ -373,6 +457,11 @@ impl BigPictureView {
                 self.effective_game_settings(id, cx).ludusavi_interval,
                 save_interval_label,
             ),
+            PickerKind::GameControllerProfile { .. }
+            | PickerKind::ControllerPreset { .. }
+            | PickerKind::ScControllerProfile { .. } => {
+                self.controller_picker_options(kind, cx).unwrap_or_default()
+            }
             PickerKind::RestoreList { id } => self
                 .picker_backups(id)
                 .iter()

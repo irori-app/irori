@@ -210,3 +210,71 @@ fn profile_file_sync_and_combined_steam_launch_options() {
     assert_eq!(both, format!("{prefix} {hud}"));
     assert_eq!(both.matches("%command%").count(), 1);
 }
+
+#[test]
+fn presets_seed_remaps_and_count_non_identity_entries() {
+    let mut prefs = ControllerPrefs::default();
+    let key = "045e:0b12".to_owned();
+    prefs.sdl_profiles.insert(
+        key.clone(),
+        SdlControllerProfile {
+            guid: "030000005e040000120b000001050000".into(),
+            name: "Xbox Controller".into(),
+            base_mapping: "a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5".into(),
+        },
+    );
+
+    let std_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::Standard.default_name(),
+        std::slice::from_ref(&key),
+        GameRemapPreset::Standard,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&std_id, Some(&key)), 0);
+    assert_eq!(
+        prefs.sdl_gamecontrollerconfig_for_profile(&std_id, Some(&key)),
+        None
+    );
+
+    let nin_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::NintendoSwap.default_name(),
+        std::slice::from_ref(&key),
+        GameRemapPreset::NintendoSwap,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&nin_id, Some(&key)), 4);
+    let nin_sdl = prefs
+        .sdl_gamecontrollerconfig_for_profile(&nin_id, Some(&key))
+        .unwrap();
+    assert!(nin_sdl.contains("a:b1,") && nin_sdl.contains("b:b0,"));
+    assert!(nin_sdl.contains("x:b3,") && nin_sdl.contains("y:b2,"));
+
+    let souls_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::Souls.default_name(),
+        &[],
+        GameRemapPreset::Souls,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&souls_id, None), 2);
+    let souls_sdl = prefs
+        .sdl_gamecontrollerconfig_for_profile(&souls_id, Some(&key))
+        .unwrap();
+    assert!(souls_sdl.contains("b:b4,") && souls_sdl.contains("leftshoulder:b1,"));
+
+    let bj_id = prefs.create_game_profile_with_preset(
+        GameRemapPreset::BumperJumper.default_name(),
+        std::slice::from_ref(&key),
+        GameRemapPreset::BumperJumper,
+    );
+    assert_eq!(prefs.remap_count_for_profile(&bj_id, Some(&key)), 2);
+    let bj_sdl = prefs
+        .sdl_gamecontrollerconfig_for_profile(&bj_id, Some(&key))
+        .unwrap();
+    assert!(bj_sdl.contains("a:b4,") && bj_sdl.contains("leftshoulder:b0,"));
+
+    // GameSettings serde round-trip for iroriScControllerProfile.
+    let mut gs = crate::settings::GameSettings::default();
+    assert!(serde_json::to_value(&gs).unwrap()["iroriScControllerProfile"].is_null());
+    gs.sc_controller_profile = Some("Desktop".into());
+    let val = serde_json::to_value(&gs).unwrap();
+    assert_eq!(val["iroriScControllerProfile"], "Desktop");
+    let back: crate::settings::GameSettings = serde_json::from_value(val).unwrap();
+    assert_eq!(back.sc_controller_profile.as_deref(), Some("Desktop"));
+}

@@ -94,6 +94,7 @@ pub mod reshade;
 pub mod rtss;
 mod running;
 pub mod save_snapshots;
+pub mod sc_controller;
 pub mod screen;
 pub mod screenshots;
 pub mod scripts;
@@ -1422,6 +1423,23 @@ impl Backend {
         irori_extras::anticheat::clear_cache();
         irori_extras::known_fixes::clear_cache();
         irori_runtime::umu::clear_cache();
+    }
+
+    /// Discover whether an external Linux SC Controller daemon is running and
+    /// list its `.sccprofile` profiles. Always returns empty in isolated test
+    /// backends and on non-Linux hosts.
+    pub fn sc_controller_status(&self) -> sc_controller::ScControllerStatus {
+        if self.isolated {
+            return sc_controller::ScControllerStatus::default();
+        }
+        sc_controller::detect()
+    }
+
+    /// Sync SDL controller remap profile files to disk (skipped in isolated test backends).
+    pub fn sync_controller_profiles(&self, prefs: &irori_core::controller_prefs::ControllerPrefs) {
+        if !self.isolated {
+            prefs.sync_profile_files(irori_core::Paths::get());
+        }
     }
 
     /// Record how a call to a store ended. A refused login is remembered and

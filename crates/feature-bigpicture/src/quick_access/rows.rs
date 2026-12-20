@@ -144,6 +144,35 @@ fn presentation_spec(row: &QuickRow, prefs: &BigPicturePrefs) -> RowSpec {
 }
 
 impl BigPictureView {
+    fn quick_remap_profile_value(
+        &self,
+        ctrl: &irori_core::controller_prefs::ControllerPrefs,
+        cx: &App,
+    ) -> SharedString {
+        let global_name = crate::view::picker::controller_profile_display_name(
+            ctrl,
+            ctrl.active_game_profile_id(),
+        );
+        if let Some(game_id) = self.page.as_ref().map(|p| &p.id) {
+            let gs = self.effective_game_settings(game_id, cx);
+            let raw = gs.controller_profile.trim();
+            if raw.is_empty() {
+                t_args(
+                    "bigpicture.quick.remap_scope_global",
+                    &[("profile", global_name.as_ref())],
+                )
+            } else {
+                let game_name = crate::view::picker::controller_profile_display_name(ctrl, raw);
+                t_args(
+                    "bigpicture.quick.remap_scope_game",
+                    &[("profile", game_name.as_ref())],
+                )
+            }
+        } else {
+            global_name
+        }
+    }
+
     pub(super) fn quick_row_spec(&self, row: &QuickRow, cx: &App) -> RowSpec {
         use IconName as I;
         use QuickAccessory as A;
@@ -369,27 +398,12 @@ impl BigPictureView {
                 "bigpicture.quick.game_remap",
                 settings.controller.game_remap_enabled,
             ),
-            QuickRow::GameRemapProfile => {
-                let val = settings
-                    .controller
-                    .active_game_profile
-                    .as_deref()
-                    .and_then(|id| {
-                        settings
-                            .controller
-                            .game_profiles
-                            .iter()
-                            .find(|p| p.id == id)
-                    })
-                    .map(|p| SharedString::from(p.name.clone()))
-                    .unwrap_or_else(|| t("bigpicture.quick.remap_default"));
-                stepper_val(
-                    "bp-qa-remap-profile",
-                    I::Layers,
-                    "bigpicture.quick.remap_profile",
-                    val,
-                )
-            }
+            QuickRow::GameRemapProfile => stepper_val(
+                "bp-qa-remap-profile",
+                I::Layers,
+                "bigpicture.quick.remap_profile",
+                self.quick_remap_profile_value(&settings.controller, cx),
+            ),
             QuickRow::DisconnectController(addr, name) => danger_spec(
                 format!("bp-qa-bt-off-{addr}"),
                 I::BluetoothOff,

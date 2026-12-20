@@ -194,7 +194,16 @@ impl BigPictureView {
                 ];
                 if running.is_empty() {
                     rows.push(QuickRow::GameRemapEnabled);
-                    if ctrl.game_remap_enabled && !ctrl.game_profiles.is_empty() {
+                    let has_game_override = self.page.as_ref().is_some_and(|p| {
+                        !self
+                            .effective_game_settings(&p.id, cx)
+                            .controller_profile
+                            .trim()
+                            .is_empty()
+                    });
+                    if (ctrl.game_remap_enabled && !ctrl.game_profiles.is_empty())
+                        || has_game_override
+                    {
                         rows.push(QuickRow::GameRemapProfile);
                     }
                 }
@@ -262,20 +271,30 @@ impl BigPictureView {
             | QuickRow::AudioStartupIntro
             | QuickRow::LaunchSplash
             | QuickRow::GlyphStyle
-            | QuickRow::ConfirmButton
-            | QuickRow::GameRemapProfile => self.open_picker(
+            | QuickRow::ConfirmButton => self.open_picker(
                 PickerKind::QuickChoice {
                     row: match row {
                         QuickRow::AudioNavSounds => QuickChoiceRow::NavSounds,
                         QuickRow::AudioStartupIntro => QuickChoiceRow::StartupIntro,
                         QuickRow::LaunchSplash => QuickChoiceRow::LaunchSplash,
                         QuickRow::GlyphStyle => QuickChoiceRow::GlyphStyle,
-                        QuickRow::ConfirmButton => QuickChoiceRow::ConfirmButton,
-                        _ => QuickChoiceRow::GameRemapProfile,
+                        _ => QuickChoiceRow::ConfirmButton,
                     },
                 },
                 cx,
             ),
+            QuickRow::GameRemapProfile => {
+                if let Some(id) = self.page.as_ref().map(|p| p.id.clone()) {
+                    self.open_picker(PickerKind::GameControllerProfile { id }, cx);
+                } else {
+                    self.open_picker(
+                        PickerKind::QuickChoice {
+                            row: QuickChoiceRow::GameRemapProfile,
+                        },
+                        cx,
+                    );
+                }
+            }
             QuickRow::HidePointer | QuickRow::GameRemapEnabled => {
                 self.change_quick_row(row, 1, window, cx);
             }
@@ -397,6 +416,23 @@ impl BigPictureView {
                 );
             }
             QuickRow::MediaSwitchPlayer => irori_ui::backend(cx).now_playing_cycle_player(),
+            QuickRow::GameRemapProfile if self.page.is_some() => {
+                if let Some(id) = self.page.as_ref().map(|p| p.id.clone()) {
+                    let gs = self.effective_game_settings(&id, cx);
+                    let profiles = &models(cx).settings.read(cx).app.controller.game_profiles;
+                    let mut choices = vec![
+                        String::new(),
+                        irori_core::controller_prefs::GAME_PROFILE_OFF.to_owned(),
+                        irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID.to_owned(),
+                    ];
+                    choices.extend(profiles.iter().map(|p| p.id.clone()));
+                    let cur = gs.controller_profile.trim().to_owned();
+                    let ix = crate::view::row_helpers::slice_index(&choices, &cur) as isize;
+                    let next_ix = (ix + step).rem_euclid(choices.len() as isize) as usize;
+                    let next = choices.get(next_ix).cloned().unwrap_or_default();
+                    self.mutate_page_game_settings(id, move |s| s.controller_profile = next, cx);
+                }
+            }
             QuickRow::Menu(MenuItem::Sounds(_))
             | QuickRow::AudioNavSounds
             | QuickRow::AudioStartupIntro

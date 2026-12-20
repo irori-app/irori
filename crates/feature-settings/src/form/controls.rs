@@ -557,7 +557,10 @@ impl SettingsForm {
                 ));
                 self.texts.insert(spec.path, state);
             }
-            CustomKind::NetworkMode | CustomKind::TrayIcon | CustomKind::ControllerProfile => {}
+            CustomKind::NetworkMode
+            | CustomKind::TrayIcon
+            | CustomKind::ControllerProfile
+            | CustomKind::ScControllerProfile => {}
         }
     }
 

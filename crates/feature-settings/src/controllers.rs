@@ -263,6 +263,18 @@ pub(crate) fn render_controller_strip(
         btn
     });
 
+    let steam_mode_badge = irori_core::platform::in_steam_gamepad_ui().then(|| {
+        let tip = t("settings.controllers.steam_input_tip");
+        div()
+            .id(ElementId::Name(format!("{prefix}-steam-input").into()))
+            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .child(semantic_pill_tag(
+                t("settings.controllers.steam_input_active"),
+                c.primary,
+                cx,
+            ))
+    });
+
     let active = active_controller_from(controllers, cx);
     let main_row: AnyElement = if let Some((slot_ix, pad)) = active {
         let prefs = models(cx).settings.read(cx).app.controller.clone();
@@ -326,7 +338,8 @@ pub(crate) fn render_controller_strip(
                 .children(battery_el)
                 .children(calibrated.then(|| {
                     semantic_pill_tag(t("settings.controllers.calibrated"), c.primary, cx)
-                }));
+                }))
+                .children(steam_mode_badge);
         let actions = wrap_row()
             .flex_shrink_0()
             .gap_1p5()
@@ -356,7 +369,8 @@ pub(crate) fn render_controller_strip(
             .gap_2p5()
             .debug_selector(|| "overview-status-text".into())
             .child(dot(0.5, c.muted.opacity(0.55)))
-            .child(div().flex_1().min_w_0().child(label));
+            .child(div().flex_1().min_w_0().child(label))
+            .children(steam_mode_badge);
         row_between()
             .id(ElementId::Name(format!("{prefix}-empty").into()))
             .px_3p5()

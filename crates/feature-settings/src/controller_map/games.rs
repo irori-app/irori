@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 use irori_core::Paths;
 use irori_core::controller_prefs::{
-    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, steam_env_prefix_for_profile_file,
+    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset, steam_env_prefix_for_profile_file,
 };
 use irori_services::steam_launch_compose::{
     SteamLaunchFeature, SteamLaunchScope, compose_steam_launch_for_settings,
@@ -79,6 +79,101 @@ fn flush_steam_profile(ctx: &(ControllerPrefs, String, PathBuf), reason: &'stati
 }
 
 impl ButtonMapPanel {
+    fn render_profile_new_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let new_view = cx.entity().downgrade();
+        Button::new("controller-profile-new")
+            .debug_selector(|| "controller-profile-new".into())
+            .outline()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::Plus)
+            .label(t("settings.controller_map.games.profile_new"))
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                menu = menu.item(panel_menu_item(
+                    &new_view,
+                    "settings.controller_map.games.preset_blank",
+                    IconName::Plus,
+                    |this, w, cx| this.open_profile_create(None, w, cx),
+                ));
+                menu = menu.separator();
+                for (preset, key) in [
+                    (
+                        GameRemapPreset::NintendoSwap,
+                        "settings.controller_map.games.preset_nintendo",
+                    ),
+                    (
+                        GameRemapPreset::Souls,
+                        "settings.controller_map.games.preset_souls",
+                    ),
+                    (
+                        GameRemapPreset::BumperJumper,
+                        "settings.controller_map.games.preset_bumper_jumper",
+                    ),
+                ] {
+                    menu = menu.item(panel_menu_item(
+                        &new_view,
+                        key,
+                        IconName::Gamepad2,
+                        move |this, w, cx| this.create_profile_from_preset(preset, w, cx),
+                    ));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    fn render_profile_scope_badge(&self, cx: &App) -> AnyElement {
+        let usage_games = self.profile_usage_games.clone();
+        if usage_games.is_empty() {
+            let tip = t("settings.controller_map.games.scope_global_tip");
+            return div()
+                .id("controller-profile-scope-pill")
+                .debug_selector(|| "controller-profile-scope-pill".into())
+                .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                .child(neutral_pill_tag(
+                    t("settings.controller_map.games.scope_global_pill"),
+                    cx,
+                ))
+                .into_any_element();
+        }
+        let count = usage_games.len();
+        let label = if count == 1 {
+            t_args(
+                "settings.controller_map.games.used_by_one",
+                &[("count", "1")],
+            )
+        } else {
+            t_args(
+                "settings.controller_map.games.used_by_other",
+                &[("count", &count.to_string())],
+            )
+        };
+        capsule_dropdown("controller-profile-games-using", Size::XSmall)
+            .debug_selector(|| "controller-profile-games-using".into())
+            .label(label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (game_id, title) in &usage_games {
+                    let target_id = game_id.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(SharedString::from(title.clone()))
+                            .icon(IconName::Gamepad2)
+                            .on_click(move |_, _, cx| {
+                                irori_ui::navigate(
+                                    irori_ui::Route::GameSettings(
+                                        target_id.clone(),
+                                        "launch".into(),
+                                    ),
+                                    cx,
+                                );
+                            }),
+                    );
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
     pub(super) fn render_games_toolbar(
         &self,
         prefs: &ControllerPrefs,
@@ -212,21 +307,12 @@ impl ButtonMapPanel {
                 menu
             });
 
-        let new_btn = btn_ic(
-            "controller-profile-new",
-            CapsuleBtnVariant::Outline,
-            Size::Small,
-            IconName::Plus,
-            Some(t("settings.controller_map.games.profile_new")),
-            cx.listener(|this, _, w, cx| this.open_profile_create(None, w, cx)),
-        )
-        .dbg("controller-profile-new");
-
         let profile_actions = wrap_row()
             .gap_1p5()
             .child(txt_xs(t("settings.controller_map.games.profile_label"), c.muted).font_medium())
             .child(profile_dropdown)
-            .child(new_btn)
+            .child(self.render_profile_scope_badge(cx))
+            .child(self.render_profile_new_menu(cx))
             .child(overflow_menu);
 
         let editor = self.profile_name_mode.as_ref().map(|mode| {

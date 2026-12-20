@@ -5,7 +5,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::GameId;
-use irori_core::controller_prefs::{ControllerPrefs, DEFAULT_GAME_PROFILE_ID};
+use irori_core::controller_prefs::{ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset};
 use irori_ui::gamepad::{ControllerInfo, ControllerKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -14,6 +14,28 @@ use crate::controllers::{active_controller, kind_label};
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 use super::{ButtonMapPanel, ProfileNameMode};
+
+pub(super) fn games_using_profile(
+    settings: &irori_services::SettingsService,
+    games: &[(GameId, String)],
+    profile_id: &str,
+) -> Vec<(GameId, String)> {
+    let mut out: Vec<(GameId, String)> = games
+        .iter()
+        .filter(|(id, _)| {
+            settings
+                .game_string_override(id, "iroriControllerProfile")
+                .is_some_and(|v| v.trim() == profile_id)
+        })
+        .cloned()
+        .collect();
+    out.sort_by(|a, b| {
+        a.1.to_ascii_lowercase()
+            .cmp(&b.1.to_ascii_lowercase())
+            .then_with(|| a.1.cmp(&b.1))
+    });
+    out
+}
 
 pub(super) fn count_games_using_profile(
     settings: &irori_services::SettingsService,
@@ -91,8 +113,83 @@ impl ButtonMapPanel {
         let mut next = Self::prefs(cx);
         next.active_game_profile = profile_id.filter(|id| id != DEFAULT_GAME_PROFILE_ID);
         Self::save(next, cx);
+        self.profile_usage_for = None;
         self.profile_name_mode = None;
         self.stop_editing(cx);
+        cx.notify();
+    }
+
+    pub(super) fn ensure_profile_usage_loaded(&mut self, active_id: &str, cx: &mut Context<Self>) {
+        if self.profile_usage_for.as_deref() == Some(active_id) {
+            return;
+        }
+        let target_id = active_id.to_owned();
+        self.profile_usage_for = Some(target_id.clone());
+        let games: Vec<(GameId, String)> = models(cx)
+            .library
+            .read(cx)
+            .snapshot
+            .games
+            .iter()
+            .filter(|g| !g.is_dlc)
+            .map(|g| (g.id(), g.title.clone()))
+            .collect();
+        if games.is_empty() {
+            self.profile_usage_games.clear();
+            return;
+        }
+        let b = backend(cx).clone();
+        let scan_id = target_id.clone();
+        let task = irori_ui::state::run_infallible(cx, async move {
+            let b_scan = b.clone();
+            b.spawn_blocking(move || games_using_profile(&b_scan.settings, &games, &scan_id))
+                .await
+                .unwrap_or_default()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = task.await.unwrap_or_default();
+            if let Err(err) = this.update(cx, |panel, cx| {
+                if panel.profile_usage_for.as_deref() == Some(target_id.as_str()) {
+                    panel.profile_usage_games = found;
+                    cx.notify();
+                }
+            }) {
+                tracing::debug!(?err, "profile usage scan completed after panel closed");
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn create_profile_from_preset(
+        &mut self,
+        preset: GameRemapPreset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut next = Self::prefs(cx);
+        let shown = irori_bigpicture::gamepad::bindings::ButtonMap::from_prefs(&next)
+            .display_kind(Self::actual_kind(cx));
+        let pad = Self::active_game_pad(shown, cx);
+        let key = pad.identity().profile_key();
+        next.sdl_profiles
+            .entry(key.clone())
+            .or_insert_with(|| pad.sdl_profile());
+        let id = next.create_game_profile_with_preset(preset.default_name(), &[key], preset);
+        let name = next
+            .game_profile(&id)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| preset.default_name().to_owned());
+        Self::save(next, cx);
+        self.profile_usage_for = None;
+        self.profile_name_mode = None;
+        self.stop_editing(cx);
+        window.push_notification(
+            Notification::success(t_args(
+                "settings.controller_map.games.profile_created_toast",
+                &[("profile", name.as_str())],
+            )),
+            cx,
+        );
         cx.notify();
     }
 

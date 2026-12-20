@@ -357,7 +357,10 @@ impl BigPictureView {
                 push_postfx_rows(&mut rows, &snap, st);
                 rows
             }
-            OptionsTab::Manage | OptionsTab::Compatibility | OptionsTab::Saves => rows,
+            OptionsTab::Manage
+            | OptionsTab::Compatibility
+            | OptionsTab::Saves
+            | OptionsTab::Controller => rows,
         }
     }
 

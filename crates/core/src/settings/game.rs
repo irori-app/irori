@@ -537,6 +537,10 @@ pub struct GameSettings {
     /// a custom profile id forces that profile. Irori-only.
     #[serde(rename = "iroriControllerProfile", default)]
     pub controller_profile: String,
+    /// Optional Linux SC Controller profile applied on launch and restored on
+    /// exit (`iroriScControllerProfile`). Per game only. Irori-only.
+    #[serde(rename = "iroriScControllerProfile", default)]
+    pub sc_controller_profile: Option<String>,
     /// Winetricks prefix profile applied once when a new Wine/Proton prefix is
     /// created (`"none"`, `"gaming"`, or a saved custom profile id from
     /// `iroriPrefixProfiles`). Irori-only.
@@ -786,6 +790,7 @@ impl Default for GameSettings {
             auto_proxy_dlls: false,
             vkbasalt: super::VkBasaltSettings::default(),
             controller_profile: String::new(),
+            sc_controller_profile: None,
             prefix_profile: default_prefix_profile(),
             aurelia_steam_mode: AureliaSteamMode::Auto,
             gog_launch_mode: GogLaunchMode::Auto,

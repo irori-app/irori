@@ -45,6 +45,8 @@ pub enum CustomKind {
     TrayIcon,
     /// Per-game controller remap profile selector (follow global / off / named profile).
     ControllerProfile,
+    /// Optional Linux SC Controller (`scc-daemon`) per-game profile selector.
+    ScControllerProfile,
     /// Winetricks prefix profile selector (`None | Gaming | Custom…`).
     PrefixProfile,
 }
@@ -659,6 +661,7 @@ impl FieldSpec {
                     | "panel.artwork"
                     | "panel.steamLaunchOptions"
                     | "iroriControllerProfile"
+                    | "iroriScControllerProfile"
             )
     }
 

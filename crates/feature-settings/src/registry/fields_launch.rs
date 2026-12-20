@@ -161,6 +161,22 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "controle",
     ]),
     lnch_only(
+        "iroriScControllerProfile",
+        "settings.field.sc_controller_profile.label",
+        G_CMD,
+        Custom(CustomKind::ScControllerProfile),
+    )
+    .needs(&[super::types::Need::Linux])
+    .tooltip("settings.field.sc_controller_profile.help")
+    .keywords(&[
+        "sc-controller",
+        "scc",
+        "controller",
+        "gamepad",
+        "gyro",
+        "profile",
+    ]),
+    lnch_only(
         "iroriSteamAppId",
         "settings.field.steam_app_id.label",
         "settings.group.achievements",

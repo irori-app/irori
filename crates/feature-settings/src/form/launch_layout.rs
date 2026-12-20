@@ -37,6 +37,7 @@ fn is_handled_launch_field(spec: &FieldSpec) -> bool {
             | "targetExe"
             | "language"
             | "iroriControllerProfile"
+            | "iroriScControllerProfile"
             | "steamRuntime"
             | "iroriRosetta"
             | "panel.howItStarts"
@@ -294,6 +295,17 @@ impl SettingsForm {
                     rows.push(self.render_field(spec, true, window, cx));
                 }
             }
+        }
+
+        if let Some(spec) = find("iroriScControllerProfile")
+            && (self.sc_controller.available
+                || self
+                    .effective
+                    .sc_controller_profile
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()))
+        {
+            rows.push(self.render_field(spec, true, window, cx));
         }
 
         for path in ["steamRuntime", "iroriRosetta"] {
