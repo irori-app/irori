@@ -48,8 +48,9 @@ BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 
 # Runtime dlopen and icon-theme dependencies not captured by ELF DT_NEEDED.
+# Use the SONAME provide for libwayland-client so rpmlint accepts it.
 Requires:       hicolor-icon-theme
-Requires:       libwayland-client
+Requires:       libwayland-client.so.0()(64bit)
 Requires:       vulkan-loader
 
 # Keep WebKitGTK optional: Irori falls back to the system browser when
@@ -87,6 +88,10 @@ Picture mode without starting a full desktop environment.
 %prep
 %autosetup -n irori-%{version}
 tar --zstd -xf %{SOURCE1}
+# Some vendored crates (e.g. brotli, ash) ship .rs files with +x bits;
+# brp-mangle-shebangs otherwise mistakes `#![...]` attributes in debugsource
+# for invalid Unix shebangs.
+find vendor -type f -name '*.rs' -exec chmod a-x {} +
 
 %build
 export CARGO_HOME="$PWD/.cargo-home"
@@ -101,18 +106,18 @@ cargo build --offline --locked --release -p irori -p irori-sign-in -p irori-sess
 install -Dm755 target/release/irori %{buildroot}%{_bindir}/irori
 install -Dm755 target/release/irori-sign-in %{buildroot}%{_bindir}/irori-sign-in
 install -Dm755 target/release/irori-session %{buildroot}%{_bindir}/irori-session
-install -Dm644 packaging/irori.desktop %{buildroot}%{_datadir}/applications/irori.desktop
+install -Dm644 packaging/app.irori.Irori.desktop %{buildroot}%{_datadir}/applications/app.irori.Irori.desktop
 install -Dm644 packaging/session/irori-session.desktop \
   %{buildroot}%{_datadir}/wayland-sessions/irori-session.desktop
-install -Dm644 packaging/irori.svg \
-  %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/irori.svg
-install -Dm644 packaging/irori-symbolic.svg \
-  %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/irori-symbolic.svg
+install -Dm644 packaging/app.irori.Irori.svg \
+  %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/app.irori.Irori.svg
+install -Dm644 packaging/app.irori.Irori-symbolic.svg \
+  %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/app.irori.Irori-symbolic.svg
 install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml \
   %{buildroot}%{_metainfodir}/app.irori.Irori.metainfo.xml
 
 %check
-desktop-file-validate %{buildroot}%{_datadir}/applications/irori.desktop
+desktop-file-validate %{buildroot}%{_datadir}/applications/app.irori.Irori.desktop
 # Wayland display-manager session files legitimately use DesktopNames=, which
 # desktop-file-validate rejects because it checks only application entries.
 test -f %{buildroot}%{_datadir}/wayland-sessions/irori-session.desktop
@@ -122,9 +127,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metai
 %license LICENSE
 %doc README.md THIRD-PARTY-NOTICES.md
 %{_bindir}/irori
-%{_datadir}/applications/irori.desktop
-%{_datadir}/icons/hicolor/scalable/apps/irori.svg
-%{_datadir}/icons/hicolor/symbolic/apps/irori-symbolic.svg
+%{_datadir}/applications/app.irori.Irori.desktop
+%{_datadir}/icons/hicolor/scalable/apps/app.irori.Irori.svg
+%{_datadir}/icons/hicolor/symbolic/apps/app.irori.Irori-symbolic.svg
 %{_metainfodir}/app.irori.Irori.metainfo.xml
 
 %files sign-in

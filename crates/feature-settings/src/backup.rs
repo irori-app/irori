@@ -2,6 +2,7 @@
 //! (`Game saves`, `Library backup`, and `Sync`).
 
 mod danger_zone;
+mod io;
 mod library_list;
 mod library_tab;
 mod overlays;
@@ -9,8 +10,9 @@ mod saves_tab;
 mod tab_cards;
 
 pub(crate) use danger_zone::spawn_reset_all_settings;
+pub(super) use io::file_name;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -19,14 +21,17 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
-    AppContext as _, AsyncWindowContext, Context, Entity, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task, WeakEntity, Window,
+    AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    SharedString, Styled as _, Subscription, Task, Window,
 };
 use irori_core::BackupPrefs;
-use irori_services::{Backend, Backup, BackupEntry, BackupParts, ExportFormat};
+use irori_services::backup::LibraryPrefixesEstimate;
+use irori_services::{Backup, BackupEntry, BackupParts, ExportFormat};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::save_backups::LudusaviPanel;
 use irori_ui::{backend, models};
+
+use io::{clear_choice, load, report, run_backend, start_dir, today};
 
 use crate::form::ChoiceItem;
 use crate::i18n::LanguageStamp;
@@ -65,6 +70,10 @@ pub struct BackupPanel {
     highlight_timer: Option<Task<()>>,
     /// What a standalone manual backup file holds.
     pub(super) parts: BackupParts,
+    /// Opt-in: bundle Wine/Proton prefixes into a `.tar.zst` library backup.
+    pub(super) include_wine_prefixes: bool,
+    /// Estimated Wine prefix count and size loaded when opening Save Copy.
+    pub(super) prefixes_estimate: Option<LibraryPrefixesEstimate>,
     /// Whether the "Save copy to file" modal dialog is open.
     pub(super) manual_save_dialog_open: bool,
     /// Whether the "Restore backup" modal dialog is open.
@@ -76,10 +85,16 @@ pub struct BackupPanel {
     /// A backup chosen for restoring, and the parts to restore from it.
     pub(super) chosen: Option<(PathBuf, Backup)>,
     pub(super) restore_parts: BackupParts,
+    /// Restore bundled Wine/Proton prefixes when the chosen archive contains them.
+    pub(super) restore_wine_prefixes: bool,
     /// The chosen backup's paths, as found on this computer.
     pub(crate) paths: RestorePaths,
     /// A restore is running.
     pub(super) restoring: bool,
+    /// A standalone save is running.
+    pub(super) saving: bool,
+    /// Reading a chosen backup file before opening the Restore dialog.
+    pub(super) loading_backup: bool,
     /// The backups in the backup folder, newest first.
     pub(super) listed: Vec<BackupEntry>,
     /// The backup folder is there (read with the list).
@@ -180,14 +195,19 @@ impl BackupPanel {
             highlighted_field: None,
             highlight_timer: None,
             parts: BackupParts::ALL,
+            include_wine_prefixes: false,
+            prefixes_estimate: None,
             manual_save_dialog_open: false,
             restore_dialog_open: false,
             included_open: false,
             show_all_backups: false,
             chosen: None,
             restore_parts: BackupParts::ALL,
+            restore_wine_prefixes: false,
             paths: RestorePaths::default(),
             restoring: false,
+            saving: false,
+            loading_backup: false,
             listed: Vec::new(),
             folder_exists: false,
             backing_up: false,
@@ -200,7 +220,11 @@ impl BackupPanel {
     }
 
     pub(crate) fn has_active_work(&self, cx: &gpui_kit::App) -> bool {
-        self.restoring || self.backing_up || self.sync.read(cx).has_active_work()
+        self.restoring
+            || self.saving
+            || self.loading_backup
+            || self.backing_up
+            || self.sync.read(cx).has_active_work()
     }
 
     pub(crate) fn set_tab(&mut self, tab: BackupTab, cx: &mut Context<Self>) {
@@ -404,16 +428,68 @@ impl BackupPanel {
         .detach();
     }
 
+    /// Estimate Wine/Proton prefix count and size off the UI thread.
+    pub(super) fn load_prefixes_estimate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cfg!(windows) {
+            return;
+        }
+        self.prefixes_estimate = None;
+        let b = backend(cx);
+        let task =
+            irori_ui::state::run_infallible(cx, async move { b.estimate_library_prefixes().await });
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(est) = task.await else {
+                return;
+            };
+            if let Err(e) = this.update(cx, |this, cx| {
+                this.prefixes_estimate = Some(est);
+                if est.count == 0 {
+                    this.include_wine_prefixes = false;
+                }
+                cx.notify();
+            }) {
+                tracing::debug!("prefix estimate dropped after panel closed: {e:#}");
+            }
+        })
+        .detach();
+    }
+
     /// Ask where to save a standalone backup file, then write it.
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
         let parts = self.parts;
-        let name = format!("irori-backup-{}.json", today());
+        let include_prefixes = !cfg!(windows) && self.include_wine_prefixes;
+        let ext = if include_prefixes { "tar.zst" } else { "json" };
+        let name = format!("irori-backup-{}.{ext}", today());
         let rx = cx.prompt_for_new_path(&start_dir(), Some(&name));
         let view = cx.entity().downgrade();
         window
             .spawn(cx, async move |cx| {
                 let Ok(Ok(Some(path))) = rx.await else { return };
-                let result = run_backend(cx, move |b| b.write_backup(&path, parts)).await;
+                let _ = view.update(cx, |this, cx| {
+                    this.saving = true;
+                    cx.notify();
+                });
+                let result = if include_prefixes {
+                    let task = cx.update(|_, cx| {
+                        let b = backend(cx);
+                        irori_ui::run(cx, async move {
+                            b.start_write_backup_bundle(path, parts).await.map(|_| ())
+                        })
+                    });
+                    match task {
+                        Ok(task) => task.await,
+                        Err(e) => Err(e),
+                    }
+                } else {
+                    run_backend(cx, move |b| b.write_backup(&path, parts)).await
+                };
+                let _ = view.update(cx, |this, cx| {
+                    this.saving = false;
+                    cx.notify();
+                });
                 if result.is_ok() {
                     let should_close = view
                         .update(cx, |this, cx| {
@@ -427,11 +503,12 @@ impl BackupPanel {
                         let _ = cx.update(|window, cx| window.close_dialog(cx));
                     }
                 }
-                report(
-                    cx,
-                    result.map(|()| t("settings.backup.saved")),
-                    "settings.backup.save_failed",
-                );
+                let ok_msg = if include_prefixes {
+                    t("settings.backup.bundle_started")
+                } else {
+                    t("settings.backup.saved")
+                };
+                report(cx, result.map(|()| ok_msg), "settings.backup.save_failed");
             })
             .detach();
     }
@@ -494,19 +571,42 @@ impl BackupPanel {
         .detach();
     }
 
-    /// Confirm before overwriting Settings or Per-game settings, then restore.
+    /// Confirm before overwriting Settings, Per-game settings, or Wine prefixes, then restore.
     pub(super) fn request_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.restoring || !self.restore_parts.any() || self.chosen.is_none() {
+        let wants_prefixes = !cfg!(windows)
+            && self.restore_wine_prefixes
+            && self
+                .chosen
+                .as_ref()
+                .is_some_and(|(_, b)| b.has_wine_prefixes());
+        if self.restoring || (!self.restore_parts.any() && !wants_prefixes) || self.chosen.is_none()
+        {
             return;
         }
-        if self.restore_parts.settings || self.restore_parts.game_settings {
+        let wants_settings = self.restore_parts.settings || self.restore_parts.game_settings;
+        if wants_settings || wants_prefixes {
+            let (title, description) = match (wants_settings, wants_prefixes) {
+                (true, true) => (
+                    t("settings.backup.restore_confirm_all_title"),
+                    t("settings.backup.restore_confirm_all_description"),
+                ),
+                (false, true) => (
+                    t("settings.backup.restore_confirm_prefixes_title"),
+                    t("settings.backup.restore_confirm_prefixes_description"),
+                ),
+                (true, false) => (
+                    t("settings.backup.restore_confirm_title"),
+                    t("settings.backup.restore_confirm_description"),
+                ),
+                (false, false) => unreachable!(),
+            };
             let weak = cx.entity().downgrade();
             open_confirm_dialog(
                 ConfirmDialogSpec {
                     id_prefix: "backup-restore-overwrite",
                     icon: IconName::TriangleAlert,
-                    title: t("settings.backup.restore_confirm_title"),
-                    description: t("settings.backup.restore_confirm_description"),
+                    title,
+                    description,
                     confirm_label: t("settings.backup.restore_confirm_action"),
                     danger: true,
                 },
@@ -521,7 +621,9 @@ impl BackupPanel {
         }
     }
 
-    /// Restore the chosen parts of the chosen backup.
+    /// Restore the chosen parts of the chosen backup. Bundled Wine prefixes
+    /// run in the background (tracked in Downloads) so the dialog closes
+    /// immediately instead of blocking the window during multi-GB extraction.
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, backup)) = self.chosen.clone() else {
             return;
@@ -533,10 +635,23 @@ impl BackupPanel {
         window.refresh();
         cx.notify();
         let parts = self.restore_parts;
+        let restore_prefixes =
+            !cfg!(windows) && self.restore_wine_prefixes && backup.has_wine_prefixes();
         let remaps = self.paths.remaps.clone();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            let summary = b.restore_backup_with(&backup, parts, &remaps).await?;
+            let summary = if parts.any() {
+                b.restore_backup_with(&backup, parts, &remaps).await?
+            } else {
+                irori_services::RestoreSummary::default()
+            };
+            let prefixes_started = if restore_prefixes {
+                b.start_restore_bundle_prefixes(path.clone(), backup, remaps)
+                    .await?
+                    .is_some()
+            } else {
+                false
+            };
             // Art saved beside an automatic backup comes back too.
             let art = b.clone();
             let _ = b
@@ -546,7 +661,7 @@ impl BackupPanel {
                     }
                 })
                 .await;
-            Ok(summary)
+            Ok((summary, prefixes_started))
         });
         let view = cx.entity().downgrade();
         window
@@ -558,19 +673,30 @@ impl BackupPanel {
                     cx.notify();
                 });
                 match result {
-                    Ok(summary) => {
+                    Ok((summary, prefixes_started)) => {
                         let should_close = clear_choice(&view, cx);
                         let details = crate::restore_paths::restored_details(&summary);
                         let _ = cx.update(|window, cx| {
                             if should_close {
                                 window.close_dialog(cx);
                             }
-                            let note = match details {
-                                Some(details) => Notification::success(details)
-                                    .title(t("settings.backup.restored")),
-                                None => Notification::success(t("settings.backup.restored")),
-                            };
-                            window.push_notification(note, cx);
+                            if parts.any() {
+                                let note = match details {
+                                    Some(details) => Notification::success(details)
+                                        .title(t("settings.backup.restored")),
+                                    None => Notification::success(t("settings.backup.restored")),
+                                };
+                                window.push_notification(note, cx);
+                            }
+                            if prefixes_started {
+                                window.push_notification(
+                                    Notification::info(t(
+                                        "settings.backup.prefixes_restore_started",
+                                    ))
+                                    .title(t("settings.backup.prefixes_restore_started_title")),
+                                    cx,
+                                );
+                            }
                         });
                     }
                     Err(e) => report::<SharedString>(cx, Err(e), "settings.backup.restore_failed"),
@@ -626,83 +752,4 @@ impl Render for BackupPanel {
             .child(self.render_tab_cards(cx))
             .child(body)
     }
-}
-
-/// Read the backup at `path` and open the Restore modal dialog.
-async fn load(view: WeakEntity<BackupPanel>, path: PathBuf, cx: &mut AsyncWindowContext) {
-    let read_path = path.clone();
-    let result = run_backend(cx, move |_| Backend::read_backup(&read_path)).await;
-    match result {
-        Ok(backup) => {
-            let _ = view.update_in(cx, |this, window, cx| {
-                this.restore_parts = backup.parts();
-                this.chosen = Some((path, backup));
-                this.paths = RestorePaths::default();
-                this.plan_paths(cx);
-                if !this.restore_dialog_open {
-                    this.open_restore_dialog(window, cx);
-                }
-            });
-        }
-        Err(e) => report::<SharedString>(cx, Err(e), "settings.backup.read_failed"),
-    }
-}
-
-/// Run blocking backend work off the UI thread.
-async fn run_backend<T: Send + 'static>(
-    cx: &mut AsyncWindowContext,
-    f: impl FnOnce(Backend) -> anyhow::Result<T> + Send + 'static,
-) -> anyhow::Result<T> {
-    let task = cx.update(|_, cx| {
-        let b = backend(cx);
-        irori_ui::run(cx, async move { f(b) })
-    })?;
-    task.await
-}
-
-/// Tell the user how an operation went.
-fn report<S: Into<SharedString>>(
-    cx: &mut AsyncWindowContext,
-    result: anyhow::Result<S>,
-    failed_key: &'static str,
-) {
-    let _ = cx.update(|window, cx| match result {
-        Ok(message) => window.push_notification(Notification::success(message.into()), cx),
-        Err(e) => window.push_notification(
-            Notification::error(format!("{e:#}")).title(t(failed_key)),
-            cx,
-        ),
-    });
-}
-
-fn clear_choice(view: &WeakEntity<BackupPanel>, cx: &mut AsyncWindowContext) -> bool {
-    view.update(cx, |this, cx| {
-        let was_open = this.restore_dialog_open;
-        this.restore_dialog_open = false;
-        this.chosen = None;
-        this.paths = RestorePaths::default();
-        cx.notify();
-        was_open
-    })
-    .unwrap_or(false)
-}
-
-/// Where save dialogs open: Documents when there is one, else home.
-fn start_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let documents = home.join("Documents");
-    if documents.is_dir() { documents } else { home }
-}
-
-/// Today as `YYYY-MM-DD`, for file names.
-fn today() -> String {
-    irori_core::util::now_rfc3339().chars().take(10).collect()
-}
-
-pub(super) fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }

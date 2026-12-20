@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Conectează-te la Epic Games, GOG, Amazon Games sau ZOOM pentru a-ți vedea jocurile aici sau adaugă un joc care nu provine dintr-un magazin.",
   "library.empty.no_stores_title": "Niciun magazin conectat",
   "library.empty.title": "Biblioteca ta este goală",
+  "library.empty.sources_hint": "Importă dintr-un launcher, conectează-te la un magazin sau adaugă jocuri dintr-un folder.",
   "library.error.add_shortcut": "Nu s-au putut adăuga scurtăturile pentru {title}",
   "library.error.add_to_steam": "{title} nu a putut fi adăugat în Steam",
   "library.error.remove_from_steam": "{title} nu a putut fi eliminat din Steam",

@@ -975,8 +975,11 @@
   "game.screenshots.more": "+{count}",
   "game.screenshots.next": "下一張截圖",
   "game.screenshots.previous": "上一張截圖",
+  "game.setup.copy_target": "複製目標",
   "game.setup.install_path": "遊戲安裝位置",
   "game.setup.prefix_path": "Wine/Proton 前綴",
+  "game.setup.scummvm_target": "ScummVM 目標",
+  "game.setup.target_copied": "已將目標複製到剪貼簿。",
   "game.status.canceled": "已取消",
   "game.status.done": "已完成",
   "game.status.error": "錯誤",
@@ -1086,5 +1089,8 @@
   "game.windows_file.uri_title": "開啟連結",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "備份前綴…",
+  "game.menu.restore_prefix": "還原前綴…",
+  "game.menu.prefix_snapshots": "前綴快照…"
 }

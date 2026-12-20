@@ -461,11 +461,12 @@ impl GogStore {
             .await
         {
             let cmd = crate::galaxy::galaxy_run_command(&client_exe, app_name, &install);
-            self.galaxy_opener
+            let exited = self
+                .galaxy_opener
                 .open(&cmd)
                 .await
                 .context("GOG Galaxy didn't open")?;
-            crate::galaxy::log_handover(&request.log_file, &cmd).await;
+            crate::galaxy::log_handover(&request.log_file, &cmd, exited).await;
             self.galaxy_delegated.lock().insert(app_name.to_string());
             return Ok(LaunchPlan {
                 command: crate::galaxy::handed_over(),

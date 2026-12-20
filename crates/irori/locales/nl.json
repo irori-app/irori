@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favorieten favorites collecties categorieën importeren synchroniseren",
   "shell.notice.deals_price_alert_low": "Heeft een nieuw historisch laagtepunt bereikt op je verlanglijst.",
   "shell.notice.deals_price_alert_target": "Gedaald naar je doelprijs.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Back-up van prefix {name} voltooid",
+  "shell.notice.prefix_backup_failed": "Kan geen back-up maken van prefix {name}",
+  "shell.notice.prefix_restore_done": "Prefix {name} hersteld",
+  "shell.notice.prefix_restore_failed": "Kan prefix {name} niet herstellen",
+  "shell.notice.library_backup_done": "Bibliotheekback-up opgeslagen: {name}",
+  "shell.notice.library_backup_partial": "Bibliotheekback-up opgeslagen ({count} actieve prefixes overgeslagen): {name}",
+  "shell.notice.library_backup_failed": "Bibliotheekback-up mislukt: {name}",
+  "shell.notice.library_restore_done": "{count} Wine-prefixes hersteld uit {name}",
+  "shell.notice.library_restore_partial": "{count} Wine-prefixes hersteld ({skipped} overgeslagen omdat Wine actief is)",
+  "shell.notice.library_restore_failed": "Herstellen van bibliotheek mislukt: {name}"
 }

@@ -975,8 +975,11 @@
   "game.screenshots.more": "+{count}",
   "game.screenshots.next": "Captura seguinte",
   "game.screenshots.previous": "Captura anterior",
+  "game.setup.copy_target": "Copiar alvo",
   "game.setup.install_path": "Instalação do jogo",
   "game.setup.prefix_path": "Prefixo Wine/Proton",
+  "game.setup.scummvm_target": "Alvo ScummVM",
+  "game.setup.target_copied": "Alvo copiado para a área de transferência.",
   "game.status.canceled": "Cancelado",
   "game.status.done": "Concluído",
   "game.status.error": "Erro",
@@ -1086,5 +1089,8 @@
   "game.windows_file.uri_title": "Abrir uma ligação",
   "game.mods.workshop.aurelia_title": "O Steam Workshop requer o Aurelia",
   "game.mods.workshop.aurelia_desc": "Ative e instale a integração opcional do Aurelia em Lojas > Steam para explorar e subscrever itens do Steam Workshop.",
-  "game.mods.workshop.enable_aurelia": "Ativar Aurelia"
+  "game.mods.workshop.enable_aurelia": "Ativar Aurelia",
+  "game.menu.backup_prefix": "Fazer cópia do prefixo…",
+  "game.menu.restore_prefix": "Restaurar prefixo…",
+  "game.menu.prefix_snapshots": "Instantâneos do prefixo…"
 }

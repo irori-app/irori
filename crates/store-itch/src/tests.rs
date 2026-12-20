@@ -159,6 +159,13 @@ async fn logs_in_installs_updates_and_uninstalls() {
     let user = s.login(&format!("key: {KEY} View")).await.unwrap();
     assert_eq!(user.display_name, "Player One");
 
+    // Regression for #833: sign-in page text that includes hidden Lapis CSRF
+    // tokens ahead of the 40-character API key must still log in with the key.
+    let csrf = "WyJOdzduIiwxNzk3NzIxNjIyLCJ5bjhmVzhvZWxiclUzTEoiXQ==.c4lIimdbM+Q7r52xelTc89fE9PU=";
+    let with_csrf = format!("API keys\nGenerate new API key\n{csrf}\n{csrf}\n{KEY}\n{csrf}");
+    let user = s.login(&with_csrf).await.unwrap();
+    assert_eq!(user.display_name, "Player One");
+
     s.refresh(false).await.unwrap();
     let games = s.games();
     assert_eq!(games.len(), 1, "the soundtrack is not a game");

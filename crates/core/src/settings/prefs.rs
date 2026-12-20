@@ -19,6 +19,9 @@ pub enum BackupSchedule {
     Weekly,
 }
 
+/// Maximum automatic snapshots retained per Wine/Proton prefix.
+pub const MAX_PREFIX_SNAPSHOTS: u32 = 10;
+
 /// Scheduled backups: when, where, how many and what goes in. Store
 /// sign-ins never do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +42,12 @@ pub struct BackupPrefs {
     pub installs: bool,
     /// Copy the downloaded game art too (large; it can be downloaded again).
     pub art: bool,
+    /// Automatically snapshot a Wine/Proton prefix before Winetricks or Protontricks runs.
+    pub prefix_snapshots_before_tools: bool,
+    /// Automatically snapshot a Wine/Proton prefix when switching a game's Wine/Proton version.
+    pub prefix_snapshots_before_wine_change: bool,
+    /// How many automatic snapshots to keep per prefix (`1..=MAX_PREFIX_SNAPSHOTS`).
+    pub prefix_snapshots_keep: u32,
 }
 
 impl Default for BackupPrefs {
@@ -54,6 +63,9 @@ impl Default for BackupPrefs {
             playtime: true,
             installs: true,
             art: false,
+            prefix_snapshots_before_tools: false,
+            prefix_snapshots_before_wine_change: false,
+            prefix_snapshots_keep: 3,
         }
     }
 }
@@ -658,6 +670,8 @@ pub struct LauncherPaths {
     pub faugus: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub playnite: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub scummvm: String,
 }
 
 impl LauncherPaths {
@@ -686,6 +700,10 @@ impl LauncherPaths {
         Self::non_empty(&self.playnite)
     }
 
+    pub fn scummvm_path(&self) -> Option<std::path::PathBuf> {
+        Self::non_empty(&self.scummvm)
+    }
+
     pub fn for_id(&self, id: &str) -> Option<std::path::PathBuf> {
         match id {
             "heroic" => self.heroic_path(),
@@ -693,6 +711,7 @@ impl LauncherPaths {
             "bottles" => self.bottles_path(),
             "faugus" => self.faugus_path(),
             "playnite" => self.playnite_path(),
+            "scummvm" => self.scummvm_path(),
             _ => None,
         }
     }
@@ -705,6 +724,7 @@ impl LauncherPaths {
             "bottles" => self.bottles = next,
             "faugus" => self.faugus = next,
             "playnite" => self.playnite = next,
+            "scummvm" => self.scummvm = next,
             _ => {}
         }
     }

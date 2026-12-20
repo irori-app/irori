@@ -16,7 +16,7 @@ import zipfile
 import package
 import release_manifests
 
-# AppDirs hold relative symlinks (`irori.desktop`, `.DirIcon`), which Windows
+# AppDirs hold relative symlinks (`app.irori.Irori.desktop`, `.DirIcon`), which Windows
 # can't follow; AppImages are only built on Linux.
 needs_posix_links = unittest.skipIf(os.name == "nt", "AppDirs need POSIX symlinks")
 
@@ -108,7 +108,7 @@ class LinuxPackagingTests(unittest.TestCase):
             appdir, appimage = Path(command[-2]), Path(command[-1])
             seen["command"], seen["env"] = command, env
             seen["files"] = {str(p.relative_to(appdir)): p for p in appdir.rglob("*")}
-            seen["desktop"] = (appdir / "irori.desktop").read_text()
+            seen["desktop"] = (appdir / "app.irori.Irori.desktop").read_text()
             seen["icon"] = (appdir / ".DirIcon").read_bytes()
             seen["run"] = ((appdir / "AppRun").read_text(), (appdir / "AppRun").stat().st_mode)
             appimage.write_bytes(b"AppImage")
@@ -132,7 +132,7 @@ class LinuxPackagingTests(unittest.TestCase):
         pkgbuild = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "0" * 64)
         wanted |= set(re.findall(r"install -Dm\d+ ([\w.-]+) ", pkgbuild))
         self.assertGreaterEqual(wanted, {"irori", "irori-sign-in", "irori-session",
-                                         "irori.desktop", "irori-session.desktop", "irori.svg",
+                                         "app.irori.Irori.desktop", "irori-session.desktop", "app.irori.Irori.svg",
                                          "app.irori.Irori.metainfo.xml", "LICENSE"})
         for name in wanted:
             self.assertIn(f"Irori/{name}", names)
@@ -152,10 +152,10 @@ class LinuxPackagingTests(unittest.TestCase):
         appimage = output / f"Irori-{self.version()}-x86_64.AppImage"
         self.assertTrue(appimage.is_file())
         self.assertTrue(os.access(appimage, os.X_OK))
-        for name in ("usr/bin/irori", "usr/bin/irori-sign-in", "usr/share/applications/irori.desktop",
-                     "usr/share/icons/hicolor/scalable/apps/irori.svg",
+        for name in ("usr/bin/irori", "usr/bin/irori-sign-in", "usr/share/applications/app.irori.Irori.desktop",
+                     "usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg",
                      "usr/share/metainfo/app.irori.Irori.metainfo.xml", "usr/share/doc/irori/LICENSE",
-                     "irori.desktop", "irori.svg", ".DirIcon", "AppRun"):
+                     "app.irori.Irori.desktop", "app.irori.Irori.svg", ".DirIcon", "AppRun"):
             self.assertIn(name, seen["files"])
         self.assertNotIn("usr/bin/irori-session", seen["files"])
         self.assertNotIn("usr/share/wayland-sessions/irori-session.desktop", seen["files"])
@@ -437,12 +437,12 @@ class WindowsPackagingTests(unittest.TestCase):
             self.assertEqual(package.windows_crt_directory(), expected)
             self.assertEqual(package.windows_crt_directory("arm64"), arm)
 
-    def test_desktop_and_flatpak_declare_kwin_screenshot2_access(self):
+    def test_desktop_declares_kwin_screenshot2_and_flatpak_uses_portal(self):
         pkg_dir = Path(package.__file__).resolve().parent
-        desktop = (pkg_dir / "irori.desktop").read_text(encoding="utf-8")
+        desktop = (pkg_dir / "app.irori.Irori.desktop").read_text(encoding="utf-8")
         flatpak = (pkg_dir / "flatpak" / "app.irori.Irori.yml").read_text(encoding="utf-8")
         self.assertIn("X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2", desktop)
-        self.assertIn("--talk-name=org.kde.KWin.ScreenShot2", flatpak)
+        self.assertNotIn("--talk-name=org.kde.KWin.ScreenShot2", flatpak)
 
     def test_windows_icon_uses_bmp_frames_below_256_and_png_at_256(self):
         ico = Path(package.__file__).resolve().parent / "irori.ico"

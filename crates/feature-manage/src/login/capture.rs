@@ -84,6 +84,8 @@ mod tests {
     /// ZOOM's pattern is private to its store crate, which this crate does
     /// not depend on; keep it in step with `LI_TOKEN_CAPTURE` there.
     const ZOOM: &str = r"(?:^|[?&#])li_token=([^&#\s]+)";
+    /// Keep in step with `irori_itch_api::LOGIN_CAPTURE`.
+    const ITCH: &str = r#"(?:^|[\s"'<>])([A-Za-z0-9]{40})(?:$|[\s"'<>])"#;
 
     #[test]
     fn matches_store_secrets() {
@@ -112,6 +114,19 @@ mod tests {
         assert!(!contains_secret(
             &amazon,
             "https://www.amazon.com/ap/signin"
+        ));
+        let itch = compile_capture(ITCH).unwrap();
+        assert!(contains_secret(
+            &itch,
+            "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7cDe0f"
+        ));
+        assert!(!contains_secret(
+            &itch,
+            "WyJOdzduIiwxNzk3NzIxNjIyLCJ5bjhmVzhvZWxiclUzTEoiXQ==.c4lIimdbM+Q7r52xelTc89fE9PU="
+        ));
+        assert!(!contains_secret(
+            &itch,
+            "https://itch.io/login?return_to=Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7cDe0f"
         ));
     }
 

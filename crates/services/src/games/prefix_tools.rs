@@ -392,7 +392,10 @@ impl Backend {
         let game = self.game(id).context("unknown game")?;
         let app = self.settings.app();
         let settings = self.settings.game(id);
+        let prefix = irori_runtime::prefix_path(&app, &settings, &game);
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
+        self.maybe_auto_snapshot_before_tools(&prefix, "winetricks")
+            .await;
         let target = Target {
             id,
             game: &game,
@@ -425,6 +428,8 @@ impl Backend {
         }
         let steam_dir = irori_runtime::locations::steam_path(&self.settings.app());
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
+        self.maybe_auto_snapshot_before_tools(&prefix, "protontricks")
+            .await;
         let ctx = self.op_context(id, CancellationToken::new());
         irori_runtime::protontricks::run(&steam_dir, &id.app_name, &verbs, &ctx)
             .await?
@@ -436,6 +441,15 @@ impl Backend {
     /// verbs missing from `winetricks.log` and updating
     /// `.irori-prefix-profile.json`.
     pub async fn apply_prefix_profile(
+        &self,
+        id: &GameId,
+        profile_id: &str,
+        cancel: CancellationToken,
+    ) -> Result<irori_runtime::PrefixProfileReport> {
+        Box::pin(self.apply_prefix_profile_inner(id, profile_id, cancel)).await
+    }
+
+    async fn apply_prefix_profile_inner(
         &self,
         id: &GameId,
         profile_id: &str,
@@ -466,6 +480,10 @@ impl Backend {
             let wanted = irori_core::prefix_profiles::sanitize_verbs(&profile.verbs);
             let installed_before = irori_runtime::tools::read_winetricks_log(&prefix).await;
             let missing = irori_core::prefix_profiles::missing_verbs(&wanted, &installed_before);
+            if !missing.is_empty() && !ctx.cancel.is_cancelled() {
+                self.maybe_auto_snapshot_before_tools(&prefix, "protontricks")
+                    .await;
+            }
             let missing_set: std::collections::HashSet<String> =
                 missing.iter().map(|v| v.to_ascii_lowercase()).collect();
             let mut outcomes = Vec::with_capacity(wanted.len());
@@ -542,7 +560,10 @@ impl Backend {
 
         let game = self.game(id).context("unknown game")?;
         let settings = self.settings.game(id);
+        let prefix = irori_runtime::prefix_path(&app, &settings, &game);
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
+        self.maybe_auto_snapshot_before_tools(&prefix, "winetricks")
+            .await;
         let target = Target {
             id,
             game: &game,

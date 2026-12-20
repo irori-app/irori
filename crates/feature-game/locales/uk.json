@@ -975,8 +975,11 @@
   "game.screenshots.more": "+{count}",
   "game.screenshots.next": "Наступний знімок",
   "game.screenshots.previous": "Попередній знімок",
+  "game.setup.copy_target": "Копіювати ціль",
   "game.setup.install_path": "Встановлення гри",
   "game.setup.prefix_path": "Префікс Wine/Proton",
+  "game.setup.scummvm_target": "Ціль ScummVM",
+  "game.setup.target_copied": "Ціль скопійовано до буфера обміну.",
   "game.status.canceled": "Скасовано",
   "game.status.done": "Готово",
   "game.status.error": "Помилка",
@@ -1086,5 +1089,8 @@
   "game.windows_file.uri_title": "Відкрити посилання",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "Створити копію префікса…",
+  "game.menu.restore_prefix": "Відновити префікс…",
+  "game.menu.prefix_snapshots": "Знімки префікса…"
 }

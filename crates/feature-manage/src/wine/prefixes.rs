@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::DropdownMenu as _;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -212,6 +212,7 @@ impl WineManagerView {
         let (mono, hover) = (cx.theme().mono_font_family.clone(), hover_wash(cx));
         let unused = entry.unused();
         let (path, trash_path, trash_name) = (entry.path.clone(), entry.path.clone(), entry.name());
+        let more_btn = prefix_more_button(ix, entry.path.clone(), entry.name());
         let full_path: SharedString = entry.path.display().to_string().into();
 
         let halo_tone = if entry.is_default {
@@ -347,6 +348,7 @@ impl WineManagerView {
                         .icon(IconName::FolderOpen)
                         .on_click(move |_, _, cx| cx.open_with_system(&path)),
                     )
+                    .child(more_btn)
                     .when(unused, |row| {
                         row.child(
                             danger_ghost_button(eid("prefix-trash", ix), cx)
@@ -388,10 +390,25 @@ impl WineManagerView {
         }
         let body: AnyElement = match &self.prefixes {
             None | Some(PrefixState::Loading) => loading_row(t("manage.wine.prefixes.loading"), cx),
-            Some(PrefixState::Loaded { list, .. }) if list.is_empty() => empty_state_box(
-                t("manage.wine.prefixes.empty.title"),
-                t("manage.wine.prefixes.empty.description"),
-            ),
+            Some(PrefixState::Loaded { list, .. }) if list.is_empty() => v_flex()
+                .w_full()
+                .items_center()
+                .gap_3()
+                .child(empty_state_box(
+                    t("manage.wine.prefixes.empty.title"),
+                    t("manage.wine.prefixes.empty.description"),
+                ))
+                .child(
+                    pill_btn("prefixes-empty-import", t("manage.wine.prefixes.import"))
+                        .outline()
+                        .icon(IconName::ArchiveRestore)
+                        .on_click(|_, window, cx| {
+                            irori_ui::prefix_backup::open_restore_prefix_picker(
+                                None, None, window, cx,
+                            );
+                        }),
+                )
+                .into_any_element(),
             Some(PrefixState::Loaded {
                 list,
                 visible,
@@ -461,11 +478,32 @@ impl WineManagerView {
                                         cx,
                                     )),
                             )
-                            .child(div().w(rems(15.)).flex_shrink_0().child(search_input(
-                                &self.prefix_search,
-                                window,
-                                cx,
-                            ))),
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .flex_shrink_0()
+                                    .child(
+                                        pill_btn(
+                                            "prefixes-import-btn",
+                                            t("manage.wine.prefixes.import"),
+                                        )
+                                        .outline()
+                                        .icon(IconName::ArchiveRestore)
+                                        .on_click(
+                                            |_, window, cx| {
+                                                irori_ui::prefix_backup::open_restore_prefix_picker(
+                                                    None, None, window, cx,
+                                                );
+                                            },
+                                        ),
+                                    )
+                                    .child(div().w(rems(15.)).flex_shrink_0().child(search_input(
+                                        &self.prefix_search,
+                                        window,
+                                        cx,
+                                    ))),
+                            ),
                     )
                     .child(
                         irori_ui::surface::surface_box(cx)
@@ -503,6 +541,59 @@ impl WineManagerView {
             .child(body)
             .into_any_element()
     }
+}
+
+fn prefix_more_button(ix: usize, path: std::path::PathBuf, name: String) -> impl IntoElement {
+    Button::new(eid("prefix-more", ix))
+        .ghost()
+        .small()
+        .rounded_full()
+        .icon(IconName::Ellipsis)
+        .tooltip(t("manage.wine.prefixes.actions"))
+        .accessibility_label(t("manage.wine.prefixes.actions"))
+        .dropdown_menu(move |menu, _, _| {
+            let bp = path.clone();
+            let bn = name.clone();
+            let rp = path.clone();
+            let sp = path.clone();
+            let sn = name.clone();
+            menu.item(
+                PopupMenuItem::new(t("manage.wine.prefixes.backup"))
+                    .icon(IconName::FileArchive)
+                    .on_click(move |_, window, cx| {
+                        irori_ui::prefix_backup::open_backup_prefix_dialog(
+                            bp.clone(),
+                            Some(bn.clone()),
+                            window,
+                            cx,
+                        );
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(t("manage.wine.prefixes.restore"))
+                    .icon(IconName::ArchiveRestore)
+                    .on_click(move |_, window, cx| {
+                        irori_ui::prefix_backup::open_restore_prefix_picker(
+                            Some(rp.clone()),
+                            None,
+                            window,
+                            cx,
+                        );
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(t("manage.wine.prefixes.snapshots"))
+                    .icon(IconName::Clock)
+                    .on_click(move |_, window, cx| {
+                        irori_ui::prefix_backup::open_prefix_snapshots_dialog(
+                            sp.clone(),
+                            Some(sn.clone()),
+                            window,
+                            cx,
+                        );
+                    }),
+            )
+        })
 }
 
 #[cfg(test)]

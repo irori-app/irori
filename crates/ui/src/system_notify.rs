@@ -32,10 +32,10 @@ use look::Button;
 /// `AppUserModelID` in `packaging/windows/irori.iss`.
 #[cfg(not(target_os = "linux"))]
 const APP_ID: &str = "app.irori.Irori";
-/// Desktop file ID and icon name for non-Flatpak Linux installs (`irori.desktop`
-/// and `irori.svg`). Flatpak renames both to `$FLATPAK_ID` (`app.irori.Irori`).
+/// Desktop file ID and icon name for Linux installs (`app.irori.Irori.desktop`
+/// and `app.irori.Irori.svg`), matching `$FLATPAK_ID`.
 #[cfg(any(target_os = "linux", test))]
-const LINUX_DESKTOP_ID: &str = "irori";
+const LINUX_DESKTOP_ID: &str = "app.irori.Irori";
 /// Notifications whose click target is remembered.
 const REMEMBERED: usize = 32;
 /// Finished downloads named in the notification that tells several.

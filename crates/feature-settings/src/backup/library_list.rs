@@ -47,6 +47,8 @@ impl BackupPanel {
             CapsuleBtn::outline("backup-choose", t("settings.backup.restore_from_file"));
         choose_btn.size = Size::XSmall;
         choose_btn.icon = Some(IconName::FolderOpen);
+        choose_btn.loading = self.loading_backup;
+        choose_btn.disabled = self.loading_backup;
         choose_btn.on_click = Some(Box::new(cx.listener(|this, _, w, cx| this.choose(w, cx))));
 
         let trailing = h_flex()

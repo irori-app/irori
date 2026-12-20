@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favoritos favorites coleções categorias importar sincronizar",
   "shell.notice.deals_price_alert_low": "Atingiu um novo mínimo histórico na sua lista de desejos de ofertas.",
   "shell.notice.deals_price_alert_target": "Baixou para o seu preço alvo.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Cópia de segurança do prefixo {name} concluída",
+  "shell.notice.prefix_backup_failed": "Não foi possível fazer cópia de segurança do prefixo {name}",
+  "shell.notice.prefix_restore_done": "Prefixo {name} restaurado",
+  "shell.notice.prefix_restore_failed": "Não foi possível restaurar o prefixo {name}",
+  "shell.notice.library_backup_done": "Cópia de segurança da biblioteca guardada: {name}",
+  "shell.notice.library_backup_partial": "Cópia da biblioteca guardada ({count} prefixos ativos ignorados): {name}",
+  "shell.notice.library_backup_failed": "Falha na cópia de segurança da biblioteca: {name}",
+  "shell.notice.library_restore_done": "{count} prefixos Wine restaurados de {name}",
+  "shell.notice.library_restore_partial": "{count} prefixos Wine restaurados ({skipped} ignorados por o Wine estar em execução)",
+  "shell.notice.library_restore_failed": "Falha ao restaurar a biblioteca: {name}"
 }

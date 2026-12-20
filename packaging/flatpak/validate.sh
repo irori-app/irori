@@ -8,7 +8,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MANIFEST="$ROOT/packaging/flatpak/app.irori.Irori.yml"
-DESKTOP="$ROOT/packaging/irori.desktop"
+DESKTOP="$ROOT/packaging/app.irori.Irori.desktop"
 METAINFO="$ROOT/packaging/linux/app.irori.Irori.metainfo.xml"
 CARGO_SOURCES="$ROOT/packaging/flatpak/cargo-sources.json"
 

@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Zaloguj się do Epic Games, GOG, Amazon Games lub ZOOM, aby zobaczyć tu swoje gry, albo dodaj grę spoza sklepu.",
   "library.empty.no_stores_title": "Brak połączonych sklepów",
   "library.empty.title": "Twoja biblioteka jest pusta",
+  "library.empty.sources_hint": "Zaimportuj z launchera, zaloguj się do sklepu lub dodaj gry z folderu.",
   "library.error.add_shortcut": "Nie udało się dodać skrótów do {title}",
   "library.error.add_to_steam": "Nie udało się dodać {title} do Steam",
   "library.error.remove_from_steam": "Nie udało się usunąć {title} ze Steama",

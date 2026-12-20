@@ -21,6 +21,32 @@ use crate::model::{
 use crate::text::store_name;
 
 impl BigPictureView {
+    pub(super) fn cleanup_on_release(
+        &mut self,
+        window_handle: gpui_kit::AnyWindowHandle,
+        cx: &mut App,
+    ) {
+        crate::session::save(
+            crate::session::BigPictureSession {
+                tab: self.tab,
+                grid: self.grid.clone(),
+                home_focus: self.home_focus,
+                library_filter: self.library.filter.clone(),
+                library_ix: self.library.ix,
+                page_id: self.page.as_ref().map(|p| p.id.clone()),
+                show_log: self.show_log,
+            },
+            cx,
+        );
+        if let Some(img) = self.active_picture.take() {
+            irori_ui::art::drop_image_asset_in(img, window_handle, cx);
+        }
+        if let Some(intro) = self.intro.take() {
+            intro.cleanup(cx);
+        }
+        super::restore_minimized_on_blur(cx);
+    }
+
     pub(super) fn game_state(game: &GameInfo, cx: &App) -> GameState {
         let m = models(cx);
         let id = game.id();

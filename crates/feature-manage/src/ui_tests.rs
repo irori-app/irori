@@ -4457,3 +4457,314 @@ fn steam_detail_toggles_silent_launch_setting(cx: &mut TestAppContext) {
         "clicking the switch again re-enables steam_silent_launch"
     );
 }
+
+#[gpui_kit::test]
+fn steam_detail_edits_and_clears_steam_client_args(cx: &mut TestAppContext) {
+    setup_with(cx, || vec![TestStore::signed_in(Runner::Steam, "gordon")]);
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_client_args.clear());
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    click(&mut vcx, "account-steam");
+    let card_bounds = vcx
+        .debug_bounds("store-install-folder-steam")
+        .expect("Steam folder card renders");
+    let input_bounds = vcx
+        .debug_bounds("steam-client-args-input")
+        .expect("Stores > Steam renders the Steam launch flags input");
+    assert!(
+        input_bounds.right() <= card_bounds.right() + px(1.),
+        "Steam launch flags input fits inside Steam folder card"
+    );
+
+    // Typing flags and pressing Enter trims and persists to AppSettings.
+    vcx.update(|window, cx| {
+        let input = view.read(cx).steam_client_args_input().clone();
+        input.update(cx, |state, cx| {
+            state.set_value("  -steamchina  ", window, cx);
+            cx.emit(gpui_kit::component::input::InputEvent::PressEnter {
+                secondary: false,
+                shift: false,
+            });
+        });
+    });
+    wait_for_settings_model(
+        &mut vcx,
+        "PressEnter commits trimmed steam_client_args",
+        |app| app.steam_client_args == "-steamchina",
+    );
+    assert_eq!(
+        cx.update(|cx| {
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .steam_client_args
+                .clone()
+        }),
+        "-steamchina"
+    );
+
+    // Clearing the field via the clear button path (`clean`) emits Change and
+    // persists immediately without requiring blur.
+    vcx.update(|window, cx| {
+        let input = view.read(cx).steam_client_args_input().clone();
+        input.update(cx, |state, cx| {
+            state.clean(window, cx);
+        });
+    });
+    wait_for_settings_model(
+        &mut vcx,
+        "clearing steam_client_args persists immediately",
+        |app| app.steam_client_args.is_empty(),
+    );
+    assert!(cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .steam_client_args
+            .is_empty()
+    }));
+}
+
+#[gpui_kit::test]
+fn onboarding_revamp_fits_steam_deck_without_scroll_and_spans_orphan_emulation_tile(
+    cx: &mut TestAppContext,
+) {
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_out(Runner::Steam),
+            TestStore::signed_out(Runner::Legendary),
+            TestStore::signed_out(Runner::Gog),
+            TestStore::signed_out(Runner::Nile),
+            TestStore::signed_out(Runner::Zoom),
+            TestStore::signed_out(Runner::Itch),
+            TestStore::signed_out(Runner::GameJolt),
+            TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_out(Runner::Psn),
+        ]
+    });
+    // Steam Deck 1280x800 (16:10, ~1240x760 visible after Linux CSD margins) with
+    // 2 detected launchers + local Steam + Emulators & ROMs + all 9 stores must fit
+    // inside onboarding-body without needing vertical scroll.
+    let deck_opts = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (deck_handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(deck_opts, cx, |window, cx| {
+            cx.new(|cx| {
+                OnboardingView::with_launchers(
+                    vec![
+                        crate::onboarding::launchers::Launcher::Heroic,
+                        crate::onboarding::launchers::Launcher::Lutris,
+                    ],
+                    window,
+                    cx,
+                )
+            })
+        })
+        .expect("window opens")
+    });
+    let mut deck = VisualTestContext::from_window(deck_handle, cx);
+    deck.update(|window, cx| {
+        window.set_rem_size(px(18.));
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    deck.run_until_parked();
+    let body = deck
+        .debug_bounds("onboarding-body")
+        .expect("1280x800: onboarding-body rendered");
+    let emu_tile = deck
+        .debug_bounds("onboarding-emulation-tile")
+        .expect("1280x800: onboarding-emulation-tile rendered");
+    let steam_login = deck
+        .debug_bounds("login-steam")
+        .expect("1280x800: login-steam rendered in Stores grid");
+    let psn_login = deck
+        .debug_bounds("enable-login-psn")
+        .expect("1280x800: enable-login-psn rendered in Stores grid");
+    assert!(
+        f32::from(emu_tile.bottom()) <= f32::from(body.bottom()) + 1.,
+        "1280x800: emulation card must fit without scroll ({emu_tile:?} vs {body:?})"
+    );
+    assert!(
+        f32::from(steam_login.bottom()) <= f32::from(body.bottom()) + 1.,
+        "1280x800: Steam store chip must fit without scroll ({steam_login:?} vs {body:?})"
+    );
+    assert!(
+        f32::from(psn_login.bottom()) <= f32::from(body.bottom()) + 1.,
+        "1280x800: final store chip (PSN) must fit without scroll ({psn_login:?} vs {body:?})"
+    );
+
+    // Desktop 1600x1000 with an odd local-card count (Heroic + Steam + Emulators = 3):
+    // Emulators and ROMs must span the full row width (no half-width orphan gap).
+    for (w, h) in [(1600., 1000.), (1920., 1080.), (2560., 1080.), (960., 600.)] {
+        let opts = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(w), px(h)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _v) = cx.update(|cx| {
+            gpui_kit::open_window(opts, cx, |window, cx| {
+                cx.new(|cx| OnboardingView::with_heroic(true, window, cx))
+            })
+            .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            window.set_rem_size(px(18.));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+        let b = vcx
+            .debug_bounds("onboarding-body")
+            .expect("onboarding-body rendered");
+        let emu = vcx
+            .debug_bounds("onboarding-emulation-tile")
+            .expect("onboarding-emulation-tile rendered");
+        assert!(
+            f32::from(emu.size.width) >= f32::from(b.size.width) * 0.85,
+            "{w}x{h}: trailing emulation tile must span full width, not half ({emu:?} vs {b:?})"
+        );
+        assert!(
+            f32::from(emu.right()) <= f32::from(b.right()) + 1.,
+            "{w}x{h}: emulation tile must not overflow horizontally ({emu:?} vs {b:?})"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_card(
+    cx: &mut TestAppContext,
+) {
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_out(Runner::Steam),
+            TestStore::signed_out(Runner::Legendary),
+            TestStore::signed_out(Runner::Gog),
+            TestStore::signed_out(Runner::Nile),
+            TestStore::signed_out(Runner::Zoom),
+            TestStore::signed_out(Runner::Itch),
+            TestStore::signed_out(Runner::GameJolt),
+            TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_out(Runner::Psn),
+        ]
+    });
+
+    for (w, h) in [
+        (1280., 800.),
+        (1600., 1000.),
+        (1920., 1080.),
+        (2560., 1080.),
+        (960., 600.),
+    ] {
+        let opts = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(w), px(h)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _view) = cx.update(|cx| {
+            gpui_kit::open_window(opts, cx, |window, cx| {
+                cx.new(|cx| {
+                    crate::onboarding::found::FoundSourcesView::with_state(
+                        vec![
+                            crate::onboarding::launchers::Launcher::Heroic,
+                            crate::onboarding::launchers::Launcher::Lutris,
+                            crate::onboarding::launchers::Launcher::Faugus,
+                        ],
+                        Some(crate::onboarding::found::Looked {
+                            rom_systems: 0,
+                            engines: 2,
+                        }),
+                        window,
+                        cx,
+                    )
+                })
+            })
+            .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            window.set_rem_size(px(18.));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+
+        let card = vcx
+            .debug_bounds("found-sources-card")
+            .expect("found-sources-card rendered");
+        let heroic = vcx
+            .debug_bounds("found-importer-heroic")
+            .expect("Heroic card has unique ID");
+        let lutris = vcx
+            .debug_bounds("found-importer-lutris")
+            .expect("Lutris card has unique ID");
+        let faugus = vcx
+            .debug_bounds("found-importer-faugus")
+            .expect("Faugus card has unique ID");
+        let emu = vcx
+            .debug_bounds("found-emulation")
+            .expect("Emulators and ROMs card rendered");
+        let gamejolt = vcx
+            .debug_bounds("found-enable-login-gamejolt")
+            .expect("Game Jolt included in Stores grid");
+        let pc = vcx
+            .debug_bounds("found-pc-launchers")
+            .expect("PC launchers footer strip rendered");
+
+        assert!(
+            heroic.origin != lutris.origin && lutris.origin != faugus.origin,
+            "{w}x{h}: launcher cards must render at distinct positions ({heroic:?}, {lutris:?}, {faugus:?})"
+        );
+        assert!(
+            f32::from(emu.size.width) >= f32::from(card.size.width) * 0.85,
+            "{w}x{h}: odd trailing emulation card must span full row ({emu:?} vs {card:?})"
+        );
+        assert!(
+            f32::from(gamejolt.right()) <= f32::from(card.right()) + 1.,
+            "{w}x{h}: Game Jolt store chip must stay within card ({gamejolt:?} vs {card:?})"
+        );
+        assert!(
+            f32::from(pc.right()) <= f32::from(card.right()) + 1.,
+            "{w}x{h}: PC launchers strip must stay within card ({pc:?} vs {card:?})"
+        );
+    }
+}

@@ -42,6 +42,8 @@ impl BigPictureView {
             ),
             overlay: self.overlay.clone(),
             picker_ix: self.picker.as_ref().map(|p| p.ix),
+            file_picker_ix: self.file_picker.as_ref().map(|p| p.ix),
+            transfer_sheet_ix: self.transfer_sheet.as_ref().map(|s| s.ix()),
             welcome: self.welcome,
             empty_ix: self.empty_ix,
             grid: self.grid.clone(),
@@ -137,6 +139,9 @@ impl BigPictureView {
         if input == GamepadInput::Guide {
             if self.overlay.is_some() {
                 self.overlay = None;
+                self.file_picker = None;
+                self.transfer_sheet = None;
+                self.transfer_task = None;
                 cx.notify();
             } else if self.welcome.is_some() {
                 crate::exit_big_picture(cx);
@@ -556,6 +561,9 @@ impl BigPictureView {
             }
             Overlay::FilePicker => {
                 self.file_picker_input(input, window, cx);
+            }
+            Overlay::TransferSheet => {
+                self.transfer_sheet_input(input, window, cx);
             }
             Overlay::ModStore => {
                 self.mod_store_input(input, window, cx);

@@ -67,35 +67,38 @@ pub(crate) fn reattachable(runner: Runner) -> bool {
     runner.manages_installs() && !matches!(runner, Runner::Sideload | Runner::Emulation)
 }
 
+/// If `map` names a Wine build whose binary isn't at its path here, replace it
+/// with an installed build of the same name and kind. Returns the matched build
+/// name when replaced.
+pub(crate) fn replace_missing_build_in_map(
+    map: &mut serde_json::Map<String, Value>,
+    builds: &[irori_runtime::DiscoveredWine],
+) -> Option<String> {
+    let current = map
+        .get("wineVersion")
+        .and_then(|v| serde_json::from_value::<WineInstallation>(v.clone()).ok())
+        .filter(|w| w.is_set())?;
+    if Path::new(&current.bin).exists() {
+        return None;
+    }
+    let found = builds
+        .iter()
+        .find(|b| b.installation.name == current.name && b.installation.kind == current.kind)?;
+    let value = serde_json::to_value(&found.installation).ok()?;
+    map.insert("wineVersion".into(), value);
+    Some(found.installation.name.clone())
+}
+
 /// Where a backup names a Wine build that isn't at its path here, use an
 /// installed build of the same name (a GE-Proton the Wine manager put in
 /// another folder on this computer).
 fn replace_missing_builds(backup: &mut Backup, builds: &[irori_runtime::DiscoveredWine]) {
-    let replace = |map: &mut serde_json::Map<String, Value>| {
-        let Some(current) = map
-            .get("wineVersion")
-            .and_then(|v| serde_json::from_value::<WineInstallation>(v.clone()).ok())
-            .filter(|w| w.is_set())
-        else {
-            return;
-        };
-        if Path::new(&current.bin).exists() {
-            return;
-        }
-        if let Some(found) = builds
-            .iter()
-            .find(|b| b.installation.name == current.name && b.installation.kind == current.kind)
-            && let Ok(value) = serde_json::to_value(&found.installation)
-        {
-            map.insert("wineVersion".into(), value);
-        }
-    };
     if let Some(Value::Object(map)) = &mut backup.settings {
-        replace(map);
+        replace_missing_build_in_map(map, builds);
     }
     for value in backup.game_settings.values_mut() {
         if let Value::Object(map) = value {
-            replace(map);
+            replace_missing_build_in_map(map, builds);
         }
     }
 }
@@ -103,7 +106,7 @@ fn replace_missing_builds(backup: &mut Backup, builds: &[irori_runtime::Discover
 impl Backend {
     /// The Wine and Proton builds on this computer; none in tests, which
     /// never look at the user's folders.
-    async fn wine_builds(&self) -> Vec<irori_runtime::DiscoveredWine> {
+    pub(crate) async fn wine_builds(&self) -> Vec<irori_runtime::DiscoveredWine> {
         if self.isolated {
             return Vec::new();
         }
@@ -222,6 +225,30 @@ impl Backend {
             for (key, after) in &rewritten.game_settings {
                 let before = original.game_settings.get(key).unwrap_or(after);
                 settings_checks(game_id(key), title(key), before, after);
+            }
+        }
+        if !cfg!(windows) && rewritten.has_wine_prefixes() {
+            for entry in &rewritten.wine_prefixes {
+                if out
+                    .iter()
+                    .any(|c| c.kind == PathKind::Prefix && c.path == entry.original_path)
+                {
+                    continue;
+                }
+                let orig = original
+                    .wine_prefixes
+                    .iter()
+                    .find(|o| o.archive_entry == entry.archive_entry)
+                    .map(|o| o.original_path.as_str())
+                    .unwrap_or(&entry.original_path);
+                out.push(PathCheck {
+                    kind: PathKind::Prefix,
+                    game: None,
+                    title: entry.name.clone(),
+                    original: orig.to_string(),
+                    path: entry.original_path.clone(),
+                    found: false,
+                });
             }
         }
         out

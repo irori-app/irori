@@ -260,6 +260,48 @@ pub fn host_autostart_dir() -> Option<PathBuf> {
     )
 }
 
+/// Whether `flatpak-spawn --host` is allowed inside this Flatpak sandbox.
+///
+/// Probed once per process off the UI thread so Flathub builds (which ship
+/// without `--talk-name=org.freedesktop.Flatpak`) fall back cleanly to
+/// in-sandbox runtime tools and portals, while users who explicitly add a
+/// Flatpak override still get host spawning automatically.
+pub async fn can_spawn_host() -> bool {
+    if !is_flatpak() {
+        return false;
+    }
+    static ALLOWED: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
+    *ALLOWED
+        .get_or_init(|| async {
+            let probe = CommandSpec::new("flatpak-spawn").args(["--host", "true"]);
+            process::run(&probe, RunOptions::default())
+                .await
+                .is_ok_and(|out| out.success())
+        })
+        .await
+}
+
+fn resolve_preferred_command(spec: CommandSpec, flatpak: bool, host_spawn: bool) -> CommandSpec {
+    if flatpak && host_spawn {
+        flatpak_spawn(spec, false)
+    } else {
+        spec
+    }
+}
+
+/// Like [`command`], but runs `spec` directly inside the Flatpak sandbox when
+/// `org.freedesktop.Flatpak` is unavailable (for tools present in the runtime
+/// such as `xdg-open`, `pactl`, `gamemoderun`, and `update-desktop-database`).
+pub async fn preferred_command(spec: CommandSpec) -> CommandSpec {
+    let flatpak = is_flatpak();
+    let host_spawn = if flatpak {
+        can_spawn_host().await
+    } else {
+        false
+    };
+    resolve_preferred_command(spec, flatpak, host_spawn)
+}
+
 /// `spec` as it runs on the host: through `flatpak-spawn --host` inside a
 /// Flatpak, unchanged otherwise. The host program outlives Irori, as a
 /// client it starts (Steam) must.
@@ -305,10 +347,14 @@ pub fn flatpak_spawn(spec: CommandSpec, watch_bus: bool) -> CommandSpec {
 }
 
 /// Where the host finds the program `name` (a name looked up on `PATH`, or
-/// a path that must be an executable file). `None` when it has none.
+/// a path that must be an executable file). `None` when it has none or when
+/// running inside a Flatpak without `org.freedesktop.Flatpak` host-spawn access.
 pub async fn find_program(name: &str) -> Option<PathBuf> {
     if !is_flatpak() {
         return which::which(name).ok();
+    }
+    if !can_spawn_host().await {
+        return None;
     }
     let spec = flatpak_spawn(
         CommandSpec::new("sh").args(["-c", r#"command -v "$1""#, "sh", name]),
@@ -324,6 +370,16 @@ pub async fn find_program(name: &str) -> Option<PathBuf> {
         .map(str::trim)
         .find(|line| line.starts_with('/'))
         .map(PathBuf::from)
+}
+
+/// Like [`find_program`], but falls back to the Flatpak runtime's own `PATH`
+/// when host-spawn is unavailable. Pair with [`preferred_command`] for tools
+/// shipped inside the runtime (such as `pactl`).
+pub async fn find_preferred_program(name: &str) -> Option<PathBuf> {
+    if !is_flatpak() || !can_spawn_host().await {
+        return which::which(name).ok();
+    }
+    find_program(name).await
 }
 
 /// Whether the Flatpak app `id` is installed on the host, for this user or
@@ -406,328 +462,5 @@ fn parse_ps(stdout: &str) -> Vec<HostProcess> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn argv(spec: &CommandSpec) -> Vec<String> {
-        std::iter::once(spec.program.to_string_lossy().into_owned())
-            .chain(spec.args.iter().map(|a| a.to_string_lossy().into_owned()))
-            .collect()
-    }
-
-    #[test]
-    fn wraps_a_command_for_the_host() {
-        let mut spec = CommandSpec::new("/usr/bin/ludusavi")
-            .args(["backup", "--api"])
-            .env("LANG", "de_DE.UTF-8")
-            .cwd("/home/u/Games");
-        spec.env_remove.push("LD_PRELOAD".into());
-        let wrapped = flatpak_spawn(spec, true);
-        assert_eq!(
-            argv(&wrapped),
-            [
-                "flatpak-spawn",
-                "--host",
-                "--watch-bus",
-                "--directory=/home/u/Games",
-                "--env=LANG=de_DE.UTF-8",
-                "--unset-env=LD_PRELOAD",
-                "/usr/bin/ludusavi",
-                "backup",
-                "--api",
-            ]
-        );
-        // The variables travel as options, not on flatpak-spawn itself.
-        assert!(wrapped.env.is_empty());
-        assert!(wrapped.cwd.is_none());
-
-        let plain = flatpak_spawn(CommandSpec::new("steam").arg("-applaunch"), false);
-        assert_eq!(
-            argv(&plain),
-            ["flatpak-spawn", "--host", "steam", "-applaunch"]
-        );
-    }
-
-    #[test]
-    fn reads_the_process_list() {
-        let out = "      1 /sbin/init splash\n\
-                   4242 /home/u/.local/share/Steam/ubuntu12_32/reaper SteamLaunch AppId=440 -- hl2.sh\n\
-                    77 \n\
-                   garbage line\n";
-        let list = parse_ps(out);
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].pid, 1);
-        assert_eq!(list[0].command_line, "/sbin/init splash");
-        assert_eq!(list[1].pid, 4242);
-        assert_eq!(
-            list[1].args()[..3],
-            [
-                "/home/u/.local/share/Steam/ubuntu12_32/reaper",
-                "SteamLaunch",
-                "AppId=440"
-            ]
-        );
-    }
-
-    #[test]
-    fn resolves_host_applications_dir_for_flatpak_and_native() {
-        let sandbox_data = Path::new("/home/u/.var/app/app.irori.Irori/data");
-        let xdg_data = Path::new("/custom/data");
-        let home = Path::new("/home/u");
-
-        assert_eq!(
-            resolve_host_applications_dir(true, Some(sandbox_data), Some(home)),
-            PathBuf::from("/home/u/.local/share/applications")
-        );
-        assert_eq!(
-            resolve_host_applications_dir(false, Some(xdg_data), Some(home)),
-            PathBuf::from("/custom/data/applications")
-        );
-        assert_eq!(
-            resolve_host_applications_dir(false, None, Some(home)),
-            PathBuf::from("/home/u/.local/share/applications")
-        );
-        assert_eq!(
-            resolve_host_applications_dir(true, Some(sandbox_data), None),
-            PathBuf::from("/home/u/.var/app/app.irori.Irori/data/applications")
-        );
-    }
-
-    #[test]
-    fn resolves_host_autostart_dir_for_flatpak_and_native() {
-        let sandbox_cfg = Path::new("/home/u/.var/app/app.irori.Irori/config");
-        let xdg_cfg = Path::new("/custom/config");
-        let home = Path::new("/home/u");
-
-        assert_eq!(
-            resolve_host_autostart_dir(true, Some(sandbox_cfg), Some(home)),
-            Some(PathBuf::from("/home/u/.config/autostart"))
-        );
-        assert_eq!(
-            resolve_host_autostart_dir(false, Some(xdg_cfg), Some(home)),
-            Some(PathBuf::from("/custom/config/autostart"))
-        );
-        assert_eq!(resolve_host_autostart_dir(false, None, Some(home)), None);
-        assert_eq!(
-            resolve_host_autostart_dir(true, Some(sandbox_cfg), None),
-            None
-        );
-    }
-
-    #[test]
-    fn resolves_flatpak_appimage_override_and_nixos_external_commands() {
-        let home = Path::new("/home/alex");
-        let nix_wrapped =
-            Path::new("/nix/store/0123456789abcdef-irori-unwrapped-1.5.0/bin/.irori-wrapped");
-        let nix_unwrapped = Path::new("/nix/store/0123456789abcdef-irori-1.5.0/bin/irori");
-        let nix_profile = Path::new("/run/current-system/sw/bin/irori");
-
-        // 1. Explicit IRORI_LAUNCHER override takes top precedence, even if a
-        // parent process exported APPIMAGE or FLATPAK_ID.
-        assert_eq!(
-            resolve_external_command(
-                Some("app.irori.Irori"),
-                Some("/opt/other/Parent.AppImage"),
-                Some("/run/current-system/sw/bin/irori"),
-                Some(nix_wrapped),
-                Some(nix_profile),
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "/run/current-system/sw/bin/irori".into(),
-                args: vec![],
-                working_dir: Some(home.to_path_buf()),
-            })
-        );
-        assert_eq!(
-            resolve_external_command(
-                None,
-                Some("/opt/other/Parent.AppImage"),
-                Some("steam-run irori"),
-                Some(nix_wrapped),
-                None,
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "steam-run".into(),
-                args: vec!["irori".into()],
-                working_dir: Some(home.to_path_buf()),
-            })
-        );
-
-        // 2. Flatpak comes next when IRORI_LAUNCHER is unset or blank.
-        assert_eq!(
-            resolve_external_command(
-                Some("app.irori.Irori"),
-                Some("/home/alex/Irori.AppImage"),
-                Some("  "),
-                Some(nix_wrapped),
-                Some(nix_profile),
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "flatpak".into(),
-                args: vec!["run".into(), "app.irori.Irori".into()],
-                working_dir: Some(home.to_path_buf()),
-            })
-        );
-
-        // 3. AppImage comes next and keeps its parent folder as working_dir.
-        assert_eq!(
-            resolve_external_command(
-                Some("  "),
-                Some("/home/alex/Apps/Irori.AppImage"),
-                None,
-                Some(nix_wrapped),
-                None,
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "/home/alex/Apps/Irori.AppImage".into(),
-                args: vec![],
-                working_dir: Some(PathBuf::from("/home/alex/Apps")),
-            })
-        );
-
-        // 4. NixOS store paths (wrapped or unwrapped, with or without PATH hit) resolve to `irori`.
-        for nix_exe in [nix_wrapped, nix_unwrapped] {
-            for on_path in [None, Some(nix_profile)] {
-                let cmd = resolve_external_command(
-                    None,
-                    None,
-                    None,
-                    Some(nix_exe),
-                    on_path,
-                    Some(home),
-                    true,
-                )
-                .unwrap();
-                assert_eq!(cmd.program, "irori");
-                assert!(cmd.args.is_empty());
-                assert_eq!(cmd.working_dir.as_deref(), Some(home));
-                assert_eq!(cmd.to_argv(), ["irori"]);
-            }
-        }
-
-        // 5. Regular Linux binary matching `irori` on PATH resolves to `irori`.
-        let usr_bin = Path::new("/usr/bin/irori");
-        assert_eq!(
-            resolve_external_command(
-                None,
-                None,
-                None,
-                Some(usr_bin),
-                Some(usr_bin),
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "irori".into(),
-                args: vec![],
-                working_dir: Some(home.to_path_buf()),
-            })
-        );
-
-        // 6. Regular Linux binary NOT on PATH keeps its full path and parent dir.
-        let local = Path::new("/opt/irori/irori");
-        assert_eq!(
-            resolve_external_command(
-                None,
-                None,
-                None,
-                Some(local),
-                Some(usr_bin),
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "/opt/irori/irori".into(),
-                args: vec![],
-                working_dir: Some(PathBuf::from("/opt/irori")),
-            })
-        );
-
-        // 7. macOS and Windows keep their current executable path directly.
-        let mac_exe = Path::new("/Applications/Irori.app/Contents/MacOS/irori");
-        assert_eq!(
-            resolve_external_command(
-                None,
-                None,
-                None,
-                Some(mac_exe),
-                Some(mac_exe),
-                Some(home),
-                false,
-            ),
-            Some(ExternalCommand {
-                program: "/Applications/Irori.app/Contents/MacOS/irori".into(),
-                args: vec![],
-                working_dir: Some(PathBuf::from("/Applications/Irori.app/Contents/MacOS")),
-            })
-        );
-        let win_exe = Path::new(r"C:\Program Files\Irori\irori.exe");
-        let expected_win_dir = if cfg!(windows) {
-            PathBuf::from(r"C:\Program Files\Irori")
-        } else {
-            home.to_path_buf()
-        };
-        assert_eq!(
-            resolve_external_command(None, None, None, Some(win_exe), None, Some(home), false),
-            Some(ExternalCommand {
-                program: r"C:\Program Files\Irori\irori.exe".into(),
-                args: vec![],
-                working_dir: Some(expected_win_dir),
-            })
-        );
-        assert_eq!(
-            resolve_external_command(
-                None,
-                None,
-                Some(r#""C:\Program Files\Irori\irori.exe""#),
-                Some(win_exe),
-                None,
-                Some(home),
-                false,
-            ),
-            Some(ExternalCommand {
-                program: r"C:\Program Files\Irori\irori.exe".into(),
-                args: vec![],
-                working_dir: Some(home.to_path_buf()),
-            })
-        );
-
-        // Missing executable with no overrides returns None.
-        assert_eq!(
-            resolve_external_command(None, None, None, None, None, Some(home), true),
-            None
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn resolves_symlinked_linux_path_match_to_irori() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("opt-irori");
-        let link = dir.path().join("irori");
-        std::fs::write(&target, b"").unwrap();
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-
-        let cmd = resolve_external_command(
-            None,
-            None,
-            None,
-            Some(&target),
-            Some(&link),
-            Some(dir.path()),
-            true,
-        )
-        .unwrap();
-        assert_eq!(cmd.program, "irori");
-        assert!(cmd.args.is_empty());
-        assert_eq!(cmd.working_dir.as_deref(), Some(dir.path()));
-    }
-}
+#[path = "host_tests.rs"]
+mod tests;

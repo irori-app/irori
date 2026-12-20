@@ -95,8 +95,8 @@ package_{name}() {{
   {relations}
   cd Irori
   install -Dm755 irori "$pkgdir/usr/bin/irori"
-  install -Dm644 irori.desktop "$pkgdir/usr/share/applications/irori.desktop"
-  install -Dm644 irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/irori.svg"
+  install -Dm644 app.irori.Irori.desktop "$pkgdir/usr/share/applications/app.irori.Irori.desktop"
+  install -Dm644 app.irori.Irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
   install -Dm644 app.irori.Irori.metainfo.xml \\
     "$pkgdir/usr/share/metainfo/app.irori.Irori.metainfo.xml"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
@@ -274,17 +274,17 @@ tar -xzf %{{SOURCE0}}
 install -Dm755 Irori/irori %{{buildroot}}%{{_bindir}}/irori
 install -Dm755 Irori/irori-sign-in %{{buildroot}}%{{_bindir}}/irori-sign-in
 install -Dm755 Irori/irori-session %{{buildroot}}%{{_bindir}}/irori-session
-install -Dm644 Irori/irori.desktop %{{buildroot}}%{{_datadir}}/applications/irori.desktop
+install -Dm644 Irori/app.irori.Irori.desktop %{{buildroot}}%{{_datadir}}/applications/app.irori.Irori.desktop
 install -Dm644 Irori/irori-session.desktop %{{buildroot}}%{{_datadir}}/wayland-sessions/irori-session.desktop
-install -Dm644 Irori/irori.svg %{{buildroot}}%{{_datadir}}/icons/hicolor/scalable/apps/irori.svg
+install -Dm644 Irori/app.irori.Irori.svg %{{buildroot}}%{{_datadir}}/icons/hicolor/scalable/apps/app.irori.Irori.svg
 install -Dm644 Irori/app.irori.Irori.metainfo.xml \\
   %{{buildroot}}%{{_metainfodir}}/app.irori.Irori.metainfo.xml
 
 %files
 %license Irori/LICENSE
 %{{_bindir}}/irori
-%{{_datadir}}/applications/irori.desktop
-%{{_datadir}}/icons/hicolor/scalable/apps/irori.svg
+%{{_datadir}}/applications/app.irori.Irori.desktop
+%{{_datadir}}/icons/hicolor/scalable/apps/app.irori.Irori.svg
 %{{_metainfodir}}/app.irori.Irori.metainfo.xml
 
 %files sign-in

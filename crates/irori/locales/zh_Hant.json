@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam 最愛 favorites 收藏 分類 匯入 同步",
   "shell.notice.deals_price_alert_low": "您特惠願望清單中的遊戲達到了新的歷史最低價。",
   "shell.notice.deals_price_alert_target": "已降至您設定的目標價格。",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "已備份前綴 {name}",
+  "shell.notice.prefix_backup_failed": "無法備份前綴 {name}",
+  "shell.notice.prefix_restore_done": "已還原前綴 {name}",
+  "shell.notice.prefix_restore_failed": "無法還原前綴 {name}",
+  "shell.notice.library_backup_done": "已儲存遊戲庫備份：{name}",
+  "shell.notice.library_backup_partial": "已儲存遊戲庫備份（已略過 {count} 個執行中的前綴）：{name}",
+  "shell.notice.library_backup_failed": "遊戲庫備份失敗：{name}",
+  "shell.notice.library_restore_done": "已從 {name} 還原 {count} 個 Wine 前綴",
+  "shell.notice.library_restore_partial": "已還原 {count} 個 Wine 前綴（因 Wine 正在執行，已略過 {skipped} 個）",
+  "shell.notice.library_restore_failed": "遊戲庫還原失敗：{name}"
 }

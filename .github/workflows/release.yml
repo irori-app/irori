@@ -438,7 +438,7 @@ jobs:
           path: packaging/flatpak
       - name: Validate desktop, AppStream, and Flatpak manifest
         run: |
-          desktop-file-validate packaging/irori.desktop
+          desktop-file-validate packaging/app.irori.Irori.desktop
           appstreamcli validate --pedantic --explain packaging/linux/app.irori.Irori.metainfo.xml
           flatpak-builder-lint appstream packaging/linux/app.irori.Irori.metainfo.xml
           flatpak-builder-lint manifest packaging/flatpak/app.irori.Irori.yml
@@ -457,7 +457,7 @@ jobs:
             suffix: '-arm64'
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       # The image's runtimes sit in a lower overlay layer, which some x86-64
       # runners can't rename across ("Invalid cross-device link") when
       # flatpak-builder updates the SDK. A volume holds a copy of them on a

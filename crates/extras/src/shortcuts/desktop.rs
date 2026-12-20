@@ -154,7 +154,7 @@ pub fn windows_files_entry(launcher: &LauncherCommand) -> String {
         .collect();
     exec.push("%f".into());
     format!(
-        "[Desktop Entry]\nType=Application\nName=Irori\nExec={}\nIcon=irori\nTerminal=false\nNoDisplay=true\nMimeType={};\n",
+        "[Desktop Entry]\nType=Application\nName=Irori\nExec={}\nIcon=app.irori.Irori\nTerminal=false\nNoDisplay=true\nMimeType={};\n",
         exec.join(" "),
         WINDOWS_FILE_TYPES.join(";")
     )
@@ -231,8 +231,10 @@ pub struct CreatedEntries {
 
 /// Opportunistically refresh the desktop entry cache in `dir` on the host.
 async fn refresh_desktop_database(dir: &Path) {
-    let spec =
-        irori_core::host::command(CommandSpec::new("update-desktop-database").arg(dir.as_os_str()));
+    let spec = irori_core::host::preferred_command(
+        CommandSpec::new("update-desktop-database").arg(dir.as_os_str()),
+    )
+    .await;
     match irori_core::process::run(&spec, RunOptions::default()).await {
         Ok(r) if r.success() => {}
         Ok(r) => tracing::debug!("{spec} failed: {}", r.error_summary()),
@@ -528,7 +530,7 @@ mod tests {
     /// the same files, so it is listed under "Open with" there too.
     #[test]
     fn packaged_entry_lists_the_windows_file_types() {
-        let packaged = include_str!("../../../../packaging/irori.desktop");
+        let packaged = include_str!("../../../../packaging/app.irori.Irori.desktop");
         let types = packaged
             .lines()
             .find_map(|l| l.strip_prefix("MimeType="))
@@ -651,7 +653,7 @@ mod tests {
 
         // Stale windows-files entry is also refreshed when present.
         let stale_win = "[Desktop Entry]\nType=Application\nName=Irori\n\
-                         Exec=/old/missing/irori %f\nIcon=irori\nTerminal=false\nNoDisplay=true\n";
+                         Exec=/old/missing/irori %f\nIcon=app.irori.Irori\nTerminal=false\nNoDisplay=true\n";
         std::fs::write(dir.path().join(WINDOWS_FILES_HANDLER_FILE), stale_win).unwrap();
         assert_eq!(refresh_handler_entries_in(dir.path(), &launcher).await, 1);
         let win = std::fs::read_to_string(dir.path().join(WINDOWS_FILES_HANDLER_FILE)).unwrap();

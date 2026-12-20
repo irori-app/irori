@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Meld je aan bij Epic Games, GOG, Amazon Games of ZOOM om je games hier te zien, of voeg een game toe die niet uit een winkel komt.",
   "library.empty.no_stores_title": "Geen winkels gekoppeld",
   "library.empty.title": "Je bibliotheek is leeg",
+  "library.empty.sources_hint": "Importeer uit een launcher, meld je aan bij een winkel of voeg games toe vanuit een map.",
   "library.error.add_shortcut": "Kan geen snelkoppelingen voor {title} toevoegen",
   "library.error.add_to_steam": "Kan {title} niet aan Steam toevoegen",
   "library.error.remove_from_steam": "Kan {title} niet uit Steam verwijderen",

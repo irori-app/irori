@@ -975,8 +975,11 @@
   "game.screenshots.more": "+{count}",
   "game.screenshots.next": "Captura următoare",
   "game.screenshots.previous": "Captura anterioară",
+  "game.setup.copy_target": "Copiază ținta",
   "game.setup.install_path": "Instalarea jocului",
   "game.setup.prefix_path": "Prefix Wine/Proton",
+  "game.setup.scummvm_target": "Țintă ScummVM",
+  "game.setup.target_copied": "Ținta a fost copiată în clipboard.",
   "game.status.canceled": "Anulat",
   "game.status.done": "Gata",
   "game.status.error": "Eroare",
@@ -1086,5 +1089,8 @@
   "game.windows_file.uri_title": "Deschide un link",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "Creează copie pentru prefix…",
+  "game.menu.restore_prefix": "Restaurează prefixul…",
+  "game.menu.prefix_snapshots": "Instantanee prefix…"
 }

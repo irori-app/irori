@@ -311,6 +311,20 @@ pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHook
         open_deals_wishlist: Some(Arc::new(|cx| {
             irori_manage::request_stores_tab("deals/wishlist", cx);
         })),
+        open_steam_url: Some(Arc::new(|url, cx| {
+            let url = url.to_string();
+            irori_ui::state::run_infallible(cx, async move {
+                match steam_store() {
+                    Ok(steam) => {
+                        if let Err(e) = steam.open_client_url(&url).await {
+                            tracing::warn!("opening Steam URL {url}: {e:#}");
+                        }
+                    }
+                    Err(e) => tracing::warn!("Steam store unavailable for {url}: {e:#}"),
+                }
+            })
+            .detach();
+        })),
         import_steam_selected: Some(Arc::new(|selection, cx| {
             let backend = irori_ui::backend(cx);
             irori_ui::run(cx, async move {

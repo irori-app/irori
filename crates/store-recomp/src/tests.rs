@@ -741,3 +741,147 @@ async fn init_skips_catalog_when_empty_and_clear_catalog_cache_preserves_install
     assert_eq!(f.store.games().len(), 1);
     assert!(f.store.game("shipwright").is_some());
 }
+
+#[tokio::test]
+async fn updatable_games_refreshes_stale_catalog_without_pinning_evicted_cache() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, SystemTime};
+
+    let zip = make_zip(&[("Gaia/gaia.elf", b"\x7fELFbinary")]);
+    let digest = sha256_hex(&zip);
+    let zip_len = zip.len() as u64;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("irori-test").join("recomp-updates");
+    let games_dir = root.join("games");
+    std::fs::create_dir_all(&games_dir).unwrap();
+
+    let served_tag = Arc::new(parking_lot::RwLock::new("v0.4.6".to_string()));
+    let catalog_hits = Arc::new(AtomicUsize::new(0));
+    let api_hits = Arc::new(AtomicUsize::new(0));
+
+    let tag_ref = Arc::clone(&served_tag);
+    let cat_hits_ref = Arc::clone(&catalog_hits);
+    let api_hits_ref = Arc::clone(&api_hits);
+    let server_bytes = zip.clone();
+    let server = TestServer::start(move |req| {
+        if req.path == "/pc-catalog.json" {
+            cat_hits_ref.fetch_add(1, Ordering::SeqCst);
+            let tag = tag_ref.read().clone();
+            return Resp::json(serde_json::json!({
+                "catalogVersion": 1,
+                "origins": [{"id": "snes", "name": "SNES"}],
+                "apps": [{
+                    "id": "babel-recomp-companion",
+                    "name": "Illusion of Gaia Companion",
+                    "origin": "snes",
+                    "repo": "Example/GaiaCompanion",
+                    "version": tag,
+                    "tag": tag,
+                    "systems": ["linux"],
+                    "files": {
+                        "linux": {
+                            "name": "Gaia-Linux.zip",
+                            "sha256": digest
+                        }
+                    },
+                    "boot": {
+                        "kind": "portable",
+                        "start": "gaia.elf",
+                        "start_is": "game"
+                    }
+                }]
+            }));
+        }
+        if req.path.starts_with("/repos/") {
+            api_hits_ref.fetch_add(1, Ordering::SeqCst);
+            return Resp::status(500);
+        }
+        if req.path.ends_with("/Gaia-Linux.zip") {
+            return Resp {
+                status: 200,
+                headers: vec![
+                    ("Content-Type".into(), "application/zip".into()),
+                    ("Content-Length".into(), zip_len.to_string()),
+                ],
+                body: server_bytes.clone(),
+                ..Default::default()
+            };
+        }
+        Resp::status(404)
+    });
+
+    let layout = Layout {
+        config: root.join("config"),
+        cache: root.join("cache"),
+        data: root.join("data"),
+        catalog_url: Some(server.url("/pc-catalog.json")),
+        github_api_base: Some(server.url("")),
+    };
+    let settings = Arc::new(|| Arc::new(AppSettings::default()));
+    let store = RecompStore::with_layout(EventBus::new(), settings, layout.clone());
+    store.init().await.unwrap();
+    store.refresh_catalog(true).await.unwrap();
+
+    let outcome = store
+        .install(
+            "babel-recomp-companion",
+            &InstallRequest {
+                path: games_dir,
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert!(outcome.is_done());
+    assert!(store.updatable_games().await.unwrap().is_empty());
+
+    let expire_catalog_cache = || {
+        let stale =
+            SystemTime::now() - Duration::from_secs(crate::catalog::CATALOG_FRESH_SECS + 60);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(layout.catalog_file())
+            .unwrap()
+            .set_modified(stale)
+            .unwrap();
+    };
+
+    // Case 1: in-memory catalog holds stale v0.4.6 while upstream has v0.4.10.
+    *served_tag.write() = "v0.4.10".to_string();
+    expire_catalog_cache();
+    let updates = store.updatable_games().await.unwrap();
+    assert_eq!(updates, vec!["babel-recomp-companion"]);
+    assert_eq!(api_hits.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        store
+            .catalog_snapshot()
+            .and_then(|c| c.find("babel-recomp-companion").and_then(|e| e.tag.clone()))
+            .as_deref(),
+        Some("v0.4.10")
+    );
+
+    // Case 2: catalog was evicted from RAM; update check uses refreshed catalog
+    // without hitting api.github.com and without re-pinning the catalog in RAM.
+    *served_tag.write() = "v0.4.11".to_string();
+    store.clear_catalog_cache();
+    assert!(store.catalog_snapshot().is_none());
+    expire_catalog_cache();
+    let updates = store.updatable_games().await.unwrap();
+    assert_eq!(updates, vec!["babel-recomp-companion"]);
+    assert_eq!(api_hits.load(Ordering::SeqCst), 0);
+    assert!(
+        store.catalog_snapshot().is_none(),
+        "update check must not re-pin catalog in memory after clear_catalog_cache"
+    );
+
+    // Case 3: pinned ports are excluded from update checks.
+    store
+        .set_version_pinned("babel-recomp-companion", true)
+        .await
+        .unwrap();
+    assert!(store.updatable_games().await.unwrap().is_empty());
+    assert!(catalog_hits.load(Ordering::SeqCst) >= 3);
+}

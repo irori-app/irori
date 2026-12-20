@@ -252,6 +252,127 @@ fn tells_about_updates_released_while_running() {
     assert_eq!(notices(&mut rx), ["shell.notice.updates_available"]);
 }
 
+struct LoggedOutUpdateStore {
+    runner: Runner,
+    updates: Vec<String>,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl Store for LoggedOutUpdateStore {
+    fn runner(&self) -> Runner {
+        self.runner
+    }
+    async fn init(&self) -> Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<UserInfo> {
+        None
+    }
+    fn login_flow(&self) -> LoginFlow {
+        if self.runner.has_account() || self.runner.has_optional_account() {
+            LoginFlow::InApp
+        } else {
+            LoginFlow::None
+        }
+    }
+    async fn login(&self, _: &str) -> Result<UserInfo> {
+        bail!("not supported")
+    }
+    async fn logout(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        Vec::new()
+    }
+    fn game(&self, _: &str) -> Option<Arc<GameInfo>> {
+        None
+    }
+    async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+        Ok(ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: InstallPlatform,
+        _: &InstallInfoQuery,
+    ) -> Result<InstallInfo> {
+        bail!("not supported")
+    }
+    async fn updatable_games(&self) -> Result<Vec<String>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(self.updates.clone())
+    }
+    async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+        Ok(())
+    }
+    async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+        bail!("not supported")
+    }
+}
+
+#[test]
+fn refresh_updates_includes_accountless_managed_stores_and_skips_logged_out_accounts() {
+    isolate_paths();
+    let recomp = Arc::new(LoggedOutUpdateStore {
+        runner: Runner::Recomp,
+        updates: vec!["babel-recomp-companion".into()],
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let gog = Arc::new(LoggedOutUpdateStore {
+        runner: Runner::Gog,
+        updates: vec!["gog-game".into()],
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let steam = Arc::new(LoggedOutUpdateStore {
+        runner: Runner::Steam,
+        updates: vec!["steam-game".into()],
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let launchers = Arc::new(LoggedOutUpdateStore {
+        runner: Runner::Launchers,
+        updates: vec!["launcher-game".into()],
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let stores: Vec<irori_core::DynStore> = vec![
+        recomp.clone(),
+        gog.clone(),
+        steam.clone(),
+        launchers.clone(),
+    ];
+    let b = Backend::start_headless(move |_, _| stores).unwrap();
+    b.runtime().block_on(b.refresh_updates());
+
+    assert_eq!(recomp.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(gog.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(steam.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(launchers.calls.load(Ordering::SeqCst), 0);
+    let updates = b.updates();
+    assert!(updates.contains(&irori_core::GameId::new(
+        Runner::Recomp,
+        "babel-recomp-companion"
+    )));
+    assert_eq!(updates.len(), 1);
+}
+
 #[test]
 fn never_touches_files_of_games_steam_manages() {
     isolate_paths();

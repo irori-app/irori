@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam 收藏 favorites 合集 分类 导入 同步",
   "shell.notice.deals_price_alert_low": "您特惠愿望单中的游戏达到了新的历史最低价。",
   "shell.notice.deals_price_alert_target": "已降至您设定的目标价格。",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "已备份前缀 {name}",
+  "shell.notice.prefix_backup_failed": "无法备份前缀 {name}",
+  "shell.notice.prefix_restore_done": "已恢复前缀 {name}",
+  "shell.notice.prefix_restore_failed": "无法恢复前缀 {name}",
+  "shell.notice.library_backup_done": "已保存库备份：{name}",
+  "shell.notice.library_backup_partial": "已保存库备份（已跳过 {count} 个运行中的前缀）：{name}",
+  "shell.notice.library_backup_failed": "库备份失败：{name}",
+  "shell.notice.library_restore_done": "已从 {name} 还原 {count} 个 Wine 前缀",
+  "shell.notice.library_restore_partial": "已还原 {count} 个 Wine 前缀（因 Wine 正在运行，已跳过 {skipped} 个）",
+  "shell.notice.library_restore_failed": "库还原失败：{name}"
 }

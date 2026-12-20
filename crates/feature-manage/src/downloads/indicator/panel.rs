@@ -60,12 +60,8 @@ impl Render for DownloadsPanel {
         .collect::<Vec<_>>()
         .join(" · ");
         let secondary = s.secondary_summary();
-        let (close_open, close_add, paused, active) = (
-            self.close.clone(),
-            self.close.clone(),
-            s.paused,
-            s.is_active(),
-        );
+        let (close_open, close_add, paused, pausable) =
+            (self.close.clone(), self.close.clone(), s.paused, s.pausable);
         let countdown = s.countdown.map(|c| when_done::countdown_banner(&c, cx));
         v_flex()
             .w(rems(21.))
@@ -142,7 +138,7 @@ impl Render for DownloadsPanel {
                     .child(
                         h_flex()
                             .gap_1p5()
-                            .when(active, |row| {
+                            .when(pausable, |row| {
                                 row.child(CapsuleBtn {
                                     icon: Some(if paused {
                                         IconName::Play

@@ -975,8 +975,11 @@
   "game.screenshots.more": "+{count}",
   "game.screenshots.next": "Nästa skärmbild",
   "game.screenshots.previous": "Föregående skärmbild",
+  "game.setup.copy_target": "Kopiera mål",
   "game.setup.install_path": "Spelinstallation",
   "game.setup.prefix_path": "Wine/Proton-prefix",
+  "game.setup.scummvm_target": "ScummVM-mål",
+  "game.setup.target_copied": "Målet kopierades till urklipp.",
   "game.status.canceled": "Avbrutet",
   "game.status.done": "Klart",
   "game.status.error": "Fel",
@@ -1086,5 +1089,8 @@
   "game.windows_file.uri_title": "Öppna en länk",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "Säkerhetskopiera prefix…",
+  "game.menu.restore_prefix": "Återställ prefix…",
+  "game.menu.prefix_snapshots": "Prefix-ögonblicksbilder…"
 }

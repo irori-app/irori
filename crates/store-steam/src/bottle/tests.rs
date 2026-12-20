@@ -468,6 +468,40 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
         Some("steam://install/1245620".into())
     );
 
+    let china_app = AppSettings {
+        steam_client_args: "-steamchina -silent".into(),
+        ..app.clone()
+    };
+    let china_launch =
+        launch_game_command(&cx_cfg, &china_app, &cx_runtime, "1245620", &[]).unwrap();
+    let china_args: Vec<String> = china_launch
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        &china_args[3..],
+        ["-steamchina", "-silent", "-applaunch", "1245620"]
+    );
+    let china_link =
+        client_link_command(&cx_cfg, &china_app, &cx_runtime, "steam://install/1245620").unwrap();
+    let china_link_args: Vec<String> = china_link
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        &china_link_args[3..],
+        ["-steamchina", "-silent", "steam://install/1245620"]
+    );
+    let china_shutdown = shutdown_command(&cx_cfg, &china_app, &cx_runtime).unwrap();
+    let china_shutdown_args: Vec<String> = china_shutdown
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(&china_shutdown_args[3..], ["-shutdown"]);
+
     // Runtime selection prioritizes Sikarugir and Wine >= 9 ahead of
     // Wine-Crossover FOSS for Managed, never auto-selects WineKind::Toolkit,
     // and selects CrossOver for CrossOver bottles.

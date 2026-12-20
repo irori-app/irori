@@ -1031,8 +1031,11 @@
   "game.screenshots.more": "+{count}",
   "game.screenshots.next": "Next screenshot",
   "game.screenshots.previous": "Previous screenshot",
+  "game.setup.copy_target": "Copy target",
   "game.setup.install_path": "Game install",
   "game.setup.prefix_path": "Wine/Proton prefix",
+  "game.setup.scummvm_target": "ScummVM target",
+  "game.setup.target_copied": "Copied target to clipboard.",
   "game.status.canceled": "Canceled",
   "game.status.done": "Done",
   "game.status.error": "Error",
@@ -1142,5 +1145,8 @@
   "game.windows_file.uri_title": "Open a link",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "Back up prefix…",
+  "game.menu.restore_prefix": "Restore prefix…",
+  "game.menu.prefix_snapshots": "Prefix snapshots…"
 }

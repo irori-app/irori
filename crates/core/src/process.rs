@@ -692,6 +692,30 @@ pub async fn open_detached(spec: &CommandSpec) -> Result<()> {
 /// Like [`open_detached`], but stops waiting for an immediate exit status
 /// after `wait` and lets a still-running child continue in the background.
 pub async fn open_detached_within(spec: &CommandSpec, wait: std::time::Duration) -> Result<()> {
+    if let Some(status) = start_detached_within(spec, wait).await?
+        && !status.success()
+    {
+        anyhow::bail!(
+            "{} couldn't open it ({status})",
+            spec.program
+                .file_name()
+                .unwrap_or(spec.program.as_os_str())
+                .to_string_lossy()
+        );
+    }
+    Ok(())
+}
+
+/// Start `spec` detached as [`open_detached_within`] does, but leave its exit
+/// status to the caller: `Some` when it exited within `wait`, `None` when it
+/// was still running and is reaped in the background. Only failing to start
+/// it is an error. For programs whose exit status says nothing about whether
+/// they handed the request on (a second `GalaxyClient.exe` passes it to the
+/// running client and exits with `-1`).
+pub async fn start_detached_within(
+    spec: &CommandSpec,
+    wait: std::time::Duration,
+) -> Result<Option<std::process::ExitStatus>> {
     tracing::info!(command = %spec, "open");
     let mut cmd = spec.to_command(Start::Run)?;
     cmd.stdin(Stdio::null())
@@ -700,27 +724,16 @@ pub async fn open_detached_within(spec: &CommandSpec, wait: std::time::Duration)
     let mut child = spawn_command(&mut cmd)
         .with_context(|| format!("failed to start {}", spec.program.display()))?;
     match tokio::time::timeout(wait, child.wait()).await {
-        Ok(status) => {
-            let status = status?;
-            if !status.success() {
-                anyhow::bail!(
-                    "{} couldn't open it ({status})",
-                    spec.program
-                        .file_name()
-                        .unwrap_or(spec.program.as_os_str())
-                        .to_string_lossy()
-                );
-            }
-        }
+        Ok(status) => Ok(Some(status?)),
         Err(_) => {
             // Still running: it is the program the link opened, or holds
             // it. Reap it whenever it ends.
             crate::task::spawn(async move {
                 let _ = child.wait().await;
             });
+            Ok(None)
         }
     }
-    Ok(())
 }
 
 /// Whether a process's command line or program is in the install folder

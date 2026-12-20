@@ -71,9 +71,9 @@ package_irori() {
 
   cd "$pkgbase-$pkgver"
   install -Dm755 target/release/irori "$pkgdir/usr/bin/irori"
-  install -Dm644 packaging/irori.desktop "$pkgdir/usr/share/applications/irori.desktop"
-  install -Dm644 packaging/irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/irori.svg"
-  install -Dm644 packaging/irori-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/irori-symbolic.svg"
+  install -Dm644 packaging/app.irori.Irori.desktop "$pkgdir/usr/share/applications/app.irori.Irori.desktop"
+  install -Dm644 packaging/app.irori.Irori.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
+  install -Dm644 packaging/app.irori.Irori-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/app.irori.Irori-symbolic.svg"
   install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml \
     "$pkgdir/usr/share/metainfo/app.irori.Irori.metainfo.xml"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

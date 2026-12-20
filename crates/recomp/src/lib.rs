@@ -28,7 +28,7 @@ pub use match_asset::{Arch, AssetKind, Os, PickedAsset, ReleaseAsset, classify_a
 pub const DEFAULT_CATALOG_URL: &str = "https://recomplauncher.com/pc-catalog.json";
 
 /// Upper bound on a catalog JSON payload to prevent unbounded memory growth.
-pub const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_CATALOG_BYTES: usize = 48 * 1024 * 1024;
 
 /// Default timeout for a catalog fetch when the caller does not configure one.
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(30);
@@ -81,8 +81,9 @@ pub async fn fetch_catalog(
         bail!("Recomp catalog returned HTTP {}", resp.status().as_u16());
     }
 
+    let max_bytes = MAX_CATALOG_BYTES as u64;
     if let Some(len) = resp.content_length()
-        && len as usize > MAX_CATALOG_BYTES
+        && len > max_bytes
     {
         bail!(
             "Recomp catalog exceeds the {} MiB safety limit",
@@ -103,7 +104,11 @@ pub async fn fetch_catalog(
         .filter(|s| !s.is_empty() && s.len() < 300)
         .map(str::to_owned);
 
-    let mut raw = Vec::new();
+    let initial_cap = resp
+        .content_length()
+        .and_then(|len| usize::try_from(len).ok())
+        .map_or(0, |len| len.min(MAX_CATALOG_BYTES));
+    let mut raw = Vec::with_capacity(initial_cap);
     while let Some(chunk) = resp
         .chunk()
         .await
@@ -246,5 +251,60 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("http"));
+    }
+
+    #[tokio::test]
+    async fn fetch_catalog_accepts_payload_above_legacy_16_mib_cap() {
+        const TARGET_BYTES: usize = 17 * 1024 * 1024;
+        let prefix = br#"{"apps":[{"id":"big","name":"Big Catalog"}]}"#;
+        let pad_len = TARGET_BYTES - prefix.len();
+        let mut payload = Vec::with_capacity(TARGET_BYTES);
+        payload.extend_from_slice(&prefix[..prefix.len() - 1]);
+        payload.resize(TARGET_BYTES - 1, b' ');
+        payload.push(b'}');
+        assert_eq!(payload.len(), TARGET_BYTES);
+        assert!(pad_len > 0);
+
+        let body = std::sync::Arc::new(payload);
+        let server = TestServer::start(move |_| Resp {
+            status: 200,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: body.as_ref().clone(),
+            ..Default::default()
+        });
+
+        let client = reqwest::Client::new();
+        let url = server.url("/pc-catalog.json");
+        let status = fetch_catalog(&client, &url, None, None).await.unwrap();
+        match status {
+            FetchStatus::Updated {
+                catalog, raw_bytes, ..
+            } => {
+                assert_eq!(raw_bytes.len(), TARGET_BYTES);
+                assert_eq!(catalog.apps.len(), 1);
+                assert_eq!(catalog.apps[0].id, "big");
+            }
+            FetchStatus::NotModified => panic!("expected updated catalog"),
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_catalog_rejects_oversized_content_length() {
+        let server = TestServer::start(|_| Resp {
+            status: 200,
+            headers: vec![
+                ("Content-Type".into(), "application/json".into()),
+                ("Content-Length".into(), (MAX_CATALOG_BYTES + 1).to_string()),
+            ],
+            ..Default::default()
+        });
+
+        let client = reqwest::Client::new();
+        let url = server.url("/pc-catalog.json");
+        let err = fetch_catalog(&client, &url, None, None).await.unwrap_err();
+        assert!(
+            err.to_string().contains("48 MiB safety limit"),
+            "unexpected error: {err:#}"
+        );
     }
 }

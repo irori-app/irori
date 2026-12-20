@@ -48,6 +48,7 @@ mod spotlight;
 mod system;
 pub(crate) mod tab_rail;
 mod tile;
+mod transfer_sheet;
 mod uninstall_sheet;
 mod wall;
 mod welcome;
@@ -436,6 +437,8 @@ pub(crate) enum Overlay {
     },
     /// Controller-driven 10-foot folder and drive picker.
     FilePicker,
+    /// 10-foot settings transfer and Wine/Proton prefix backup/restore sheet.
+    TransferSheet,
     /// Native 10-foot Mod Store & Steam Workshop browser.
     ModStore,
     /// Native 10-foot Media & Activity hub (stats, captures, achievements, journal).
@@ -553,6 +556,10 @@ pub struct BigPictureView {
     pub(crate) uninstall_opts: irori_core::RemoveArgs,
     pub(crate) install_sheet: Option<install_sheet::InstallSheetState>,
     pub(crate) file_picker: Option<file_picker::FilePickerState>,
+    pub(crate) transfer_sheet: Option<transfer_sheet::TransferSheetState>,
+    pub(crate) transfer_task: Option<Task<()>>,
+    pub(crate) transfer_scroll: gpui_kit::ScrollHandle,
+    pub(crate) manage_scroll: gpui_kit::ScrollHandle,
     pub(crate) mod_store: Option<mod_store::ModStoreState>,
     pub(crate) media_activity: Option<media_activity::MediaActivityState>,
     pub(crate) last_mod_store_game: Option<GameId>,
@@ -668,6 +675,8 @@ struct NavKey {
     flags: (bool, bool, bool),
     overlay: Option<Overlay>,
     picker_ix: Option<usize>,
+    file_picker_ix: Option<usize>,
+    transfer_sheet_ix: Option<usize>,
     welcome: Option<welcome::WelcomeState>,
     empty_ix: usize,
     grid: FocusGrid,
@@ -875,25 +884,7 @@ impl BigPictureView {
         let look = Look::new(&m.settings.read(cx).app.ui);
         let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| {
-            crate::session::save(
-                crate::session::BigPictureSession {
-                    tab: this.tab,
-                    grid: this.grid.clone(),
-                    home_focus: this.home_focus,
-                    library_filter: this.library.filter.clone(),
-                    library_ix: this.library.ix,
-                    page_id: this.page.as_ref().map(|p| p.id.clone()),
-                    show_log: this.show_log,
-                },
-                cx,
-            );
-            if let Some(img) = this.active_picture.take() {
-                irori_ui::art::drop_image_asset_in(img, window_handle, cx);
-            }
-            if let Some(intro) = this.intro.take() {
-                intro.cleanup(cx);
-            }
-            restore_minimized_on_blur(cx);
+            this.cleanup_on_release(window_handle, cx);
         })
         .detach();
         let mut this = Self {
@@ -912,6 +903,10 @@ impl BigPictureView {
             },
             install_sheet: None,
             file_picker: None,
+            transfer_sheet: None,
+            transfer_task: None,
+            transfer_scroll: gpui_kit::ScrollHandle::new(),
+            manage_scroll: gpui_kit::ScrollHandle::new(),
             mod_store: None,
             media_activity: None,
             last_mod_store_game: None,
@@ -1053,6 +1048,8 @@ impl BigPictureView {
         self.perf_studio = None;
         self.install_sheet = None;
         self.file_picker = None;
+        self.transfer_sheet = None;
+        self.transfer_task = None;
         self.mod_store = None;
         self.media_activity = None;
     }

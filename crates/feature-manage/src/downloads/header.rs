@@ -24,11 +24,12 @@ impl DownloadsView {
         is_completely_idle: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (queue, web) = {
+        let (queue, web, local_tasks) = {
             let d = models(cx).downloads.read(cx);
-            (d.queue.clone(), d.web.clone())
+            (d.queue.clone(), d.web.clone(), d.local_tasks.clone())
         };
         let active = self.queue.has_active() || !web.active.is_empty();
+        let has_local_active = !local_tasks.active.is_empty();
         let all_paused = self.all_active_paused(&web);
         let power_btn = when_done::power_menu_button(&queue, &web, cx);
 
@@ -131,7 +132,11 @@ impl DownloadsView {
 
         let has_primary = !primary_actions.is_empty();
         let c = UiColors::of(cx);
-        let status_dot = if active || self.running_components > 0 || self.pending_updates > 0 {
+        let status_dot = if active
+            || has_local_active
+            || self.running_components > 0
+            || self.pending_updates > 0
+        {
             c.primary
         } else {
             c.success
@@ -163,7 +168,7 @@ impl DownloadsView {
                             .min_w_0()
                             .text_sm()
                             .text_color(c.muted)
-                            .child(self.summary(&web, checked_at, app_update)),
+                            .child(self.summary(&web, &local_tasks, checked_at, app_update)),
                     ),
             )
             .child(

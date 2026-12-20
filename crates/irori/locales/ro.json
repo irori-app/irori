@@ -362,5 +362,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favorite favorites colecții categorii importă sincronizare",
   "shell.notice.deals_price_alert_low": "A atins un nou minim istoric în lista ta de dorințe pentru oferte.",
   "shell.notice.deals_price_alert_target": "A scăzut la prețul tău țintă.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Copia de rezervă pentru prefixul {name} s-a finalizat",
+  "shell.notice.prefix_backup_failed": "Nu s-a putut face copia de rezervă pentru prefixul {name}",
+  "shell.notice.prefix_restore_done": "Prefixul {name} a fost restaurat",
+  "shell.notice.prefix_restore_failed": "Nu s-a putut restaura prefixul {name}",
+  "shell.notice.library_backup_done": "Copia bibliotecii a fost salvată: {name}",
+  "shell.notice.library_backup_partial": "Copia bibliotecii a fost salvată ({count} prefixe active omise): {name}",
+  "shell.notice.library_backup_failed": "Copia de rezervă a bibliotecii a eșuat: {name}",
+  "shell.notice.library_restore_done": "Au fost restaurate {count} prefixe Wine din {name}",
+  "shell.notice.library_restore_partial": "Au fost restaurate {count} prefixe Wine ({skipped} omise deoarece Wine rulează)",
+  "shell.notice.library_restore_failed": "Restaurarea bibliotecii a eșuat: {name}"
 }

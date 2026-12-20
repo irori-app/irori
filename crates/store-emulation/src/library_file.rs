@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use irori_core::GameInfo;
@@ -15,18 +16,26 @@ pub(crate) fn rebuild_games(
     mut build: impl FnMut(&RomEntry) -> Arc<GameInfo>,
 ) {
     let owned_romm = OwnedPathIndex::from_entries(romm_entries);
+    let scummvm_owned: HashSet<&Path> = cur
+        .added
+        .iter()
+        .filter(|e| e.scummvm.is_some() && !e.path.as_os_str().is_empty())
+        .map(|e| e.path.as_path())
+        .collect();
     let mut seen: HashSet<&str> =
         HashSet::with_capacity(cur.entries.len() + cur.added.len() + romm_entries.len());
     let mut games: Vec<Arc<GameInfo>> = cur
         .entries
         .iter()
-        .chain(&cur.added)
-        .filter(|e| {
+        .map(|e| (true, e))
+        .chain(cur.added.iter().map(|e| (false, e)))
+        .filter(|(is_scanned, e)| {
             !cur.removed.contains(&e.path)
                 && !owned_romm.shadows_local(e)
+                && (!*is_scanned || !scummvm_owned.contains(e.path.as_path()))
                 && seen.insert(e.app_name.as_str())
         })
-        .map(&mut build)
+        .map(|(_, e)| build(e))
         .collect();
     for entry in romm_entries {
         if seen.insert(entry.app_name.as_str()) {

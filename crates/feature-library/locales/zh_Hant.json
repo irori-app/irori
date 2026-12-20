@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "登入 Epic Games、GOG、Amazon Games 或 ZOOM 即可在此查看你的遊戲，也可以新增不是來自商店的遊戲。",
   "library.empty.no_stores_title": "尚未連結任何商店",
   "library.empty.title": "你的遊戲庫是空的",
+  "library.empty.sources_hint": "從啟動器匯入、登入商店或從資料夾新增遊戲。",
   "library.error.add_shortcut": "無法為 {title} 新增捷徑",
   "library.error.add_to_steam": "無法將 {title} 加入 Steam",
   "library.error.remove_from_steam": "無法從 Steam 中移除 {title}",

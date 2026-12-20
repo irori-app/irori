@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 use irori_core::{Runner, StoreAccount};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, pill_div};
+use irori_ui::deals_steam_hooks::open_steam_url;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
 use irori_ui::theme::UiColors;
@@ -263,7 +264,7 @@ impl AccountsView {
                             .cancel_text(t("manage.login.cancel"))
                             .ok_text(t("manage.accounts.steam_auto_switch_open_steam"))
                             .on_ok(|_, _, cx| {
-                                cx.open_url("steam://open/main");
+                                open_steam_url("steam://open/main", cx);
                                 true
                             })
                     });

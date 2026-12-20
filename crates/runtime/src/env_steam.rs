@@ -20,12 +20,7 @@ pub fn proton_display_and_upscaler_env(gs: &GameSettings, gamescope_active: bool
             .unwrap_or_else(|| "2".into());
         env.insert("WINE_FULLSCREEN_FSR_STRENGTH".into(), strength);
     }
-    if gs.enable_wine_wayland && !gamescope_active {
-        env.insert("PROTON_ENABLE_WAYLAND".into(), "1".into());
-        if gs.enable_hdr {
-            env.insert("PROTON_ENABLE_HDR".into(), "1".into());
-        }
-    }
+    crate::env::apply_proton_wayland_env(&mut env, gs, gamescope_active);
     for (on, key) in [
         (gs.dlss_upgrade, "PROTON_DLSS_UPGRADE"),
         (gs.dlss_indicator, "PROTON_DLSS_INDICATOR"),

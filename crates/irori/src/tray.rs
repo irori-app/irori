@@ -12,7 +12,7 @@ use crate::tray_icons::TrayMenuIcons;
 use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry};
 
 const ICON_SVG_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/irori.svg.zst"));
-const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
+const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/app.irori.Irori-symbolic.svg");
 const TRAY_ICON_SIZES: [u32; 3] = [32, 48, 64];
 const BASE_TRAY_ICON_SIZE: u32 = 64;
 
@@ -172,11 +172,11 @@ fn build_tray_icon(mode: TrayIconMode) -> TrayIcon {
     }
     let pixmap = render_tray_icons(mode == TrayIconMode::Silhouette);
     let name = if pixmap.is_empty() {
-        "irori".into()
+        "app.irori.Irori".into()
     } else {
         // Leave `icon_name` empty when providing pixmaps so StatusNotifier
         // hosts always show Irori's embedded mark even if a desktop icon
-        // theme has no `irori` entry (e.g. AppImage or `cargo run`).
+        // theme has no `app.irori.Irori` entry (e.g. AppImage or `cargo run`).
         String::new()
     };
     TrayIcon { name, pixmap }
@@ -338,7 +338,7 @@ pub async fn start(
     .unwrap_or_else(|_| {
         (
             TrayIcon {
-                name: "irori".into(),
+                name: "app.irori.Irori".into(),
                 pixmap: Vec::new(),
             },
             TrayMenuIcons::default(),
@@ -493,14 +493,14 @@ mod tests {
             recent: Vec::new(),
             favorites: Vec::new(),
             icon: TrayIcon {
-                name: "irori".into(),
+                name: "app.irori.Irori".into(),
                 pixmap: Vec::new(),
             },
             icon_rev: 0,
             menu_icons: TrayMenuIcons::for_theme(true),
             replay: false,
         };
-        assert_eq!(fallback.icon_name(), "irori");
+        assert_eq!(fallback.icon_name(), "app.irori.Irori");
         assert!(fallback.icon_pixmap().is_empty());
     }
 

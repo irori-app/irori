@@ -370,5 +370,15 @@
   "shell.palette.import_steam_collections_keywords": "steam favourites favorites collections categories import sync",
   "shell.notice.deals_price_alert_low": "Reached a new historical low on your Deals wishlist.",
   "shell.notice.deals_price_alert_target": "Dropped to your target price alert.",
-  "shell.notice.deals_price_alert_title": "{title} ({price})"
+  "shell.notice.deals_price_alert_title": "{title} ({price})",
+  "shell.notice.prefix_backup_done": "Backed up prefix {name}",
+  "shell.notice.prefix_backup_failed": "Couldn’t back up prefix {name}",
+  "shell.notice.prefix_restore_done": "Restored prefix {name}",
+  "shell.notice.prefix_restore_failed": "Couldn’t restore prefix {name}",
+  "shell.notice.library_backup_done": "Library backup saved: {name}",
+  "shell.notice.library_backup_partial": "Library backup saved ({count} active prefixes skipped): {name}",
+  "shell.notice.library_backup_failed": "Library backup failed: {name}",
+  "shell.notice.library_restore_done": "Restored {count} Wine prefixes from {name}",
+  "shell.notice.library_restore_partial": "Restored {count} Wine prefixes ({skipped} skipped because Wine is running)",
+  "shell.notice.library_restore_failed": "Library restore failed: {name}"
 }

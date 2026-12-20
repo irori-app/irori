@@ -975,8 +975,11 @@
   "game.screenshots.more": "+{count}",
   "game.screenshots.next": "Sonraki ekran görüntüsü",
   "game.screenshots.previous": "Önceki ekran görüntüsü",
+  "game.setup.copy_target": "Hedefi kopyala",
   "game.setup.install_path": "Oyun kurulumu",
   "game.setup.prefix_path": "Wine/Proton öneki",
+  "game.setup.scummvm_target": "ScummVM hedefi",
+  "game.setup.target_copied": "Hedef panoya kopyalandı.",
   "game.status.canceled": "İptal edildi",
   "game.status.done": "Tamamlandı",
   "game.status.error": "Hata",
@@ -1086,5 +1089,8 @@
   "game.windows_file.uri_title": "Bağlantı aç",
   "game.mods.workshop.aurelia_title": "Steam Workshop requires Aurelia",
   "game.mods.workshop.aurelia_desc": "Enable and install the optional Aurelia integration in Stores > Steam to browse and subscribe to Steam Workshop items.",
-  "game.mods.workshop.enable_aurelia": "Enable Aurelia"
+  "game.mods.workshop.enable_aurelia": "Enable Aurelia",
+  "game.menu.backup_prefix": "Öneki yedekle…",
+  "game.menu.restore_prefix": "Öneki geri yükle…",
+  "game.menu.prefix_snapshots": "Önek anlık görüntüleri…"
 }

@@ -26,6 +26,18 @@ fn downloads_go_to_the_chosen_folder() {
     );
 }
 
+#[test]
+fn work_dir_stays_in_targets_parent_for_in_place_updates() {
+    let base = Path::new("/home/u/.steam/steam/compatibilitytools.d");
+    let target =
+        Path::new("/home/u/.var/app/app.irori.Irori/data/irori/tools/proton/GE-Proton-latest");
+    assert_eq!(
+        work_dir_for(base, target),
+        Path::new("/home/u/.var/app/app.irori.Irori/data/irori/tools/proton")
+    );
+    assert_eq!(work_dir_for(base, Path::new("GE-Proton-latest")), base);
+}
+
 #[tokio::test]
 async fn the_previous_build_takes_the_place_of_the_current_one() {
     let dir = tempfile::tempdir().unwrap();
@@ -905,4 +917,144 @@ fn latest_skips_specialty_builds_and_falls_back_when_only_prereleases_exist() {
     // Legacy caches without `iroriSourceSchema` require a one-time refresh.
     let legacy: ReleaseStore = serde_json::from_str(r#"{"wine-releases":[]}"#).unwrap();
     assert!(!legacy.source_schema_current(ReleaseKind::UmuProton));
+}
+
+#[cfg(target_os = "linux")]
+mod install_regression_tests {
+    use std::sync::OnceLock;
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+    use irori_core::{AppSettings, OpContext, Paths};
+    use sha2::{Digest as _, Sha512};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+
+    fn isolate_paths() -> &'static Path {
+        static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+        ROOT.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            Paths::init(Paths::under(dir.path()));
+            dir
+        })
+        .path()
+    }
+
+    fn make_proton_targz(proton_body: &[u8]) -> (Vec<u8>, String) {
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(proton_body.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        tar.append_data(&mut header, "GE-Proton11-19/proton", proton_body)
+            .unwrap();
+        let raw = tar.into_inner().unwrap();
+        let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+        std::io::Write::write_all(&mut gz, &raw).unwrap();
+        let bytes = gz.finish().unwrap();
+        let digest = hex::encode(Sha512::digest(&bytes));
+        (bytes, digest)
+    }
+
+    async fn spawn_asset_server(
+        tarball_name: &'static str,
+        tarball: Vec<u8>,
+        sha512: String,
+    ) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let checksum_body = format!("{sha512}  {tarball_name}\n").into_bytes();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let tarball = tarball.clone();
+                let checksum_body = checksum_body.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("");
+                    let body = if path.ends_with(".sha512sum") {
+                        checksum_body
+                    } else {
+                        tarball
+                    };
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = sock.write_all(header.as_bytes()).await;
+                    let _ = sock.write_all(&body).await;
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn in_place_update_stages_and_keeps_rollback_in_target_parent() {
+        let _ = isolate_paths();
+        let tmp = tempfile::tempdir().unwrap();
+        let old_root = tmp.path().join("flatpak-tools/proton");
+        let old_target = old_root.join("GE-Proton-latest");
+        std::fs::create_dir_all(&old_target).unwrap();
+        std::fs::write(old_target.join("proton"), b"old-proton").unwrap();
+
+        let steam_dir = tmp.path().join("steam");
+        std::fs::create_dir_all(steam_dir.join("steamapps")).unwrap();
+        std::fs::write(steam_dir.join("steam.sh"), b"#!/bin/sh\n").unwrap();
+        let steam_compat = steam_dir.join("compatibilitytools.d");
+
+        let (tarball, sha512) = make_proton_targz(b"new-proton");
+        let base_url = spawn_asset_server("GE-Proton11-19-x86_64.tar.gz", tarball, sha512).await;
+
+        let app = AppSettings {
+            download_proton_to_steam: true,
+            default_steam_path: steam_dir.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let release = Release {
+            version: "GE-Proton-latest".into(),
+            kind: "GE-Proton".into(),
+            date: "2026-12-18".into(),
+            download: format!("{base_url}/GE-Proton11-19-x86_64.tar.gz"),
+            checksum: format!("{base_url}/GE-Proton11-19-x86_64.sha512sum"),
+            install_dir: Some(old_target.to_string_lossy().into_owned()),
+            is_installed: Some(true),
+            has_update: Some(true),
+            ..Default::default()
+        };
+
+        let installed = install(&release, &app, &OpContext::detached())
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read(old_target.join("proton")).unwrap(),
+            b"new-proton"
+        );
+        assert!(
+            !steam_compat.exists(),
+            "in-place update must not stage or create files inside the new base dir"
+        );
+        let expected_prev = old_root.join(".rollback/GE-Proton-latest");
+        assert_eq!(
+            installed.previous_dir.as_deref(),
+            Some(expected_prev.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            std::fs::read(expected_prev.join("proton")).unwrap(),
+            b"old-proton"
+        );
+
+        let rolled = rollback(&installed).await.unwrap();
+        assert_eq!(
+            std::fs::read(old_target.join("proton")).unwrap(),
+            b"old-proton"
+        );
+        assert!(rolled.previous_dir.is_none());
+    }
 }

@@ -226,6 +226,7 @@ async fn resolves_uninstalled_romm_ra_id_manual_override_and_metadata() {
             fs_extension: "sfc".into(),
             remote_size_bytes: 4_000_000,
             multi: false,
+            nested_single: false,
             cover_source: None,
             local_cover: None,
             summary: None,
@@ -238,6 +239,7 @@ async fn resolves_uninstalled_romm_ra_id_manual_override_and_metadata() {
             ra_id: Some(901),
             md5_hash: None,
         }),
+        scummvm: None,
     };
 
     // Uninstalled RomM game resolves via RommMeta::ra_id and populates kind/true_points/source.
@@ -349,6 +351,7 @@ async fn achievement_summaries_uses_batch_completion_progress_without_per_game_c
         root: PathBuf::new(),
         exo: None,
         romm: None,
+        scummvm: None,
     };
     let played = mk_local("gb:played", "gb", rom_played);
     let unplayed = mk_local("gb:unplayed", "gb", rom_unplayed);
@@ -372,6 +375,7 @@ async fn achievement_summaries_uses_batch_completion_progress_without_per_game_c
             fs_extension: "sfc".into(),
             remote_size_bytes: 4_000_000,
             multi: false,
+            nested_single: false,
             cover_source: None,
             local_cover: None,
             summary: None,
@@ -384,6 +388,7 @@ async fn achievement_summaries_uses_batch_completion_progress_without_per_game_c
             ra_id: Some(901),
             md5_hash: None,
         }),
+        scummvm: None,
     };
 
     let summaries = retro

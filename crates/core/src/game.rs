@@ -363,6 +363,9 @@ pub struct InstalledInfo {
     /// configuration are. The game's default prefix; a prefix the user chose
     /// wins.
     pub store_prefix: Option<String>,
+    /// Configured ScummVM target or game id for ScummVM entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scummvm_target: Option<String>,
 }
 
 /// A DLC entry of a base game.

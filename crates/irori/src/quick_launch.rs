@@ -197,7 +197,7 @@ fn options(kind: WindowKind, cx: &mut App) -> WindowOptions {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        app_id: Some("irori".into()),
+        app_id: Some("app.irori.Irori".into()),
         window_background: WindowBackgroundAppearance::Opaque,
         window_decorations: Some(gpui_kit::WindowDecorations::Client),
         ..WindowOptions::default()

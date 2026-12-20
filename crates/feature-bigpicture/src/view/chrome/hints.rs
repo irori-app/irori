@@ -89,16 +89,10 @@ impl BigPictureView {
                 | Overlay::Power { .. }
                 | Overlay::PowerMenu { .. } => vec![select(), cancel()],
                 Overlay::ChooseExecutable { .. } => vec![choose(), select(), cancel()],
-                Overlay::InstallSheet { .. } | Overlay::ManageGame { .. } => {
-                    vec![select(), close()]
-                }
-                Overlay::FilePicker => {
-                    vec![
-                        select(),
-                        one(Alt, "bigpicture.picker.select_folder"),
-                        back(),
-                    ]
-                }
+                Overlay::InstallSheet { .. }
+                | Overlay::ManageGame { .. }
+                | Overlay::TransferSheet => vec![select(), close()],
+                Overlay::FilePicker => self.file_picker_hints(),
                 Overlay::ModStore => match self.mod_store.as_ref() {
                     None => vec![close()],
                     Some(ms) if ms.detail.is_some() || ms.confirm_remove.is_some() => {
@@ -373,5 +367,20 @@ impl BigPictureView {
                         .children(right),
                 )
             })
+    }
+
+    fn file_picker_hints(&self) -> Vec<Hint> {
+        use crate::view::file_picker::FilePickerMode;
+        use GamepadInput::*;
+        let one = |k, key| (vec![k], t(key));
+        let select = one(Confirm, "bigpicture.hint.select");
+        let back = one(Back, "bigpicture.hint.back");
+        match self.file_picker.as_ref().map(|fp| &fp.mode) {
+            Some(FilePickerMode::OpenFile { .. }) => vec![select, back],
+            Some(FilePickerMode::SaveFile { .. }) => {
+                vec![select, one(Alt, "bigpicture.picker.save_here"), back]
+            }
+            _ => vec![select, one(Alt, "bigpicture.picker.select_folder"), back],
+        }
     }
 }

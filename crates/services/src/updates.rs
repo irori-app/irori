@@ -20,8 +20,8 @@ use anyhow::{Context as _, Result};
 use irori_core::process::CancellationToken;
 use irori_core::process::CommandSpec;
 use irori_core::{
-    AppSettings, Event, GameId, InstallProgress, Notice, NoticeLevel, OpContext, Paths, Runner,
-    json_store, util,
+    AppSettings, AureliaAuthRequired, DynStore, Event, GameId, InstallProgress, Notice,
+    NoticeLevel, OpContext, Paths, Runner, SessionExpired, json_store, util,
 };
 use irori_engines::discovery::Origin;
 use irori_engines::{releases, retroarch};
@@ -477,6 +477,15 @@ pub(crate) fn format_check_error(err: &anyhow::Error) -> String {
     }
 }
 
+/// Whether `store` participates in game update checks: signed-in stores, plus
+/// accountless managed stores (such as PC Recompilations) whose `user()` is
+/// always `None`. Stores with optional accounts (Steam) stay gated on login.
+fn checks_updates(store: &DynStore) -> bool {
+    let runner = store.runner();
+    store.is_logged_in()
+        || (!runner.has_account() && !runner.has_optional_account() && store.manages_installs())
+}
+
 /// The update set after a check. `answers` holds each store's games, or
 /// `None` when its check failed: what was known of that store stands, so a
 /// passing network error doesn't clear its updates and announce them anew.
@@ -495,6 +504,81 @@ pub(crate) fn merge_game_updates(
 }
 
 impl Backend {
+    /// Ask every active store which installed games have updates.
+    pub async fn refresh_updates(&self) {
+        let jobs = self.stores.values().filter(|s| checks_updates(s)).map(|s| {
+            let s = s.clone();
+            let b = self.clone();
+            async move {
+                match s.updatable_games().await {
+                    Ok(apps) => {
+                        if s.runner() == Runner::Steam {
+                            b.aurelia_auth_notified.store(false, Ordering::Relaxed);
+                        }
+                        (
+                            s.runner(),
+                            Some(
+                                apps.into_iter()
+                                    .map(|a| GameId::new(s.runner(), a))
+                                    .collect::<Vec<_>>(),
+                            ),
+                        )
+                    }
+                    Err(e) => {
+                        tracing::warn!("update check for {}: {e:#}", s.runner().store_name());
+                        if AureliaAuthRequired::of(&e).is_some() {
+                            if !b.aurelia_auth_notified.swap(true, Ordering::Relaxed) {
+                                b.bus.notice(
+                                    Notice::new(
+                                        NoticeLevel::Warning,
+                                        "Aurelia needs a Steam login",
+                                    )
+                                    .keys(
+                                        "shell.notice.aurelia_login_title",
+                                        Some("shell.notice.aurelia_login_message"),
+                                        &[],
+                                    )
+                                    .account(Runner::Steam)
+                                    .with_aurelia_login_action(),
+                                );
+                            }
+                        } else if SessionExpired::of(&e).is_some() {
+                            b.note_login(s.runner(), Some(&e));
+                        }
+                        (s.runner(), None)
+                    }
+                }
+            }
+        });
+        let answers = futures::future::join_all(jobs).await;
+        *self.update_check_failed.write() = answers
+            .iter()
+            .filter(|(_, apps)| apps.is_none())
+            .map(|(runner, _)| *runner)
+            .collect();
+        let all: HashSet<_> = merge_game_updates(&self.updates(), answers)
+            .into_iter()
+            .filter(|id| !self.settings.game(id).ignore_game_updates)
+            .collect();
+        let new: Vec<GameId> = {
+            let old = self.updates.read();
+            all.iter()
+                .filter(|id| !old.contains(*id))
+                .cloned()
+                .collect()
+        };
+        *self.updates.write() = Arc::new(all);
+        // The first check of a session shows as badges in the library; later
+        // ones find updates released while Irori was running, which the user
+        // may not see unless told. Automatic updates queue them instead.
+        let first = !self.updates_checked.swap(true, Ordering::Relaxed);
+        if !first && !self.settings.app().auto_update_games {
+            self.notice_new_updates(&new);
+        }
+        self.bus
+            .emit(Event::LibraryUpdated(self.library().revision));
+    }
+
     /// What the update manager knows about components.
     pub fn component_updates(&self) -> Arc<ComponentReport> {
         self.components.report.read().clone()

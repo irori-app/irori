@@ -842,3 +842,100 @@ fn fps_limit_merges_dxvk_config_and_respects_user_overrides() {
         "dxgi.maxFrameRate = 90;d3d9.maxFrameRate=144"
     );
 }
+
+#[test]
+fn user_env_overrides_wayland_and_hdr_toggles() {
+    use irori_core::HostPlatform::Linux;
+    let host = HostEnv::default();
+    let p = proton();
+
+    // User sets PROTON_ENABLE_WAYLAND=0 while global Wayland + HDR are enabled.
+    let gs_disable_wayland = GameSettings {
+        enable_wine_wayland: true,
+        enable_hdr: true,
+        environment_options: vec![user("PROTON_ENABLE_WAYLAND", "0")],
+        ..Default::default()
+    };
+    let wine_vars = wine_env_for(Linux, &input(&gs_disable_wayland, &p, &host));
+    assert!(!wine_vars.contains_key("PROTON_ENABLE_WAYLAND"));
+    assert!(!wine_vars.contains_key("PROTON_ENABLE_HDR"));
+
+    // Full generic_env + wine_env layering preserves PROTON_ENABLE_WAYLAND=0.
+    let mut layered = generic_env_for(Linux, &gs_disable_wayland, None, None, &host);
+    layer(&mut layered, wine_vars);
+    assert_eq!(
+        layered.get("PROTON_ENABLE_WAYLAND").map(String::as_str),
+        Some("0")
+    );
+    assert!(!layered.contains_key("PROTON_ENABLE_HDR"));
+
+    // Quoted or false values also disable HDR auto-injection.
+    for raw in ["\"0\"", "", "false", "FALSE"] {
+        let gs = GameSettings {
+            enable_wine_wayland: true,
+            enable_hdr: true,
+            environment_options: vec![user("PROTON_ENABLE_WAYLAND", raw)],
+            ..Default::default()
+        };
+        let vars = wine_env_for(Linux, &input(&gs, &p, &host));
+        assert!(!vars.contains_key("PROTON_ENABLE_WAYLAND"), "raw={raw}");
+        assert!(!vars.contains_key("PROTON_ENABLE_HDR"), "raw={raw}");
+    }
+
+    // Explicit PROTON_ENABLE_HDR override is respected while Wayland stays on.
+    let gs_hdr_override = GameSettings {
+        enable_wine_wayland: true,
+        enable_hdr: true,
+        environment_options: vec![user("PROTON_ENABLE_HDR", "0")],
+        ..Default::default()
+    };
+    let mut layered = generic_env_for(Linux, &gs_hdr_override, None, None, &host);
+    layer(
+        &mut layered,
+        wine_env_for(Linux, &input(&gs_hdr_override, &p, &host)),
+    );
+    assert_eq!(
+        layered.get("PROTON_ENABLE_WAYLAND").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        layered.get("PROTON_ENABLE_HDR").map(String::as_str),
+        Some("0")
+    );
+
+    // Steam launch options helper shares the same override behavior.
+    let steam_env = proton_display_and_upscaler_env(&gs_disable_wayland, false);
+    assert!(!steam_env.contains_key("PROTON_ENABLE_WAYLAND"));
+    assert!(!steam_env.contains_key("PROTON_ENABLE_HDR"));
+
+    // Non-Proton Wine respects explicit DISPLAY and DXVK_HDR overrides.
+    let dir = tempfile::tempdir().unwrap();
+    let w = wine(dir.path());
+    let gs_wine_x11 = GameSettings {
+        enable_wine_wayland: true,
+        enable_hdr: true,
+        environment_options: vec![user("DISPLAY", ":0")],
+        ..Default::default()
+    };
+    let mut layered = generic_env_for(Linux, &gs_wine_x11, None, None, &host);
+    layer(
+        &mut layered,
+        wine_env_for(Linux, &input(&gs_wine_x11, &w, &host)),
+    );
+    assert_eq!(layered.get("DISPLAY").map(String::as_str), Some(":0"));
+    assert!(!layered.contains_key("DXVK_HDR"));
+
+    let gs_wine_hdr_override = GameSettings {
+        enable_wine_wayland: true,
+        enable_hdr: true,
+        environment_options: vec![user("DXVK_HDR", "0")],
+        ..Default::default()
+    };
+    let mut layered = generic_env_for(Linux, &gs_wine_hdr_override, None, None, &host);
+    layer(
+        &mut layered,
+        wine_env_for(Linux, &input(&gs_wine_hdr_override, &w, &host)),
+    );
+    assert_eq!(layered.get("DISPLAY").map(String::as_str), Some(""));
+    assert_eq!(layered.get("DXVK_HDR").map(String::as_str), Some("0"));
+}
