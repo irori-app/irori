@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Melde dich bei Epic Games, GOG, Amazon Games oder ZOOM an, um deine Spiele hier zu sehen, oder füge ein Spiel hinzu, das nicht aus einem Shop stammt.",
   "library.empty.no_stores_title": "Keine Shops verbunden",
   "library.empty.title": "Deine Bibliothek ist leer",
+  "library.empty.sources_hint": "Aus einem Launcher importieren, bei einem Store anmelden oder Spiele aus einem Ordner hinzufügen.",
   "library.error.add_shortcut": "Verknüpfungen für {title} konnten nicht erstellt werden",
   "library.error.add_to_steam": "{title} konnte nicht zu Steam hinzugefügt werden",
   "library.error.remove_from_steam": "{title} konnte nicht aus Steam entfernt werden",

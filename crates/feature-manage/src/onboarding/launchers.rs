@@ -6,23 +6,22 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Icon, Sizable as _, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Task, div,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
+    SharedString, Styled as _, Task, div,
 };
 use irori_core::LauncherPaths;
 use irori_extras::launchers_detect::{self, ExternalLauncherKind};
 use irori_ui::components::StoreLogo;
 use irori_ui::hooks::{self, ImportSummary, LutrisSummary};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
 use irori_ui::theme::UiColors;
+use irori_ui::{backend, models};
 
 use super::{outline_pill, success_dot_pill, tonal_accent};
-use crate::common::PILL;
+use crate::common::{PILL, backend_op, notify_error, notify_success};
 
 /// One line per kind of data the import brought over; empty when nothing
 /// needed importing.
@@ -109,28 +108,6 @@ impl Launcher {
             .unwrap_or_else(|| Icon::new(IconName::Import))
     }
 
-    /// Heading shown for this launcher in onboarding and Getting started.
-    pub fn title(self) -> SharedString {
-        match self {
-            Launcher::Heroic => t("manage.onboarding.import.title"),
-            _ => t_args(
-                "manage.onboarding.launcher.title",
-                &[("launcher", self.name())],
-            ),
-        }
-    }
-
-    /// What importing brings over, in a sentence.
-    pub fn description(self) -> SharedString {
-        match self {
-            Launcher::Heroic => t("manage.onboarding.import.description"),
-            Launcher::Lutris => t("manage.onboarding.lutris.description"),
-            Launcher::Bottles => t("manage.onboarding.bottles.description"),
-            Launcher::Faugus => t("manage.onboarding.faugus.description"),
-            Launcher::Playnite => t("manage.onboarding.playnite.description"),
-        }
-    }
-
     fn import(self, cx: &mut App) -> Task<anyhow::Result<ImportOutcome>> {
         let task = match self {
             Launcher::Heroic => {
@@ -194,13 +171,74 @@ pub(crate) fn spawn_import<V: 'static>(
     cx.notify();
     cx.spawn_in(window, async move |this, cx| {
         let result = task.await;
-        let _ = this.update_in(cx, |this, window, cx| {
+        if let Err(e) = this.update_in(cx, |this, window, cx| {
             if let Ok(outcome) = &result {
                 on_import_ok(outcome, window, cx);
             }
             imports(this).finish(launcher, result);
             cx.notify();
-        });
+        }) {
+            tracing::debug!("view dropped before launcher import finished: {e:#}");
+        }
+    })
+    .detach();
+}
+
+/// Prompt the user for a custom launcher folder, identify the launcher off the
+/// UI thread, save the path in settings, and add it to `imports`.
+pub(crate) fn spawn_locate_launcher<V: 'static>(
+    imports: impl Fn(&mut V) -> &mut Imports + Copy + 'static,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::Context<V>,
+) {
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(t("manage.onboarding.launcher.locate_prompt")),
+    });
+    let b = backend(cx);
+    cx.spawn_in(window, async move |this, cx| {
+        let Ok(Ok(Some(paths))) = paths.await else {
+            return;
+        };
+        let Some(folder) = paths.into_iter().next() else {
+            return;
+        };
+        let identified = b
+            .spawn_blocking(move || irori_extras::launchers_detect::identify_folder(&folder))
+            .await
+            .ok()
+            .flatten();
+        if let Err(e) = this.update_in(cx, |this, window, cx| match identified {
+            Some((kind, resolved)) => {
+                let id = kind.id();
+                let resolved_str = resolved.to_string_lossy().into_owned();
+                backend_op(cx, move |b| {
+                    b.settings.update_app(|s| {
+                        s.launcher_paths.set_for_id(id, Some(resolved_str.clone()));
+                    });
+                });
+                imports(this).insert_detected(Launcher::from_kind(kind));
+                notify_success(
+                    t_args(
+                        "manage.onboarding.launcher.located",
+                        &[("launcher", kind.display_name())],
+                    ),
+                    window,
+                    cx,
+                );
+                cx.notify();
+            }
+            None => notify_error(
+                t("manage.onboarding.launcher.locate_not_found"),
+                &anyhow::anyhow!(""),
+                window,
+                cx,
+            ),
+        }) {
+            tracing::debug!("view dropped before launcher folder probe finished: {e:#}");
+        }
     })
     .detach();
 }
@@ -245,6 +283,7 @@ impl Imports {
         }
     }
 
+    #[cfg(test)]
     pub fn state(&self, launcher: Launcher) -> Option<&ImportState> {
         self.entries
             .iter()
@@ -278,31 +317,10 @@ impl Imports {
     }
 }
 
-/// The button, or the result, of one import. `run` starts it.
-pub fn import_status(
-    launcher: Launcher,
-    state: &ImportState,
-    run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    import_status_styled(launcher, state, true, run, cx)
-}
-
-/// Compact non-primary capsule variant of [`import_status`] for regions that
-/// already own a single `.primary()` CTA (onboarding and Getting started).
+/// Compact non-primary capsule for one launcher import (Getting started).
 pub fn import_status_tonal(
     launcher: Launcher,
     state: &ImportState,
-    run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    import_status_styled(launcher, state, false, run, cx)
-}
-
-fn import_status_styled(
-    launcher: Launcher,
-    state: &ImportState,
-    primary_cta: bool,
     run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
@@ -314,22 +332,19 @@ fn import_status_styled(
                 Launcher::Heroic => t("manage.onboarding.import.run"),
                 _ => t_args("manage.onboarding.launcher.run", &[("launcher", name)]),
             };
-            Button::new(SharedString::from(format!("import-{id}")))
-                .debug_selector(move || format!("import-{id}"))
-                .small()
-                .rounded(PILL)
-                .map(|b| {
-                    if primary_cta {
-                        b.primary()
-                    } else {
-                        tonal_accent(b, c.secondary, cx)
-                    }
-                })
-                .icon(IconName::Import)
-                .label(label)
-                .loading(matches!(state, ImportState::Running))
-                .on_click(move |_, window, cx| run(window, cx))
-                .into_any_element()
+            tonal_accent(
+                Button::new(SharedString::from(format!("import-{id}")))
+                    .debug_selector(move || format!("import-{id}"))
+                    .small()
+                    .rounded(PILL),
+                c.secondary,
+                cx,
+            )
+            .icon(IconName::Import)
+            .label(label)
+            .loading(matches!(state, ImportState::Running))
+            .on_click(move |_, window, cx| run(window, cx))
+            .into_any_element()
         }
         ImportState::Done(ImportOutcome::Heroic(summary)) => {
             let lines = import_summary_lines(summary);

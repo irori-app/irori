@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Oyunlarınızı burada görmek için Epic Games, GOG, Amazon Games ya da ZOOM’da oturum açın veya bir mağazadan olmayan bir oyun ekleyin.",
   "library.empty.no_stores_title": "Bağlı mağaza yok",
   "library.empty.title": "Kütüphaneniz boş",
+  "library.empty.sources_hint": "Bir başlatıcıdan içe aktarın, bir mağazaya giriş yapın veya bir klasörden oyun ekleyin.",
   "library.error.add_shortcut": "{title} için kısayollar eklenemedi",
   "library.error.add_to_steam": "{title} Steam’e eklenemedi",
   "library.error.remove_from_steam": "{title} Steam'den kaldırılamadı",

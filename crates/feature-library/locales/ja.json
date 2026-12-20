@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Epic Games、GOG、Amazon Games、ZOOM にログインするとここにゲームが表示されます。ストア以外のゲームを追加することもできます。",
   "library.empty.no_stores_title": "接続されたストアはありません",
   "library.empty.title": "ライブラリは空です",
+  "library.empty.sources_hint": "ランチャーからインポートするか、ストアにサインイン、またはフォルダーからゲームを追加します。",
   "library.error.add_shortcut": "{title} のショートカットを追加できませんでした",
   "library.error.add_to_steam": "{title} を Steam に追加できませんでした",
   "library.error.remove_from_steam": "{title} を Steam から削除できませんでした",

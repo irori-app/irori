@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Epic Games, GOG, Amazon Games 또는 ZOOM에 로그인하면 여기에 게임이 표시됩니다. 스토어에 없는 게임을 추가할 수도 있습니다.",
   "library.empty.no_stores_title": "연결된 스토어 없음",
   "library.empty.title": "라이브러리가 비어 있습니다",
+  "library.empty.sources_hint": "런처에서 가져오거나, 스토어에 로그인하거나, 폴더에서 게임을 추가하세요.",
   "library.error.add_shortcut": "{title} 바로가기를 추가하지 못했습니다",
   "library.error.add_to_steam": "{title}을(를) Steam에 추가하지 못했습니다",
   "library.error.remove_from_steam": "{title}을(를) Steam에서 제거하지 못했습니다",

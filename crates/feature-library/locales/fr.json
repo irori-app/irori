@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Connectez-vous à Epic Games, GOG, Amazon Games ou ZOOM pour voir vos jeux ici, ou ajoutez un jeu qui ne provient pas d’une boutique.",
   "library.empty.no_stores_title": "Aucune boutique connectée",
   "library.empty.title": "Votre bibliothèque est vide",
+  "library.empty.sources_hint": "Importez depuis un lanceur, connectez-vous à une boutique ou ajoutez des jeux depuis un dossier.",
   "library.error.add_shortcut": "Impossible d’ajouter les raccourcis de {title}",
   "library.error.add_to_steam": "Impossible d’ajouter {title} à Steam",
   "library.error.remove_from_steam": "Impossible de retirer {title} de Steam",

@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Entre na Epic Games, GOG, Amazon Games ou ZOOM para ver seus jogos aqui, ou adicione um jogo que não seja de uma loja.",
   "library.empty.no_stores_title": "Nenhuma loja conectada",
   "library.empty.title": "Sua biblioteca está vazia",
+  "library.empty.sources_hint": "Importe de um launcher, entre em uma loja ou adicione jogos de uma pasta.",
   "library.error.add_shortcut": "Não foi possível adicionar atalhos para {title}",
   "library.error.add_to_steam": "Não foi possível adicionar {title} à Steam",
   "library.error.remove_from_steam": "Não foi possível remover {title} do Steam",

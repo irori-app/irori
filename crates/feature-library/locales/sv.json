@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Logga in på Epic Games, GOG, Amazon Games eller ZOOM för att se dina spel här, eller lägg till ett spel som inte kommer från en butik.",
   "library.empty.no_stores_title": "Inga butiker anslutna",
   "library.empty.title": "Ditt bibliotek är tomt",
+  "library.empty.sources_hint": "Importera från en startare, logga in i en butik eller lägg till spel från en mapp.",
   "library.error.add_shortcut": "Det gick inte att skapa genvägar för {title}",
   "library.error.add_to_steam": "Det gick inte att lägga till {title} i Steam",
   "library.error.remove_from_steam": "Det gick inte att ta bort {title} från Steam",

@@ -9,6 +9,8 @@ pub(crate) mod found;
 pub(crate) mod hub;
 mod hub_badge;
 pub(crate) mod launchers;
+mod source_cards;
+mod source_state;
 mod sources;
 
 use std::collections::BTreeSet;
@@ -25,11 +27,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    PathPromptOptions, Pixels, Rems, Render, SharedString, Styled as _, Subscription, Window, div,
-    px, rems,
+    Pixels, Rems, Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_core::{LauncherPaths, Paths, Runner, json_store};
 use irori_ui::components::{BrandMark, BrandWordmark};
+use irori_ui::focus_zones::{ZoneSlot, register_zone};
 #[cfg(test)]
 use irori_ui::hooks::ImportSummary;
 use irori_ui::i18n::{LANGUAGES, Language, t, t_args};
@@ -222,6 +224,8 @@ pub struct OnboardingView {
     pub(super) steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
     /// Addable ROM systems detected in common folders.
     pub(super) rom_systems: usize,
+    /// Installed emulator engines detected on this computer.
+    pub(super) installed_engines: usize,
     pub(super) install_path: String,
     pub(super) drives: Vec<DriveChoice>,
     pub(super) language: Entity<LanguageSelect>,
@@ -245,20 +249,25 @@ impl OnboardingView {
         this.probe_launchers(window, cx);
         let b = backend(cx);
         let probe = irori_ui::run(cx, async move {
+            let statuses = b.engine_statuses().await;
+            let installed_engines = statuses.iter().filter(|s| s.is_installed()).count();
             let rom_systems = b.rom_sources().await.1.add.len();
             let drives = b
                 .spawn_blocking(move || folder::probe_drives(default_path))
                 .await
                 .unwrap_or_default();
-            Ok((rom_systems, drives))
+            Ok((rom_systems, installed_engines, drives))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let (rom_systems, drives) = probe.await.unwrap_or_default();
-            let _ = this.update(cx, |this, cx| {
+            let (rom_systems, installed_engines, drives) = probe.await.unwrap_or_default();
+            if let Err(e) = this.update(cx, |this, cx| {
                 this.rom_systems = rom_systems;
+                this.installed_engines = installed_engines;
                 this.drives = drives;
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("onboarding view dropped before startup probe finished: {e:#}");
+            }
         })
         .detach();
         this
@@ -345,6 +354,7 @@ impl OnboardingView {
             disconnecting_all: false,
             steam_ops,
             rom_systems: 0,
+            installed_engines: 0,
             install_path: app_snapshot.default_install_path.clone(),
             drives: Vec::new(),
             language,
@@ -496,54 +506,7 @@ impl OnboardingView {
     }
 
     pub(super) fn locate_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("manage.onboarding.launcher.locate_prompt")),
-        });
-        let b = backend(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(folder) = paths.into_iter().next() else {
-                return;
-            };
-            let identified = b
-                .spawn_blocking(move || irori_extras::launchers_detect::identify_folder(&folder))
-                .await
-                .ok()
-                .flatten();
-            let _ = this.update_in(cx, |this, window, cx| match identified {
-                Some((kind, resolved)) => {
-                    let id = kind.id();
-                    let resolved_str = resolved.to_string_lossy().into_owned();
-                    backend_op(cx, move |b| {
-                        b.settings.update_app(|s| {
-                            s.launcher_paths.set_for_id(id, Some(resolved_str.clone()));
-                        });
-                    });
-                    this.launchers.insert_detected(Launcher::from_kind(kind));
-                    notify_success(
-                        t_args(
-                            "manage.onboarding.launcher.located",
-                            &[("launcher", kind.display_name())],
-                        ),
-                        window,
-                        cx,
-                    );
-                    cx.notify();
-                }
-                None => notify_error(
-                    t("manage.onboarding.launcher.locate_not_found"),
-                    &anyhow::anyhow!(""),
-                    window,
-                    cx,
-                ),
-            });
-        })
-        .detach();
+        launchers::spawn_locate_launcher(|v: &mut Self| &mut v.launchers, window, cx);
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -606,6 +569,7 @@ pub(super) fn max_body_height(visible_height: Pixels, rem: Pixels) -> Pixels {
 
 impl Render for OnboardingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        register_zone(ZoneSlot::Content, &self.focus, window, cx);
         let step = self.step();
         let content = match step {
             OnboardingStep::Sources => self.render_sources(window, cx),
@@ -618,10 +582,10 @@ impl Render for OnboardingView {
             _ => t("manage.onboarding.continue"),
         };
         let top_bar = self.render_top_bar(cx);
-        let connected_count = self.connected_source_labels().len();
+        let signed_in_count = self.stores.iter().filter(|s| store_is_signed_in(s)).count();
         let footer_connected: Option<SharedString> = (step == OnboardingStep::Sources
-            && connected_count > 0)
-            .then(|| match connected_count {
+            && signed_in_count > 0)
+            .then(|| match signed_in_count {
                 1 => t("manage.onboarding.sources.connected_one"),
                 n => t_args(
                     "manage.onboarding.sources.connected_other",
@@ -644,7 +608,7 @@ impl Render for OnboardingView {
             .id(("onboarding-body-scroll", self.ix))
             .size_full()
             .overflow_y_scrollbar()
-            .child(v_flex().p_5().gap_3p5().child(content));
+            .child(v_flex().p_6().gap_4().child(content));
         div()
             .id("onboarding")
             .track_focus(&self.focus)
@@ -661,14 +625,14 @@ impl Render for OnboardingView {
                     .h(content_h)
                     .flex()
                     .justify_center()
-                    .items_start()
+                    .items_center()
                     .child(
                         v_flex()
                             .w_full()
-                            .max_w(rems(56.))
+                            .max_w(rems(68.))
                             .px_6()
                             .py_4()
-                            .gap_3()
+                            .gap_3p5()
                             .child(top_bar)
                             .child(
                                 // Keep `max_h` outside `overflow_y_scrollbar()` and keep `surface_box`

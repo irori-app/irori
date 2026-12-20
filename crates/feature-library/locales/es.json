@@ -282,6 +282,7 @@
   "library.empty.no_stores_description": "Inicia sesión en Epic Games, GOG, Amazon Games o ZOOM para ver aquí tus juegos, o añade un juego que no sea de una tienda.",
   "library.empty.no_stores_title": "No hay tiendas conectadas",
   "library.empty.title": "Tu biblioteca está vacía",
+  "library.empty.sources_hint": "Importa desde un launcher, inicia sesión en una tienda o añade juegos desde una carpeta.",
   "library.error.add_shortcut": "No se pudieron añadir accesos directos para {title}",
   "library.error.add_to_steam": "No se pudo añadir {title} a Steam",
   "library.error.remove_from_steam": "No se pudo quitar {title} de Steam",
