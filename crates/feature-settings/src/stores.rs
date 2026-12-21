@@ -82,7 +82,9 @@ pub(crate) fn test_steam_port(store: Arc<irori_steam::SteamStore>) -> Arc<dyn St
                 .set_launch_options(app_name, line)
                 .await
                 .map_err(|e| {
-                    if e.downcast_ref::<irori_steam::SteamRunning>().is_some() {
+                    if e.chain()
+                        .any(|cause| cause.downcast_ref::<irori_steam::SteamRunning>().is_some())
+                    {
                         anyhow::Error::new(SteamRunning)
                     } else {
                         e

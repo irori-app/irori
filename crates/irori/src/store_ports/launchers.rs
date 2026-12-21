@@ -203,6 +203,10 @@ mod tests {
     #[test]
     fn launcher_kind_and_sign_in_conversions_round_trip() {
         assert_eq!(
+            irori_ui::store_ports::launchers::XBOX_APP,
+            irori_launchers::XBOX_APP
+        );
+        assert_eq!(
             LauncherKind::ALL.len(),
             irori_launchers::LauncherKind::ALL.len()
         );

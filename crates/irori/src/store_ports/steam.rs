@@ -505,5 +505,47 @@ mod tests {
         assert!(api_input.contains("76561197960265729"));
         assert!(port.web_login_input("{}").is_err());
         assert!(port.aurelia_logout(None).await.is_err());
+        assert!(
+            port.aurelia_login_qr(None, Box::new(|_| {}), CancellationToken::new())
+                .await
+                .is_err()
+        );
+
+        // Constant and helper parity with `irori_steam`.
+        assert_eq!(
+            irori_ui::store_ports::steam::STEAM_LOGIN_URL,
+            irori_steam::signin::STEAM_LOGIN_URL
+        );
+        assert_eq!(
+            irori_ui::store_ports::steam::STEAM_API_KEY_URL,
+            irori_steam::signin::STEAM_API_KEY_URL
+        );
+        assert_eq!(
+            irori_ui::store_ports::steam::STEAM_PRIVACY_URL,
+            irori_steam::signin::STEAM_PRIVACY_URL
+        );
+        for raw in [
+            "76561197960265729",
+            "https://steamcommunity.com/profiles/76561197960265729/",
+            "12345",
+        ] {
+            assert_eq!(
+                irori_ui::store_ports::steam::parse_steamid_input(raw).ok(),
+                irori_steam::signin::parse_steamid_input(raw).ok()
+            );
+        }
+        for key in ["0123456789abcdef0123456789ABCDEF", "too-short"] {
+            assert_eq!(
+                irori_ui::store_ports::steam::validate_api_key(key).ok(),
+                irori_steam::signin::validate_api_key(key).ok()
+            );
+        }
+        let wine_bin = std::path::Path::new(
+            "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine",
+        );
+        assert_eq!(
+            irori_ui::store_ports::steam::runtime_display_name(wine_bin),
+            irori_steam::bottle::runtime_display_name(wine_bin)
+        );
     }
 }

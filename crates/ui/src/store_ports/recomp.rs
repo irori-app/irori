@@ -270,8 +270,8 @@ fn non_empty(s: Option<&str>) -> Option<&str> {
 
 impl CatalogEntry {
     pub fn repo_url(&self) -> Option<String> {
-        if let Some(url) = &self.repo_url {
-            return Some(url.clone());
+        if let Some(url) = non_empty(self.repo_url.as_deref()) {
+            return Some(url.to_owned());
         }
         if let Some(gl) = non_empty(self.gitlab.as_deref()) {
             return Some(format!("https://gitlab.com/{}", gl.trim_start_matches('/')));
@@ -448,6 +448,17 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(empty_server.repo_url(), None);
+
+        // Regression test: whitespace-only precomputed `repo_url` must fall through cleanly.
+        let blank_precomputed = CatalogEntry {
+            repo_url: Some("   ".into()),
+            repo: Some("owner/project".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            blank_precomputed.repo_url().as_deref(),
+            Some("https://github.com/owner/project")
+        );
     }
 
     #[test]

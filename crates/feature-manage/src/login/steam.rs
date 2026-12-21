@@ -194,7 +194,12 @@ impl SteamSignInView {
                     Ok(WindowOutcome::SignedIn(payload)) => {
                         this.web_window = WebWindow::Idle;
                         match crate::steam_library::steam_store(cx)
-                            .ok_or_else(|| anyhow::anyhow!("Steam is not available"))
+                            .ok_or_else(|| {
+                                anyhow::anyhow!(t_args(
+                                    "manage.login.not_in_build",
+                                    &[("store", "Steam")],
+                                ))
+                            })
                             .and_then(|s| s.web_login_input(&payload))
                         {
                             Ok(input) => cx.emit(SteamSignedIn(input)),
@@ -240,7 +245,7 @@ impl SteamSignInView {
             }
         };
         let Some(steam) = crate::steam_library::steam_store(cx) else {
-            self.error = Some(SharedString::from("Steam is not available"));
+            self.error = Some(t_args("manage.login.not_in_build", &[("store", "Steam")]));
             cx.notify();
             return;
         };

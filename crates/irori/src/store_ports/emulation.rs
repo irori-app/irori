@@ -475,10 +475,30 @@ mod tests {
         let port = new(store);
 
         assert!(!port.has_games());
+        assert_eq!(
+            irori_ui::store_ports::emulation::RETRO_SLOT,
+            irori_emulation::retro::SLOT
+        );
+        assert!(port.scan_report().is_empty());
         assert_eq!(port.launchbox_status(), LaunchBoxStatus::Missing);
         assert!(!port.romm_status().connected);
         assert_eq!(port.parse_rom_title("Super Metroid (USA)"), "Super Metroid");
         assert!(!port.has_dos_program(dir.path()));
+
+        let rom_dir = dir.path().join("snes");
+        let rom_file = rom_dir.join("Super Metroid (USA).sfc");
+        touch(&rom_file, b"ROMDATA");
+        let preview = port.scan_folder_preview(&rom_dir);
+        assert_eq!(preview.len(), 1);
+        assert_eq!(preview[0].title, "Super Metroid");
+        assert_eq!(preview[0].system, "snes");
+        assert_eq!(preview[0].path, rom_file);
+        let added = port
+            .add_game(&rom_file, Some("snes"), Some("Super Metroid".into()))
+            .await
+            .unwrap();
+        assert_eq!(added.runner, irori_core::Runner::Emulation);
+        assert!(port.has_games());
 
         let login_json = port.retro_login_input("alice", "0123456789abcdef0123456789abcdef");
         assert!(login_json.contains("\"alice\""));

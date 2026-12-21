@@ -467,5 +467,26 @@ mod tests {
         assert_eq!(converted.title, "Doom");
         assert_eq!(converted.alt_titles, vec!["DOOM (1993)"]);
         assert_eq!(converted.install_path, pc_game.install_path);
+
+        assert_eq!(
+            irori_ui::store_ports::recomp::DEFAULT_CATALOG_URL,
+            irori_recomp::catalog::catalog_url(
+                &irori_recomp::Layout {
+                    config: dir.path().join("config"),
+                    cache: dir.path().join("cache"),
+                    data: dir.path().join("data"),
+                    catalog_url: None,
+                    github_api_base: None,
+                },
+                ""
+            )
+        );
+        let sample_path = std::path::Path::new("/games/mario.z64");
+        for uses_wine in [false, true] {
+            assert_eq!(
+                irori_ui::store_ports::recomp::format_path_for_target(sample_path, uses_wine),
+                irori_recomp::launch::format_path_for_target(sample_path, uses_wine)
+            );
+        }
     }
 }

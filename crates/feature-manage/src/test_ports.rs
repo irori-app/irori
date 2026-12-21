@@ -27,7 +27,7 @@ use irori_ui::store_ports::steam::{
     AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryError,
     ClientLibraryMode, ClientLibraryState, DetectedBottle, FriendLink, FriendState, Friends,
     LaunchOptionsState, SteamCollectionPreview, SteamCollectionsInfo, SteamFriend,
-    SteamHiddenGames, SteamPort,
+    SteamHiddenGames, SteamPort, SteamRunning,
 };
 
 struct TestSteam(Arc<SteamStore>);
@@ -53,7 +53,10 @@ fn from_store_mode(mode: irori_steam::ClientLibraryMode) -> ClientLibraryMode {
 }
 
 fn map_client_library_error(err: anyhow::Error) -> anyhow::Error {
-    if let Some(e) = err.downcast_ref::<irori_steam::ClientLibraryError>() {
+    if let Some(e) = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<irori_steam::ClientLibraryError>())
+    {
         let mapped = match e {
             irori_steam::ClientLibraryError::NotRunning => ClientLibraryError::NotRunning,
             irori_steam::ClientLibraryError::DebuggingOff { millennium } => {
@@ -84,7 +87,18 @@ impl SteamPort for TestSteam {
         })
     }
     async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()> {
-        self.0.set_launch_options(app_name, line).await
+        self.0
+            .set_launch_options(app_name, line)
+            .await
+            .map_err(|e| {
+                if e.chain()
+                    .any(|cause| cause.downcast_ref::<irori_steam::SteamRunning>().is_some())
+                {
+                    anyhow::Error::new(SteamRunning)
+                } else {
+                    e
+                }
+            })
     }
     async fn close_steam(&self) -> Result<()> {
         self.0.close_steam().await

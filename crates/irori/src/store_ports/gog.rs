@@ -36,8 +36,15 @@ impl GogToolsPort for GogToolsPortImpl {
 
     async fn saved_cyberpunk_config(&self, app_name: &str) -> CyberpunkConfig {
         let path = self.0.store_for(app_name).paths().installed_file();
-        let Ok(bytes) = tokio::fs::read(&path).await else {
-            return CyberpunkConfig::default();
+        let bytes = match tokio::fs::read(&path).await {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return CyberpunkConfig::default();
+            }
+            Err(e) => {
+                tracing::warn!("reading GOG installed.json at {}: {e}", path.display());
+                return CyberpunkConfig::default();
+            }
         };
         let value = match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) => v,
@@ -180,6 +187,20 @@ mod tests {
         assert_eq!(
             port.saved_cyberpunk_config("1423049311").await,
             CyberpunkConfig::default()
+        );
+
+        // Unreadable installed.json (e.g. directory in place of file) -> default without panic.
+        std::fs::remove_file(&installed_path).unwrap();
+        std::fs::create_dir_all(&installed_path).unwrap();
+        assert_eq!(
+            port.saved_cyberpunk_config("1423049311").await,
+            CyberpunkConfig::default()
+        );
+
+        // Reading Cyberpunk mods from an installed directory without a `mods/` folder returns empty.
+        assert_eq!(
+            port.cyberpunk_mods("1423049311").await.unwrap(),
+            Vec::<String>::new()
         );
     }
 
