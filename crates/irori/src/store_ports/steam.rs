@@ -40,7 +40,10 @@ fn from_store_mode(mode: irori_steam::ClientLibraryMode) -> ClientLibraryMode {
 }
 
 fn map_client_library_error(err: anyhow::Error) -> anyhow::Error {
-    if let Some(e) = err.downcast_ref::<irori_steam::ClientLibraryError>() {
+    if let Some(e) = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<irori_steam::ClientLibraryError>())
+    {
         let mapped = match e {
             irori_steam::ClientLibraryError::NotRunning => ClientLibraryError::NotRunning,
             irori_steam::ClientLibraryError::DebuggingOff { millennium } => {
@@ -58,6 +61,17 @@ fn map_client_library_error(err: anyhow::Error) -> anyhow::Error {
         return anyhow::Error::new(mapped);
     }
     err
+}
+
+fn map_steam_running_error(err: anyhow::Error) -> anyhow::Error {
+    if err
+        .chain()
+        .any(|cause| cause.downcast_ref::<irori_steam::SteamRunning>().is_some())
+    {
+        anyhow::Error::new(SteamRunning)
+    } else {
+        err
+    }
 }
 
 fn from_store_link(link: irori_steam::FriendLink) -> FriendLink {
@@ -119,13 +133,7 @@ impl SteamPort for SteamPortImpl {
         self.0
             .set_launch_options(app_name, line)
             .await
-            .map_err(|e| {
-                if e.downcast_ref::<irori_steam::SteamRunning>().is_some() {
-                    anyhow::Error::new(SteamRunning)
-                } else {
-                    e
-                }
-            })
+            .map_err(map_steam_running_error)
     }
 
     async fn close_steam(&self) -> Result<()> {
@@ -358,5 +366,144 @@ impl SteamPort for SteamPortImpl {
 
     async fn kill_mac_bottle(&self) -> Result<()> {
         self.0.kill_mac_bottle().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, SocketAddrV4};
+
+    use super::*;
+
+    #[test]
+    fn error_mappers_preserve_typed_errors_across_context_chains() {
+        let cases = [
+            (
+                irori_steam::ClientLibraryError::NotRunning,
+                ClientLibraryError::NotRunning,
+            ),
+            (
+                irori_steam::ClientLibraryError::DebuggingOff { millennium: false },
+                ClientLibraryError::DebuggingOff { millennium: false },
+            ),
+            (
+                irori_steam::ClientLibraryError::DebuggingOff { millennium: true },
+                ClientLibraryError::DebuggingOff { millennium: true },
+            ),
+            (
+                irori_steam::ClientLibraryError::NotSteam { port: 8080 },
+                ClientLibraryError::NotSteam { port: 8080 },
+            ),
+            (
+                irori_steam::ClientLibraryError::Starting,
+                ClientLibraryError::Starting,
+            ),
+            (
+                irori_steam::ClientLibraryError::Unsupported,
+                ClientLibraryError::Unsupported,
+            ),
+            (
+                irori_steam::ClientLibraryError::SteamSession,
+                ClientLibraryError::SteamSession,
+            ),
+        ];
+
+        for (src, expected) in cases {
+            let wrapped = anyhow::Error::new(src).context("reading steam client");
+            let mapped = map_client_library_error(wrapped);
+            assert_eq!(mapped.downcast_ref::<ClientLibraryError>(), Some(&expected));
+        }
+
+        let other = anyhow::anyhow!("unrelated steam error");
+        let passed = map_client_library_error(other);
+        assert!(passed.downcast_ref::<ClientLibraryError>().is_none());
+        assert!(format!("{passed:#}").contains("unrelated steam error"));
+
+        let running = anyhow::Error::new(irori_steam::SteamRunning).context("saving launch opts");
+        let mapped_running = map_steam_running_error(running);
+        assert!(mapped_running.downcast_ref::<SteamRunning>().is_some());
+
+        let non_running = map_steam_running_error(anyhow::anyhow!("io error"));
+        assert!(non_running.downcast_ref::<SteamRunning>().is_none());
+    }
+
+    #[test]
+    fn enum_round_trips_preserve_all_variants() {
+        for mode in [
+            ClientLibraryMode::Off,
+            ClientLibraryMode::Once,
+            ClientLibraryMode::Keep,
+        ] {
+            assert_eq!(from_store_mode(to_store_mode(mode)), mode);
+        }
+
+        let links = [
+            FriendLink::FriendsList,
+            FriendLink::Message(76561197960265729),
+            FriendLink::JoinLobby {
+                app: 620,
+                lobby: 99,
+                friend: 76561197960265729,
+            },
+            FriendLink::Connect(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 27015)),
+        ];
+        for link in links {
+            assert_eq!(from_store_link(to_store_link(link)), link);
+        }
+
+        let sessions = [
+            AureliaSessionState::Unknown,
+            AureliaSessionState::LoggedOut,
+            AureliaSessionState::LoggedIn {
+                account: Some("alice".into()),
+                steam_id: Some(76561197960265729),
+            },
+            AureliaSessionState::Offline,
+        ];
+        for session in sessions {
+            assert_eq!(
+                from_store_session(to_store_session(session.clone())),
+                session
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn steam_port_offline_state_and_aurelia_session_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let steam_dir = dir.path().join("steam");
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&steam_dir).unwrap();
+        let store = SteamStore::with_layout(
+            irori_core::EventBus::new(),
+            Arc::new(|| Arc::new(AppSettings::default())),
+            steam_dir.clone(),
+            &data_dir,
+            Default::default(),
+        );
+        let port = new(store);
+
+        assert!(!port.has_account());
+        assert_eq!(port.steam_dir_path(), steam_dir);
+        assert_eq!(port.client_library_state().mode, ClientLibraryMode::Off);
+        assert!(!port.hidden_games().known);
+        assert!(!port.collections_info().known);
+        assert!(!port.has_aurelia_client());
+
+        assert_eq!(port.aurelia_session(), AureliaSessionState::Unknown);
+        let logged_in = AureliaSessionState::LoggedIn {
+            account: Some("player".into()),
+            steam_id: Some(76561197960265729),
+        };
+        port.set_aurelia_session(logged_in.clone());
+        assert_eq!(port.aurelia_session(), logged_in);
+        port.mark_aurelia_logged_out();
+        assert_eq!(port.aurelia_session(), AureliaSessionState::LoggedOut);
+
+        let api_input =
+            port.api_key_login_input(76561197960265729, "0123456789abcdef0123456789abcdef");
+        assert!(api_input.contains("76561197960265729"));
+        assert!(port.web_login_input("{}").is_err());
+        assert!(port.aurelia_logout(None).await.is_err());
     }
 }

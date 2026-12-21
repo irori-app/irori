@@ -47,3 +47,49 @@ pub fn install(cx: &mut App) {
         irori_ui::store_ports::install_sideload_port(Some(sideload::new(store.clone())), cx);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+
+    #[cfg(feature = "store-epic")]
+    pub(in crate::store_ports) fn ensure_test_paths() -> &'static std::path::Path {
+        use std::sync::OnceLock;
+        static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+        let dir = ROOT.get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("create temp test paths dir");
+            let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+            tmp
+        });
+        dir.path()
+    }
+
+    #[gpui_kit::test]
+    fn ports_default_to_none_and_can_be_installed_and_cleared(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let sideload_store = irori_sideload::SideloadStore::with_config_dir(
+            irori_core::EventBus::new(),
+            std::sync::Arc::new(|| std::sync::Arc::new(irori_core::AppSettings::default())),
+            dir.path().join("sideload"),
+        );
+        cx.update(|cx| {
+            assert!(irori_ui::store_ports::epic_port(cx).is_none());
+            assert!(irori_ui::store_ports::gog_port(cx).is_none());
+            assert!(irori_ui::store_ports::launchers_port(cx).is_none());
+            assert!(irori_ui::store_ports::steam_port(cx).is_none());
+            assert!(irori_ui::store_ports::recomp_port(cx).is_none());
+            assert!(irori_ui::store_ports::emulation_port(cx).is_none());
+            assert!(irori_ui::store_ports::sideload_port(cx).is_none());
+
+            irori_ui::store_ports::install_sideload_port(
+                Some(sideload::new(sideload_store.clone())),
+                cx,
+            );
+            assert!(irori_ui::store_ports::sideload_port(cx).is_some());
+
+            irori_ui::store_ports::install_sideload_port(None, cx);
+            assert!(irori_ui::store_ports::sideload_port(cx).is_none());
+        });
+    }
+}
