@@ -1,8 +1,10 @@
-//! Unified 4-tab Left Irori Sidebar model (Menu, Performance, Audio, Controllers).
+//! Unified 5-tab Right Quick Access sidebar model (`Menu`, `Performance`,
+//! `Audio`, `Controllers`, `System`).
 
 pub(crate) mod actions;
 pub(crate) mod media;
 pub(crate) mod rows;
+mod sections;
 pub(crate) mod view;
 
 use gpui_kit::SharedString;
@@ -17,7 +19,7 @@ use irori_ui::i18n::t;
 use crate::model::MenuItem;
 use crate::view::row_helpers::{cycle_slice, slice_index};
 
-/// Tabs in the unified left Irori sidebar, switched with LB / RB.
+/// Tabs in the unified Quick Access sidebar, switched with LB / RB.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum QuickTab {
     #[default]
@@ -25,14 +27,16 @@ pub(crate) enum QuickTab {
     Performance,
     Audio,
     Controllers,
+    System,
 }
 
 impl QuickTab {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Menu,
         Self::Performance,
         Self::Audio,
         Self::Controllers,
+        Self::System,
     ];
 
     pub(crate) fn step(self, delta: isize) -> Self {
@@ -45,6 +49,7 @@ impl QuickTab {
             Self::Performance => "bigpicture.quick.tab.performance",
             Self::Audio => "bigpicture.quick.tab.audio",
             Self::Controllers => "bigpicture.quick.tab.controllers",
+            Self::System => "bigpicture.quick.tab.system",
         })
     }
 
@@ -54,6 +59,7 @@ impl QuickTab {
             Self::Performance => IconName::Gauge,
             Self::Audio => IconName::Volume2,
             Self::Controllers => IconName::Gamepad2,
+            Self::System => IconName::SlidersHorizontal,
         }
     }
 }
@@ -90,10 +96,34 @@ pub(crate) enum QuickRow {
     DisconnectController(String, String),
     ResumeGame(GameId),
     StopGame(GameId),
+    /// Open external window discovered on the host desktop/session.
+    OpenWindowRow(irori_services::game_window::OpenWindow),
+    /// Open the Compose & Send in-game OSK while a game is running.
+    OpenGameOsk,
+    /// Save a replay clip while a game runs (shown in Steam Game Mode).
+    SaveClip,
+    /// Mark a moment in the running game (shown in Steam Game Mode).
+    MarkMoment,
+    /// System tab: unlock deferred OS keyring when logins are unreadable.
+    UnlockKeyring,
+    /// System tab: adjust built-in panel brightness (Linux backlight only).
+    Brightness,
+    /// System tab: open 10-foot Wi-Fi sheet.
+    OpenWifi,
+    /// System tab: open 10-foot Bluetooth sheet.
+    OpenBluetooth,
+    /// System tab: open 10-foot Display selector sheet.
+    OpenDisplay,
+    /// Activity tab: pause or resume active downloads.
     ToggleDownloads,
     RefreshLibrary,
 }
 
+impl QuickRow {
+    pub(crate) fn has_value(&self) -> bool {
+        matches!(self, Self::Brightness)
+    }
+}
 pub(crate) const BG_FPS_CAPS: [u32; 4] = [0, 10, 15, 30];
 pub(crate) const NAV_SOUNDS_ALL: [NavSounds; 3] =
     [NavSounds::Off, NavSounds::Soft, NavSounds::Classic];
@@ -218,8 +248,9 @@ mod tests {
     #[test]
     fn quick_tab_steps_around_in_both_directions() {
         assert_eq!(QuickTab::Menu.step(1), QuickTab::Performance);
-        assert_eq!(QuickTab::Menu.step(-1), QuickTab::Controllers);
-        assert_eq!(QuickTab::Controllers.step(1), QuickTab::Menu);
+        assert_eq!(QuickTab::Menu.step(-1), QuickTab::System);
+        assert_eq!(QuickTab::Controllers.step(1), QuickTab::System);
+        assert_eq!(QuickTab::System.step(1), QuickTab::Menu);
     }
 
     #[test]

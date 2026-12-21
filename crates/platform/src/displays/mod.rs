@@ -30,6 +30,8 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+pub use windows::move_window_to_display;
+#[cfg(windows)]
 pub(crate) use windows::sdr_white_scale;
 
 use std::sync::Arc;
@@ -367,6 +369,17 @@ pub async fn probe() -> DisplayReport {
     }
 }
 
+/// Outcome of applying a preferred display choice from Big Picture's System tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayApplyOutcome {
+    /// Applied immediately to the active session/window.
+    AppliedLive,
+    /// Saved to `session.conf` (`IRORI_SESSION_OUTPUT`); takes effect on the
+    /// next `irori-session` start (used under `gamescope` where the DRM output
+    /// is fixed at compositor launch).
+    SavedForNextSession,
+}
+
 /// The displays, read once and kept until `refresh` asks again (a display
 /// plugged in, a mode changed).
 pub async fn cached_displays(refresh: bool) -> Arc<DisplayReport> {
@@ -377,6 +390,74 @@ pub async fn cached_displays(refresh: bool) -> Arc<DisplayReport> {
     let report = Arc::new(probe().await);
     *guard = Some(report.clone());
     report
+}
+
+/// Apply live compositor output switching on Linux (Hyprland, Sway, KDE Plasma)
+/// after persisting the preferred display.
+#[cfg(target_os = "linux")]
+pub async fn apply_linux_preferred_display(linux_connector: Option<&str>) -> DisplayApplyOutcome {
+    if irori_core::platform::in_gamescope_session() {
+        return DisplayApplyOutcome::SavedForNextSession;
+    }
+
+    if let Some(conn) =
+        linux_connector.filter(|c| irori_core::session_config::is_valid_output_name(c))
+    {
+        if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+            && let Some(hyprctl) = irori_core::host::find_program("hyprctl").await
+        {
+            let spec =
+                irori_core::host::command(irori_core::process::CommandSpec::new(&hyprctl).args([
+                    "dispatch",
+                    "movewindow",
+                    &format!("mon:{conn}"),
+                ]));
+            if irori_core::process::run(&spec, Default::default())
+                .await
+                .is_ok_and(|o| o.success())
+            {
+                return DisplayApplyOutcome::AppliedLive;
+            }
+        }
+
+        if std::env::var_os("SWAYSOCK").is_some()
+            && let Some(swaymsg) = irori_core::host::find_program("swaymsg").await
+        {
+            let move_spec =
+                irori_core::host::command(irori_core::process::CommandSpec::new(&swaymsg).args([
+                    "move",
+                    "container",
+                    "to",
+                    "output",
+                    conn,
+                ]));
+            if let Err(err) = irori_core::process::run(&move_spec, Default::default()).await {
+                tracing::debug!("swaymsg move container failed: {err:#}");
+            }
+            let focus_spec = irori_core::host::command(
+                irori_core::process::CommandSpec::new(&swaymsg).args(["focus", "output", conn]),
+            );
+            if let Err(err) = irori_core::process::run(&focus_spec, Default::default()).await {
+                tracing::debug!("swaymsg focus output failed: {err:#}");
+            }
+            return DisplayApplyOutcome::AppliedLive;
+        }
+
+        let is_kde = std::env::var("XDG_CURRENT_DESKTOP")
+            .ok()
+            .is_some_and(|v| v.split(':').any(|p| p.eq_ignore_ascii_case("kde")));
+        if is_kde && let Some(kscreen) = irori_core::host::find_program("kscreen-doctor").await {
+            let spec = irori_core::host::command(
+                irori_core::process::CommandSpec::new(kscreen)
+                    .arg(format!("output.{conn}.primary")),
+            );
+            if let Err(err) = irori_core::process::run(&spec, Default::default()).await {
+                tracing::debug!("kscreen-doctor primary switch failed: {err:#}");
+            }
+            return DisplayApplyOutcome::AppliedLive;
+        }
+    }
+    DisplayApplyOutcome::SavedForNextSession
 }
 
 #[cfg(test)]

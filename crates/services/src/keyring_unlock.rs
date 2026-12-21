@@ -30,6 +30,12 @@ fn logins_unlocked_notice() -> Notice {
 }
 
 impl Backend {
+    /// Whether any sealed login file failed to open because the OS keyring was
+    /// locked or unavailable at startup.
+    pub fn unreadable_logins(&self) -> bool {
+        irori_secrets::unreadable_logins()
+    }
+
     /// Retry reading the encryption key from the system keyring and reload
     /// store accounts and cached secret-backed API keys when the keyring unlocks.
     ///

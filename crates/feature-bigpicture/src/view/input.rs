@@ -138,13 +138,23 @@ impl BigPictureView {
     ) {
         if input == GamepadInput::Guide {
             if self.overlay.is_some() {
+                self.stop_bluetooth_discovery(cx);
+                self.system_hub.clear_wifi_prompt();
+                self.system_hub.confirm_close_window = None;
                 self.overlay = None;
                 self.file_picker = None;
                 self.transfer_sheet = None;
                 self.transfer_task = None;
+                self.picker = None;
+                self.hud_customizer = None;
                 cx.notify();
             } else if self.welcome.is_some() {
-                crate::exit_big_picture(cx);
+                if irori_core::platform::in_standalone_session() {
+                    self.finish_welcome(cx);
+                    self.open_menu(cx);
+                } else {
+                    crate::exit_big_picture(cx);
+                }
             } else {
                 self.open_menu(cx);
             }
@@ -291,8 +301,6 @@ impl BigPictureView {
             GamepadInput::Back => {
                 if !self.home_search.query.is_empty() || self.home_search.row_id.is_some() {
                     self.clear_home_search(window, cx);
-                } else {
-                    crate::exit_big_picture(cx);
                 }
                 return;
             }
@@ -513,6 +521,10 @@ impl BigPictureView {
     ) {
         match overlay {
             Overlay::PowerMenu { ix } => self.power_menu_input(ix, input, window, cx),
+            Overlay::DisplaySheet => self.display_sheet_input(input, window, cx),
+            Overlay::WifiSheet => self.wifi_sheet_input(input, window, cx),
+            Overlay::BluetoothSheet => self.bluetooth_sheet_input(input, window, cx),
+            Overlay::GameOsk => self.game_osk_input(input, window, cx),
             Overlay::Power { action, choice } => match two_choice_step(input, choice) {
                 Some(TwoChoice::Toggle(c)) => {
                     self.overlay = Some(Overlay::Power { action, choice: c })
@@ -590,10 +602,15 @@ impl BigPictureView {
                         } else {
                             -1
                         };
+                        self.system_hub.confirm_close_window = None;
                         self.quick_tab = self.quick_tab.step(step);
+                        if self.quick_tab == crate::quick_access::QuickTab::System {
+                            self.refresh_system_hub(cx);
+                        }
                         self.overlay = Some(Overlay::Menu { ix: 0 });
                     }
                     GamepadInput::Up | GamepadInput::Down => {
+                        self.system_hub.confirm_close_window = None;
                         let next = if input == GamepadInput::Up {
                             ix.saturating_sub(1)
                         } else {
@@ -601,12 +618,42 @@ impl BigPictureView {
                         };
                         self.overlay = Some(Overlay::Menu { ix: next });
                     }
-                    GamepadInput::Confirm | GamepadInput::Alt => {
+                    GamepadInput::Confirm => {
                         if let Some(row) = rows.get(ix).cloned() {
                             self.activate_quick_row(row, window, cx);
                         }
                     }
-                    GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
+                    GamepadInput::Alt => {
+                        if let Some(row) = rows.get(ix).cloned() {
+                            match row {
+                                crate::quick_access::QuickRow::OpenWindowRow(win) => {
+                                    // `X` arms; only `A` (Confirm) closes, changing fingers
+                                    // to avoid accidental double-tap dismissal.
+                                    self.system_hub.confirm_close_window = Some(win.id);
+                                }
+                                other => self.activate_quick_row(other, window, cx),
+                            }
+                        }
+                    }
+                    GamepadInput::Left | GamepadInput::Right => {
+                        if let Some(row) = rows.get(ix).cloned()
+                            && row.has_value()
+                        {
+                            let step = if input == GamepadInput::Right { 1 } else { -1 };
+                            self.change_quick_row(row, step, window, cx);
+                        }
+                    }
+                    GamepadInput::Back => {
+                        if self.system_hub.confirm_close_window.is_some() {
+                            self.system_hub.confirm_close_window = None;
+                        } else {
+                            self.overlay = None;
+                        }
+                    }
+                    GamepadInput::Menu => {
+                        self.system_hub.confirm_close_window = None;
+                        self.overlay = None;
+                    }
                     _ => {}
                 }
             }

@@ -15,6 +15,14 @@ pub(crate) trait Keyring: Send + Sync + 'static {
     /// The stored key; `None` when no entry exists yet.
     fn get(&self) -> Result<Option<String>>;
     fn set(&self, key: &str) -> Result<()>;
+
+    fn get_with_prompt(&self, _allow_prompt: bool) -> Result<Option<String>> {
+        self.get()
+    }
+
+    fn set_with_prompt(&self, key: &str, _allow_prompt: bool) -> Result<()> {
+        self.set(key)
+    }
 }
 
 enum KeyState {
@@ -54,23 +62,29 @@ impl Vault {
     /// The existing encryption key for reading a sealed file, or `None` when
     /// it isn't available. Never generates or overwrites a keyring entry.
     pub(crate) fn cipher_for_read(&self) -> Option<Aes256Gcm> {
-        self.read_cipher(false)
+        self.read_cipher(false, !crate::interactive_unlock_deferred())
     }
 
     /// Retry reading the existing key from the keyring after a previous locked
-    /// or failed attempt. Never generates or overwrites a keyring entry.
+    /// or failed attempt, allowing an interactive unlock prompt. Never
+    /// generates or overwrites a keyring entry.
     pub(crate) fn retry_for_read(&self) -> Option<Aes256Gcm> {
-        self.read_cipher(true)
+        self.read_cipher(true, true)
     }
 
-    fn read_cipher(&self, retry: bool) -> Option<Aes256Gcm> {
+    #[cfg(test)]
+    pub(crate) fn cipher_for_read_with_prompt(&self, allow_prompt: bool) -> Option<Aes256Gcm> {
+        self.read_cipher(false, allow_prompt)
+    }
+
+    fn read_cipher(&self, retry: bool, allow_prompt: bool) -> Option<Aes256Gcm> {
         let mut state = self.shared.state.lock().ok()?;
         match &*state {
             KeyState::Ready(cipher) => return Some((**cipher).clone()),
             KeyState::NoKey | KeyState::Unavailable if !retry => return None,
             KeyState::Idle | KeyState::NoKey | KeyState::Unavailable => {
                 *state = KeyState::Loading;
-                self.start_loading(false);
+                self.start_loading(false, allow_prompt);
             }
             KeyState::Loading => {}
         }
@@ -94,7 +108,7 @@ impl Vault {
             KeyState::Unavailable | KeyState::Loading => return None,
             KeyState::Idle | KeyState::NoKey => {
                 *state = KeyState::Loading;
-                self.start_loading(true);
+                self.start_loading(true, !crate::interactive_unlock_deferred());
             }
         }
         self.wait_ready(state)
@@ -112,7 +126,7 @@ impl Vault {
         }
     }
 
-    fn start_loading(&self, create: bool) {
+    fn start_loading(&self, create: bool, allow_prompt: bool) {
         let keyring = self.keyring.clone();
         let shared = self.shared.clone();
         let done = move |next| {
@@ -126,7 +140,7 @@ impl Vault {
             .name("irori-keyring".into())
             .spawn(move || {
                 let next = if create {
-                    match load_or_create(keyring.as_ref()) {
+                    match load_or_create(keyring.as_ref(), allow_prompt) {
                         Ok(cipher) => KeyState::Ready(Box::new(cipher)),
                         Err(e) => {
                             tracing::warn!("system keyring: {e:#}");
@@ -134,7 +148,7 @@ impl Vault {
                         }
                     }
                 } else {
-                    load_existing(keyring.as_ref())
+                    load_existing(keyring.as_ref(), allow_prompt)
                 };
                 finish(next);
             });
@@ -145,8 +159,8 @@ impl Vault {
     }
 }
 
-fn load_existing(keyring: &dyn Keyring) -> KeyState {
-    match keyring.get() {
+fn load_existing(keyring: &dyn Keyring, allow_prompt: bool) -> KeyState {
+    match keyring.get_with_prompt(allow_prompt) {
         Ok(Some(stored)) => match decode(&stored) {
             Some(cipher) => KeyState::Ready(Box::new(cipher)),
             None => {
@@ -164,16 +178,20 @@ fn load_existing(keyring: &dyn Keyring) -> KeyState {
     }
 }
 
-fn load_or_create(keyring: &dyn Keyring) -> Result<Aes256Gcm> {
-    if let Some(cipher) = keyring.get()?.as_deref().and_then(decode) {
+fn load_or_create(keyring: &dyn Keyring, allow_prompt: bool) -> Result<Aes256Gcm> {
+    if let Some(cipher) = keyring
+        .get_with_prompt(allow_prompt)?
+        .as_deref()
+        .and_then(decode)
+    {
         return Ok(cipher);
     }
     let key = Key::<Aes256Gcm>::generate();
-    keyring.set(&STANDARD.encode(key))?;
+    keyring.set_with_prompt(&STANDARD.encode(key), allow_prompt)?;
     // Another Irori process may have stored its own key at the same moment;
     // everyone has to end up using the one that stayed.
     keyring
-        .get()?
+        .get_with_prompt(allow_prompt)?
         .as_deref()
         .and_then(decode)
         .context("the keyring did not keep the key")
