@@ -30,6 +30,7 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 | --- | --- |
 | [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) | Routes, `irori://` deep links, shell surfaces, shortcuts, or locale catalog prefixes |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crate map (active and excluded vendored crates), dependency DAG, or UI/EventBus flow |
+| [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | Unified declarative theme/layout packs, `--safe-mode`, or `irori-ext-host` extension contracts |
 | [SECURITY.md](SECURITY.md) | External hosts, local sockets, `unsafe_code`, `irori-secrets`, or `fs_guard` |
 | [fuzz/README.md](fuzz/README.md) | Fuzz targets under `fuzz/fuzz_targets/` and `fuzz/Cargo.toml` |
 | [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md) | GPUI views, theming, `crates/ui-kit/` and `crates/ui/src/components/`, viewports, focus zones, UI copy, or 19-locale i18n |
