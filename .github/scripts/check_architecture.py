@@ -908,39 +908,25 @@ def check_feature_store_deps_ratchet(
     root: Path,
     problems: list[str],
 ) -> None:
-    """Block new ``crates/feature-*`` dependencies on ``crates/store-*`` or protocol crates."""
+    """Enforce zero ``crates/feature-*`` dependencies on ``crates/store-*`` or protocol crates."""
     baseline_path = root / FEATURE_STORE_DEPS_BASELINE_REL
-    baseline: dict[str, list[str]] = {}
     if baseline_path.is_file():
         try:
             raw = json.loads(baseline_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"{FEATURE_STORE_DEPS_BASELINE_REL}: failed to parse JSON ({exc})")
             return
-        if isinstance(raw, dict):
-            baseline = {str(k): sorted(str(v) for v in vs) for k, vs in raw.items() if isinstance(vs, list)}
+        if isinstance(raw, dict) and raw:
+            for rel in sorted(raw):
+                problems.append(
+                    f"{FEATURE_STORE_DEPS_BASELINE_REL}: feature-to-store/protocol baseline must stay empty ({{}}); remove `{rel}`"
+                )
 
     observed = _collect_feature_store_deps(pkgs, deps_map)
     for rel, deps in sorted(observed.items()):
-        allowed = set(baseline.get(rel, []))
-        extra = [d for d in deps if d not in allowed]
-        if extra:
-            problems.append(
-                f"{rel}/Cargo.toml: introduces feature-to-store/protocol dependency ({', '.join(extra)}); route through irori-services or irori-core instead"
-            )
-
-    for rel, allowed_list in sorted(baseline.items()):
-        if rel not in pkgs:
-            problems.append(
-                f"{FEATURE_STORE_DEPS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
-            )
-            continue
-        obs_set = set(observed.get(rel, []))
-        stale = [d for d in allowed_list if d not in obs_set]
-        if stale:
-            problems.append(
-                f"{FEATURE_STORE_DEPS_BASELINE_REL}: `{rel}` no longer depends on {', '.join(stale)}; remove from the baseline"
-            )
+        problems.append(
+            f"{rel}/Cargo.toml: introduces feature-to-store/protocol dependency ({', '.join(deps)}); route through irori_ui::store_ports or irori-services instead"
+        )
 
 
 def _collect_large_fns(root: Path, excluded: set[str], ceiling: int = LARGE_FN_CEILING) -> dict[str, int]:
@@ -1165,10 +1151,10 @@ def _tighten_int_baseline(baseline_path: Path, observed: dict[str, int]) -> int:
 
 def _tighten_feature_store_baseline(
     baseline_path: Path,
-    pkgs: dict[str, str],
-    observed: dict[str, list[str]],
+    _pkgs: dict[str, str],
+    _observed: dict[str, list[str]],
 ) -> int:
-    """Drop removed crates or store dependencies without ever adding new entries."""
+    """Clear any leftover entries so ``feature_store_deps_baseline.json`` stays ``{}``."""
     if not baseline_path.is_file():
         return 0
     try:
@@ -1176,29 +1162,15 @@ def _tighten_feature_store_baseline(
         raw = json.loads(original_text)
     except (OSError, json.JSONDecodeError):
         return 0
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or not raw:
         return 0
-    baseline = {
-        str(k): sorted(str(v) for v in vs)
-        for k, vs in raw.items()
-        if isinstance(vs, list)
-    }
-    updated: dict[str, list[str]] = {}
-    changes = 0
-    for rel, allowed_list in sorted(baseline.items()):
-        if rel not in pkgs:
-            changes += max(len(allowed_list), 1)
-            continue
-        obs_set = set(observed.get(rel, []))
-        kept = [d for d in allowed_list if d in obs_set]
-        removed = len(allowed_list) - len(kept)
-        changes += removed
-        if kept:
-            updated[rel] = kept
-    if changes > 0:
-        rendered = json.dumps(updated, indent=2, sort_keys=True) + "\n"
-        if rendered != original_text:
-            baseline_path.write_text(rendered, encoding="utf-8")
+    changes = sum(
+        max(len(vs), 1) if isinstance(vs, list) else 1
+        for vs in raw.values()
+    )
+    rendered = "{}\n"
+    if rendered != original_text:
+        baseline_path.write_text(rendered, encoding="utf-8")
     return changes
 
 

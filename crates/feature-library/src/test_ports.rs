@@ -251,27 +251,21 @@ impl EmulationPort for TestEmulation {
             .collect()
     }
 
-    fn scan_folder_preview_report(&self, folder: &Path) -> (Vec<RomEntry>, usize) {
+    fn scan_folder_preview_report(
+        &self,
+        folder: &Path,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
         let (entries, unrecognized) = self.0.scan_folder_preview_report(folder);
-        (entries.into_iter().map(from_rom).collect(), unrecognized)
-    }
-
-    fn preview_cover(&self, entry: &RomEntry) -> Option<String> {
-        let mapped = irori_emulation::RomEntry {
-            app_name: entry.app_name.clone(),
-            system: entry.system.clone(),
-            title: entry.title.clone(),
-            tags: entry.tags.clone(),
-            path: entry.path.clone(),
-            discs: entry.discs.clone(),
-            size: entry.size,
-            stem: entry.stem.clone(),
-            root: entry.root.clone(),
-            exo: None,
-            scummvm: None,
-            romm: None,
-        };
-        self.0.preview_cover(&mapped)
+        (
+            entries
+                .into_iter()
+                .map(|entry| {
+                    let cover = self.0.preview_cover(&entry);
+                    (from_rom(entry), cover)
+                })
+                .collect(),
+            unrecognized,
+        )
     }
 
     fn parse_rom_title(&self, raw: &str) -> String {

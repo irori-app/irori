@@ -683,17 +683,7 @@ fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
                         .unwrap_or_default();
                     let (roms, unrecognized) = emulation
                         .as_ref()
-                        .map(|e| {
-                            let (entries, unrecognized) = e.scan_folder_preview_report(&folder);
-                            let preview = entries
-                                .into_iter()
-                                .map(|entry| {
-                                    let cover = e.preview_cover(&entry);
-                                    (entry, cover)
-                                })
-                                .collect::<Vec<_>>();
-                            (preview, unrecognized)
-                        })
+                        .map(|e| e.scan_folder_preview_report(&folder))
                         .unwrap_or_default();
                     (pc, roms, unrecognized)
                 });

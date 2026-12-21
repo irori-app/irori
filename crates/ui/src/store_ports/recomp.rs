@@ -361,7 +361,7 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    pub fn grouped_entries(&self, _include_non_games: bool) -> Vec<GroupedEntry> {
+    pub fn grouped_entries(&self) -> Vec<GroupedEntry> {
         self.grouped_games.clone()
     }
 

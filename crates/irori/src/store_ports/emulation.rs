@@ -34,23 +34,6 @@ fn from_rom_entry(e: irori_emulation::RomEntry) -> RomEntry {
     }
 }
 
-fn to_rom_entry(e: &RomEntry) -> irori_emulation::RomEntry {
-    irori_emulation::RomEntry {
-        app_name: e.app_name.clone(),
-        system: e.system.clone(),
-        title: e.title.clone(),
-        tags: e.tags.clone(),
-        path: e.path.clone(),
-        discs: e.discs.clone(),
-        size: e.size,
-        stem: e.stem.clone(),
-        root: e.root.clone(),
-        exo: None,
-        scummvm: None,
-        romm: None,
-    }
-}
-
 fn from_platform_cfg(p: irori_emulation::RommPlatformConfig) -> RommPlatformConfig {
     RommPlatformConfig {
         platform_id: p.platform_id,
@@ -152,16 +135,21 @@ impl EmulationPort for EmulationPortImpl {
             .collect()
     }
 
-    fn scan_folder_preview_report(&self, folder: &Path) -> (Vec<RomEntry>, usize) {
+    fn scan_folder_preview_report(
+        &self,
+        folder: &Path,
+    ) -> (Vec<(RomEntry, Option<String>)>, usize) {
         let (entries, unrecognized) = self.0.scan_folder_preview_report(folder);
         (
-            entries.into_iter().map(from_rom_entry).collect(),
+            entries
+                .into_iter()
+                .map(|entry| {
+                    let cover = self.0.preview_cover(&entry);
+                    (from_rom_entry(entry), cover)
+                })
+                .collect(),
             unrecognized,
         )
-    }
-
-    fn preview_cover(&self, entry: &RomEntry) -> Option<String> {
-        self.0.preview_cover(&to_rom_entry(entry))
     }
 
     fn parse_rom_title(&self, raw: &str) -> String {
@@ -311,5 +299,58 @@ impl EmulationPort for EmulationPortImpl {
                 result: r.result,
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn touch(path: &Path, bytes: &[u8]) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn folder_preview_report_preserves_exo_local_cover_art() {
+        let dir = tempfile::tempdir().unwrap();
+        let exo = dir.path().join("eXoDOS");
+        let xml = r#"<LaunchBox>
+  <Game>
+    <Title>DOOM</Title>
+    <Platform>MS-DOS</Platform>
+    <ApplicationPath>eXo\eXoDOS\!dos\doom\DOOM (1993).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#;
+        touch(&exo.join("Data/Platforms/MS-DOS.xml"), xml.as_bytes());
+        touch(&exo.join("eXo/eXoDOS/!dos/doom/dosbox.conf"), b"[autoexec]");
+        touch(&exo.join("eXo/eXoDOS/doom/DOOM.EXE"), b"MZ");
+        touch(
+            &exo.join("Images/MS-DOS/Box - Front/DOOM-01.png"),
+            b"\x89PNG\r\n\x1a\n",
+        );
+
+        let store = EmulationStore::with_dirs(
+            irori_core::EventBus::new(),
+            Arc::new(|| Arc::new(irori_core::AppSettings::default())),
+            dir.path().join("config"),
+            dir.path().join("cache"),
+        );
+        let port = new(store);
+        let (entries, unrecognized) = port.scan_folder_preview_report(&exo);
+        assert_eq!(unrecognized, 0);
+        let (_, cover) = entries
+            .iter()
+            .find(|(e, _)| e.title == "DOOM")
+            .expect("DOOM entry discovered in eXoDOS root");
+        let url = cover
+            .as_deref()
+            .expect("eXoDOS local cover must be preserved across EmulationPort");
+        assert!(
+            url.starts_with("file://") && url.ends_with("DOOM-01.png"),
+            "expected local file:// cover URL, got {url}"
+        );
     }
 }

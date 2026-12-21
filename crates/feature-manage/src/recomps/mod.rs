@@ -402,7 +402,7 @@ impl RecompsSection {
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut groups = Vec::new();
 
-        for g in cat.grouped_entries(false) {
+        for g in cat.grouped_entries() {
             let mut playable = std::iter::once(g.primary)
                 .chain(g.alternatives)
                 .filter(|entry| host_playable(entry));
