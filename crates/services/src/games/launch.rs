@@ -523,7 +523,7 @@ impl Backend {
         // Recording starts before the status says "playing", so whatever
         // follows that status sees the replay buffer.
         // The game's own program names its sound for "game" audio.
-        let sound_app = sound_app_name(&game, &plan.command);
+        let sound_app = crate::gpu_preference::sound_app_name(&game, &plan.command);
         self.start_replay(id, &game.title, &settings.replay, sound_app);
         let backups = (settings.ludusavi_interval > 0).then(|| {
             let stop = CancellationToken::new();
@@ -785,19 +785,4 @@ impl Backend {
             elevated,
         });
     }
-}
-
-fn sound_app_name(
-    game: &irori_core::GameInfo,
-    command: &irori_core::process::CommandSpec,
-) -> Option<String> {
-    game.install
-        .as_ref()
-        .and_then(|i| crate::gpu_preference::game_program(command, &i.install_path))
-        .and_then(|p| {
-            p.rsplit(['/', '\\'])
-                .next()
-                .filter(|n| !n.is_empty())
-                .map(str::to_owned)
-        })
 }

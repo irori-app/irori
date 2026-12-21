@@ -82,3 +82,16 @@ impl Backend {
         }
     }
 }
+
+/// Extract the executable filename from a game's resolved launch program for audio tracking.
+pub(crate) fn sound_app_name(game: &irori_core::GameInfo, command: &CommandSpec) -> Option<String> {
+    game.install
+        .as_ref()
+        .and_then(|i| game_program(command, &i.install_path))
+        .and_then(|p| {
+            p.rsplit(['/', '\\'])
+                .next()
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned)
+        })
+}

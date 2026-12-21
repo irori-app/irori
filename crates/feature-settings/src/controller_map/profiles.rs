@@ -169,7 +169,7 @@ impl ButtonMapPanel {
         cx: &mut Context<Self>,
     ) {
         let mut next = Self::prefs(cx);
-        let shown = irori_bigpicture::gamepad::bindings::ButtonMap::from_prefs(&next)
+        let shown = irori_ui::gamepad::bindings::ButtonMap::from_prefs(&next)
             .display_kind(Self::actual_kind(cx));
         let pad = Self::active_game_pad(shown, cx);
         let key = pad.identity().profile_key();
