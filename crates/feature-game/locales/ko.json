@@ -1192,6 +1192,7 @@
   "game.mods.coll_state_waiting": "Waiting",
   "game.mods.coll_summary": "{required} required mods, {optional} optional, {size} to download",
   "game.mods.coll_view": "View",
+  "game.mods.coll_version_warning": "This collection was made for game version {wanted}, but version {installed} is installed. Some mods may not work or may crash the game. Installed mods are not replaced.",
   "game.uninstall.flatpak_kept": "이 항목을 Irori에서만 제거합니다. Flatpak 앱과 데이터는 유지됩니다.",
   "game.trailer.local_preview": "미리 보기 동영상",
   "game.hero.program_unset": "아직 로컬 프로그램에 연결되지 않았습니다.",

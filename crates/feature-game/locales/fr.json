@@ -1192,6 +1192,7 @@
   "game.mods.coll_state_waiting": "Waiting",
   "game.mods.coll_summary": "{required} required mods, {optional} optional, {size} to download",
   "game.mods.coll_view": "View",
+  "game.mods.coll_version_warning": "This collection was made for game version {wanted}, but version {installed} is installed. Some mods may not work or may crash the game. Installed mods are not replaced.",
   "game.uninstall.flatpak_kept": "Supprime cette entrée d'Irori uniquement. L'application Flatpak et ses données sont conservées.",
   "game.trailer.local_preview": "Vidéo d'aperçu",
   "game.hero.program_unset": "Pas encore lié à un programme local.",

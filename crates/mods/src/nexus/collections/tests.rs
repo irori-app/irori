@@ -162,7 +162,7 @@ mod plan_tests {
         parse(
             format!(
                 r#"{{
-          "info": {{ "name": "Pack", "domainName": "skyrimspecialedition", "author": "Zed" }},
+          "info": {{ "name": "Pack", "domainName": "skyrimspecialedition", "author": "Zed", "gameVersions": ["1.6.1170.0"] }},
           "mods": [
             {{ "name": "Alpha", "version": "1", "optional": false, "phase": 1,
                "source": {{ "type": "nexus", "modId": 10, "fileId": 100, "md5": "m-a" }} }},
@@ -186,6 +186,13 @@ mod plan_tests {
 
     fn names(p: &super::super::plan::Plan) -> Vec<&str> {
         p.mods.iter().map(|m| m.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_plan_keeps_the_game_versions_it_was_made_for() -> anyhow::Result<()> {
+        let p = plan(&revision(), &manifest("")?);
+        assert_eq!(p.game_versions, vec!["1.6.1170.0".to_string()]);
+        Ok(())
     }
 
     #[test]

@@ -37,6 +37,7 @@ mod model;
 mod net;
 pub mod nexus;
 pub mod overlay;
+pub mod pe_version;
 pub mod profiles;
 pub mod provider;
 pub mod proxy;

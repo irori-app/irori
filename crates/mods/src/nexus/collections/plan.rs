@@ -61,6 +61,8 @@ pub struct Plan {
     /// A Bethesda game's plugins in the collection's load order (those the
     /// author left enabled).
     pub plugins: Vec<String>,
+    /// The game versions the author made the collection for.
+    pub game_versions: Vec<String>,
 }
 
 impl Plan {
@@ -122,6 +124,7 @@ pub fn plan(revision: &Revision, manifest: &Manifest) -> Plan {
             .filter(|p| p.enabled != Some(false) && !p.name.is_empty())
             .map(|p| p.name.clone())
             .collect(),
+        game_versions: manifest.info.game_versions.clone(),
     }
 }
 

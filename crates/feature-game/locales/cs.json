@@ -1192,6 +1192,7 @@
   "game.mods.coll_state_waiting": "Waiting",
   "game.mods.coll_summary": "{required} required mods, {optional} optional, {size} to download",
   "game.mods.coll_view": "View",
+  "game.mods.coll_version_warning": "This collection was made for game version {wanted}, but version {installed} is installed. Some mods may not work or may crash the game. Installed mods are not replaced.",
   "game.uninstall.flatpak_kept": "Odstraní tuto položku pouze z Irori. Aplikace Flatpak a její data zůstanou zachována.",
   "game.trailer.local_preview": "Ukázkové video",
   "game.hero.program_unset": "Zatím není propojeno s místním programem.",

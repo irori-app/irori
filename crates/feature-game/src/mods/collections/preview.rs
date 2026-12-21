@@ -81,6 +81,23 @@ impl CollectionsDialog {
                     div().w_full().text_xs().child(text),
                 ))
         });
+        let version_warning = preview
+            .installed_version
+            .as_ref()
+            .filter(|v| {
+                !plan.game_versions.is_empty()
+                    && !irori_mods::pe_version::matches_any(v, &plan.game_versions)
+            })
+            .map(|installed| {
+                let c = irori_ui::theme::UiColors::of(cx);
+                div().text_sm().text_color(c.danger).child(t_args(
+                    "game.mods.coll_version_warning",
+                    &[
+                        ("wanted", &plan.game_versions.join(", ")),
+                        ("installed", installed),
+                    ],
+                ))
+            });
         let optional_list =
             (optional_total > 0).then(|| self.render_optional(&preview, window, cx));
         v_flex()
@@ -102,6 +119,7 @@ impl CollectionsDialog {
                     )),
             )
             .child(div().text_sm().child(summary))
+            .children(version_warning)
             .children(notes)
             .children(optional_list)
             .child(

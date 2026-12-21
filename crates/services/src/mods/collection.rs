@@ -10,7 +10,7 @@
 //! The progress and what each mod waits for are read from [`CollectionRun`].
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -37,6 +37,8 @@ const POLL: Duration = Duration::from_millis(400);
 pub struct CollectionPreview {
     pub revision: Revision,
     pub plan: Plan,
+    /// The installed game's version, when it could be read.
+    pub installed_version: Option<String>,
     /// The unpacked collection archive, with its bundled files.
     files: Arc<Staging>,
 }
@@ -242,7 +244,8 @@ impl Backend {
         slug: &str,
         revision: Option<u32>,
     ) -> Result<CollectionPreview> {
-        self.mod_game(id)?;
+        let (_, game_dir) = self.mod_game(id)?;
+        let installed_version = self.spawn_blocking(move || game_version(&game_dir)).await?;
         let client = self.nexus_client().await?;
         let key = self.nexus_api_key_opt().await;
         let rev = collections::revision(nexus::API, key.as_ref(), slug, revision).await?;
@@ -263,6 +266,7 @@ impl Backend {
         .await
         .map(|m| CollectionPreview {
             plan: plan(&rev, &m),
+            installed_version,
             revision: rev,
             files: Arc::new(files),
         })
@@ -504,6 +508,20 @@ impl Backend {
         .await
         .context("ordering the collection's mods")
     }
+}
+
+/// The version of the game's main program: the biggest `.exe` in its folder.
+fn game_version(dir: &Path) -> Option<String> {
+    let exe = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+        })
+        .max_by_key(|e| e.metadata().map(|m| m.len()).unwrap_or(0))?;
+    irori_mods::pe_version::file_version(&exe.path())
 }
 
 /// The same file, or the same Nexus mod in another file version.
