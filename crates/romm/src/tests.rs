@@ -529,6 +529,7 @@ async fn download_file_supports_fresh_resumed_fallback_200_and_cancel() {
             bytes_written: payload.len() as u64,
             total_bytes: Some(payload.len() as u64),
             resumed: false,
+            file_name: None,
         }
     );
     assert!(progress_calls.load(Ordering::Relaxed) > 0);
@@ -555,6 +556,7 @@ async fn download_file_supports_fresh_resumed_fallback_200_and_cancel() {
             bytes_written: payload.len() as u64,
             total_bytes: Some(payload.len() as u64),
             resumed: true,
+            file_name: None,
         }
     );
     assert_eq!(std::fs::read(&resume_part).unwrap(), payload);
