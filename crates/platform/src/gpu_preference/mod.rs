@@ -16,7 +16,7 @@
 //! which program the game starts (stores pick one per launch option, and an
 //! update can rename it), and kept afterwards, so starting the program
 //! another way gets the same card. Changing or clearing the setting applies
-//! at once to the programs already written ([`Backend::reconcile_gpu_preferences`]),
+//! at once to the programs already written (`Backend::reconcile_gpu_preferences`),
 //! so nobody has to start the game to undo the choice; a program that is
 //! gone (an uninstalled game) is restored the same way.
 //!

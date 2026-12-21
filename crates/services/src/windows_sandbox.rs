@@ -1,4 +1,4 @@
-//! [`Backend`] entry points for the Windows game sandbox.
+//! [`crate::Backend`] entry points for the Windows game sandbox.
 
 use anyhow::Result;
 #[cfg(windows)]

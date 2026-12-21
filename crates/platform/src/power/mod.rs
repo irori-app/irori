@@ -21,7 +21,7 @@
 //!
 //! A running game is stopped first and its session ended in full (recorded,
 //! saves uploaded, mods restored) before the system is asked
-//! ([`Backend::power`]). [`PowerSystem`] is the seam between that and the
+//! (`Backend::power`). [`PowerSystem`] is the seam between that and the
 //! system, so tests never power anything off.
 
 use std::time::Duration;

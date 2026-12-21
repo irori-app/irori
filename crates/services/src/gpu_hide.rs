@@ -1,4 +1,4 @@
-//! [`Backend`] entry points for hiding a GPU from a Windows game session.
+//! [`crate::Backend`] entry points for hiding a GPU from a Windows game session.
 
 use anyhow::Result;
 use irori_core::GameId;

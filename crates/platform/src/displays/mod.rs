@@ -171,7 +171,7 @@ pub enum HdrSummary {
     Unknown,
 }
 
-/// What [`Backend::displays`] found. Its JSON (`irori displays --json`)
+/// What [`cached_displays`] found. Its JSON (`irori displays --json`)
 /// gains fields over time and never renames them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct DisplayReport {

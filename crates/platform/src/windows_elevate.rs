@@ -52,7 +52,7 @@ pub fn format_shell_execute_parameters(spec: &process::CommandSpec) -> String {
     parts.join(" ")
 }
 
-/// Win32 `nShow` value for [`ShellExecuteExW`] matching `console`.
+/// Win32 `nShow` value for `ShellExecuteExW` matching `console`.
 pub fn shell_execute_show_cmd(console: process::ConsoleWindow) -> i32 {
     match console {
         process::ConsoleWindow::Hidden => 0, // SW_HIDE
