@@ -55,6 +55,13 @@
         // lib.optionalAttrs withSteamRuntime { inherit irori; }
       );
 
+      checks = forAllSystems (
+        { pkgs, irori-unwrapped, ... }:
+        lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          irori-unwrapped = irori-unwrapped.overrideAttrs { doCheck = true; };
+        }
+      );
+
       devShells = forAllSystems (
         {
           pkgs,
