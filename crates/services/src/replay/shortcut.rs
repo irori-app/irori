@@ -80,29 +80,22 @@ pub(crate) struct Shortcut {
     listening: Mutex<Option<ActiveListener>>,
 }
 
+#[cfg(test)]
+use irori_platform::shortcuts::portal::has_known_shortcut_ids;
 /// Ids of the shortcuts within Irori's portal session.
 #[cfg(any(target_os = "linux", test))]
-const CLIP_ID: &str = "save-clip";
-#[cfg(any(target_os = "linux", test))]
-const SCREENSHOT_ID: &str = "screenshot";
-#[cfg(any(target_os = "linux", test))]
-const QUICK_LAUNCH_ID: &str = "quick-launch";
-
-/// Whether a portal shortcut list already contains any of Irori's shortcuts.
-#[cfg(any(target_os = "linux", test))]
-fn has_known_shortcut_ids<'a>(mut ids: impl Iterator<Item = &'a str>) -> bool {
-    ids.any(|id| matches!(id, CLIP_ID | SCREENSHOT_ID | QUICK_LAUNCH_ID))
-}
+use irori_platform::shortcuts::portal::{CLIP_ID, QUICK_LAUNCH_ID, SCREENSHOT_ID};
+#[cfg(target_os = "linux")]
+use irori_platform::shortcuts::portal::{PortalSession, PortalShortcutDescriptions};
+#[cfg(target_os = "linux")]
+use irori_platform::shortcuts::x11;
 
 /// What answered, and what to listen to.
 enum Listener {
     #[cfg(target_os = "linux")]
     Portal(PortalSession, ShortcutState, QuickLaunchShortcut),
     #[cfg(target_os = "linux")]
-    X11(
-        tokio::sync::mpsc::UnboundedReceiver<super::x11::Action>,
-        bool,
-    ),
+    X11(tokio::sync::mpsc::UnboundedReceiver<x11::Action>, bool),
     Commands(Binding),
 }
 
@@ -246,9 +239,9 @@ impl Backend {
                 }));
                 while let Some(action) = keys.recv().await {
                     match action {
-                        super::x11::Action::Clip => self.shortcut_pressed(false),
-                        super::x11::Action::Screenshot => self.shortcut_pressed(true),
-                        super::x11::Action::QuickLaunch => self.quick_launch_pressed(),
+                        x11::Action::Clip => self.shortcut_pressed(false),
+                        x11::Action::Screenshot => self.shortcut_pressed(true),
+                        x11::Action::QuickLaunch => self.quick_launch_pressed(),
                     }
                 }
             }
@@ -268,12 +261,16 @@ impl Backend {
         match source {
             #[cfg(target_os = "linux")]
             Source::Portal => {
-                let (portal, state, quick) = existing_portal().await?;
-                Ok(Listener::Portal(portal, state, quick))
+                let (portal, desc) = PortalSession::existing().await?;
+                Ok(Listener::Portal(
+                    portal,
+                    portal_state(&desc),
+                    portal_quick(&desc),
+                ))
             }
             #[cfg(target_os = "linux")]
             Source::X11Grab => {
-                let (keys, quick) = self.spawn_blocking(super::x11::grab).await??;
+                let (keys, quick) = self.spawn_blocking(x11::grab).await??;
                 Ok(Listener::X11(keys, quick))
             }
             _ => anyhow::bail!("not silent"),
@@ -315,9 +312,9 @@ impl Backend {
                 });
                 while let Some(action) = keys.recv().await {
                     match action {
-                        super::x11::Action::Clip => self.shortcut_pressed(false),
-                        super::x11::Action::Screenshot => self.shortcut_pressed(true),
-                        super::x11::Action::QuickLaunch => self.quick_launch_pressed(),
+                        x11::Action::Clip => self.shortcut_pressed(false),
+                        x11::Action::Screenshot => self.shortcut_pressed(true),
+                        x11::Action::QuickLaunch => self.quick_launch_pressed(),
                     }
                 }
             }
@@ -342,12 +339,16 @@ impl Backend {
             ))),
             #[cfg(target_os = "linux")]
             Source::Portal => {
-                let (portal, state, quick) = bind_portal().await?;
-                Ok(Listener::Portal(portal, state, quick))
+                let (portal, desc) = PortalSession::bind().await?;
+                Ok(Listener::Portal(
+                    portal,
+                    portal_state(&desc),
+                    portal_quick(&desc),
+                ))
             }
             #[cfg(target_os = "linux")]
             Source::X11Grab => {
-                let (keys, quick) = self.spawn_blocking(super::x11::grab).await??;
+                let (keys, quick) = self.spawn_blocking(x11::grab).await??;
                 Ok(Listener::X11(keys, quick))
             }
             #[cfg(not(target_os = "linux"))]
@@ -357,129 +358,36 @@ impl Backend {
 
     #[cfg(target_os = "linux")]
     async fn portal_loop(&self, portal: PortalSession) {
-        use futures::StreamExt as _;
-
-        let PortalSession { portal, session } = portal;
-        let (Ok(mut activated), Ok(mut changed)) = (
-            portal.receive_activated().await,
-            portal.receive_shortcuts_changed().await,
-        ) else {
-            return;
-        };
-        loop {
-            tokio::select! {
-                Some(event) = activated.next() => match event.shortcut_id() {
+        portal
+            .run_loop(
+                |id| match id {
                     CLIP_ID => self.shortcut_pressed(false),
                     SCREENSHOT_ID => self.shortcut_pressed(true),
                     QUICK_LAUNCH_ID => self.quick_launch_pressed(),
                     _ => {}
                 },
-                Some(event) = changed.next() => {
-                    *self.replay.shortcut.state.lock() = portal_state(event.shortcuts());
-                    *self.replay.shortcut.quick.lock() = portal_quick(event.shortcuts());
-                }
-                else => break,
-            }
-        }
-        // Keep the session open for as long as Irori listens.
-        drop(session);
+                |desc| {
+                    *self.replay.shortcut.state.lock() = portal_state(&desc);
+                    *self.replay.shortcut.quick.lock() = portal_quick(&desc);
+                },
+            )
+            .await;
     }
-}
-
-/// A portal session on a connection of its own.
-#[cfg(target_os = "linux")]
-struct PortalSession {
-    portal: ashpd::desktop::global_shortcuts::GlobalShortcuts,
-    session: ashpd::desktop::Session<ashpd::desktop::global_shortcuts::GlobalShortcuts>,
 }
 
 /// The state the portal's list of shortcuts describes.
 #[cfg(target_os = "linux")]
-fn portal_state(shortcuts: &[ashpd::desktop::global_shortcuts::Shortcut]) -> ShortcutState {
-    let keys = |id: &str| {
-        shortcuts
-            .iter()
-            .find(|s| s.id() == id)
-            .map(|s| s.trigger_description().to_owned())
-    };
+fn portal_state(desc: &PortalShortcutDescriptions) -> ShortcutState {
     ShortcutState::Portal {
-        clip: keys(CLIP_ID),
-        screenshot: keys(SCREENSHOT_ID),
+        clip: desc.clip.clone(),
+        screenshot: desc.screenshot.clone(),
     }
 }
 
 /// The quick launcher's keys in the portal's list of shortcuts.
 #[cfg(target_os = "linux")]
-fn portal_quick(shortcuts: &[ashpd::desktop::global_shortcuts::Shortcut]) -> QuickLaunchShortcut {
-    QuickLaunchShortcut::Keys(
-        shortcuts
-            .iter()
-            .find(|s| s.id() == QUICK_LAUNCH_ID)
-            .map(|s| s.trigger_description().to_owned()),
-    )
-}
-
-/// Attach to an existing portal session without prompting if the user already
-/// bound shortcuts for Irori earlier.
-#[cfg(target_os = "linux")]
-async fn existing_portal() -> anyhow::Result<(PortalSession, ShortcutState, QuickLaunchShortcut)> {
-    let (portal, session) = connect().await?;
-    let response = portal
-        .list_shortcuts(&session, Default::default())
-        .await?
-        .response()?;
-    let shortcuts = response.shortcuts();
-    if !has_known_shortcut_ids(shortcuts.iter().map(|s| s.id())) {
-        anyhow::bail!("no shortcuts bound yet");
-    }
-    let state = portal_state(shortcuts);
-    let quick = portal_quick(shortcuts);
-    Ok((PortalSession { portal, session }, state, quick))
-}
-
-/// Ask the portal for every shortcut.
-#[cfg(target_os = "linux")]
-async fn bind_portal() -> anyhow::Result<(PortalSession, ShortcutState, QuickLaunchShortcut)> {
-    use ashpd::desktop::global_shortcuts::NewShortcut;
-
-    let (portal, session) = connect().await?;
-    let shortcuts = [
-        NewShortcut::new(CLIP_ID, "Save a clip of the last moments of play")
-            .preferred_trigger("ALT+F10"),
-        NewShortcut::new(SCREENSHOT_ID, "Take a screenshot of the game")
-            .preferred_trigger("ALT+F12"),
-        NewShortcut::new(QUICK_LAUNCH_ID, "Open Irori's quick launcher")
-            .preferred_trigger("CTRL+ALT+K"),
-    ];
-    let response = portal
-        .bind_shortcuts(&session, &shortcuts, None, Default::default())
-        .await?
-        .response()?;
-    let state = portal_state(response.shortcuts());
-    let quick = portal_quick(response.shortcuts());
-    Ok((PortalSession { portal, session }, state, quick))
-}
-
-/// A portal session on a connection of its own, registered as Irori
-/// (`app.irori.Irori`) so the desktop names the shortcuts after it and
-/// remembers their keys. The registration must come first on a connection,
-/// and the shared one already served other portals.
-#[cfg(target_os = "linux")]
-async fn connect() -> anyhow::Result<(
-    ashpd::desktop::global_shortcuts::GlobalShortcuts,
-    ashpd::desktop::Session<ashpd::desktop::global_shortcuts::GlobalShortcuts>,
-)> {
-    use ashpd::desktop::global_shortcuts::GlobalShortcuts;
-    let connection = ashpd::zbus::Connection::session().await?;
-    if let Ok(id) = ashpd::AppID::try_from("app.irori.Irori")
-        && let Err(e) = ashpd::register_host_app_with_connection(connection.clone(), id).await
-    {
-        // Older portals have no registry; the shortcut still works.
-        tracing::debug!("registering with the desktop portal: {e}");
-    }
-    let portal = GlobalShortcuts::with_connection(connection).await?;
-    let session = portal.create_session(Default::default()).await?;
-    Ok((portal, session))
+fn portal_quick(desc: &PortalShortcutDescriptions) -> QuickLaunchShortcut {
+    QuickLaunchShortcut::Keys(desc.quick_launch.clone())
 }
 
 #[cfg(test)]

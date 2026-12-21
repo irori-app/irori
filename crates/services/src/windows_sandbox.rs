@@ -1,0 +1,228 @@
+//! [`Backend`] entry points for the Windows game sandbox.
+
+use anyhow::Result;
+#[cfg(windows)]
+use irori_core::SandboxSettings;
+use irori_core::{Event, FirewallMode, GameId, SandboxProblem, SandboxUnavailable, json_store};
+pub use irori_windows_sandbox::*;
+
+fn parse_game_key(key: &str) -> Option<GameId> {
+    let (runner_id, app_name) = key.split_once(':')?;
+    let runner = irori_core::Runner::ALL
+        .iter()
+        .copied()
+        .find(|r| r.id() == runner_id)?;
+    Some(GameId::new(runner, app_name))
+}
+
+impl crate::Backend {
+    /// Query Windows sandbox status without triggering UAC.
+    pub async fn windows_sandbox_status(&self) -> SandboxStatus {
+        let Some(sys) = system() else {
+            return SandboxStatus::Unsupported;
+        };
+        let creds = credentials_path();
+        self.spawn_blocking(move || query_status(&*sys, &creds))
+            .await
+            .unwrap_or(SandboxStatus::NotProvisioned)
+    }
+
+    /// Provision the `irori-sandbox` restricted local account (1x UAC).
+    pub async fn setup_windows_sandbox(&self) -> Result<()> {
+        let Some(sys) = system() else {
+            return Err(SandboxUnavailable {
+                problem: SandboxProblem::Unsupported,
+            }
+            .into());
+        };
+        let creds = credentials_path();
+        self.spawn_blocking(move || provision_account(&*sys, &creds))
+            .await??;
+        self.bus.emit(Event::SettingsChanged);
+        Ok(())
+    }
+
+    /// Remove the `irori-sandbox` local account, registry hiding entry,
+    /// WFP firewall filters, and stored secret (1x UAC).
+    pub async fn remove_windows_sandbox(&self) -> Result<()> {
+        let Some(sys) = system() else {
+            return Err(SandboxUnavailable {
+                problem: SandboxProblem::Unsupported,
+            }
+            .into());
+        };
+        let creds = credentials_path();
+        let journal = firewall_journal_path();
+        self.spawn_blocking(move || teardown_account(&*sys, &creds, &journal))
+            .await??;
+        self.bus.emit(Event::SettingsChanged);
+        Ok(())
+    }
+
+    /// Return the title (or key) of an actively running `irori-sandbox` game
+    /// whose `noNetwork` setting is enabled.
+    pub(crate) fn active_no_network_sandbox_game(
+        &self,
+        exclude: Option<&GameId>,
+    ) -> Option<String> {
+        let active_id = self
+            .running
+            .lock()
+            .iter()
+            .find(|(other_id, running)| {
+                exclude != Some(*other_id) && running.sandbox.is_some_and(|s| s.no_network)
+            })
+            .map(|(other_id, _)| other_id.clone())?;
+        Some(
+            self.game(&active_id)
+                .map_or_else(|| active_id.key(), |g| g.title.clone()),
+        )
+    }
+
+    /// Remove `id` from `state/sandbox-firewall.json` on uninstall and clear
+    /// idle WFP filters if no other blocked games remain.
+    pub(crate) async fn cleanup_sandbox_firewall_on_uninstall(&self, id: &GameId) -> Result<()> {
+        let Some(sys) = system() else {
+            return Ok(());
+        };
+        let journal = firewall_journal_path();
+        if !journal.exists() {
+            return Ok(());
+        }
+        let game_key = id.key();
+        let active_no_network = self.active_no_network_sandbox_game(Some(id)).is_some();
+        self.spawn_blocking(move || {
+            windows_firewall::cleanup_for_removed_games(
+                &*sys,
+                &journal,
+                &[game_key],
+                active_no_network,
+            )
+        })
+        .await?
+    }
+
+    /// Reconcile WFP firewall state asynchronously when `noNetwork` is turned
+    /// off or `FirewallMode` switches to `Temporary`.
+    pub(crate) fn reconcile_sandbox_firewall_async(&self, action: FirewallCleanupAction) {
+        let Some(sys) = system() else {
+            return;
+        };
+        let journal = firewall_journal_path();
+        if !journal.exists() {
+            return;
+        }
+        let b = self.clone();
+        self.spawn(async move {
+            let active_no_network = b.active_no_network_sandbox_game(None).is_some();
+            let res = match action {
+                FirewallCleanupAction::GameDisabled { game_key } => {
+                    b.spawn_blocking(move || {
+                        windows_firewall::cleanup_for_removed_games(
+                            &*sys,
+                            &journal,
+                            &[game_key],
+                            active_no_network,
+                        )
+                    })
+                    .await
+                }
+                FirewallCleanupAction::ModeOrGlobalChanged { new_mode } => {
+                    let existing: FirewallJournal = json_store::read_or_default(&journal);
+                    let mut still_blocked = std::collections::HashSet::new();
+                    if new_mode == FirewallMode::Persistent {
+                        for key in &existing.blocked_games {
+                            if let Some(gid) = parse_game_key(key)
+                                && b.sandbox_of(&gid).no_network
+                            {
+                                still_blocked.insert(key.clone());
+                            }
+                        }
+                    }
+                    b.spawn_blocking(move || {
+                        windows_firewall::cleanup_on_mode_or_global_change(
+                            &*sys,
+                            &journal,
+                            new_mode,
+                            |k| still_blocked.contains(k),
+                            active_no_network,
+                        )
+                    })
+                    .await
+                }
+            };
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("reconciling Windows sandbox firewall: {e:#}"),
+                Err(e) => tracing::warn!("reconciling Windows sandbox firewall task: {e:#}"),
+            }
+        });
+    }
+
+    /// Prepare Windows sandbox ACLs and WFP firewall isolation for a launch.
+    #[cfg(windows)]
+    pub(crate) async fn prepare_windows_sandbox_for_launch(
+        &self,
+        id: &GameId,
+        game: &irori_core::GameInfo,
+        sandbox: SandboxSettings,
+    ) -> Result<PreparedWindowsSandbox> {
+        let Some(sys) = system() else {
+            return Err(SandboxUnavailable {
+                problem: SandboxProblem::Unsupported,
+            }
+            .into());
+        };
+        let creds = credentials_path();
+        let journal = firewall_journal_path();
+        let active_no_network_game = self.active_no_network_sandbox_game(Some(id));
+        let id = id.clone();
+        let install_dir = game.install_path();
+        let sandbox_home = irori_runtime::sandbox::sandbox_home(&id);
+        let app = self.settings.app();
+        let firewall_mode = app.firewall_mode;
+        let home = dirs::home_dir();
+        let protected = irori_core::fs_guard::protected_dirs(&app);
+        self.spawn_blocking(move || {
+            prepare_launch(
+                &sys,
+                &creds,
+                &journal,
+                &id,
+                install_dir.as_deref(),
+                sandbox_home,
+                sandbox,
+                firewall_mode,
+                active_no_network_game.as_deref(),
+                home.as_deref(),
+                &protected,
+            )
+        })
+        .await?
+    }
+
+    /// At startup on Windows: recover any hidden GPUs and temporary sandbox
+    /// firewall filters left behind by a killed session.
+    pub(crate) async fn recover_windows_startup(&self) {
+        self.recover_hidden_gpus().await;
+        self.recover_sandbox_firewall_rules().await;
+    }
+
+    /// At startup: remove any orphaned temporary sandbox firewall filters or
+    /// legacy `netsh` rules left by a crash.
+    pub(crate) async fn recover_sandbox_firewall_rules(&self) {
+        let Some(sys) = system() else {
+            return;
+        };
+        let journal = firewall_journal_path();
+        if !journal.exists() {
+            return;
+        }
+        if let Ok(Err(e)) = self
+            .spawn_blocking(move || recover_firewall_rules(&*sys, &journal))
+            .await
+        {
+            tracing::warn!("recovering Windows sandbox firewall state: {e:#}");
+        }
+    }
+}

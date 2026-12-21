@@ -1,0 +1,43 @@
+[package]
+name = "irori-rtss"
+description = "Windows RTSS Performance HUD and FPS limiter service (shared memory, hooks, telemetry, hotkeys, and managed installer)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-depot.workspace = true
+irori-runtime.workspace = true
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+parking_lot.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+hex.workspace = true
+irori-depot = { workspace = true, features = ["test-server"] }
+sha2.workspace = true
+tempfile = "3"
+zip.workspace = true
+
+[lints]
+workspace = true

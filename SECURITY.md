@@ -108,12 +108,12 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 55 active workspace crates, only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 58 active workspace crates, only the eight audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services` enforces `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
 | Non-FFI first-party crates (`[lints] workspace = true`) | `unsafe_code = "deny"` (zero overrides allowed), `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`, `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`. |
-| Audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, `ui`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
+| Audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, `windows-sandbox`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
 
 The list below is verified continuously against `Cargo.toml` by [`.github/scripts/check_agent_docs.py`](.github/scripts/check_agent_docs.py):
 
@@ -148,6 +148,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/runtime` (`crates/runtime/src/lib.rs`)
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
+- `crates/services` (`crates/services/src/lib.rs`)
 - `crates/session` (`crates/session/src/main.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)
@@ -215,7 +216,7 @@ Opt-in Linux game sandboxing ([`crates/runtime/src/sandbox.rs`](crates/runtime/s
 
 ### Windows Game Sandbox (`--sandbox-helper`)
 
-Opt-in Windows game sandboxing ([`crates/services/src/windows_sandbox/`](crates/services/src/windows_sandbox/)) runs managed store games under a restricted, non-administrator local account (`irori-sandbox`) with filtered environment variables, scoped folder ACLs, optional SID-scoped Windows Filtering Platform (WFP) network blocking, and Win32 Job Object process tracking. No elevation happens until you enable sandboxing, click "Run in sandbox", or explicitly set up or remove the sandbox in settings.
+Opt-in Windows game sandboxing ([`crates/windows-sandbox/src/`](crates/windows-sandbox/src/)) runs managed store games under a restricted, non-administrator local account (`irori-sandbox`) with filtered environment variables, scoped folder ACLs, optional SID-scoped Windows Filtering Platform (WFP) network blocking, and Win32 Job Object process tracking. No elevation happens until you enable sandboxing, click "Run in sandbox", or explicitly set up or remove the sandbox in settings.
 
 <details>
 <summary><b>Technical details: elevated helper, ACLs, WFP firewall, and Job Object</b></summary>
@@ -288,7 +289,7 @@ The external Aurelia extension (`iroriSteamUseAurelia`) is disabled by default a
 
 ### 3. Connectivity Check (`iroriNetworkMode = auto`)
 
-- Irori queries your operating system locally first (`ashpd::NetworkMonitor` cached via `CachedMonitor` on Linux, `GetNetworkConnectivityHint` on Windows, and `SCNetworkReachabilityGetFlags` on macOS in [`crates/services/src/network.rs`](crates/services/src/network.rs)) without sending external traffic.
+- Irori queries your operating system locally first (`ashpd::NetworkMonitor` cached via `CachedMonitor` on Linux, `GetNetworkConnectivityHint` on Windows, and `SCNetworkReachabilityGetFlags` on macOS in [`crates/platform/src/network.rs`](crates/platform/src/network.rs)) without sending external traffic.
 - Only when the OS cannot report connectivity (for example minimal Linux sessions without a desktop portal) does Irori send a lightweight `HEAD` request to `www.gstatic.com/generate_204` so downloads pause and resume cleanly when going offline.
 - Switching to offline mode (`iroriNetworkMode = offline`) disables all probes and outbound requests.
 

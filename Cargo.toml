@@ -74,6 +74,9 @@ irori-web-downloads = { path = "crates/web-downloads" }
 irori-file-achievements = { path = "crates/file-achievements" }
 irori-sync = { path = "crates/sync" }
 irori-troubleshoot = { path = "crates/troubleshoot" }
+irori-rtss = { path = "crates/rtss" }
+irori-windows-sandbox = { path = "crates/windows-sandbox" }
+irori-platform = { path = "crates/platform" }
 irori-msstore-api = { path = "crates/msstore" }
 irori-msixvc = { path = "crates/msixvc" }
 irori-xbox = { path = "crates/store-xbox" }

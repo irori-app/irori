@@ -1,0 +1,74 @@
+[package]
+name = "irori-platform"
+description = "OS and hardware platform bridges for Irori: audio, displays, screenshots, GPU controls, power, game windows, portals, global shortcuts, and process tracking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-runtime.workspace = true
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+dirs.workspace = true
+futures.workspace = true
+image.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+which.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Desktop portal interfaces (`Inhibit`, `NetworkMonitor`, `GlobalShortcuts`,
+# `Screenshot`) using the `async-io` backend (never `tokio`, which panics across
+# GPUI threads).
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "inhibit", "network_monitor", "screenshot"] }
+# Active-monitor screenshots on KDE Plasma (`org.kde.KWin.ScreenShot2`).
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+# Global shortcut key grabs on X11 sessions without the portal (`XGrabKey`).
+x11rb = { version = "0.13.1", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Display",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Shutdown",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.62", features = [
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+windows-registry = "0.6"
+windows-core = "0.62"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

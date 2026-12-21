@@ -7,6 +7,8 @@
 //! accessors (`library`, `settings`, `status`…) are lock-protected snapshots and
 //! safe to call from render.
 
+#![forbid(unsafe_code)]
+
 pub mod accounts;
 pub mod achievements;
 pub use irori_app_update::app_update;
@@ -37,7 +39,7 @@ mod facts;
 pub mod field_rules;
 pub mod file_achievements;
 mod files;
-mod follow;
+pub(crate) use irori_platform::follow;
 pub mod frame_gen;
 pub mod game_settings_io;
 pub mod game_window;
@@ -51,7 +53,7 @@ pub mod hidden_lock;
 mod hooks;
 pub mod how_it_starts;
 mod igdb;
-mod inhibit;
+pub(crate) use irori_platform::inhibit;
 mod installer_run;
 mod itad;
 pub mod journal;
@@ -67,7 +69,7 @@ pub mod media;
 pub mod mod_store;
 mod mod_store_detail;
 pub mod mods;
-mod network;
+pub(crate) use irori_platform::network;
 pub mod news;
 pub mod news_feeds;
 pub mod news_state;
@@ -113,7 +115,7 @@ pub mod storage;
 mod store_facts;
 pub mod sunshine;
 pub mod sync;
-pub mod trash;
+pub use irori_platform::trash;
 pub mod troubleshoot;
 pub mod updates;
 pub mod user_actions;
@@ -340,7 +342,7 @@ pub struct Inner {
     steam_shortcuts_shown: std::sync::atomic::AtomicUsize,
     presence: discord::Presence,
     /// Event-driven system media player state (MPRIS / SMTC + ytm-rs).
-    now_playing: now_playing::NowPlayingService,
+    now_playing: Arc<now_playing::NowPlayingService>,
     /// The replay buffer of the session it records, and its shortcut.
     replay: replay::ReplayState,
     /// Stores whose saved login was refused, with the store's reason.
@@ -531,7 +533,7 @@ impl Backend {
             screen_off_hold: AtomicBool::new(false),
             steam_shortcuts_shown: std::sync::atomic::AtomicUsize::new(0),
             presence: discord::Presence::default(),
-            now_playing: now_playing::NowPlayingService::default(),
+            now_playing: Arc::new(now_playing::NowPlayingService::default()),
             replay: replay::ReplayState::default(),
             expired_logins: RwLock::new(BTreeMap::new()),
             aurelia_auth_notified: AtomicBool::new(false),
