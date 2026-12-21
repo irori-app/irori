@@ -109,8 +109,6 @@
   "crates/feature-settings/src/form/render_custom.rs::render_custom": 390,
   "crates/feature-settings/src/frame_gen/afmf_card.rs::render_afmf_cards": 266,
   "crates/feature-settings/src/frame_gen/mako_card.rs::render_mako_cards": 477,
-  "crates/feature-settings/src/game_view.rs::new": 214,
-  "crates/feature-settings/src/game_view.rs::render": 205,
   "crates/feature-settings/src/game_view/tools.rs::render_tools": 319,
   "crates/feature-settings/src/hex_patches/render_backups.rs::render_backups_card": 247,
   "crates/feature-settings/src/hex_patches/render_custom.rs::render_custom_card": 361,

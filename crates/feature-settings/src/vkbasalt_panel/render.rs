@@ -5,6 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Window, div, rems,
@@ -12,7 +13,7 @@ use gpui_kit::{
 use irori_core::VkBasaltSettings;
 use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone, SettingRow, divided_stack};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{UiColors, backend};
+use irori_ui::{UiColors, backend, models};
 
 use super::VkBasaltPanel;
 use super::render_fx::pipeline_items;
@@ -25,6 +26,7 @@ impl VkBasaltPanel {
     fn render_builtins_section(
         &self,
         settings: &VkBasaltSettings,
+        highlight_changed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let row = |slug: &'static str,
@@ -51,9 +53,10 @@ impl VkBasaltPanel {
                     })),
                 }
             });
-            SettingRow::new(label, capsule_choice(options, false, cx))
-                .tooltip(tip.into(), help)
-                .into_any_element()
+            let mut setting_row = SettingRow::new(label, capsule_choice(options, false, cx))
+                .tooltip(tip.into(), help);
+            setting_row.changed_from_default = highlight_changed && cur != 0;
+            setting_row.into_any_element()
         };
         let rows = vec![
             row(
@@ -90,6 +93,33 @@ impl VkBasaltPanel {
             ),
         ];
         divided_stack(rows, cx)
+    }
+    fn render_header_actions(
+        &self,
+        settings: &VkBasaltSettings,
+        missing: bool,
+        is_modified: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut actions: Vec<AnyElement> = Vec::new();
+        if is_modified {
+            actions.push(
+                CapsuleBtn::ghost("vkb-reset", t("settings.reshade.config.hotkey_reset"))
+                    .xs()
+                    .on_click_fn(cx.listener(|this, _, w, cx| this.reset_settings(w, cx)))
+                    .into_any_element(),
+            );
+        }
+        actions.push(
+            Switch::new("vkb-enabled")
+                .checked(settings.enabled)
+                .disabled(missing)
+                .on_change(cx.listener(|this, on: &bool, _, cx| {
+                    this.update_settings(cx, |s| s.enabled = *on);
+                }))
+                .into_any_element(),
+        );
+        actions
     }
 }
 
@@ -141,24 +171,14 @@ impl Render for VkBasaltPanel {
             .map(|s| s.shaders_dir.clone())
             .unwrap_or_else(|| irori_core::Paths::get().vkbasalt_shaders_dir());
 
-        let mut actions: Vec<AnyElement> = Vec::new();
-        if settings != VkBasaltSettings::default() {
-            actions.push(
-                CapsuleBtn::ghost("vkb-reset", t("settings.reshade.config.hotkey_reset"))
-                    .xs()
-                    .on_click_fn(cx.listener(|this, _, w, cx| this.reset_settings(w, cx)))
-                    .into_any_element(),
-            );
-        }
-        actions.push(
-            Switch::new("vkb-enabled")
-                .checked(settings.enabled)
-                .disabled(missing)
-                .on_change(cx.listener(|this, on: &bool, _, cx| {
-                    this.update_settings(cx, |s| s.enabled = *on);
-                }))
-                .into_any_element(),
-        );
+        let highlight_changed = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .highlight_changed_settings;
+        let is_modified = settings != VkBasaltSettings::default();
+        let actions = self.render_header_actions(&settings, missing, is_modified, cx);
 
         let footer_bar: AnyElement = if missing || !settings.enabled {
             let msg = if missing {
@@ -241,7 +261,7 @@ impl Render for VkBasaltPanel {
                 .is_some_and(|g| irori_services::supports_reshade(&g));
             let vw = f32::from(irori_ui::style::visible_size(window).width)
                 / f32::from(window.rem_size());
-            let builtins = self.render_builtins_section(&settings, cx);
+            let builtins = self.render_builtins_section(&settings, highlight_changed, cx);
             let fx = self.render_fx_section(&settings, &pipeline, cx);
             if native_only && vw >= 88.0 {
                 bands.push(
@@ -268,6 +288,11 @@ impl Render for VkBasaltPanel {
         div()
             .id("vkbasalt-panel")
             .w_full()
+            .when(highlight_changed && is_modified, |d| {
+                d.rounded_xl()
+                    .border_1()
+                    .border_color(c.warning.opacity(0.55))
+            })
             .child(HeroStatusCard {
                 tone: if !missing && settings.enabled {
                     PillTone::Primary

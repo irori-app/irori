@@ -279,6 +279,17 @@ pub(crate) fn section_heading(title: impl Into<SharedString>) -> Div {
     div().pt_6().text_lg().font_semibold().child(title.into())
 }
 
+/// Trailing operational status indicator on a sidebar navigation item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NavStatus {
+    /// Panel is active/enabled for this game (`IconName::Check` in `theme.success`).
+    ActiveIcon(SharedString),
+    /// Actionable configuration conflict (`IconName::TriangleAlert` in `theme.warning`).
+    WarningIcon(SharedString),
+    /// Plain color dot for callers without a secondary override dot.
+    Dot(gpui_kit::Hsla),
+}
+
 /// A row in a section navigation column.
 pub(crate) fn nav_button(
     id: impl Into<ElementId>,
@@ -288,7 +299,7 @@ pub(crate) fn nav_button(
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    nav_button_with_dot(id, icon, label, selected, None, cx, on_click)
+    nav_button_with_status(id, icon, label, selected, (None, false), cx, on_click)
 }
 
 /// A row in a section navigation column with a tinted circular icon halo when
@@ -302,12 +313,35 @@ pub(crate) fn nav_button_with_dot(
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
+    nav_button_with_status(
+        id,
+        icon,
+        label,
+        selected,
+        (dot.map(NavStatus::Dot), false),
+        cx,
+        on_click,
+    )
+}
+
+/// A row in a section navigation column with an optional operational status
+/// indicator (active check or conflict triangle with tooltip) and an optional
+/// trailing amber dot for "Highlight changed".
+pub(crate) fn nav_button_with_status(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    label: impl Into<SharedString>,
+    selected: bool,
+    indicators: (Option<NavStatus>, bool),
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
     render_nav_button(
         id.into(),
         icon,
         label.into(),
         selected,
-        dot,
+        indicators,
         cx,
         Box::new(on_click),
     )
@@ -318,7 +352,7 @@ fn render_nav_button(
     icon: IconName,
     label: SharedString,
     selected: bool,
-    dot: Option<gpui_kit::Hsla>,
+    (status, changed_dot): (Option<NavStatus>, bool),
     cx: &App,
     on_click: ClickHandler,
 ) -> Button {
@@ -333,6 +367,9 @@ fn render_nav_button(
         cx,
     );
     let idle_icon = theme.muted_foreground;
+    let success = theme.success;
+    let warning = theme.warning;
+    let status_key = format!("{id:?}");
     let icon_badge = div()
         .flex()
         .flex_none()
@@ -346,6 +383,44 @@ fn render_nav_button(
                 .small()
                 .text_color(if selected { halo_fg } else { idle_icon }),
         );
+    let status_el = status.map(|st| match st {
+        NavStatus::ActiveIcon(tip) => div()
+            .id(ElementId::Name(format!("nav-status-{status_key}").into()))
+            .flex_none()
+            .flex()
+            .items_center()
+            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .child(Icon::new(IconName::Check).xsmall().text_color(success))
+            .into_any_element(),
+        NavStatus::WarningIcon(tip) => div()
+            .id(ElementId::Name(format!("nav-status-{status_key}").into()))
+            .flex_none()
+            .flex()
+            .items_center()
+            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .child(
+                Icon::new(IconName::TriangleAlert)
+                    .xsmall()
+                    .text_color(warning),
+            )
+            .into_any_element(),
+        NavStatus::Dot(colour) => div()
+            .flex_none()
+            .size_2()
+            .rounded_full()
+            .bg(colour)
+            .into_any_element(),
+    });
+    let changed_el = changed_dot.then(|| {
+        div()
+            .debug_selector(move || format!("nav-changed-dot-{status_key}"))
+            .flex_none()
+            .size_2()
+            .rounded_full()
+            .bg(warning)
+            .into_any_element()
+    });
+    let has_trailing = status_el.is_some() || changed_el.is_some();
     // Button centres its content row, so the icon and label go in a child
     // that fills it and lines them up at the start.
     Button::new(id)
@@ -363,11 +438,96 @@ fn render_nav_button(
                 .gap_2()
                 .child(icon_badge)
                 .child(div().flex_1().min_w_0().text_ellipsis().child(label))
-                .when_some(dot, |row, colour| {
-                    row.child(div().flex_none().size_2().rounded_full().bg(colour))
+                .when(has_trailing, |row| {
+                    row.child(
+                        h_flex()
+                            .flex_none()
+                            .items_center()
+                            .gap_1p5()
+                            .children(status_el)
+                            .children(changed_el),
+                    )
                 }),
         )
         .selected(selected)
+        .on_click(move |ev, window, cx| on_click(ev, window, cx))
+}
+
+/// Configuration for the shared 3-state "Highlight changed" sidebar footer button.
+pub(crate) struct HighlightChangedBtnSpec {
+    pub id: &'static str,
+    pub label: SharedString,
+    pub tooltip: SharedString,
+    pub checked: bool,
+    pub has_changes: bool,
+    pub count_badge: Option<usize>,
+    pub on_click: ClickHandler,
+}
+
+/// Shared 3-state "Highlight changed" sidebar footer toggle button:
+/// - OFF: hollow outline dot, neutral button.
+/// - ON with 0 changes: solid amber dot, subtle neutral fill (clear ON state without loud wash).
+/// - ON with >0 changes: solid amber dot, translucent amber wash and border.
+pub(crate) fn highlight_changed_button(spec: HighlightChangedBtnSpec, cx: &App) -> Button {
+    let theme = cx.theme();
+    let warning = theme.warning;
+    let muted_fg = theme.muted_foreground;
+    let quiet_fill = theme.secondary.opacity(0.55);
+    let dot = if spec.checked {
+        div().flex_none().size_2().rounded_full().bg(warning)
+    } else {
+        div()
+            .flex_none()
+            .size_2()
+            .rounded_full()
+            .border_1()
+            .border_color(muted_fg)
+    };
+    let selector = spec.id;
+    let on_click = spec.on_click;
+    Button::new(spec.id)
+        .debug_selector(move || selector.into())
+        .outline()
+        .small()
+        .h_8()
+        .rounded(CAPSULE_RADIUS)
+        .flex_1()
+        .min_w_0()
+        .accessibility_label(spec.label.clone())
+        .tooltip(spec.tooltip)
+        .when(spec.checked && spec.has_changes, |b| {
+            b.bg(warning.opacity(0.14))
+                .border_color(warning.opacity(0.55))
+        })
+        .when(spec.checked && !spec.has_changes, |b| b.bg(quiet_fill))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(dot)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .text_xs()
+                        .child(spec.label),
+                )
+                .when_some(spec.count_badge.filter(|&n| n > 0), |row, count| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(warning.opacity(0.2))
+                            .text_xs()
+                            .child(count.to_string()),
+                    )
+                }),
+        )
         .on_click(move |ev, window, cx| on_click(ev, window, cx))
 }
 

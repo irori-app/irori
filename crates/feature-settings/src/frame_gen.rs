@@ -108,6 +108,18 @@ impl FrameGenPanel {
         }
     }
 
+    pub(crate) fn sidebar_warning_tooltip(&self, cx: &App) -> SharedString {
+        let method = self.current_method_app(cx);
+        if let Some(output) = self.optiscaler_fg_conflict(method, cx) {
+            t_args(
+                "settings.framegen.optifg_conflict",
+                &[("output", output.as_ref())],
+            )
+        } else {
+            t("settings.framegen.engine.not_installed")
+        }
+    }
+
     pub(super) fn has_vendor_gpu(&self, vendor: &str) -> bool {
         self.graphics
             .as_deref()

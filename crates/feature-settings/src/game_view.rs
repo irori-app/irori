@@ -4,6 +4,7 @@
 //! `Extras`, and `System`.
 
 mod changed;
+mod changed_index;
 mod header;
 mod routing;
 mod sections;
@@ -26,10 +27,10 @@ use gpui_kit::{
 };
 use irori_core::{GameId, Runner};
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtBackdrop, CapsuleTab, CapsuleTabs, EmptyState};
+use irori_ui::backend;
+use irori_ui::components::{ArtBackdrop, EmptyState};
 use irori_ui::hooks::CloseFn;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models};
 
 use crate::form::{FormTarget, JumpToField, SettingsForm, info_alert};
 use crate::frame_gen::{FrameGenPanel, OpenOptiscalerFgRequested};
@@ -74,6 +75,7 @@ pub struct GameSettingsView {
     /// Set when another screen shows the view in place: Back calls it, and
     /// nothing leads off that screen.
     pub(super) on_close: Option<CloseFn>,
+    pub(super) changed_index: Option<changed_index::GameChangedIndex>,
     steam_sync: steam_sync::SteamSyncState,
     _subscriptions: Vec<Subscription>,
 }
@@ -226,28 +228,6 @@ impl GameSettingsView {
                 },
             ));
         }
-        let library = models(cx).library.clone();
-        let observe = cx.observe_in(&library, window, |this, _, window, cx| {
-            let valid = this.sections(cx);
-            if !valid.contains(&this.section) {
-                let fallback = this.default_section(cx);
-                this.open(fallback, window, cx);
-                return;
-            }
-            let subtabs = this.active_subtabs(cx);
-            if !subtabs.is_empty() {
-                let current = match this.section {
-                    GameSection::Wine => this.wine_tab,
-                    GameSection::DisplayPerformance => this.display_perf_tab,
-                    _ => "",
-                };
-                if !subtabs.iter().any(|t| t.id == current) {
-                    this.open(this.section, window, cx);
-                    return;
-                }
-            }
-            cx.notify();
-        });
         let mods_quick = {
             let id = id.clone();
             cx.new(|_| ModsQuickPanel::new(id, false))
@@ -278,12 +258,14 @@ impl GameSettingsView {
             content_focus: cx.focus_handle(),
             language: LanguageStamp::new(),
             on_close: None,
+            changed_index: None,
             steam_sync: steam_sync::SteamSyncState::default(),
-            _subscriptions: [sub, form_obs, jump_sub, observe]
+            _subscriptions: [sub, form_obs, jump_sub]
                 .into_iter()
                 .chain(mods_changed)
                 .collect(),
         };
+        this.init_observers(window, cx);
         this.init_steam_sync(window, cx);
         match GameSection::parse_route(&section) {
             Some((sec, sub)) => this.open_with_subtab(sec, sub, window, cx),
@@ -532,35 +514,21 @@ impl GameSettingsView {
         cx.notify();
     }
 
-    fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let tabs = self.active_subtabs(cx);
-        if tabs.len() < 2 {
+    fn render_art_backdrop(&self, cx: &Context<Self>) -> Option<ArtBackdrop> {
+        if irori_ui::theme::reduce_transparency(cx) {
             return None;
         }
-        let (id, current) = match self.section {
-            GameSection::Wine => ("game-wine-tabs", self.wine_tab),
-            GameSection::DisplayPerformance => ("game-display-perf-tabs", self.display_perf_tab),
-            _ => return None,
-        };
-        let selected = tabs.iter().position(|t| t.id == current).unwrap_or(0);
-        let tab_ids: Vec<&'static str> = tabs.iter().map(|t| t.id).collect();
+        let art = backend(cx)
+            .game(&self.id)
+            .and_then(|g| g.hero_art().map(str::to_owned))?;
         Some(
-            div()
-                .pb_2()
-                .child(
-                    CapsuleTabs::new(id)
-                        .selected_index(selected)
-                        .children(
-                            tabs.iter()
-                                .map(|tab| CapsuleTab::new(t(tab.label_key)).icon(tab.icon)),
-                        )
-                        .on_click(cx.listener(move |this, ix: &usize, window, cx| {
-                            if let Some(&tab_id) = tab_ids.get(*ix) {
-                                this.set_active_subtab(tab_id, window, cx);
-                            }
-                        })),
-                )
-                .into_any_element(),
+            ArtBackdrop::new(Some(art))
+                .radius(gpui_kit::px(0.))
+                .panel_backed()
+                .soft_blur()
+                .strength(0.50)
+                .dim(0.30)
+                .image_cache(&self.image_cache),
         )
     }
 }
@@ -623,8 +591,11 @@ impl Render for GameSettingsView {
             } else {
                 Vec::new()
             };
-            let no_results =
-                searching && pages.is_empty() && self.form.read(cx).visible_count() == 0;
+            let highlight_match = searching && self.search_matches_highlight_changed();
+            let no_results = searching
+                && pages.is_empty()
+                && !highlight_match
+                && self.form.read(cx).visible_count() == 0;
             let body: AnyElement = if !searching && self.section == GameSection::Mods {
                 self.mods_quick.clone().into_any_element()
             } else if !searching && self.section == GameSection::HexPatches {
@@ -651,8 +622,8 @@ impl Render for GameSettingsView {
                 )
                 .description(t("settings.search.empty_hint_game"))
                 .into_any_element()
-            } else if searching && !pages.is_empty() {
-                self.render_search_with_pages(pages, cx)
+            } else if searching && (!pages.is_empty() || highlight_match) {
+                self.render_search_with_pages(pages, highlight_match, cx)
             } else {
                 self.form.clone().into_any_element()
             };
@@ -703,22 +674,7 @@ impl Render for GameSettingsView {
                 .children(pinned_opti_save_bar)
                 .into_any_element()
         };
-        let backdrop = (!irori_ui::theme::reduce_transparency(cx))
-            .then(|| {
-                let art = backend(cx)
-                    .game(&self.id)
-                    .and_then(|g| g.hero_art().map(str::to_owned))?;
-                Some(
-                    ArtBackdrop::new(Some(art))
-                        .radius(gpui_kit::px(0.))
-                        .panel_backed()
-                        .soft_blur()
-                        .strength(0.50)
-                        .dim(0.30)
-                        .image_cache(&self.image_cache),
-                )
-            })
-            .flatten();
+        let backdrop = self.render_art_backdrop(cx);
         let has_backdrop = backdrop.is_some();
         let content_pane = v_flex()
             .track_focus(&self.content_focus)

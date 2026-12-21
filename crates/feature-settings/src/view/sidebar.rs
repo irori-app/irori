@@ -6,7 +6,6 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, rems,
@@ -15,7 +14,10 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use crate::changed_defaults::ChangedSettingsIndex;
-use crate::widgets::{CAPSULE_RADIUS, nav_button_with_dot, sidebar_section_label};
+use crate::widgets::{
+    CAPSULE_RADIUS, HighlightChangedBtnSpec, highlight_changed_button, nav_button_with_dot,
+    sidebar_section_label,
+};
 
 use super::{SettingsSection, SettingsView};
 
@@ -94,65 +96,26 @@ impl SettingsView {
             t("settings.nav.highlight_changed_tip")
         } else if changed_count == 0 {
             t("settings.nav.highlight_changed_none")
+        } else if changed_count == 1 {
+            t("settings.nav.highlight_changed_count_one")
         } else {
             t_args(
-                "settings.nav.highlight_changed_count",
+                "settings.nav.highlight_changed_count_other",
                 &[("count", &changed_count.to_string())],
             )
         };
-        let highlight_dot = if highlight_on {
-            div().flex_none().size_2().rounded_full().bg(warning)
-        } else {
-            div()
-                .flex_none()
-                .size_2()
-                .rounded_full()
-                .border_1()
-                .border_color(muted_fg)
-        };
-        let highlight_btn = Button::new("settings-highlight-changed")
-            .debug_selector(|| "settings-highlight-changed".into())
-            .outline()
-            .small()
-            .h_8()
-            .rounded(CAPSULE_RADIUS)
-            .flex_1()
-            .min_w_0()
-            .accessibility_label(highlight_label.clone())
-            .tooltip(highlight_tip)
-            .when(highlight_on, |b| {
-                b.bg(warning.opacity(0.14))
-                    .border_color(warning.opacity(0.55))
-            })
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .child(highlight_dot)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_ellipsis()
-                            .text_xs()
-                            .child(highlight_label),
-                    )
-                    .when(highlight_on && changed_count > 0, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(warning.opacity(0.2))
-                                .text_xs()
-                                .child(changed_count.to_string()),
-                        )
-                    }),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_highlight_changed(cx)));
+        let highlight_btn = highlight_changed_button(
+            HighlightChangedBtnSpec {
+                id: "settings-highlight-changed",
+                label: highlight_label,
+                tooltip: highlight_tip,
+                checked: highlight_on,
+                has_changes: changed_count > 0,
+                count_badge: (highlight_on && changed_count > 0).then_some(changed_count),
+                on_click: Box::new(cx.listener(|this, _, _, cx| this.toggle_highlight_changed(cx))),
+            },
+            cx,
+        );
         let folder_btn = Button::new("settings-open-config-folder")
             .debug_selector(|| "settings-open-config-folder".into())
             .outline()

@@ -229,11 +229,17 @@ impl ReplayPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let show_override = self.show_changed_markers(cx) && meta.overridden;
-        let global_highlight = self.game.is_none() && show_override;
+        let highlight = irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .highlight_changed_settings
+            && show_override;
         render_field_header(
             meta,
             show_override,
-            global_highlight,
+            highlight,
             Box::new(cx.listener(move |this, _, w, cx| on_reset(this, w, cx))),
             cx,
         )
@@ -297,11 +303,17 @@ impl ReplayPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let show_override = self.show_changed_markers(cx) && opts.overridden;
-        let global_highlight = self.game.is_none() && show_override;
+        let highlight = irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .highlight_changed_settings
+            && show_override;
         render_toggle_row(
             opts,
             show_override,
-            global_highlight,
+            highlight,
             Box::new(cx.listener(move |this, next: &bool, _, cx| on_toggle(this, *next, cx))),
             Box::new(cx.listener(move |this, _, _, cx| on_reset(this, cx))),
             cx,

@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::models;
 use irori_ui::theme::UiColors;
 
 use super::ui::circle_halo;
@@ -102,9 +103,24 @@ impl WineManagerView {
                     .map(|(total, _)| total.to_string().into()),
             )
             .opt_suffix(unused_dot);
+        let settings_changed_dot = {
+            let app = &models(cx).settings.read(cx).app;
+            (app.ui.highlight_changed_settings && super::settings_tab::wine_settings_changed(app))
+                .then(|| {
+                    div()
+                        .debug_selector(|| "wine-tab-changed-dot-settings".into())
+                        .flex_none()
+                        .w_1p5()
+                        .h_1p5()
+                        .rounded_full()
+                        .bg(c.warning)
+                        .into_any_element()
+                })
+        };
         let settings_tab = CapsuleTab::new(t("manage.wine.tab.settings"))
             .icon(IconName::SlidersHorizontal)
-            .debug_selector("wine-tab-settings");
+            .debug_selector("wine-tab-settings")
+            .opt_suffix(settings_changed_dot);
 
         let inst_badge = (total_installed > 0).then(|| total_installed.to_string().into());
         let switcher = if self.is_narrow_builds(window) {

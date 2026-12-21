@@ -237,16 +237,21 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.target, FormTarget::App | FormTarget::Defaults) {
-            return;
+        match &self.target {
+            FormTarget::App | FormTarget::Defaults => {
+                backend(cx).settings.update_app(|s| {
+                    crate::changed_defaults::reset_app_field(s, first);
+                    crate::changed_defaults::reset_app_field(s, second);
+                });
+                self.errors.remove(first);
+                self.errors.remove(second);
+                self.reload(window, cx);
+            }
+            FormTarget::Game(_) => {
+                self.reset_field(first, window, cx);
+                self.reset_field(second, window, cx);
+            }
         }
-        backend(cx).settings.update_app(|s| {
-            crate::changed_defaults::reset_app_field(s, first);
-            crate::changed_defaults::reset_app_field(s, second);
-        });
-        self.errors.remove(first);
-        self.errors.remove(second);
-        self.reload(window, cx);
     }
 
     pub(super) fn commit_text(

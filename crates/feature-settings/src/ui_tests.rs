@@ -3781,3 +3781,303 @@ fn game_defaults_prefix_mode_switches_between_per_game_and_shared(cx: &mut TestA
     );
     assert!(vcx.debug_bounds("row-winePrefix").is_none());
 }
+
+#[gpui_kit::test]
+fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mut TestAppContext) {
+    use crate::game_view::{GameSection, GameSettingsView};
+    use gpui_kit::{Bounds, VisualTestContext, WindowBounds, WindowOptions, px, size};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+    };
+    use std::path::Path;
+    use std::sync::Arc;
+
+    struct HighlightTestStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for HighlightTestStore {
+        fn runner(&self) -> Runner {
+            Runner::Legendary
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    let _guard = crate::lock_test_settings();
+    cx.executor().allow_parking();
+    let _ = test_backend();
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let win_dir = tmp.path().join("hl-game-win");
+    std::fs::create_dir_all(&win_dir).expect("win dir");
+    let win_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "hl-game-win".into(),
+            title: "Highlight Game".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: win_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let win_id = win_game.id();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(HighlightTestStore {
+            games: vec![win_game],
+        }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while backend.game(&win_id).is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(backend.game(&win_id).is_some());
+
+    backend
+        .settings
+        .replace_app(irori_core::AppSettings::default());
+    backend.settings.set_game_value(
+        &win_id,
+        "launcherArgs",
+        Some(serde_json::json!("--skip-intro")),
+    );
+    backend
+        .settings
+        .set_game_value(&win_id, "enableDXVKFpsLimit", Some(serde_json::json!(true)));
+    backend.settings.set_game_value(
+        &win_id,
+        "gamescope",
+        Some(serde_json::json!({ "iroriEnabled": true, "enableHdr": true })),
+    );
+    backend.settings.set_game_value(
+        &win_id,
+        "iroriGameHud",
+        Some(serde_json::json!({ "mode": "custom" })),
+    );
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let open_id = win_id.clone();
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| GameSettingsView::new(open_id, "display-performance".into(), window, cx))
+        })
+        .expect("open window")
+    });
+    cx.run_until_parked();
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Off by default: footer button exists, changed_index is None, no sub-tab dots.
+    assert!(
+        vcx.debug_bounds("game-settings-highlight-changed")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("game-subtab-changed-dot-display-gpu")
+            .is_none()
+    );
+    assert!(
+        vcx.debug_bounds("game-subtab-changed-dot-gamescope")
+            .is_none()
+    );
+    vcx.read(|cx| assert!(view.read(cx).changed_index_for_test().is_none()));
+
+    // Toggle ON via the game sidebar footer button.
+    let toggle_bounds = vcx
+        .debug_bounds("game-settings-highlight-changed")
+        .expect("game highlight toggle");
+    vcx.simulate_click(toggle_bounds.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        assert!(
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .ui
+                .highlight_changed_settings
+        );
+        let idx = view
+            .read(cx)
+            .changed_index_for_test()
+            .expect("game changed index populated");
+        assert!(idx.has_section(GameSection::Launch));
+        assert!(idx.has_section(GameSection::PerformanceHud));
+        assert!(idx.has_section(GameSection::DisplayPerformance));
+        assert!(idx.has_subtab(GameSection::DisplayPerformance, "gamescope"));
+        if !cfg!(windows) {
+            assert!(idx.has_subtab(GameSection::DisplayPerformance, "display-gpu"));
+        }
+        assert_eq!(idx.total_count(), 4);
+    });
+    if cfg!(target_os = "linux") {
+        assert!(
+            vcx.debug_bounds("game-subtab-changed-dot-display-gpu")
+                .is_some()
+        );
+        assert!(
+            vcx.debug_bounds("game-subtab-changed-dot-gamescope")
+                .is_some()
+        );
+    }
+
+    // Searching "highlight" surfaces the direct Highlight changed toggle chip.
+    vcx.update_window(handle, |_, w, cx| {
+        let search = view.read(cx).search_input();
+        search.read(cx).focus_handle(cx).focus(w, cx);
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.simulate_input("highlight");
+    vcx.run_until_parked();
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-game-page-highlight-changed")
+            .is_some(),
+        "searching 'highlight' in game settings must surface Highlight changed"
+    );
+
+    // Clear search and open Changed: Display & GPU and Gamescope are split into 1:1 cards.
+    vcx.update_window(handle, |_, w, cx| {
+        view.update(cx, |v, cx| v.set_section("changed", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("changed-open-sec-launch").is_some());
+    if cfg!(target_os = "linux") {
+        let gs_open = vcx
+            .debug_bounds("changed-open-sec-gamescope")
+            .expect("dedicated Gamescope Open button in Changed");
+        vcx.simulate_click(gs_open.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.section(), GameSection::DisplayPerformance);
+            assert_eq!(v.active_subtab_for_test(), Some("gamescope"));
+        });
+    }
+
+    // Reset global preference cleanly for sibling tests.
+    backend
+        .settings
+        .update_app(|s| s.ui.highlight_changed_settings = false);
+}

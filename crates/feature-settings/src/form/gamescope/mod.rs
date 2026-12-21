@@ -12,8 +12,8 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Size, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClipboardItem, Context, Div, ParentElement as _, SharedString, Stateful, Styled as _,
-    Window, div, rems,
+    App, ClipboardItem, Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    Stateful, Styled as _, Window, div, rems,
 };
 use irori_core::settings::GamescopeSettings;
 use irori_services::displays::Display;
@@ -173,12 +173,12 @@ impl SettingsForm {
 
     fn reset_gamescope_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.target {
-            FormTarget::Game(_) => {
-                if let Some(spec) = crate::registry::find("gamescope.iroriEnabled")
-                    && self.is_overridden(spec)
-                {
-                    self.reset_field("gamescope.iroriEnabled", window, cx);
+            FormTarget::Game(id) => {
+                backend(cx).settings.set_game_value(id, "gamescope", None);
+                for path in GAMESCOPE_PATHS {
+                    self.errors.remove(path);
                 }
+                self.reload(window, cx);
             }
             FormTarget::App | FormTarget::Defaults => {
                 backend(cx).settings.update_app(|s| {
@@ -204,12 +204,13 @@ impl SettingsForm {
         let c = UiColors::of(cx);
         let is_game = matches!(self.target, FormTarget::Game(_));
         let has_reset = if is_game {
-            crate::registry::find("gamescope.iroriEnabled").is_some_and(|s| self.is_overridden(s))
+            self.overridden.contains("gamescope")
         } else {
             GAMESCOPE_PATHS
                 .iter()
                 .any(|p| crate::registry::find(p).is_some_and(|s| self.is_changed_from_default(s)))
         };
+        let highlight_card = self.highlight_changed && has_reset;
 
         let active_display = self.target_display(&gs.prefer_output);
         let display_summary = active_display.map(|d| {
@@ -288,6 +289,13 @@ impl SettingsForm {
                                         "settings.field.gamescope_enabled.tip",
                                         cx,
                                     ))
+                                    .when(is_game && has_reset && !self.highlight_changed, |r| {
+                                        r.child(semantic_pill_tag(
+                                            t("settings.field.overridden"),
+                                            c.info,
+                                            cx,
+                                        ))
+                                    })
                                     .children(version_badge)
                                     .children(reset_btn),
                             )
@@ -312,7 +320,8 @@ impl SettingsForm {
             );
 
         let master_card = group_panel(cx)
-            .when(!is_game && has_reset, |d| {
+            .debug_selector(|| "gamescope-master-card".into())
+            .when(highlight_card, |d| {
                 d.bg(c.warning.opacity(0.08))
                     .border_color(c.warning.opacity(0.55))
             })

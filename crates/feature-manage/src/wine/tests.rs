@@ -61,13 +61,17 @@ fn draw(vcx: &mut VisualTestContext) {
 }
 
 fn wait_for_setting(vcx: &mut VisualTestContext, check: impl Fn(&irori_core::AppSettings) -> bool) {
-    for _ in 0..80 {
+    for _ in 0..300 {
         vcx.run_until_parked();
         if vcx.read(|cx| check(&models(cx).settings.read(cx).app)) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    assert!(
+        vcx.read(|cx| check(&models(cx).settings.read(cx).app)),
+        "setting did not update before timeout"
+    );
 }
 
 fn fake_managed(version: &str) -> Release {
@@ -621,12 +625,24 @@ fn wine_prefixes_and_options_switch_prefix_mode_between_per_game_and_shared(
     // Switch to Shared mode from the Prefixes top bar.
     click(&mut vcx, "prefixes-mode-shared");
     wait_for_setting(&mut vcx, |a| !a.game.wine_prefix.trim().is_empty());
-    // Clear the top-right confirmation toast before clicking the top-right Options tab.
+    // Clear the top-right confirmation toast and advance the test clock so its close
+    // transition finishes before clicking the top-right Options tab.
     vcx.update(|window, cx| window.clear_notifications(cx));
-    draw(&mut vcx);
+    for _ in 0..4 {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        draw(&mut vcx);
+        if vcx.update(|window, cx| window.notifications(cx).is_empty()) {
+            break;
+        }
+    }
+    assert!(
+        vcx.update(|window, cx| window.notifications(cx).is_empty()),
+        "confirmation toast dismissed before clicking Options tab"
+    );
 
     // Options tab shows the Prefixes card with Shared prefix input visible.
-    click(&mut vcx, "wine-tab-settings");
+    click_settled(&mut vcx, "wine-tab-settings");
     draw(&mut vcx);
     assert!(vcx.debug_bounds("wine-settings-content").is_some());
     assert!(vcx.debug_bounds("wine-options-prefix-mode").is_some());
@@ -637,4 +653,69 @@ fn wine_prefixes_and_options_switch_prefix_mode_between_per_game_and_shared(
     wait_for_setting(&mut vcx, |a| a.game.wine_prefix.trim().is_empty());
     draw(&mut vcx);
     assert!(vcx.debug_bounds("wine-options-shared-prefix").is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn wine_manager_highlight_changed_marks_settings_tab_and_resets_rows(cx: &mut TestAppContext) {
+    setup(cx);
+    let options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(800.)),
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| WineManagerView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw(&mut vcx);
+
+    vcx.update(|_, cx| {
+        crate::common::backend_op(cx, |b| {
+            b.settings.update_app(|s| {
+                s.ui.highlight_changed_settings = true;
+                s.show_valve_proton = true;
+                s.proton_cpu_level = ProtonCpuLevel::V3;
+            });
+        });
+    });
+    wait_for_setting(&mut vcx, |a| {
+        a.ui.highlight_changed_settings
+            && a.show_valve_proton
+            && a.proton_cpu_level == ProtonCpuLevel::V3
+    });
+    draw(&mut vcx);
+
+    assert!(
+        vcx.debug_bounds("wine-tab-changed-dot-settings").is_some(),
+        "Settings tab must display amber dot when highlight_changed_settings is on"
+    );
+
+    click(&mut vcx, "wine-tab-settings");
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("reset-wine-show-valve-proton").is_some());
+    assert!(vcx.debug_bounds("reset-wine-cpu-level").is_some());
+
+    click(&mut vcx, "reset-wine-show-valve-proton");
+    wait_for_setting(&mut vcx, |a| !a.show_valve_proton);
+    click(&mut vcx, "reset-wine-cpu-level");
+    wait_for_setting(&mut vcx, |a| a.proton_cpu_level == ProtonCpuLevel::Auto);
+    draw(&mut vcx);
+
+    assert!(vcx.debug_bounds("reset-wine-show-valve-proton").is_none());
+    assert!(vcx.debug_bounds("reset-wine-cpu-level").is_none());
+    assert!(vcx.debug_bounds("wine-tab-changed-dot-settings").is_none());
+
+    vcx.update(|_, cx| {
+        crate::common::backend_op(cx, |b| {
+            b.settings
+                .update_app(|s| s.ui.highlight_changed_settings = false);
+        });
+    });
+    wait_for_setting(&mut vcx, |a| !a.ui.highlight_changed_settings);
 }

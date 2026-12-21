@@ -5,8 +5,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div, rems,
+    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, Styled as _, div, rems,
 };
 use irori_core::{AfmfSettings, LsfgSettings};
 use irori_ui::UiColors;
@@ -47,7 +47,15 @@ impl FrameGenPanel {
                 Pill::neutral(text)
             }
         });
-        let reset_btn = Self::method_is_modified(method, lsfg, afmf, smooth_queue).then(|| {
+        let modified = Self::method_is_modified(method, lsfg, afmf, smooth_queue);
+        let highlight_card = modified
+            && irori_ui::models(cx)
+                .settings
+                .read(cx)
+                .app
+                .ui
+                .highlight_changed_settings;
+        let reset_btn = modified.then(|| {
             let mut btn = CapsuleBtn::ghost("fg-reset-method", t("settings.framegen.reset"));
             btn.size = Size::XSmall;
             btn.icon = Some(IconName::RotateCcw);
@@ -92,6 +100,11 @@ impl FrameGenPanel {
             });
 
         group_panel(cx)
+            .debug_selector(|| "framegen-summary-card".into())
+            .when(highlight_card, |d| {
+                d.bg(c.warning.opacity(0.08))
+                    .border_color(c.warning.opacity(0.55))
+            })
             .child(
                 h_flex()
                     .w_full()

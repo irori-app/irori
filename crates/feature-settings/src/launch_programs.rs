@@ -568,7 +568,15 @@ impl Render for LaunchProgramsPanel {
             cx.defer_in(window, move |this, w, cx| this.open_editor(index, w, cx));
         }
         let programs = self.programs.clone();
+        let highlight_on = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .highlight_changed_settings;
         let overridden = matches!(self.target, FormTarget::Game(_)) && !self.inherited;
+        let defaults_changed = matches!(self.target, FormTarget::Defaults) && !programs.is_empty();
+        let highlight_panel = highlight_on && (overridden || defaults_changed);
         let trailing = self.editor.is_none().then(|| {
             h_flex()
                 .gap_1p5()
@@ -591,6 +599,23 @@ impl Render for LaunchProgramsPanel {
                         }),
                     ))
                 })
+                .when(highlight_on && defaults_changed, |r| {
+                    r.child(
+                        CapsuleBtn::ghost("reset-launch-programs", SharedString::default())
+                            .btn_icon(IconName::RotateCcw)
+                            .xs()
+                            .debug("reset-launch-programs")
+                            .tip_a11y(t("settings.field.use_default"))
+                            .on_press(cx.listener(|this, _, _, cx| {
+                                backend(cx)
+                                    .settings
+                                    .update_app(|s| s.game.launch_programs.clear());
+                                this.editor = None;
+                                this.read(cx);
+                                cx.notify();
+                            })),
+                    )
+                })
                 .child(add_btn(
                     "program-add",
                     t("settings.programs.add"),
@@ -612,19 +637,27 @@ impl Render for LaunchProgramsPanel {
             .map(|(ix, p)| self.render_row(ix, p, cx))
             .collect();
         let editor = self.editor.as_ref().map(|e| self.render_editor(e, cx));
-        list_panel(
-            "launch-programs",
-            (
-                t("settings.group.programs"),
-                "launch-programs-tip",
-                t("settings.field.panel_launch_programs.tip"),
-            ),
-            trailing,
-            note,
-            rows,
-            editor,
-            cx,
-        )
+        let c = UiColors::of(cx);
+        div()
+            .w_full()
+            .when(highlight_panel, |d| {
+                d.bg(c.warning.opacity(0.08))
+                    .border_l_2()
+                    .border_color(c.warning)
+            })
+            .child(list_panel(
+                "launch-programs",
+                (
+                    t("settings.group.programs"),
+                    "launch-programs-tip",
+                    t("settings.field.panel_launch_programs.tip"),
+                ),
+                trailing,
+                note,
+                rows,
+                editor,
+                cx,
+            ))
     }
 }
 

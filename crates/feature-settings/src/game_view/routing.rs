@@ -1,8 +1,10 @@
 //! Section applicability, dynamic sub-tab resolution, `LB`/`RB` stepping, and
 //! page-level search matching for `GameSettingsView`.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Selectable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, Window,
@@ -485,6 +487,23 @@ impl GameSettingsView {
             .update(cx, |f, cx| f.reveal_field(spec, window, cx));
     }
 
+    pub(super) fn search_matches_highlight_changed(&self) -> bool {
+        let q = irori_services::search::fold(&self.query);
+        if q.is_empty() {
+            return false;
+        }
+        let hay = irori_services::search::fold(&format!(
+            "{} {} {} {} highlight changed modified diff override default",
+            t("settings.nav.highlight_changed"),
+            english("settings.nav.highlight_changed"),
+            t("settings.game.highlight_changed_tip"),
+            english("settings.game.highlight_changed_tip"),
+        ));
+        q.split(' ')
+            .filter(|tok| !tok.is_empty())
+            .all(|tok| hay.contains(tok))
+    }
+
     /// Open the first search destination on `Enter` in the Game Settings search box.
     pub(super) fn open_first_search_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.query.trim().is_empty() {
@@ -498,6 +517,10 @@ impl GameSettingsView {
                 self.form
                     .update(cx, |f, cx| f.reveal_field(spec, window, cx));
             }
+            return;
+        }
+        if self.search_matches_highlight_changed() {
+            self.toggle_highlight_changed(cx);
             return;
         }
         if let Some(spec) = self.form.read(cx).first_visible_field() {
@@ -517,8 +540,10 @@ impl GameSettingsView {
     pub(super) fn render_search_with_pages(
         &self,
         pages: Vec<PageMatch>,
+        highlight_match: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let highlight_on = self.changed_index.is_some();
         v_flex()
             .w_full()
             .gap_2()
@@ -527,6 +552,20 @@ impl GameSettingsView {
                 h_flex()
                     .gap_2()
                     .flex_wrap()
+                    .when(highlight_match, |row| {
+                        row.child(
+                            Button::new("search-game-page-highlight-changed")
+                                .debug_selector(|| "search-game-page-highlight-changed".into())
+                                .outline()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::Settings)
+                                .label(t("settings.nav.highlight_changed"))
+                                .selected(highlight_on)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_highlight_changed(cx);
+                                })),
+                        )
+                    })
                     .children(pages.into_iter().map(|m| {
                         let pid = m.id;
                         let sec = m.section;
