@@ -15,11 +15,11 @@ use gpui_kit::{
     Anchor, AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_steam::SteamCollectionsInfo;
 use irori_ui::deals_steam_hooks::{
     SteamCollectionsRemoveSummary, SteamCollectionsSelection, SteamCollectionsSyncSnapshot,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::SteamCollectionsInfo;
 use irori_ui::surface::hover_wash;
 use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;

@@ -606,7 +606,7 @@ impl AccountsView {
             if let Some(store) = launchers
                 && store.has_xbox_account()
             {
-                irori_core::Store::logout(store.as_ref()).await?;
+                store.logout().await?;
             }
             Ok(())
         });
@@ -699,9 +699,7 @@ impl AccountsView {
         }
         self.xbox_live_signing_out = true;
         cx.notify();
-        let task = irori_ui::run(cx, async move {
-            irori_core::Store::logout(store.as_ref()).await
-        });
+        let task = irori_ui::run(cx, async move { store.logout().await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {

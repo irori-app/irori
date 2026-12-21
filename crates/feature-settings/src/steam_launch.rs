@@ -21,9 +21,9 @@ use irori_core::GameId;
 use irori_services::steam_launch_compose::{
     SteamGameLaunchExtras, SteamLaunchScope, merge_into_steam_line,
 };
-use irori_steam::{LaunchOptionsState, SteamStore};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, StoreLogo};
 use irori_ui::i18n::t;
+use irori_ui::store_ports::steam::{LaunchOptionsState, SteamPort};
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -47,7 +47,7 @@ enum Load {
 
 pub(crate) struct SteamLaunchPanel {
     id: GameId,
-    steam: Arc<SteamStore>,
+    steam: Arc<dyn SteamPort>,
     load: Load,
     extras: SteamGameLaunchExtras,
     editing: bool,
@@ -79,7 +79,7 @@ fn xs_icon_btn(
 impl SteamLaunchPanel {
     pub(crate) fn new(
         id: GameId,
-        steam: Arc<SteamStore>,
+        steam: Arc<dyn SteamPort>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {

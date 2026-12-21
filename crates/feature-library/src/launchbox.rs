@@ -8,16 +8,14 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Window};
-use irori_emulation::LaunchBoxStatus;
 use irori_ui::BackendTask;
 use irori_ui::i18n::t;
+use irori_ui::store_ports::emulation::LaunchBoxStatus;
 
 /// Whether there is a ROM library with games whose box art LaunchBox gives.
 pub fn offers_launchbox(cx: &App) -> bool {
-    crate::emulation_store(cx).is_some_and(|s| {
-        use irori_core::Store as _;
-        s.launchbox_status() != LaunchBoxStatus::Downloading && !s.games().is_empty()
-    })
+    crate::emulation_store(cx)
+        .is_some_and(|s| s.launchbox_status() != LaunchBoxStatus::Downloading && s.has_games())
 }
 
 /// Turn `iroriLaunchBox` on and download the game list now.

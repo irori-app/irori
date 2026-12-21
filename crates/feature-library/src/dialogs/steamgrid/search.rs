@@ -2,12 +2,12 @@
 //! [`ArtPicker`].
 
 use gpui_kit::{Context, SharedString};
-use irori_emulation::LaunchBoxStatus;
 use irori_extras::steamgrid::{self, ApiKey, SgdbGame, SgdbImage};
 use irori_extras::web_images::{self, WebShape};
 use irori_extras::wiki::{self, SteamArtMatch};
 use irori_ui::backend;
 use irori_ui::i18n::t;
+use irori_ui::store_ports::emulation::LaunchBoxStatus;
 
 use super::super::text;
 use super::{

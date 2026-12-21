@@ -26,6 +26,11 @@ use irori_sideload::{SideloadApp, SideloadPlatform, SideloadStore};
 use irori_ui::hooks::{LutrisSkip, LutrisSummary};
 use serde_json::Value;
 
+#[cfg(feature = "store-emulation")]
+pub type EmulationRef = irori_emulation::EmulationStore;
+#[cfg(not(feature = "store-emulation"))]
+pub struct EmulationRef;
+
 /// The store a Lutris service's games belong to in Irori.
 fn service_runner(service: &str) -> Option<Runner> {
     Some(match service {
@@ -54,7 +59,7 @@ fn wine_key(name: &str) -> String {
 pub async fn import(
     backend: &Backend,
     sideload: Option<Arc<SideloadStore>>,
-    emulation: Option<Arc<irori_emulation::EmulationStore>>,
+    emulation: Option<Arc<EmulationRef>>,
 ) -> Result<LutrisSummary> {
     import_lutris(backend, sideload, emulation, false).await
 }
@@ -72,7 +77,7 @@ async fn discover_blocking<T: Send + 'static>(
 struct ImportCtx<'a> {
     backend: &'a Backend,
     sideload: Option<&'a SideloadStore>,
-    emulation: Option<&'a irori_emulation::EmulationStore>,
+    emulation: Option<&'a EmulationRef>,
     launcher: &'static str,
     only_new: bool,
     folders: Vec<std::path::PathBuf>,
@@ -83,7 +88,7 @@ impl<'a> ImportCtx<'a> {
     fn new(
         backend: &'a Backend,
         sideload: Option<&'a SideloadStore>,
-        emulation: Option<&'a irori_emulation::EmulationStore>,
+        emulation: Option<&'a EmulationRef>,
         launcher: &'static str,
         only_new: bool,
     ) -> Self {
@@ -150,7 +155,7 @@ impl<'a> ImportCtx<'a> {
 pub(crate) async fn import_lutris(
     backend: &Backend,
     sideload: Option<Arc<SideloadStore>>,
-    emulation: Option<Arc<irori_emulation::EmulationStore>>,
+    emulation: Option<Arc<EmulationRef>>,
     only_new: bool,
 ) -> Result<LutrisSummary> {
     let installs = discover_blocking(
@@ -339,7 +344,7 @@ fn collect_folders(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) 
 async fn apply_game(
     backend: &Backend,
     sideload: Option<&SideloadStore>,
-    emulation: Option<&irori_emulation::EmulationStore>,
+    _emulation: Option<&EmulationRef>,
     game: PlannedGame,
     summary: &mut LutrisSummary,
 ) {
@@ -433,36 +438,35 @@ async fn apply_game(
             }
             id
         }
+        #[cfg(feature = "store-emulation")]
         ImportKind::Emulated {
             system,
             engine,
             rom,
             game_id,
         } => {
-            let Some(store) = emulation else {
-                skip(summary, "unavailable", None);
+            let Some(id) = emulated::apply_emulated_import(
+                backend,
+                _emulation,
+                emulated::EmulatedImport {
+                    rom,
+                    system,
+                    engine,
+                    name: &game.name,
+                    game_id: game_id.as_deref(),
+                },
+                summary,
+            )
+            .await
+            else {
                 return;
             };
-            if irori_engines::systems::get(system).is_none() {
-                skip(summary, "systemNotSupported", Some(system.clone()));
-                return;
-            }
-            match emulated::add_emulated_game(store, rom, system, &game.name, game_id.as_deref())
-                .await
-            {
-                Ok(id) => {
-                    if irori_engines::EngineRef::parse(engine)
-                        .is_some_and(|r| irori_engines::engine(&r.engine).is_some())
-                    {
-                        set_str(&id, "iroriEngine", engine.clone());
-                    }
-                    id
-                }
-                Err(e) => {
-                    skip(summary, "failed", Some(format!("{e:#}")));
-                    return;
-                }
-            }
+            id
+        }
+        #[cfg(not(feature = "store-emulation"))]
+        ImportKind::Emulated { .. } => {
+            skip(summary, "unavailable", None);
+            return;
         }
         ImportKind::Steam { app_id, args } => {
             let id = GameId::new(Runner::Steam, app_id.as_str());
@@ -558,7 +562,7 @@ impl InLibrary {
     fn read(
         backend: &Backend,
         sideload: Option<&SideloadStore>,
-        emulation: Option<&irori_emulation::EmulationStore>,
+        _emulation: Option<&EmulationRef>,
     ) -> Self {
         let executables = |games: Vec<Arc<irori_core::GameInfo>>| {
             games
@@ -567,11 +571,15 @@ impl InLibrary {
                 .filter(|e| !e.is_empty())
                 .collect()
         };
+        #[cfg(feature = "store-emulation")]
+        let roms = _emulation
+            .map(|e| executables(e.games()))
+            .unwrap_or_default();
+        #[cfg(not(feature = "store-emulation"))]
+        let roms = std::collections::HashSet::new();
         Self {
             programs: sideload.map(|s| executables(s.games())).unwrap_or_default(),
-            roms: emulation
-                .map(|e| executables(e.games()))
-                .unwrap_or_default(),
+            roms,
             games: backend
                 .library()
                 .all_games()
@@ -777,6 +785,7 @@ pub(crate) fn apply_imported_user_data(
     });
 }
 
+#[cfg(feature = "store-emulation")]
 mod emulated;
 #[cfg(test)]
 mod tests;

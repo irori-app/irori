@@ -27,7 +27,7 @@ use super::importers::ExternalLauncher;
 pub(crate) enum SourceSelection {
     Store(Runner),
     Importer(ExternalLauncher),
-    WineLauncher(irori_launchers::LauncherKind),
+    WineLauncher(irori_ui::store_ports::launchers::LauncherKind),
     Romm,
 }
 
@@ -162,7 +162,7 @@ pub(crate) fn classify_card(card: &StoreCard) -> AccountSection {
 /// Classify the opt-in RomM library source into a Stores Hub rail section.
 pub(crate) fn classify_romm(
     enabled: bool,
-    status: &irori_emulation::RommStatusSnapshot,
+    status: &irori_ui::store_ports::emulation::RommStatusSnapshot,
 ) -> AccountSection {
     if !enabled {
         AccountSection::Inactive
@@ -174,7 +174,9 @@ pub(crate) fn classify_romm(
 }
 
 /// Whether the last RomM sync error indicates an expired or revoked API token.
-pub(crate) fn romm_token_expired(status: &irori_emulation::RommStatusSnapshot) -> bool {
+pub(crate) fn romm_token_expired(
+    status: &irori_ui::store_ports::emulation::RommStatusSnapshot,
+) -> bool {
     status.connected
         && status
             .last_error
@@ -343,7 +345,7 @@ pub(crate) struct StoreCard {
     pub can_add: bool,
     /// Steam without a signed-in account: reading its library from the
     /// Steam client ([`crate::steam_library`]).
-    pub steam_client: Option<irori_steam::ClientLibraryState>,
+    pub steam_client: Option<irori_ui::store_ports::steam::ClientLibraryState>,
     /// Steam: full explanation of games hidden in Steam (shown in tooltip).
     pub steam_hidden: Option<SharedString>,
     /// Steam: compact header chip label for games hidden in Steam.

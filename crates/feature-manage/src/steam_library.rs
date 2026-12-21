@@ -17,13 +17,13 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Entity, Global, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
-use irori_steam::{
-    ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamCollectionsInfo,
-    SteamHiddenGames, SteamStore,
-};
 use irori_ui::backend;
 use irori_ui::hooks::SteamCollectionsImportSummary;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::{
+    ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamCollectionsInfo,
+    SteamHiddenGames, SteamPort,
+};
 use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
@@ -34,9 +34,6 @@ use crate::common::{info_tip, notify_error, notify_success};
 #[path = "steam_library_dialog.rs"]
 mod dialog;
 pub use dialog::open_steam_library_dialog;
-
-struct SteamHandle(Arc<SteamStore>);
-impl Global for SteamHandle {}
 
 /// Whether a read of the Steam client or a Steam collections import/removal
 /// runs, plus selection state for the Steam collections popovers; views observe it.
@@ -74,15 +71,14 @@ impl SteamLibraryOps {
 struct OpsHandle(Entity<SteamLibraryOps>);
 impl Global for OpsHandle {}
 
-/// Give the management screens the Steam store (the backend exposes
-/// stores only as `dyn Store`), for reading the library from the Steam
-/// client.
-pub fn install_steam_library_store(store: Arc<SteamStore>, cx: &mut App) {
-    cx.set_global(SteamHandle(store));
+/// Give the management screens the Steam capability port, for reading the
+/// library from the Steam client.
+pub fn install_steam_library_store(store: Arc<dyn SteamPort>, cx: &mut App) {
+    irori_ui::store_ports::install_steam_port(Some(store), cx);
 }
 
-pub(crate) fn steam_store(cx: &App) -> Option<Arc<SteamStore>> {
-    cx.try_global::<SteamHandle>().map(|h| h.0.clone())
+pub(crate) fn steam_store(cx: &App) -> Option<Arc<dyn SteamPort>> {
+    irori_ui::store_ports::steam_port(cx)
 }
 
 pub(crate) fn steam_library_ops(cx: &mut App) -> Entity<SteamLibraryOps> {

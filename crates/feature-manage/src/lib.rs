@@ -111,22 +111,19 @@ pub(crate) const DOWNLOADS_CONTEXT: &str = "Downloads";
 struct KeysBound;
 impl gpui_kit::Global for KeysBound {}
 
-struct EmulationHandle(std::sync::Arc<irori_emulation::EmulationStore>);
-impl gpui_kit::Global for EmulationHandle {}
-
-/// Register the emulation store so management screens can read the latest
-/// per-folder scan diagnostics without blocking the UI thread.
+/// Register the emulation port so management screens can read per-folder scan
+/// diagnostics, RomM status, ScummVM imports, and RetroAchievements sign-in.
 pub fn install_emulation_store(
-    store: std::sync::Arc<irori_emulation::EmulationStore>,
+    store: std::sync::Arc<dyn irori_ui::store_ports::emulation::EmulationPort>,
     cx: &mut gpui_kit::App,
 ) {
-    cx.set_global(EmulationHandle(store));
+    irori_ui::store_ports::install_emulation_port(Some(store), cx);
 }
 
 pub(crate) fn emulation_store(
     cx: &gpui_kit::App,
-) -> Option<std::sync::Arc<irori_emulation::EmulationStore>> {
-    cx.try_global::<EmulationHandle>().map(|h| h.0.clone())
+) -> Option<std::sync::Arc<dyn irori_ui::store_ports::emulation::EmulationPort>> {
+    irori_ui::store_ports::emulation_port(cx)
 }
 
 /// Register this crate's translations (`manage.` keys) and key bindings.
@@ -146,5 +143,7 @@ pub fn init(cx: &mut gpui_kit::App) {
 
 #[cfg(test)]
 mod pass2_ui_tests;
+#[cfg(test)]
+mod test_ports;
 #[cfg(test)]
 mod ui_tests;

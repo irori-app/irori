@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use irori_core::{GameId, HostPlatform, InstallPlatform, Runner};
-use irori_sideload::scan::{
-    DetectionOutcome, InstalledCandidate, PrefixSnapshot, detect_installed_executables,
+use irori_ui::store_ports::sideload::{
+    DetectionOutcome, InstalledCandidate, PrefixSnapshot, SideloadPort,
 };
 
 const TAR_EXTS: &[&str] = &[
@@ -128,9 +128,15 @@ pub(super) fn native_installer_platform_on(
 }
 
 impl OfflineSnapshot {
-    pub(super) fn capture(prefix: &Path, container_dir: Option<&Path>) -> Self {
+    pub(super) fn capture(
+        sideload: Option<&Arc<dyn SideloadPort>>,
+        prefix: &Path,
+        container_dir: Option<&Path>,
+    ) -> Self {
         Self {
-            prefix: PrefixSnapshot::capture(prefix, None),
+            prefix: sideload
+                .map(|s| s.capture_prefix_snapshot(prefix, None))
+                .unwrap_or_default(),
             prefix_game_dirs: prefix_container_roots(prefix)
                 .into_iter()
                 .flat_map(|root| snapshot_subdirs(&root))
@@ -221,6 +227,7 @@ fn sort_by_title(dirs: &mut [PathBuf], wanted: &str) {
 /// Detect newly installed game folders (and their primary executables) after an
 /// offline installer finishes.
 pub(super) fn detect_installed_folders(
+    sideload: Option<&Arc<dyn SideloadPort>>,
     run: &OfflineRun,
     id: &GameId,
     title: &str,
@@ -247,16 +254,18 @@ pub(super) fn detect_installed_folders(
             });
         }
     };
-    match detect_installed_executables(
-        &run.prefix,
-        title,
-        &run.installer,
-        None,
-        &run.snapshot.prefix,
-    ) {
-        DetectionOutcome::Picked(c) => push_candidate(c),
-        DetectionOutcome::Ambiguous(list) => list.into_iter().for_each(push_candidate),
-        DetectionOutcome::None => {}
+    if let Some(port) = sideload {
+        match port.detect_installed_executables(
+            &run.prefix,
+            title,
+            &run.installer,
+            None,
+            &run.snapshot.prefix,
+        ) {
+            DetectionOutcome::Picked(c) => push_candidate(c),
+            DetectionOutcome::Ambiguous(list) => list.into_iter().for_each(push_candidate),
+            DetectionOutcome::None => {}
+        }
     }
 
     let wanted = squash(title);
@@ -274,17 +283,21 @@ pub(super) fn detect_installed_folders(
         let mut new_dirs = new_nonempty_subdirs(container, &run.snapshot.container_dirs);
         sort_by_title(&mut new_dirs, &wanted);
         for dir in new_dirs {
-            let best = match detect_installed_executables(
-                &run.prefix,
-                title,
-                &run.installer,
-                Some(&dir),
-                &run.snapshot.prefix,
-            ) {
-                DetectionOutcome::Picked(c) => Some(c),
-                DetectionOutcome::Ambiguous(mut list) => (!list.is_empty()).then(|| list.remove(0)),
-                DetectionOutcome::None => None,
-            };
+            let best = sideload.and_then(|port| {
+                match port.detect_installed_executables(
+                    &run.prefix,
+                    title,
+                    &run.installer,
+                    Some(&dir),
+                    &run.snapshot.prefix,
+                ) {
+                    DetectionOutcome::Picked(c) => Some(c),
+                    DetectionOutcome::Ambiguous(mut list) => {
+                        (!list.is_empty()).then(|| list.remove(0))
+                    }
+                    DetectionOutcome::None => None,
+                }
+            });
             push_unique(DetectedInstall {
                 folder: dir,
                 executable: best.as_ref().map(|c| c.executable.clone()),

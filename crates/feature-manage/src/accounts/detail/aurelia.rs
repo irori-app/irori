@@ -24,9 +24,10 @@ use gpui_kit::{
 use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use irori_core::settings::AppSettings;
-use irori_steam::aurelia::{AureliaSessionState, AureliaSource, LocatedAurelia};
+use irori_runtime::aurelia::{AureliaSource, LocatedAurelia};
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::AureliaSessionState;
 use irori_ui::surface::{hairline, icon_halo};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -144,7 +145,7 @@ fn download_and_enable(window: &mut Window, cx: &mut App) {
     let b = backend(cx);
 
     let task = irori_ui::run(cx, async move {
-        let path = irori_steam::aurelia::download::install(&progress, &cancel).await?;
+        let path = irori_runtime::aurelia::install(&progress, &cancel).await?;
         let located = LocatedAurelia {
             path,
             source: AureliaSource::Managed,
@@ -333,7 +334,7 @@ impl AccountsView {
         let enabled = app.steam_use_aurelia;
         let launch_enabled = app.steam_aurelia_launch;
         let has_custom_path = app.aurelia_path.is_some();
-        let offered = irori_steam::aurelia::download::offered();
+        let offered = irori_runtime::aurelia::offered();
 
         let c = UiColors::of(cx);
         let radius = cx.theme().radius;

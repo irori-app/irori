@@ -18,12 +18,12 @@ use irori_core::GameId;
 use irori_services::steam_launch_compose::{
     SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchFeature, SteamLaunchScope,
 };
-use irori_steam::{SteamRunning, SteamStore};
 use irori_ui::components::{
     CapsuleBtn, ModalShellSpec, PillTone, close_modal_button, modal_footer, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::perf::perf_probes::has_mangohud_bin;
+use irori_ui::store_ports::steam::{SteamPort, SteamRunning};
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -96,7 +96,7 @@ pub(crate) type OnSteamSaved = Arc<dyn Fn(Option<String>, &mut Window, &mut App)
 
 #[derive(Clone)]
 struct SteamSaveReq {
-    steam: Arc<SteamStore>,
+    steam: Arc<dyn SteamPort>,
     app_id: String,
     title: SharedString,
     line: Option<String>,
@@ -325,13 +325,13 @@ pub(crate) fn open_close_steam_confirm_for_test(
     let data = tmp.join("irori");
     let b = backend(cx);
     let settings = b.settings.clone();
-    let steam = SteamStore::with_layout(
+    let steam = crate::stores::test_steam_port(irori_steam::SteamStore::with_layout(
         b.bus.clone(),
         Arc::new(move || settings.app()),
         tmp,
         &data,
         irori_steam_api::Endpoints::default(),
-    );
+    ));
     open_close_steam_confirm(
         SteamSaveReq {
             steam,

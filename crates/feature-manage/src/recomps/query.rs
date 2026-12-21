@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use gpui_kit::{App, SharedString};
 use irori_core::Runner;
-use irori_recomp::DetectedCopy;
-use irori_recomp_api::CatalogEntry;
 use irori_ui::i18n::t_args;
 use irori_ui::models;
+use irori_ui::store_ports::recomp::CatalogEntry;
+use irori_ui::store_ports::recomp::DetectedCopy;
 
 use super::{CardStatus, DisplayGroup, RecompSort, is_native_on_host, recomp_store};
 
@@ -469,8 +469,8 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use irori_recomp::DetectedSource;
-    use irori_recomp_api::{AboutInfo, CatalogEntry, HandheldInfo};
+    use irori_ui::store_ports::recomp::DetectedSource;
+    use irori_ui::store_ports::recomp::{AboutInfo, CatalogEntry, HandheldInfo};
 
     use super::*;
 

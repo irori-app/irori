@@ -138,7 +138,7 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     crate::ui_tests::setup(cx);
     let _settings_guard = crate::ui_tests::write_settings_lock();
     let (_tmp, store) = seed_cached_store();
-    cx.update(|cx| install_recomp_store(store, cx));
+    cx.update(|cx| install_recomp_store(crate::test_ports::recomp_port(store), cx));
 
     let (handle, _view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -307,7 +307,7 @@ fn stores_recomp_detects_local_copy_showcase_and_favorites_filter(cx: &mut TestA
     };
 
     cx.update(|cx| {
-        install_recomp_store(store, cx);
+        install_recomp_store(crate::test_ports::recomp_port(store), cx);
         backend(cx).settings.update_app(|s| {
             s.recomps = true;
             s.ui.recomps.favorites = vec!["openra".into()];

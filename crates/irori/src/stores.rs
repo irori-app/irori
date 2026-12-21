@@ -1,15 +1,41 @@
 //! Store construction and the cross-store Heroic import.
 
+#[cfg(any(
+    feature = "store-epic",
+    feature = "store-gog",
+    feature = "store-amazon",
+    feature = "store-zoom",
+    feature = "store-itch",
+    feature = "store-gamejolt"
+))]
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _};
 use irori_core::{DynStore, EventBus, SettingsFn, Store};
+#[cfg(any(
+    feature = "store-epic",
+    feature = "store-gog",
+    feature = "store-amazon",
+    feature = "store-zoom",
+    feature = "store-itch",
+    feature = "store-gamejolt"
+))]
 use irori_services::{MultiAccountStore, SlotDirs};
-use irori_ui::hooks::{Hooks, ImportSummary, RommSyncSummary};
+#[cfg(feature = "store-emulation")]
+use irori_ui::hooks::RommSyncSummary;
+use irori_ui::hooks::{Hooks, ImportSummary};
 use once_cell::sync::OnceCell;
 
 type StoreNew<S> = fn(EventBus, SettingsFn) -> Arc<S>;
+#[cfg(any(
+    feature = "store-epic",
+    feature = "store-gog",
+    feature = "store-amazon",
+    feature = "store-zoom",
+    feature = "store-itch",
+    feature = "store-gamejolt"
+))]
 type ForAccount<S> = fn(EventBus, SettingsFn, PathBuf, PathBuf) -> Arc<S>;
 
 struct StoreBuilder {
@@ -19,6 +45,14 @@ struct StoreBuilder {
 }
 
 impl StoreBuilder {
+    #[cfg(any(
+        feature = "store-epic",
+        feature = "store-gog",
+        feature = "store-amazon",
+        feature = "store-zoom",
+        feature = "store-itch",
+        feature = "store-gamejolt"
+    ))]
     fn multi<S: Store>(
         &mut self,
         new: StoreNew<S>,
@@ -61,11 +95,13 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         bus,
         settings: settings.clone(),
     };
+    #[cfg(feature = "store-epic")]
     b.multi(
         irori_epic::EpicStore::new,
         irori_epic::EpicStore::for_account,
         Some(&EPIC),
     );
+    #[cfg(feature = "store-gog")]
     b.multi(
         irori_gog::GogStore::new,
         irori_gog::GogStore::for_account,
@@ -99,18 +135,24 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     // Microsoft Store games play only on Linux here; Windows has the Xbox app.
     #[cfg(all(target_os = "linux", feature = "store-xbox"))]
     b.single(irori_xbox::XboxStore::new, Some(&XBOX));
+    #[cfg(feature = "store-steam")]
     b.single(irori_steam::SteamStore::new, Some(&STEAM));
     #[cfg(feature = "store-psn")]
     b.single(irori_psn::PsnStore::new, None);
+    #[cfg(feature = "store-launchers")]
     b.single(irori_launchers::LaunchersStore::new, Some(&LAUNCHERS));
+    #[cfg(feature = "store-emulation")]
     b.single(irori_emulation::EmulationStore::new, Some(&EMULATION));
+    #[cfg(feature = "store-recomp")]
     b.single(irori_recomp::RecompStore::new, Some(&RECOMP));
     b.single(irori_sideload::SideloadStore::new, Some(&SIDELOAD));
     let _ = SETTINGS.set(settings);
     b.stores
 }
 
+#[cfg(feature = "store-epic")]
 pub static EPIC: OnceCell<Arc<MultiAccountStore<irori_epic::EpicStore>>> = OnceCell::new();
+#[cfg(feature = "store-gog")]
 pub static GOG: OnceCell<Arc<MultiAccountStore<irori_gog::GogStore>>> = OnceCell::new();
 #[cfg(feature = "store-amazon")]
 pub static AMAZON: OnceCell<Arc<MultiAccountStore<irori_amazon::AmazonStore>>> = OnceCell::new();
@@ -118,13 +160,18 @@ pub static AMAZON: OnceCell<Arc<MultiAccountStore<irori_amazon::AmazonStore>>> =
 pub static ZOOM: OnceCell<Arc<MultiAccountStore<irori_zoom::ZoomStore>>> = OnceCell::new();
 #[cfg(all(target_os = "linux", feature = "store-xbox"))]
 pub static XBOX: OnceCell<Arc<irori_xbox::XboxStore>> = OnceCell::new();
+#[cfg(feature = "store-steam")]
 pub static STEAM: OnceCell<Arc<irori_steam::SteamStore>> = OnceCell::new();
+#[cfg(feature = "store-launchers")]
 pub static LAUNCHERS: OnceCell<Arc<irori_launchers::LaunchersStore>> = OnceCell::new();
+#[cfg(feature = "store-emulation")]
 pub static EMULATION: OnceCell<Arc<irori_emulation::EmulationStore>> = OnceCell::new();
+#[cfg(feature = "store-recomp")]
 pub static RECOMP: OnceCell<Arc<irori_recomp::RecompStore>> = OnceCell::new();
 pub static SIDELOAD: OnceCell<Arc<irori_sideload::SideloadStore>> = OnceCell::new();
 static SETTINGS: OnceCell<SettingsFn> = OnceCell::new();
 
+#[cfg(feature = "store-steam")]
 fn steam_store() -> anyhow::Result<Arc<irori_steam::SteamStore>> {
     STEAM
         .get()
@@ -134,16 +181,19 @@ fn steam_store() -> anyhow::Result<Arc<irori_steam::SteamStore>> {
 
 /// Hooks of the game feature that need concrete store crates.
 pub fn game_hooks() -> irori_game::GameHooks {
-    let mut hooks = irori_game::GameHooks::new();
-    if let Some(gog) = GOG.get().cloned() {
-        hooks = hooks.with_branch_password(Arc::new(move |id, password, cx| {
+    let hooks = irori_game::GameHooks::new();
+    #[cfg(feature = "store-gog")]
+    let hooks = if let Some(gog) = GOG.get().cloned() {
+        hooks.with_branch_password(Arc::new(move |id, password, cx| {
             let gog = gog.store_for(&id.app_name);
             irori_ui::run(cx, async move {
                 gog.set_private_branch_password(&id.app_name, &password)
                     .await
             })
-        }));
-    }
+        }))
+    } else {
+        hooks
+    };
     hooks
 }
 
@@ -166,7 +216,11 @@ pub fn hooks() -> Hooks {
         import_from_lutris: Some(Arc::new(|cx| {
             let b = irori_ui::backend(cx);
             irori_ui::run(cx, async move {
-                crate::lutris::import(&b, SIDELOAD.get().cloned(), EMULATION.get().cloned()).await
+                #[cfg(feature = "store-emulation")]
+                let emu = EMULATION.get().cloned();
+                #[cfg(not(feature = "store-emulation"))]
+                let emu = None;
+                crate::lutris::import(&b, SIDELOAD.get().cloned(), emu).await
             })
         })),
         import_from_bottles: Some(Arc::new(|cx| {
@@ -238,22 +292,36 @@ pub fn hooks() -> Hooks {
         open_emulated_library: Some(Arc::new(irori_library::open_emulated)),
         open_add_emulated_game: Some(Arc::new(irori_library::open_add_emulated_game_dialog)),
         romm_configured: Some(Arc::new(|_| {
-            SETTINGS.get().is_some_and(|s| s().romm)
-                && EMULATION.get().is_some_and(|e| e.romm_is_connected())
+            #[cfg(feature = "store-emulation")]
+            {
+                SETTINGS.get().is_some_and(|s| s().romm)
+                    && EMULATION.get().is_some_and(|e| e.romm_is_connected())
+            }
+            #[cfg(not(feature = "store-emulation"))]
+            {
+                false
+            }
         })),
         sync_romm: Some(Arc::new(|cx| {
             irori_ui::run(cx, async move {
-                let store = EMULATION
-                    .get()
-                    .cloned()
-                    .ok_or_else(|| anyhow::anyhow!("Emulation store is not available"))?;
-                let r = store.sync_romm().await?;
-                Ok(RommSyncSummary {
-                    platforms: r.platforms,
-                    games: r.games,
-                    added: r.added,
-                    removed: r.removed,
-                })
+                #[cfg(feature = "store-emulation")]
+                {
+                    let store = EMULATION
+                        .get()
+                        .cloned()
+                        .ok_or_else(|| anyhow::anyhow!("Emulation store is not available"))?;
+                    let r = store.sync_romm().await?;
+                    Ok(RommSyncSummary {
+                        platforms: r.platforms,
+                        games: r.games,
+                        added: r.added,
+                        removed: r.removed,
+                    })
+                }
+                #[cfg(not(feature = "store-emulation"))]
+                {
+                    Err(anyhow::anyhow!("Emulation store is not compiled"))
+                }
             })
         })),
         downloads_view: Some(Arc::new(|w, cx| {
@@ -272,36 +340,57 @@ pub fn hooks() -> Hooks {
             cx.new(|cx| irori_settings::SettingsView::new_with_memory(section, None, w, cx))
                 .into()
         })),
-        steam_launch_state: Some(Arc::new(|app_id, cx| {
+        steam_launch_state: Some(Arc::new(|_app_id, cx| {
             irori_ui::run(cx, async move {
-                let st = steam_store()?.launch_options(&app_id).await?;
-                Ok(irori_ui::hooks::SteamLaunchState {
-                    line: st.line,
-                    steam_running: st.steam_running,
-                    can_close_steam: st.can_close_steam,
-                })
+                #[cfg(feature = "store-steam")]
+                {
+                    let st = steam_store()?.launch_options(&_app_id).await?;
+                    Ok(irori_ui::hooks::SteamLaunchState {
+                        line: st.line,
+                        steam_running: st.steam_running,
+                        can_close_steam: st.can_close_steam,
+                    })
+                }
+                #[cfg(not(feature = "store-steam"))]
+                {
+                    Err(anyhow::anyhow!("Steam is not compiled"))
+                }
             })
         })),
         apply_steam_launch: Some(Arc::new(
-            |app_id, line, close_steam, relaunch_silent, cx| {
+            |_app_id, _line, _close_steam, _relaunch_silent, cx| {
                 irori_ui::run(cx, async move {
-                    let steam = steam_store()?;
-                    if close_steam {
-                        steam.close_steam().await?;
+                    #[cfg(feature = "store-steam")]
+                    {
+                        let steam = steam_store()?;
+                        if _close_steam {
+                            steam.close_steam().await?;
+                        }
+                        steam.set_launch_options(&_app_id, _line).await?;
+                        if _relaunch_silent {
+                            let _ = steam.relaunch_steam_silent().await;
+                        }
+                        Ok(())
                     }
-                    steam.set_launch_options(&app_id, line).await?;
-                    if relaunch_silent {
-                        let _ = steam.relaunch_steam_silent().await;
+                    #[cfg(not(feature = "store-steam"))]
+                    {
+                        Err(anyhow::anyhow!("Steam is not compiled"))
                     }
-                    Ok(())
                 })
             },
         )),
         import_steam_collections: Some(Arc::new(|cx| {
-            let backend = irori_ui::backend(cx);
+            let _backend = irori_ui::backend(cx);
             irori_ui::run(cx, async move {
-                let steam = steam_store()?;
-                crate::steam_collections::import(&backend, &steam, false).await
+                #[cfg(feature = "store-steam")]
+                {
+                    let steam = steam_store()?;
+                    crate::steam_collections::import(&_backend, &steam, false).await
+                }
+                #[cfg(not(feature = "store-steam"))]
+                {
+                    Err(anyhow::anyhow!("Steam is not compiled"))
+                }
             })
         })),
     }
@@ -312,25 +401,35 @@ pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHook
         open_deals_wishlist: Some(Arc::new(|cx| {
             irori_manage::request_stores_tab("deals/wishlist", cx);
         })),
-        open_steam_url: Some(Arc::new(|url, cx| {
-            let url = url.to_string();
-            irori_ui::state::run_infallible(cx, async move {
-                match steam_store() {
-                    Ok(steam) => {
-                        if let Err(e) = steam.open_client_url(&url).await {
-                            tracing::warn!("opening Steam URL {url}: {e:#}");
+        open_steam_url: Some(Arc::new(|_url, _cx| {
+            #[cfg(feature = "store-steam")]
+            {
+                let url = _url.to_string();
+                irori_ui::state::run_infallible(_cx, async move {
+                    match steam_store() {
+                        Ok(steam) => {
+                            if let Err(e) = steam.open_client_url(&url).await {
+                                tracing::warn!("opening Steam URL {url}: {e:#}");
+                            }
                         }
+                        Err(e) => tracing::warn!("Steam store unavailable for {url}: {e:#}"),
                     }
-                    Err(e) => tracing::warn!("Steam store unavailable for {url}: {e:#}"),
-                }
-            })
-            .detach();
+                })
+                .detach();
+            }
         })),
-        import_steam_selected: Some(Arc::new(|selection, cx| {
-            let backend = irori_ui::backend(cx);
+        import_steam_selected: Some(Arc::new(|_selection, cx| {
+            let _backend = irori_ui::backend(cx);
             irori_ui::run(cx, async move {
-                let steam = steam_store()?;
-                crate::steam_collections::import_selected(&backend, &steam, selection).await
+                #[cfg(feature = "store-steam")]
+                {
+                    let steam = steam_store()?;
+                    crate::steam_collections::import_selected(&_backend, &steam, _selection).await
+                }
+                #[cfg(not(feature = "store-steam"))]
+                {
+                    Err(anyhow::anyhow!("Steam is not compiled"))
+                }
             })
         })),
         remove_steam_imported: Some(Arc::new(|selection, cx| {
@@ -456,6 +555,7 @@ pub fn install_sideload_bridge(backend: &irori_services::Backend) {
             settings: SETTINGS.get().cloned(),
         }));
     }
+    #[cfg(feature = "store-emulation")]
     if let Some(emu) = EMULATION.get() {
         let pin_settings = backend.settings.clone();
         emu.set_launchbox_pin_lookup(Arc::new(move |app_name| {
@@ -468,8 +568,10 @@ pub fn install_sideload_bridge(backend: &irori_services::Backend) {
 
 /// Narrow LaunchBox storage bridge exposing `EmulationStore` to `irori-settings`
 /// without a compile-time dependency on `irori-emulation`.
+#[cfg(feature = "store-emulation")]
 struct LaunchBoxStoreImpl(Arc<irori_emulation::EmulationStore>);
 
+#[cfg(feature = "store-emulation")]
 impl irori_settings::LaunchBoxStore for LaunchBoxStoreImpl {
     fn launchbox_stored(&self) -> irori_settings::BoxFuture<'_, Option<u64>> {
         Box::pin(self.0.launchbox_stored())
@@ -481,6 +583,7 @@ impl irori_settings::LaunchBoxStore for LaunchBoxStoreImpl {
 }
 
 /// Wrap `EmulationStore` in the narrow `LaunchBoxStore` trait for `irori-settings`.
+#[cfg(feature = "store-emulation")]
 pub fn launchbox_store(
     store: Arc<irori_emulation::EmulationStore>,
 ) -> Arc<dyn irori_settings::LaunchBoxStore> {
@@ -521,7 +624,9 @@ pub type ImportFn = fn(&std::path::Path) -> anyhow::Result<()>;
 
 /// Every compiled store's Heroic import, with its display name.
 pub const HEROIC_IMPORTS: &[(&str, ImportFn)] = &[
+    #[cfg(feature = "store-epic")]
     ("Epic Games", irori_epic::import_from_heroic),
+    #[cfg(feature = "store-gog")]
     ("GOG", irori_gog::import_from_heroic),
     #[cfg(feature = "store-amazon")]
     ("Amazon Games", irori_amazon::import_from_heroic),

@@ -29,12 +29,12 @@ use irori_core::{
     LoginFlow, OpContext, Outcome, PrepareReport, PrepareStep, PrepareStepOutcome, RemoveArgs,
     Requirement, Runner, Store, StoreAccount, UpdateRequest, UserInfo, Video, async_trait,
 };
-use irori_recomp::{ByodState, RecompStatus};
-use irori_recomp_api::FileMode;
 use irori_services::{Backend, FirstLaunchOffer, LaunchParams};
 use irori_ui::components::{ConfirmModalSpec, open_confirm_modal};
 use irori_ui::hooks::GamePanel;
 use irori_ui::nav::{Route, navigator};
+use irori_ui::store_ports::recomp::FileMode;
+use irori_ui::store_ports::recomp::{ByodState, RecompStatus};
 
 use crate::page::ULTRAWIDE_REM;
 use crate::{

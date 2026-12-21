@@ -11,10 +11,10 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use irori_core::{GameId, GameInfo};
-use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::backend;
 use irori_ui::components::clamped_modal_width;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::sideload::{FoundGame, SideloadApp, SideloadPlatform};
 use irori_ui::theme::UiColors;
 
 use crate::dialogs::{CapsuleBtnExt as _, outline_btn, primary_btn};
@@ -187,11 +187,13 @@ fn open_scanned_path(
 }
 
 pub fn open_sideload_dialog_for_path(path: PathBuf, window: &mut Window, cx: &mut App) {
+    let sideload = crate::sideload_store(cx);
     open_scanned_path(
         path,
-        |p| {
-            let found = irori_sideload::scan::scan_extracted_game(&p)
-                .or_else(|| irori_sideload::scan::game_of_file(&p));
+        move |p| {
+            let found = sideload
+                .as_ref()
+                .and_then(|s| s.scan_extracted_game(&p).or_else(|| s.game_of_file(&p)));
             match found {
                 Some(game) => dropped_app(&p, Some(game)),
                 None if p.is_dir() => SideloadApp {
@@ -208,18 +210,16 @@ pub fn open_sideload_dialog_for_path(path: PathBuf, window: &mut Window, cx: &mu
 }
 
 pub(crate) fn open_add_dropped_file_dialog(file: PathBuf, window: &mut Window, cx: &mut App) {
+    let sideload = crate::sideload_store(cx);
     open_scanned_path(
         file,
-        |f| dropped_app(&f, irori_sideload::scan::game_of_file(&f)),
+        move |f| dropped_app(&f, sideload.as_ref().and_then(|s| s.game_of_file(&f))),
         window,
         cx,
     );
 }
 
-pub(super) fn dropped_app(
-    file: &Path,
-    found: Option<irori_sideload::scan::FoundGame>,
-) -> SideloadApp {
+pub(super) fn dropped_app(file: &Path, found: Option<FoundGame>) -> SideloadApp {
     match found {
         Some(game) => SideloadApp {
             cover_art: game

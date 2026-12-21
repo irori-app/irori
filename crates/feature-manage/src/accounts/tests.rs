@@ -169,7 +169,7 @@ fn psn_is_opt_in_and_read_only() {
 
 #[test]
 fn classifies_romm_by_enabled_and_connection_state() {
-    let mut status = irori_emulation::RommStatusSnapshot::default();
+    let mut status = irori_ui::store_ports::emulation::RommStatusSnapshot::default();
     assert_eq!(classify_romm(false, &status), AccountSection::Inactive);
     assert_eq!(classify_romm(true, &status), AccountSection::Available);
 
@@ -181,7 +181,7 @@ fn classifies_romm_by_enabled_and_connection_state() {
 
 #[test]
 fn detects_romm_expired_token_only_when_connected_with_401() {
-    let mut status = irori_emulation::RommStatusSnapshot::default();
+    let mut status = irori_ui::store_ports::emulation::RommStatusSnapshot::default();
     assert!(!model::romm_token_expired(&status));
 
     status.last_error = Some("RomM rejected the saved API token (HTTP 401 Unauthorized)".into());

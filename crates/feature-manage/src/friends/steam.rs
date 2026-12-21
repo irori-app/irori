@@ -8,8 +8,8 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Window, div,
 };
-use irori_steam::{FriendLink, FriendState, SteamFriend};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::{FriendLink, FriendState, SteamFriend};
 
 use super::FriendsDialog;
 

@@ -1,0 +1,362 @@
+//! `SteamPort` implementation backed by `irori_steam::SteamStore`.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::Result;
+use irori_core::process::CancellationToken;
+use irori_core::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
+use irori_runtime::aurelia::LocatedAurelia;
+use irori_steam::SteamStore;
+use irori_steam::aurelia::AureliaClient;
+use irori_ui::store_ports::steam::{
+    AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryError,
+    ClientLibraryMode, ClientLibraryState, DetectedBottle, FriendLink, FriendState, Friends,
+    LaunchOptionsState, SteamCollectionPreview, SteamCollectionsInfo, SteamFriend,
+    SteamHiddenGames, SteamPort, SteamRunning,
+};
+
+struct SteamPortImpl(Arc<SteamStore>);
+
+pub(super) fn new(store: Arc<SteamStore>) -> Arc<dyn SteamPort> {
+    Arc::new(SteamPortImpl(store))
+}
+
+fn to_store_mode(mode: ClientLibraryMode) -> irori_steam::ClientLibraryMode {
+    match mode {
+        ClientLibraryMode::Off => irori_steam::ClientLibraryMode::Off,
+        ClientLibraryMode::Once => irori_steam::ClientLibraryMode::Once,
+        ClientLibraryMode::Keep => irori_steam::ClientLibraryMode::Keep,
+    }
+}
+
+fn from_store_mode(mode: irori_steam::ClientLibraryMode) -> ClientLibraryMode {
+    match mode {
+        irori_steam::ClientLibraryMode::Off => ClientLibraryMode::Off,
+        irori_steam::ClientLibraryMode::Once => ClientLibraryMode::Once,
+        irori_steam::ClientLibraryMode::Keep => ClientLibraryMode::Keep,
+    }
+}
+
+fn map_client_library_error(err: anyhow::Error) -> anyhow::Error {
+    if let Some(e) = err.downcast_ref::<irori_steam::ClientLibraryError>() {
+        let mapped = match e {
+            irori_steam::ClientLibraryError::NotRunning => ClientLibraryError::NotRunning,
+            irori_steam::ClientLibraryError::DebuggingOff { millennium } => {
+                ClientLibraryError::DebuggingOff {
+                    millennium: *millennium,
+                }
+            }
+            irori_steam::ClientLibraryError::NotSteam { port } => {
+                ClientLibraryError::NotSteam { port: *port }
+            }
+            irori_steam::ClientLibraryError::Starting => ClientLibraryError::Starting,
+            irori_steam::ClientLibraryError::Unsupported => ClientLibraryError::Unsupported,
+            irori_steam::ClientLibraryError::SteamSession => ClientLibraryError::SteamSession,
+        };
+        return anyhow::Error::new(mapped);
+    }
+    err
+}
+
+fn from_store_link(link: irori_steam::FriendLink) -> FriendLink {
+    match link {
+        irori_steam::FriendLink::FriendsList => FriendLink::FriendsList,
+        irori_steam::FriendLink::Message(id) => FriendLink::Message(id),
+        irori_steam::FriendLink::JoinLobby { app, lobby, friend } => {
+            FriendLink::JoinLobby { app, lobby, friend }
+        }
+        irori_steam::FriendLink::Connect(addr) => FriendLink::Connect(addr),
+    }
+}
+
+fn to_store_link(link: FriendLink) -> irori_steam::FriendLink {
+    match link {
+        FriendLink::FriendsList => irori_steam::FriendLink::FriendsList,
+        FriendLink::Message(id) => irori_steam::FriendLink::Message(id),
+        FriendLink::JoinLobby { app, lobby, friend } => {
+            irori_steam::FriendLink::JoinLobby { app, lobby, friend }
+        }
+        FriendLink::Connect(addr) => irori_steam::FriendLink::Connect(addr),
+    }
+}
+
+fn from_store_session(s: irori_steam::aurelia::AureliaSessionState) -> AureliaSessionState {
+    match s {
+        irori_steam::aurelia::AureliaSessionState::Unknown => AureliaSessionState::Unknown,
+        irori_steam::aurelia::AureliaSessionState::LoggedOut => AureliaSessionState::LoggedOut,
+        irori_steam::aurelia::AureliaSessionState::LoggedIn { account, steam_id } => {
+            AureliaSessionState::LoggedIn { account, steam_id }
+        }
+        irori_steam::aurelia::AureliaSessionState::Offline => AureliaSessionState::Offline,
+    }
+}
+
+fn to_store_session(s: AureliaSessionState) -> irori_steam::aurelia::AureliaSessionState {
+    match s {
+        AureliaSessionState::Unknown => irori_steam::aurelia::AureliaSessionState::Unknown,
+        AureliaSessionState::LoggedOut => irori_steam::aurelia::AureliaSessionState::LoggedOut,
+        AureliaSessionState::LoggedIn { account, steam_id } => {
+            irori_steam::aurelia::AureliaSessionState::LoggedIn { account, steam_id }
+        }
+        AureliaSessionState::Offline => irori_steam::aurelia::AureliaSessionState::Offline,
+    }
+}
+
+#[irori_core::async_trait]
+impl SteamPort for SteamPortImpl {
+    async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState> {
+        let s = self.0.launch_options(app_name).await?;
+        Ok(LaunchOptionsState {
+            line: s.line,
+            steam_running: s.steam_running,
+            can_close_steam: s.can_close_steam,
+        })
+    }
+
+    async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()> {
+        self.0
+            .set_launch_options(app_name, line)
+            .await
+            .map_err(|e| {
+                if e.downcast_ref::<irori_steam::SteamRunning>().is_some() {
+                    anyhow::Error::new(SteamRunning)
+                } else {
+                    e
+                }
+            })
+    }
+
+    async fn close_steam(&self) -> Result<()> {
+        self.0.close_steam().await
+    }
+
+    fn has_account(&self) -> bool {
+        self.0.has_account()
+    }
+
+    async fn friends(&self, force: bool) -> Result<Option<Friends>> {
+        Ok(self.0.friends(force).await?.map(|f| Friends {
+            list: f
+                .list
+                .into_iter()
+                .map(|item| SteamFriend {
+                    steamid: item.steamid,
+                    name: item.name,
+                    avatar: item.avatar,
+                    profile: item.profile,
+                    state: match item.state {
+                        irori_steam::FriendState::Online => FriendState::Online,
+                        irori_steam::FriendState::Busy => FriendState::Busy,
+                        irori_steam::FriendState::Away => FriendState::Away,
+                        irori_steam::FriendState::Offline => FriendState::Offline,
+                    },
+                    playing: item.playing,
+                    join: item.join.map(from_store_link),
+                })
+                .collect(),
+            read_at: f.read_at,
+        }))
+    }
+
+    async fn open_friend_link(&self, link: FriendLink) -> Result<()> {
+        self.0.open_friend_link(to_store_link(link)).await
+    }
+
+    fn client_library_state(&self) -> ClientLibraryState {
+        let s = self.0.client_library_state();
+        ClientLibraryState {
+            mode: from_store_mode(s.mode),
+            marker: s.marker,
+            own_marker: s.own_marker,
+            games: s.games,
+            read_at: s.read_at,
+            hint_dismissed: s.hint_dismissed,
+            can_restart_steam: s.can_restart_steam,
+            signed_in: s.signed_in,
+            steam_found: s.steam_found,
+        }
+    }
+
+    fn hidden_games(&self) -> SteamHiddenGames {
+        let h = self.0.hidden_games();
+        SteamHiddenGames {
+            known: h.known,
+            count: h.count,
+            signed_in: h.signed_in,
+            steam_found: h.steam_found,
+        }
+    }
+
+    fn collections_info(&self) -> SteamCollectionsInfo {
+        let c = self.0.collections_info();
+        SteamCollectionsInfo {
+            known: c.known,
+            favourites: c.favourites,
+            collections: c.collections,
+            collection_items: c
+                .collection_items
+                .into_iter()
+                .map(|i| SteamCollectionPreview {
+                    name: i.name,
+                    game_count: i.game_count,
+                })
+                .collect(),
+            signed_in: c.signed_in,
+            steam_found: c.steam_found,
+        }
+    }
+
+    async fn dismiss_client_library_hint(&self) -> Result<()> {
+        self.0.dismiss_client_library_hint().await
+    }
+
+    async fn enable_client_library(&self, mode: ClientLibraryMode) -> Result<()> {
+        self.0.enable_client_library(to_store_mode(mode)).await
+    }
+
+    async fn read_client_library(&self, restart: bool) -> Result<usize> {
+        self.0
+            .read_client_library(restart)
+            .await
+            .map_err(map_client_library_error)
+    }
+
+    async fn disable_client_library(&self) -> Result<()> {
+        self.0.disable_client_library().await
+    }
+
+    async fn forget_client_library(&self) -> Result<()> {
+        self.0.forget_client_library().await
+    }
+
+    fn steam_dir_path(&self) -> PathBuf {
+        self.0.steam_dir_path()
+    }
+
+    fn local_remembered_steamids(&self) -> HashSet<String> {
+        self.0.local_remembered_steamids()
+    }
+
+    fn detected_local_steamid(&self, settings: &AppSettings) -> Option<String> {
+        irori_steam::signin::detected_local_steamid(settings)
+    }
+
+    fn web_login_input(&self, webview_payload_json: &str) -> Result<String> {
+        irori_steam::signin::web_login_input(webview_payload_json)
+    }
+
+    fn api_key_login_input(&self, steamid: u64, api_key: &str) -> String {
+        irori_steam::signin::api_key_login_input(steamid, api_key)
+    }
+
+    fn aurelia_session(&self) -> AureliaSessionState {
+        from_store_session(self.0.aurelia_session())
+    }
+
+    fn set_aurelia_session(&self, state: AureliaSessionState) {
+        self.0.set_aurelia_session(to_store_session(state));
+    }
+
+    fn set_located_aurelia(&self, located: Option<LocatedAurelia>) {
+        self.0.set_located_aurelia(located);
+    }
+
+    fn mark_aurelia_logged_out(&self) {
+        self.0.mark_aurelia_logged_out();
+    }
+
+    async fn refresh_aurelia_binary(&self) -> Option<LocatedAurelia> {
+        self.0.refresh_aurelia_binary().await
+    }
+
+    async fn refresh_aurelia_session(&self) -> AureliaSessionState {
+        from_store_session(self.0.refresh_aurelia_session().await)
+    }
+
+    fn has_aurelia_client(&self) -> bool {
+        self.0.aurelia_client().is_some()
+    }
+
+    async fn aurelia_logout(&self, fallback: Option<LocatedAurelia>) -> Result<()> {
+        let client = self
+            .0
+            .aurelia_client()
+            .or_else(|| fallback.as_ref().map(AureliaClient::from_located))
+            .ok_or_else(|| anyhow::anyhow!("Aurelia CLI is not available"))?;
+        client.logout().await?;
+        self.0.mark_aurelia_logged_out();
+        Ok(())
+    }
+
+    async fn aurelia_login_qr(
+        &self,
+        fallback: Option<LocatedAurelia>,
+        on_event: Box<dyn Fn(AureliaQrEvent) + Send + Sync>,
+        cancel: CancellationToken,
+    ) -> Result<AureliaQrLoginResult> {
+        let client = self
+            .0
+            .aurelia_client()
+            .or_else(|| fallback.as_ref().map(AureliaClient::from_located))
+            .ok_or_else(|| anyhow::anyhow!("Aurelia CLI is not available"))?;
+        let res = client
+            .login_qr(
+                move |ev| match ev {
+                    irori_steam::aurelia::AureliaQrEvent::Challenge(url) => {
+                        on_event(AureliaQrEvent::Challenge(url));
+                    }
+                    irori_steam::aurelia::AureliaQrEvent::Scanned => {
+                        on_event(AureliaQrEvent::Scanned);
+                    }
+                },
+                cancel,
+            )
+            .await?;
+        Ok(AureliaQrLoginResult {
+            account: res.account,
+            steam_id: res.steam_id,
+        })
+    }
+
+    async fn detect_mac_bottles(&self) -> Vec<DetectedBottle> {
+        self.0
+            .detect_mac_bottles()
+            .await
+            .into_iter()
+            .map(|b| DetectedBottle {
+                kind: b.kind,
+                name: b.name,
+                prefix_path: b.prefix_path,
+                steam_dir: b.steam_dir,
+                steam_exe: b.steam_exe,
+                wine_bin: b.wine_bin,
+                installed_games: b.installed_games,
+            })
+            .collect()
+    }
+
+    async fn list_mac_bottle_runtimes(&self) -> Vec<WineInstallation> {
+        self.0.list_mac_bottle_runtimes().await
+    }
+
+    async fn create_managed_mac_bottle_with(
+        &self,
+        custom_wine: Option<WineInstallation>,
+        prefix_name: Option<String>,
+        ctx: &OpContext,
+    ) -> Result<MacSteamBottleConfig> {
+        self.0
+            .create_managed_mac_bottle_with(custom_wine, prefix_name, ctx)
+            .await
+    }
+
+    async fn open_mac_bottle_steam(&self) -> Result<()> {
+        self.0.open_mac_bottle_steam().await
+    }
+
+    async fn kill_mac_bottle(&self) -> Result<()> {
+        self.0.kill_mac_bottle().await
+    }
+}

@@ -35,15 +35,17 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, rems,
 };
 use irori_core::{InstallProgress, OpContext, Runner, WineInstallation};
-use irori_launchers::{LauncherKind as Launcher, LauncherSignIn, LauncherStatus, LaunchersStore};
-#[cfg(not(target_os = "linux"))]
-use irori_launchers::{XboxAccountStatus, XboxStatus};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::launchers::{
+    LauncherKind as Launcher, LauncherSignIn, LauncherStatus, LaunchersPort,
+};
+#[cfg(not(target_os = "linux"))]
+use irori_ui::store_ports::launchers::{XboxAccountStatus, XboxStatus};
 use irori_ui::{backend, models};
 
 use crate::common::{
@@ -81,17 +83,13 @@ pub(crate) fn wine_choices_from_found(
     (wines, items, ix)
 }
 
-struct LaunchersHandle(Arc<LaunchersStore>);
-impl Global for LaunchersHandle {}
-
-/// Give the management screens the launchers store (the backend exposes
-/// stores only as `dyn Store`).
-pub fn install_launchers_store(store: Arc<LaunchersStore>, cx: &mut App) {
-    cx.set_global(LaunchersHandle(store));
+/// Give the management screens the launchers port.
+pub fn install_launchers_store(store: Arc<dyn LaunchersPort>, cx: &mut App) {
+    irori_ui::store_ports::install_launchers_port(Some(store), cx);
 }
 
-pub(crate) fn launchers_store(cx: &App) -> Option<Arc<LaunchersStore>> {
-    cx.try_global::<LaunchersHandle>().map(|h| h.0.clone())
+pub(crate) fn launchers_store(cx: &App) -> Option<Arc<dyn LaunchersPort>> {
+    irori_ui::store_ports::launchers_port(cx)
 }
 
 /// The launchers set up in a prefix of their own, for the command palette.
@@ -438,7 +436,7 @@ impl LaunchersSection {
         let task = irori_ui::run(cx, async move {
             match action {
                 Action::Open => store.open(launcher).await,
-                Action::Scan => irori_core::Store::refresh(store.as_ref(), false).await,
+                Action::Scan => store.refresh(false).await,
                 Action::Close => store.close(launcher).await,
                 Action::Forget => store.forget(launcher).await,
             }
@@ -545,14 +543,14 @@ impl LaunchersSection {
             if open {
                 store.open_xbox_app().await
             } else {
-                irori_core::Store::refresh(store.as_ref(), false).await
+                store.refresh(false).await
             }
         });
         self.finish_store_op(
             task,
             t_args(
                 "manage.launchers.open_failed",
-                &[("launcher", irori_launchers::XBOX_APP)],
+                &[("launcher", irori_ui::store_ports::launchers::XBOX_APP)],
             ),
             window,
             cx,
@@ -567,9 +565,7 @@ impl LaunchersSection {
         };
         self.signing_out = true;
         cx.notify();
-        let task = irori_ui::run(cx, async move {
-            irori_core::Store::logout(store.as_ref()).await
-        });
+        let task = irori_ui::run(cx, async move { store.logout().await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {

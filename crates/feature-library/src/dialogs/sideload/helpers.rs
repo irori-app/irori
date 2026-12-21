@@ -11,10 +11,10 @@ use gpui_kit::{AnyElement, App, ElementId, Entity, Hsla, SharedString, Window};
 use irori_core::process::CancellationToken;
 use irori_core::{EnvVar, GameId, GameMode, GameOverrides};
 use irori_services::{Backend, InstallerFailure};
-use irori_sideload::scan::{InstalledCandidate, PrefixSnapshot};
-use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::components::{HeroStatusCard, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::sideload::{InstalledCandidate, PrefixSnapshot};
+use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 
 pub(super) fn set_input(input: &Entity<InputState>, val: String, w: &mut Window, cx: &mut App) {

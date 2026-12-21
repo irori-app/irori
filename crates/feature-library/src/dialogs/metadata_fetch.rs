@@ -28,14 +28,14 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription,
     Task, Window,
 };
-use irori_emulation::LaunchBoxStatus;
-use irori_emulation::launchbox::LaunchBoxGame;
 use irori_extras::gamedb::GameDbGame;
 use irori_extras::igdb::IgdbGame;
 use irori_extras::libretro_thumbs::ThumbMatch;
 use irori_extras::lutris::LutrisGame;
 use irori_extras::web_images::WebImage;
 use irori_ui::i18n::t;
+use irori_ui::store_ports::emulation::LaunchBoxGame;
+use irori_ui::store_ports::emulation::LaunchBoxStatus;
 use irori_ui::{backend, models};
 
 use super::sideload::rom_systems::{RomSystemItem, RomSystemSelect, rom_system_items};

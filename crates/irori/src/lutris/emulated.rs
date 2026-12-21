@@ -4,6 +4,66 @@
 use std::path::Path;
 
 use irori_core::GameId;
+use irori_services::Backend;
+use serde_json::Value;
+
+use super::{LutrisSkip, LutrisSummary};
+
+pub(super) struct EmulatedImport<'a> {
+    pub rom: &'a Path,
+    pub system: &'a str,
+    pub engine: &'a str,
+    pub name: &'a str,
+    pub game_id: Option<&'a str>,
+}
+
+pub(super) async fn apply_emulated_import(
+    backend: &Backend,
+    emulation: Option<&irori_emulation::EmulationStore>,
+    req: EmulatedImport<'_>,
+    summary: &mut LutrisSummary,
+) -> Option<GameId> {
+    let EmulatedImport {
+        rom,
+        system,
+        engine,
+        name,
+        game_id,
+    } = req;
+    let skip = |summary: &mut LutrisSummary, reason: &str, detail: Option<String>| {
+        summary.skipped.push(LutrisSkip {
+            title: name.to_string(),
+            reason: reason.to_string(),
+            detail,
+        });
+    };
+    let Some(store) = emulation else {
+        skip(summary, "unavailable", None);
+        return None;
+    };
+    if irori_engines::systems::get(system).is_none() {
+        skip(summary, "systemNotSupported", Some(system.to_string()));
+        return None;
+    }
+    match add_emulated_game(store, rom, system, name, game_id).await {
+        Ok(id) => {
+            if irori_engines::EngineRef::parse(engine)
+                .is_some_and(|r| irori_engines::engine(&r.engine).is_some())
+            {
+                backend.settings.set_game_value(
+                    &id,
+                    "iroriEngine",
+                    Some(Value::String(engine.to_string())),
+                );
+            }
+            Some(id)
+        }
+        Err(e) => {
+            skip(summary, "failed", Some(format!("{e:#}")));
+            None
+        }
+    }
+}
 
 pub(super) async fn add_emulated_game(
     store: &irori_emulation::EmulationStore,

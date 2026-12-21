@@ -381,13 +381,13 @@ fn steam_launch_panel_shows_the_games_line(cx: &mut TestAppContext) {
     let (handle, panel) = open(cx, move |window, cx| {
         let backend = irori_ui::backend(cx);
         let settings = backend.settings.clone();
-        let store = irori_steam::SteamStore::with_layout(
+        let store = crate::stores::test_steam_port(irori_steam::SteamStore::with_layout(
             backend.bus.clone(),
             std::sync::Arc::new(move || settings.app()),
             steam,
             &data,
             irori_steam_api::Endpoints::default(),
-        );
+        ));
         crate::steam_launch::SteamLaunchPanel::new(id, store, window, cx)
     });
     for _ in 0..200 {

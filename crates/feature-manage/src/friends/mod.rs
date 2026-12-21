@@ -33,16 +33,15 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, Hsla,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
-    SharedString, Size, Styled as _, StyledImage as _, Subscription, Task, Window, div, px, rems,
-    size,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Hsla, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, Render, SharedString, Size, Styled as _,
+    StyledImage as _, Subscription, Task, Window, div, px, rems, size,
 };
-use irori_launchers::{LaunchersStore, XboxFriends};
-use irori_steam::{FriendLink, Friends, SteamStore};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::components::{ModalShellSpec, art_img, open_modal_shell, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::launchers::{LaunchersPort, XboxFriends};
+use irori_ui::store_ports::steam::{FriendLink, Friends, SteamPort};
 
 use crate::common::notify_error;
 
@@ -52,17 +51,13 @@ const REFRESH_EVERY: Duration = Duration::from_secs(3 * 60);
 const ROW_REMS: f32 = 3.5;
 const AVATAR_REMS: f32 = 2.25;
 
-struct SteamHandle(Arc<SteamStore>);
-impl Global for SteamHandle {}
-
-/// Give the management screens the Steam store, enabling its friends
-/// (the backend exposes stores only as `dyn Store`).
-pub fn install_steam_store(store: Arc<SteamStore>, cx: &mut App) {
-    cx.set_global(SteamHandle(store));
+/// Give the management screens the Steam port, enabling its friends.
+pub fn install_steam_store(store: Arc<dyn SteamPort>, cx: &mut App) {
+    irori_ui::store_ports::install_steam_port(Some(store), cx);
 }
 
-pub(crate) fn steam_store(cx: &App) -> Option<Arc<SteamStore>> {
-    cx.try_global::<SteamHandle>().map(|h| h.0.clone())
+pub(crate) fn steam_store(cx: &App) -> Option<Arc<dyn SteamPort>> {
+    irori_ui::store_ports::steam_port(cx)
 }
 
 /// Where friends come from: a tab of the window.
@@ -150,8 +145,8 @@ impl<T> Load<T> {
 }
 
 pub(crate) struct FriendsDialog {
-    steam: Option<Arc<SteamStore>>,
-    xbox: Option<Arc<LaunchersStore>>,
+    steam: Option<Arc<dyn SteamPort>>,
+    xbox: Option<Arc<dyn LaunchersPort>>,
     tabs: Vec<FriendsSource>,
     tab: FriendsSource,
     steam_friends: Load<Friends>,
@@ -167,8 +162,8 @@ pub(crate) struct FriendsDialog {
 
 impl FriendsDialog {
     pub(crate) fn new(
-        steam: Option<Arc<SteamStore>>,
-        xbox: Option<Arc<LaunchersStore>>,
+        steam: Option<Arc<dyn SteamPort>>,
+        xbox: Option<Arc<dyn LaunchersPort>>,
         source: FriendsSource,
         window: &mut Window,
         cx: &mut Context<Self>,

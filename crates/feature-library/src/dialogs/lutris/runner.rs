@@ -11,8 +11,8 @@ use irori_services::scripts::{
     InstallFromStore, ScriptGame, ScriptLibraryEntry, autosetup_store_name, script_game,
 };
 use irori_services::{ScriptInstall, ScriptPrompt};
-use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::{Route, backend, navigate};
 
 use super::state::Step;
@@ -361,8 +361,8 @@ impl LutrisDialog {
 
 async fn add_game(
     game: &ScriptGame,
-    sideload: Option<Arc<irori_sideload::SideloadStore>>,
-    emulation: Option<Arc<irori_emulation::EmulationStore>>,
+    sideload: Option<Arc<dyn irori_ui::store_ports::sideload::SideloadPort>>,
+    emulation: Option<Arc<dyn irori_ui::store_ports::emulation::EmulationPort>>,
 ) -> anyhow::Result<GameId> {
     match &game.entry {
         ScriptLibraryEntry::App {

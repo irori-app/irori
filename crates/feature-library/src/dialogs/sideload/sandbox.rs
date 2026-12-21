@@ -9,9 +9,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::{Runner, SandboxSettings};
-use irori_sideload::SideloadPlatform;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::t;
+use irori_ui::store_ports::sideload::SideloadPlatform;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 use irori_ui::tooltip::plain as plain_tooltip;

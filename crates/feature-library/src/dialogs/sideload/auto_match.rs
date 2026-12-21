@@ -11,8 +11,8 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     Window, div, rems,
 };
-use irori_emulation::LaunchBoxStatus;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::emulation::LaunchBoxStatus;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 

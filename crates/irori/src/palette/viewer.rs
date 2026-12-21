@@ -87,8 +87,10 @@ mod tests {
             PaletteTarget::RemoveFromSteam(gid.clone()),
             PaletteTarget::PlayAsPcGame(gid.clone()),
             PaletteTarget::OpenEngine("dolphin".into(), "Dolphin".into()),
-            PaletteTarget::OpenLauncher(irori_launchers::LauncherKind::BattleNet),
-            PaletteTarget::LauncherShortcut(irori_launchers::LauncherKind::BattleNet),
+            PaletteTarget::OpenLauncher(irori_ui::store_ports::launchers::LauncherKind::BattleNet),
+            PaletteTarget::LauncherShortcut(
+                irori_ui::store_ports::launchers::LauncherKind::BattleNet,
+            ),
             PaletteTarget::LutrisScript,
             PaletteTarget::RemovePicked,
             PaletteTarget::UserAction(gid.clone(), 0),
