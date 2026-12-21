@@ -357,6 +357,40 @@ impl EmulationStore {
         Ok(id)
     }
 
+    /// Add multiple already-scanned ROM entries in one atomic state mutation,
+    /// disk save, and cover refresh (used by `Scan folder` for large ROM folders).
+    pub async fn add_games_batch(&self, entries: Vec<RomEntry>) -> Result<Vec<irori_core::GameId>> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ids = Vec::with_capacity(entries.len());
+        let mut changed = false;
+        self.mutate_state(|s| {
+            for entry in entries {
+                let id = irori_core::GameId::new(Runner::Emulation, entry.app_name.as_str());
+                ids.push(id);
+                if s.removed.remove(&entry.path) {
+                    changed = true;
+                }
+                if !s
+                    .entries
+                    .iter()
+                    .chain(&s.added)
+                    .any(|e| e.app_name == entry.app_name)
+                {
+                    s.added.push(entry);
+                    changed = true;
+                }
+            }
+        });
+        if changed {
+            self.save().await?;
+            self.update_covers().await;
+            self.launchbox_when_due();
+        }
+        Ok(ids)
+    }
+
     /// Add or update a single ScummVM game with an explicit target or game id
     /// (for example from Lutris import).
     pub async fn add_scummvm_game(

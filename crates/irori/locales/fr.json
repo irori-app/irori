@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Échec de la sauvegarde de la bibliothèque : {name}",
   "shell.notice.library_restore_done": "{count} préfixes Wine restaurés depuis {name}",
   "shell.notice.library_restore_partial": "{count} préfixes Wine restaurés ({skipped} ignorés car Wine est en cours d’exécution)",
-  "shell.notice.library_restore_failed": "Échec de la restauration de la bibliothèque : {name}"
+  "shell.notice.library_restore_failed": "Échec de la restauration de la bibliothèque : {name}",
+  "shell.palette.find_picked_artwork": "Chercher les illustrations manquantes ({count} sélectionnés)",
+  "shell.palette.find_library_artwork": "Chercher les illustrations manquantes de la bibliothèque",
+  "shell.palette.find_artwork_keywords": "illustration jaquette banniere logo icone manquant steamgriddb"
 }

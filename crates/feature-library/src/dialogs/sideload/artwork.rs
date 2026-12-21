@@ -3,12 +3,11 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
-#[cfg(test)]
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
+#[cfg(test)]
+use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AppContext as _, BoxShadow, Context, Div, ElementId,
@@ -19,12 +18,10 @@ use irori_core::{GameId, Runner};
 use irori_ui::backend;
 use irori_ui::components::{Pill, PillTone, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::sideload::SideloadPlatform;
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
 
-use crate::dialogs::metadata_fetch::{
-    ExistingMetadata, FetchedMetadata, FetcherMode, MetadataFetchEvent, MetadataFetcher,
-};
 use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
 use crate::dialogs::{CapsuleBtnExt as _, ghost_btn, icon_btn, muted_xs, optional_text, text};
 
@@ -89,156 +86,6 @@ impl SideloadDialog {
             ArtUrlTarget::Cover => |d| &d.cover,
             ArtUrlTarget::Background => |d| &d.background,
             ArtUrlTarget::Icon => |d| &d.icon,
-        }
-    }
-
-    pub(super) fn open_metadata_fetcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let query = text(&self.title, cx);
-        let linked_steam_app = self.s.pending_links.steam_link.or_else(|| {
-            let b = backend(cx);
-            let id = GameId::new(Runner::Sideload, self.editing.as_deref()?);
-            b.steam_link(b.library().get(&id)?).app_id()
-        });
-        let game_id = self
-            .editing
-            .as_deref()
-            .map(|name| GameId::new(Runner::Sideload, name));
-        let (has_series, has_themes) = game_id
-            .as_ref()
-            .map(|id| backend(cx).learned_series_and_themes(id))
-            .unwrap_or((false, false));
-        let existing = ExistingMetadata {
-            game_id,
-            linked_steam_app,
-            exe_path: optional_text(&self.executable, cx).map(std::path::PathBuf::from),
-            emulated: self.s.emulated,
-            rom_system: self
-                .s
-                .emulated
-                .then(|| self.selected_rom_system(cx))
-                .flatten(),
-            has_title: !text(&self.title, cx).is_empty(),
-            has_developer: !text(&self.developer, cx).is_empty(),
-            has_publisher: self.s.pending_extra.publisher.is_some(),
-            has_genres: !text(&self.genres, cx).is_empty(),
-            has_release_date: !text(&self.release_date, cx).is_empty(),
-            has_description: !self.description.read(cx).value().trim().is_empty(),
-            has_series: has_series || self.s.pending_extra.series.is_some(),
-            has_themes: has_themes || self.s.pending_extra.themes.is_some(),
-            has_art: [
-                !text(&self.cover, cx).is_empty(),
-                self.s.pending_square.is_some(),
-                self.s.pending_wide.is_some(),
-                !text(&self.background, cx).is_empty(),
-                self.s.pending_logo.is_some(),
-                !text(&self.icon, cx).is_empty(),
-            ],
-        };
-        let fetcher =
-            cx.new(|cx| MetadataFetcher::new(FetcherMode::Sideload, &query, existing, window, cx));
-        fetcher.update(cx, |f, cx| f.focus(window, cx));
-        self.s._fetcher_subscription = Some(cx.subscribe_in(
-            &fetcher,
-            window,
-            |this, _, ev: &MetadataFetchEvent, w, cx| {
-                (this.s.fetcher, this.s._fetcher_subscription) = (None, None);
-                match ev {
-                    MetadataFetchEvent::Applied(data) => {
-                        this.apply_fetched_metadata((**data).clone(), w, cx);
-                        cx.notify();
-                    }
-                    MetadataFetchEvent::SearchWeb(q) => {
-                        let q = q.clone();
-                        this.find_art_with_source(
-                            ArtKind::Cover,
-                            Some(&q),
-                            Some(ArtSource::Web),
-                            w,
-                            cx,
-                        );
-                    }
-                    MetadataFetchEvent::Cancelled => cx.notify(),
-                }
-            },
-        ));
-        self.s.fetcher = Some(fetcher);
-        cx.notify();
-    }
-
-    pub(super) fn apply_fetched_metadata(
-        &mut self,
-        data: FetchedMetadata,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let [cover, square, wide, bg, logo, icon] = data.art;
-        for (input, val) in [
-            (&self.title, data.title),
-            (&self.developer, data.developer),
-            (&self.release_date, data.release_date),
-            (&self.genres, data.genres.map(|g| g.join(", "))),
-            (&self.cover, cover),
-            (&self.background, bg),
-            (&self.icon, icon),
-        ] {
-            if let Some(val) = val {
-                set_input(input, val, window, cx);
-            }
-        }
-        if let Some(desc) = data.description {
-            self.description
-                .update(cx, |s, cx| s.set_value(desc, window, cx));
-        }
-        if data.publisher.is_some() {
-            self.s.pending_extra.publisher = data.publisher;
-        }
-        if data.series.is_some() {
-            self.s.pending_extra.series = data.series;
-        }
-        if data.themes.is_some() {
-            self.s.pending_extra.themes = data.themes;
-        }
-        if data.screenshots.is_some() {
-            self.s.pending_extra.screenshots = data.screenshots;
-        }
-        if square.is_some() {
-            self.s.pending_square = square;
-        }
-        if wide.is_some() {
-            self.s.pending_wide = wide;
-        }
-        if logo.is_some() {
-            self.s.pending_logo = logo;
-        }
-        if self.s.emulated
-            && let Some(sys_id) = data.rom_system
-        {
-            self.rom_system_select
-                .update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
-        }
-        let has_structured_pin = data.steam_app_id.is_some()
-            || data.igdb_id.is_some()
-            || data.gamedb_id.is_some()
-            || data.launchbox_id.is_some()
-            || data.lutris_slug.is_some();
-        if has_structured_pin {
-            self.s.pending_links = PendingLinks {
-                steam_link: data.steam_app_id,
-                igdb_id: data.igdb_id,
-                gamedb_id: data.gamedb_id,
-                launchbox_id: data.launchbox_id,
-                lutris_slug: data.lutris_slug,
-            };
-        }
-        self.s.auto_match_query = text(&self.title, cx);
-        self.s.auto_match = None;
-        self.find_online_flash = None;
-        if !data.matched_name.is_empty() {
-            let msg = t_args(
-                "library.meta_fetch.applied_toast",
-                &[("name", &data.matched_name)],
-            );
-            window.push_notification(irori_ui::toast::Toast::success(msg).build(cx), cx);
         }
     }
 
@@ -352,6 +199,9 @@ impl SideloadDialog {
                         _ => ArtUrlTarget::Cover,
                     };
                     let input = this.art_input(target).clone();
+                    if target == ArtUrlTarget::Icon {
+                        this.s.icon_from_exe = false;
+                    }
                     set_input(&input, url.clone(), w, cx);
                 }
                 (this.picker, this.s._picker_subscription) = (None, None);
@@ -473,6 +323,9 @@ impl SideloadDialog {
                         remove_tip,
                         cx.listener(move |t, _, w, cx| {
                             let input = t.art_input(target).clone();
+                            if target == ArtUrlTarget::Icon {
+                                t.s.icon_from_exe = false;
+                            }
                             set_input(&input, String::new(), w, cx);
                             cx.notify();
                         }),
@@ -490,21 +343,16 @@ impl SideloadDialog {
         has_icon: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let filled = usize::from(has_cover)
-            + usize::from(self.s.pending_square.is_some())
-            + usize::from(self.s.pending_wide.is_some())
-            + usize::from(has_bg)
-            + usize::from(self.s.pending_logo.is_some())
-            + usize::from(has_icon);
-        let pill = (filled > 0).then(|| {
-            Pill::tonal(
-                t_args(
-                    "library.sideload.art_ready",
-                    &[("filled", &filled.to_string()), ("total", "6")],
-                ),
-                PillTone::Success,
-            )
-        });
+        let visible_filled = usize::from(has_cover) + usize::from(has_bg) + usize::from(has_icon);
+        let label = t_args(
+            "library.sideload.art_visible_count",
+            &[("filled", &visible_filled.to_string()), ("total", "3")],
+        );
+        let pill = if visible_filled == 3 {
+            Pill::tonal(label, PillTone::Success)
+        } else {
+            Pill::neutral(label)
+        };
         h_flex()
             .w_full()
             .items_center()
@@ -516,7 +364,122 @@ impl SideloadDialog {
                     .font_semibold()
                     .truncate(),
             )
-            .children(pill)
+            .child(pill)
+            .into_any_element()
+    }
+
+    fn render_extra_art_line(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let mut names = Vec::new();
+        if self.s.pending_wide.is_some() {
+            names.push(t("library.sideload.extra_wide").to_string());
+        }
+        if self.s.pending_logo.is_some() {
+            names.push(t("library.sideload.extra_logo").to_string());
+        }
+        if self.s.pending_square.is_some() {
+            names.push(t("library.sideload.extra_square").to_string());
+        }
+        if names.is_empty() {
+            return None;
+        }
+        let joined = names.join(", ");
+        Some(
+            muted_xs(
+                t_args("library.sideload.extra_art_filled", &[("slots", &joined)]),
+                cx,
+            )
+            .px_1()
+            .truncate()
+            .into_any_element(),
+        )
+    }
+
+    fn render_icon_card(
+        &self,
+        icon_img: Option<gpui_kit::Img>,
+        has_icon: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (c, border_strong) = (UiColors::of(cx), hairline_strong(cx));
+        let (scrim_bg, editor_bg) = (c.bg.opacity(0.86), c.bg.opacity(0.55));
+        let icon_thumb = div()
+            .size(rems(2.25))
+            .flex_shrink_0()
+            .rounded(rems(0.45))
+            .overflow_hidden()
+            .bg(editor_bg)
+            .border_1()
+            .border_color(c.hairline)
+            .map(|f| match icon_img {
+                Some(img) => f
+                    .p_0p5()
+                    .child(img.size_full().object_fit(ObjectFit::Contain)),
+                None => f.child(
+                    v_flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .text_color(c.muted)
+                        .child(Icon::new(IconName::Image).small()),
+                ),
+            });
+        let show_exe_hint = !has_icon
+            && !self.s.emulated
+            && self.platform == SideloadPlatform::Windows
+            && optional_text(&self.executable, cx).is_none();
+        art_frame(has_icon, c, border_strong)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_2p5()
+            .py_1p5()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(icon_thumb)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .font_medium()
+                                            .text_color(if has_icon { c.fg } else { c.muted })
+                                            .truncate()
+                                            .child(t("library.sideload.preview.icon")),
+                                    )
+                                    .when(has_icon && self.s.icon_from_exe, |row| {
+                                        row.child(Pill::neutral(t(
+                                            "library.sideload.icon_from_exe",
+                                        )))
+                                    }),
+                            )
+                            .when(show_exe_hint, |col| {
+                                col.child(
+                                    muted_xs(t("library.sideload.icon_auto_exe_hint"), cx)
+                                        .truncate(),
+                                )
+                            }),
+                    ),
+            )
+            .child(self.render_art_actions(
+                ArtUrlTarget::Icon,
+                has_icon,
+                scrim_bg,
+                border_strong,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -619,59 +582,8 @@ impl SideloadDialog {
             )
             .child(corner_actions(ArtUrlTarget::Background, has_bg, cx));
 
-        let icon_thumb = div()
-            .size(rems(2.25))
-            .flex_shrink_0()
-            .rounded(rems(0.45))
-            .overflow_hidden()
-            .bg(editor_bg)
-            .border_1()
-            .border_color(c.hairline)
-            .map(|f| match icon_img {
-                Some(img) => f
-                    .p_0p5()
-                    .child(img.size_full().object_fit(ObjectFit::Contain)),
-                None => f.child(
-                    v_flex()
-                        .size_full()
-                        .items_center()
-                        .justify_center()
-                        .text_color(c.muted)
-                        .child(Icon::new(IconName::Image).small()),
-                ),
-            });
-        let icon_card = art_frame(has_icon, c, border_strong)
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_2p5()
-            .py_1p5()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .child(icon_thumb)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(if has_icon { c.fg } else { c.muted })
-                            .truncate()
-                            .child(t("library.sideload.preview.icon")),
-                    ),
-            )
-            .child(self.render_art_actions(
-                ArtUrlTarget::Icon,
-                has_icon,
-                scrim_bg,
-                border_strong,
-                cx,
-            ));
+        let icon_card = self.render_icon_card(icon_img, has_icon, cx);
+        let extra_art_line = self.render_extra_art_line(cx);
 
         let url_editor = self.s.art_url_editor.map(|target| {
             let label = match target {
@@ -734,6 +646,7 @@ impl SideloadDialog {
             .child(cover_card)
             .child(banner_card)
             .child(icon_card)
+            .children(extra_art_line)
             .children(url_editor)
             .child(
                 Button::new("sideload-fetch-art")

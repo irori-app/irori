@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Backup della libreria non riuscito: {name}",
   "shell.notice.library_restore_done": "Ripristinati {count} prefissi Wine da {name}",
   "shell.notice.library_restore_partial": "Ripristinati {count} prefissi Wine ({skipped} saltati perché Wine è in esecuzione)",
-  "shell.notice.library_restore_failed": "Ripristino della libreria non riuscito: {name}"
+  "shell.notice.library_restore_failed": "Ripristino della libreria non riuscito: {name}",
+  "shell.palette.find_picked_artwork": "Trova grafiche mancanti ({count} selezionati)",
+  "shell.palette.find_library_artwork": "Trova grafiche mancanti nella libreria",
+  "shell.palette.find_artwork_keywords": "grafica copertina banner logo icona mancante steamgriddb"
 }

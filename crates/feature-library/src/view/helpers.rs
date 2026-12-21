@@ -235,6 +235,79 @@ pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
+impl LibraryView {
+    pub(super) fn on_settings_changed(
+        &mut self,
+        settings: &Entity<irori_ui::models::SettingsModel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ui = settings.read(cx).app.ui.clone();
+        let prev = self.ui_prefs.clone();
+        let tab_prefs = self
+            .active_tab
+            .as_ref()
+            .and_then(|k| {
+                crate::views::saved_views(cx)
+                    .read(cx)
+                    .views()
+                    .prefs_for(k)
+                    .cloned()
+            })
+            .unwrap_or_default();
+        if prev.library_layout != ui.library_layout && tab_prefs.layout.is_none() {
+            // Switched from elsewhere (Settings → Appearance).
+            self.chosen_layout = ui.library_layout;
+            self.layout = ui.library_layout;
+            self.scroll_to_focused();
+        }
+        if prev.cover_shape != ui.cover_shape && tab_prefs.cover_shape.is_none() {
+            self.cover_shape = ui.cover_shape;
+        }
+        if prev.library_list_row_size != ui.library_list_row_size
+            && tab_prefs.list_row_size.is_none()
+        {
+            self.list_row_size = ui.library_list_row_size;
+        }
+        if prev.library_focus_cover_size != ui.library_focus_cover_size
+            && tab_prefs.focus_cover_size.is_none()
+        {
+            self.focus_cover_size = ui.library_focus_cover_size;
+        }
+        if prev.library_focus_sidebar_mode != ui.library_focus_sidebar_mode
+            && tab_prefs.focus_sidebar_mode.is_none()
+        {
+            self.focus_sidebar_mode = ui.library_focus_sidebar_mode;
+        }
+        if (prev.library_focus_list_width - ui.library_focus_list_width).abs() > f32::EPSILON {
+            self.focus_list_rem = ui.library_focus_list_width;
+        }
+        if !ui.library_auto_layout {
+            self.auto_wide = None;
+        }
+        self.density = ui.density;
+        self.ui_prefs = ui.clone();
+        if prev.library_list_columns.score != ui.library_list_columns.score
+            || prev.library_layout != ui.library_layout
+        {
+            self.on_score_sort_changed(cx);
+        }
+        if !self.compat_active() {
+            self.cancel_compat();
+        }
+        let size = ui.tile_size.clamp(grid::MIN_TILE_REM, grid::MAX_TILE_REM);
+        if (prev.tile_size - ui.tile_size).abs() > f32::EPSILON
+            && tab_prefs.tile_size.is_none()
+            && (size - self.tile_rem).abs() > f32::EPSILON
+        {
+            self.tile_rem = size;
+            self.tile_slider
+                .update(cx, |s, cx| s.set_value(size, window, cx));
+        }
+        cx.notify();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

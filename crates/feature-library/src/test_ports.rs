@@ -285,6 +285,27 @@ impl EmulationPort for TestEmulation {
         self.0.add_game(path, system, title).await
     }
 
+    async fn add_games_batch(&self, entries: Vec<RomEntry>) -> Result<Vec<GameId>> {
+        let converted = entries
+            .into_iter()
+            .map(|e| irori_emulation::RomEntry {
+                app_name: e.app_name,
+                system: e.system,
+                title: e.title,
+                tags: e.tags,
+                path: e.path,
+                discs: e.discs,
+                size: e.size,
+                stem: e.stem,
+                root: e.root,
+                exo: None,
+                romm: None,
+                scummvm: None,
+            })
+            .collect();
+        self.0.add_games_batch(converted).await
+    }
+
     fn scummvm_targets(&self) -> HashMap<String, PathBuf> {
         HashMap::new()
     }

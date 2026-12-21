@@ -189,7 +189,7 @@ fn sized_image(id: u64, url: &str, width: u32, height: u32) -> SgdbImage {
 }
 
 /// Steam's public CDN images of `m` for `kind`: cover (600×900), wide header
-/// (460×215), or hero + header backgrounds. Steam doesn't supply square grids or logos here.
+/// (460×215), hero + header backgrounds, logo, and community icon.
 pub fn steam_images(kind: ArtKind, m: &SteamArtMatch) -> Vec<SgdbImage> {
     match kind {
         ArtKind::Cover => vec![sized_image(m.app_id, &m.cover_url, 600, 900)],
@@ -198,7 +198,17 @@ pub fn steam_images(kind: ArtKind, m: &SteamArtMatch) -> Vec<SgdbImage> {
             sized_image(m.app_id, &m.hero_url, 1920, 620),
             sized_image(m.app_id, &m.header_url, 460, 215),
         ],
-        ArtKind::Square | ArtKind::Logo | ArtKind::Icon => Vec::new(),
+        ArtKind::Logo => m
+            .logo_url
+            .as_deref()
+            .map(|u| vec![sized_image(m.app_id, u, 800, 300)])
+            .unwrap_or_default(),
+        ArtKind::Icon => m
+            .icon_url
+            .as_deref()
+            .map(|u| vec![sized_image(m.app_id, u, 184, 184)])
+            .unwrap_or_default(),
+        ArtKind::Square => Vec::new(),
     }
 }
 

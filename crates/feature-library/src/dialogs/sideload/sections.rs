@@ -221,7 +221,7 @@ impl SideloadDialog {
             .filter(|g| !g.is_empty())
             .map(str::to_owned)
             .collect();
-        let mut pending_extra = self.s.pending_extra.clone();
+        let mut pending_extra = self.collect_pending_extra(cx);
         let desc = self.description.read(cx).value().trim().to_owned();
         if !desc.is_empty() {
             pending_extra.description = Some(desc);
@@ -525,13 +525,22 @@ impl SideloadDialog {
             };
             Pill::tonal(lbl, PillTone::Primary).into_any_element()
         });
-        let detail_preview: Vec<String> = [
-            optional_text(&self.developer, cx),
-            optional_text(&self.genres, cx),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let mut detail_preview: Vec<String> = Vec::new();
+        if let Some(dev) = optional_text(&self.developer, cx) {
+            detail_preview.push(dev);
+        }
+        if let Some(rd) = optional_text(&self.release_date, cx) {
+            let year = rd
+                .get(..4)
+                .filter(|y| y.chars().all(|c| c.is_ascii_digit()));
+            detail_preview.push(year.unwrap_or(&rd).to_owned());
+        }
+        if let Some(genres) = optional_text(&self.genres, cx) {
+            detail_preview.push(genres);
+        }
+        if !self.description.read(cx).value().trim().is_empty() {
+            detail_preview.push(t("library.meta_fetch.field_description").to_string());
+        }
         let summary: SharedString = if !detail_preview.is_empty() {
             detail_preview.join(" · ").into()
         } else if count > 0 {

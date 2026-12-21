@@ -221,8 +221,10 @@ fn parse_game(v: &Value, fallback_slug: Option<&str>) -> Option<LutrisGame> {
         description: str_field(v, "description").and_then(strip_html),
         year: parse_year(v.get("year")),
         genres: parse_genres(v.get("genres")),
-        cover_url: https_url(str_field(v, "coverart").or_else(|| str_field(v, "cover_url"))),
-        background_url: https_url(str_field(v, "background_url")),
+        cover_url: https_url(str_field(v, "coverart"))
+            .or_else(|| https_url(str_field(v, "cover_url"))),
+        background_url: https_url(str_field(v, "background_url"))
+            .or_else(|| https_url(str_field(v, "banner_url"))),
     })
 }
 

@@ -1,7 +1,9 @@
 //! Gap-fill persistence and standalone `MetadataFetcher` apply helpers for
 //! [`StoreFactsService`](super::StoreFactsService).
 
-use irori_core::{Event, ExtraInfo, GameId, GameInfo, MetadataEdit};
+use std::collections::BTreeSet;
+
+use irori_core::{ArtSlotKind, Event, ExtraInfo, GameId, GameInfo, MetadataEdit};
 
 use super::{Learned, StoreFactsGuard, StoreFactsService};
 use crate::Backend;
@@ -81,44 +83,83 @@ pub(crate) fn needs_lutris_metadata(
     !(has_desc && has_genres && has_art && has_release)
 }
 
+/// Whether `game.art_cover` is an unverified speculative Libretro thumbnail URL
+/// guessed from the ROM filename rather than verified store, LaunchBox, or local art.
+pub(crate) fn is_speculative_libretro_cover(game: &GameInfo) -> bool {
+    game.runner() == irori_core::Runner::Emulation
+        && game
+            .art_cover
+            .as_deref()
+            .is_some_and(|u| u.starts_with("https://thumbnails.libretro.com/"))
+}
+
 impl Learned {
-    pub(super) fn would_fill_gaps(&self, game: &GameInfo) -> bool {
-        (game.art_cover.is_none() && self.art_cover.is_some())
-            || (game.art_square.is_none() && self.art_square.is_some())
-            || (game.art_wide.is_none() && self.art_wide.is_some())
-            || (game.art_background.is_none() && self.art_background.is_some())
-            || (game.art_logo.is_none() && self.art_logo.is_some())
+    pub(super) fn would_fill_gaps(
+        &self,
+        game: &GameInfo,
+        cleared: Option<&BTreeSet<ArtSlotKind>>,
+    ) -> bool {
+        let allowed = |slot: ArtSlotKind| cleared.is_none_or(|c| !c.contains(&slot));
+        let cover_replaceable = game.art_cover.is_none() || is_speculative_libretro_cover(game);
+        (allowed(ArtSlotKind::Cover)
+            && cover_replaceable
+            && self.art_cover.is_some()
+            && self.art_cover.as_deref() != game.art_cover.as_deref())
+            || (allowed(ArtSlotKind::Square)
+                && game.art_square.is_none()
+                && self.art_square.is_some())
+            || (allowed(ArtSlotKind::Wide) && game.art_wide.is_none() && self.art_wide.is_some())
+            || (allowed(ArtSlotKind::Background)
+                && game.art_background.is_none()
+                && self.art_background.is_some())
+            || (allowed(ArtSlotKind::Logo) && game.art_logo.is_none() && self.art_logo.is_some())
+            || (allowed(ArtSlotKind::Icon) && game.art_icon.is_none() && self.art_icon.is_some())
             || (!non_empty(game.developer.as_deref()) && non_empty(self.developer.as_deref()))
             || (!non_empty(game.publisher.as_deref()) && non_empty(self.publisher.as_deref()))
             || (game.genres.is_empty() && !self.genres.is_empty())
     }
 
-    /// Fill only empty slots on `game`. Never overwrites store values.
-    pub(super) fn apply_gaps(&self, game: &mut GameInfo) {
-        if game.art_cover.is_none()
+    /// Fill only empty slots on `game` (plus unverified speculative Libretro
+    /// cover guesses when a verified cover has been learned). Never overwrites
+    /// verified store values or explicitly cleared artwork slots.
+    pub(super) fn apply_gaps(&self, game: &mut GameInfo, cleared: Option<&BTreeSet<ArtSlotKind>>) {
+        let allowed = |slot: ArtSlotKind| cleared.is_none_or(|c| !c.contains(&slot));
+        let cover_replaceable = game.art_cover.is_none() || is_speculative_libretro_cover(game);
+        if allowed(ArtSlotKind::Cover)
+            && cover_replaceable
             && let Some(ref v) = self.art_cover
         {
             game.art_cover = Some(v.clone());
         }
-        if game.art_square.is_none()
+        if allowed(ArtSlotKind::Square)
+            && game.art_square.is_none()
             && let Some(ref v) = self.art_square
         {
             game.art_square = Some(v.clone());
         }
-        if game.art_wide.is_none()
+        if allowed(ArtSlotKind::Wide)
+            && game.art_wide.is_none()
             && let Some(ref v) = self.art_wide
         {
             game.art_wide = Some(v.clone());
         }
-        if game.art_background.is_none()
+        if allowed(ArtSlotKind::Background)
+            && game.art_background.is_none()
             && let Some(ref v) = self.art_background
         {
             game.art_background = Some(v.clone());
         }
-        if game.art_logo.is_none()
+        if allowed(ArtSlotKind::Logo)
+            && game.art_logo.is_none()
             && let Some(ref v) = self.art_logo
         {
             game.art_logo = Some(v.clone());
+        }
+        if allowed(ArtSlotKind::Icon)
+            && game.art_icon.is_none()
+            && let Some(ref v) = self.art_icon
+        {
+            game.art_icon = Some(v.clone());
         }
         if !non_empty(game.developer.as_deref())
             && let Some(ref v) = self.developer
@@ -152,6 +193,9 @@ impl Learned {
         }
         if let Some(ref v) = info.art_logo {
             self.art_logo = Some(v.clone());
+        }
+        if let Some(ref v) = info.art_icon {
+            self.art_icon = Some(v.clone());
         }
         if !info.developers.is_empty() {
             self.developer = Some(info.developers.join(", "));
@@ -193,14 +237,26 @@ impl Learned {
 impl StoreFactsGuard<'_> {
     /// Whether learned gap-fill fields would populate at least one empty field
     /// on `game` (before `FieldRules` and `GameOverrides`).
-    pub(crate) fn would_fill_gaps(&self, key: &str, game: &GameInfo) -> bool {
-        self.0.get(key).is_some_and(|l| l.would_fill_gaps(game))
+    pub(crate) fn would_fill_gaps(
+        &self,
+        key: &str,
+        game: &GameInfo,
+        cleared: Option<&BTreeSet<ArtSlotKind>>,
+    ) -> bool {
+        self.0
+            .get(key)
+            .is_some_and(|l| l.would_fill_gaps(game, cleared))
     }
 
     /// Populate empty `GameInfo` fields from learned gap-fill values.
-    pub(crate) fn apply_gaps(&self, key: &str, game: &mut GameInfo) {
+    pub(crate) fn apply_gaps(
+        &self,
+        key: &str,
+        game: &mut GameInfo,
+        cleared: Option<&BTreeSet<ArtSlotKind>>,
+    ) {
         if let Some(learned) = self.0.get(key) {
-            learned.apply_gaps(game);
+            learned.apply_gaps(game, cleared);
         }
     }
 }
@@ -298,6 +354,9 @@ impl StoreFactsService {
         if info.art_logo.is_none() {
             info.art_logo = learned.art_logo.clone();
         }
+        if info.art_icon.is_none() {
+            info.art_icon = learned.art_icon.clone();
+        }
     }
 
     pub(super) fn learn_fetched(&self, key: String, payload: &FetchedApply) -> bool {
@@ -353,7 +412,213 @@ impl StoreFactsService {
     }
 }
 
+/// Snapshot of one game's learned artwork slots and auto-check timestamp, used
+/// to restore previous state on 1-click Undo after bulk artwork fill.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LearnedArtSnapshot {
+    pub art_cover: Option<String>,
+    pub art_square: Option<String>,
+    pub art_wide: Option<String>,
+    pub art_background: Option<String>,
+    pub art_logo: Option<String>,
+    pub art_icon: Option<String>,
+    pub art_auto_checked_at: Option<u64>,
+}
+
+impl Learned {
+    pub(crate) fn art_snapshot(&self) -> LearnedArtSnapshot {
+        LearnedArtSnapshot {
+            art_cover: self.art_cover.clone(),
+            art_square: self.art_square.clone(),
+            art_wide: self.art_wide.clone(),
+            art_background: self.art_background.clone(),
+            art_logo: self.art_logo.clone(),
+            art_icon: self.art_icon.clone(),
+            art_auto_checked_at: self.art_auto_checked_at,
+        }
+    }
+
+    pub(crate) fn restore_art_snapshot(&mut self, snap: &LearnedArtSnapshot) {
+        self.art_cover = snap.art_cover.clone();
+        self.art_square = snap.art_square.clone();
+        self.art_wide = snap.art_wide.clone();
+        self.art_background = snap.art_background.clone();
+        self.art_logo = snap.art_logo.clone();
+        self.art_icon = snap.art_icon.clone();
+        self.art_auto_checked_at = snap.art_auto_checked_at;
+    }
+
+    pub(crate) fn art_slot(&self, slot: ArtSlotKind) -> Option<&str> {
+        match slot {
+            ArtSlotKind::Cover => self.art_cover.as_deref(),
+            ArtSlotKind::Square => self.art_square.as_deref(),
+            ArtSlotKind::Wide => self.art_wide.as_deref(),
+            ArtSlotKind::Background => self.art_background.as_deref(),
+            ArtSlotKind::Logo => self.art_logo.as_deref(),
+            ArtSlotKind::Icon => self.art_icon.as_deref(),
+        }
+        .filter(|s| !s.trim().is_empty())
+    }
+}
+
+impl StoreFactsService {
+    /// Return the learned artwork URL for `slot` on `key`, if any.
+    pub(crate) fn learned_art_slot(&self, key: &str, slot: ArtSlotKind) -> Option<String> {
+        self.known
+            .read()
+            .get(key)
+            .and_then(|l| l.art_slot(slot))
+            .map(str::to_owned)
+    }
+
+    /// Whether `key` has already been checked by automatic or bulk artwork fill.
+    pub(crate) fn is_auto_art_checked(&self, key: &str) -> bool {
+        self.known
+            .read()
+            .get(key)
+            .is_some_and(|l| l.art_auto_checked_at.is_some())
+    }
+
+    /// Persist discovered artwork slots for `key` (filling only empty learned
+    /// slots unless previously absent) and stamp `art_auto_checked_at = Some(checked_at)`.
+    /// Returns `(any_art_added, previous_snapshot)`.
+    pub(crate) fn commit_artwork_update(
+        &self,
+        key: &str,
+        found: &ExtraInfo,
+        checked_at: u64,
+    ) -> (bool, LearnedArtSnapshot) {
+        let mut added = false;
+        let prev_snap;
+        let snapshot_to_write = {
+            let mut known = self.known.write();
+            let before = known.get(key).cloned().unwrap_or_default();
+            prev_snap = before.art_snapshot();
+            let mut after = before.clone();
+            if after.art_cover.is_none()
+                && let Some(v) = clean_opt(found.art_cover.as_deref())
+            {
+                after.art_cover = Some(v);
+                added = true;
+            }
+            if after.art_square.is_none()
+                && let Some(v) = clean_opt(found.art_square.as_deref())
+            {
+                after.art_square = Some(v);
+                added = true;
+            }
+            if after.art_wide.is_none()
+                && let Some(v) = clean_opt(found.art_wide.as_deref())
+            {
+                after.art_wide = Some(v);
+                added = true;
+            }
+            if after.art_background.is_none()
+                && let Some(v) = clean_opt(found.art_background.as_deref())
+            {
+                after.art_background = Some(v);
+                added = true;
+            }
+            if after.art_logo.is_none()
+                && let Some(v) = clean_opt(found.art_logo.as_deref())
+            {
+                after.art_logo = Some(v);
+                added = true;
+            }
+            if after.art_icon.is_none()
+                && let Some(v) = clean_opt(found.art_icon.as_deref())
+            {
+                after.art_icon = Some(v);
+                added = true;
+            }
+            if after.developer.is_none() && !found.developers.is_empty() {
+                after.developer = Some(found.developers.join(", "));
+            }
+            if after.publisher.is_none() && !found.publishers.is_empty() {
+                after.publisher = Some(found.publishers.join(", "));
+            }
+            if after.genres.is_empty() && !found.genres.is_empty() {
+                after.genres = found.genres.clone();
+            }
+            if after.release_date.is_none()
+                && let Some(v) = clean_opt(found.release_date.as_deref())
+            {
+                after.release_date = Some(v);
+            }
+            if after.series.is_none()
+                && let Some(v) = clean_opt(found.series.as_deref())
+            {
+                after.series = Some(v);
+            }
+            if after.description.is_none()
+                && let Some(v) = clean_opt(
+                    found
+                        .description
+                        .as_deref()
+                        .or(found.short_description.as_deref()),
+                )
+            {
+                after.description = Some(v);
+            }
+            if after.themes.is_empty() && !found.themes.is_empty() {
+                after.themes = found.themes.clone();
+            }
+            if after.screenshots.is_empty() && !found.screenshots.is_empty() {
+                after.screenshots = found.screenshots.clone();
+            }
+            after.art_auto_checked_at = Some(checked_at);
+            if after == before {
+                return (false, prev_snap);
+            }
+            known.insert(key.to_owned(), after);
+            known.clone()
+        };
+        if let Err(e) = irori_core::json_store::write(&super::file(), &snapshot_to_write) {
+            tracing::warn!("saving auto-filled artwork to store facts: {e:#}");
+        }
+        (added, prev_snap)
+    }
+
+    /// Restore a batch of previous learned artwork snapshots in one atomic disk
+    /// write (1-click Undo after bulk artwork fill).
+    pub(crate) fn restore_art_batch(&self, entries: &[(String, LearnedArtSnapshot)]) -> usize {
+        if entries.is_empty() {
+            return 0;
+        }
+        let mut restored = 0usize;
+        let snapshot_to_write = {
+            let mut known = self.known.write();
+            for (key, snap) in entries {
+                let before = known.get(key).cloned().unwrap_or_default();
+                let mut after = before.clone();
+                after.restore_art_snapshot(snap);
+                if after != before {
+                    if after == Learned::default() {
+                        known.remove(key);
+                    } else {
+                        known.insert(key.clone(), after);
+                    }
+                    restored += 1;
+                }
+            }
+            if restored == 0 {
+                return 0;
+            }
+            known.clone()
+        };
+        if let Err(e) = irori_core::json_store::write(&super::file(), &snapshot_to_write) {
+            tracing::warn!("restoring artwork undo snapshot in store facts: {e:#}");
+        }
+        restored
+    }
+}
+
 impl Backend {
+    /// Learned artwork URL stored in `StoreFacts` for `slot` on `id`, if any.
+    pub fn learned_art_slot(&self, id: &GameId, slot: ArtSlotKind) -> Option<String> {
+        self.store_facts.learned_art_slot(&id.key(), slot)
+    }
+
     /// Whether `StoreFacts` already holds `(series, themes)` for `id`.
     pub fn learned_series_and_themes(&self, id: &GameId) -> (bool, bool) {
         self.store_facts.has_series_and_themes(&id.key())
@@ -404,21 +669,27 @@ impl Backend {
             }
             if let Some(v) = clean_opt(payload.art_cover.as_deref()) {
                 overrides.art_cover = Some(v);
+                overrides.cleared_art.remove(&ArtSlotKind::Cover);
             }
             if let Some(v) = clean_opt(payload.art_square.as_deref()) {
                 overrides.art_square = Some(v);
+                overrides.cleared_art.remove(&ArtSlotKind::Square);
             }
             if let Some(v) = clean_opt(payload.art_wide.as_deref()) {
                 overrides.art_wide = Some(v);
+                overrides.cleared_art.remove(&ArtSlotKind::Wide);
             }
             if let Some(v) = clean_opt(payload.art_background.as_deref()) {
                 overrides.art_background = Some(v);
+                overrides.cleared_art.remove(&ArtSlotKind::Background);
             }
             if let Some(v) = clean_opt(payload.art_logo.as_deref()) {
                 overrides.art_logo = Some(v);
+                overrides.cleared_art.remove(&ArtSlotKind::Logo);
             }
             if let Some(v) = clean_opt(payload.art_icon.as_deref()) {
                 overrides.art_icon = Some(v);
+                overrides.cleared_art.remove(&ArtSlotKind::Icon);
             }
             self.userdata.set_overrides(id, overrides);
         }

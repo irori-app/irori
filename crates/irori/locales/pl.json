@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Kopia zapasowa biblioteki nie powiodła się: {name}",
   "shell.notice.library_restore_done": "Przywrócono prefiksy Wine ({count}) z {name}",
   "shell.notice.library_restore_partial": "Przywrócono prefiksy Wine ({count}); pominięto {skipped}, ponieważ Wine jest uruchomiony",
-  "shell.notice.library_restore_failed": "Przywracanie biblioteki nie powiodło się: {name}"
+  "shell.notice.library_restore_failed": "Przywracanie biblioteki nie powiodło się: {name}",
+  "shell.palette.find_picked_artwork": "Znajdź brakujące grafiki (wybrano {count})",
+  "shell.palette.find_library_artwork": "Znajdź brakujące grafiki w bibliotece",
+  "shell.palette.find_artwork_keywords": "grafika okladka baner logo ikona brakujace steamgriddb"
 }

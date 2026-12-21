@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Error en la copia de seguridad de la biblioteca: {name}",
   "shell.notice.library_restore_done": "Se restauraron {count} prefijos Wine desde {name}",
   "shell.notice.library_restore_partial": "Se restauraron {count} prefijos Wine ({skipped} omitidos porque Wine está en ejecución)",
-  "shell.notice.library_restore_failed": "Error al restaurar la biblioteca: {name}"
+  "shell.notice.library_restore_failed": "Error al restaurar la biblioteca: {name}",
+  "shell.palette.find_picked_artwork": "Buscar arte faltante ({count} seleccionados)",
+  "shell.palette.find_library_artwork": "Buscar arte faltante de la biblioteca",
+  "shell.palette.find_artwork_keywords": "arte portada banner logo icono faltante rellenar steamgriddb"
 }

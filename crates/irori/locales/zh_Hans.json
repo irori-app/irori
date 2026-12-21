@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "库备份失败：{name}",
   "shell.notice.library_restore_done": "已从 {name} 还原 {count} 个 Wine 前缀",
   "shell.notice.library_restore_partial": "已还原 {count} 个 Wine 前缀（因 Wine 正在运行，已跳过 {skipped} 个）",
-  "shell.notice.library_restore_failed": "库还原失败：{name}"
+  "shell.notice.library_restore_failed": "库还原失败：{name}",
+  "shell.palette.find_picked_artwork": "查找缺失图片（已选 {count} 项）",
+  "shell.palette.find_library_artwork": "为整个库查找缺失图片",
+  "shell.palette.find_artwork_keywords": "图片 封面 横幅 徽标 图标 缺失 steamgriddb"
 }

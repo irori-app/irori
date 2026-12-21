@@ -1260,3 +1260,37 @@ async fn rom_extra_info_uses_launchbox_layer2_and_libretro_direct_probe() {
     assert!(tetris_after.art_square.is_some());
     assert!(tetris_after.art_logo.is_some());
 }
+
+#[tokio::test]
+async fn add_games_batch_inserts_all_unique_roms_in_one_save() {
+    let dir = test_dir("add-games-batch");
+    let s = store(&dir, AppSettings::default());
+    s.init().await.unwrap();
+    let entries: Vec<RomEntry> = (0..12)
+        .map(|ix| {
+            let p = dir.join(format!("roms/n64/Game {ix}.z64"));
+            touch(&p, b"n64");
+            RomEntry {
+                app_name: format!("n64-game-{ix}"),
+                system: "n64".into(),
+                title: format!("Game {ix}"),
+                tags: Vec::new(),
+                path: p,
+                discs: Vec::new(),
+                size: 3,
+                stem: format!("Game {ix}"),
+                root: dir.join("roms/n64"),
+                exo: None,
+                romm: None,
+                scummvm: None,
+            }
+        })
+        .collect();
+    let ids = s.add_games_batch(entries.clone()).await.unwrap();
+    assert_eq!(ids.len(), 12);
+    assert_eq!(s.games().len(), 12);
+    // Re-adding the same batch is idempotent and creates no duplicates.
+    let ids_again = s.add_games_batch(entries).await.unwrap();
+    assert_eq!(ids_again.len(), 12);
+    assert_eq!(s.games().len(), 12);
+}

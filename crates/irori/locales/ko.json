@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "라이브러리 백업 실패: {name}",
   "shell.notice.library_restore_done": "{name}에서 Wine 프리픽스 {count}개 복원됨",
   "shell.notice.library_restore_partial": "Wine 프리픽스 {count}개 복원됨(Wine 실행 중으로 {skipped}개 건너뜀)",
-  "shell.notice.library_restore_failed": "라이브러리 복원 실패: {name}"
+  "shell.notice.library_restore_failed": "라이브러리 복원 실패: {name}",
+  "shell.palette.find_picked_artwork": "누락된 아트워크 찾기 ({count}개 선택됨)",
+  "shell.palette.find_library_artwork": "라이브러리 누락 아트워크 찾기",
+  "shell.palette.find_artwork_keywords": "아트워크 커버 배너 로고 아이콘 누락 steamgriddb"
 }

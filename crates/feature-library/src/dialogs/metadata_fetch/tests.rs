@@ -87,6 +87,7 @@ fn available_sources_prioritize_emulation_sources_when_emulated() {
             FetchSource::All,
             FetchSource::Libretro,
             FetchSource::LaunchBox,
+            FetchSource::GameDb,
             FetchSource::SteamGridDb,
             FetchSource::Igdb,
             FetchSource::Lutris,
@@ -198,6 +199,7 @@ fn metadata_fetcher_candidate_list_scrolls_to_last_result_and_fits_short_list(
                 subtitle: Some(format!("Steam #{}", 100_000 + ix)),
                 thumb_url: None,
                 steam_app_id: Some(100_000 + ix as u32),
+                gamedb_id: None,
                 gamedb_game: None,
                 igdb_game: None,
                 lutris_game: None,
@@ -411,5 +413,175 @@ fn init_checks_selects_only_missing_fields_and_falls_back_when_all_filled(
         assert!(f.field_checks.description);
         assert!(f.art_checks[0]);
         assert!(f.art_checks[3]);
+    });
+}
+
+#[test]
+fn merge_secondary_bundle_fills_only_empty_slots_and_counts_match() {
+    crate::i18n::register();
+    let mut primary = super::ResolvedBundle {
+        title: "Tibia".into(),
+        year: Some(1997),
+        developer: Some("CipSoft".into()),
+        source_label: "GameDB".into(),
+        art: [
+            Some(FetchedArt::new("https://gamedb/cover.jpg".into(), "GameDB")),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ],
+        ..Default::default()
+    };
+    let secondary = super::ResolvedBundle {
+        title: "Tibia".into(),
+        developer: Some("Other Studio".into()),
+        publisher: Some("CipSoft".into()),
+        genres: vec!["RPG".into()],
+        source_label: "Lutris".into(),
+        art: [
+            Some(FetchedArt::new("https://lutris/cover.jpg".into(), "Lutris")),
+            None,
+            None,
+            Some(FetchedArt::new("https://lutris/bg.jpg".into(), "Lutris")),
+            None,
+            Some(FetchedArt::new("https://lutris/icon.png".into(), "Lutris")),
+        ],
+        ..Default::default()
+    };
+    super::search::merge_secondary_bundle(&mut primary, secondary);
+    assert_eq!(primary.developer.as_deref(), Some("CipSoft"));
+    assert_eq!(primary.publisher.as_deref(), Some("CipSoft"));
+    assert_eq!(primary.genres, vec!["RPG"]);
+    assert_eq!(
+        primary.art[0].as_ref().map(|a| a.url.as_str()),
+        Some("https://gamedb/cover.jpg")
+    );
+    assert_eq!(
+        primary.art[3].as_ref().map(|a| a.url.as_str()),
+        Some("https://lutris/bg.jpg")
+    );
+    assert_eq!(
+        primary.art[5].as_ref().map(|a| a.url.as_str()),
+        Some("https://lutris/icon.png")
+    );
+
+    let meta = super::FetchedMetadata {
+        developer: primary.developer,
+        publisher: primary.publisher,
+        genres: Some(primary.genres),
+        art: primary.art.map(|a| a.map(|f| f.url)),
+        ..Default::default()
+    };
+    assert_eq!(meta.art_count(), 3);
+    assert_eq!(meta.detail_count(), 3);
+    let counts = crate::dialogs::sideload::auto_match::format_counts(3, 3);
+    assert!(counts.contains("3 images") && counts.contains("3 details"));
+}
+
+#[test]
+fn gamedb_to_bundle_maps_full_metadata_and_artwork() {
+    let g = irori_extras::gamedb::GameDbGame {
+        id: 1029,
+        name: "The Legend of Zelda: Ocarina of Time".into(),
+        summary: Some("Classic action-adventure on N64 and Switch.".into()),
+        developers: vec!["Nintendo EAD".into()],
+        publishers: vec!["Nintendo".into()],
+        genres: vec!["Adventure".into(), "Role-playing (RPG)".into()],
+        release_date: Some("1998-11-21".into()),
+        series: Some("The Legend of Zelda".into()),
+        themes: vec!["Action".into(), "Fantasy".into()],
+        cover: Some("co_zelda".into()),
+        artworks: vec!["ar_zelda".into()],
+        screenshots: vec!["sc_zelda".into()],
+        ..Default::default()
+    };
+    let bundle = super::resolve::gamedb_to_bundle(g, Some("n64".into()));
+    assert_eq!(bundle.title, "The Legend of Zelda: Ocarina of Time");
+    assert_eq!(bundle.year, Some(1998));
+    assert_eq!(bundle.developer.as_deref(), Some("Nintendo EAD"));
+    assert_eq!(bundle.publisher.as_deref(), Some("Nintendo"));
+    assert_eq!(bundle.series.as_deref(), Some("The Legend of Zelda"));
+    assert_eq!(bundle.themes, ["Action", "Fantasy"]);
+    assert_eq!(bundle.genres, ["Adventure", "Role-playing (RPG)"]);
+    assert_eq!(
+        bundle.description.as_deref(),
+        Some("Classic action-adventure on N64 and Switch.")
+    );
+    assert_eq!(bundle.gamedb_id, Some(1029));
+    assert_eq!(bundle.rom_system.as_deref(), Some("n64"));
+    assert!(
+        bundle.art[0]
+            .as_ref()
+            .is_some_and(|a| a.url.contains("co_zelda"))
+    );
+    assert!(
+        bundle.art[3]
+            .as_ref()
+            .is_some_and(|a| a.url.contains("ar_zelda"))
+    );
+    assert_eq!(bundle.screenshots.len(), 1);
+}
+
+#[gpui_kit::test]
+fn with_prefetched_candidates_populates_immediately_without_searching(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::component::Root;
+    use gpui_kit::{
+        AppContext as _, Bounds, Context, IntoElement, Render, Window, WindowBounds, WindowOptions,
+        div, px, size,
+    };
+
+    use super::{Candidate, ExistingMetadata, FetcherMode, MetadataFetcher};
+
+    struct Host;
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let prefetched = vec![Candidate {
+        source: FetchSource::GameDb,
+        title: "Tibia".into(),
+        year: Some(1997),
+        gamedb_id: Some(42),
+        ..Default::default()
+    }];
+    let (_, fetcher) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                let entity = cx.new(|cx| {
+                    MetadataFetcher::with_prefetched_candidates(
+                        FetcherMode::Sideload,
+                        "Tibia",
+                        ExistingMetadata::default(),
+                        prefetched,
+                        w,
+                        cx,
+                    )
+                });
+                let _root = cx.new(|cx| Root::new(cx.new(|_| Host), w, cx));
+                entity
+            })
+        })
+        .unwrap();
+    cx.read(|cx| {
+        let f = fetcher.read(cx);
+        assert!(!f.searching);
+        assert!(f.searched_once);
+        assert_eq!(f.last_searched_query, "Tibia");
+        assert_eq!(f.candidates.len(), 1);
+        assert_eq!(f.candidates[0].title, "Tibia");
     });
 }

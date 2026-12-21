@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Bibliothekssicherung fehlgeschlagen: {name}",
   "shell.notice.library_restore_done": "{count} Wine-Präfixe aus {name} wiederhergestellt",
   "shell.notice.library_restore_partial": "{count} Wine-Präfixe wiederhergestellt ({skipped} übersprungen, da Wine läuft)",
-  "shell.notice.library_restore_failed": "Wiederherstellung der Bibliothek fehlgeschlagen: {name}"
+  "shell.notice.library_restore_failed": "Wiederherstellung der Bibliothek fehlgeschlagen: {name}",
+  "shell.palette.find_picked_artwork": "Fehlende Grafiken suchen ({count} ausgewählt)",
+  "shell.palette.find_library_artwork": "Fehlende Grafiken für die Bibliothek suchen",
+  "shell.palette.find_artwork_keywords": "grafik cover banner logo symbol fehlend steamgriddb"
 }

@@ -111,7 +111,7 @@ impl Render for AddFolderDialog {
                         ),
                 )
                 .child(list)
-                .when(self.has_picked_pc(), |d| {
+                .when(picked > 0, |d| {
                     d.child(
                         Checkbox::new("folder-find-art")
                             .label(t("library.folder.find_art"))

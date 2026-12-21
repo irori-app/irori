@@ -571,6 +571,27 @@ impl Backend {
 }
 
 impl Backend {
+    async fn refresh_rom_folders_and_fill(&self) -> Result<()> {
+        let emu_keys = |snap: &crate::LibrarySnapshot| {
+            snap.all_games()
+                .filter(|g| g.runner() == irori_core::Runner::Emulation)
+                .map(|g| g.id().key())
+                .collect::<Vec<_>>()
+        };
+        let before: std::collections::HashSet<String> =
+            emu_keys(&self.library()).into_iter().collect();
+        self.refresh_store(irori_core::Runner::Emulation, false)
+            .await?;
+        let new_keys: Vec<String> = emu_keys(&self.library())
+            .into_iter()
+            .filter(|k| !before.contains(k))
+            .collect();
+        if !new_keys.is_empty() {
+            self.enqueue_auto_artwork_fill(new_keys);
+        }
+        Ok(())
+    }
+
     /// Add a ROM folder and scan it.
     pub async fn add_rom_folder(&self, folder: PathBuf) -> Result<()> {
         anyhow::ensure!(folder.is_dir(), "{} is not a folder", folder.display());
@@ -580,8 +601,7 @@ impl Backend {
                 s.rom_folders.push(text);
             }
         });
-        self.refresh_store(irori_core::Runner::Emulation, false)
-            .await
+        self.refresh_rom_folders_and_fill().await
     }
 
     /// Add several ROM folders and scan once. Folders that are gone are
@@ -608,8 +628,7 @@ impl Backend {
                 }
             }
         });
-        self.refresh_store(irori_core::Runner::Emulation, false)
-            .await
+        self.refresh_rom_folders_and_fill().await
     }
 
     /// The usual ROM folders on this computer (EmuDeck's, RetroDECK's, a

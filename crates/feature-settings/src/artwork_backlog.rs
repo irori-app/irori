@@ -1,0 +1,273 @@
+//! Compact inline backlog panel tucked under `Fill missing artwork` in
+//! `Settings -> Advanced -> Artwork & metadata`.
+//!
+//! Hidden automatically when 0 library games are eligible. When games lack
+//! artwork, offers a 1-click `Find now` trigger that transitions inline into
+//! live progress + `Cancel` and a completion summary with `Undo`.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::{
+    App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, div, rems,
+};
+use irori_services::{ArtworkFillKind, ArtworkFillState, ArtworkFillSummary};
+use irori_ui::components::{Pill, PillTone};
+use irori_ui::i18n::{t, t_args};
+use irori_ui::motion::gliding_progress;
+use irori_ui::theme::UiColors;
+use irori_ui::{backend, models};
+
+use crate::i18n::LanguageStamp;
+use crate::widgets::CAPSULE_RADIUS;
+
+pub(crate) struct ArtworkBacklogPanel {
+    language: LanguageStamp,
+    _subscriptions: Vec<Subscription>,
+}
+
+fn summary_text(s: &ArtworkFillSummary) -> SharedString {
+    let filled = s.filled_games.to_string();
+    let missed = s.no_match.to_string();
+    let total = s.attempted.to_string();
+    if s.cancelled {
+        return match s.filled_games {
+            0 => t("settings.art_backlog.stopped_none"),
+            1 => t_args("settings.art_backlog.stopped_one", &[("total", &total)]),
+            _ => t_args(
+                "settings.art_backlog.stopped_other",
+                &[("filled", &filled), ("total", &total)],
+            ),
+        };
+    }
+    match (s.filled_games, s.no_match) {
+        (0, _) => t("settings.art_backlog.none_found"),
+        (1, 0) => t("settings.art_backlog.added_one"),
+        (_, 0) => t_args("settings.art_backlog.added_other", &[("filled", &filled)]),
+        (1, 1) => t("settings.art_backlog.added_one_missed_one"),
+        (1, _) => t_args(
+            "settings.art_backlog.added_one_missed_other",
+            &[("missed", &missed)],
+        ),
+        (_, 1) => t_args(
+            "settings.art_backlog.added_other_missed_one",
+            &[("filled", &filled)],
+        ),
+        (_, _) => t_args(
+            "settings.art_backlog.added_other_missed_other",
+            &[("filled", &filled), ("missed", &missed)],
+        ),
+    }
+}
+
+impl ArtworkBacklogPanel {
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        let m = models(cx).clone();
+        Self {
+            language: LanguageStamp::new(),
+            _subscriptions: vec![
+                cx.observe(&m.library, |_, _, cx| cx.notify()),
+                cx.observe(&m.accounts, |_, _, cx| cx.notify()),
+                cx.observe(&m.artwork_fill, |_, _, cx| cx.notify()),
+            ],
+        }
+    }
+
+    pub(crate) fn has_visible_content(&self, cx: &App) -> bool {
+        let b = backend(cx);
+        if b.working_offline() || !models(cx).accounts.read(cx).online {
+            return false;
+        }
+        match &models(cx).artwork_fill.read(cx).state {
+            ArtworkFillState::Running { .. } => true,
+            ArtworkFillState::Finished(s)
+                if s.kind == Some(ArtworkFillKind::LibraryBacklog) && !s.undone =>
+            {
+                true
+            }
+            _ => b.missing_artwork_backlog_count() > 0,
+        }
+    }
+
+    fn start_backlog(&mut self, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        let ids = b.games_missing_artwork();
+        if !ids.is_empty() {
+            b.start_artwork_fill(ids, ArtworkFillKind::LibraryBacklog, false);
+        }
+        cx.notify();
+    }
+
+    fn cancel_run(&mut self, cx: &mut Context<Self>) {
+        backend(cx).cancel_artwork_fill();
+        cx.notify();
+    }
+
+    fn undo_run(&mut self, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        irori_ui::state::run_infallible(cx, async move {
+            b.undo_last_artwork_fill();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn dismiss_summary(&mut self, cx: &mut Context<Self>) {
+        backend(cx).dismiss_artwork_fill_summary();
+        cx.notify();
+    }
+}
+
+impl Render for ArtworkBacklogPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.language.changed();
+        if !self.has_visible_content(cx) {
+            return div().into_any_element();
+        }
+        let c = UiColors::of(cx);
+        let state = models(cx).artwork_fill.read(cx).state.clone();
+        let bg = c
+            .muted_bg
+            .opacity(if cx.theme().mode.is_dark() { 0.75 } else { 0.9 });
+
+        let row = match state {
+            ArtworkFillState::Running {
+                completed, total, ..
+            } => {
+                let pct = (total > 0).then(|| (completed as f32 / total as f32) * 100.0);
+                let label = t_args(
+                    "settings.art_backlog.progress",
+                    &[
+                        ("done", &completed.to_string()),
+                        ("total", &total.to_string()),
+                    ],
+                );
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(Spinner::new().xsmall())
+                            .child(div().text_xs().text_color(c.muted).truncate().child(label))
+                            .child(div().w(rems(6.5)).flex_shrink_0().child(gliding_progress(
+                                ElementId::Name("settings-art-backlog-progress".into()),
+                                pct,
+                            ))),
+                    )
+                    .child(
+                        Button::new("settings-art-backlog-cancel")
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::X)
+                            .label(t("settings.common.cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel_run(cx))),
+                    )
+            }
+            ArtworkFillState::Finished(summary)
+                if summary.kind == Some(ArtworkFillKind::LibraryBacklog) && !summary.undone =>
+            {
+                let mut right = h_flex().flex_shrink_0().items_center().gap_1();
+                if summary.can_undo {
+                    right = right.child(
+                        Button::new("settings-art-backlog-undo")
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t("settings.art_backlog.undo"))
+                            .on_click(cx.listener(|this, _, _, cx| this.undo_run(cx))),
+                    );
+                }
+                right = right.child(
+                    Button::new("settings-art-backlog-dismiss")
+                        .ghost()
+                        .xsmall()
+                        .compact()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::X)
+                        .on_click(cx.listener(|this, _, _, cx| this.dismiss_summary(cx))),
+                );
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(Pill::tonal(
+                                t("settings.art_backlog.done"),
+                                if summary.filled_games > 0 {
+                                    PillTone::Success
+                                } else {
+                                    PillTone::Neutral
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .truncate()
+                                    .child(summary_text(&summary)),
+                            ),
+                    )
+                    .child(right)
+            }
+            _ => {
+                let count = backend(cx).missing_artwork_backlog_count();
+                let label = if count == 1 {
+                    t("settings.art_backlog.missing_one")
+                } else {
+                    t("settings.art_backlog.missing_other")
+                };
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(Pill::tonal(count.to_string().into(), PillTone::Primary).mono())
+                            .child(div().text_xs().text_color(c.muted).truncate().child(label)),
+                    )
+                    .child(
+                        Button::new("settings-art-backlog-run")
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Sparkles)
+                            .label(t("settings.art_backlog.find_now"))
+                            .on_click(cx.listener(|this, _, _, cx| this.start_backlog(cx))),
+                    )
+            }
+        };
+
+        div()
+            .id("settings-artwork-backlog")
+            .w_full()
+            .px_3()
+            .py_2()
+            .rounded(rems(0.6))
+            .bg(bg)
+            .border_1()
+            .border_color(c.hairline)
+            .child(row)
+            .into_any_element()
+    }
+}

@@ -883,6 +883,7 @@ fn steamgrid_and_metadata_fetch_modals_render_clamp_and_close_with_defer(cx: &mu
                         subtitle: Some(format!("Steam #{ix}")),
                         thumb_url: None,
                         steam_app_id: Some(500_000 + ix as u32),
+                        gamedb_id: None,
                         gamedb_game: None,
                         igdb_game: None,
                         lutris_game: None,

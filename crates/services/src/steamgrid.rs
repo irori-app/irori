@@ -233,12 +233,33 @@ impl Backend {
         let Some(game) = self.library().get(id).cloned() else {
             return;
         };
+        let cleared = self
+            .userdata
+            .snapshot()
+            .overrides
+            .get(&id.key())
+            .map(|o| o.cleared_art.clone())
+            .unwrap_or_default();
+        let allow = |slot: irori_core::ArtSlotKind| !cleared.contains(&slot);
         let needed = NeededArt {
-            cover: game.art_cover.is_none() && info.art_cover.is_none(),
-            square: game.art_square.is_none() && info.art_square.is_none(),
-            wide: game.art_wide.is_none() && info.art_wide.is_none(),
-            background: game.art_background.is_none() && info.art_background.is_none(),
-            logo: game.art_logo.is_none() && info.art_logo.is_none(),
+            cover: allow(irori_core::ArtSlotKind::Cover)
+                && game.art_cover.is_none()
+                && info.art_cover.is_none(),
+            square: allow(irori_core::ArtSlotKind::Square)
+                && game.art_square.is_none()
+                && info.art_square.is_none(),
+            wide: allow(irori_core::ArtSlotKind::Wide)
+                && game.art_wide.is_none()
+                && info.art_wide.is_none(),
+            background: allow(irori_core::ArtSlotKind::Background)
+                && game.art_background.is_none()
+                && info.art_background.is_none(),
+            logo: allow(irori_core::ArtSlotKind::Logo)
+                && game.art_logo.is_none()
+                && info.art_logo.is_none(),
+            icon: allow(irori_core::ArtSlotKind::Icon)
+                && game.art_icon.is_none()
+                && info.art_icon.is_none(),
         };
         if !needed.any() {
             return;

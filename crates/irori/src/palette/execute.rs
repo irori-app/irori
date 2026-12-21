@@ -87,6 +87,8 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::SyncSaves(id) => irori_game::sync_saves_now(&id, window, cx),
         P::Trailer(id) => irori_ui::trailer::toggle_trailer(&id, cx),
         P::RemovePicked => window.defer(cx, irori_library::remove_picked_from_library),
+        P::FindPickedArtwork => irori_library::find_picked_artwork(window, cx),
+        P::FindLibraryArtwork => irori_library::find_library_artwork(window, cx),
         P::RefreshPicked => irori_library::refresh_picked_details(window, cx),
         P::EditPickedMetadata => window.defer(cx, irori_library::edit_picked_metadata),
         P::EditMetadata(id) => window.defer(cx, move |w, cx| {

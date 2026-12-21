@@ -277,14 +277,15 @@ impl Backend {
                 .map(|g| {
                     let key = g.key_str();
                     let override_entry = user.overrides.get(key.as_str());
+                    let cleared = override_entry.map(|o| &o.cleared_art);
                     // Apply learned gap-fill metadata and artwork strictly
                     // before FieldRules and GameOverrides, cloning only when
                     // an empty field is actually populated.
                     let mut owned: Option<GameInfo> = store_facts
-                        .would_fill_gaps(key.as_str(), g.as_ref())
+                        .would_fill_gaps(key.as_str(), g.as_ref(), cleared)
                         .then(|| {
                             let mut cloned = (*g).clone();
-                            store_facts.apply_gaps(key.as_str(), &mut cloned);
+                            store_facts.apply_gaps(key.as_str(), &mut cloned, cleared);
                             cloned
                         });
                     if let Some(o) = override_entry
@@ -304,7 +305,10 @@ impl Backend {
                         // After what was learned elsewhere: the user's details win.
                         o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
                     }
-                    if program_icons {
+                    if program_icons
+                        && !override_entry
+                            .is_some_and(|o| o.is_art_cleared(irori_core::ArtSlotKind::Icon))
+                    {
                         let current = owned.as_ref().unwrap_or(g.as_ref());
                         if self.program_icons.would_complete(key.as_str(), current) {
                             self.program_icons
@@ -344,20 +348,7 @@ impl Backend {
                         .app_id();
                     overlay.store_tags =
                         steam_tags.resolve(&final_game, tag_language, app, tag_limit);
-                    if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
-                        let normalized = irori_core::game_mode::normalized(modes.clone());
-                        let current_modes = overlay
-                            .game_modes
-                            .as_deref()
-                            .unwrap_or(&final_game.game_modes);
-                        if normalized.as_slice() != current_modes {
-                            overlay.game_modes = if normalized == final_game.game_modes {
-                                None
-                            } else {
-                                Some(Arc::from(normalized))
-                            };
-                        }
-                    }
+                    apply_game_mode_override(override_entry, &final_game, &mut overlay);
                     if !overlay.is_empty() {
                         enrichment.insert(final_game.id(), overlay);
                     }
@@ -366,7 +357,10 @@ impl Backend {
                 })
                 .collect()
         };
-        self.userdata.sync_library(&games);
+        let (new_keys, had_existing_first_seen) = self.userdata.sync_library(&games);
+        if had_existing_first_seen && !new_keys.is_empty() {
+            self.enqueue_auto_artwork_fill(new_keys);
+        }
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.
         self.seed_steam_links(&games);
@@ -484,6 +478,28 @@ impl Backend {
             self.last_refresh_rev.store(revision, Ordering::Release);
         }
         self.bus.emit(Event::LibraryUpdated(revision));
+    }
+}
+
+fn apply_game_mode_override(
+    override_entry: Option<&irori_core::GameOverrides>,
+    final_game: &GameInfo,
+    overlay: &mut GameEnrichment,
+) {
+    let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) else {
+        return;
+    };
+    let normalized = irori_core::game_mode::normalized(modes.clone());
+    let current_modes = overlay
+        .game_modes
+        .as_deref()
+        .unwrap_or(&final_game.game_modes);
+    if normalized.as_slice() != current_modes {
+        overlay.game_modes = if normalized == final_game.game_modes {
+            None
+        } else {
+            Some(Arc::from(normalized))
+        };
     }
 }
 

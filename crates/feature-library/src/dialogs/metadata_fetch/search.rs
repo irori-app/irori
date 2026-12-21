@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use irori_extras::gamedb::GameDbSearchItem;
 use irori_extras::igdb::ImageSize;
 use irori_extras::libretro_thumbs;
 use irori_extras::steamgrid::{self, ApiKey};
@@ -27,6 +28,7 @@ pub(super) fn available_sources_for(
             (true, FetchSource::All),
             (true, FetchSource::Libretro),
             (has_launchbox, FetchSource::LaunchBox),
+            (has_gamedb, FetchSource::GameDb),
             (has_sgdb, FetchSource::SteamGridDb),
             (has_igdb, FetchSource::Igdb),
             (has_lutris, FetchSource::Lutris),
@@ -132,6 +134,9 @@ pub(super) struct SearchParams {
     pub gamedb_on: bool,
     pub lutris_on: bool,
     pub emulated: bool,
+    pub gamedb_hydrate: usize,
+    pub gamedb_limit: usize,
+    pub gamedb_stop_after_exact: bool,
     pub rom_system: Option<String>,
     pub has_launchbox: bool,
     pub linked_app: Option<u32>,
@@ -217,20 +222,92 @@ pub(crate) struct QuickMatchParams {
     pub query: String,
     pub language: String,
     pub sgdb_key: Option<ApiKey>,
+    pub exe_path: Option<std::path::PathBuf>,
     pub igdb_on: bool,
     pub gamedb_on: bool,
     pub lutris_on: bool,
     pub emulated: bool,
+    pub gamedb_limit: usize,
     pub rom_system: Option<String>,
     pub has_launchbox: bool,
 }
 
-/// Resolve the single best candidate silently for the 1-line `Add game` match strip.
-pub(crate) async fn quick_auto_match(params: QuickMatchParams) -> Option<super::FetchedMetadata> {
+fn short_source_name(source: FetchSource) -> &'static str {
+    match source {
+        FetchSource::Libretro => "Libretro",
+        FetchSource::LaunchBox => "LaunchBox",
+        FetchSource::Steam | FetchSource::All => "Steam",
+        FetchSource::GameDb => "GameDB",
+        FetchSource::Igdb => "IGDB",
+        FetchSource::Lutris => "Lutris",
+        FetchSource::SteamGridDb => "SteamGridDB",
+    }
+}
+
+/// Fill empty fields in `primary` from a secondary exact-title match without
+/// overwriting anything the primary source already provided.
+pub(crate) fn merge_secondary_bundle(primary: &mut ResolvedBundle, secondary: ResolvedBundle) {
+    fill_missing_art(&mut primary.art, secondary.art);
+    if primary.year.is_none() {
+        primary.year = secondary.year;
+    }
+    if primary.developer.is_none() {
+        primary.developer = secondary.developer;
+    }
+    if primary.publisher.is_none() {
+        primary.publisher = secondary.publisher;
+    }
+    if primary.genres.is_empty() {
+        primary.genres = secondary.genres;
+    }
+    if primary.release_date.is_none() {
+        primary.release_date = secondary.release_date;
+    }
+    if primary
+        .description
+        .as_deref()
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        primary.description = secondary.description;
+    }
+    if primary.series.is_none() {
+        primary.series = secondary.series;
+    }
+    if primary.themes.is_empty() {
+        primary.themes = secondary.themes;
+    }
+    if primary.screenshots.is_empty() {
+        primary.screenshots = secondary.screenshots;
+    }
+    if primary.steam_app_id.is_none() {
+        primary.steam_app_id = secondary.steam_app_id;
+    }
+    if primary.igdb_id.is_none() {
+        primary.igdb_id = secondary.igdb_id;
+    }
+    if primary.gamedb_id.is_none() {
+        primary.gamedb_id = secondary.gamedb_id;
+    }
+    if primary.launchbox_id.is_none() {
+        primary.launchbox_id = secondary.launchbox_id;
+    }
+    if primary.lutris_slug.is_none() {
+        primary.lutris_slug = secondary.lutris_slug;
+    }
+}
+
+/// Resolve the single best candidate silently for the `Add game` match strip,
+/// returning both the merged metadata and the full candidate list so clicking
+/// `Change` opens `Download metadata` immediately without re-querying.
+pub(crate) async fn quick_auto_match(
+    params: QuickMatchParams,
+) -> Option<(super::FetchedMetadata, Vec<Candidate>)> {
     let b = params.backend.clone();
     let language = params.language.clone();
     let sgdb_key = params.sgdb_key.clone();
+    let exe_path = params.exe_path.clone();
     let query = params.query.clone();
+    let emulated = params.emulated;
     let candidates = search_candidates(SearchParams {
         backend: params.backend,
         emulation_store: params.emulation_store,
@@ -241,7 +318,10 @@ pub(crate) async fn quick_auto_match(params: QuickMatchParams) -> Option<super::
         igdb_on: params.igdb_on,
         gamedb_on: params.gamedb_on,
         lutris_on: params.lutris_on,
-        emulated: params.emulated,
+        emulated,
+        gamedb_hydrate: 2,
+        gamedb_limit: params.gamedb_limit,
+        gamedb_stop_after_exact: true,
         rom_system: params.rom_system,
         has_launchbox: params.has_launchbox,
         linked_app: None,
@@ -249,33 +329,85 @@ pub(crate) async fn quick_auto_match(params: QuickMatchParams) -> Option<super::
     .await
     .ok()?;
     let wanted = irori_services::search::fold(&query);
-    let picked = candidates
+    let mut exact_matches: Vec<Candidate> = candidates
         .iter()
-        .find(|c| irori_services::search::fold(&c.title) == wanted)
-        .or_else(|| candidates.first())?
-        .clone();
-    let bundle = resolve_candidate(b, picked, language, sgdb_key)
-        .await
-        .ok()?;
-    Some(super::FetchedMetadata {
-        matched_name: bundle.title.clone(),
-        title: (!bundle.title.is_empty()).then_some(bundle.title),
-        developer: bundle.developer,
-        publisher: bundle.publisher,
-        genres: (!bundle.genres.is_empty()).then_some(bundle.genres),
-        release_date: bundle.release_date,
-        description: bundle.description,
-        series: bundle.series,
-        themes: (!bundle.themes.is_empty()).then_some(bundle.themes),
-        screenshots: (!bundle.screenshots.is_empty()).then_some(bundle.screenshots),
-        steam_app_id: bundle.steam_app_id,
-        igdb_id: bundle.igdb_id,
-        gamedb_id: bundle.gamedb_id,
-        launchbox_id: bundle.launchbox_id,
-        lutris_slug: bundle.lutris_slug,
-        rom_system: bundle.rom_system,
-        art: bundle.art.map(|a| a.map(|x| x.url)),
-    })
+        .filter(|c| !wanted.is_empty() && irori_services::search::fold(&c.title) == wanted)
+        .cloned()
+        .collect();
+    let (picked, exact_match, secondary) = if !exact_matches.is_empty() {
+        let primary = exact_matches.remove(0);
+        let mut seen_sources = vec![primary.source];
+        let mut extras = Vec::new();
+        for cand in exact_matches {
+            if !seen_sources.contains(&cand.source) {
+                seen_sources.push(cand.source);
+                extras.push(cand);
+                if extras.len() >= 2 {
+                    break;
+                }
+            }
+        }
+        (primary, true, extras)
+    } else {
+        (candidates.first()?.clone(), false, Vec::new())
+    };
+    let primary_source = short_source_name(picked.source).to_owned();
+    let fallback_thumb = picked.thumb_url.clone();
+    let mut bundle = resolve_candidate(
+        b.clone(),
+        picked,
+        language.clone(),
+        sgdb_key.clone(),
+        emulated,
+    )
+    .await
+    .ok()?;
+    for extra in secondary {
+        if let Ok(sec) = resolve_candidate(b.clone(), extra, language.clone(), None, emulated).await
+        {
+            merge_secondary_bundle(&mut bundle, sec);
+        }
+    }
+    if bundle.art[5].is_none()
+        && let Some(exe) =
+            exe_path.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+        && let Ok(png) = irori_extras::shortcuts::icon::extract_custom_exe_icon(&exe).await
+    {
+        bundle.art[5] = Some(FetchedArt::new(png.to_string_lossy().into_owned(), ".exe"));
+    }
+    let thumb_url = bundle.art[0]
+        .as_ref()
+        .map(|a| a.url.clone())
+        .or(fallback_thumb);
+    let year = bundle
+        .year
+        .or_else(|| parse_year(bundle.release_date.as_deref()));
+    Some((
+        super::FetchedMetadata {
+            matched_name: bundle.title.clone(),
+            source_label: primary_source,
+            year,
+            thumb_url,
+            exact_match,
+            title: (!bundle.title.is_empty()).then_some(bundle.title),
+            developer: bundle.developer,
+            publisher: bundle.publisher,
+            genres: (!bundle.genres.is_empty()).then_some(bundle.genres),
+            release_date: bundle.release_date,
+            description: bundle.description,
+            series: bundle.series,
+            themes: (!bundle.themes.is_empty()).then_some(bundle.themes),
+            screenshots: (!bundle.screenshots.is_empty()).then_some(bundle.screenshots),
+            steam_app_id: bundle.steam_app_id,
+            igdb_id: bundle.igdb_id,
+            gamedb_id: bundle.gamedb_id,
+            launchbox_id: bundle.launchbox_id,
+            lutris_slug: bundle.lutris_slug,
+            rom_system: bundle.rom_system,
+            art: bundle.art.map(|a| a.map(|x| x.url)),
+        },
+        candidates,
+    ))
 }
 
 async fn search_libretro_candidates(
@@ -309,24 +441,43 @@ async fn search_libretro_candidates(
         .collect())
 }
 
-async fn search_gamedb_candidates(b: &Backend, query: &str) -> anyhow::Result<Vec<Candidate>> {
-    let games = b.search_gamedb(query).await?;
-    Ok(games
+async fn search_gamedb_candidates(
+    b: &Backend,
+    query: &str,
+    pc_only: bool,
+    hydrate: usize,
+    limit: usize,
+    stop_after_exact: bool,
+) -> anyhow::Result<Vec<Candidate>> {
+    let items = b
+        .search_gamedb_hybrid(query, pc_only, hydrate, limit, stop_after_exact)
+        .await?;
+    Ok(items
         .into_iter()
-        .take(8)
-        .map(|g| {
-            let (title, year) = (g.name.clone(), g.release_year());
-            let subtitle = join_non_empty(&g.developers);
-            let thumb_url = g.cover_url(ImageSize::CoverBig);
-            Candidate {
-                source: FetchSource::GameDb,
-                title,
-                year,
-                subtitle,
-                thumb_url,
-                gamedb_game: Some(g),
-                ..Default::default()
+        .take(limit)
+        .map(|item| match item {
+            GameDbSearchItem::Full(g) => {
+                let (id, title, year) = (g.id, g.name.clone(), g.release_year());
+                let subtitle = join_non_empty(&g.developers);
+                let thumb_url = g.cover_url(ImageSize::CoverBig);
+                Candidate {
+                    source: FetchSource::GameDb,
+                    title,
+                    year,
+                    subtitle,
+                    thumb_url,
+                    gamedb_id: Some(id),
+                    gamedb_game: Some(*g),
+                    ..Default::default()
+                }
             }
+            GameDbSearchItem::Stub(h) => Candidate {
+                source: FetchSource::GameDb,
+                title: h.name,
+                subtitle: Some(format!("GameDB #{}", h.id)),
+                gamedb_id: Some(h.id),
+                ..Default::default()
+            },
         })
         .collect())
 }
@@ -386,6 +537,9 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
         gamedb_on,
         lutris_on,
         emulated,
+        gamedb_hydrate,
+        gamedb_limit,
+        gamedb_stop_after_exact,
         rom_system,
         has_launchbox,
         linked_app,
@@ -422,10 +576,18 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
         search_steam_candidates(&query, &language, linked_app).await
     };
     let gamedb_fut = async {
-        if emulated || !(gamedb_on && want(FetchSource::GameDb)) {
+        if !(gamedb_on && want(FetchSource::GameDb)) {
             return Ok(Vec::new());
         }
-        search_gamedb_candidates(&b, &query).await
+        search_gamedb_candidates(
+            &b,
+            &query,
+            !emulated,
+            gamedb_hydrate,
+            gamedb_limit,
+            gamedb_stop_after_exact,
+        )
+        .await
     };
     let igdb_fut = async {
         if !(igdb_on && want(FetchSource::Igdb)) {
@@ -477,11 +639,11 @@ pub(super) async fn search_candidates(params: SearchParams) -> anyhow::Result<Ve
         [
             libretro_res,
             launchbox_res,
+            gamedb_res,
             sgdb_res,
             igdb_res,
             lutris_res,
             steam_res,
-            gamedb_res,
         ]
     } else {
         [

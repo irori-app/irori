@@ -5,7 +5,7 @@
 //! onto DLC records). Runtime-derived fields (`sort_title`, `program_icon`) are
 //! skipped on serialization and recomputed by services on each library rebuild.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -501,6 +501,8 @@ pub struct ExtraInfo {
     pub art_background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art_logo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_icon: Option<String>,
     /// Whether the game has Steam Workshop support (Steam category 30).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_workshop: bool,
@@ -635,6 +637,30 @@ pub struct UserInfo {
     pub display_name: String,
 }
 
+/// Canonical artwork slot identifier for explicit per-slot tombstones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtSlotKind {
+    Cover,
+    Square,
+    Wide,
+    Background,
+    Logo,
+    Icon,
+}
+
+impl ArtSlotKind {
+    /// All six artwork slots in canonical display order.
+    pub const ALL: [Self; 6] = [
+        Self::Cover,
+        Self::Square,
+        Self::Wide,
+        Self::Background,
+        Self::Logo,
+        Self::Icon,
+    ];
+}
+
 /// Per-game metadata kept by the launcher itself (not the store).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -648,6 +674,11 @@ pub struct GameOverrides {
     pub art_logo: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art_icon: Option<String>,
+    /// Slots the user explicitly cleared, preventing automatic or bulk artwork
+    /// fill (and learned `StoreFacts` gaps) from repopulating them until the
+    /// user chooses new art or resets artwork overrides.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub cleared_art: BTreeSet<ArtSlotKind>,
     /// The game's modes as the user set them, replacing what stores and
     /// wikis say (an empty list says the game has none of them).
     #[serde(
@@ -725,6 +756,12 @@ impl MetadataEdit {
 }
 
 impl GameOverrides {
+    /// Whether the user explicitly cleared `slot` so automatic or bulk artwork
+    /// fill will not repopulate it.
+    pub fn is_art_cleared(&self, slot: ArtSlotKind) -> bool {
+        self.cleared_art.contains(&slot)
+    }
+
     /// Whether display fields (title or art overrides) would change `game`.
     pub fn would_change_display(&self, game: &GameInfo) -> bool {
         self.title.as_deref().is_some_and(|t| t != game.title)

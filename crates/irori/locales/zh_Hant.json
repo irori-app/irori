@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "遊戲庫備份失敗：{name}",
   "shell.notice.library_restore_done": "已從 {name} 還原 {count} 個 Wine 前綴",
   "shell.notice.library_restore_partial": "已還原 {count} 個 Wine 前綴（因 Wine 正在執行，已略過 {skipped} 個）",
-  "shell.notice.library_restore_failed": "遊戲庫還原失敗：{name}"
+  "shell.notice.library_restore_failed": "遊戲庫還原失敗：{name}",
+  "shell.palette.find_picked_artwork": "尋找缺少的圖片（已選 {count} 項）",
+  "shell.palette.find_library_artwork": "為整個遊戲庫尋找缺少的圖片",
+  "shell.palette.find_artwork_keywords": "圖片 封面 橫幅 標誌 圖示 缺少 steamgriddb"
 }

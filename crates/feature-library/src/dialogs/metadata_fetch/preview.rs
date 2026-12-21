@@ -82,7 +82,9 @@ impl MetadataFetcher {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
+        let hover_border = c.primary.opacity(0.55);
         h_flex()
+            .id(SharedString::from(format!("{id}-card")))
             .w_full()
             .items_center()
             .gap_2p5()
@@ -100,8 +102,16 @@ impl MetadataFetcher {
             } else {
                 c.secondary.opacity(0.42)
             })
+            .cursor_pointer()
+            .hover(move |s| s.border_color(hover_border))
+            .keyboard_focusable(cx)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                on_toggle(this, !checked);
+                cx.notify();
+            }))
             .child(Checkbox::new(id).checked(checked).on_change(cx.listener(
                 move |this, on: &bool, _, cx| {
+                    cx.stop_propagation();
                     on_toggle(this, *on);
                     cx.notify();
                 },
@@ -137,21 +147,29 @@ impl MetadataFetcher {
         };
         let asset = bundle.art.get(ix).and_then(Option::as_ref);
         let checked = self.art_checks.get(ix).copied().unwrap_or(false) && asset.is_some();
-        let (preview_h, keep_alpha) = (rems(3.8), matches!(kind, ArtKind::Logo | ArtKind::Icon));
+        let keep_alpha = matches!(kind, ArtKind::Logo | ArtKind::Icon);
+        let contain_fit = keep_alpha || matches!(kind, ArtKind::Cover | ArtKind::Square);
+        let preview_h = if matches!(kind, ArtKind::Cover | ArtKind::Square) {
+            rems(4.8)
+        } else {
+            rems(3.8)
+        };
         let px_w = physical_width(rems(6.5), window);
         let loaded = asset.and_then(|a| art_img(&a.url, px_w, keep_alpha, cx));
         let c = UiColors::of(cx);
 
         let preview = match (asset, loaded) {
-            (Some(_), Some(img)) => img
+            (Some(_), Some(img)) => div()
                 .w_full()
                 .h(preview_h)
                 .rounded_md()
-                .object_fit(if keep_alpha {
+                .overflow_hidden()
+                .bg(c.muted_bg)
+                .child(img.size_full().object_fit(if contain_fit {
                     ObjectFit::Contain
                 } else {
                     ObjectFit::Cover
-                })
+                }))
                 .into_any_element(),
             (Some(_), None) => image_placeholder(cx)
                 .w_full()
@@ -271,8 +289,12 @@ impl MetadataFetcher {
             .filter(|s| !s.is_empty())?;
         let c = UiColors::of(cx);
         let checked = self.field_checks.description;
+        let hover_border = c.primary.opacity(0.55);
+        let expanded = self.desc_expanded;
+        let is_long = d.chars().count() > 220;
         Some(
             h_flex()
+                .id("meta-chk-desc-card")
                 .w_full()
                 .items_start()
                 .gap_2p5()
@@ -290,10 +312,18 @@ impl MetadataFetcher {
                 } else {
                     c.secondary.opacity(0.42)
                 })
+                .cursor_pointer()
+                .hover(move |s| s.border_color(hover_border))
+                .keyboard_focusable(cx)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.field_checks.description = !checked;
+                    cx.notify();
+                }))
                 .child(
                     Checkbox::new("meta-chk-desc")
                         .checked(checked)
                         .on_change(cx.listener(|this, on: &bool, _, cx| {
+                            cx.stop_propagation();
                             this.field_checks.description = *on;
                             cx.notify();
                         })),
@@ -304,12 +334,43 @@ impl MetadataFetcher {
                         .min_w_0()
                         .gap(rems(0.08))
                         .child(
-                            muted_xs(t("library.meta_fetch.field_description"), cx).font_semibold(),
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    muted_xs(t("library.meta_fetch.field_description"), cx)
+                                        .font_semibold(),
+                                )
+                                .when(is_long, |row| {
+                                    row.child(
+                                        icon_btn(
+                                            "meta-desc-toggle",
+                                            if expanded {
+                                                IconName::ChevronUp
+                                            } else {
+                                                IconName::ChevronDown
+                                            },
+                                            if expanded {
+                                                t("library.sideload.hide")
+                                            } else {
+                                                t("library.edit.tab.details")
+                                            },
+                                            cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.desc_expanded = !this.desc_expanded;
+                                                cx.notify();
+                                            }),
+                                        )
+                                        .with_size(gpui_kit::component::Size::XSmall),
+                                    )
+                                }),
                         )
                         .child(
                             div()
                                 .min_w_0()
-                                .line_clamp(2)
+                                .when(!expanded, |el| el.line_clamp(4))
                                 .text_xs()
                                 .text_color(c.fg)
                                 .child(d.to_owned()),

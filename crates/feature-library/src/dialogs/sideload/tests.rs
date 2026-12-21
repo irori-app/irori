@@ -696,21 +696,24 @@ fn sideload_apply_fetched_metadata_keeps_all_six_art_slots_extras_and_replaces_p
 
     cx.read(|cx| {
         let d = dialog.read(cx);
+        let extra = d.collect_pending_extra(cx);
         assert_eq!(
             d.s.pending_square.as_deref(),
             Some("https://cdn/square.jpg")
         );
         assert_eq!(d.s.pending_wide.as_deref(), Some("https://cdn/wide.jpg"));
         assert_eq!(d.s.pending_logo.as_deref(), Some("https://cdn/logo.png"));
-        assert_eq!(d.s.pending_extra.publisher.as_deref(), Some("Valve"));
-        assert_eq!(d.s.pending_extra.series.as_deref(), Some("Portal"));
-        assert_eq!(d.s.pending_extra.themes, Some(vec!["Sci-Fi".into()]));
-        assert_eq!(
-            d.s.pending_extra.screenshots,
-            Some(vec!["https://cdn/s1.jpg".into()])
-        );
+        assert_eq!(text(&d.publisher, cx), "Valve");
+        assert_eq!(text(&d.series, cx), "Portal");
+        assert_eq!(text(&d.themes, cx), "Sci-Fi");
+        assert_eq!(extra.publisher.as_deref(), Some("Valve"));
+        assert_eq!(extra.series.as_deref(), Some("Portal"));
+        assert_eq!(extra.themes, Some(vec!["Sci-Fi".into()]));
+        assert_eq!(extra.screenshots, Some(vec!["https://cdn/s1.jpg".into()]));
         assert_eq!(d.s.pending_links.steam_link, Some(620));
         assert_eq!(d.s.auto_match_query, "Portal 2");
+        assert!(d.s.auto_match_applied);
+        assert!(d.s.auto_match.is_some());
     });
 
     // Switching to a GameDB candidate replaces the old Steam pin cleanly.
@@ -734,4 +737,107 @@ fn sideload_apply_fetched_metadata_keeps_all_six_art_slots_extras_and_replaces_p
         assert_eq!(d.s.pending_links.steam_link, None);
         assert_eq!(d.s.pending_links.gamedb_id, Some(72));
     });
+}
+
+#[gpui_kit::test]
+fn live_auto_match_applies_and_clear_preserves_manual_edits(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, None, w, cx))
+            })
+        })
+        .unwrap();
+
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            set_input(&d.title, "tibia".into(), w, cx);
+            d.apply_auto_match_live(
+                super::super::metadata_fetch::FetchedMetadata {
+                    matched_name: "Tibia".into(),
+                    source_label: "GameDB".into(),
+                    exact_match: true,
+                    title: Some("Tibia".into()),
+                    developer: Some("CipSoft".into()),
+                    publisher: Some("CipSoft GmbH".into()),
+                    release_date: Some("1997-01-07".into()),
+                    genres: Some(vec!["RPG".into()]),
+                    series: Some("Tibia".into()),
+                    themes: Some(vec!["Fantasy".into()]),
+                    art: [
+                        Some("https://cdn/cover.jpg".into()),
+                        None,
+                        Some("https://cdn/wide.jpg".into()),
+                        Some("https://cdn/bg.jpg".into()),
+                        Some("https://cdn/logo.png".into()),
+                        Some("https://cdn/icon.png".into()),
+                    ],
+                    ..Default::default()
+                },
+                w,
+                cx,
+            );
+            // User manually edits developer and publisher after live auto-fill.
+            set_input(&d.developer, "Custom Studio".into(), w, cx);
+            set_input(&d.publisher, "Self-Published".into(), w, cx);
+        });
+    })
+    .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert!(d.s.auto_match_applied);
+        assert_eq!(text(&d.title, cx), "Tibia");
+        assert_eq!(text(&d.cover, cx), "https://cdn/cover.jpg");
+        assert_eq!(text(&d.background, cx), "https://cdn/bg.jpg");
+        assert_eq!(text(&d.icon, cx), "https://cdn/icon.png");
+        assert_eq!(text(&d.publisher, cx), "Self-Published");
+        assert_eq!(text(&d.series, cx), "Tibia");
+        assert_eq!(text(&d.themes, cx), "Fantasy");
+        assert_eq!(d.s.pending_wide.as_deref(), Some("https://cdn/wide.jpg"));
+        assert_eq!(d.s.pending_logo.as_deref(), Some("https://cdn/logo.png"));
+    });
+
+    // Clicking Clear reverts auto-filled fields but keeps the user's manual edits.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| d.dismiss_auto_match(w, cx));
+    })
+    .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert!(!d.s.auto_match_applied);
+        assert!(d.s.auto_match.is_none());
+        assert_eq!(text(&d.title, cx), "tibia");
+        assert_eq!(text(&d.cover, cx), "");
+        assert_eq!(text(&d.background, cx), "");
+        assert_eq!(text(&d.icon, cx), "");
+        assert_eq!(text(&d.developer, cx), "Custom Studio");
+        assert_eq!(text(&d.publisher, cx), "Self-Published");
+        assert_eq!(text(&d.release_date, cx), "");
+        assert_eq!(text(&d.series, cx), "");
+        assert_eq!(text(&d.themes, cx), "");
+        assert_eq!(d.s.pending_wide, None);
+        assert_eq!(d.s.pending_logo, None);
+        assert!(!d.s.auto_match_expanded);
+    });
+
+    assert_eq!(
+        super::metadata::truncate_snippet("  Hello\n   world  ", 20),
+        "Hello world"
+    );
+    assert_eq!(
+        super::metadata::truncate_snippet("Ação rápida no Tibia clássico", 10),
+        "Ação rápid…"
+    );
 }

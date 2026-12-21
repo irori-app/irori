@@ -31,6 +31,12 @@ impl SettingsForm {
             {
                 return false;
             }
+            if matches!(f.kind, FieldKind::Panel(PanelKind::ArtworkBacklog))
+                && self.compact
+                && !self.artwork_backlog_visible
+            {
+                return false;
+            }
             // Per-store sandbox defaults belong only on Settings -> Game defaults.
             if matches!(f.kind, FieldKind::Panel(PanelKind::StoreSandbox))
                 && !matches!(self.target, FormTarget::Defaults)
