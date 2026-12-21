@@ -75,13 +75,16 @@ LAYER_3_DOMAIN = frozenset({
     "crates/file-achievements",
     "crates/ludusavi",
     "crates/mods",
+    "crates/platform",
     "crates/reshade",
+    "crates/rtss",
     "crates/runtime",
     "crates/scripts",
     "crates/sunshine",
     "crates/sync",
     "crates/troubleshoot",
     "crates/web-downloads",
+    "crates/windows-sandbox",
 })
 LAYER_4_SERVICES = frozenset({"crates/services"})
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})

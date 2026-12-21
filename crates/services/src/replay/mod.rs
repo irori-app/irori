@@ -22,8 +22,6 @@
 pub mod bindings;
 pub mod install;
 mod shortcut;
-#[cfg(target_os = "linux")]
-mod x11;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;

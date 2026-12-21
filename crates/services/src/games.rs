@@ -23,7 +23,8 @@ mod saves;
 #[cfg(test)]
 mod tests;
 mod watch_start;
-mod windows_elevate;
+#[cfg(any(windows, test))]
+pub(crate) use irori_platform::windows_elevate;
 
 pub use executables::{
     ExeStartDirInput, GameExecutableCandidate, resolve_exe_start_dir, resolve_game_exe_path,
@@ -256,26 +257,7 @@ pub(crate) fn propagate_env_remove(
 /// Sessions shorter than this that end in an error count as failed starts.
 const FAILED_START_SECONDS: u64 = 10;
 
-/// The user cancelled a launch while it was being prepared
-/// ([`Backend::cancel_launch`]). Found anywhere in an `anyhow` chain; it is
-/// the user's own doing, so screens show no error for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LaunchCancelled;
-
-impl LaunchCancelled {
-    /// Whether `error` is a cancelled launch.
-    pub fn of(error: &anyhow::Error) -> bool {
-        error.chain().any(|e| e.is::<LaunchCancelled>())
-    }
-}
-
-impl std::fmt::Display for LaunchCancelled {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("The launch was cancelled")
-    }
-}
-
-impl std::error::Error for LaunchCancelled {}
+pub use irori_platform::LaunchCancelled;
 
 /// How long a launch step that misses the cancel (a request with no
 /// timeout, a store that never checks the token) may go on before it is

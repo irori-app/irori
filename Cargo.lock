@@ -5752,6 +5752,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-platform"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "ashpd",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "image",
+ "irori-core",
+ "irori-runtime",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sysinfo 0.39.6",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.6",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "windows-registry 0.6.1",
+ "windows-sys 0.61.2",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
 name = "irori-psn"
 version = "1.6.8"
 dependencies = [
@@ -5888,6 +5917,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-rtss"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "hex",
+ "irori-core",
+ "irori-depot",
+ "irori-runtime",
+ "parking_lot",
+ "sha2 0.10.9",
+ "sysinfo 0.39.6",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windows 0.62.2",
+ "windows-registry 0.6.1",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
 name = "irori-runtime"
 version = "1.6.8"
 dependencies = [
@@ -5973,7 +6024,6 @@ name = "irori-services"
 version = "1.6.8"
 dependencies = [
  "anyhow",
- "ashpd",
  "base64 0.22.1",
  "chrono",
  "criterion",
@@ -5992,7 +6042,9 @@ dependencies = [
  "irori-file-achievements",
  "irori-ludusavi",
  "irori-mods",
+ "irori-platform",
  "irori-reshade",
+ "irori-rtss",
  "irori-runtime",
  "irori-scripts",
  "irori-secrets",
@@ -6001,6 +6053,7 @@ dependencies = [
  "irori-sync",
  "irori-troubleshoot",
  "irori-web-downloads",
+ "irori-windows-sandbox",
  "notify",
  "once_cell",
  "parking_lot",
@@ -6016,12 +6069,6 @@ dependencies = [
  "tracing",
  "uuid 1.28.0",
  "which 8.0.6",
- "windows 0.62.2",
- "windows-core 0.62.2",
- "windows-registry 0.6.1",
- "windows-sys 0.61.2",
- "x11rb",
- "zbus",
  "zip",
 ]
 
@@ -6260,6 +6307,24 @@ dependencies = [
  "uuid 1.28.0",
  "which 8.0.6",
  "zip",
+]
+
+[[package]]
+name = "irori-windows-sandbox"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "hex",
+ "irori-core",
+ "irori-secrets",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

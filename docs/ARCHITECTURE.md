@@ -39,6 +39,9 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/sync` | `irori-sync` | Multi-device sync transports (local folder, WebDAV, `rclone`) and hybrid-clock last-writer-wins CRDT registers |
 | `crates/troubleshoot` | `irori-troubleshoot` | Post-exit launch diagnostics, safe PE import scanner, Wine/Proton log analyzer, and one-click fix suggestions |
 | `crates/extras` | `irori-extras` | Desktop/Steam shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat, SteamGridDB/IGDB/VNDB/LaunchBox art, deals (`discounts/`), Heroic/Lutris/Bottles/Faugus/Playnite importers |
+| `crates/rtss` | `irori-rtss` | Windows RTSS Performance HUD and FPS limiter service (shared memory, hooks, hardware telemetry, hotkeys, managed installer) |
+| `crates/windows-sandbox` | `irori-windows-sandbox` | Windows restricted-account game sandbox (`irori-sandbox`, scoped DACLs, SID-scoped WFP firewall filters, Win32 Job Objects) |
+| `crates/platform` | `irori-platform` | OS and hardware FFI bridges (audio, displays, screenshots, GPU controls, power, game windows, portals, global shortcuts, process tracking) |
 | `crates/store-epic` | `irori-epic` | Epic Games `Store` adapter (`Runner::Legendary`) |
 | `crates/store-gog` | `irori-gog` | GOG `Store` adapter (`Runner::Gog`, plus Windows GOG Galaxy registry import) |
 | `crates/store-amazon` | `irori-amazon` | Amazon Games `Store` adapter (`Runner::Nile`) |
@@ -52,7 +55,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` adapter (`Runner::Recomp`: cached catalog, SHA-256 GitHub release installs, non-destructive BYOD linking) |
 | `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` adapter (`Runner::Psn`: NPSSO sign-in, played games, playtime, play counts) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
-| `crates/services` | `irori-services` | `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, OS network/display/power/replay bridges |
+| `crates/services` | `irori-services` | `#![forbid(unsafe_code)]` `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, delegating OS FFI to `irori-platform`/`irori-rtss`/`irori-windows-sandbox` |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (12 controls/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
 | `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `nav`, `hooks`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, and domain components (re-exports `irori-ui-kit`) |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, stats, Year in Review, sideload and Lutris dialogs |
@@ -127,6 +130,9 @@ flowchart TD
         Sync["irori-sync (crates/sync)"]
         Extras["irori-extras (crates/extras)"]
         Troubleshoot["irori-troubleshoot (crates/troubleshoot)"]
+        Rtss["irori-rtss (crates/rtss)"]
+        WinSandbox["irori-windows-sandbox (crates/windows-sandbox)"]
+        Platform["irori-platform (crates/platform)"]
     end
 
     subgraph StoreAdapters["4a. Store adapters"]
@@ -177,6 +183,8 @@ flowchart TD
     Depot --> AppUpdate
     Depot --> Ludusavi
     Depot --> WebDownloads
+    Depot --> Rtss
+    Secrets --> WinSandbox
     Runtime --> Engines
     Runtime --> Scripts
     Runtime --> Reshade
@@ -184,6 +192,8 @@ flowchart TD
     Runtime --> Ludusavi
     Runtime --> Sunshine
     Runtime --> WebDownloads
+    Runtime --> Rtss
+    Runtime --> Platform
     SteamApi --> FileAchievements
     Extras --> Troubleshoot
 
