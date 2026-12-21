@@ -288,6 +288,13 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
         out.push_str("frametime=0\n");
         return;
     }
+    if profile.is_minimal_fps_frametime() {
+        out.push_str("hud_compact\n");
+        out.push_str("fps\n");
+        out.push_str("frametime\n");
+        out.push_str("fps_text=\n");
+        return;
+    }
 
     // Per-preset layout flags
     if profile.orientation == HudOrientation::Horizontal {

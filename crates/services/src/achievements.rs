@@ -455,41 +455,43 @@ impl Backend {
         stop: tokio_util::sync::CancellationToken,
     ) {
         // Once at the start, so the first unlock is told from older ones.
+        let mut last_failed = false;
         let source = loop {
             if self.is_online() {
-                break self.check_unlocks(&id, &title, Announce::Quietly).await;
+                match self.check_unlocks(&id, &title, Announce::Quietly).await {
+                    CheckOutcome::NoAchievements => return,
+                    CheckOutcome::Ok(source) => break source,
+                    CheckOutcome::Failed(source) => {
+                        last_failed = true;
+                        break source;
+                    }
+                }
             }
             tokio::select! {
                 _ = stop.cancelled() => return,
-                _ = tokio::time::sleep(LIVE_STORE) => {}
+                _ = tokio::time::sleep(live_poll_interval(id.runner, Source::Store, false)) => {}
             }
         };
         let signal = match source {
-            // No achievements to watch.
-            None => return,
-            Some(Source::Files) => AchievementSignal::None,
-            Some(Source::Store) => match self.store(id.runner) {
+            Source::Files => AchievementSignal::None,
+            Source::Store => match self.store(id.runner) {
                 Some(store) => store.achievement_signal(&id.app_name).await,
                 None => return,
             },
         };
         let (tx, mut signals) = tokio::sync::mpsc::channel::<()>(8);
-        let mut every = Some(if source == Some(Source::Files) {
-            LIVE_FILES
-        } else {
-            LIVE_STORE
-        });
+        let mut poll_enabled = true;
         let _watcher = match &signal {
             AchievementSignal::None => None,
             AchievementSignal::Events => {
                 self.forward_signals(id.clone(), tx.clone(), stop.clone());
-                every = None;
+                poll_enabled = false;
                 None
             }
             AchievementSignal::Files(files) => {
                 let watcher = watch_files(files, tx.clone());
                 if watcher.is_some() {
-                    every = None;
+                    poll_enabled = false;
                 }
                 watcher
             }
@@ -497,16 +499,17 @@ impl Backend {
         drop(tx);
         tracing::debug!(
             "following {id}'s achievements: {}",
-            match (&signal, every) {
-                (_, Some(_)) => "asking now and then",
-                (AchievementSignal::Events, None) => "the store's reports",
+            match (&signal, poll_enabled) {
+                (_, true) => "asking now and then",
+                (AchievementSignal::Events, false) => "the store's reports",
                 _ => "the store's files",
             }
         );
         loop {
+            let wait = live_poll_interval(id.runner, source, last_failed);
             tokio::select! {
                 _ = stop.cancelled() => return,
-                _ = tokio::time::sleep(every.unwrap_or_default()), if every.is_some() => {}
+                _ = tokio::time::sleep(wait), if poll_enabled => {}
                 Some(()) = signals.recv() => {
                     // A store writes its file or reports several times in a
                     // row: ask once they settle.
@@ -517,13 +520,13 @@ impl Backend {
             if !self.settings.app().achievement_notices || !self.is_online() {
                 continue;
             }
-            if self
-                .check_unlocks(&id, &title, Announce::OverGame)
-                .await
-                .is_none()
-            {
-                // The answers stopped having achievements: stop asking.
-                return;
+            match self.check_unlocks(&id, &title, Announce::OverGame).await {
+                CheckOutcome::NoAchievements => {
+                    // The answers stopped having achievements: stop asking.
+                    return;
+                }
+                CheckOutcome::Ok(_) => last_failed = false,
+                CheckOutcome::Failed(_) => last_failed = true,
             }
         }
     }
@@ -560,9 +563,8 @@ impl Backend {
 
     /// Ask for `id`'s achievements past every cache, record them and, with
     /// notices on, announce the unlocks new since the last answer as
-    /// `announce` says. Returns where the answer came from; `None` when
-    /// nothing answered.
-    async fn check_unlocks(&self, id: &GameId, title: &str, announce: Announce) -> Option<Source> {
+    /// `announce` says.
+    async fn check_unlocks(&self, id: &GameId, title: &str, announce: Announce) -> CheckOutcome {
         let known = self
             .achievement_store
             .current()
@@ -575,7 +577,9 @@ impl Backend {
         let (answer, source) = match self.file_achievements(id, &language).await {
             Some(answer) => (answer, Source::Files),
             None => {
-                let store = self.store(id.runner)?;
+                let Some(store) = self.store(id.runner) else {
+                    return CheckOutcome::NoAchievements;
+                };
                 store.forget_achievements(&id.app_name).await;
                 (
                     store.achievements(&id.app_name, &language).await,
@@ -587,24 +591,24 @@ impl Backend {
             Ok(list) => list,
             Err(e) => {
                 tracing::debug!("achievements of {id}: {e:#}");
-                // A failed request isn't "no achievements": keep watching.
-                return Some(source);
+                // A failed request isn't "no achievements": keep watching with backoff.
+                return CheckOutcome::Failed(source);
             }
         };
         if list.is_empty() {
-            return None;
+            return CheckOutcome::NoAchievements;
         }
         let before = self.achievement_store.record(id.key(), &list).await;
         if announce == Announce::Quietly || !self.settings.app().achievement_notices {
-            return Some(source);
+            return CheckOutcome::Ok(source);
         }
         // Without an earlier answer every unlock would look new.
         let Some(before) = known.or(before) else {
-            return Some(source);
+            return CheckOutcome::Ok(source);
         };
         let fresh = new_unlocks(&before, &list);
         if fresh.is_empty() {
-            return Some(source);
+            return CheckOutcome::Ok(source);
         }
         if announce == Announce::OverGame {
             {
@@ -618,7 +622,7 @@ impl Backend {
         } else if let Some(notice) = unlock_notice(id, title, &fresh) {
             self.bus.notice(notice);
         }
-        Some(source)
+        CheckOutcome::Ok(source)
     }
 }
 
@@ -676,6 +680,15 @@ enum Source {
     Store,
 }
 
+/// Outcome of one live achievement check so the poll loop can back off on
+/// transient store errors without stopping the watcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckOutcome {
+    NoAchievements,
+    Ok(Source),
+    Failed(Source),
+}
+
 /// How [`Backend::check_unlocks`] tells of new unlocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Announce {
@@ -687,12 +700,35 @@ enum Announce {
     Notice,
 }
 
-/// How often achievements are read while playing: game files (local) and
-/// store APIs (one request per game, kept polite).
+/// How often achievements are read while playing: game files (local),
+/// Xbox Live (fast live-toast cadence with failure backoff, matching Nexus
+/// Launcher), and other store APIs (one request per game, kept polite).
 const LIVE_FILES: std::time::Duration = std::time::Duration::from_secs(60);
 const LIVE_STORE: std::time::Duration = std::time::Duration::from_secs(3 * 60);
+const LIVE_XBOX_OK: std::time::Duration = std::time::Duration::from_secs(22);
+const LIVE_XBOX_RETRY: std::time::Duration = std::time::Duration::from_secs(50);
 /// How long after a store's signal it is asked, so its writes settle.
 const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn live_poll_interval(
+    runner: irori_core::Runner,
+    source: Source,
+    last_failed: bool,
+) -> std::time::Duration {
+    if source == Source::Files {
+        return LIVE_FILES;
+    }
+    match runner {
+        irori_core::Runner::Xbox => {
+            if last_failed {
+                LIVE_XBOX_RETRY
+            } else {
+                LIVE_XBOX_OK
+            }
+        }
+        _ => LIVE_STORE,
+    }
+}
 
 /// The notice announcing `fresh` unlocks, if there are any.
 pub fn unlock_notice(id: &GameId, title: &str, fresh: &[&Achievement]) -> Option<Notice> {

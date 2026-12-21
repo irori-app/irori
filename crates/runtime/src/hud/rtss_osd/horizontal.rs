@@ -125,7 +125,10 @@ pub(super) fn format_horizontal(
 
     // 5. Graphics API + FPS / frametime / average / lows
     let mut perf_parts = Vec::new();
-    if !sample.graphics_api.is_empty() && (profile.resolution || profile.fps || profile.frametime) {
+    if !profile.is_minimal_fps_frametime()
+        && !sample.graphics_api.is_empty()
+        && (profile.resolution || profile.fps || profile.frametime)
+    {
         perf_parts.push(format!("<C6>{}", sample.graphics_api));
     }
     if profile.fps {

@@ -67,7 +67,7 @@ fn shared_conf_omits_per_preset_metrics_and_emits_cycle_and_shortcuts() {
 
     let presets = render_mangohud_presets(&p);
     let p1 = preset_section(&presets, 1);
-    assert_eq!(p1, vec!["hud_compact", "fps", "frametime"]);
+    assert_eq!(p1, vec!["hud_compact", "fps", "frametime", "fps_text="]);
     assert!(preset_section(&presets, 5).is_empty());
     assert!(preset_section(&presets, 6).is_empty());
 }

@@ -83,8 +83,14 @@ pub const DEVICES_URL: &str = "https://account.microsoft.com/devices/content";
 
 /// Microsoft's sign-in page, as Windows opens it in CloudExperienceHost.
 pub fn login_url() -> String {
+    login_url_for_locale("en-US")
+}
+
+/// Microsoft's sign-in page localized to `locale` (BCP-47, falling back to `en-US`).
+pub fn login_url_for_locale(locale: &str) -> String {
+    let mkt = irori_msstore_api::ops::achievements::parse_locale(locale);
     format!(
-        "https://login.live.com/ppsecure/InlineLogin.srf?id=80604&scid=3&mkt=en-US&Platform=Windows10&clientid={CLIENT_ID}&hosted=1"
+        "https://login.live.com/ppsecure/InlineLogin.srf?id=80604&scid=3&mkt={mkt}&Platform=Windows10&clientid={CLIENT_ID}&hosted=1"
     )
 }
 
@@ -488,13 +494,30 @@ impl XboxStore {
         }
         let ids: Vec<String> = access.keys().cloned().collect();
         let mut products = Vec::new();
+        let mut succeeded_chunks = 0usize;
+        let mut first_error = None;
         for chunk in ids.chunks(400) {
-            products.extend(
-                self.api()
-                    .products(chunk, market)
-                    .await
-                    .context("Could not read the Microsoft Store catalog")?,
-            );
+            match self.api().products(chunk, market).await {
+                Ok(batch) => {
+                    succeeded_chunks += 1;
+                    products.extend(batch);
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Microsoft Store catalog batch failed ({} ids): {e:#}",
+                        chunk.len()
+                    );
+                    if first_error.is_none() {
+                        first_error = Some(e);
+                    }
+                }
+            }
+        }
+        if !ids.is_empty()
+            && succeeded_chunks == 0
+            && let Some(err) = first_error
+        {
+            return Err(err).context("Could not read the Microsoft Store catalog");
         }
         Ok(products
             .into_iter()
@@ -596,9 +619,8 @@ impl XboxStore {
             .await?;
         let size = remote.size();
         (ctx.step)("Downloading");
-        const AUTO_PARALLEL_WORKERS: usize = 4;
-        let parallel = AUTO_PARALLEL_WORKERS;
-        match Box::pin(remote.install(key, parallel, &ctx.progress, &ctx.cancel)).await {
+        // 0 selects adaptive parallelism tuned to pending file count and sizes.
+        match Box::pin(remote.install(key, 0, &ctx.progress, &ctx.cancel)).await {
             Ok(()) => {}
             Err(install::InstallError::Cancelled) => return Ok(Outcome::Abort),
             Err(e) => return Ok(Outcome::Error(e.to_string())),
@@ -609,6 +631,25 @@ impl XboxStore {
         })
         .await?
         .unwrap_or_default();
+        let mut content = self
+            .state
+            .read()
+            .installed
+            .get(app)
+            .map(|r| r.content.clone())
+            .unwrap_or_default();
+        if let Ok(plan) = self.package_plan(app).await {
+            let discovered = Self::blocking({
+                let dir = dir.clone();
+                let plan = plan.clone();
+                move || packages::discover_dlc_dirs(&dir, &packages::add_ons(&plan))
+            })
+            .await
+            .unwrap_or_default();
+            for (dlc_id, dlc_dir) in discovered {
+                content.entry(dlc_id).or_insert(dlc_dir);
+            }
+        }
         let record = InstalledRecord {
             title: title.to_string(),
             install_path: dir.to_string_lossy().into_owned(),
@@ -617,6 +658,7 @@ impl XboxStore {
             executable: config.executable().unwrap_or_default().to_string(),
             title_id: config.title_id_number(),
             size,
+            content,
             ..self
                 .state
                 .read()

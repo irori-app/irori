@@ -65,9 +65,11 @@ pub(super) struct CachedPreview {
     pub(super) horizontal_segments: Vec<PreviewHorizontalSegment>,
     pub(super) extras: Vec<PreviewCell>,
     pub(super) minimal_fps_only: bool,
+    pub(super) minimal_fps_frametime: bool,
     pub(super) is_empty: bool,
     pub(super) fps_only_value: SharedString,
     pub(super) fps_only_color: Hsla,
+    pub(super) frametime_value: SharedString,
     pub(super) show_frametime_graph: bool,
     pub(super) show_histogram: bool,
     pub(super) frametime_minmax: SharedString,
@@ -199,6 +201,34 @@ fn build_preview_extras(
     .filter(|&(on, _, _)| on)
     .map(|(_, txt, col)| PreviewCell::plain(txt, col))
     .collect()
+}
+
+fn push_fps_lows(s: &mut Sections, p: &MangoHudProfile, sim_fps: u32, engine: Hsla, text: Hsla) {
+    if !(p.fps_avg || p.fps_1_low || p.fps_0_1_low) {
+        return;
+    }
+    let mut h_cells = Vec::new();
+    for (tag, enabled, factor) in [
+        ("AVG", p.fps_avg, 0.94_f32),
+        ("1%", p.fps_1_low, 0.78),
+        ("0.1%", p.fps_0_1_low, 0.64),
+    ] {
+        if enabled {
+            let val = ((sim_fps as f32) * factor).round().max(1.0) as u32;
+            s.grid.push(PreviewGridRow {
+                label: SharedString::new_static(tag),
+                label_color: engine,
+                col2: Some(PreviewCell::with_unit(format!("{val}"), "FPS", text)),
+                col3: None,
+            });
+            h_cells.push(PreviewCell::with_unit(format!("{tag} {val}"), "FPS", text));
+        }
+    }
+    s.horiz.push(PreviewHorizontalSegment {
+        label: SharedString::new_static(""),
+        label_color: engine,
+        cells: h_cells,
+    });
 }
 
 pub(super) fn build_cache(
@@ -339,7 +369,7 @@ pub(super) fn build_cache(
             cells.push(PreviewCell::with_unit(fps_num.clone(), "FPS", fps_color));
         }
         if p.frametime {
-            cells.push(PreviewCell::with_unit(ms_num, "ms", text));
+            cells.push(PreviewCell::with_unit(ms_num.clone(), "ms", text));
         }
         if !is_rtss && p.present_mode {
             cells.push(PreviewCell::plain("Mailbox", text));
@@ -357,36 +387,15 @@ pub(super) fn build_cache(
         );
     }
 
-    if p.fps_avg || p.fps_1_low || p.fps_0_1_low {
-        let mut h_cells = Vec::new();
-        for (tag, enabled, factor) in [
-            ("AVG", p.fps_avg, 0.94_f32),
-            ("1%", p.fps_1_low, 0.78),
-            ("0.1%", p.fps_0_1_low, 0.64),
-        ] {
-            if enabled {
-                let val = ((sim_fps as f32) * factor).round().max(1.0) as u32;
-                s.grid.push(PreviewGridRow {
-                    label: SharedString::new_static(tag),
-                    label_color: engine,
-                    col2: Some(PreviewCell::with_unit(format!("{val}"), "FPS", text)),
-                    col3: None,
-                });
-                h_cells.push(PreviewCell::with_unit(format!("{tag} {val}"), "FPS", text));
-            }
-        }
-        s.horiz.push(PreviewHorizontalSegment {
-            label: SharedString::new_static(""),
-            label_color: engine,
-            cells: h_cells,
-        });
-    }
+    push_fps_lows(&mut s, p, sim_fps, engine, text);
 
     let extras = build_preview_extras(is_rtss, p, text, gpu, battery, accent);
 
-    let minimal_fps_only = p.is_minimal_fps_only();
-    let show_frametime_graph = p.frame_timing && !minimal_fps_only;
+    let (minimal_fps_only, minimal_fps_frametime) =
+        (p.is_minimal_fps_only(), p.is_minimal_fps_frametime());
+    let show_frametime_graph = p.frame_timing && !minimal_fps_only && !minimal_fps_frametime;
     let is_empty = !minimal_fps_only
+        && !minimal_fps_frametime
         && s.grid.is_empty()
         && s.horiz.is_empty()
         && extras.is_empty()
@@ -401,9 +410,11 @@ pub(super) fn build_cache(
         horizontal_segments: s.horiz,
         extras,
         minimal_fps_only,
+        minimal_fps_frametime,
         is_empty,
         fps_only_value: fps_num,
         fps_only_color: fps_color,
+        frametime_value: ms_num,
         show_frametime_graph,
         show_histogram: p.histogram,
         frametime_minmax,

@@ -587,9 +587,19 @@ fn built_in_presets_match_expected_metric_sets() {
     let min = MangoHudProfile::from_preset(HudPreset::MinimalFps);
     assert!(min.fps && min.frametime);
     assert!(!min.is_minimal_fps_only());
+    assert!(min.is_minimal_fps_frametime());
     assert!(!min.gpu_stats && !min.cpu_stats && !min.ram && !min.vram);
     assert_eq!(min.orientation, HudOrientation::Vertical);
     assert!(min.hud_compact);
+
+    let mut min_no_ft = min.clone();
+    min_no_ft.frametime = false;
+    assert!(min_no_ft.is_minimal_fps_only());
+    assert!(!min_no_ft.is_minimal_fps_frametime());
+
+    let mut custom_same = min.clone();
+    custom_same.mark_custom();
+    assert!(!custom_same.is_minimal_fps_frametime());
 
     let bar = MangoHudProfile::from_preset(HudPreset::HorizontalCompact);
     assert!(bar.gpu_stats && bar.gpu_junction_temp && !bar.gpu_temp);

@@ -112,7 +112,6 @@
   "crates/feature-settings/src/hex_patches/render_backups.rs::render_backups_card": 247,
   "crates/feature-settings/src/hex_patches/render_custom.rs::render_custom_card": 361,
   "crates/feature-settings/src/hud/panel.rs::new": 208,
-  "crates/feature-settings/src/hud/preview/cache.rs::build_cache": 217,
   "crates/feature-settings/src/hud/steam_guide.rs::open_steam_launch_guide_dialog": 207,
   "crates/feature-settings/src/mods_quick/render_deploy.rs::render_deployment_disclosure": 262,
   "crates/feature-settings/src/mods_quick/render_hero.rs::render_hero_card": 248,
