@@ -53,8 +53,20 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_root(root)
             _write_crate(root, "core", "irori-core")
             _write_crate(root, "epic", "irori-epic-api")
+            _write_crate(root, "rtss", "irori-rtss", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "windows-sandbox", "irori-windows-sandbox", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "platform", "irori-platform", '[dependencies]\nirori-core = { path = "../core" }')
             _write_crate(root, "store-epic", "irori-epic")
-            _write_crate(root, "services", "irori-services", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(
+                root,
+                "services",
+                "irori-services",
+                '[dependencies]\n'
+                'irori-core = { path = "../core" }\n'
+                'irori-rtss = { path = "../rtss" }\n'
+                'irori-windows-sandbox = { path = "../windows-sandbox" }\n'
+                'irori-platform = { path = "../platform" }\n',
+            )
             _write_crate(root, "feature-bigpicture", "irori-bigpicture")
             _write_crate(
                 root,
@@ -67,6 +79,9 @@ class CheckArchitectureTests(unittest.TestCase):
 
             # Inject illegal edges + unclassified crate
             _write_crate(root, "epic", "irori-epic-api", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "rtss", "irori-rtss", '[dependencies]\nirori-epic = { path = "../store-epic" }')
+            _write_crate(root, "windows-sandbox", "irori-windows-sandbox", '[dependencies]\nirori-services = { path = "../services" }')
+            _write_crate(root, "platform", "irori-platform", '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }')
             _write_crate(root, "services", "irori-services", '[dependencies]\nirori-epic = { path = "../store-epic" }')
             _write_crate(
                 root,
@@ -85,6 +100,9 @@ class CheckArchitectureTests(unittest.TestCase):
 
             joined = "\n".join(check_repo(root))
             self.assertIn("protocol crate must not depend on core", joined)
+            self.assertIn("crates/rtss/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-epic)", joined)
+            self.assertIn("crates/windows-sandbox/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-services)", joined)
+            self.assertIn("crates/platform/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-bigpicture)", joined)
             self.assertIn("services facade must not depend on store-*", joined)
             self.assertIn("irori-bigpicture must stay decoupled from store-*", joined)
             self.assertIn("feature crates must stay independent", joined)
