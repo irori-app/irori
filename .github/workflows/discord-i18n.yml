@@ -30,8 +30,25 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Detect GitHub auth mode
+        id: auth_mode
+        env:
+          APP_ID: ${{ secrets.IRORI_I18N_APP_ID }}
+          APP_KEY: ${{ secrets.IRORI_I18N_APP_PRIVATE_KEY }}
+          PAT_TOKEN: ${{ secrets.IRORI_I18N_TOKEN }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "use_app=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PAT_TOKEN" ]; then
+            echo "use_app=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Missing IRORI_I18N_APP_ID/IRORI_I18N_APP_PRIVATE_KEY or IRORI_I18N_TOKEN secret." > /tmp/apply_error.txt
+            exit 1
+          fi
+
       - name: Mint GitHub App token
         id: app-token
+        if: steps.auth_mode.outputs.use_app == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.IRORI_I18N_APP_ID }}
@@ -39,7 +56,7 @@ jobs:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          token: ${{ steps.app-token.outputs.token }}
+          token: ${{ steps.app-token.outputs.token || secrets.IRORI_I18N_TOKEN }}
           fetch-depth: 0
           persist-credentials: true
 
@@ -50,7 +67,7 @@ jobs:
       - name: Check existing community Draft PR
         id: open_pr
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.IRORI_I18N_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           I18N_LOCALE: ${{ github.event.client_payload.locale }}
         run: |
@@ -100,7 +117,7 @@ jobs:
         id: publish_pr
         if: steps.apply_edit.outputs.changed == 'true'
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.IRORI_I18N_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           BRANCH: ${{ steps.open_pr.outputs.branch }}
           PR_EXISTS: ${{ steps.open_pr.outputs.exists }}
