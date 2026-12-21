@@ -16,8 +16,8 @@ pub enum Origin {
         mod_id: u64,
         file_id: u64,
     },
-    /// Packed in the collection's archive.
-    Bundle,
+    /// Packed in the collection's archive, in this folder of `bundled/`.
+    Bundle { folder: String },
     /// A direct download link.
     Direct { url: String },
     /// The user gets it from a web page (`browse`) or by following the
@@ -147,7 +147,15 @@ fn plan_mod(
             },
             _ => manual(m),
         },
-        "bundle" => Origin::Bundle,
+        "bundle" => match src
+            .file_expression
+            .clone()
+            .or_else(|| src.logical_filename.clone())
+            .filter(|f| !f.is_empty() && !f.contains(['/', '\\']) && f != "..")
+        {
+            Some(folder) => Origin::Bundle { folder },
+            None => manual(m),
+        },
         "direct"
             if src
                 .url

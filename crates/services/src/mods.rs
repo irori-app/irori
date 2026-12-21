@@ -502,8 +502,22 @@ impl Backend {
         &self,
         id: &GameId,
         archive: &Path,
+        entry: ModEntry,
+        staging: Option<Staging>,
+    ) -> Result<InstallOutcome> {
+        self.install_from_file_with(id, archive, entry, staging, None)
+            .await
+    }
+
+    /// [`Backend::install_from_file`], answering a FOMOD installer with the
+    /// choices a collection's author saved when they still fit it.
+    pub(crate) async fn install_from_file_with(
+        &self,
+        id: &GameId,
+        archive: &Path,
         mut entry: ModEntry,
         staging: Option<Staging>,
+        preset: Option<&nexus::collections::manifest::Choices>,
     ) -> Result<InstallOutcome> {
         let (_, game_dir) = self.mod_game_idle(id)?;
         let lib = ModLibrary::for_game(id);
@@ -535,6 +549,17 @@ impl Backend {
                 .await?
             };
             let config = Arc::new(config);
+            let saved = preset.and_then(|saved| {
+                nexus::collections::choices::to_fomod(&config, saved, &|p| file_state(&present, p))
+            });
+            if let Some(choices) = saved {
+                let name = entry.name.clone();
+                self.add_fomod(
+                    id, &game_dir, &staging, &root, &config, &choices, &present, entry,
+                )
+                .await?;
+                return Ok(InstallOutcome::Installed { name });
+            }
             if !config.steps.is_empty() {
                 let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
                 let prompt = FomodPrompt {
@@ -573,6 +598,22 @@ impl Backend {
             .await?;
             return Ok(InstallOutcome::Installed { name });
         }
+        self.add_plain(id, &game_dir, unpacked, staging, entry)
+            .await
+    }
+
+    /// Install the loose files of `unpacked` (the content of an archive, or
+    /// of a folder a collection bundles) as a mod.
+    pub(crate) async fn add_plain(
+        &self,
+        id: &GameId,
+        game_dir: &Path,
+        unpacked: PathBuf,
+        staging: Staging,
+        entry: ModEntry,
+    ) -> Result<InstallOutcome> {
+        let lib = ModLibrary::for_game(id);
+        let game_dir = game_dir.to_path_buf();
         let name = entry.name.clone();
         let lock = lock_for(id);
         let _guard = lock.lock().await;
@@ -922,6 +963,18 @@ impl Backend {
         link: NxmLink,
         progress: ModProgress,
     ) -> Result<InstallOutcome> {
+        self.install_nexus_with(id, link, progress, None).await
+    }
+
+    /// [`Backend::install_nexus`] for a collection's mod: its FOMOD installer
+    /// is answered with the author's saved choices when they fit.
+    pub(crate) async fn install_nexus_with(
+        &self,
+        id: &GameId,
+        link: NxmLink,
+        progress: ModProgress,
+        preset: Option<&nexus::collections::manifest::Choices>,
+    ) -> Result<InstallOutcome> {
         self.mod_game_idle(id)?;
         crate::nexus_download_watch::cancel_watch(&link.domain, link.mod_id);
         let client = self.nexus_client().await?;
@@ -963,7 +1016,7 @@ impl Backend {
         );
         entry.author = (!info.author.is_empty()).then(|| info.author.clone());
         entry.summary = (!info.summary.is_empty()).then(|| info.summary.clone());
-        self.install_from_file(id, &archive, entry, Some(staging))
+        self.install_from_file_with(id, &archive, entry, Some(staging), preset)
             .await
     }
 
@@ -1580,6 +1633,10 @@ fn present_files(config: &ModuleConfig, game_dir: &Path, lib: &ModLibrary) -> Ar
     Arc::new(present)
 }
 
+mod collection;
+pub use collection::{
+    CollectionPreview, CollectionReport, CollectionRun, ItemState as CollectionItem,
+};
 mod plugin_sort;
 #[cfg(test)]
 mod tests;

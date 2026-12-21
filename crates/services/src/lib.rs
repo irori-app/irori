@@ -205,7 +205,10 @@ pub use ludusavi::{
     BackupItem, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone, SavesKeeper,
 };
 pub use mod_store::*;
-pub use mods::{FomodPrompt, InstallOutcome, ModProgress, ModsView, ScriptExtender, supports_mods};
+pub use mods::{
+    CollectionItem, CollectionPreview, CollectionReport, CollectionRun, FomodPrompt,
+    InstallOutcome, ModProgress, ModsView, ScriptExtender, supports_mods,
+};
 pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};
 pub use news_feeds::ReleasesSnapshot;
 pub use news_state::NewsState;

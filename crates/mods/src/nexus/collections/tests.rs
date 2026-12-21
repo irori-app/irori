@@ -217,7 +217,12 @@ mod plan_tests {
                 file_id: 100
             })
         );
-        assert_eq!(by("Gamma"), Some(Origin::Bundle));
+        assert_eq!(
+            by("Gamma"),
+            Some(Origin::Bundle {
+                folder: "Gamma.7z".into()
+            })
+        );
         assert_eq!(
             by("Delta"),
             Some(Origin::Direct {
@@ -277,5 +282,101 @@ mod plan_tests {
         let p = plan(&revision(), &manifest("")?);
         assert_eq!(p.plugins, ["A.esp", "B.esp"]);
         Ok(())
+    }
+}
+
+mod choices_tests {
+    use super::super::choices::to_fomod;
+    use super::super::manifest::{Choice, ChoiceGroup, ChoiceStep, Choices as Saved};
+    use crate::fomod::{
+        Condition, FileState, Group, GroupKind, ModuleConfig, Plugin, PluginKind, PluginType, Step,
+    };
+
+    fn plugin(name: &str) -> Plugin {
+        Plugin {
+            name: name.into(),
+            description: String::new(),
+            image: None,
+            files: Vec::new(),
+            flags: Vec::new(),
+            kind: PluginKind::Fixed(PluginType::Optional),
+        }
+    }
+
+    fn config() -> ModuleConfig {
+        ModuleConfig {
+            steps: vec![Step {
+                name: "Main".into(),
+                visible: Condition::All(Vec::new()),
+                groups: vec![Group {
+                    name: "Look".into(),
+                    kind: GroupKind::ExactlyOne,
+                    plugins: vec![plugin("Plain"), plugin("Fancy")],
+                }],
+            }],
+            ..ModuleConfig::default()
+        }
+    }
+
+    fn saved(idx: usize, name: &str) -> Saved {
+        Saved {
+            kind: "fomod".into(),
+            options: Some(vec![ChoiceStep {
+                name: "Main".into(),
+                groups: vec![ChoiceGroup {
+                    name: "look".into(),
+                    choices: vec![Choice {
+                        name: name.into(),
+                        idx,
+                    }],
+                }],
+            }]),
+        }
+    }
+
+    fn files(_: &str) -> FileState {
+        FileState::Missing
+    }
+
+    #[test]
+    fn the_authors_pick_becomes_the_choice() {
+        let c = to_fomod(&config(), &saved(1, "fancy"), &files);
+        assert_eq!(c.map(|c| c.0), Some(vec![vec![vec![false, true]]]));
+    }
+
+    #[test]
+    fn a_renamed_or_moved_option_does_not_fit() {
+        assert!(to_fomod(&config(), &saved(1, "Plain"), &files).is_none());
+        assert!(to_fomod(&config(), &saved(5, "Fancy"), &files).is_none());
+    }
+
+    #[test]
+    fn steps_the_author_never_saw_get_their_defaults_and_a_broken_rule_is_refused() {
+        let none = Saved {
+            kind: "fomod".into(),
+            options: None,
+        };
+        let c = to_fomod(&config(), &none, &files);
+        assert_eq!(c.map(|c| c.0), Some(vec![vec![vec![true, false]]]));
+        let two = Saved {
+            kind: "fomod".into(),
+            options: Some(vec![ChoiceStep {
+                name: "Main".into(),
+                groups: vec![ChoiceGroup {
+                    name: "Look".into(),
+                    choices: vec![
+                        Choice {
+                            name: "Plain".into(),
+                            idx: 0,
+                        },
+                        Choice {
+                            name: "Fancy".into(),
+                            idx: 1,
+                        },
+                    ],
+                }],
+            }]),
+        };
+        assert!(to_fomod(&config(), &two, &files).is_none());
     }
 }

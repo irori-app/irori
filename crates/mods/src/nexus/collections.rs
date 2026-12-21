@@ -6,6 +6,7 @@
 //! the manifest adds what the list lacks: installer choices, load order and
 //! rules, and the files bundled with the collection.
 
+pub mod choices;
 pub mod manifest;
 pub mod plan;
 
