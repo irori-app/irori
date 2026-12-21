@@ -12,13 +12,13 @@ use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
     div, rems,
 };
-use irori_bigpicture::gamepad::bindings::CALIBRATION_ORDER;
-use irori_bigpicture::gamepad::telemetry::button_bit;
-use irori_bigpicture::gamepad::{
+use irori_ui::components::CapsuleBtnVariant as V;
+use irori_ui::gamepad::bindings::CALIBRATION_ORDER;
+use irori_ui::gamepad::telemetry::button_bit;
+use irori_ui::gamepad::{
     self, ControllerInfo, ControllerKind, LivePadSnapshot, PadButton, RumbleCommand,
     RumblePattern as P,
 };
-use irori_ui::components::CapsuleBtnVariant as V;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 

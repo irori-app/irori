@@ -56,6 +56,7 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_crate(root, "rtss", "irori-rtss", '[dependencies]\nirori-core = { path = "../core" }')
             _write_crate(root, "windows-sandbox", "irori-windows-sandbox", '[dependencies]\nirori-core = { path = "../core" }')
             _write_crate(root, "platform", "irori-platform", '[dependencies]\nirori-core = { path = "../core" }')
+            _write_crate(root, "gamepad", "irori-gamepad", '[dependencies]\nirori-core = { path = "../core" }')
             _write_crate(root, "store-epic", "irori-epic")
             _write_crate(
                 root,
@@ -67,13 +68,9 @@ class CheckArchitectureTests(unittest.TestCase):
                 'irori-windows-sandbox = { path = "../windows-sandbox" }\n'
                 'irori-platform = { path = "../platform" }\n',
             )
+            _write_crate(root, "ui", "irori-ui", '[dependencies]\nirori-gamepad = { path = "../gamepad" }')
             _write_crate(root, "feature-bigpicture", "irori-bigpicture")
-            _write_crate(
-                root,
-                "feature-settings",
-                "irori-settings",
-                '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }',
-            )
+            _write_crate(root, "feature-settings", "irori-settings")
             _write_crate(root, "sign-in", "irori-sign-in")
             self.assertEqual(check_repo(root), [])
 
@@ -82,12 +79,19 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_crate(root, "rtss", "irori-rtss", '[dependencies]\nirori-epic = { path = "../store-epic" }')
             _write_crate(root, "windows-sandbox", "irori-windows-sandbox", '[dependencies]\nirori-services = { path = "../services" }')
             _write_crate(root, "platform", "irori-platform", '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }')
+            _write_crate(root, "gamepad", "irori-gamepad", '[dependencies]\nirori-ui = { path = "../ui" }')
             _write_crate(root, "services", "irori-services", '[dependencies]\nirori-epic = { path = "../store-epic" }')
             _write_crate(
                 root,
                 "feature-bigpicture",
                 "irori-bigpicture",
                 '[dependencies]\nirori-epic = { path = "../store-epic" }',
+            )
+            _write_crate(
+                root,
+                "feature-settings",
+                "irori-settings",
+                '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }',
             )
             _write_crate(
                 root,
@@ -103,9 +107,11 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("crates/rtss/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-epic)", joined)
             self.assertIn("crates/windows-sandbox/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-services)", joined)
             self.assertIn("crates/platform/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-bigpicture)", joined)
+            self.assertIn("crates/gamepad/Cargo.toml: domain crate must not depend on store/services/UI (found: irori-ui)", joined)
             self.assertIn("services facade must not depend on store-*", joined)
             self.assertIn("irori-bigpicture must stay decoupled from store-*", joined)
-            self.assertIn("feature crates must stay independent", joined)
+            self.assertIn("crates/feature-settings/Cargo.toml: feature crates must stay independent (found: irori-bigpicture)", joined)
+            self.assertIn("crates/feature-library/Cargo.toml: feature crates must stay independent (found: irori-settings)", joined)
             self.assertIn("standalone helper crate must have zero workspace deps", joined)
             self.assertIn("crates/mystery/Cargo.toml: active crate is not assigned to a layer", joined)
 

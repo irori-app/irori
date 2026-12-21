@@ -10,11 +10,11 @@ use gpui_kit::{
     AnyElement, App, Hsla, IntoElement, ParentElement as _, PathBuilder, Pixels, Point,
     Styled as _, Window, canvas, div, point, px, rems,
 };
-use irori_bigpicture::gamepad::bindings::CALIBRATION_ORDER;
-use irori_bigpicture::gamepad::telemetry::{
+use irori_ui::gamepad::bindings::CALIBRATION_ORDER;
+use irori_ui::gamepad::telemetry::{
     CIRCULARITY_SECTORS, SECTOR_MIN_RADIUS, button_bit, record_circularity_sector,
 };
-use irori_bigpicture::gamepad::{LivePadSnapshot, RumblePattern};
+use irori_ui::gamepad::{LivePadSnapshot, RumblePattern};
 use irori_ui::theme::UiColors;
 
 const MIN_CIRCULARITY_SECTORS: usize = 8;

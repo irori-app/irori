@@ -7,10 +7,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
     px, relative, rems,
 };
-use irori_bigpicture::gamepad::PadButton::{self, *};
-use irori_bigpicture::gamepad::bindings::REBINDABLE;
-use irori_bigpicture::gamepad::drawing::{self, Part};
-use irori_bigpicture::gamepad::telemetry::button_bit;
+use irori_ui::gamepad::PadButton::{self, *};
+use irori_ui::gamepad::bindings::REBINDABLE;
+use irori_ui::gamepad::drawing::{self, Part};
+use irori_ui::gamepad::telemetry::button_bit;
 use irori_ui::theme::UiColors;
 
 use super::super::calibrate::RumbleSide;

@@ -9,9 +9,9 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, rems,
 };
-use irori_bigpicture::gamepad::bindings::ButtonMap;
-use irori_bigpicture::gamepad::{self, Battery, ConnectionKind, ControllerInfo, ControllerKind};
 use irori_ui::components::{CapsuleBtnVariant, SectionCard};
+use irori_ui::gamepad::bindings::ButtonMap;
+use irori_ui::gamepad::{self, Battery, ConnectionKind, ControllerInfo, ControllerKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible};
 use irori_ui::surface::hairline_strong;

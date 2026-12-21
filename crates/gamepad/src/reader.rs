@@ -20,7 +20,6 @@ use gilrs::ev::filter::{Filter as _, axis_dpad_to_button};
 use gilrs::ff::Effect;
 use gilrs::{Button, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
 
-use super::capture::CAPTURE_NONE;
 use super::input::{
     Chord, Chords, ControllerKind, Deduper, GamepadInput, GuideTap, HoldTimer, PadButton,
     PadIdentity, Repeater, SelectStartChord, SteamIgnoreList, StickAxis, is_ignored_device,
@@ -31,6 +30,7 @@ use super::telemetry::{
     record_circularity_sector,
 };
 use super::{Battery, ControllerInfo};
+use crate::CAPTURE_NONE;
 use parking_lot::Mutex;
 
 /// Minimum interval between telemetry notifications to GPUI (~60Hz cap).
@@ -55,41 +55,41 @@ const TRIGGER_RELEASE: f32 = 0.25;
     not(target_os = "linux"),
     allow(dead_code, reason = "used only on Linux")
 )]
-pub(crate) struct GrabDevice {
-    pub(crate) path: PathBuf,
-    pub(crate) kind: ControllerKind,
-    pub(crate) key_map: HashMap<u16, PadButton>,
+pub struct GrabDevice {
+    pub path: PathBuf,
+    pub kind: ControllerKind,
+    pub key_map: HashMap<u16, PadButton>,
 }
 
 /// Settings shared with the GPUI side, updated live when settings change.
-pub(crate) struct SharedConfig {
-    pub(crate) disabled: AtomicBool,
-    pub(crate) initial_ms: AtomicU32,
-    pub(crate) repeat_ms: AtomicU32,
+pub struct SharedConfig {
+    pub disabled: AtomicBool,
+    pub initial_ms: AtomicU32,
+    pub repeat_ms: AtomicU32,
     /// The active Guide + button chords, lock-free packed by [`pack_chords`].
     chords: AtomicU64,
     /// The event devices of the controllers read (Linux), which the overlay
     /// holds from the game while it is open.
-    pub(crate) devices: Mutex<Vec<GrabDevice>>,
+    pub devices: Mutex<Vec<GrabDevice>>,
     /// Live telemetry bridge (opt-in 60Hz snapshots + one-shot rumble commands).
-    pub(crate) telemetry: Arc<TelemetryBridge>,
+    pub telemetry: Arc<TelemetryBridge>,
     /// The button held to open Big Picture: 0 none, 1 Start, 2 Select.
-    pub(crate) hold_button: AtomicU8,
-    pub(crate) hold_ms: AtomicU32,
+    pub hold_button: AtomicU8,
+    pub hold_ms: AtomicU32,
     /// Big Picture is showing, so holding the button does nothing special.
-    pub(crate) big_picture: AtomicBool,
+    pub big_picture: AtomicBool,
     /// Counts the times one of Irori's windows gained or lost the focus: a
     /// Guide held across that may have had its release taken by another
     /// program.
-    pub(crate) focus_changes: AtomicU64,
+    pub focus_changes: AtomicU64,
     /// Button capture mode (`CAPTURE_NONE`, `CAPTURE_CALIBRATED`, or
     /// `CAPTURE_RAW`): sends [`Message::RawButton`] presses and suppresses
     /// normal navigation, holds, directional repeat, and chords until cleared.
-    pub(crate) capturing: Arc<AtomicU8>,
+    pub capturing: Arc<AtomicU8>,
 }
 
 impl SharedConfig {
-    pub(crate) fn new(
+    pub fn new(
         disabled: bool,
         initial_ms: u32,
         repeat_ms: u32,
@@ -112,16 +112,16 @@ impl SharedConfig {
     }
 
     /// Follow the overlay's chord settings.
-    pub(crate) fn set_chords(&self, chords: Chords) {
+    pub fn set_chords(&self, chords: Chords) {
         self.chords.store(pack_chords(chords), Ordering::Relaxed);
     }
 
-    pub(crate) fn chords(&self) -> Chords {
+    pub fn chords(&self) -> Chords {
         unpack_chords(self.chords.load(Ordering::Relaxed))
     }
 
     /// Follow `iroriUi.bigPictureHoldButton` and `bigPictureHoldMs`.
-    pub(crate) fn set_hold(&self, ui: &irori_core::settings::UiPrefs) {
+    pub fn set_hold(&self, ui: &irori_core::settings::UiPrefs) {
         let code = match super::input::hold_button(ui.big_picture_hold_button) {
             None => 0,
             Some(PadButton::Select) => 2,
@@ -146,7 +146,7 @@ impl SharedConfig {
         Some((button, Duration::from_millis(u64::from(ms))))
     }
 
-    pub(crate) fn timing(&self) -> (Duration, Duration) {
+    pub fn timing(&self) -> (Duration, Duration) {
         (
             Duration::from_millis(self.initial_ms.load(Ordering::Relaxed) as u64),
             Duration::from_millis(self.repeat_ms.load(Ordering::Relaxed) as u64),
@@ -196,7 +196,7 @@ fn unpack_chords(bits: u64) -> Chords {
 }
 
 /// What the reader reports to the GPUI side.
-pub(crate) enum Message {
+pub enum Message {
     Input {
         input: GamepadInput,
         kind: ControllerKind,
@@ -221,7 +221,7 @@ pub(crate) enum Message {
 
 /// How holding the button that opens Big Picture goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HoldEvent {
+pub enum HoldEvent {
     /// Held: Big Picture opens after this long unless it is let go.
     Started(Duration),
     /// Let go too early, or its controller went away.
@@ -378,7 +378,7 @@ struct Reader {
 }
 
 /// Run the reader until the GPUI side drops its receiver.
-pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
+pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
     let mut gilrs = match GilrsBuilder::new()
         .with_force_feedback(true)
         .with_default_filters(false)

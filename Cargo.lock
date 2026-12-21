@@ -5108,7 +5108,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "futures",
- "gilrs",
  "gpui-kit",
  "gpui-pre",
  "image",
@@ -5116,7 +5115,6 @@ dependencies = [
  "irori-engines",
  "irori-services",
  "irori-ui",
- "libc",
  "once_cell",
  "parking_lot",
  "raw-window-handle",
@@ -5432,6 +5430,21 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "irori-gamepad"
+version = "1.6.8"
+dependencies = [
+ "futures",
+ "gilrs",
+ "irori-core",
+ "libc",
+ "once_cell",
+ "parking_lot",
+ "tempfile",
+ "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6084,7 +6097,6 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "image",
- "irori-bigpicture",
  "irori-core",
  "irori-emulation",
  "irori-extras",
@@ -6245,6 +6257,7 @@ dependencies = [
  "irori-core",
  "irori-engines",
  "irori-extras",
+ "irori-gamepad",
  "irori-runtime",
  "irori-services",
  "irori-ui-kit",

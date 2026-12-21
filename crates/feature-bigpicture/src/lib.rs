@@ -51,7 +51,7 @@ pub static CATALOGS: irori_ui::i18n::Catalogs =
 
 /// Register [`CATALOGS`] with `irori_ui::i18n`. Runs once; later calls do
 /// nothing. Public helpers that return text (such as
-/// [`gamepad::Battery::label`]) call it too, so they work before [`init`].
+/// [`gamepad::BatteryExt::label`]) call it too, so they work before [`init`].
 pub(crate) fn register_catalogs() {
     static REGISTER: std::sync::Once = std::sync::Once::new();
     REGISTER.call_once(|| irori_ui::i18n::register(CATALOGS));

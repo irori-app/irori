@@ -160,17 +160,20 @@ fn holding_the_button_shows_its_hint_then_opens_big_picture(cx: &mut TestAppCont
         let model = cx.new(|_| GamepadModel::default());
         let (tx, _rx) = futures::channel::mpsc::unbounded();
         let capture_flag = capture::state(cx).active_flag();
-        cx.set_global(GamepadGlobal {
-            model: model.clone(),
-            shared: Arc::new(SharedConfig::new(
-                false,
-                300,
-                50,
-                Chords::default(),
-                capture_flag,
-            )),
+        let shared = Arc::new(SharedConfig::new(
+            false,
+            300,
+            50,
+            Chords::default(),
+            capture_flag,
+        ));
+        irori_ui::gamepad::install_global(
+            model.clone(),
+            shared,
             tx,
-        });
+            Some(Arc::new(dispatch_input)),
+            cx,
+        );
         model
     });
     let window = cx.add_window(|_, cx| Plain {
@@ -216,8 +219,8 @@ fn holding_the_button_shows_its_hint_then_opens_big_picture(cx: &mut TestAppCont
     // held Guide.
     let changes = |cx: &mut TestAppContext| {
         cx.read(|cx| {
-            cx.global::<GamepadGlobal>()
-                .shared
+            irori_ui::gamepad::shared_config(cx)
+                .expect("gamepad global installed")
                 .focus_changes
                 .load(Ordering::Relaxed)
         })
@@ -254,4 +257,119 @@ fn a_new_controller_opens_big_picture_only_when_asked() {
     assert!(!opens_big_picture(false, true, false), "off");
     assert!(!opens_big_picture(true, false, false), "no new one");
     assert!(!opens_big_picture(true, true, true), "playing or open");
+}
+
+#[gpui_kit::test]
+fn capture_suppresses_navigation_until_guard_drops(cx: &mut TestAppContext) {
+    struct NavCounter {
+        focus: FocusHandle,
+        actions: Vec<&'static str>,
+    }
+
+    impl Render for NavCounter {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, _: &Back, _, _| {
+                    this.actions.push("back");
+                }))
+                .on_action(cx.listener(|this, _: &Confirm, _, _| {
+                    this.actions.push("confirm");
+                }))
+                .on_action(cx.listener(|this, _: &NextPage, _, _| {
+                    this.actions.push("next_page");
+                }))
+                .child("Counter")
+        }
+    }
+
+    cx.update(|cx| {
+        let model = cx.new(|_| GamepadModel::default());
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let capture_flag = capture::state(cx).active_flag();
+        let shared = Arc::new(SharedConfig::new(
+            false,
+            300,
+            50,
+            Chords::default(),
+            capture_flag,
+        ));
+        irori_ui::gamepad::install_global(model, shared, tx, Some(Arc::new(dispatch_input)), cx);
+    });
+
+    let window = cx.add_window(|window, cx| {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        NavCounter {
+            focus,
+            actions: Vec::new(),
+        }
+    });
+    cx.update_window(window.into(), |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+
+    let captured = Rc::new(RefCell::new(Vec::<PadButton>::new()));
+    let captured_cb = captured.clone();
+    let guard = cx.update(|cx| {
+        capture_buttons(cx, move |button, _, _| {
+            captured_cb.borrow_mut().push(button);
+        })
+    });
+
+    cx.update(|cx| {
+        assert!(dispatch_raw_button(
+            PadButton::East,
+            ControllerKind::Xbox,
+            cx
+        ));
+        assert!(dispatch_raw_button(
+            PadButton::South,
+            ControllerKind::Xbox,
+            cx
+        ));
+        assert!(dispatch_raw_button(
+            PadButton::RightShoulder,
+            ControllerKind::Xbox,
+            cx
+        ));
+        // Direct dispatch_input is also suppressed while capturing.
+        dispatch_input(GamepadInput::Back, cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(
+        *captured.borrow(),
+        vec![PadButton::East, PadButton::South, PadButton::RightShoulder]
+    );
+    let actions_during = window.update(cx, |v, _, _| v.actions.clone()).unwrap();
+    assert!(
+        actions_during.is_empty(),
+        "navigation must stay suppressed during capture: {actions_during:?}"
+    );
+
+    // Dropping the guard restores normal routing immediately.
+    drop(guard);
+    cx.update(|cx| {
+        assert!(!is_capturing(cx));
+        assert!(!dispatch_raw_button(
+            PadButton::East,
+            ControllerKind::Xbox,
+            cx
+        ));
+        assert!(!dispatch_raw_button(
+            PadButton::South,
+            ControllerKind::Xbox,
+            cx
+        ));
+        assert!(!dispatch_raw_button(
+            PadButton::RightShoulder,
+            ControllerKind::Xbox,
+            cx
+        ));
+    });
+    cx.run_until_parked();
+
+    let actions_after = window.update(cx, |v, _, _| v.actions.clone()).unwrap();
+    assert_eq!(actions_after, vec!["back", "confirm", "next_page"]);
 }

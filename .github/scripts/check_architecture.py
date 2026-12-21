@@ -73,6 +73,7 @@ LAYER_3_DOMAIN = frozenset({
     "crates/engines",
     "crates/extras",
     "crates/file-achievements",
+    "crates/gamepad",
     "crates/ludusavi",
     "crates/mods",
     "crates/platform",
@@ -94,11 +95,6 @@ LAYER_5_SHELL = frozenset({"crates/irori"})
 
 # Pure UI primitives crate may only depend on `gpui-kit` at runtime/build time.
 ALLOWED_UI_KIT_DEPS = frozenset({"gpui-kit"})
-
-# Tracked cross-feature exception scheduled for removal in Phase 2.
-ALLOWED_CROSS_FEATURE_DEPS: dict[str, frozenset[str]] = {
-    "crates/feature-settings": frozenset({"irori-bigpicture"}),
-}
 
 DBUS_ASYNC_IO_CRATES = frozenset({"zbus", "ashpd", "ksni"})
 FORBIDDEN_IRORI_LINUX_DEPS = frozenset({"webkit2gtk", "webkit2gtk-sys", "gtk", "gtk-sys"})
@@ -251,15 +247,14 @@ def check_five_layer_dag(
                 problems.append(
                     f"{rel}/Cargo.toml: services facade must not depend on store-* or UI crates (found: {', '.join(sorted(bad))})"
                 )
-        elif rel == "crates/feature-bigpicture":
-            bad = wd & store_pkgs
-            if bad:
-                problems.append(
-                    f"{rel}/Cargo.toml: irori-bigpicture must stay decoupled from store-* crates (found: {', '.join(sorted(bad))})"
-                )
         elif rel in feature_rels:
+            if rel == "crates/feature-bigpicture":
+                bad_stores = wd & store_pkgs
+                if bad_stores:
+                    problems.append(
+                        f"{rel}/Cargo.toml: irori-bigpicture must stay decoupled from store-* crates (found: {', '.join(sorted(bad_stores))})"
+                    )
             other_features = {pkgs[r] for r in feature_rels if r != rel}
-            other_features -= ALLOWED_CROSS_FEATURE_DEPS.get(rel, frozenset())
             bad = wd & other_features
             if bad:
                 problems.append(

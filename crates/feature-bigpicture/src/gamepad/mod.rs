@@ -1,15 +1,14 @@
-//! Controller input for the whole application.
+//! Controller input routing for the whole application.
 //!
-//! A dedicated thread reads controllers through gilrs (SDL mappings for Xbox,
-//! PlayStation including DualSense, Switch Pro and Steam Deck / Steam Input
-//! pads), normalizes buttons and sticks into [`GamepadInput`]s with
-//! repeat timing from the settings, and sends them over a channel to a GPUI
-//! task. That task routes each input to the focused element of the active
-//! window:
+//! Hardware polling, bindings, chords, diagrams, and telemetry live in
+//! `irori-gamepad`, and the shared GPUI model, actions, and button capture
+//! bridge live in `irori_ui::gamepad`. This module starts the reader thread
+//! and owns the GPUI task that routes inputs to the active window:
 //!
 //! 1. If the focused element (or an ancestor) handles the matching action
-//!    from this module ([`Up`], [`Confirm`], …), the action is dispatched.
-//!    Gamepad-first views such as Big Picture handle these directly.
+//!    from `irori_ui::gamepad` ([`Up`], [`Confirm`], ...), the action is
+//!    dispatched. Gamepad-first views such as Big Picture handle these
+//!    directly.
 //! 2. Otherwise the input is translated for ordinary screens: directions
 //!    send arrow keys (so lists, menus and grids navigate as with a
 //!    keyboard) and fall back to moving focus to the previous/next Tab stop;
@@ -17,11 +16,7 @@
 //!    Escape and falls back to navigating back, Alt sends Ctrl+Enter (play),
 //!    Menu opens the command palette (Ctrl+K) and the shoulders page (Page
 //!    Up and Down), else move to the previous/next Tab stop like Shift+Tab
-//!    and Tab. A list or grid leaves an arrow at its edge unhandled, so the
-//!    directions move on to the controls around it; the shoulders get out of
-//!    one that keeps every arrow. Every screen is reachable through Menu
-//!    (the palette lists them all) and left with Back. The keys typed this
-//!    way count as keyboard input, so focus rings show.
+//!    and Tab.
 //! 3. Inside Big Picture, Guide opens the quick menu or closes an active
 //!    overlay. Outside Big Picture (Desktop mode), Guide stays free for Steam
 //!    by default; setting `iroriUi.bigPictureHoldButton` to `guide` lets a
@@ -46,35 +41,10 @@
 //! Irori runs, or one there when it starts, brings Irori to the front in Big
 //! Picture unless a game is running ([`ConnectWatch`] tells new controllers
 //! from those a system hid while Irori was in the background).
-//!
-//! Input is ignored while `disable_controller` is set. Guide acts on a short
-//! press, so holding it to switch a controller off does nothing. A Guide whose
-//! release never came (another program took it) is let go after a while, when
-//! controllers come or go and when Irori's window gains or loses the focus,
-//! so later presses are not taken for chords.
-//!
-//! Steam Input must not make a press count twice: controllers Steam lists in
-//! `SDL_GAMECONTROLLER_IGNORE_DEVICES` (it drives them through a virtual
-//! controller) are not read, and an arrow, Enter or Escape key press that
-//! echoes a controller press just handled (Steam's desktop layout types
-//! them) is dropped, as is a controller press echoing such a key.
 
-// Only the Linux grab reads raw events; the tests run everywhere.
-pub mod bindings;
-mod capture;
-pub mod drawing;
-#[cfg(any(target_os = "linux", test))]
-mod evdev;
-pub(crate) mod grab;
 mod hint;
-mod input;
-#[cfg(any(target_os = "linux", test))]
-mod lazy_linux;
+mod labels;
 pub(crate) mod pointer;
-mod reader;
-pub mod telemetry;
-#[cfg(windows)]
-mod xinput;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -84,194 +54,16 @@ use std::time::Instant;
 
 use futures::StreamExt as _;
 use gpui_kit::{
-    Action, AnyWindowHandle, App, AppContext as _, Entity, Global, KeyUpEvent, Keystroke,
-    PlatformInput, Window, actions,
+    AnyWindowHandle, App, AppContext as _, Entity, KeyUpEvent, Keystroke, PlatformInput, Window,
 };
 use irori_ui::Route;
-use irori_ui::i18n::{t, t_args};
+pub use irori_ui::gamepad::*;
 use irori_ui::nav::{self, navigator};
 use parking_lot::RwLock;
 
-pub use capture::{ButtonCapture, capture_buttons, capture_buttons_raw, is_capturing};
 pub use hint::HoldHintView;
-pub use input::{
-    Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput, GuideTap,
-    HoldRelease, HoldTimer, InputSource, PadButton, PadIdentity, Repeater, SteamIgnoreList,
-    StickAxis, hold_button, is_ignored_device, keyboard_equivalent, map_button,
-};
-use reader::{HoldEvent, Message, SharedConfig};
-pub use telemetry::{LivePadSnapshot, RumbleCommand, RumblePattern, TelemetryGuard};
+pub use labels::{BatteryExt, ControllerKindExt};
 
-actions!(
-    irori_gamepad,
-    [
-        /// Move up (D-pad, left stick, or the Up arrow in Big Picture).
-        Up,
-        /// Move down.
-        Down,
-        /// Move left.
-        Left,
-        /// Move right.
-        Right,
-        /// Activate the focused item (A / Cross).
-        Confirm,
-        /// Close the topmost layer or go back (B / Circle).
-        Back,
-        /// Secondary action of the focused item, e.g. play directly (X / Square).
-        Alt,
-        /// Open library search (Y / Triangle) or type Space in the OSK.
-        Search,
-        /// Open the context or quick menu (Start / Options / +).
-        Menu,
-        /// Previous page (LB / L1).
-        PrevPage,
-        /// Next page (RB / R1).
-        NextPage,
-        /// Previous shelf or collection (LT / L2 / ZL).
-        PrevTrigger,
-        /// Next shelf or collection (RT / R2 / ZR).
-        NextTrigger,
-        /// Guide / PS / Home button.
-        Guide,
-        /// Resume the minimized running game from Big Picture (`Select + Start`).
-        ResumeRunningGame
-    ]
-);
-
-/// Charge state of a controller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Battery {
-    #[default]
-    Unknown,
-    Wired,
-    /// Running on battery, level in percent.
-    Discharging(u8),
-    /// Charging, level in percent.
-    Charging(u8),
-    Full,
-}
-
-impl Battery {
-    /// Short translated text such as "80%" or "Charging 40%"; `None` when
-    /// unknown or wired.
-    pub fn label(self) -> Option<String> {
-        crate::register_catalogs();
-        let text = match self {
-            Battery::Discharging(level) => t_args(
-                "bigpicture.battery.level",
-                &[("level", level.to_string().as_str())],
-            ),
-            Battery::Charging(level) => t_args(
-                "bigpicture.battery.charging",
-                &[("level", level.to_string().as_str())],
-            ),
-            Battery::Full => t("bigpicture.battery.full"),
-            Battery::Unknown | Battery::Wired => return None,
-        };
-        Some(text.to_string())
-    }
-
-    /// Whether the level is low enough to warn about.
-    pub fn is_low(self) -> bool {
-        matches!(self, Battery::Discharging(level) if level <= 20)
-    }
-}
-
-/// How a connected controller reaches the machine.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum ConnectionKind {
-    #[default]
-    Unknown,
-    Bluetooth,
-    Wireless24GHz,
-    Wired,
-}
-
-/// A connected controller.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ControllerInfo {
-    /// Device name as reported by the driver or SDL mapping.
-    pub name: String,
-    pub kind: ControllerKind,
-    pub battery: Battery,
-    /// Detected transport: Bluetooth, 2.4 GHz dongle, USB cable, or unknown.
-    pub connection: ConnectionKind,
-    /// Whether the controller reports force-feedback (rumble) support.
-    pub rumble_supported: bool,
-    /// USB ids, when the system reports them.
-    pub vendor: Option<u16>,
-    pub product: Option<u16>,
-    /// 32-character lowercase hex SDL GUID reported by `gilrs`, when available.
-    pub sdl_guid: Option<String>,
-    /// Its Bluetooth address when it is connected over Bluetooth and the
-    /// system lets Irori turn it off (`irori_services::bluetooth`).
-    pub bluetooth: Option<String>,
-}
-
-impl ControllerInfo {
-    /// Construct a controller descriptor (useful for calibration fallbacks and tests).
-    pub fn new(
-        name: impl Into<String>,
-        kind: ControllerKind,
-        vendor: Option<u16>,
-        product: Option<u16>,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            kind,
-            battery: Battery::Unknown,
-            connection: ConnectionKind::Unknown,
-            rumble_supported: false,
-            vendor,
-            product,
-            sdl_guid: None,
-            bluetooth: None,
-        }
-    }
-
-    /// Who this controller is, to tell a new one from one already there.
-    pub fn identity(&self) -> PadIdentity {
-        PadIdentity {
-            vendor: self.vendor,
-            product: self.product,
-            name: self.name.clone(),
-        }
-    }
-
-    /// Build the SDL descriptor used to export `SDL_GAMECONTROLLERCONFIG` for this pad.
-    pub fn sdl_profile(&self) -> irori_core::controller_prefs::SdlControllerProfile {
-        let family_hint = match self.kind {
-            ControllerKind::PlayStation4 | ControllerKind::PlayStation5 => "playstation",
-            ControllerKind::Nintendo => "nintendo",
-            _ => "xbox",
-        };
-        let guid = self
-            .sdl_guid
-            .clone()
-            .filter(|g| g.len() == 32)
-            .or_else(|| {
-                let (v, p) = (self.vendor?, self.product?);
-                Some(irori_core::controller_prefs::fallback_usb_guid(v, p))
-            })
-            .unwrap_or_else(|| match self.kind {
-                ControllerKind::PlayStation5 => "030000004c050000e60c000011810000".to_owned(),
-                ControllerKind::PlayStation4 => "030000004c050000c405000011810000".to_owned(),
-                ControllerKind::Nintendo => "030000007e0500000920000011810000".to_owned(),
-                _ => "030000005e040000120b00000b050000".to_owned(),
-            });
-        let base_mapping =
-            irori_core::controller_prefs::default_sdl_base_mapping(family_hint, Some(&guid))
-                .to_owned();
-        irori_core::controller_prefs::SdlControllerProfile {
-            guid,
-            name: self.name.clone(),
-            base_mapping,
-        }
-    }
-}
-
-static CONNECTED: RwLock<Vec<ControllerInfo>> = RwLock::new(Vec::new());
 static WEBVIEW_POINTER: RwLock<Option<irori_ui::hooks::WebViewPointerSink>> = RwLock::new(None);
 /// Minimum interval between consecutive `Select + Start` game<->Big Picture
 /// switches so holding the chord across the focus/grab handoff cannot bounce
@@ -317,125 +109,12 @@ fn forward_webview_pointer(input: GamepadInput) -> bool {
     true
 }
 
-pub(crate) fn set_connected(list: Vec<ControllerInfo>) {
-    *CONNECTED.write() = list;
-}
-
-/// Names of the connected controllers, for the settings page. Empty until
-/// [`install`] ran and a controller is plugged in.
-pub fn connected_controllers() -> Vec<String> {
-    CONNECTED.read().iter().map(|c| c.name.clone()).collect()
-}
-
-/// Details of the connected controllers.
-pub fn controllers() -> Vec<ControllerInfo> {
-    CONNECTED.read().clone()
-}
-
-/// Observable controller state: connected devices and the family of the
-/// controller used last (for button glyphs). Owned by the gamepad global.
-#[derive(Default)]
-pub struct GamepadModel {
-    controllers: Vec<ControllerInfo>,
-    last_kind: Option<ControllerKind>,
-    hold: Option<HoldHint>,
-    telemetry: LivePadSnapshot,
-}
-
-/// A button being held to open Big Picture: since when, and for how long
-/// it must be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HoldHint {
-    pub since: Instant,
-    pub duration: std::time::Duration,
-}
-
-impl GamepadModel {
-    pub fn controllers(&self) -> &[ControllerInfo] {
-        &self.controllers
-    }
-
-    /// Whether any controller is connected.
-    pub fn is_connected(&self) -> bool {
-        !self.controllers.is_empty()
-    }
-
-    /// Family of the controller used most recently, else of the first
-    /// connected one; `None` without controllers.
-    pub fn active_kind(&self) -> Option<ControllerKind> {
-        if self.controllers.is_empty() {
-            return None;
-        }
-        let kind = self
-            .last_kind
-            .or_else(|| self.controllers.first().map(|c| c.kind))?;
-        Some(bindings::current().display_kind(kind))
-    }
-
-    /// The hold under way that opens Big Picture, for its hint.
-    pub fn hold(&self) -> Option<HoldHint> {
-        self.hold
-    }
-
-    /// Latest live stick, trigger, button, and polling-rate snapshot (updated
-    /// while a [`TelemetryGuard`] is held).
-    pub fn telemetry(&self) -> &LivePadSnapshot {
-        &self.telemetry
-    }
-
-    /// The controller to show in status indicators.
-    pub fn primary(&self) -> Option<&ControllerInfo> {
-        let kind = self.active_kind()?;
-        self.controllers
-            .iter()
-            .find(|c| c.kind == kind)
-            .or_else(|| self.controllers.first())
-    }
-}
-
-struct GamepadGlobal {
-    model: Entity<GamepadModel>,
-    shared: Arc<SharedConfig>,
-    /// The reader's channel, for the thread that reads the controllers
-    /// while the overlay holds them.
-    tx: futures::channel::mpsc::UnboundedSender<Message>,
-}
-
-impl Global for GamepadGlobal {}
-
-/// The controller model, if [`install`] ran.
-pub fn model(cx: &App) -> Option<Entity<GamepadModel>> {
-    cx.try_global::<GamepadGlobal>().map(|g| g.model.clone())
-}
-
-/// Enable live 60Hz stick, trigger, button, and polling-rate telemetry until
-/// the returned [`TelemetryGuard`] is dropped.
-pub fn start_telemetry(cx: &App) -> Option<TelemetryGuard> {
-    cx.try_global::<GamepadGlobal>()
-        .map(|g| g.shared.telemetry.acquire())
-}
-
-/// Trigger a non-blocking one-shot vibration pulse on the active controller.
-pub fn trigger_rumble(cmd: RumbleCommand, cx: &App) {
-    if let Some(global) = cx.try_global::<GamepadGlobal>() {
-        global.shared.telemetry.queue_rumble(cmd);
-    }
-}
-
-/// Clear accumulated high-rate stick circularity peaks in the reader thread.
-/// Returns the new monotonic reset epoch so the UI can ignore any stale
-/// in-flight snapshots from before the reset.
-pub fn reset_telemetry(cx: &App) -> u64 {
-    cx.try_global::<GamepadGlobal>()
-        .map_or(0, |g| g.shared.telemetry.request_reset())
-}
-
 /// Start controller support: the reader thread and the GPUI task that routes
 /// its inputs. Call once after `irori_ui::init`; later calls do nothing.
 /// Follows `disable_controller`, `gamepad_initial_repeat_delay` and
 /// `gamepad_repeat_delay` live.
 pub fn install(cx: &mut App) {
-    if cx.has_global::<GamepadGlobal>() {
+    if irori_ui::gamepad::is_installed(cx) {
         return;
     }
     let settings = cx
@@ -504,11 +183,13 @@ pub fn install(cx: &mut App) {
 
     pointer::install(cx);
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
-    cx.set_global(GamepadGlobal {
-        model: model.clone(),
-        shared: shared.clone(),
-        tx: tx.clone(),
-    });
+    irori_ui::gamepad::install_global(
+        model.clone(),
+        shared.clone(),
+        tx.clone(),
+        Some(Arc::new(dispatch_input)),
+        cx,
+    );
 
     #[cfg(windows)]
     watch_back_start(shared.clone(), tx.clone(), cx);
@@ -601,8 +282,8 @@ fn watch_back_start(
 /// One of Irori's windows gained or lost the focus: the reader lets go of a
 /// held Guide, whose release another program may have taken.
 fn focus_changed(cx: &App) {
-    if let Some(global) = cx.try_global::<GamepadGlobal>() {
-        global.shared.focus_changes.fetch_add(1, Ordering::Relaxed);
+    if let Some(shared) = irori_ui::gamepad::shared_config(cx) {
+        shared.focus_changes.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -617,9 +298,10 @@ fn overlay_shortcuts(app: &irori_core::settings::AppSettings) -> Chords {
 /// Hold the controllers from the game while the overlay is open (see
 /// `grab`); `None` when there is nothing to hold or this system can't.
 pub(crate) fn start_grab(cx: &App) -> Option<grab::Grab> {
-    let global = cx.try_global::<GamepadGlobal>()?;
-    let devices = global.shared.devices.lock().clone();
-    grab::Grab::start(devices, global.shared.clone(), global.tx.clone())
+    let shared = irori_ui::gamepad::shared_config(cx)?;
+    let tx = irori_ui::gamepad::message_sender(cx)?;
+    let devices = shared.devices.lock().clone();
+    grab::Grab::start(devices, shared, tx)
 }
 
 /// Whether a controller connecting opens Big Picture: when the user asked
@@ -704,11 +386,9 @@ fn on_message(
                 irori_ui::controller_hint::clear(cx);
             }
             model.update(cx, |m, cx| {
-                if list.is_empty() {
-                    m.last_kind = None;
+                if m.set_controllers(list) {
+                    cx.notify();
                 }
-                m.controllers = list;
-                cx.notify();
             });
             if connected && !disabled {
                 open_for_controller(cx);
@@ -725,8 +405,7 @@ fn on_message(
                     .accept(InputSource::Controller, mapped, Instant::now());
             }
             model.update(cx, |m, cx| {
-                if m.last_kind != Some(kind) {
-                    m.last_kind = Some(kind);
+                if m.set_last_kind(kind) {
                     cx.notify();
                 }
             });
@@ -763,10 +442,10 @@ fn on_message(
         }
         Message::BackStart => {}
         Message::Telemetry => {
-            if let Some(global) = cx.try_global::<GamepadGlobal>() {
-                let snap = global.shared.telemetry.latest();
+            if let Some(shared) = irori_ui::gamepad::shared_config(cx) {
+                let snap = shared.telemetry.latest();
                 model.update(cx, |m, cx| {
-                    m.telemetry = snap;
+                    m.set_telemetry(snap);
                     cx.notify();
                 });
             }
@@ -774,7 +453,7 @@ fn on_message(
         Message::Hold(event) => {
             if capture::is_capturing(cx) {
                 model.update(cx, |m, cx| {
-                    if m.hold.take().is_some() {
+                    if m.set_hold(None) {
                         cx.notify();
                     }
                 });
@@ -794,8 +473,7 @@ fn on_message(
             let shown = bindings::current().display_kind(kind);
             irori_ui::controller_hint::set_active(hint_family(shown), cx);
             model.update(cx, |m, cx| {
-                if m.last_kind != Some(kind) {
-                    m.last_kind = Some(kind);
+                if m.set_last_kind(kind) {
                     cx.notify();
                 }
             });
@@ -832,8 +510,7 @@ fn on_hold(event: HoldEvent, disabled: bool, model: &Entity<GamepadModel>, cx: &
         _ => None,
     };
     model.update(cx, |m, cx| {
-        if m.hold != hint {
-            m.hold = hint;
+        if m.set_hold(hint) {
             cx.notify();
         }
     });
@@ -895,26 +572,6 @@ fn on_chord(chord: Chord, cx: &mut App) {
             })
             .detach();
         }
-    }
-}
-
-/// The action dispatched for an input when the focused element handles it.
-pub fn action_for(input: GamepadInput) -> Box<dyn Action> {
-    match input {
-        GamepadInput::Up => Box::new(Up),
-        GamepadInput::Down => Box::new(Down),
-        GamepadInput::Left => Box::new(Left),
-        GamepadInput::Right => Box::new(Right),
-        GamepadInput::Confirm => Box::new(Confirm),
-        GamepadInput::Back => Box::new(Back),
-        GamepadInput::Alt => Box::new(Alt),
-        GamepadInput::Search => Box::new(Search),
-        GamepadInput::Menu => Box::new(Menu),
-        GamepadInput::PrevPage => Box::new(PrevPage),
-        GamepadInput::NextPage => Box::new(NextPage),
-        GamepadInput::PrevTrigger => Box::new(PrevTrigger),
-        GamepadInput::NextTrigger => Box::new(NextTrigger),
-        GamepadInput::Guide => Box::new(Guide),
     }
 }
 
@@ -991,39 +648,6 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
             route_in_window(input, window, cx);
         });
     }
-}
-
-/// Deliver a physical controller button press for a default device identity:
-/// while a [`ButtonCapture`] guard is active, invoke the capture callback and
-/// suppress normal UI navigation (returning `true`); otherwise map through the
-/// active [`bindings`] and dispatch normally (returning `false`).
-pub fn dispatch_raw_button(button: PadButton, kind: ControllerKind, cx: &mut App) -> bool {
-    dispatch_raw_button_for(button, kind, PadIdentity::default(), cx)
-}
-
-/// Deliver a physical controller button press for a specific [`PadIdentity`].
-/// In raw capture mode (`capture_buttons_raw`), the button is delivered
-/// untranslated; in calibrated capture or normal mode, per-device calibration
-/// translates the physical button first.
-pub fn dispatch_raw_button_for(
-    button: PadButton,
-    kind: ControllerKind,
-    identity: PadIdentity,
-    cx: &mut App,
-) -> bool {
-    match capture::mode(cx) {
-        Some(capture::CaptureMode::Raw) => return capture::deliver(button, kind, identity, cx),
-        Some(capture::CaptureMode::Calibrated) => {
-            let translated = bindings::translate_physical(button, &identity);
-            return capture::deliver(translated, kind, identity, cx);
-        }
-        None => {}
-    }
-    let translated = bindings::translate_physical(button, &identity);
-    if let Some(input) = bindings::input(translated, kind) {
-        dispatch_input(input, cx);
-    }
-    false
 }
 
 /// Route one input inside `window`: the matching action when the focused

@@ -32,7 +32,7 @@ const SYS_INPUT_DIR: &str = "/sys/class/input";
 
 /// Keeps the `/dev/input` watch registered until a controller connects or the
 /// app shuts down.
-pub(crate) struct LazyGamepadWatch {
+pub struct LazyGamepadWatch {
     _guard: Arc<Mutex<Option<WatchGuard>>>,
 }
 
@@ -42,7 +42,7 @@ pub(crate) struct LazyGamepadWatch {
 ///
 /// Must run off the UI thread because it reads `/dev/input` and sysfs.
 #[cfg(target_os = "linux")]
-pub(crate) fn start_or_watch(
+pub fn start_or_watch(
     shared: Arc<SharedConfig>,
     tx: UnboundedSender<Message>,
 ) -> Option<LazyGamepadWatch> {

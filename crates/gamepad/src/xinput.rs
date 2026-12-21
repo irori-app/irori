@@ -27,9 +27,9 @@ use std::time::Duration;
 use futures::channel::mpsc::UnboundedSender;
 use parking_lot::{Condvar, Mutex};
 
-use super::capture::CAPTURE_NONE;
 use super::input::{BackStart, Chord, XInputChords};
 use super::reader::{Message, SharedConfig};
+use crate::CAPTURE_NONE;
 
 /// How often connected controllers are read while a game runs.
 const POLL: Duration = Duration::from_millis(50);
@@ -182,13 +182,13 @@ impl Drop for XInputEx {
 
 /// Whether the thread should read the controllers now.
 #[derive(Default)]
-pub(crate) struct Wanted {
+pub struct Wanted {
     on: Mutex<bool>,
     changed: Condvar,
 }
 
 impl Wanted {
-    pub(crate) fn set(&self, on: bool) {
+    pub fn set(&self, on: bool) {
         let mut now = self.on.lock();
         if *now != on {
             *now = on;
@@ -228,7 +228,7 @@ fn read_standard() -> [Option<(u16, u8, u8)>; 4] {
 }
 
 /// Start the background XInput thread; `wanted` turns polling on and off.
-pub(crate) fn start(wanted: Arc<Wanted>, shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
+pub fn start(wanted: Arc<Wanted>, shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
     let spawned = std::thread::Builder::new()
         .name("irori-xinput".into())
         .spawn(move || {

@@ -17,14 +17,14 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Rems, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, px, rems,
 };
-use irori_bigpicture::gamepad::bindings::ButtonMap;
-use irori_bigpicture::gamepad::drawing::{Colours, Shape};
-use irori_bigpicture::gamepad::{self, ControllerKind, PadButton};
-use irori_bigpicture::overlay::support::{Os, Support};
+use irori_core::overlay_support::{Os, Support};
 use irori_core::settings::{OverlayChordAction, OverlayPrefs};
 use irori_services::ShortcutState;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, Pill, SectionCard, label_with_tooltip};
+use irori_ui::gamepad::bindings::ButtonMap;
+use irori_ui::gamepad::drawing::{Colours, Shape};
+use irori_ui::gamepad::{self, ControllerKind, PadButton};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
 use irori_ui::{UiColors, backend, models};
