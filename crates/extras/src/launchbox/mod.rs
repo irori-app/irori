@@ -43,7 +43,7 @@ use tokio::io::AsyncWriteExt as _;
 
 pub use details::{LaunchBoxDetails, fill_extra};
 pub use mame::{MameName, MameNames};
-pub use matching::{Lookup, best, rank, wanted_regions};
+pub use matching::{Lookup, best, best_logo, rank, rank_logos, wanted_regions};
 pub use physical::{
     MAX_RANKED_PHYSICAL, PhysicalArt, PhysicalKind, PhysicalMedium, medium_for_system,
     physical_kinds_for_platform, rank_physical,
@@ -100,6 +100,23 @@ impl BoxArt {
     }
 }
 
+/// One Clear Logo of a game on LaunchBox's image server, with its optional region.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoArt {
+    /// The image's file name on LaunchBox's image server.
+    pub file: String,
+    /// LaunchBox's region ("North America", "Japan"), when it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+}
+
+impl LogoArt {
+    /// The full-size Clear Logo address.
+    pub fn url(&self) -> String {
+        format!("{IMAGE_BASE}{}", self.file)
+    }
+}
+
 /// A game in LaunchBox's database with its front boxes and primary art.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchBoxGame {
@@ -113,11 +130,15 @@ pub struct LaunchBoxGame {
     /// Preferred `Clear Logo` file name on LaunchBox's image server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
+    /// Regional `Clear Logo` candidates for region-aware selection and picking.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logos: Vec<LogoArt>,
     /// Preferred `Fanart - Background` file name on LaunchBox's image server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fanart: Option<String>,
     /// Candidate transparent physical-media cutouts (`Cart - Front`,
-    /// `Cart - 3D`, or `Disc`) matching the platform's medium.
+    /// `Cart - 3D`, `Fanart - Cart - Front`, `Disc`, `Fanart - Disc`) matching
+    /// the platform's medium.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub media: Vec<PhysicalArt>,
 }

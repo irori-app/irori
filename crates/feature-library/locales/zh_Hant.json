@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "已停止 · 未加入圖片。",
   "library.bulk.art.stopped_one": "已停止 · 已檢查 {total} 款，為 1 款加入圖片。",
   "library.bulk.art.stopped_other": "已停止 · 已檢查 {total} 款，為 {filled} 款加入圖片。",
-  "library.sideload.match_toggle_tip": "檢視或編輯已填入的詳情"
+  "library.sideload.match_toggle_tip": "檢視或編輯已填入的詳情",
+  "library.folder.download_launchbox": "下載 LaunchBox 封面、標誌與卡匣圖樣和詳情（約 110 MB）"
 }

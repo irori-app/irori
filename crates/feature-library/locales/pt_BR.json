@@ -1243,6 +1243,7 @@
   "library.sideload.hint.enter_rom": "Escolha o arquivo ou a pasta do jogo",
   "library.sideload.hint.choose_system": "Escolha qual console roda este jogo",
   "library.folder.watch_roms": "Continuar monitorando esta pasta para novos jogos de console",
+  "library.folder.download_launchbox": "Baixar artes e detalhes do LaunchBox (~110 MB) para capas, logos e cartuchos",
   "library.folder.change_art": "Clique para trocar a capa",
   "library.chips.emulated": "Emulados",
   "library.emulated.all_systems": "Todos os consoles",

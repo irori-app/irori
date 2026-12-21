@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Interrompido · Nenhuma arte adicionada.",
   "library.bulk.art.stopped_one": "Interrompido · Artes adicionadas a 1 de {total} verificados.",
   "library.bulk.art.stopped_other": "Interrompido · Artes adicionadas a {filled} de {total} verificados.",
-  "library.sideload.match_toggle_tip": "Ver ou editar detalhes preenchidos"
+  "library.sideload.match_toggle_tip": "Ver ou editar detalhes preenchidos",
+  "library.folder.download_launchbox": "Transferir artes e detalhes do LaunchBox (~110 MB) para capas, logótipos e cartuchos"
 }

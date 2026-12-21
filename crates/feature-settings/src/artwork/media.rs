@@ -10,7 +10,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Rems,
-    SharedString, Styled as _, StyledImage as _, Window, div, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
+    rems,
 };
 use irori_core::{GameInfo, GameOverrides};
 use irori_ui::art::physical_art_img;
@@ -171,6 +172,15 @@ impl ArtworkPanel {
                     )
             });
 
+        let variant_strip = self.render_physical_media_variants(
+            store.map_or(&[], |g| g.art_media.as_slice()),
+            override_val,
+            is_hidden,
+            (stage_bg, radius, c),
+            window,
+            cx,
+        );
+
         group_panel(cx)
             .id("art-slot-media")
             .p_3p5()
@@ -206,7 +216,69 @@ impl ArtworkPanel {
                             .child(actions),
                     ),
             )
+            .children(variant_strip)
             .children(url_bar)
             .into_any_element()
+    }
+
+    fn render_physical_media_variants(
+        &self,
+        store_media: &[String],
+        override_val: Option<&str>,
+        is_hidden: bool,
+        (stage_bg, radius, c): (gpui_kit::Hsla, gpui_kit::Pixels, UiColors),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if store_media.len() <= 1 {
+            return None;
+        }
+        let active_url = if is_hidden {
+            None
+        } else {
+            override_val
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .or_else(|| store_media.first().map(String::as_str))
+        };
+        let thumb_px = physical_width(Rems(3.0), window);
+        let row = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .flex_wrap()
+            .children(
+                store_media
+                    .iter()
+                    .take(4)
+                    .enumerate()
+                    .filter_map(|(ix, url)| {
+                        let single = std::slice::from_ref(url);
+                        let img = physical_art_img(single, thumb_px, cx)?;
+                        let selected = active_url == Some(url.as_str());
+                        let next_override = (ix > 0).then(|| url.clone());
+                        Some(
+                            div()
+                                .id(SharedString::from(format!("art-media-variant-{ix}")))
+                                .w(rems(3.0))
+                                .h(rems(3.0))
+                                .p_1()
+                                .rounded(radius)
+                                .bg(stage_bg)
+                                .border_1()
+                                .border_color(if selected { c.info } else { c.hairline })
+                                .cursor_pointer()
+                                .hover(|s| s.border_color(c.info))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(img.size_full().object_fit(ObjectFit::Contain))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_art_media(next_override.clone(), cx);
+                                })),
+                        )
+                    }),
+            );
+        Some(row.into_any_element())
     }
 }

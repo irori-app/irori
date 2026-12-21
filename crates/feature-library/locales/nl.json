@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Gestopt · Geen afbeeldingen toegevoegd.",
   "library.bulk.art.stopped_one": "Gestopt · Afbeeldingen toegevoegd aan 1 van {total} gecontroleerde.",
   "library.bulk.art.stopped_other": "Gestopt · Afbeeldingen toegevoegd aan {filled} van {total} gecontroleerde.",
-  "library.sideload.match_toggle_tip": "Ingevulde details bekijken of bewerken"
+  "library.sideload.match_toggle_tip": "Ingevulde details bekijken of bewerken",
+  "library.folder.download_launchbox": "Download LaunchBox-afbeeldingen & details (~110 MB) voor hoesjes, logo’s en cartridges"
 }

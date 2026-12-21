@@ -948,6 +948,7 @@
   "library.folder.choose_program": "Start with another program",
   "library.folder.find_art": "Find cover art online (PCGamingWiki and Steam)",
   "library.folder.watch_roms": "Keep watching this folder for new console games",
+  "library.folder.download_launchbox": "Download LaunchBox artwork & details (~110 MB) for covers, logos, and cartridges",
   "library.folder.change_art": "Click to change artwork",
   "library.folder.skipped_hint": "Installers, uninstallers, redistributables and crash handlers aren’t listed. You can change a game’s program later with Edit.",
   "library.folder.add_one": "Add 1 game",

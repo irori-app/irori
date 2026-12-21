@@ -362,7 +362,7 @@ impl Covers {
         };
         LaunchBoxArt {
             cover: launchbox::best(&game.boxes, tags).map(BoxArt::url),
-            logo: game.logo_url(),
+            logo: launchbox::best_logo(&game.logos, game.logo.as_deref(), tags),
             fanart: game.fanart_url(),
             media: launchbox::rank_physical(&game.media, tags),
         }
@@ -572,6 +572,7 @@ mod tests {
                     reconstructed: false,
                 }],
                 logo: None,
+                logos: Vec::new(),
                 fanart: None,
                 media: Vec::new(),
             }],

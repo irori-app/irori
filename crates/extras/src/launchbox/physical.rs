@@ -25,7 +25,9 @@ pub enum PhysicalMedium {
 pub enum PhysicalKind {
     CartFront,
     Cart3D,
+    FanartCartFront,
     Disc,
+    FanartDisc,
 }
 
 impl PhysicalKind {
@@ -34,7 +36,9 @@ impl PhysicalKind {
         match image_type {
             "Cart - Front" => Some(Self::CartFront),
             "Cart - 3D" => Some(Self::Cart3D),
+            "Fanart - Cart - Front" => Some(Self::FanartCartFront),
             "Disc" => Some(Self::Disc),
+            "Fanart - Disc" => Some(Self::FanartDisc),
             _ => None,
         }
     }
@@ -43,7 +47,9 @@ impl PhysicalKind {
         match self {
             Self::CartFront => 0,
             Self::Cart3D => 1,
+            Self::FanartCartFront => 2,
             Self::Disc => 0,
+            Self::FanartDisc => 1,
         }
     }
 }
@@ -67,8 +73,12 @@ impl PhysicalArt {
     }
 }
 
-const CART_KINDS: &[PhysicalKind] = &[PhysicalKind::CartFront, PhysicalKind::Cart3D];
-const DISC_KINDS: &[PhysicalKind] = &[PhysicalKind::Disc];
+const CART_KINDS: &[PhysicalKind] = &[
+    PhysicalKind::CartFront,
+    PhysicalKind::Cart3D,
+    PhysicalKind::FanartCartFront,
+];
+const DISC_KINDS: &[PhysicalKind] = &[PhysicalKind::Disc, PhysicalKind::FanartDisc];
 
 /// Physical media kinds that match `lb_platform`'s real hardware medium.
 /// Platforms without physical console cartridges or discs (PC, arcade, home
@@ -256,23 +266,31 @@ mod tests {
     fn platform_medium_separates_cartridge_disc_and_computer() {
         assert_eq!(
             physical_kinds_for_platform("Super Nintendo Entertainment System"),
-            &[PhysicalKind::CartFront, PhysicalKind::Cart3D]
+            &[
+                PhysicalKind::CartFront,
+                PhysicalKind::Cart3D,
+                PhysicalKind::FanartCartFront
+            ]
         );
         assert_eq!(
             physical_kinds_for_platform("Atari Jaguar"),
-            &[PhysicalKind::CartFront, PhysicalKind::Cart3D]
+            &[
+                PhysicalKind::CartFront,
+                PhysicalKind::Cart3D,
+                PhysicalKind::FanartCartFront
+            ]
         );
         assert_eq!(
             physical_kinds_for_platform("Atari Jaguar CD"),
-            &[PhysicalKind::Disc]
+            &[PhysicalKind::Disc, PhysicalKind::FanartDisc]
         );
         assert_eq!(
             physical_kinds_for_platform("Sony Playstation 2"),
-            &[PhysicalKind::Disc]
+            &[PhysicalKind::Disc, PhysicalKind::FanartDisc]
         );
         assert_eq!(
             physical_kinds_for_platform("Nintendo Famicom Disk System"),
-            &[PhysicalKind::Disc]
+            &[PhysicalKind::Disc, PhysicalKind::FanartDisc]
         );
         assert!(physical_kinds_for_platform("Windows").is_empty());
         assert!(physical_kinds_for_platform("Arcade").is_empty());

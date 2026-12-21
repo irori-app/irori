@@ -19,7 +19,10 @@ use quick_xml::events::Event;
 use irori_core::{GameMode, game_mode};
 
 use super::physical::{may_have_alpha, push_physical_image};
-use super::{BoxArt, LaunchBoxDetails, LaunchBoxGame, PhysicalArt, PhysicalKind, SystemIndex};
+use super::{
+    BoxArt, LaunchBoxDetails, LaunchBoxGame, LogoArt, PhysicalArt, PhysicalKind, SystemIndex,
+    rank_logos,
+};
 
 /// The longest field value kept; longer names and file names are dropped.
 pub(super) const MAX_FIELD: usize = 512;
@@ -358,12 +361,26 @@ fn add_alternate(game: &mut LaunchBoxGame, name: String) {
     }
 }
 
-fn push_extra_image(kept: &mut Kept, kind: ExtraImageKind, file: String) -> bool {
+fn push_extra_image(
+    kept: &mut Kept,
+    kind: ExtraImageKind,
+    file: String,
+    region: Option<String>,
+) -> bool {
     let mut added = false;
     match kind {
         ExtraImageKind::Logo => {
-            if kept.game.logo.is_none() {
-                kept.game.logo = Some(file.clone());
+            if kept.game.logos.len() < MAX_ART_PER_GAME
+                && !kept
+                    .game
+                    .logos
+                    .iter()
+                    .any(|l| l.file.eq_ignore_ascii_case(&file))
+            {
+                kept.game.logos.push(LogoArt {
+                    file: file.clone(),
+                    region,
+                });
                 added = true;
             }
             if kept.details.logos.len() < MAX_ART_PER_GAME && !kept.details.logos.contains(&file) {
@@ -411,7 +428,7 @@ struct Accumulator {
     elsewhere: HashSet<u32>,
     early_boxes: Vec<(u32, BoxArt)>,
     early_media: Vec<(u32, PhysicalArt)>,
-    early_extra_images: Vec<(u32, ExtraImageKind, String)>,
+    early_extra_images: Vec<(u32, ExtraImageKind, String, Option<String>)>,
     early_names: Vec<(u32, String)>,
     boxes: usize,
     media: usize,
@@ -466,6 +483,7 @@ impl Accumulator {
                             alternate: Vec::new(),
                             boxes: Vec::new(),
                             logo: None,
+                            logos: Vec::new(),
                             fanart: None,
                             media: Vec::new(),
                         },
@@ -503,10 +521,15 @@ impl Accumulator {
                     self.boxes += 1;
                 }
             }
-            CLEAR_LOGO => self.record_extra_image(id, ExtraImageKind::Logo, record.file),
-            FANART_BG => self.record_extra_image(id, ExtraImageKind::Fanart, record.file),
+            CLEAR_LOGO => self.record_extra_image(
+                id,
+                ExtraImageKind::Logo,
+                record.file,
+                Some(record.region).filter(|r| !r.is_empty()),
+            ),
+            FANART_BG => self.record_extra_image(id, ExtraImageKind::Fanart, record.file, None),
             SHOT_GAMEPLAY | SHOT_TITLE => {
-                self.record_extra_image(id, ExtraImageKind::Screenshot, record.file)
+                self.record_extra_image(id, ExtraImageKind::Screenshot, record.file, None)
             }
             other => {
                 if let Some(kind) = PhysicalKind::from_xml(other)
@@ -531,16 +554,22 @@ impl Accumulator {
         }
     }
 
-    fn record_extra_image(&mut self, id: u32, kind: ExtraImageKind, file: String) {
+    fn record_extra_image(
+        &mut self,
+        id: u32,
+        kind: ExtraImageKind,
+        file: String,
+        region: Option<String>,
+    ) {
         if self.extra_images >= MAX_EXTRA_IMAGES {
             return;
         }
         if let Some(kept) = self.games.get_mut(&id) {
-            if push_extra_image(kept, kind, file) {
+            if push_extra_image(kept, kind, file, region) {
                 self.extra_images += 1;
             }
         } else {
-            self.early_extra_images.push((id, kind, file));
+            self.early_extra_images.push((id, kind, file, region));
             self.extra_images += 1;
         }
     }
@@ -561,9 +590,9 @@ impl Accumulator {
                 push_physical_image(&kept.platform, &mut kept.game.media, art);
             }
         }
-        for (id, kind, file) in self.early_extra_images {
+        for (id, kind, file, region) in self.early_extra_images {
             if let Some(kept) = self.games.get_mut(&id) {
-                push_extra_image(kept, kind, file);
+                push_extra_image(kept, kind, file, region);
             }
         }
         for (id, name) in self.early_names {
@@ -574,11 +603,21 @@ impl Accumulator {
 
         let mut out: BTreeMap<String, SystemIndex> = BTreeMap::new();
         let mut details = Vec::new();
-        for kept in self.games.into_values() {
+        for mut kept in self.games.into_values() {
+            if !kept.game.logos.is_empty() {
+                kept.game.logo = rank_logos(&kept.game.logos, &[])
+                    .first()
+                    .map(|l| l.file.clone());
+            }
             if !kept.details.is_empty() {
                 details.push(kept.details);
             }
-            if kept.game.boxes.is_empty() {
+            if kept.game.boxes.is_empty()
+                && kept.game.logos.is_empty()
+                && kept.game.logo.is_none()
+                && kept.game.fanart.is_none()
+                && kept.game.media.is_empty()
+            {
                 continue;
             }
             out.entry(systems[kept.system].clone())
@@ -630,167 +669,4 @@ impl<R: Read> Read for BoundedRuns<R> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    pub(crate) const FIXTURE: &str = r#"<?xml version="1.0" standalone="yes"?>
-<LaunchBox>
-  <Game>
-    <Name>Super Mario Bros. 3</Name>
-    <Overview>Bowser &amp; his children are back.</Overview>
-    <DatabaseID>10</DatabaseID>
-    <Platform>Nintendo Entertainment System</Platform>
-    <Genres />
-  </Game>
-  <Game>
-    <Name>Sonic &amp; Knuckles</Name>
-    <DatabaseID>20</DatabaseID>
-    <Platform>Sega Genesis</Platform>
-  </Game>
-  <Game>
-    <Name>Halo: Combat Evolved</Name>
-    <DatabaseID>1</DatabaseID>
-    <Platform>Windows</Platform>
-  </Game>
-  <Game>
-    <Name>Boxless</Name>
-    <DatabaseID>30</DatabaseID>
-    <Platform>Nintendo Entertainment System</Platform>
-  </Game>
-  <Platform><Name>Nintendo Entertainment System</Name></Platform>
-  <GameAlternateName>
-    <AlternateName>Super Mario Bros. 3 (Famicom)</AlternateName>
-    <DatabaseID>10</DatabaseID>
-    <Region>Japan</Region>
-  </GameAlternateName>
-  <GameAlternateName>
-    <AlternateName>Halo 1</AlternateName>
-    <DatabaseID>1</DatabaseID>
-  </GameAlternateName>
-  <GameImage>
-    <DatabaseID>10</DatabaseID>
-    <FileName>aaaa-1111.jpg</FileName>
-    <Type>Box - Front</Type>
-    <Region>North America</Region>
-    <CRC32>1</CRC32>
-  </GameImage>
-  <GameImage>
-    <DatabaseID>10</DatabaseID>
-    <FileName>bbbb-2222.png</FileName>
-    <Type>Box - Front</Type>
-    <Region>Japan</Region>
-  </GameImage>
-  <GameImage>
-    <DatabaseID>10</DatabaseID>
-    <FileName>cccc-3333.png</FileName>
-    <Type>Box - Front - Reconstructed</Type>
-  </GameImage>
-  <GameImage>
-    <DatabaseID>10</DatabaseID>
-    <FileName>dddd-4444.png</FileName>
-    <Type>Screenshot - Gameplay</Type>
-  </GameImage>
-  <GameImage>
-    <DatabaseID>10</DatabaseID>
-    <FileName>../escape.png</FileName>
-    <Type>Box - Front</Type>
-  </GameImage>
-  <GameImage>
-    <DatabaseID>20</DatabaseID>
-    <FileName>eeee-5555.jpg</FileName>
-    <Type>Box - Front</Type>
-    <Region>Europe</Region>
-  </GameImage>
-  <GameImage>
-    <DatabaseID>1</DatabaseID>
-    <FileName>ffff-6666.jpg</FileName>
-    <Type>Box - Front</Type>
-  </GameImage>
-</LaunchBox>"#;
-
-    pub(crate) fn platforms() -> HashMap<String, String> {
-        [
-            ("Nintendo Entertainment System", "nes"),
-            ("Nintendo Famicom Disk System", "nes"),
-            ("Sega Genesis", "genesis"),
-        ]
-        .into_iter()
-        .map(|(p, s)| (p.to_string(), s.to_string()))
-        .collect()
-    }
-
-    #[test]
-    fn keeps_front_boxes_of_the_named_platforms() {
-        let out = read(FIXTURE.as_bytes(), &platforms()).unwrap();
-        assert_eq!(out.keys().collect::<Vec<_>>(), ["genesis", "nes"]);
-
-        let nes = &out["nes"].games;
-        // "Boxless" has no box and Halo is on a platform nobody asked for.
-        assert_eq!(nes.len(), 1);
-        let smb3 = &nes[0];
-        assert_eq!(smb3.id, 10);
-        assert_eq!(smb3.name, "Super Mario Bros. 3");
-        assert_eq!(smb3.alternate, ["Super Mario Bros. 3 (Famicom)"]);
-        let files: Vec<&str> = smb3.boxes.iter().map(|b| b.file.as_str()).collect();
-        // The screenshot and the file name with a path are left out.
-        assert_eq!(files, ["aaaa-1111.jpg", "bbbb-2222.png", "cccc-3333.png"]);
-        assert_eq!(smb3.boxes[0].region.as_deref(), Some("North America"));
-        assert!(!smb3.boxes[0].reconstructed);
-        assert_eq!(smb3.boxes[2].region, None);
-        assert!(smb3.boxes[2].reconstructed);
-
-        // Entities are read.
-        assert_eq!(out["genesis"].games[0].name, "Sonic & Knuckles");
-    }
-
-    #[test]
-    fn images_listed_before_their_game_still_join_it() {
-        let xml = r#"<LaunchBox>
-  <GameImage><DatabaseID>7</DatabaseID><FileName>x.png</FileName><Type>Box - Front</Type></GameImage>
-  <GameAlternateName><AlternateName>Rockman</AlternateName><DatabaseID>7</DatabaseID></GameAlternateName>
-  <Game><Name>Mega Man</Name><DatabaseID>7</DatabaseID><Platform>Nintendo Famicom Disk System</Platform></Game>
-</LaunchBox>"#;
-        let out = read(xml.as_bytes(), &platforms()).unwrap();
-        let game = &out["nes"].games[0];
-        assert_eq!(game.boxes.len(), 1);
-        assert_eq!(game.alternate, ["Rockman"]);
-    }
-
-    #[test]
-    fn cut_fields_are_dropped() {
-        let long = "A".repeat(MAX_FIELD + 10);
-        let xml = format!(
-            "<LaunchBox><Game><Name>{long}</Name><DatabaseID>1</DatabaseID>\
-             <Platform>Sega Genesis</Platform></Game>\
-             <GameImage><DatabaseID>1</DatabaseID><FileName>a.png</FileName>\
-             <Type>Box - Front</Type></GameImage></LaunchBox>"
-        );
-        let out = read(xml.as_bytes(), &platforms()).unwrap();
-        assert!(out.is_empty());
-    }
-
-    #[test]
-    fn a_text_without_end_stops_the_read() {
-        let mut xml = String::from("<LaunchBox><Game><Overview>");
-        xml.push_str(&"x".repeat(MAX_TEXT_RUN + 1));
-        xml.push_str("</Overview></Game></LaunchBox>");
-        let err = read(xml.as_bytes(), &platforms()).unwrap_err();
-        assert!(format!("{err:#}").contains("far too long"), "{err:#}");
-    }
-
-    #[test]
-    fn bounded_runs_count_across_reads() {
-        let data = b"<a>xxxx<b>yy";
-        let mut r = BoundedRuns::new(io::BufReader::with_capacity(3, &data[..]));
-        let mut out = Vec::new();
-        r.read_to_end(&mut out).unwrap();
-        assert_eq!(out, data);
-        // "b>yy" since the last `<`.
-        assert_eq!(r.run, 4);
-    }
-
-    #[test]
-    fn broken_xml_is_an_error() {
-        assert!(read("<LaunchBox><Game></LaunchBox>".as_bytes(), &platforms()).is_err());
-    }
-}
+pub(crate) mod tests;

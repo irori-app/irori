@@ -307,6 +307,12 @@ async fn physical_media_parses_by_platform_and_forced_refresh_upgrades_legacy_in
   </GameImage>
   <GameImage>
     <DatabaseID>10</DatabaseID>
+    <FileName>cart-fanart.png</FileName>
+    <Type>Fanart - Cart - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
     <FileName>cart-opaque.jpg</FileName>
     <Type>Cart - Front</Type>
     <Region>North America</Region>
@@ -389,6 +395,7 @@ async fn physical_media_parses_by_platform_and_forced_refresh_upgrades_legacy_in
         [
             "https://images.launchbox-app.com/cart-us.png",
             "https://images.launchbox-app.com/cart-3d.webp",
+            "https://images.launchbox-app.com/cart-fanart.png",
             "https://images.launchbox-app.com/early-cart.png",
         ]
     );
