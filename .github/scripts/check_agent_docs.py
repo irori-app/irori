@@ -76,6 +76,7 @@ REQUIRED_DOCS = (
     "SECURITY.md",
     "THIRD-PARTY-NOTICES.md",
     "docs/ARCHITECTURE.md",
+    "docs/EXTENSIONS.md",
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
@@ -90,6 +91,7 @@ NORMATIVE_PATH_DOCS = (
     "SECURITY.md",
     "THIRD-PARTY-NOTICES.md",
     "docs/ARCHITECTURE.md",
+    "docs/EXTENSIONS.md",
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",
@@ -108,6 +110,7 @@ OPTIONAL_LINK_DOCS = (
 
 APPROVED_DOCS_MD = frozenset({
     "docs/ARCHITECTURE.md",
+    "docs/EXTENSIONS.md",
     "docs/FEATURE_MAP.md",
     "docs/RELEASING.md",
     "docs/BENCHMARKS.md",

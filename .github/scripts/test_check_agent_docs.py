@@ -128,6 +128,10 @@ def _build_minimal_valid_repo(root: Path) -> None:
         + "\n",
     )
     _write(
+        root / "docs/EXTENSIONS.md",
+        "# Extensions\n\nSee [Architecture](ARCHITECTURE.md) and `crates/alpha/src/lib.rs`.\n",
+    )
+    _write(
         root / "docs/FEATURE_MAP.md",
         "# Feature Map\n\nSee [Architecture](ARCHITECTURE.md) and `crates/alpha/src/lib.rs`.\n",
     )

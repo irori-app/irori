@@ -1,0 +1,207 @@
+# Extensions and Declarative Packs Architecture
+
+Normative architecture specification and contract for two complementary extensibility surfaces in Irori:
+
+1. Unified declarative Theme and Layout Packs (zero executable code, safe on first boot, covering both Desktop and Big Picture).
+2. Out-of-process functional extensions hosted by a standalone `irori-ext-host` QuickJS worker binary (zero idle CPU and zero RAM when unused, capability-gated, rendering declarative UI through `crates/ui-kit` without exposing GPUI).
+
+All workspace invariants, dependency layer rules, and verification commands live in [AGENTS.md](../AGENTS.md). External network policy and trust boundaries live in [SECURITY.md](../SECURITY.md).
+
+## 1. Design Principles
+
+Every extensibility mechanism in Irori obeys five hard constraints:
+
+- Zero overhead when unused: users who install no packs or extensions pay zero extra background processes, zero idle CPU, and zero extra resident memory.
+- GPUI stays strictly internal: neither declarative packs nor functional extensions ever link GPUI, load native dynamic libraries into `irori`, or inject arbitrary CSS/HTML/WebViews into the main window.
+- Strict process and filesystem isolation: untrusted pack archives pass through `crates/core/src/archive_guard.rs` and `crates/core/src/fs_guard.rs`, and untrusted scripts run out-of-process in an isolated QuickJS runtime.
+- Explicit typed consent before privilege escalation: capabilities follow the plain-language approval model established in `crates/scripts/src/consent.rs` and remain auditable against [SECURITY.md](../SECURITY.md).
+- Guaranteed recovery: a broken theme pack or crashing extension can never lock the user out of Irori.
+
+## 2. Unified Declarative Theme and Layout Packs
+
+Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/appearance.rs`) and Big Picture themes (`crates/feature-bigpicture/src/theme/mod.rs` and `crates/feature-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
+
+### 2.1 Package Layout and Manifest (`manifest_version: 1`)
+
+A pack is a `.irori-pack.zip` archive (or unpacked directory during local authoring) with a strict root `manifest.json` and optional declarative assets:
+
+```json
+{
+  "manifest_version": 1,
+  "id": "community.midnight-shelf",
+  "name": "Midnight Shelf",
+  "version": "1.0.0",
+  "author": "Example Author",
+  "license": "MIT",
+  "targets": ["desktop", "bigpicture"],
+  "desktop": {
+    "palette": "desktop/palette.json",
+    "layout": {
+      "sidebar_style": "compact",
+      "card_density": "comfortable",
+      "hero_backdrop": "blurred",
+      "corner_radius_scale": 1.0,
+      "typography_scale": 1.0
+    }
+  },
+  "bigpicture": {
+    "theme": "bigpicture/theme.json",
+    "layout_preset": "shelf",
+    "carousel_density": "standard",
+    "spotlight_height": "medium"
+  },
+  "assets": {
+    "preview": "media/preview.webp",
+    "fonts": []
+  }
+}
+```
+
+Validation rules enforced before installation or activation:
+
+- Archive extraction must pass `crates/core/src/archive_guard.rs` (no path traversal, no symlinks, bounded entry count, bounded decompressed bytes).
+- Pack filesystem writes must stay confined under Irori's managed packs directory via `crates/core/src/fs_guard.rs`.
+- Total uncompressed pack size is capped at 16 MiB, single image assets at 4 MiB, and `manifest.json` at 256 KiB.
+- Every color pair in `desktop.palette` and `bigpicture.theme` must pass the WCAG contrast floor enforced by `crates/ui/src/theme.rs` and `crates/ui-kit/src/style.rs`; failing foreground/background pairs are auto-adjusted or rejected with a plain-language diagnostic.
+- Unknown JSON keys are ignored with a warning so forward-compatible fields never break older Irori releases; unknown `manifest_version` values are rejected cleanly.
+
+### 2.2 Install Flow and Deep Links
+
+Packs install either from a local `.irori-pack.zip` file or via an `irori://addon/...` deep link routed through `crates/irori/src/cli.rs` (registered in [docs/FEATURE_MAP.md](FEATURE_MAP.md) when implemented):
+
+1. Irori downloads or reads the pack into a staging directory, validates the archive and manifest off the UI thread, and checks contrast and asset caps.
+2. A plain-language preview modal shows pack metadata (name, author, license, affected surfaces: Desktop and/or Big Picture) and renders a live palette swatch before any files move into the active packs directory.
+3. Activation applies immediately without restarting Irori and persists the pack ID in user appearance settings.
+
+### 2.3 Boot Sentinel and `--safe-mode` Recovery
+
+Every startup that activates a non-builtin pack or extension writes a short-lived boot sentinel before building the main window and clears it once the first frame finishes rendering:
+
+```mermaid
+flowchart TD
+    Start["irori startup (crates/irori/src/main.rs)"] --> Flag{"--safe-mode flag set?"}
+    Flag -- "yes" --> Safe["Skip user packs and extensions"]
+    Flag -- "no" --> Sentinel{"Previous boot sentinel still present?"}
+    Sentinel -- "yes" --> Fallback["Disable user packs/extensions and notify user"]
+    Sentinel -- "no" --> Write["Write boot sentinel"]
+    Write --> Load["Apply active pack and start extensions if enabled"]
+    Load --> Render["First frame rendered"]
+    Render --> Clear["Clear boot sentinel"]
+    Safe --> Render
+    Fallback --> Render
+```
+
+- `--safe-mode` in `crates/irori/src/cli.rs` forces builtin default theme/layout and suppresses `irori-ext-host` spawning for the entire session without deleting user data.
+- If Irori crashes or is terminated before the first frame clears the sentinel, the next launch enters safe recovery automatically, reverts to the default theme, disables the suspected pack or extension, and offers a one-click re-enable or inspect action.
+
+## 3. Out-of-Process Functional Extensions (`irori-ext-host`)
+
+Functional extensions run JavaScript/TypeScript bundles inside a dedicated, standalone Layer 5 helper binary named `irori-ext-host` embedding QuickJS (zero `gpui` or `gpui-kit` dependencies, mirroring the out-of-process isolation pattern already used by `crates/sign-in` on Linux).
+
+### 3.1 Process Lifecycle and Isolation
+
+```mermaid
+sequenceDiagram
+    participant UI as GPUI Views (crates/ui + crates/feature-*)
+    participant Services as Backend (crates/services)
+    participant Host as irori-ext-host (QuickJS worker)
+    participant ExtA as Extension Context A
+    participant ExtB as Extension Context B
+
+    Note over Services,Host: Not spawned when zero extensions are enabled (0 CPU, 0 RAM)
+    Services->>Host: Spawn on demand via stdio pipes
+    Services->>Host: JSON-RPC 2.0 load_extension(manifest, bundle, grants)
+    Host->>ExtA: Create isolated QuickJS Runtime + Context (mem + timeout caps)
+    Host->>ExtB: Create isolated QuickJS Runtime + Context (mem + timeout caps)
+    UI->>Services: Request slot render or metadata hook (irori_ui::run)
+    Services->>Host: JSON-RPC 2.0 hook.invoke(ext_id, hook, payload)
+    Host->>ExtA: Execute with deadline watchdog
+    ExtA-->>Host: Declarative UI tree or typed hook result
+    Host-->>Services: JSON-RPC 2.0 response
+    Services-->>UI: Validate schema and render natively with crates/ui-kit
+```
+
+Operational invariants for `irori-ext-host`:
+
+- Lazy spawn: `crates/services/src/lib.rs` spawns `irori-ext-host` only when at least one extension is installed and enabled. Disabling the last extension terminates the helper cleanly.
+- Transport: length-prefixed JSON-RPC 2.0 frames over private `stdin`/`stdout` pipes (no TCP listener, no local HTTP server, no ambient socket exposure).
+- Per-extension QuickJS isolation: each extension runs in its own QuickJS runtime and context with no shared globals, no ambient filesystem access, no raw subprocess execution, and no direct socket primitives.
+- Resource caps and watchdogs: each QuickJS runtime enforces a strict memory ceiling (default 32 MiB per extension), stack limit, and per-invocation interrupt deadline (default 150 ms for UI slot renders, 5 s for background metadata or sync hooks).
+- Crash kill-switch: if an extension triggers repeated timeouts or causes `irori-ext-host` to exit abnormally three times within 60 seconds, Irori automatically disables the offending extension, keeps the rest of the application running, and surfaces a non-blocking notification with a one-click reset.
+- Out-of-process logging: `stderr` from `irori-ext-host` is captured into bounded per-extension log buffers via `crates/core/src/log_cap.rs` so noisy scripts cannot bloat launcher logs.
+
+### 3.2 Capability Manifest and Consent Model
+
+Every functional extension ships an `extension.json` manifest declaring its exact API version, entrypoints, and requested permissions:
+
+```json
+{
+  "manifest_version": 1,
+  "id": "community.hltb-shelf",
+  "name": "Completionist Shelf",
+  "version": "0.1.0",
+  "api_version": "1",
+  "entry": "dist/index.js",
+  "permissions": {
+    "hosts": ["https://api.example.org"],
+    "library_read": true,
+    "metadata_write": false,
+    "pre_launch_hook": false,
+    "ui_slots": ["game_card_badge", "game_page_section", "bigpicture_shelf"]
+  }
+}
+```
+
+Permission enforcement rules:
+
+- Default deny: every permission defaults to `false` or empty (`[]`). Host functions refuse any call whose capability was not granted in the approved manifest.
+- Network mediation: extensions never open sockets directly. All outbound HTTP requests pass through a host RPC (`net.fetch`) routed through `crates/core/src/http.rs` in `irori-services`, enforcing exact scheme (`https` only) and host allowlist matching against `permissions.hosts`, obeying Irori's offline mode, and stripping ambient cookies/credentials.
+- Consent UX: installing or upgrading an extension whose permissions expand presents a typed consent summary modeled directly on `crates/scripts/src/consent.rs`, listing every host and write/hook capability in plain language before the user approves with one click.
+- Auditability: bundled or first-party curated extensions must align with the host transparency rules in [SECURITY.md](../SECURITY.md); third-party extensions display their exact declared host allowlist in the Extensions settings screen and can be revoked at any time.
+
+### 3.3 Extension Points on Decoupled Boundaries
+
+Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
+
+#### Data Hooks
+
+| Hook | Required permission | Description |
+| --- | --- | --- |
+| `metadata.resolve` | `library_read` (+ `hosts` if remote) | Supplies supplemental tags, scores, completion estimates, or descriptions for a game ID |
+| `artwork.search` | `hosts` | Returns candidate cover, hero, or logo URLs for the artwork picker |
+| `feed.items` | `hosts` | Contributes items to Deals or News feeds with attribution badges |
+| `collection.filter` | `library_read` | Computes dynamic smart-collection membership over read-only library snapshots |
+| `store.adapter` | `hosts` + `metadata_write` | Implements a read/sync/launch bridge registered alongside native stores as a `DynStore` |
+| `launch.before` | `pre_launch_hook` | Inspects launch context and proposes bounded env var additions or warnings (cannot rewrite executable path without explicit user consent) |
+
+#### Declarative UI Slots (`irori-ui-kit` Component Tree)
+
+Extensions never construct GPUI elements directly. Instead, UI slot hooks return a small versioned JSON component tree (depth-capped and node-count-capped) that Irori validates and maps directly onto native primitives in `crates/ui-kit/src/components/`:
+
+| Slot | Host surface | Allowed node primitives |
+| --- | --- | --- |
+| `game_card_badge` | Library grid/list card overlay | `badge`, `icon`, `text` (max 1 badge per extension) |
+| `game_page_section` | Game detail page (`crates/feature-game`) | `card`, `row`, `column`, `heading`, `text`, `badge`, `metric`, `progress`, `button`, `link` |
+| `sidebar_page` | Standalone extension page registered in navigation | `card`, `row`, `column`, `grid`, `heading`, `text`, `badge`, `input`, `toggle`, `button`, `list` |
+| `bigpicture_shelf` | Big Picture home rail (`crates/feature-bigpicture/src/layout/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
+
+Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over JSON-RPC (`ui.action`) to the owning extension, which returns updated declarative state. Every rendered widget inherits the active Irori theme, contrast guarantees, keyboard focus zones (`crates/ui-kit/src/focus_zones.rs`), and gamepad navigation automatically.
+
+## 4. Phased Delivery Roadmap
+
+### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode`
+
+- Add `manifest_version: 1` pack loader, contrast validator, archive/fs guards, and unified Desktop + Big Picture token mapper in `crates/ui` and `crates/feature-bigpicture`.
+- Add boot sentinel and `--safe-mode` flag in `crates/irori/src/cli.rs` and `crates/irori/src/main.rs`.
+- Add `irori://addon/...` preview and install dialog with zero external runtime dependencies.
+
+### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots)
+
+- Add the standalone `irori-ext-host` binary crate (Layer 5, zero `gpui` deps) embedding QuickJS behind length-prefixed JSON-RPC 2.0 stdio transport.
+- Implement lazy process supervision, per-extension memory/timeout limits, and the crash kill-switch in `crates/services`.
+- Enable read-only hooks (`metadata.resolve`, `artwork.search`, `collection.filter`) and declarative `irori-ui-kit` rendering for `game_card_badge`, `game_page_section`, and `bigpicture_shelf`.
+
+### Step C: Curated Index, Capability-Gated Writes, and Extension `DynStore` Bridges
+
+- Publish a signed, curated community pack/extension index repository (`irori-addons`) with automated manifest and contrast checks in CI.
+- Enable consent-gated `metadata_write`, `pre_launch_hook`, `sidebar_page`, and `store.adapter` (`DynStore` bridge) hooks with per-permission revocation in Settings.
