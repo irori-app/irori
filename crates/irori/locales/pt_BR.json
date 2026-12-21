@@ -37,6 +37,7 @@
   "shell.palette.update_terminal": "Atualizar o Irori {version} no terminal",
   "shell.palette.install_update_keywords": "atualização atualizar nova versão instalar reiniciar update",
   "shell.search.placeholder": "Pesquisar jogos, configurações e comandos…",
+  "shell.search.short": "Ir para jogo ou comando...",
   "shell.offline": "Offline",
   "shell.offline.tooltip": "Você está offline. Jogos instalados que suportam isso ainda iniciam.",
   "shell.working_offline": "Trabalhando offline",
