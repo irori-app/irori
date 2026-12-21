@@ -13,7 +13,7 @@ pub mod state;
 pub mod sync;
 
 #[cfg(test)]
-mod nested_file_tests;
+mod folder_rom_tests;
 #[cfg(test)]
 mod platform_options_tests;
 #[cfg(test)]
@@ -60,10 +60,6 @@ pub struct RommMeta {
     pub remote_size_bytes: u64,
     #[serde(default)]
     pub multi: bool,
-    /// RomM keeps this single-file ROM inside a folder, so `fs_name` is the
-    /// folder's name and the real file name comes from `GET /api/roms/{id}`.
-    #[serde(default)]
-    pub nested_single: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
