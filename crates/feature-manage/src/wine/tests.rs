@@ -61,13 +61,17 @@ fn draw(vcx: &mut VisualTestContext) {
 }
 
 fn wait_for_setting(vcx: &mut VisualTestContext, check: impl Fn(&irori_core::AppSettings) -> bool) {
-    for _ in 0..80 {
+    for _ in 0..300 {
         vcx.run_until_parked();
         if vcx.read(|cx| check(&models(cx).settings.read(cx).app)) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    assert!(
+        vcx.read(|cx| check(&models(cx).settings.read(cx).app)),
+        "setting did not update before timeout"
+    );
 }
 
 fn fake_managed(version: &str) -> Release {
@@ -621,12 +625,24 @@ fn wine_prefixes_and_options_switch_prefix_mode_between_per_game_and_shared(
     // Switch to Shared mode from the Prefixes top bar.
     click(&mut vcx, "prefixes-mode-shared");
     wait_for_setting(&mut vcx, |a| !a.game.wine_prefix.trim().is_empty());
-    // Clear the top-right confirmation toast before clicking the top-right Options tab.
+    // Clear the top-right confirmation toast and advance the test clock so its close
+    // transition finishes before clicking the top-right Options tab.
     vcx.update(|window, cx| window.clear_notifications(cx));
-    draw(&mut vcx);
+    for _ in 0..4 {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        draw(&mut vcx);
+        if vcx.update(|window, cx| window.notifications(cx).is_empty()) {
+            break;
+        }
+    }
+    assert!(
+        vcx.update(|window, cx| window.notifications(cx).is_empty()),
+        "confirmation toast dismissed before clicking Options tab"
+    );
 
     // Options tab shows the Prefixes card with Shared prefix input visible.
-    click(&mut vcx, "wine-tab-settings");
+    click_settled(&mut vcx, "wine-tab-settings");
     draw(&mut vcx);
     assert!(vcx.debug_bounds("wine-settings-content").is_some());
     assert!(vcx.debug_bounds("wine-options-prefix-mode").is_some());
