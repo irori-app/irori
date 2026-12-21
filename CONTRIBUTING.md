@@ -46,7 +46,7 @@ Irori is a lightweight, native Rust and GPUI game launcher for Linux, macOS, and
 | --- | --- |
 | Native Rust and GPUI screens with near-zero idle CPU and low memory usage. | Parallel UI toolkits or rewrites (Electron, Qt, Kirigami, or embedded web engines inside the main window). |
 | Store integrations, legitimate launcher importers, user-supplied direct or magnet downloads, and open preservation tools. | Piracy sources or indexers, cracks, DRM bypasses, or unauthorized game distribution. |
-| Focused, first-party features that work cleanly with keyboard, mouse, and gamepad. | General-purpose third-party plugin runtimes. |
+| Focused, first-party features, declarative theme/layout packs, and planned out-of-process extensions ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)). | Unsandboxed in-process script runtimes or native dynamic plugins loaded into `irori`. |
 | Local-first privacy with transparent, opt-in integrations. | Telemetry, analytics SDKs, or automatic crash uploaders. |
 
 > [!TIP]
@@ -56,7 +56,7 @@ Irori is a lightweight, native Rust and GPUI game launcher for Linux, macOS, and
 
 To keep the workspace maintainable and binary size predictable over time:
 
-- New or secondary store integrations must be wired behind an optional Cargo feature in `crates/irori/Cargo.toml` and route feature-crate access through `irori-services` or `irori-core` instead of adding new dependencies from `crates/feature-*` to store or protocol crates (enforced by `.github/scripts/check_architecture.py`).
+- Store integrations (all 12 non-sideload stores) are wired behind optional Cargo features in `crates/irori/Cargo.toml` and route feature-crate access through `irori-services`, `irori-core`, or narrow capability ports in `crates/ui/src/store_ports/` (wired in `crates/irori/src/store_ports/`) instead of adding dependencies from `crates/feature-*` to store or protocol crates (enforced at zero by `.github/scripts/check_architecture.py`).
 - Vendored forks excluded from workspace lints (`crates/gpui-pre`, `crates/gpui-pre-linux`, `crates/gpui-pre-windows`, `crates/gpui-pre-wgpu`, `crates/gilrs`, `crates/gilrs-core`, and `crates/comet`) must document every local modification in their `PATCHES.md`, keep version parity with `Cargo.lock`, and drop local patches once an upstream release includes the fix.
 
 ## Local Setup
