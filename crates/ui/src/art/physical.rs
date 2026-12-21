@@ -4,17 +4,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::cache::BurstGuard;
+use super::scheduler::{ArtPriority, ArtScheduler, JobKey};
+use super::{Art, ArtStore, DECODES, art_store, bucket, digest, original};
+use crate::state::backend;
 use anyhow::Result;
 use gpui_kit::{App, Context, Img, SharedString, img};
 use irori_core::Paths;
 pub use irori_services::art_cache::physical::{
     validate_and_trim_cutout, validate_manual_physical_source,
 };
-use tokio::sync::Semaphore;
-
-use super::cache::BurstGuard;
-use super::{Art, ArtStore, DECODES, art_store, bucket, digest, original};
-use crate::state::backend;
 
 /// Maximum LaunchBox/override candidates walked per game.
 const MAX_CANDIDATES: usize = 4;
@@ -30,9 +29,10 @@ async fn produce_physical(
     url: &str,
     width: u32,
     out: PathBuf,
-    downloads: Arc<Semaphore>,
+    scheduler: ArtScheduler,
+    job_id: u64,
 ) -> Result<PathBuf> {
-    let source = original(url, &downloads).await?;
+    let source = original(url, &scheduler, job_id).await?;
     let _decode = DECODES.clone().acquire_owned().await?;
     irori_core::task::spawn_blocking(move || {
         irori_services::art_cache::physical::write_physical_cutout(&source, width, &out)?;
@@ -76,10 +76,15 @@ impl ArtStore {
                 return Art::Ready(p);
             }
             self.physical_pending.insert(key.clone());
-            let permits = self.downloads.clone();
+            let scheduler = self.scheduler.clone();
+            let job_id = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 0);
             let url_owned = url.clone();
-            let job = backend(cx)
-                .spawn(async move { produce_physical(&url_owned, width, thumb, permits).await });
+            let job = backend(cx).spawn(async move {
+                let res =
+                    produce_physical(&url_owned, width, thumb, scheduler.clone(), job_id).await;
+                scheduler.complete_without_download(job_id);
+                res
+            });
             let burst = BurstGuard::enter();
             cx.spawn(async move |this, cx| {
                 let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);

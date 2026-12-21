@@ -920,3 +920,89 @@ fn prepended_misses_in_new_frame_never_evict_still_visible_siblings(
         assert_eq!(cache.read(cx).len(), 3);
     });
 }
+
+#[gpui_kit::test]
+fn off_frame_loading_entries_are_cancelled_while_ready_entries_stay_warm(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{
+        Entity, IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let mk = |name: &str, rgb: [u8; 4]| -> Arc<Path> {
+        let p = dir.path().join(name);
+        image::RgbaImage::from_pixel(64, 64, image::Rgba(rgb))
+            .save(&p)
+            .unwrap();
+        Arc::from(p)
+    };
+    let ready_img = mk("ready.png", [20, 140, 220, 255]);
+    let scrolled_past = mk("scrolled-past.png", [220, 60, 40, 255]);
+    let landed = mk("landed.png", [40, 200, 90, 255]);
+
+    struct FastScrollView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for FastScrollView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let (view, vcx) = cx.add_window_view(|_, cx| FastScrollView {
+        cache: LruImageCache::with_budget(16, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+        paths: vec![ready_img.clone()],
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Paint `scrolled_past` so it enters `Loading`, then immediately paint the
+    // next frame with `landed` before background decoding completes.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![scrolled_past.clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![landed.clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        let c = cache.read(cx);
+        assert!(
+            c.is_ready(&Resource::Path(ready_img.clone())),
+            "previously decoded off-frame Ready image must stay warm within budget"
+        );
+        assert!(
+            c.is_ready(&Resource::Path(landed.clone())),
+            "currently visible landed image must finish decoding"
+        );
+        assert!(
+            !c.is_ready(&Resource::Path(scrolled_past.clone())),
+            "off-frame Loading image must be cancelled at paint-pass end"
+        );
+    });
+}

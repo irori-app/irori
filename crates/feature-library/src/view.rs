@@ -72,7 +72,7 @@ use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache};
 
 /// Decoded images kept by the library's image cache until the first layout
 /// sizes it to the viewport (see [`grid::cached_images`]).
-const IMAGE_CACHE_CAPACITY: usize = 48;
+const IMAGE_CACHE_CAPACITY: usize = 64;
 
 /// The library screen. Create one per window with [`LibraryView::new`] and
 /// render it for `Route::Library`. Emits [`LibraryEvent`]s for actions owned

@@ -21,9 +21,9 @@ use parking_lot::RwLock;
 
 /// Default decoded-BGRA budget for general-purpose image caches (16 MiB).
 pub const DEFAULT_IMAGE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
-/// Decoded-BGRA budget for the Library Grid / Focus view (24 MiB, holding ~2
-/// screens of 320 px covers so rapid scrolling never flashes or re-decodes).
-pub const GRID_IMAGE_BUDGET_BYTES: usize = 24 * 1024 * 1024;
+/// Decoded-BGRA budget for the Library Grid / Focus view (48 MiB, matching Big
+/// Picture's budget so wide/2x covers do not evict neighbors while scrolling).
+pub const GRID_IMAGE_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 /// Decoded-BGRA budget for Big Picture shelves and grid (48 MiB, holding two
 /// full shelves of 720 px wide 2x covers plus overscan without eviction churn).
 pub const BIG_PICTURE_IMAGE_BUDGET_BYTES: usize = 48 * 1024 * 1024;
@@ -300,6 +300,24 @@ impl LruImageCache {
         }
     }
 
+    /// Cancel still-decoding (`CacheSlot::Loading`) entries from prior frames
+    /// that scrolled off-screen so GPUI's background decode pool immediately
+    /// focuses on currently visible tiles while already-decoded `Ready` entries
+    /// stay warm in the LRU up to budget.
+    fn cancel_off_frame_loading(&mut self, cx: &mut App) {
+        let stale: Vec<u64> = self
+            .items
+            .iter()
+            .filter_map(|(&k, entry)| {
+                (entry.last_frame < self.frame_id && matches!(entry.slot, CacheSlot::Loading(_)))
+                    .then_some(k)
+            })
+            .collect();
+        for key in stale {
+            self.evict_key(key, None, cx);
+        }
+    }
+
     fn evict_excess(
         &mut self,
         protected: Option<u64>,
@@ -410,10 +428,12 @@ impl ImageCache for LruImageCache {
             // row) never evict still-visible siblings whose `last_frame` has
             // not been stamped for `current_frame` yet.
             cx.defer(move |cx| {
-                let _ = weak.update(cx, |cache, cx| {
+                weak.update(cx, |cache, cx| {
                     cache.in_paint_pass = false;
+                    cache.cancel_off_frame_loading(cx);
                     cache.evict_excess(None, None, cx);
-                });
+                })
+                .ok();
             });
         }
         let current_frame = self.frame_id;

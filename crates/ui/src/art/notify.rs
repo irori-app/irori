@@ -2,15 +2,13 @@
 //! the UI thread within a short wait, and a small copy fitted for the
 //! notification server.
 
+use anyhow::{Context as _, Result};
+use gpui_kit::{App, Task};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
-use gpui_kit::{App, Task};
-use tokio::sync::Semaphore;
-
+use super::scheduler::{ArtPriority, ArtScheduler, JobKey};
 use super::{bucket, digest, produce, thumb_path, try_art_store};
 
 /// Square side length used for fitted Linux desktop notification thumbnails.
@@ -44,10 +42,8 @@ pub(crate) fn notification_thumb(
     let url = url.to_owned();
     let width = bucket(width);
     irori_services::art_cache::note_used(&digest(&url));
-    let permits = try_art_store(cx).map_or_else(
-        || Arc::new(Semaphore::new(1)),
-        |s| s.read(cx).downloads.clone(),
-    );
+    let scheduler =
+        try_art_store(cx).map_or_else(|| ArtScheduler::new(1), |s| s.read(cx).scheduler.clone());
     let job = backend.spawn(async move {
         let work = async move {
             let thumb = thumb_path(&url, width, false);
@@ -75,7 +71,10 @@ pub(crate) fn notification_thumb(
                 return Some(ready);
             }
 
-            let thumb = match produce(&url, width, false, thumb, permits).await {
+            let job_id = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 0);
+            let produced = produce(&url, width, false, thumb, scheduler.clone(), job_id).await;
+            scheduler.complete_without_download(job_id);
+            let thumb = match produced {
                 Ok(path) => path,
                 Err(e) => {
                     tracing::debug!("notification art {url}: {e:#}");

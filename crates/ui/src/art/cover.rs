@@ -9,20 +9,24 @@
 //! container axes without upscaling.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use gpui_kit::{App, Context, SharedString};
-use tokio::sync::Semaphore;
 
 use super::cache::BurstGuard;
+use super::scheduler::{ArtPriority, ArtScheduler, JobKey, is_job_cancelled};
 use super::{
     Art, ArtKey, ArtStore, BUCKETS, DECODES, art_store, aspect_of, bucket, digest, local_path,
     original, original_path, produce, resize, thumb_path, try_passthrough,
 };
 use crate::state::backend;
+
+/// Settle delay before flushing newly discovered aspect ratios to disk.
+const ASPECT_SAVE_DELAY: Duration = Duration::from_secs(2);
 
 const LEGACY_STEAM_ASSETS_PREFIX: &str =
     "https://shared.cloudflare.steamstatic.com/store_item_assets/";
@@ -45,7 +49,7 @@ pub fn prefetch_cover(url: &str, box_w: u32, box_h: u32, keep_alpha: bool, cx: &
         return;
     }
     art_store(cx).update(cx, |s, cx| {
-        drop(s.get_cover(url, box_w, box_h, keep_alpha, cx));
+        drop(s.get_cover_with_priority(url, box_w, box_h, keep_alpha, ArtPriority::Prefetch, cx));
     });
 }
 
@@ -187,7 +191,8 @@ pub(crate) async fn produce_cover(
     box_w: u32,
     box_h: u32,
     keep_alpha: bool,
-    downloads: Arc<Semaphore>,
+    scheduler: ArtScheduler,
+    job_id: u64,
 ) -> Result<CoverProduced> {
     let probe_url = url.to_string();
     let probe = irori_core::task::spawn_blocking(move || {
@@ -200,16 +205,20 @@ pub(crate) async fn produce_cover(
             path,
             width,
             aspect,
-        } => Ok(CoverProduced {
-            path,
-            width,
-            aspect: Some(aspect),
-            from_disk: true,
-        }),
+        } => {
+            scheduler.complete_without_download(job_id);
+            Ok(CoverProduced {
+                path,
+                width,
+                aspect: Some(aspect),
+                from_disk: true,
+            })
+        }
         DiskProbe::Aspect(aspect) => {
             let width = bucket(cover_required_width(box_w, box_h, aspect));
             let thumb = thumb_path(url, width, keep_alpha);
-            let path = produce(url, width, keep_alpha, thumb, downloads).await?;
+            let path = produce(url, width, keep_alpha, thumb, scheduler.clone(), job_id).await?;
+            scheduler.complete_without_download(job_id);
             Ok(CoverProduced {
                 path,
                 width,
@@ -218,7 +227,8 @@ pub(crate) async fn produce_cover(
             })
         }
         DiskProbe::Miss => {
-            let source = original(url, &downloads).await?;
+            let source = original(url, &scheduler, job_id).await?;
+            scheduler.complete_without_download(job_id);
             let prep_url = url.to_string();
             let prep_src = source.clone();
             let prepared = irori_core::task::spawn_blocking(move || {
@@ -250,6 +260,93 @@ pub(crate) async fn produce_cover(
 }
 
 impl ArtStore {
+    /// Track the active UI render pass so unstarted off-screen downloads can be
+    /// pruned once the frame finishes (matching `LruImageCache`'s paint pass).
+    pub(super) fn begin_render_pass(&mut self, cx: &mut Context<Self>) -> u64 {
+        if !self.in_render_pass {
+            self.render_gen = self.render_gen.wrapping_add(1);
+            self.in_render_pass = true;
+            let weak = cx.weak_entity();
+            cx.defer(move |cx| {
+                weak.update(cx, |store, _| store.end_render_pass()).ok();
+            });
+        }
+        self.render_gen
+    }
+
+    fn end_render_pass(&mut self) {
+        self.in_render_pass = false;
+        let pruned = self.scheduler.prune_stale(self.render_gen);
+        for key in pruned {
+            match key {
+                JobKey::Thumb { url, width, alpha } => {
+                    let art_key = ArtKey { url, width, alpha };
+                    self.pending.remove(&art_key);
+                    self.stood_in.remove(&art_key);
+                }
+                JobKey::Cover { url, alpha } => {
+                    let cover_key = (url, alpha);
+                    self.cover_pending.remove(&cover_key);
+                    self.cover_stood_in.remove(&cover_key);
+                }
+                JobKey::Ambient => {}
+            }
+        }
+    }
+
+    /// Merge persisted aspect ratios loaded asynchronously at startup into RAM.
+    pub(super) fn hydrate_aspects(&mut self, loaded: HashMap<String, f32>) {
+        if loaded.is_empty() {
+            return;
+        }
+        for (digest_key, aspect) in loaded {
+            self.aspects_by_digest.entry(digest_key).or_insert(aspect);
+        }
+    }
+
+    /// Record a newly learned aspect ratio and schedule a debounced disk flush.
+    pub(super) fn record_aspect(
+        &mut self,
+        url: &SharedString,
+        aspect: Option<f32>,
+        cx: &mut Context<Self>,
+    ) {
+        self.aspects.insert(url.clone(), aspect);
+        if let Some(a) = aspect
+            && a.is_finite()
+            && a > 0.0
+        {
+            let key = digest(url);
+            if self
+                .aspects_by_digest
+                .get(&key)
+                .is_none_or(|prev| (*prev - a).abs() > 1e-4)
+            {
+                self.aspects_by_digest.insert(key, a);
+                self.schedule_aspect_save(cx);
+            }
+        }
+    }
+
+    fn schedule_aspect_save(&mut self, cx: &mut Context<Self>) {
+        let Some(backend) = crate::state::try_backend(cx) else {
+            return;
+        };
+        self.aspects_save_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ASPECT_SAVE_DELAY).await;
+            let snapshot = this
+                .read_with(cx, |store, _| store.aspects_by_digest.clone())
+                .ok();
+            if let Some(map) = snapshot {
+                let save_job = backend
+                    .spawn_blocking(move || irori_services::art_cache::aspects::save_aspects(&map));
+                if let Err(e) = save_job.await.map_err(anyhow::Error::from).and_then(|r| r) {
+                    tracing::debug!("saving art aspect index: {e:#}");
+                }
+            }
+        }));
+    }
+
     /// Art for `url` sized to fill a `box_w × box_h` physical-pixel container
     /// under `ObjectFit::Cover` without upscaling either axis.
     pub fn get_cover(
@@ -260,6 +357,18 @@ impl ArtStore {
         keep_alpha: bool,
         cx: &mut Context<Self>,
     ) -> Art {
+        self.get_cover_with_priority(url, box_w, box_h, keep_alpha, ArtPriority::Visible, cx)
+    }
+
+    pub(super) fn get_cover_with_priority(
+        &mut self,
+        url: &str,
+        box_w: u32,
+        box_h: u32,
+        keep_alpha: bool,
+        priority: ArtPriority,
+        cx: &mut Context<Self>,
+    ) -> Art {
         if url.is_empty() {
             return Art::Missing;
         }
@@ -268,35 +377,59 @@ impl ArtStore {
                 Some(aspect) => cover_required_width(box_w, box_h, aspect),
                 None => box_w,
             };
-            return self.get(url, width, keep_alpha, cx);
+            return self.get_with_priority(url, width, keep_alpha, priority, cx);
         }
+        let key_digest = digest(url);
+        if let Some(&aspect) = self.aspects_by_digest.get(&key_digest) {
+            self.aspects
+                .insert(SharedString::from(url.to_string()), Some(aspect));
+            let width = cover_required_width(box_w, box_h, aspect);
+            return self.get_with_priority(url, width, keep_alpha, priority, cx);
+        }
+        let render_gen = if priority == ArtPriority::Visible {
+            self.begin_render_pass(cx)
+        } else {
+            self.render_gen
+        };
         let cover_key = (SharedString::from(url.to_string()), keep_alpha);
-        if self.cover_failed.contains(&cover_key) {
+        let now = Instant::now();
+        if self.cover_failed.is_blocked(&cover_key, now) {
             return Art::Missing;
         }
+        let job_key = JobKey::Cover {
+            url: cover_key.0.clone(),
+            alpha: keep_alpha,
+        };
         if self.cover_pending.contains(&cover_key) {
+            self.scheduler.touch(&job_key, priority, render_gen);
             return self.cover_stand_in_or_loading(&cover_key, box_w);
         }
-        irori_services::art_cache::note_used(&digest(url));
+        irori_services::art_cache::note_used(&key_digest);
         self.cover_pending.insert(cover_key.clone());
         let shown = self.cover_stand_in_or_loading(&cover_key, box_w);
         let b = backend(cx);
-        let permits = self.downloads.clone();
+        let scheduler = self.scheduler.clone();
+        let job_id = scheduler.register(job_key, priority, render_gen);
         let url_owned = cover_key.0.to_string();
-        let job =
-            b.spawn(
-                async move { produce_cover(&url_owned, box_w, box_h, keep_alpha, permits).await },
-            );
+        let job = b.spawn(async move {
+            produce_cover(&url_owned, box_w, box_h, keep_alpha, scheduler, job_id).await
+        });
         let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
-            let _ = this.update(cx, |store, cx| {
+            this.update(cx, |store, cx| {
+                if let Err(ref e) = result
+                    && is_job_cancelled(e)
+                {
+                    burst.finish(cx);
+                    return;
+                }
                 store.cover_pending.remove(&cover_key);
                 let flush_now = store.pending.is_empty() && store.cover_pending.is_empty();
                 let stood_in = store.cover_stood_in.remove(&cover_key);
                 match result {
                     Ok(done) => {
-                        store.aspects.insert(cover_key.0.clone(), done.aspect);
+                        store.record_aspect(&cover_key.0, done.aspect, cx);
                         let art_key = ArtKey {
                             url: cover_key.0.clone(),
                             width: done.width,
@@ -311,12 +444,15 @@ impl ArtStore {
                     }
                     Err(e) => {
                         tracing::debug!("art {}: {e:#}", cover_key.0);
-                        store.cover_failed.insert(cover_key);
+                        store
+                            .cover_failed
+                            .record_error(cover_key, &e, Instant::now());
                     }
                 }
                 store.notify_batched(flush_now, cx);
                 burst.finish(cx);
-            });
+            })
+            .ok();
         })
         .detach();
         shown
@@ -451,10 +587,11 @@ mod tests {
             .expect("write synthetic hero");
         let url = src.to_string_lossy().to_string();
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-        let downloads = Arc::new(Semaphore::new(2));
+        let scheduler = ArtScheduler::new(2);
 
+        let j1 = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 1);
         let narrow = rt
-            .block_on(produce_cover(&url, 236, 162, false, downloads.clone()))
+            .block_on(produce_cover(&url, 236, 162, false, scheduler.clone(), j1))
             .expect("produce narrow hero cover");
         assert_eq!(narrow.width, 720);
         assert!(!narrow.from_disk);
@@ -463,20 +600,52 @@ mod tests {
         assert!(h >= 162, "expected thumb height >= 162, got {h}");
 
         // Widening the card to 356x171 hits the exact same 720 disk thumbnail.
+        let j2 = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 1);
         let wide = rt
-            .block_on(produce_cover(&url, 356, 171, false, downloads.clone()))
+            .block_on(produce_cover(&url, 356, 171, false, scheduler.clone(), j2))
             .expect("reuse wide hero cover");
         assert_eq!(wide.width, 720);
         assert!(wide.from_disk);
         assert_eq!(wide.path, narrow.path);
 
         // A Favourites portrait card (144x216) using the same wide hero also hits 720 (h >= 216).
+        let j3 = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 1);
         let fav = rt
-            .block_on(produce_cover(&url, 144, 216, false, downloads))
+            .block_on(produce_cover(&url, 144, 216, false, scheduler, j3))
             .expect("reuse hero cover for favourites portrait");
         assert_eq!(fav.width, 720);
         assert!(fav.from_disk);
         assert!(h >= 216, "expected thumb height >= 216, got {h}");
+    }
+
+    #[gpui_kit::test]
+    fn get_cover_hits_disk_synchronously_when_aspect_index_is_hydrated(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        ensure_test_paths();
+        cx.executor().allow_parking();
+        let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend starts");
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::init(backend.clone(), cx);
+        });
+
+        let url = "https://example.invalid/hydrated-wide-hero.jpg";
+        let thumb = thumb_path(url, 720, false);
+        std::fs::create_dir_all(thumb.parent().expect("thumb parent")).expect("mkdir");
+        image::RgbImage::from_pixel(720, 232, image::Rgb([30, 60, 90]))
+            .save_with_format(&thumb, image::ImageFormat::Jpeg)
+            .expect("write cached thumb");
+
+        let mut hydrated = HashMap::new();
+        hydrated.insert(digest(url), 1240.0 / 3840.0);
+        let state = cx.update(|cx| {
+            art_store(cx).update(cx, |s, cx| {
+                s.hydrate_aspects(hydrated);
+                s.get_cover(url, 236, 162, false, cx)
+            })
+        });
+        assert_eq!(state, Art::Ready(thumb.into()));
     }
 
     #[gpui_kit::test]

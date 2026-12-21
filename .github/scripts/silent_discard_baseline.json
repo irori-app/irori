@@ -491,8 +491,6 @@
   "crates/sync/src/rclone.rs": 1,
   "crates/ui/src/app_update.rs": 3,
   "crates/ui/src/art.rs": 8,
-  "crates/ui/src/art/cache.rs": 1,
-  "crates/ui/src/art/cover.rs": 1,
   "crates/ui/src/art/notify.rs": 1,
   "crates/ui/src/components/color_wheel.rs": 1,
   "crates/ui/src/components/fomod.rs": 1,

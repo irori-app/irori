@@ -18,6 +18,7 @@ use std::time::{Duration, Instant, SystemTime};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
+pub mod aspects;
 pub mod encode;
 pub mod physical;
 
@@ -35,6 +36,37 @@ static IN_USE: Lazy<Mutex<HashSet<String>>> = Lazy::new(Default::default);
 static LAST: Lazy<Mutex<Instant>> = Lazy::new(|| Mutex::new(Instant::now()));
 /// Whether a trim has run since start.
 static TRIMMED: Mutex<bool> = parking_lot::const_mutex(false);
+
+/// Whether an art fetch or decode error is likely permanent for the current
+/// session (HTTP 400/403/404/410, invalid image data, missing local file)
+/// rather than a transient timeout, rate limit (429), 5xx, or socket reset.
+pub fn is_permanent_art_error(err: &anyhow::Error) -> bool {
+    for cause in err.chain() {
+        if let Some(req_err) = cause.downcast_ref::<reqwest::Error>() {
+            if let Some(status) = req_err.status() {
+                let code = status.as_u16();
+                return !(code == 408 || code == 429 || status.is_server_error());
+            }
+            if req_err.is_timeout() || req_err.is_connect() || req_err.is_body() {
+                return false;
+            }
+        }
+        if let Some(io_err) = cause.downcast_ref::<std::io::Error>() {
+            return !matches!(
+                io_err.kind(),
+                std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::Interrupted
+                    | std::io::ErrorKind::WouldBlock
+            );
+        }
+        if cause.downcast_ref::<image::ImageError>().is_some() {
+            return true;
+        }
+    }
+    true
+}
 
 /// Note that the art with this digest (`irori_core::paths::art_digest`) is
 /// shown, so a trim keeps it. Cheap; called by the art store as art becomes
