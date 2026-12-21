@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Présence Discord",
   "ui.settings_transfer.key.in_sunshine": "Exposer dans Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Overlay Steam",
-  "ui.settings_transfer.key.instant_replay": "Replay instantané"
+  "ui.settings_transfer.key.instant_replay": "Replay instantané",
+  "ui.engine.bios_drop_hint": "Déposez des fichiers ou un dossier BIOS ici",
+  "ui.engine.portable_linked": "{engine} associé · mises à jour portables activées"
 }

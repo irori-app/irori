@@ -4,6 +4,8 @@
 
 mod bios_dialog;
 mod card;
+mod catalog_view;
+mod catalogs_dialog;
 mod configure;
 mod cores;
 mod custom;
@@ -14,7 +16,9 @@ mod ops;
 mod platform_dialog;
 mod retro;
 mod setup;
+mod source_dialog;
 mod ui;
+mod versions_dialog;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
@@ -33,8 +37,11 @@ use irori_engines::bios::{SystemBios, SystemState};
 use irori_engines::releases::Release;
 use irori_engines::{EngineRef, systems};
 use irori_services::EngineStatus;
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::{backend, models};
+
+use crate::common::notify_success;
 
 #[cfg(test)]
 pub(crate) use bios_dialog::open_bios_dialog;
@@ -59,8 +66,17 @@ pub(crate) fn option_keys() -> Vec<String> {
 /// Repaint interval while installs report progress.
 pub(super) const PROGRESS_TICK: Duration = Duration::from_millis(300);
 
-/// Unified platform showcase view for the Emulators route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EmulatorsTab {
+    Platforms,
+    Catalog,
+}
+
+/// Unified platform showcase and Obtainium-style catalog view for the Emulators route.
 pub struct EmulatorsView {
+    active_tab: EmulatorsTab,
+    catalog_filter: catalog_view::CatalogFilter,
+    checking_updates: bool,
     statuses: Option<Vec<EngineStatus>>,
     bios: HashMap<String, SystemBios>,
     counts: BTreeMap<String, usize>,
@@ -119,6 +135,9 @@ impl EmulatorsView {
         ];
         let seen_revision = ops.read(cx).revision;
         let mut this = Self {
+            active_tab: EmulatorsTab::Platforms,
+            catalog_filter: catalog_view::CatalogFilter::All,
+            checking_updates: false,
             statuses: None,
             bios: HashMap::new(),
             counts: BTreeMap::new(),
@@ -144,11 +163,16 @@ impl EmulatorsView {
         this
     }
 
-    fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         self.counts = b.emulated_counts();
         let task = irori_ui::run(cx, async move {
-            Ok((b.engine_statuses().await, b.bios_statuses().await))
+            if let Err(err) = b.scan_emulators_folder().await {
+                tracing::debug!(error = %err, "on-demand emulators folder scan failed");
+            }
+            let statuses = b.engine_statuses().await;
+            let bios = b.bios_statuses().await;
+            Ok((statuses, bios))
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok((statuses, bios)) = task.await else {
@@ -165,7 +189,7 @@ impl EmulatorsView {
         .detach();
     }
 
-    fn load_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             let lists = b.all_engine_releases(false).await;
@@ -256,21 +280,75 @@ impl EmulatorsView {
         })
     }
 
-    /// Start parallel updates for every outdated managed emulator.
+    /// Manually sync remote/subscribed JSON catalogs and refresh all releases.
+    pub(super) fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.checking_updates {
+            return;
+        }
+        self.checking_updates = true;
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move {
+            let report = b.sync_engine_catalogs(true).await;
+            if let Some(err) = report.official_error {
+                tracing::debug!("official catalog sync failed: {err}");
+            }
+            for (name, err) in report.failed_subscriptions {
+                tracing::debug!("catalog sync {name}: {err}");
+            }
+            if let Err(err) = b.scan_emulators_folder().await {
+                tracing::debug!("on-demand emulators folder scan failed: {err:#}");
+            }
+            let statuses = b.engine_statuses().await;
+            let lists = b.all_engine_releases(true).await;
+            let limited =
+                irori_core::github_releases::exhausted_until(irori_core::util::unix_now());
+            Ok((statuses, lists, limited))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.checking_updates = false;
+                if let Ok((statuses, lists, limited)) = res {
+                    open::remember(&statuses, cx);
+                    this.retro.update(cx, |r, cx| r.set_engines(&statuses, cx));
+                    this.statuses = Some(statuses);
+                    this.limited_until = limited;
+                    this.releases.extend(lists);
+                    notify_success(t("manage.emulators.catalog.checked_notice"), window, cx);
+                }
+                cx.notify();
+            }) {
+                tracing::debug!("emulators view closed before update check finished: {err:#}");
+            }
+        })
+        .detach();
+    }
+
+    /// Start parallel updates for every outdated managed or adopted portable
+    /// emulator (skipping track-only entries).
     pub(super) fn update_all_engines(&self, cx: &mut Context<Self>) {
         let Some(statuses) = &self.statuses else {
             return;
         };
         for st in statuses {
+            if st.effective_track_only {
+                continue;
+            }
             if let Some(rel) = self.latest_update(st) {
-                start_install(
+                let target = if st.external_portable.is_some() && st.newest_managed().is_none() {
+                    InstallTarget::ExternalPortable {
+                        id: st.manifest.id.clone(),
+                        release: Some(rel),
+                    }
+                } else {
                     InstallTarget::Engine {
                         id: st.manifest.id.clone(),
                         release: Some(rel),
                         make_default: true,
-                    },
-                    cx,
-                );
+                    }
+                };
+                start_install(target, cx);
             }
         }
     }
@@ -303,8 +381,43 @@ impl Render for EmulatorsView {
             self.attention_only = false;
         }
         let page_header = self.render_page_header(&metrics, window, cx);
-        let filter_bar = self.render_filter_bar(metrics, window, cx);
-        let grid_body = self.render_grid_body(window, cx);
+        let tab_badge = (metrics.catalog_updates_count > 0)
+            .then(|| metrics.catalog_updates_count.to_string().into());
+        let mode_tabs = CapsuleTabs::new("emulators-view-tabs")
+            .selected_index(match self.active_tab {
+                EmulatorsTab::Platforms => 0,
+                EmulatorsTab::Catalog => 1,
+            })
+            .child(
+                CapsuleTab::new(t("manage.emulators.tab.platforms"))
+                    .icon(gpui_kit::assets::IconName::LayoutGrid)
+                    .debug_selector("emulators-tab-platforms"),
+            )
+            .child(
+                CapsuleTab::new(t("manage.emulators.tab.catalog"))
+                    .icon(gpui_kit::assets::IconName::Package)
+                    .opt_badge(tab_badge)
+                    .debug_selector("emulators-tab-catalog"),
+            )
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.active_tab = if *ix == 0 {
+                    EmulatorsTab::Platforms
+                } else {
+                    EmulatorsTab::Catalog
+                };
+                cx.notify();
+            }));
+
+        let (toolbar, body) = match self.active_tab {
+            EmulatorsTab::Platforms => (
+                self.render_filter_bar(metrics, window, cx),
+                self.render_grid_body(window, cx),
+            ),
+            EmulatorsTab::Catalog => (
+                self.render_catalog_toolbar(window, cx),
+                self.render_catalog_body(window, cx),
+            ),
+        };
 
         v_flex()
             .id("emulators-page")
@@ -320,6 +433,7 @@ impl Render for EmulatorsView {
                     .py_6()
                     .gap_4()
                     .child(page_header)
+                    .child(mode_tabs)
                     .when_some(
                         crate::common::github_rate_limit_banner_for_reset(
                             "emulators-rate-limit",
@@ -329,11 +443,13 @@ impl Render for EmulatorsView {
                         ),
                         |col, b| col.child(b),
                     )
-                    .child(filter_bar)
-                    .child(grid_body),
+                    .child(toolbar)
+                    .child(body),
             )
     }
 }
 
+#[cfg(test)]
+mod catalog_tests;
 #[cfg(test)]
 mod tests;

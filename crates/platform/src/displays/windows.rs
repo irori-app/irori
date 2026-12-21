@@ -17,10 +17,16 @@ use windows_sys::Win32::Devices::Display::{
     DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
     GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
 };
-use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+use windows_sys::Win32::Foundation::{
+    ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     DEVMODEW, DISPLAY_DEVICE_PRIMARY_DEVICE, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS,
-    EnumDisplayDevicesW, EnumDisplaySettingsW,
+    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR,
+    MONITORINFO, MONITORINFOEXW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MONITORINFOF_PRIMARY, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
 };
 
 use super::{Display, DisplayMode, DisplayReport, parse};
@@ -240,4 +246,81 @@ fn primary_device() -> Option<String> {
         }
         (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0).then(|| wide(&dd.DeviceName))
     })?
+}
+
+struct MonitorTarget<'a> {
+    connector: Option<&'a str>,
+    found: Option<RECT>,
+}
+
+unsafe extern "system" fn find_monitor_rect(
+    hmonitor: HMONITOR,
+    _hdc: HDC,
+    _clip: *mut RECT,
+    data: LPARAM,
+) -> i32 {
+    // SAFETY: `data` points to `MonitorTarget` alive for the `EnumDisplayMonitors` call.
+    let target = unsafe { &mut *(data as *mut MonitorTarget<'_>) };
+    let mut info = MONITORINFOEXW {
+        monitorInfo: MONITORINFO {
+            cbSize: size_of::<MONITORINFOEXW>() as u32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: `info.monitorInfo.cbSize` is initialized to `size_of::<MONITORINFOEXW>()`.
+    let ok = unsafe { GetMonitorInfoW(hmonitor, (&mut info as *mut MONITORINFOEXW).cast()) };
+    if ok == 0 {
+        return 1;
+    }
+    let matched = match target.connector {
+        Some(wanted) => wide(&info.szDevice).is_some_and(|dev| dev.eq_ignore_ascii_case(wanted)),
+        None => (info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY) != 0,
+    };
+    if matched {
+        target.found = Some(info.monitorInfo.rcMonitor);
+        return 0;
+    }
+    1
+}
+
+/// Move the Win32 window `hwnd` onto the physical bounds (`rcMonitor`) of the
+/// monitor matching `connector` (e.g. `\\.\DISPLAY2`), or the primary monitor
+/// when `connector` is `None`. Returns `true` if the window was repositioned.
+pub fn move_window_to_display(hwnd: usize, connector: Option<&str>) -> bool {
+    let mut target = MonitorTarget {
+        connector,
+        found: None,
+    };
+    // SAFETY: `target` outlives `EnumDisplayMonitors`.
+    unsafe {
+        if EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(find_monitor_rect),
+            (&mut target as *mut MonitorTarget<'_>) as LPARAM,
+        ) == 0
+            && target.found.is_none()
+        {
+            tracing::debug!("EnumDisplayMonitors did not find target monitor");
+        }
+    }
+    let Some(rect) = target.found else {
+        return false;
+    };
+    let width = (rect.right - rect.left).max(1);
+    let height = (rect.bottom - rect.top).max(1);
+    // SAFETY: `hwnd` is the live GPUI Win32 window handle; `rect` holds exact
+    // physical monitor pixel coordinates from `GetMonitorInfoW`.
+    unsafe {
+        SetWindowPos(
+            hwnd as HWND,
+            std::ptr::null_mut(),
+            rect.left,
+            rect.top,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        ) != 0
+    }
 }

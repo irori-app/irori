@@ -133,9 +133,13 @@ impl SetupGuide {
     fn render_bios_section(
         &self,
         counts: &BTreeMap<String, usize>,
+        detected: Option<DetectedBiosFolder>,
+        demote_banner_cta: bool,
         c: &UiColors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let drop_bg = cx.theme().drop_target;
+        let primary = cx.theme().primary;
         let bios_rows: Vec<AnyElement> = counts
             .keys()
             .filter_map(|system| {
@@ -148,6 +152,24 @@ impl SetupGuide {
                 }
                 let (_, text) = bios_line(status)?;
                 let name = system_name(system);
+                let drop_sys = system.clone();
+                let pick_sys = system.clone();
+                let pick_name = name.clone();
+                let add_file_btn = btn(
+                    ElementId::Name(format!("setup-bios-file-{system}").into()),
+                    t("manage.emulators.bios.add_file"),
+                )
+                .outline()
+                .icon(IconName::File)
+                .disabled(self.scanning)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.pick_bios_files_for_system(
+                        pick_sys.clone(),
+                        pick_name.clone(),
+                        window,
+                        cx,
+                    );
+                }));
                 let open_btn = btn(
                     ElementId::Name(format!("setup-bios-open-{system}").into()),
                     t("manage.emulators.card.bios"),
@@ -168,6 +190,17 @@ impl SetupGuide {
                         .px_3()
                         .items_center()
                         .justify_between()
+                        .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                            style.bg(drop_bg).border_color(primary)
+                        })
+                        .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                            this.import_bios_files_for_system(
+                                drop_sys.clone(),
+                                paths.paths().to_vec(),
+                                window,
+                                cx,
+                            );
+                        }))
                         .child(
                             v_flex()
                                 .flex_1()
@@ -178,7 +211,13 @@ impl SetupGuide {
                                     div().text_xs().text_color(c.warn_fg).truncate().child(text),
                                 ),
                         )
-                        .child(open_btn)
+                        .child(
+                            h_flex()
+                                .gap_1p5()
+                                .items_center()
+                                .child(add_file_btn)
+                                .child(open_btn),
+                        )
                         .into_any_element(),
                 )
             })
@@ -186,19 +225,6 @@ impl SetupGuide {
         if bios_rows.is_empty() {
             return None;
         }
-        let detected = self
-            .detected_bios
-            .iter()
-            .find(|det| {
-                counts.keys().any(|sys_id| {
-                    det.systems.contains(sys_id)
-                        && self
-                            .bios
-                            .get(sys_id)
-                            .is_some_and(|b| b.state != SystemState::Ready)
-                })
-            })
-            .cloned();
         Some(
             v_flex()
                 .gap_2()
@@ -222,7 +248,13 @@ impl SetupGuide {
                         "setup-use-detected-bios",
                         t("manage.emulators.bios.use_detected"),
                     )
-                    .primary()
+                    .map(|b| {
+                        if demote_banner_cta {
+                            b.outline()
+                        } else {
+                            b.primary()
+                        }
+                    })
                     .disabled(self.scanning)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.apply_detected_bios(det.clone(), window, cx)
@@ -247,6 +279,7 @@ impl SetupGuide {
         &self,
         entries: &[(String, PathBuf)],
         selected_paths: Vec<PathBuf>,
+        demote_cta: bool,
         c: &UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -302,7 +335,7 @@ impl SetupGuide {
         let found_systems = entries.len();
         let add_btn = btn("setup-add-found", t("manage.setup.folders.add_found"))
             .debug_selector(|| "setup-add-found".into())
-            .primary()
+            .map(|b| if demote_cta { b.outline() } else { b.primary() })
             .disabled(self.scanning || self.selected_found_paths().is_empty())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.add_folders(selected_paths.clone(), window, cx);
@@ -345,6 +378,86 @@ impl SetupGuide {
             .child(h_flex().gap_3().flex_wrap().children(checkboxes))
             .into_any_element()
     }
+    fn matching_detected_bios(
+        &self,
+        counts: &BTreeMap<String, usize>,
+    ) -> Option<DetectedBiosFolder> {
+        self.detected_bios
+            .iter()
+            .find(|det| {
+                counts.keys().any(|sys_id| {
+                    det.systems.contains(sys_id)
+                        && self
+                            .bios
+                            .get(sys_id)
+                            .is_some_and(|b| b.state != SystemState::Ready)
+                })
+            })
+            .cloned()
+    }
+
+    fn render_primary_cta(
+        &self,
+        games: usize,
+        missing_count: usize,
+        selected_found: Vec<PathBuf>,
+        matching_detected_bios: Option<DetectedBiosFolder>,
+        cx: &mut Context<Self>,
+    ) -> Option<Button> {
+        let any_installing = !self.ops.read(cx).running.is_empty();
+        let pending_steps = usize::from(!selected_found.is_empty())
+            + usize::from(matching_detected_bios.is_some())
+            + usize::from(games > 0 && missing_count > 0 && !any_installing);
+        if pending_steps >= 2 {
+            Some(
+                btn("setup-all-btn", t("manage.setup.set_up_all"))
+                    .debug_selector(|| "setup-all-btn".into())
+                    .primary()
+                    .small()
+                    .icon(IconName::Download)
+                    .disabled(self.scanning)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_up_all(
+                            selected_found.clone(),
+                            matching_detected_bios.clone(),
+                            window,
+                            cx,
+                        );
+                    })),
+            )
+        } else if games > 0 && missing_count > 0 && !any_installing {
+            let label = if missing_count == 1 {
+                t("manage.setup.emulators.install_one")
+            } else {
+                t_args(
+                    "manage.setup.emulators.install_other",
+                    &[("count", &missing_count.to_string())],
+                )
+            };
+            Some(
+                btn("setup-install-all", label)
+                    .debug_selector(|| "setup-install-all".into())
+                    .primary()
+                    .small()
+                    .icon(IconName::Download)
+                    .on_click(cx.listener(|this, _, window, cx| this.install_missing(window, cx))),
+            )
+        } else if games > 0 {
+            Some(
+                btn("setup-play", t("manage.setup.done.open_library"))
+                    .debug_selector(|| "setup-play".into())
+                    .primary()
+                    .small()
+                    .icon(IconName::Play)
+                    .on_click(|_, window, cx| {
+                        window.close_dialog(cx);
+                        irori_ui::hooks::open_emulated_library(None, cx);
+                    }),
+            )
+        } else {
+            None
+        }
+    }
 }
 
 impl Render for SetupGuide {
@@ -383,6 +496,11 @@ impl Render for SetupGuide {
             .map(|f| f.unplayable.clone())
             .unwrap_or_default();
         let selected_found = self.selected_found_paths();
+        let matching_detected_bios = self.matching_detected_bios(&counts);
+        let pending_steps = usize::from(!selected_found.is_empty())
+            + usize::from(matching_detected_bios.is_some())
+            + usize::from(games > 0 && missing_count > 0 && !any_installing);
+        let show_set_up_all = pending_steps >= 2;
         let emulators_section = self.render_pending_emulators(
             &choices,
             Host::current(),
@@ -390,7 +508,13 @@ impl Render for SetupGuide {
             &c,
             cx,
         );
-        let bios_section = self.render_bios_section(&counts, &c, cx);
+        let bios_section = self.render_bios_section(
+            &counts,
+            matching_detected_bios.clone(),
+            show_set_up_all,
+            &c,
+            cx,
+        );
 
         let is_empty = folder_rows.is_empty()
             && found_add.is_empty()
@@ -424,7 +548,13 @@ impl Render for SetupGuide {
             v_flex()
                 .gap_3()
                 .when(!found_add.is_empty(), |d| {
-                    d.child(self.render_found_box(&found_add, selected_found, &c, cx))
+                    d.child(self.render_found_box(
+                        &found_add,
+                        selected_found.clone(),
+                        show_set_up_all,
+                        &c,
+                        cx,
+                    ))
                 })
                 .when(!found_unplayable.is_empty(), |d| {
                     d.child(Alert::info(
@@ -483,38 +613,13 @@ impl Render for SetupGuide {
 
         let rem = window.rem_size();
         let max_body_h = (visible_size(window).height - rem * 15.).max(rem * 12.);
-        let primary_cta: Option<Button> = if games > 0 && missing_count > 0 && !any_installing {
-            let label = if missing_count == 1 {
-                t("manage.setup.emulators.install_one")
-            } else {
-                t_args(
-                    "manage.setup.emulators.install_other",
-                    &[("count", &missing_count.to_string())],
-                )
-            };
-            Some(
-                btn("setup-install-all", label)
-                    .debug_selector(|| "setup-install-all".into())
-                    .primary()
-                    .small()
-                    .icon(IconName::Download)
-                    .on_click(cx.listener(|this, _, window, cx| this.install_missing(window, cx))),
-            )
-        } else if games > 0 {
-            Some(
-                btn("setup-play", t("manage.setup.done.open_library"))
-                    .debug_selector(|| "setup-play".into())
-                    .primary()
-                    .small()
-                    .icon(IconName::Play)
-                    .on_click(|_, window, cx| {
-                        window.close_dialog(cx);
-                        irori_ui::hooks::open_emulated_library(None, cx);
-                    }),
-            )
-        } else {
-            None
-        };
+        let primary_cta = self.render_primary_cta(
+            games,
+            missing_count,
+            selected_found,
+            matching_detected_bios,
+            cx,
+        );
 
         v_flex()
             .id("emulation-setup-dialog")

@@ -99,6 +99,11 @@ pub(super) fn validate_manifest(m: &EngineManifest) -> Result<()> {
     if let Some(layout) = &m.portable_layout {
         layout.validate(&m.id)?;
     }
+    for rel in &m.preserve_paths {
+        if !is_safe_relative_path(rel) {
+            bail!("{}: preservePaths has unsafe path {rel:?}", m.id);
+        }
+    }
     Ok(())
 }
 

@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord-Status",
   "ui.settings_transfer.key.in_sunshine": "In Sunshine freigeben",
   "ui.settings_transfer.key.steam_overlay": "Steam-Overlay",
-  "ui.settings_transfer.key.instant_replay": "Sofortige Wiederholung"
+  "ui.settings_transfer.key.instant_replay": "Sofortige Wiederholung",
+  "ui.engine.bios_drop_hint": "BIOS-Dateien oder Ordner hier ablegen",
+  "ui.engine.portable_linked": "{engine} verknüpft · portable Updates aktiv"
 }

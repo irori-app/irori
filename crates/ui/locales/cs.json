@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Stav na Discordu",
   "ui.settings_transfer.key.in_sunshine": "Zobrazit v Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Překrytí Steam",
-  "ui.settings_transfer.key.instant_replay": "Okamžité přehrání"
+  "ui.settings_transfer.key.instant_replay": "Okamžité přehrání",
+  "ui.engine.bios_drop_hint": "Přetáhněte soubory nebo složku BIOS sem",
+  "ui.engine.portable_linked": "{engine} připojen · přenosné aktualizace zapnuty"
 }

@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "Metadaten herunterladen",
   "game.info.details_from_sources": "Details von {sources}",
   "game.info.fix_match": "Zuordnung korrigieren",
-  "game.info.download_launchbox": "LaunchBox herunterladen (~110 MB)"
+  "game.info.download_launchbox": "LaunchBox herunterladen (~110 MB)",
+  "game.play_with.install": "Installieren",
+  "game.play_with.install_failed": "Emulator konnte nicht installiert werden",
+  "game.play_with.portable": "Portabel"
 }

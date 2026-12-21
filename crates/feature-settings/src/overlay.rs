@@ -164,6 +164,7 @@ impl OverlayPanel {
             HoveredShortcutRow::Screenshot => "screenshot",
             HoveredShortcutRow::Moment => "moment",
             HoveredShortcutRow::Volume => "volume",
+            HoveredShortcutRow::Osk => "osk",
             HoveredShortcutRow::Replay => "replay",
         })
     }
@@ -395,6 +396,11 @@ impl OverlayPanel {
                 "overlay-chord-clip",
                 HoveredShortcutRow::Replay,
             ),
+            OverlayChordAction::Osk => (
+                "overlay-row-osk",
+                "overlay-chord-osk",
+                HoveredShortcutRow::Osk,
+            ),
         };
         let c = UiColors::of(cx);
         let ctrl = render_single_chord_dropdown(chord_id, action, ctx.1, ctx.0, cx);
@@ -405,6 +411,77 @@ impl OverlayPanel {
             (row_label(chord_action_label(action), c), ctrl, kb),
             cx,
         )
+    }
+
+    fn render_big_picture_card(
+        &mut self,
+        os: Os,
+        hold_button: irori_core::settings::HoldButton,
+        shown: ControllerKind,
+        widths: (Rems, Rems),
+        c: UiColors,
+        cx: &mut Context<Self>,
+    ) -> SectionCard {
+        let with_desc = |title: AnyElement, desc: SharedString| {
+            v_flex()
+                .min_w_0()
+                .gap_0p5()
+                .child(title)
+                .child(div().text_xs().text_color(c.muted).child(desc))
+                .into_any_element()
+        };
+        let open_with = with_desc(
+            label_with_tooltip(
+                t("settings.overlay.open_with"),
+                Some((
+                    SharedString::new_static("overlay-open-with-tip"),
+                    t("settings.overlay.open_with_tip"),
+                )),
+                cx,
+            ),
+            open_big_picture_description(hold_button, shown),
+        );
+        let switch_ctrl = Pill::neutral(
+            format!(
+                "{} + {}",
+                shown.button_label(PadButton::Select),
+                shown.button_label(PadButton::Start)
+            )
+            .into(),
+        )
+        .into_any_element();
+        let switch_kb = switch_keyboard_label(os)
+            .map(|l| render_text_keycap(l, cx))
+            .unwrap_or_else(|| muted_dash(c));
+        let open_ctrl = render_open_big_picture_dropdown(hold_button, shown, cx);
+        SectionCard::new()
+            .debug_selector("overlay-big-picture-card".into())
+            .title(t("settings.group.big_picture"))
+            .first(true)
+            .rows(vec![
+                col_header(widths, c),
+                self.table_row(
+                    "overlay-row-open-with",
+                    HoveredShortcutRow::OpenWith,
+                    widths,
+                    (open_with, open_ctrl, muted_dash(c)),
+                    cx,
+                ),
+                self.table_row(
+                    "overlay-row-switch",
+                    HoveredShortcutRow::Switch,
+                    widths,
+                    (
+                        with_desc(
+                            row_label(t("settings.overlay.switch_game_bp"), c),
+                            t("settings.overlay.switch_game_bp_desc"),
+                        ),
+                        switch_ctrl,
+                        switch_kb,
+                    ),
+                    cx,
+                ),
+            ])
     }
 
     fn render_shortcuts_sections(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -434,68 +511,8 @@ impl OverlayPanel {
             (rems(10.5), rems(9.5))
         };
         let c = UiColors::of(cx);
-        let with_desc = |title: AnyElement, desc: SharedString| {
-            v_flex()
-                .min_w_0()
-                .gap_0p5()
-                .child(title)
-                .child(div().text_xs().text_color(c.muted).child(desc))
-                .into_any_element()
-        };
-
-        // Card 1: BIG PICTURE
-        let open_with = with_desc(
-            label_with_tooltip(
-                t("settings.overlay.open_with"),
-                Some((
-                    SharedString::new_static("overlay-open-with-tip"),
-                    t("settings.overlay.open_with_tip"),
-                )),
-                cx,
-            ),
-            open_big_picture_description(app.ui.big_picture_hold_button, shown),
-        );
-        let switch_ctrl = Pill::neutral(
-            format!(
-                "{} + {}",
-                shown.button_label(PadButton::Select),
-                shown.button_label(PadButton::Start)
-            )
-            .into(),
-        )
-        .into_any_element();
-        let switch_kb = switch_keyboard_label(os)
-            .map(|l| render_text_keycap(l, cx))
-            .unwrap_or_else(|| muted_dash(c));
-        let open_ctrl = render_open_big_picture_dropdown(app.ui.big_picture_hold_button, shown, cx);
-        let big_picture_card = SectionCard::new()
-            .debug_selector("overlay-big-picture-card".into())
-            .title(t("settings.group.big_picture"))
-            .first(true)
-            .rows(vec![
-                col_header(widths, c),
-                self.table_row(
-                    "overlay-row-open-with",
-                    HoveredShortcutRow::OpenWith,
-                    widths,
-                    (open_with, open_ctrl, muted_dash(c)),
-                    cx,
-                ),
-                self.table_row(
-                    "overlay-row-switch",
-                    HoveredShortcutRow::Switch,
-                    widths,
-                    (
-                        with_desc(
-                            row_label(t("settings.overlay.switch_game_bp"), c),
-                            t("settings.overlay.switch_game_bp_desc"),
-                        ),
-                        switch_ctrl,
-                        switch_kb,
-                    ),
-                    cx,
-                ),
-            ]);
+        let big_picture_card =
+            self.render_big_picture_card(os, app.ui.big_picture_hold_button, shown, widths, c, cx);
 
         // Card 2: IN-GAME SHORTCUTS
         let linux_setup_btn = shows_linux_shortcut_setup(os, &self.shortcut).then(|| {
@@ -560,6 +577,7 @@ impl OverlayPanel {
                     (vol_action, vol_ctrl, muted_dash(c)),
                     cx,
                 ),
+                self.single_chord_row(OverlayChordAction::Osk, muted_dash(c), row_ctx, cx),
             ])
             .opt_row(replay_row)
             .opt_row(commands);

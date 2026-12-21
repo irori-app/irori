@@ -260,6 +260,11 @@ serde_flat::define_app_settings! {
     /// checked first for that system.
     #[serde(rename = "iroriSystemBiosFolders", default)]
     pub system_bios_folders: BTreeMap<String, String>,
+    /// Optional root folder of portable emulators (e.g. `D:\Emulators`),
+    /// scanned on demand when the Emulators page opens or on manual rescan
+    /// (zero background polling).
+    #[serde(rename = "iroriEmulatorsFolder", default)]
+    pub emulators_folder: String,
     /// List games of Battle.net, EA app, Ubisoft Connect and Rockstar
     /// (off until turned on). Irori-only.
     #[serde(
@@ -505,6 +510,7 @@ impl Default for AppSettings {
             romm: false,
             romm_download_folder: String::new(),
             bios_folder: String::new(),
+            emulators_folder: String::new(),
             system_bios_folders: BTreeMap::new(),
             third_party_launchers: false,
             launchers_rescan: 5,
@@ -741,10 +747,8 @@ impl AppSettings {
             .resolved_default_folder(&self.default_install_path)
     }
 
-    /// Effective folder where ROMs downloaded from RomM are saved:
-    /// `romm_download_folder` when non-empty, else the first non-empty entry
-    /// in `rom_folders`, else `<default_install_path>/ROMs`, with a leading
-    /// `~` expanded.
+    /// Effective folder where ROMs downloaded from RomM are saved
+    /// (`romm_download_folder`, else first `rom_folders`, else `<default_install_path>/ROMs`).
     pub fn effective_romm_download_folder(&self) -> PathBuf {
         let custom = self.romm_download_folder.trim();
         if !custom.is_empty() {

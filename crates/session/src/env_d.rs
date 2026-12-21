@@ -5,6 +5,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Read and parse a single `environment.d`-style `KEY=VALUE` file.
+/// Missing or unreadable files return an empty map.
+pub fn load_file(path: &Path, base_env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let Ok(contents) = fs::read_to_string(path) else {
+        return BTreeMap::new();
+    };
+    parse_contents(&contents, base_env).into_iter().collect()
+}
+
 /// Read and merge all `*.conf` files in `dir` in lexicographic order.
 /// Missing or unreadable directories return an empty map.
 pub fn load_dir(dir: &Path, base_env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -228,5 +237,23 @@ mod tests {
 
         assert_eq!(loaded.get("FOO").map(String::as_str), Some("two"));
         assert_eq!(loaded.get("BAR").map(String::as_str), Some("keep"));
+    }
+
+    #[test]
+    fn loads_single_session_conf_file_and_ignores_missing() {
+        let dir =
+            std::env::temp_dir().join(format!("irori-session-file-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let conf = dir.join("session.conf");
+        assert!(load_file(&conf, &BTreeMap::new()).is_empty());
+
+        fs::write(&conf, "# Managed by Irori\nIRORI_SESSION_OUTPUT=DP-1\n").unwrap();
+        let loaded = load_file(&conf, &BTreeMap::new());
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            loaded.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+            Some("DP-1")
+        );
     }
 }

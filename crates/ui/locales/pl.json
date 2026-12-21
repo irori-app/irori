@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Status na Discordzie",
   "ui.settings_transfer.key.in_sunshine": "Udostępnij w Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Nakładka Steam",
-  "ui.settings_transfer.key.instant_replay": "Natychmiastowa powtórka"
+  "ui.settings_transfer.key.instant_replay": "Natychmiastowa powtórka",
+  "ui.engine.bios_drop_hint": "Upuść pliki lub folder BIOS tutaj",
+  "ui.engine.portable_linked": "{engine} podpięty · aktualizacje przenośne włączone"
 }

@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "下載中繼資料",
   "game.info.details_from_sources": "詳情來源：{sources}",
   "game.info.fix_match": "修正配對",
-  "game.info.download_launchbox": "下載 LaunchBox（約 110 MB）"
+  "game.info.download_launchbox": "下載 LaunchBox（約 110 MB）",
+  "game.play_with.install": "安裝",
+  "game.play_with.install_failed": "無法安裝模擬器",
+  "game.play_with.portable": "可攜版"
 }

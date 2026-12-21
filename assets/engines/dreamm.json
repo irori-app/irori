@@ -57,5 +57,15 @@
     ]
   },
   "options": [],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves",
+      "configs"
+    ],
+    "preserveFiles": [
+      "dreamm.json"
+    ]
+  },
   "exitHotkey": "Alt+F4"
 }

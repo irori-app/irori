@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord-närvaro",
   "ui.settings_transfer.key.in_sunshine": "Visa i Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Steam-överlägg",
-  "ui.settings_transfer.key.instant_replay": "Direktrepris"
+  "ui.settings_transfer.key.instant_replay": "Direktrepris",
+  "ui.engine.bios_drop_hint": "Släpp BIOS-filer eller mapp här",
+  "ui.engine.portable_linked": "{engine} ansluten · portabla uppdateringar på"
 }

@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Stato Discord",
   "ui.settings_transfer.key.in_sunshine": "Esponi in Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Overlay di Steam",
-  "ui.settings_transfer.key.instant_replay": "Replay istantaneo"
+  "ui.settings_transfer.key.instant_replay": "Replay istantaneo",
+  "ui.engine.bios_drop_hint": "Trascina qui file o cartella BIOS",
+  "ui.engine.portable_linked": "{engine} collegato · aggiornamenti portatili attivi"
 }

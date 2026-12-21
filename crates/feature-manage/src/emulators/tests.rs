@@ -8,6 +8,27 @@ use irori_ui::components::SystemLogo;
 
 use super::*;
 
+fn test_status(
+    manifest: std::sync::Arc<EngineManifest>,
+    installations: Vec<irori_engines::Installation>,
+    default: Option<String>,
+) -> EngineStatus {
+    EngineStatus {
+        installations,
+        default,
+        cores: Vec::new(),
+        managed_flatpak: None,
+        origin: irori_engines::CatalogOrigin::Official,
+        effective_channel: irori_engines::ReleaseChannel::Stable,
+        channel_overridden: false,
+        effective_track_only: false,
+        external_portable: None,
+        rollback_version: None,
+        data_home: std::path::PathBuf::new(),
+        manifest,
+    }
+}
+
 fn built_in_manifest(id: &str) -> EngineManifest {
     let json = irori_engines::BUILT_IN
         .iter()
@@ -232,8 +253,9 @@ fn emulators_header_wraps_cleanly_on_narrow_viewport_and_with_update_all(cx: &mu
                     .expect("pcsx2");
                 let manifest = Arc::new(irori_engines::EngineManifest::parse(json).unwrap());
                 view.update(cx, |v, cx| {
-                    v.statuses = Some(vec![EngineStatus {
-                        installations: vec![Installation {
+                    v.statuses = Some(vec![test_status(
+                        manifest,
+                        vec![Installation {
                             engine: "pcsx2".into(),
                             origin: Origin::Managed,
                             version: Some("1.0.0".into()),
@@ -242,11 +264,8 @@ fn emulators_header_wraps_cleanly_on_narrow_viewport_and_with_update_all(cx: &mu
                             dir: None,
                             size: 100,
                         }],
-                        default: None,
-                        cores: Vec::new(),
-                        managed_flatpak: None,
-                        manifest,
-                    }]);
+                        None,
+                    )]);
                     v.releases.insert(
                         "pcsx2".into(),
                         vec![Release {
@@ -592,8 +611,9 @@ fn platform_dialog_keeps_open_and_configure_visible_when_update_available(cx: &m
     vcx.run_until_parked();
     vcx.update(|w, cx| {
         dialog.update(cx, |d, cx| {
-            d.statuses = Some(vec![EngineStatus {
-                installations: vec![Installation {
+            d.statuses = Some(vec![test_status(
+                manifest,
+                vec![Installation {
                     engine: "pcsx2".into(),
                     origin: Origin::Managed,
                     version: Some("1.0.0".into()),
@@ -602,11 +622,8 @@ fn platform_dialog_keeps_open_and_configure_visible_when_update_available(cx: &m
                     dir: None,
                     size: 100,
                 }],
-                default: None,
-                cores: Vec::new(),
-                managed_flatpak: None,
-                manifest,
-            }]);
+                None,
+            )]);
             d.releases.insert(
                 "pcsx2".into(),
                 vec![Release {
@@ -716,13 +733,7 @@ fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recogniz
         dialog.update(cx, |d, cx| {
             d._load = None;
             d._releases_load = None;
-            d.statuses = Some(vec![EngineStatus {
-                installations: Vec::new(),
-                default: None,
-                cores: Vec::new(),
-                managed_flatpak: None,
-                manifest: pcsx2.clone(),
-            }]);
+            d.statuses = Some(vec![test_status(pcsx2.clone(), Vec::new(), None)]);
             cx.notify();
         });
         w.refresh();
@@ -742,8 +753,9 @@ fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recogniz
     //    (Open/Configure/More) and no longer asks for installation.
     vcx.update(|w, cx| {
         dialog.update(cx, |d, cx| {
-            d.statuses = Some(vec![EngineStatus {
-                installations: vec![Installation {
+            d.statuses = Some(vec![test_status(
+                pcsx2.clone(),
+                vec![Installation {
                     engine: "pcsx2".into(),
                     origin: Origin::Custom,
                     version: None,
@@ -752,11 +764,8 @@ fn platform_dialog_offers_choose_program_for_downloadable_emulators_and_recogniz
                     dir: None,
                     size: 0,
                 }],
-                default: Some("custom".into()),
-                cores: Vec::new(),
-                managed_flatpak: None,
-                manifest: pcsx2.clone(),
-            }]);
+                Some("custom".into()),
+            )]);
             cx.notify();
         });
         w.refresh();
@@ -816,6 +825,13 @@ fn platform_dialog_offers_choose_program_on_retroarch_core_rows_only_while_retro
                     default: None,
                     cores: Vec::new(),
                     managed_flatpak: None,
+                    origin: irori_engines::CatalogOrigin::Official,
+                    effective_channel: irori_engines::ReleaseChannel::Stable,
+                    channel_overridden: false,
+                    effective_track_only: false,
+                    external_portable: None,
+                    rollback_version: None,
+                    data_home: std::path::PathBuf::new(),
                     manifest: retroarch.clone(),
                 }]);
                 cx.notify();
@@ -910,6 +926,13 @@ fn platform_dialog_marks_a_core_from_the_users_retroarch_ready_without_offering_
             },
         )],
         managed_flatpak: None,
+        origin: irori_engines::CatalogOrigin::Official,
+        effective_channel: irori_engines::ReleaseChannel::Stable,
+        channel_overridden: false,
+        effective_track_only: false,
+        external_portable: None,
+        rollback_version: None,
+        data_home: std::path::PathBuf::new(),
         manifest: Arc::new(built_in_manifest("retroarch")),
     };
     assert!(status.has_core("swanstation"));

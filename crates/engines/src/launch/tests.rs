@@ -1002,3 +1002,59 @@ fn scummvm_single_subfolder_fallback_resolves_legacy_folder() {
         format!("--path={}", parent.display())
     );
 }
+
+#[test]
+fn retroarch_external_portable_reuses_local_cores_and_keeps_own_system_dir() {
+    let root = crate::test_root("launch-ra-portable");
+    let ra_dir = root.join("RetroArch");
+    let cores_dir = ra_dir.join("cores");
+    std::fs::create_dir_all(&cores_dir).unwrap();
+    let ra_exe = ra_dir.join("retroarch.exe");
+    std::fs::write(&ra_exe, b"MZ").unwrap();
+    let core_file = cores_dir.join(crate::retroarch::core_file("snes9x").unwrap());
+    std::fs::write(&core_file, b"core").unwrap();
+    let rom = root.join("roms/snes/Super Metroid.sfc");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"ROM").unwrap();
+
+    let ra = crate::engine("retroarch").unwrap();
+    let inst = Installation {
+        engine: "retroarch".into(),
+        origin: Origin::ExternalPortable,
+        version: Some("1.19.1".into()),
+        program: ra_exe,
+        flatpak: None,
+        dir: Some(ra_dir),
+        size: 0,
+    };
+    let spec = command(&LaunchInput {
+        manifest: &ra,
+        installation: &inst,
+        game: &GameFile {
+            path: rom,
+            system: "snes".into(),
+            scummvm: None,
+        },
+        core: Some("snes9x"),
+        values: &BTreeMap::new(),
+        bios: &BiosIndex::default(),
+        own_settings: true,
+    })
+    .unwrap();
+
+    let args: Vec<String> = spec
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        args.iter().any(|a| a == &core_file.display().to_string()),
+        "expected portable core path in launch args, got: {args:?}"
+    );
+    assert!(
+        !args
+            .iter()
+            .any(|a| a == "--config" || a == "--appendconfig"),
+        "external portable RetroArch with own_settings must keep its own config & system folder: {args:?}"
+    );
+}

@@ -324,6 +324,20 @@ fn steam_gamepad_ui_with(var: impl Fn(&str) -> Option<String>, standalone_flag: 
         || (gamescope_session_from(&var) && !standalone_flag && !standalone_session_from(&var))
 }
 
+/// Whether Irori was launched directly inside Steam's Game Mode or Big Picture
+/// (`SteamGamepadUI=1`).
+///
+/// Unlike [`in_steam_gamepad_ui`], this returns `false` for generic desktop
+/// `gamescope -- irori` sessions where Steam does not own the shell.
+pub fn in_steam_game_mode() -> bool {
+    in_steam_game_mode_from(|key| std::env::var(key).ok())
+}
+
+/// [`in_steam_game_mode`] over an environment lookup.
+pub fn in_steam_game_mode_from(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("SteamGamepadUI").is_some_and(|v| v.trim() == "1")
+}
+
 pub fn null_device() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
 }
@@ -372,6 +386,12 @@ mod tests {
         )])));
         assert!(steam_gamepad_ui_from(env(&[("SteamGamepadUI", "1")])));
         assert!(!steam_gamepad_ui_from(env(&[("SteamGamepadUI", "0")])));
+        assert!(in_steam_game_mode_from(env(&[("SteamGamepadUI", "1")])));
+        assert!(!in_steam_game_mode_from(env(&[("SteamGamepadUI", "0")])));
+        assert!(!in_steam_game_mode_from(env(&[(
+            "XDG_CURRENT_DESKTOP",
+            "gamescope",
+        )])));
         assert!(!steam_gamepad_ui_from(env(&[(
             "XDG_CURRENT_DESKTOP",
             "KDE"

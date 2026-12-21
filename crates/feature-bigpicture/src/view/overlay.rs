@@ -189,6 +189,9 @@ impl BigPictureView {
                     this.close_picker(cx);
                     return;
                 }
+                this.stop_bluetooth_discovery(cx);
+                this.system_hub.clear_wifi_prompt();
+                this.system_hub.confirm_close_window = None;
                 this.overlay = None;
                 this.picker = None;
                 this.file_picker = None;
@@ -210,6 +213,10 @@ impl BigPictureView {
             Overlay::Picker => self.render_picker(c, m, cx),
             Overlay::Uninstall { id, choice } => self.render_uninstall_sheet(id, choice, c, m, cx),
             Overlay::PowerMenu { ix } => self.render_power_menu(ix, c, m, cx),
+            Overlay::DisplaySheet => self.render_display_sheet(c, m, cx),
+            Overlay::WifiSheet => self.render_wifi_sheet(c, m, cx),
+            Overlay::BluetoothSheet => self.render_bluetooth_sheet(c, m, cx),
+            Overlay::GameOsk => self.render_game_osk_modal(c, m, cx),
             Overlay::Power { action, choice } => Self::confirm_dialog(
                 "bp-power",
                 super::system::power_title(action),

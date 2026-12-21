@@ -59,5 +59,14 @@
     ]
   },
   "options": [],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves"
+    ],
+    "preserveFiles": [
+      "garglk.ini"
+    ]
+  },
   "exitHotkey": "Ctrl+Q"
 }

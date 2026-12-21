@@ -5,12 +5,52 @@
   "homepage": "https://www.retroarch.com",
   "kind": "retroarch",
   "systems": [
-    "nes", "snes", "n64", "gb", "gbc", "gba", "nds", "sms", "genesis",
-    "gamegear", "segacd", "pce", "pcecd", "psx", "psp", "dreamcast", "arcade",
-    "saturn", "3do", "cdi", "neogeocd", "32x", "sg1000", "atari2600",
-    "atari7800", "lynx", "jaguar", "virtualboy", "wonderswan", "ngp", "msx", "coleco",
-    "zxspectrum", "atari5200", "vectrex", "x68000", "naomi", "amstradcpc",
-    "pcfx", "intellivision", "odyssey2", "pokemini", "atari800", "amiga", "c64", "atarist"
+    "nes",
+    "snes",
+    "n64",
+    "gb",
+    "gbc",
+    "gba",
+    "nds",
+    "sms",
+    "genesis",
+    "gamegear",
+    "segacd",
+    "pce",
+    "pcecd",
+    "psx",
+    "psp",
+    "dreamcast",
+    "arcade",
+    "saturn",
+    "3do",
+    "cdi",
+    "neogeocd",
+    "32x",
+    "sg1000",
+    "atari2600",
+    "atari7800",
+    "lynx",
+    "jaguar",
+    "virtualboy",
+    "wonderswan",
+    "ngp",
+    "msx",
+    "coleco",
+    "zxspectrum",
+    "atari5200",
+    "vectrex",
+    "x68000",
+    "naomi",
+    "amstradcpc",
+    "pcfx",
+    "intellivision",
+    "odyssey2",
+    "pokemini",
+    "atari800",
+    "amiga",
+    "c64",
+    "atarist"
   ],
   "sources": [
     {
@@ -24,89 +64,500 @@
         "windows-x86_64": "{version}/windows/x86_64/RetroArch.7z"
       }
     },
-    { "type": "flatpak", "id": "org.libretro.RetroArch" },
-    { "type": "path", "names": ["retroarch"] },
-    { "type": "macApp", "bundle": "RetroArch.app" },
+    {
+      "type": "flatpak",
+      "id": "org.libretro.RetroArch"
+    },
+    {
+      "type": "path",
+      "names": [
+        "retroarch"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "RetroArch.app"
+    },
     {
       "type": "windows",
-      "paths": ["C:\\RetroArch-Win64\\retroarch.exe", "%ProgramFiles%\\RetroArch\\retroarch.exe"]
+      "paths": [
+        "C:\\RetroArch-Win64\\retroarch.exe",
+        "%ProgramFiles%\\RetroArch\\retroarch.exe"
+      ]
     }
   ],
   "binaries": {
-    "linux": ["RetroArch-Linux-x86_64.AppImage", "retroarch"],
-    "macos": ["RetroArch.app"],
-    "windows": ["retroarch.exe"]
+    "linux": [
+      "RetroArch-Linux-x86_64.AppImage",
+      "retroarch"
+    ],
+    "macos": [
+      "RetroArch.app"
+    ],
+    "windows": [
+      "retroarch.exe"
+    ]
   },
   "launch": {
-    "args": [{ "if": "fullscreen", "args": ["--fullscreen"] }, "{rom}"]
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "--fullscreen"
+        ]
+      },
+      "{rom}"
+    ]
   },
   "options": [
-    { "id": "fullscreen", "kind": "toggle", "default": true },
-    { "id": "vsync", "kind": "toggle", "default": true },
-    { "id": "show_fps", "kind": "toggle", "default": false, "advanced": true },
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "id": "vsync",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "id": "show_fps",
+      "kind": "toggle",
+      "default": false,
+      "advanced": true
+    },
     {
       "id": "video_driver",
       "kind": "choice",
       "default": "",
       "advanced": true,
-      "choices": ["", "vulkan", "glcore", "gl"],
-      "visibleWhen": { "hosts": ["linux", "windows"] }
+      "choices": [
+        "",
+        "vulkan",
+        "glcore",
+        "gl"
+      ],
+      "visibleWhen": {
+        "hosts": [
+          "linux",
+          "windows"
+        ]
+      }
     },
-    { "id": "pause_in_background", "kind": "toggle", "default": true, "advanced": true }
+    {
+      "id": "pause_in_background",
+      "kind": "toggle",
+      "default": true,
+      "advanced": true
+    }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves",
+      "states",
+      "system",
+      "config",
+      "playlists",
+      "cheats",
+      "remaps",
+      "screenshots",
+      "thumbnails"
+    ],
+    "preserveFiles": [
+      "retroarch.cfg",
+      "retroarch-core-options.cfg"
+    ]
+  },
   "exitHotkey": "Esc ×2 · Select + Start",
   "cores": [
-    { "id": "nestopia", "name": "Nestopia", "license": "GPL-2.0", "systems": ["nes"] },
-    { "id": "mesen", "name": "Mesen", "license": "GPL-3.0", "systems": ["nes"] },
-    { "id": "snes9x", "name": "Snes9x", "license": "Snes9x (non-commercial)", "systems": ["snes"] },
-    { "id": "bsnes", "name": "bsnes", "license": "GPL-3.0", "systems": ["snes"] },
-    { "id": "mupen64plus_next", "name": "Mupen64Plus-Next", "license": "GPL-2.0", "systems": ["n64"] },
-    { "id": "gambatte", "name": "Gambatte", "license": "GPL-2.0", "systems": ["gb", "gbc"] },
-    { "id": "sameboy", "name": "SameBoy", "license": "MIT", "systems": ["gb", "gbc"] },
-    { "id": "mgba", "name": "mGBA", "license": "MPL-2.0", "systems": ["gba"] },
-    { "id": "melondsds", "name": "melonDS DS", "license": "GPL-3.0", "systems": ["nds"] },
+    {
+      "id": "nestopia",
+      "name": "Nestopia",
+      "license": "GPL-2.0",
+      "systems": [
+        "nes"
+      ]
+    },
+    {
+      "id": "mesen",
+      "name": "Mesen",
+      "license": "GPL-3.0",
+      "systems": [
+        "nes"
+      ]
+    },
+    {
+      "id": "snes9x",
+      "name": "Snes9x",
+      "license": "Snes9x (non-commercial)",
+      "systems": [
+        "snes"
+      ]
+    },
+    {
+      "id": "bsnes",
+      "name": "bsnes",
+      "license": "GPL-3.0",
+      "systems": [
+        "snes"
+      ]
+    },
+    {
+      "id": "mupen64plus_next",
+      "name": "Mupen64Plus-Next",
+      "license": "GPL-2.0",
+      "systems": [
+        "n64"
+      ]
+    },
+    {
+      "id": "gambatte",
+      "name": "Gambatte",
+      "license": "GPL-2.0",
+      "systems": [
+        "gb",
+        "gbc"
+      ]
+    },
+    {
+      "id": "sameboy",
+      "name": "SameBoy",
+      "license": "MIT",
+      "systems": [
+        "gb",
+        "gbc"
+      ]
+    },
+    {
+      "id": "mgba",
+      "name": "mGBA",
+      "license": "MPL-2.0",
+      "systems": [
+        "gba"
+      ]
+    },
+    {
+      "id": "melondsds",
+      "name": "melonDS DS",
+      "license": "GPL-3.0",
+      "systems": [
+        "nds"
+      ]
+    },
     {
       "id": "genesis_plus_gx",
       "name": "Genesis Plus GX",
       "license": "Genesis Plus GX (non-commercial)",
-      "systems": ["sms", "genesis", "gamegear", "segacd", "sg1000"]
+      "systems": [
+        "sms",
+        "genesis",
+        "gamegear",
+        "segacd",
+        "sg1000"
+      ]
     },
-    { "id": "picodrive", "name": "PicoDrive", "license": "MAME-like (non-commercial)", "systems": ["32x"] },
-    { "id": "mednafen_pce", "name": "Beetle PCE", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
-    { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
-    { "id": "mednafen_saturn", "name": "Beetle Saturn", "license": "GPL-2.0", "systems": ["saturn"] },
-    { "id": "yabasanshiro", "name": "YabaSanshiro", "license": "GPL-2.0", "systems": ["saturn"] },
-    { "id": "opera", "name": "Opera", "license": "LGPL-2.1", "systems": ["3do"] },
-    { "id": "same_cdi", "name": "SAME CDi", "license": "GPL-2.0-or-later", "systems": ["cdi"] },
-    { "id": "neocd", "name": "NeoCD", "license": "GPL-3.0", "systems": ["neogeocd"] },
-    { "id": "swanstation", "name": "SwanStation", "license": "GPL-3.0", "systems": ["psx"] },
-    { "id": "ppsspp", "name": "PPSSPP", "license": "GPL-2.0-or-later", "systems": ["psp"] },
-    { "id": "flycast", "name": "Flycast", "license": "GPL-2.0", "systems": ["dreamcast", "naomi"] },
-    { "id": "fbneo", "name": "FinalBurn Neo", "license": "FBNeo (non-commercial)", "systems": ["arcade", "neogeocd"] },
-    { "id": "mame", "name": "MAME", "license": "GPL-2.0-or-later", "systems": ["arcade"] },
-    { "id": "stella", "name": "Stella", "license": "GPL-2.0", "systems": ["atari2600"] },
-    { "id": "prosystem", "name": "ProSystem", "license": "GPL-2.0", "systems": ["atari7800"] },
-    { "id": "handy", "name": "Handy", "license": "Zlib", "systems": ["lynx"] },
-    { "id": "mednafen_lynx", "name": "Beetle Lynx", "license": "GPL-2.0", "systems": ["lynx"] },
-    { "id": "virtualjaguar", "name": "Virtual Jaguar", "license": "GPL-3.0", "systems": ["jaguar"] },
-    { "id": "mednafen_vb", "name": "Beetle VB", "license": "GPL-2.0", "systems": ["virtualboy"] },
-    { "id": "mednafen_wswan", "name": "Beetle WonderSwan", "license": "GPL-2.0", "systems": ["wonderswan"] },
-    { "id": "mednafen_ngp", "name": "Beetle NeoPop", "license": "GPL-2.0", "systems": ["ngp"] },
-    { "id": "bluemsx", "name": "blueMSX", "license": "GPL-2.0", "systems": ["msx", "coleco"] },
-    { "id": "gearcoleco", "name": "Gearcoleco", "license": "GPL-3.0", "systems": ["coleco"] },
-    { "id": "fuse", "name": "Fuse", "license": "GPL-3.0", "systems": ["zxspectrum"] },
-    { "id": "a5200", "name": "a5200", "license": "GPL-2.0", "systems": ["atari5200"] },
-    { "id": "atari800", "name": "Atari800", "license": "GPL-2.0", "systems": ["atari5200", "atari800"] },
-    { "id": "vecx", "name": "vecx", "license": "GPL-3.0", "systems": ["vectrex"] },
-    { "id": "px68k", "name": "PX68k", "license": "PX68k (non-commercial)", "systems": ["x68000"] },
-    { "id": "cap32", "name": "Caprice32", "license": "GPL-2.0", "systems": ["amstradcpc"] },
-    { "id": "mednafen_pcfx", "name": "Beetle PC-FX", "license": "GPL-2.0", "systems": ["pcfx"] },
-    { "id": "freeintv", "name": "FreeIntv", "license": "GPL-2.0-or-later", "systems": ["intellivision"] },
-    { "id": "o2em", "name": "O2EM", "license": "Artistic-2.0", "systems": ["odyssey2"] },
-    { "id": "pokemini", "name": "PokeMini", "license": "GPL-3.0", "systems": ["pokemini"] },
-    { "id": "puae", "name": "PUAE", "license": "GPL-2.0", "systems": ["amiga"] },
-    { "id": "vice_x64sc", "name": "VICE x64sc", "license": "GPL-2.0", "systems": ["c64"] },
-    { "id": "hatarib", "name": "hatariB", "license": "GPL-2.0", "systems": ["atarist"] },
-    { "id": "hatari", "name": "Hatari", "license": "GPL-2.0", "systems": ["atarist"] }
+    {
+      "id": "picodrive",
+      "name": "PicoDrive",
+      "license": "MAME-like (non-commercial)",
+      "systems": [
+        "32x"
+      ]
+    },
+    {
+      "id": "mednafen_pce",
+      "name": "Beetle PCE",
+      "license": "GPL-2.0",
+      "systems": [
+        "pce",
+        "pcecd"
+      ]
+    },
+    {
+      "id": "mednafen_pce_fast",
+      "name": "Beetle PCE Fast",
+      "license": "GPL-2.0",
+      "systems": [
+        "pce",
+        "pcecd"
+      ]
+    },
+    {
+      "id": "mednafen_saturn",
+      "name": "Beetle Saturn",
+      "license": "GPL-2.0",
+      "systems": [
+        "saturn"
+      ]
+    },
+    {
+      "id": "yabasanshiro",
+      "name": "YabaSanshiro",
+      "license": "GPL-2.0",
+      "systems": [
+        "saturn"
+      ]
+    },
+    {
+      "id": "opera",
+      "name": "Opera",
+      "license": "LGPL-2.1",
+      "systems": [
+        "3do"
+      ]
+    },
+    {
+      "id": "same_cdi",
+      "name": "SAME CDi",
+      "license": "GPL-2.0-or-later",
+      "systems": [
+        "cdi"
+      ]
+    },
+    {
+      "id": "neocd",
+      "name": "NeoCD",
+      "license": "GPL-3.0",
+      "systems": [
+        "neogeocd"
+      ]
+    },
+    {
+      "id": "swanstation",
+      "name": "SwanStation",
+      "license": "GPL-3.0",
+      "systems": [
+        "psx"
+      ]
+    },
+    {
+      "id": "ppsspp",
+      "name": "PPSSPP",
+      "license": "GPL-2.0-or-later",
+      "systems": [
+        "psp"
+      ]
+    },
+    {
+      "id": "flycast",
+      "name": "Flycast",
+      "license": "GPL-2.0",
+      "systems": [
+        "dreamcast",
+        "naomi"
+      ]
+    },
+    {
+      "id": "fbneo",
+      "name": "FinalBurn Neo",
+      "license": "FBNeo (non-commercial)",
+      "systems": [
+        "arcade",
+        "neogeocd"
+      ]
+    },
+    {
+      "id": "mame",
+      "name": "MAME",
+      "license": "GPL-2.0-or-later",
+      "systems": [
+        "arcade"
+      ]
+    },
+    {
+      "id": "stella",
+      "name": "Stella",
+      "license": "GPL-2.0",
+      "systems": [
+        "atari2600"
+      ]
+    },
+    {
+      "id": "prosystem",
+      "name": "ProSystem",
+      "license": "GPL-2.0",
+      "systems": [
+        "atari7800"
+      ]
+    },
+    {
+      "id": "handy",
+      "name": "Handy",
+      "license": "Zlib",
+      "systems": [
+        "lynx"
+      ]
+    },
+    {
+      "id": "mednafen_lynx",
+      "name": "Beetle Lynx",
+      "license": "GPL-2.0",
+      "systems": [
+        "lynx"
+      ]
+    },
+    {
+      "id": "virtualjaguar",
+      "name": "Virtual Jaguar",
+      "license": "GPL-3.0",
+      "systems": [
+        "jaguar"
+      ]
+    },
+    {
+      "id": "mednafen_vb",
+      "name": "Beetle VB",
+      "license": "GPL-2.0",
+      "systems": [
+        "virtualboy"
+      ]
+    },
+    {
+      "id": "mednafen_wswan",
+      "name": "Beetle WonderSwan",
+      "license": "GPL-2.0",
+      "systems": [
+        "wonderswan"
+      ]
+    },
+    {
+      "id": "mednafen_ngp",
+      "name": "Beetle NeoPop",
+      "license": "GPL-2.0",
+      "systems": [
+        "ngp"
+      ]
+    },
+    {
+      "id": "bluemsx",
+      "name": "blueMSX",
+      "license": "GPL-2.0",
+      "systems": [
+        "msx",
+        "coleco"
+      ]
+    },
+    {
+      "id": "gearcoleco",
+      "name": "Gearcoleco",
+      "license": "GPL-3.0",
+      "systems": [
+        "coleco"
+      ]
+    },
+    {
+      "id": "fuse",
+      "name": "Fuse",
+      "license": "GPL-3.0",
+      "systems": [
+        "zxspectrum"
+      ]
+    },
+    {
+      "id": "a5200",
+      "name": "a5200",
+      "license": "GPL-2.0",
+      "systems": [
+        "atari5200"
+      ]
+    },
+    {
+      "id": "atari800",
+      "name": "Atari800",
+      "license": "GPL-2.0",
+      "systems": [
+        "atari5200",
+        "atari800"
+      ]
+    },
+    {
+      "id": "vecx",
+      "name": "vecx",
+      "license": "GPL-3.0",
+      "systems": [
+        "vectrex"
+      ]
+    },
+    {
+      "id": "px68k",
+      "name": "PX68k",
+      "license": "PX68k (non-commercial)",
+      "systems": [
+        "x68000"
+      ]
+    },
+    {
+      "id": "cap32",
+      "name": "Caprice32",
+      "license": "GPL-2.0",
+      "systems": [
+        "amstradcpc"
+      ]
+    },
+    {
+      "id": "mednafen_pcfx",
+      "name": "Beetle PC-FX",
+      "license": "GPL-2.0",
+      "systems": [
+        "pcfx"
+      ]
+    },
+    {
+      "id": "freeintv",
+      "name": "FreeIntv",
+      "license": "GPL-2.0-or-later",
+      "systems": [
+        "intellivision"
+      ]
+    },
+    {
+      "id": "o2em",
+      "name": "O2EM",
+      "license": "Artistic-2.0",
+      "systems": [
+        "odyssey2"
+      ]
+    },
+    {
+      "id": "pokemini",
+      "name": "PokeMini",
+      "license": "GPL-3.0",
+      "systems": [
+        "pokemini"
+      ]
+    },
+    {
+      "id": "puae",
+      "name": "PUAE",
+      "license": "GPL-2.0",
+      "systems": [
+        "amiga"
+      ]
+    },
+    {
+      "id": "vice_x64sc",
+      "name": "VICE x64sc",
+      "license": "GPL-2.0",
+      "systems": [
+        "c64"
+      ]
+    },
+    {
+      "id": "hatarib",
+      "name": "hatariB",
+      "license": "GPL-2.0",
+      "systems": [
+        "atarist"
+      ]
+    },
+    {
+      "id": "hatari",
+      "name": "Hatari",
+      "license": "GPL-2.0",
+      "systems": [
+        "atarist"
+      ]
+    }
   ]
 }

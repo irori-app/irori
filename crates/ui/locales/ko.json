@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord 활동 표시",
   "ui.settings_transfer.key.in_sunshine": "Sunshine에 노출",
   "ui.settings_transfer.key.steam_overlay": "Steam 오버레이",
-  "ui.settings_transfer.key.instant_replay": "즉시 리플레이"
+  "ui.settings_transfer.key.instant_replay": "즉시 리플레이",
+  "ui.engine.bios_drop_hint": "BIOS 파일 또는 폴더를 여기에 놓으세요",
+  "ui.engine.portable_linked": "{engine} 연결됨 · 포터블 업데이트 켜짐"
 }
