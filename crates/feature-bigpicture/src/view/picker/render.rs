@@ -80,6 +80,17 @@ impl BigPictureView {
                 "bigpicture.options.save_interval",
                 "bigpicture.options.save_interval_desc",
             ),
+            PickerKind::GameControllerProfile { .. } => {
+                (t("bigpicture.options.controller_profile"), None)
+            }
+            PickerKind::ControllerPreset { .. } => hdr(
+                "bigpicture.options.controller_preset_title",
+                "bigpicture.options.controller_preset_subtitle",
+            ),
+            PickerKind::ScControllerProfile { .. } => hdr(
+                "bigpicture.options.sc_controller_profile",
+                "bigpicture.options.sc_controller_profile_desc",
+            ),
             PickerKind::RestoreList { .. } => hdr(
                 "bigpicture.options.restore_pick_title",
                 "bigpicture.options.restore_pick_desc",

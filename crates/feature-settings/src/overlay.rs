@@ -36,7 +36,10 @@ use crate::controller_map::overlay_shortcuts::{
     render_volume_indicator_toggle, render_volume_step_pills,
 };
 use crate::controller_map::render_text_keycap;
-use crate::controllers::{active_controller, selected_controller_model};
+use crate::controllers::{
+    ControllerStripSpec, active_controller, connected_controllers, render_controller_strip,
+    selected_controller_model,
+};
 use crate::graphics_mods::CapsuleBtnExt as _;
 use crate::widgets::info_tip_icon;
 
@@ -636,10 +639,28 @@ impl OverlayPanel {
 
 impl Render for OverlayPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let controllers = connected_controllers(cx);
+        let entity = cx.entity().downgrade();
+        let on_refresh: crate::controllers::RefreshCallback = std::rc::Rc::new(move |cx| {
+            if let Err(err) = entity.update(cx, |_, cx| cx.notify()) {
+                tracing::debug!(?err, "overlay panel dropped before refresh notify");
+            }
+        });
+        let strip = render_controller_strip(
+            &controllers,
+            ControllerStripSpec {
+                id_prefix: "shortcuts-controllers",
+                extra_action: None,
+                footer: None,
+            },
+            Some(on_refresh),
+            cx,
+        );
         v_flex()
             .w_full()
             .min_w_0()
-            .gap_1()
+            .gap_3()
+            .child(strip)
             .child(self.render_shortcuts_sections(window, cx))
     }
 }

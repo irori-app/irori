@@ -331,92 +331,166 @@ impl SettingsForm {
                 )
             }
             CustomKind::ControllerProfile => {
-                let controller = models(cx).settings.read(cx).app.controller.clone();
-                let current = self.string_value(path);
-                let default_label = t("settings.controller_map.games.profile_default");
-                let global_profile_name: SharedString = match controller.active_game_profile_id() {
-                    DEFAULT_GAME_PROFILE_ID => default_label.clone(),
-                    id => controller
-                        .game_profile(id)
-                        .map(|p| SharedString::from(p.name.clone()))
-                        .unwrap_or_else(|| default_label.clone()),
-                };
-                let follow_label: SharedString = if controller.game_remap_enabled {
-                    t_args(
-                        "settings.field.controller_profile.follow_global_active",
-                        &[("profile", global_profile_name.as_ref())],
-                    )
-                } else {
-                    t("settings.field.controller_profile.follow_global_off")
-                };
-                let off_label = t("settings.field.controller_profile.off");
-                let selected_label: SharedString = if current.is_empty() {
-                    follow_label.clone()
-                } else if current == GAME_PROFILE_OFF {
-                    off_label.clone()
-                } else if current == DEFAULT_GAME_PROFILE_ID {
-                    default_label.clone()
-                } else {
-                    controller
-                        .game_profile(&current)
-                        .map(|p| SharedString::from(p.name.clone()))
-                        .unwrap_or_else(|| SharedString::from(current.clone()))
-                };
-
-                let mut choices: Vec<(String, SharedString)> = vec![
-                    (String::new(), follow_label),
-                    (GAME_PROFILE_OFF.to_owned(), off_label),
-                    (DEFAULT_GAME_PROFILE_ID.to_owned(), default_label),
-                ];
-                choices.extend(
-                    controller
-                        .game_profiles
-                        .iter()
-                        .map(|p| (p.id.clone(), SharedString::from(p.name.clone()))),
-                );
-
-                let form = cx.entity().downgrade();
-                let dropdown = Button::new("field-iroriControllerProfile")
-                    .debug_selector(|| "field-iroriControllerProfile".into())
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .dropdown_caret(true)
-                    .disabled(row.disabled_reason.is_some())
-                    .label(selected_label)
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for (ix, (val, label)) in choices.iter().enumerate() {
-                            if ix == 2 {
-                                menu = menu.separator();
-                            }
-                            let form = form.clone();
-                            let val = val.clone();
-                            let checked = current == val;
-                            menu = menu.item(
-                                PopupMenuItem::new(label.clone()).checked(checked).on_click(
-                                    move |_, window, cx| {
-                                        let _ = form.update(cx, |this, cx| {
-                                            this.write(
-                                                "iroriControllerProfile",
-                                                Value::String(val.clone()),
-                                                window,
-                                                cx,
-                                            );
-                                        });
-                                    },
-                                ),
-                            );
-                        }
-                        menu
-                    });
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .items_center()
-                    .child(dropdown)
-                    .into_any_element()
+                self.render_controller_profile(path, row.disabled_reason.is_some(), cx)
+            }
+            CustomKind::ScControllerProfile => {
+                self.render_sc_controller_profile(path, row.disabled_reason.is_some(), cx)
             }
         }
+    }
+
+    fn render_controller_profile(
+        &self,
+        path: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let controller = models(cx).settings.read(cx).app.controller.clone();
+        let current = self.string_value(path);
+        let default_label = t("settings.controller_map.games.profile_default");
+        let global_profile_name: SharedString = match controller.active_game_profile_id() {
+            DEFAULT_GAME_PROFILE_ID => default_label.clone(),
+            id => controller
+                .game_profile(id)
+                .map(|p| SharedString::from(p.name.clone()))
+                .unwrap_or_else(|| default_label.clone()),
+        };
+        let follow_label: SharedString = if controller.game_remap_enabled {
+            t_args(
+                "settings.field.controller_profile.follow_global_active",
+                &[("profile", global_profile_name.as_ref())],
+            )
+        } else {
+            t("settings.field.controller_profile.follow_global_off")
+        };
+        let off_label = t("settings.field.controller_profile.off");
+        let selected_label: SharedString = if current.is_empty() {
+            follow_label.clone()
+        } else if current == GAME_PROFILE_OFF {
+            off_label.clone()
+        } else if current == DEFAULT_GAME_PROFILE_ID {
+            default_label.clone()
+        } else {
+            controller
+                .game_profile(&current)
+                .map(|p| SharedString::from(p.name.clone()))
+                .unwrap_or_else(|| SharedString::from(current.clone()))
+        };
+
+        let mut choices: Vec<(String, SharedString)> = vec![
+            (String::new(), follow_label),
+            (GAME_PROFILE_OFF.to_owned(), off_label),
+            (DEFAULT_GAME_PROFILE_ID.to_owned(), default_label),
+        ];
+        choices.extend(
+            controller
+                .game_profiles
+                .iter()
+                .map(|p| (p.id.clone(), SharedString::from(p.name.clone()))),
+        );
+
+        let form = cx.entity().downgrade();
+        let dropdown = Button::new("field-iroriControllerProfile")
+            .debug_selector(|| "field-iroriControllerProfile".into())
+            .outline()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .dropdown_caret(true)
+            .disabled(disabled)
+            .label(selected_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (ix, (val, label)) in choices.iter().enumerate() {
+                    if ix == 2 {
+                        menu = menu.separator();
+                    }
+                    let form = form.clone();
+                    let val = val.clone();
+                    let checked = current == val;
+                    menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(
+                        move |_, window, cx| {
+                            let _ = form.update(cx, |this, cx| {
+                                this.write(
+                                    "iroriControllerProfile",
+                                    Value::String(val.clone()),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        },
+                    ));
+                }
+                menu
+            });
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .child(dropdown)
+            .into_any_element()
+    }
+
+    fn render_sc_controller_profile(
+        &self,
+        path: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let current = self.string_value(path);
+        let none_label = t("settings.field.sc_controller_profile.none");
+        let selected_label: SharedString = if current.is_empty() {
+            none_label.clone()
+        } else {
+            SharedString::from(current.clone())
+        };
+        let mut choices: Vec<(Option<String>, SharedString)> = vec![(None, none_label)];
+        for name in &self.sc_controller.profiles {
+            choices.push((Some(name.clone()), SharedString::from(name.clone())));
+        }
+        if !current.is_empty() && !self.sc_controller.profiles.iter().any(|p| p == &current) {
+            choices.push((Some(current.clone()), SharedString::from(current.clone())));
+        }
+        let form = cx.entity().downgrade();
+        let dropdown = Button::new("field-iroriScControllerProfile")
+            .debug_selector(|| "field-iroriScControllerProfile".into())
+            .outline()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .dropdown_caret(true)
+            .disabled(disabled)
+            .label(selected_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (val, label) in &choices {
+                    let form = form.clone();
+                    let val = val.clone();
+                    let checked = match &val {
+                        None => current.is_empty(),
+                        Some(s) => current == *s,
+                    };
+                    menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(
+                        move |_, window, cx| {
+                            if let Err(err) = form.update(cx, |this, cx| {
+                                let json = match &val {
+                                    Some(s) => Value::String(s.clone()),
+                                    None => Value::Null,
+                                };
+                                this.write("iroriScControllerProfile", json, window, cx);
+                            }) {
+                                tracing::debug!(
+                                    ?err,
+                                    "settings form dropped before SC Controller write"
+                                );
+                            }
+                        },
+                    ));
+                }
+                menu
+            });
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .child(dropdown)
+            .into_any_element()
     }
 
     /// 1-click chips for local proxy DLLs detected inside the game folder,

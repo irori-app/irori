@@ -478,6 +478,11 @@ impl Backend {
         let started = Instant::now();
         let started_at = util::now_rfc3339();
         let open = crate::power::OpenSession::new(self);
+        let sc_controller = crate::sc_controller::ScControllerSession::apply_for(
+            self.isolated,
+            settings.sc_controller_profile.as_deref(),
+        )
+        .await;
         self.running.lock().insert(
             id.clone(),
             RunningGame {
@@ -518,16 +523,7 @@ impl Backend {
         // Recording starts before the status says "playing", so whatever
         // follows that status sees the replay buffer.
         // The game's own program names its sound for "game" audio.
-        let sound_app = game
-            .install
-            .as_ref()
-            .and_then(|i| crate::gpu_preference::game_program(&plan.command, &i.install_path))
-            .and_then(|p| {
-                p.rsplit(['/', '\\'])
-                    .next()
-                    .filter(|n| !n.is_empty())
-                    .map(str::to_owned)
-            });
+        let sound_app = crate::gpu_preference::sound_app_name(&game, &plan.command);
         self.start_replay(id, &game.title, &settings.replay, sound_app);
         let backups = (settings.ludusavi_interval > 0).then(|| {
             let stop = CancellationToken::new();
@@ -608,6 +604,7 @@ impl Backend {
             if let Ok(Some(awake)) = awake.await {
                 awake.release().await;
             }
+            crate::sc_controller::ScControllerSession::restore_opt(sc_controller).await;
             if discord_active.load(std::sync::atomic::Ordering::Relaxed) {
                 b.presence.ended(&id);
             }

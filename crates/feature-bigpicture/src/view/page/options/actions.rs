@@ -199,6 +199,15 @@ impl BigPictureView {
             OptionItem::CompatTool => self.open_picker(PickerKind::CompatTool { id }, cx),
             OptionItem::Sync => self.open_picker(PickerKind::SyncMethod { id }, cx),
             OptionItem::BackupWhilePlaying => self.open_picker(PickerKind::SaveInterval { id }, cx),
+            OptionItem::ControllerProfile => {
+                self.open_picker(PickerKind::GameControllerProfile { id }, cx)
+            }
+            OptionItem::ControllerCreatePreset => {
+                self.open_picker(PickerKind::ControllerPreset { id }, cx)
+            }
+            OptionItem::ScControllerProfile => {
+                self.open_picker(PickerKind::ScControllerProfile { id }, cx)
+            }
             OptionItem::Nvapi
             | OptionItem::WineD3d
             | OptionItem::WaylandDriver

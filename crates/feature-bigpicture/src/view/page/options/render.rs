@@ -104,6 +104,38 @@ fn render_option_control(control: ControlDisplay, focused: bool, c: Colors) -> A
     }
 }
 
+fn options_pending_banner(
+    active_tab: OptionsTab,
+    ludusavi_missing: bool,
+    c: Colors,
+) -> Option<AnyElement> {
+    if active_tab == OptionsTab::Saves && ludusavi_missing {
+        Some(
+            bp_status_banner(
+                IconName::TriangleAlert,
+                c.danger,
+                t("bigpicture.options.ludusavi_missing_title"),
+                Some(t("bigpicture.options.ludusavi_missing_desc")),
+                c,
+            )
+            .into_any_element(),
+        )
+    } else if active_tab == OptionsTab::Controller && irori_core::platform::in_steam_gamepad_ui() {
+        Some(
+            bp_status_banner(
+                IconName::Gamepad2,
+                c.primary,
+                t("bigpicture.options.steam_input_notice_title"),
+                Some(t("bigpicture.options.steam_input_notice_desc")),
+                c,
+            )
+            .into_any_element(),
+        )
+    } else {
+        None
+    }
+}
+
 impl BigPictureView {
     pub(crate) fn render_options_view(
         &self,
@@ -150,17 +182,7 @@ impl BigPictureView {
 
         // Keep 1 direct child per `OptionItem` so `page.opt_scroll.scroll_to_item(page.opt_ix)`
         // always maps 1:1 to every navigable row, even with section headings or banners above it.
-        let mut pending_banner: Option<AnyElement> =
-            (active_tab == OptionsTab::Saves && ludusavi_missing).then(|| {
-                bp_status_banner(
-                    IconName::TriangleAlert,
-                    c.danger,
-                    t("bigpicture.options.ludusavi_missing_title"),
-                    Some(t("bigpicture.options.ludusavi_missing_desc")),
-                    c,
-                )
-                .into_any_element()
-            });
+        let mut pending_banner = options_pending_banner(active_tab, ludusavi_missing, c);
         let item_count = items.len();
         let list_children: Vec<AnyElement> = items
             .iter()
