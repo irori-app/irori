@@ -22,14 +22,14 @@ use crate::shell::title_bar_tests;
 
 #[test]
 fn routes_with_inner_nav_collapse_outer_sidebar() {
-    assert!(route_has_inner_nav(&Route::Stores));
     assert!(route_has_inner_nav(&Route::Settings("general".into())));
     assert!(route_has_inner_nav(&Route::GameSettings(
         GameId::new(Runner::Steam, "620"),
         "launch".into(),
     )));
-    assert!(route_has_inner_nav(&Route::WineManager));
-    assert!(route_has_inner_nav(&Route::Emulators));
+    assert!(!route_has_inner_nav(&Route::Stores));
+    assert!(!route_has_inner_nav(&Route::WineManager));
+    assert!(!route_has_inner_nav(&Route::Emulators));
     assert!(!route_has_inner_nav(&Route::Library));
     assert!(!route_has_inner_nav(&Route::Stats));
     assert!(!route_has_inner_nav(&Route::Downloads));
@@ -45,9 +45,11 @@ struct SidebarHarness {
 impl Render for SidebarHarness {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let collapsed = self.collapsed;
+        let has_pinned_views = !self.saved_views.read(cx).is_empty();
         self.saved_views
             .update(cx, |v, _| v.set_collapsed(collapsed));
-        self.recent.update(cx, |r, _| r.set_collapsed(collapsed));
+        self.recent
+            .update(cx, |r, _| r.set_layout(collapsed, has_pinned_views));
         h_flex()
             .size_full()
             .child(

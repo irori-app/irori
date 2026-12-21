@@ -65,7 +65,6 @@
   "crates/feature-manage/src/deals/controls.rs::render_filters_body": 217,
   "crates/feature-manage/src/downloads/add_dialog_parts.rs::render_bt_notice": 315,
   "crates/feature-manage/src/downloads/add_dialog_render.rs::render": 204,
-  "crates/feature-manage/src/downloads/indicator.rs::render": 206,
   "crates/feature-manage/src/downloads/sections.rs::render_current": 392,
   "crates/feature-manage/src/downloads/updates_irori.rs::render_irori": 257,
   "crates/feature-manage/src/downloads/web_completed.rs::render_completed_web_row": 296,

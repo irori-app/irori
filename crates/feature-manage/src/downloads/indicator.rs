@@ -18,9 +18,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable, Sizable as _, StyledExt as _, h_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Selectable, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
@@ -477,9 +475,12 @@ impl RenderOnce for PillTrigger {
         h_flex()
             .id("title-downloads")
             .keyboard_focusable(cx)
-            .h(rems(1.65))
-            .min_w(rems(1.65))
-            .when(!self.compact_icon, |el| el.px_2())
+            .h(rems(2.0))
+            .when_else(
+                self.compact_icon,
+                |el| el.w(rems(2.0)).flex_shrink_0(),
+                |el| el.px_2p5().min_w_0().flex_shrink(1.),
+            )
             .items_center()
             .justify_center()
             .rounded_full()
@@ -487,8 +488,6 @@ impl RenderOnce for PillTrigger {
             .text_color(fg)
             .border_1()
             .border_color(border)
-            .min_w_0()
-            .flex_shrink(1.)
             .cursor_pointer()
             .hover(move |s| {
                 s.bg(hover_bg)
@@ -496,11 +495,121 @@ impl RenderOnce for PillTrigger {
                     .text_color(hover_fg)
             })
             .when_some(self.on_click, |el, handler| {
-                el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, window, cx| handler(window, cx))
+                el.on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(move |_, window, cx| handler(window, cx))
             })
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .child(self.content)
+    }
+}
+
+fn render_pill_content(
+    mode: PillMode,
+    s: &Indicator,
+    more: Option<gpui_kit::Div>,
+    primary: Hsla,
+    muted: Hsla,
+    warning: Hsla,
+) -> AnyElement {
+    match mode {
+        PillMode::Countdown => h_flex()
+            .min_w_0()
+            .gap_1p5()
+            .items_center()
+            .text_color(warning)
+            .child(Icon::new(IconName::Power).size(rems(1.05)).flex_shrink_0())
+            .children(s.countdown.map(|c| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .child(when_done::countdown_text(&c, Instant::now()))
+            }))
+            .into_any_element(),
+        PillMode::Running { percent } => h_flex()
+            .debug_selector(|| "title-downloads-running".into())
+            .min_w_0()
+            .gap_1p5()
+            .items_center()
+            .child(
+                div()
+                    .debug_selector(|| "title-download-progress".into())
+                    .flex_shrink_0()
+                    .child(
+                        ProgressCircle::new("title-download-progress")
+                            .value(f32::from(percent))
+                            .color(primary)
+                            .flex_shrink_0(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_medium()
+                    .child(format!("{percent}%")),
+            )
+            .children(s.speed.map(|speed| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(format::rate(Some(speed)))
+            }))
+            .children(more)
+            .into_any_element(),
+        PillMode::Paused => h_flex()
+            .min_w_0()
+            .gap_1p5()
+            .items_center()
+            .child(
+                Icon::new(IconName::CirclePause)
+                    .size(rems(1.05))
+                    .flex_shrink_0(),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .child(t("manage.downloads.summary.paused")),
+            )
+            .children(more)
+            .into_any_element(),
+        PillMode::Active => h_flex()
+            .gap_1p5()
+            .items_center()
+            .child(
+                Icon::new(IconName::Download)
+                    .size(rems(1.1))
+                    .flex_shrink_0(),
+            )
+            .children(more)
+            .into_any_element(),
+        PillMode::Updates => h_flex()
+            .gap_1p5()
+            .items_center()
+            .child(
+                Icon::new(IconName::Download)
+                    .size(rems(1.1))
+                    .flex_shrink_0(),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "title-downloads-update-dot".into())
+                    .flex_shrink_0()
+                    .size(rems(0.45))
+                    .rounded_full()
+                    .bg(primary),
+            )
+            .into_any_element(),
+        PillMode::Idle => Icon::new(IconName::Download)
+            .size(rems(1.2))
+            .into_any_element(),
     }
 }
 
@@ -588,89 +697,7 @@ impl Render for DownloadsPill {
                 theme.muted_foreground,
             ),
         };
-        let content: AnyElement = match mode {
-            PillMode::Countdown => h_flex()
-                .min_w_0()
-                .gap_1p5()
-                .items_center()
-                .text_color(cx.theme().warning)
-                .child(Icon::new(IconName::Power).xsmall())
-                .children(s.countdown.map(|c| {
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .child(when_done::countdown_text(&c, Instant::now()))
-                }))
-                .into_any_element(),
-            PillMode::Running { percent } => h_flex()
-                .debug_selector(|| "title-downloads-running".into())
-                .min_w_0()
-                .gap_1p5()
-                .items_center()
-                .child(
-                    div()
-                        .debug_selector(|| "title-download-progress".into())
-                        .flex_shrink_0()
-                        .child(
-                            ProgressCircle::new("title-download-progress")
-                                .value(f32::from(percent))
-                                .color(primary)
-                                .flex_shrink_0(),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .font_medium()
-                        .child(format!("{percent}%")),
-                )
-                .children(s.speed.map(|speed| {
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format::rate(Some(speed)))
-                }))
-                .children(more)
-                .into_any_element(),
-            PillMode::Paused => h_flex()
-                .min_w_0()
-                .gap_1p5()
-                .items_center()
-                .child(Icon::new(IconName::CirclePause).xsmall())
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .child(t("manage.downloads.summary.paused")),
-                )
-                .children(more)
-                .into_any_element(),
-            PillMode::Active => h_flex()
-                .gap_1p5()
-                .items_center()
-                .child(Icon::new(IconName::Download).xsmall())
-                .children(more)
-                .into_any_element(),
-            PillMode::Updates => h_flex()
-                .gap_1p5()
-                .items_center()
-                .child(Icon::new(IconName::Download).xsmall())
-                .child(
-                    div()
-                        .debug_selector(|| "title-downloads-update-dot".into())
-                        .flex_shrink_0()
-                        .size_2()
-                        .rounded_full()
-                        .bg(primary),
-                )
-                .into_any_element(),
-            PillMode::Idle => Icon::new(IconName::Download).xsmall().into_any_element(),
-        };
+        let content = render_pill_content(mode, s, more, primary, muted, cx.theme().warning);
         let direct_action: Option<PillClickHandler> = match mode {
             PillMode::Idle => Some(Rc::new(|window, cx| {
                 open_add_download_dialog(None, window, cx)

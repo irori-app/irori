@@ -105,9 +105,9 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
             // A narrow title bar gives the pill less room than its contents
             // want; the title truncates instead of hiding the stop button.
             .min_w_0()
-            .h(rems(1.55))
+            .h(rems(1.95))
             .pl_1()
-            .pr_0p5()
+            .pr_1()
             .gap_1p5()
             .rounded_full()
             .bg(accent.opacity(0.16))
@@ -118,10 +118,10 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
             .debug_selector(|| "playing-pill".into())
             .child(
                 GameCover::new(game.clone())
-                    .width(rems(0.95))
+                    .width(rems(1.15))
                     .radius(px(3.)),
             )
-            .child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(live))
+            .child(div().size(px(7.)).flex_shrink_0().rounded_full().bg(live))
             .child(
                 div()
                     .max_w(rems(12.))
@@ -144,7 +144,8 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
             .child(
                 Button::new("playing-stop")
                     .ghost()
-                    .xsmall()
+                    .small()
+                    .rounded_full()
                     .icon(IconName::CircleStop)
                     .tooltip(t("shell.playing.stop"))
                     .on_click(move |_, window, cx| {

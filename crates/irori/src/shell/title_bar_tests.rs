@@ -381,6 +381,7 @@ fn integrated_topbar_brand_rail_toggles_and_respects_left_window_buttons(cx: &mu
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let right_layout = WindowButtonLayout {
         left: [None; 3],
         right: [
@@ -577,6 +578,7 @@ fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let bubbled_downs = Arc::new(AtomicUsize::new(0));
     let window = cx.open_window(size(px(1100.), px(34.)), |window, cx| {
         let body = cx.new(|cx| DragProbeHarness {
@@ -860,6 +862,7 @@ fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut Te
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let title_clicks = Arc::new(AtomicUsize::new(0));
     let body_clicks = Arc::new(AtomicUsize::new(0));
     let window = cx.open_window(size(px(1000.), px(700.)), |_, _| TourOccludeHarness {
@@ -994,6 +997,7 @@ fn crash_notification_review_action_and_body_click_do_not_panic_or_double_open(
 
     let _tour_guard = lock_tour_test();
     let _ = start(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
         let body = cx.new(|_| EmptyBody);
         gpui_kit::component::Root::new(body, window, cx)

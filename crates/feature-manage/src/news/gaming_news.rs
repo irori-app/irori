@@ -25,7 +25,7 @@ use irori_ui::theme::UiColors;
 
 use super::gaming_cards::{match_library_game, pick_bento_articles, source_dot_color};
 use super::widgets::{NewsListState, eid, is_wide, pill_btn, status_dot, width_tracked};
-use super::{NewsSection, notice_strip, now_unix, spawn_blocking_task};
+use super::{NewsSection, NewsSubTab, notice_strip, now_unix, spawn_blocking_task};
 use crate::common::{
     card_grid_capped, card_grid_columns, heading_xs, muted_xs, row_between, tonal_pill_surface,
 };
@@ -96,6 +96,7 @@ pub(crate) struct GamingNewsState {
     pub query: String,
     pub visible_count: usize,
     pub selected_article: Option<FeedArticle>,
+    pub forward_article: Option<FeedArticle>,
     pub reader_content: Option<ArticleContent>,
     pub reader_loading: bool,
     pub library_matches: HashMap<String, (GameId, String)>,
@@ -117,6 +118,7 @@ impl Default for GamingNewsState {
             query: String::new(),
             visible_count: GAMING_INITIAL_PAGE,
             selected_article: None,
+            forward_article: None,
             reader_content: None,
             reader_loading: false,
             library_matches: HashMap::new(),
@@ -327,6 +329,7 @@ impl NewsSection {
         self.clear_gaming_reader_state(window, cx);
         self.gaming.cache.reader_gen = self.gaming.cache.reader_gen.wrapping_add(1);
         let generation = self.gaming.cache.reader_gen;
+        self.gaming.forward_article = None;
         self.gaming.selected_article = Some(article.clone());
         self.gaming.reader_loading = true;
         self.gaming_reader_scroll.set_offset(point(px(0.), px(0.)));
@@ -351,8 +354,25 @@ impl NewsSection {
 
     pub(crate) fn close_gaming_article(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_gaming_reader_state(window, cx);
-        self.gaming.selected_article = None;
+        if let Some(closed) = self.gaming.selected_article.take() {
+            self.gaming.forward_article = Some(closed);
+        }
         cx.notify();
+    }
+
+    pub(super) fn reopen_forward_gaming_article(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.subtab != NewsSubTab::GamingNews || self.gaming.selected_article.is_some() {
+            return false;
+        }
+        let Some(article) = self.gaming.forward_article.take() else {
+            return false;
+        };
+        self.open_gaming_article(article, window, cx);
+        true
     }
 
     fn load_more_gaming_news(&mut self, total: usize, cx: &mut Context<Self>) {
