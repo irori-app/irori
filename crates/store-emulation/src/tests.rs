@@ -150,6 +150,12 @@ async fn launches_with_the_chosen_emulator_and_checks_bios() {
     let duck_dir = dir.join("managed/duckstation/1.0");
     let duck = duck_dir.join("duckstation");
     touch(&duck, b"#!/bin/sh");
+    let override_path = irori_engines::dirs::overrides().join("duckstation.json");
+    touch(
+        &override_path,
+        br#"{"biosDir": {"linux": "{engine_dir}/bios", "macos": "{engine_dir}/bios"}}"#,
+    );
+    irori_engines::reload();
     irori_engines::state::update(|s| {
         s.managed.insert(
             "duckstation".into(),
@@ -235,6 +241,8 @@ async fn launches_with_the_chosen_emulator_and_checks_bios() {
             .as_deref(),
         Some("0.1")
     );
+    let _ = std::fs::remove_file(&override_path);
+    irori_engines::reload();
 }
 
 #[tokio::test]

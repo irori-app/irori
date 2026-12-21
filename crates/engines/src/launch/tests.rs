@@ -337,6 +337,7 @@ fn doom_source_ports_pass_iwad_and_fullscreen_cvar() {
 
 /// The arguments `engine` gets for `rom` with the options in `set`.
 fn args_of(engine: &str, system: &str, rom: &Path, set: &[(&str, Value)]) -> Vec<String> {
+    let _ = crate::test_root("args-of");
     let m = crate::engine(engine).unwrap();
     let inst = installation(engine, Origin::System, Path::new("/usr/bin/emu"));
     let set: BTreeMap<String, Value> = set

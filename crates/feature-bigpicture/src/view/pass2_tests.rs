@@ -845,19 +845,10 @@ fn picker_cycling_and_empty_or_missing_item_edge_cases(cx: &mut TestAppContext) 
 fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     let (_dir, _power, handle, view) = open_at_size(cx, 1920.0, 1080.0, vec![]);
 
-    let seeded_items = || {
-        vec![
-            sample_store_card("ts:1", "Better HUD", false, false),
-            sample_store_card("nexus:2", "HD Textures", true, false),
-            sample_store_card("ts:3", "Quick Loot", false, true),
-            ModCardEntry::Workshop(Box::new(sample_workshop_card(44, "Shaders Pack", false))),
-        ]
-    };
-
     // Open Mod Hub on 1920x1080 (non-compact -> 2 columns) with deterministic offline state
     // (no network requests spawned).
-    view.update(cx, |v, cx| {
-        let games: Vec<Arc<GameInfo>> = models(cx)
+    let games: Vec<Arc<GameInfo>> = cx.read(|cx| {
+        models(cx)
             .library
             .read(cx)
             .snapshot
@@ -865,24 +856,54 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
             .iter()
             .filter(|g| g.is_installed)
             .cloned()
-            .collect();
+            .collect()
+    });
+    let items = || {
+        vec![
+            sample_store_card("ts:1", "Better HUD", false, false),
+            sample_store_card("nexus:2", "HD Textures", true, false),
+            sample_store_card("ts:3", "Quick Loot", false, true),
+            ModCardEntry::Workshop(Box::new(sample_workshop_card(44, "Shaders Pack", false))),
+        ]
+    };
+    let installed_items = || {
+        vec![
+            sample_local_installed_mod("local_1", "Installed Tweaks"),
+            InstalledModEntry::Workshop(Box::new(sample_workshop_card(77, "Workshop Audio", true))),
+        ]
+    };
+    // Closing the OSK reloads the catalog; with no game it stops before any request.
+    let close_osk_offline = |cx: &mut TestAppContext| {
+        view.update(cx, |v, _| {
+            if let Some(ms) = v.mod_store.as_mut() {
+                ms.games.clear();
+            }
+        });
+        cx.dispatch_action(handle, gamepad::Back);
+        view.update(cx, |v, _| {
+            if let Some(ms) = v.mod_store.as_mut() {
+                ms.games = games.clone();
+                ms.items = items();
+                ms.installed_items = installed_items();
+                ms.page = 1;
+                ms.has_more = true;
+                ms.loading = false;
+                ms._task = None;
+                ms._debounce_task = None;
+            }
+        });
+    };
+    view.update(cx, |v, cx| {
         v.mod_store = Some(ModStoreState {
-            games,
+            games: games.clone(),
             game_ix: 0,
             focus: ModStoreFocus::Mods,
             opened_from_menu: false,
             tab: ModSourceTab::All,
             page: 1,
             has_more: true,
-            items: seeded_items(),
-            installed_items: vec![
-                sample_local_installed_mod("local_1", "Installed Tweaks"),
-                InstalledModEntry::Workshop(Box::new(sample_workshop_card(
-                    77,
-                    "Workshop Audio",
-                    true,
-                ))),
-            ],
+            items: items(),
+            installed_items: installed_items(),
             ix: 0,
             loading: false,
             ..Default::default()
@@ -925,18 +946,7 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
         assert!(ms.osk.is_some());
         assert!(ms.osk_for_games);
     });
-    cx.dispatch_action(handle, gamepad::Back);
-    // Cancel the async reload triggered by close_osk and restore seeded offline items
-    // in case the reload task already finished during dispatch_action.
-    view.update(cx, |v, _| {
-        if let Some(ms) = v.mod_store.as_mut() {
-            ms._task = None;
-            ms._debounce_task = None;
-            ms.loading = false;
-            ms.items = seeded_items();
-            ms.has_more = true;
-        }
-    });
+    close_osk_offline(cx);
     cx.read(|cx| {
         assert!(
             view.read(cx)
@@ -954,16 +964,7 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
         assert!(ms.osk.is_some());
         assert!(!ms.osk_for_games);
     });
-    cx.dispatch_action(handle, gamepad::Back);
-    view.update(cx, |v, _| {
-        if let Some(ms) = v.mod_store.as_mut() {
-            ms._task = None;
-            ms._debounce_task = None;
-            ms.loading = false;
-            ms.items = seeded_items();
-            ms.has_more = true;
-        }
-    });
+    close_osk_offline(cx);
 
     // Mod detail modal: open for card 0 (has page_url -> 3 actions), cycle actions, close via Back.
     assert_eq!(

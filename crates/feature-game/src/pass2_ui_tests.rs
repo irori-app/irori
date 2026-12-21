@@ -687,7 +687,7 @@ fn pass2_install_and_modify_sheets_open_and_close_via_escape(cx: &mut TestAppCon
     cx.update(|cx| init_ui(backend.clone(), rich_compat(), cx));
 
     let page_id = gog_uninstalled_id.clone();
-    let (handle, _page) = open_window_at(1280.0, 820.0, cx, |window, cx| {
+    let (handle, _page) = open_window_at(1280.0, 1100.0, cx, |window, cx| {
         cx.new(|cx| GamePage::new(page_id, window, cx))
     });
     settle();

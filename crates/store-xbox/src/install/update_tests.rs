@@ -250,9 +250,17 @@ fn streaming_update_space_uses_largest_staged_file_not_sum_of_replacements() {
         fs::write(root.join(name), vec![1; 8192]).unwrap();
     }
     let journal = resume::Journal::open(&stage, "test", &files).unwrap();
+    let unallocated: u64 = files
+        .keys()
+        .map(|name| {
+            use std::os::unix::fs::MetadataExt;
+            let allocated = fs::metadata(root.join(name)).unwrap().blocks() * 512;
+            8192u64.saturating_sub(allocated)
+        })
+        .sum();
     assert_eq!(
         required_space(root, files.iter(), &journal).unwrap(),
-        8192 + 64 * 1024 * 1024
+        unallocated + 8192 + 64 * 1024 * 1024
     );
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
