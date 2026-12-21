@@ -139,13 +139,18 @@ pub(crate) fn detect_multi_file_layout(
     if primary_and_discs.is_none() {
         let mut overrides = HashMap::new();
         overrides.insert(owned_dir.to_path_buf(), system_id.to_string());
-        let scanned = scan::scan(
+        let mut scanned = scan::scan(
             &[owned_dir.to_path_buf()],
             &overrides,
             &scan::ScanCache::default(),
             owned_dir,
             &|_| {},
         );
+        let is_add_on =
+            |e: &RomEntry| in_add_on_folder(owned_dir, e.discs.first().unwrap_or(&e.path));
+        if !scanned.entries.iter().all(is_add_on) {
+            scanned.entries.retain(|e| !is_add_on(e));
+        }
         if scanned.entries.len() == 1 {
             if let Some(first) = scanned.entries.into_iter().next() {
                 primary_and_discs = Some((first.path, first.discs));
@@ -194,6 +199,38 @@ pub(crate) fn detect_multi_file_layout(
         total_size,
         installed_files,
         owned_dir: Some(owned_dir.to_path_buf()),
+    })
+}
+
+/// Whether `path` sits in a folder that RomM sorts as an add-on or a variant
+/// of the game, such as `update/` or `dlc/`: only the top folder counts, by
+/// its singular or plural name. What it holds never launches in place of the
+/// game.
+fn in_add_on_folder(owned_dir: &Path, path: &Path) -> bool {
+    const CATEGORIES: [&str; 9] = [
+        "update",
+        "dlc",
+        "patch",
+        "mod",
+        "hack",
+        "translation",
+        "cheat",
+        "demo",
+        "prototype",
+    ];
+    let Some(folder) = path
+        .strip_prefix(owned_dir)
+        .ok()
+        .and_then(Path::parent)
+        .and_then(|dir| dir.components().next())
+        .map(|top| top.as_os_str().to_string_lossy().to_lowercase())
+    else {
+        return false;
+    };
+    CATEGORIES.iter().any(|category| {
+        folder
+            .strip_prefix(category)
+            .is_some_and(|plural| matches!(plural, "" | "s" | "es"))
     })
 }
 

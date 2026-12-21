@@ -140,6 +140,10 @@ pub struct RomFile {
     pub file_size_bytes: u64,
     #[serde(deserialize_with = "null_as_default")]
     pub full_path: String,
+    /// What the file is (`game`, `update`, `dlc`, `soundtrack`...), or empty
+    /// when RomM has not classified it.
+    #[serde(deserialize_with = "null_as_default")]
+    pub category: String,
 }
 
 impl RomFile {

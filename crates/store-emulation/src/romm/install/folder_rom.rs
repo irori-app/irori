@@ -15,7 +15,7 @@
 //! `Content-Disposition` is the fallback.
 
 use irori_core::OpContext;
-use irori_romm_api::{Client, Rom};
+use irori_romm_api::{Client, Rom, RomFile};
 
 use super::is_zip_rom;
 use crate::romm::RommMeta;
@@ -38,6 +38,19 @@ pub(super) fn single_file_name(detail: &Rom) -> Option<String> {
     match detail.files.as_slice() {
         [file] if !file.file_name.trim().is_empty() => Some(file.file_name.clone()),
         _ => None,
+    }
+}
+
+/// RomM file categories that no emulator reads: they stay on the server.
+const EXTRA_CATEGORIES: [&str; 4] = ["screenshot", "soundtrack", "manual", "walkthrough"];
+
+/// Leave out the files a game does not need to run. Updates, DLC, patches and
+/// the like stay, and so does any file RomM did not classify. A ROM made of
+/// extras only is kept whole.
+pub(super) fn drop_extra_files(files: &mut Vec<RomFile>) {
+    let is_extra = |file: &RomFile| EXTRA_CATEGORIES.contains(&file.category.as_str());
+    if !files.iter().all(is_extra) {
+        files.retain(|file| !is_extra(file));
     }
 }
 

@@ -354,7 +354,7 @@ async fn install_into_own_folder(
     source: FolderSource,
 ) -> Result<Option<InstalledLayout>> {
     // A single ZIP needs no file list: its own content URL is the archive.
-    let detail = if let FolderSource::RommFiles(Some(detail)) = source {
+    let mut detail = if let FolderSource::RommFiles(Some(detail)) = source {
         *detail
     } else if matches!(source, FolderSource::SingleZip) {
         Rom::default()
@@ -366,6 +366,8 @@ async fn install_into_own_folder(
             .map_err(map_authenticated_error)
             .context("Fetching multi-file ROM details from RomM")?
     };
+
+    folder_rom::drop_extra_files(&mut detail.files);
 
     let staging_dir = staging_dir_for(romm, dest_dir);
 
