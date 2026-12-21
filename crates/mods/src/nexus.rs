@@ -10,6 +10,7 @@
 //! The key is a secret: it travels only in the `apikey` header, never in
 //! addresses, logs or errors.
 
+pub mod collections;
 mod detail;
 pub use detail::{NexusModDetail, NexusRequirement, fetch_detail_graphql};
 
