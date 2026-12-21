@@ -41,6 +41,7 @@ DOCS_ONLY_EXACT = frozenset({
     ".github/workflows/website.yml",
     ".github/workflows/check-aria2-release.yml",
     ".github/workflows/deals-feed.yml",
+    ".github/workflows/discord-i18n.yml",
     ".github/workflows/engine-catalog.yml",
     "scripts/build_deals_feed.py",
     "scripts/test_build_deals_feed.py",

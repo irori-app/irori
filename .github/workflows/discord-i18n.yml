@@ -1,0 +1,301 @@
+name: Discord i18n
+
+on:
+  repository_dispatch:
+    types: [discord-i18n-apply]
+  push:
+    branches: [main]
+    paths:
+      - 'crates/*/locales/*.json'
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      locale:
+        description: 'Locale code to sync to Cloudflare KV (or "all")'
+        required: false
+        default: 'all'
+        type: string
+
+permissions: {}
+
+jobs:
+  apply:
+    if: github.event_name == 'repository_dispatch' && github.event.action == 'discord-i18n-apply'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: discord-i18n-apply-${{ github.event.client_payload.locale || 'default' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.IRORI_I18N_APP_ID }}
+          private-key: ${{ secrets.IRORI_I18N_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Check existing community Draft PR
+        id: open_pr
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          I18N_LOCALE: ${{ github.event.client_payload.locale }}
+        run: |
+          python3 .github/scripts/discord_i18n.py check-open-pr
+
+      - name: Prepare community branch
+        id: prepare_branch
+        env:
+          BRANCH: ${{ steps.open_pr.outputs.branch }}
+          PR_EXISTS: ${{ steps.open_pr.outputs.exists }}
+        run: |
+          set -euo pipefail
+          git config user.name "irori-translator-bot[bot]"
+          git config user.email "irori-translator-bot[bot]@users.noreply.github.com"
+          if [ "$PR_EXISTS" = "true" ]; then
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+            if ! git merge --no-edit origin/main; then
+              git merge --abort || true
+              echo "Merge conflict with main on $BRANCH; resolve the open PR first." > /tmp/apply_error.txt
+              exit 1
+            fi
+          else
+            git checkout -B "$BRANCH" origin/main
+          fi
+
+      - name: Apply and validate translation
+        id: apply_edit
+        env:
+          I18N_LOCALE: ${{ github.event.client_payload.locale }}
+          I18N_CRATE: ${{ github.event.client_payload.crate }}
+          I18N_KEY: ${{ github.event.client_payload.key }}
+          I18N_VALUE: ${{ github.event.client_payload.value }}
+        run: |
+          set -euo pipefail
+          if ! python3 .github/scripts/discord_i18n.py apply --result-file /tmp/apply_result.json 2>/tmp/apply_stderr.txt; then
+            cat /tmp/apply_stderr.txt >&2
+            cp /tmp/apply_stderr.txt /tmp/apply_error.txt
+            exit 1
+          fi
+          if ! python3 .github/scripts/pr_rules.py --check-i18n --base-sha origin/main 2>&1 | tee /tmp/i18n_check.txt; then
+            cp /tmp/i18n_check.txt /tmp/apply_error.txt
+            exit 1
+          fi
+
+      - name: Commit, push, and upsert Draft PR
+        id: publish_pr
+        if: steps.apply_edit.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ steps.open_pr.outputs.branch }}
+          PR_EXISTS: ${{ steps.open_pr.outputs.exists }}
+          SLUG: ${{ steps.apply_edit.outputs.slug }}
+          CHANGED_FILE: ${{ steps.apply_edit.outputs.file }}
+          I18N_KEY: ${{ github.event.client_payload.key }}
+          I18N_AUTHOR: ${{ github.event.client_payload.author }}
+          I18N_AUTHOR_ID: ${{ github.event.client_payload.author_id }}
+          I18N_REVIEWER: ${{ github.event.client_payload.reviewer }}
+          I18N_SUGGESTION_ID: ${{ github.event.client_payload.suggestion_id }}
+        run: |
+          set -euo pipefail
+          git add -- "$CHANGED_FILE"
+          git commit -m "i18n(${SLUG}): update ${I18N_KEY} (via Discord)"
+          if [ "$PR_EXISTS" = "true" ]; then
+            git push origin "$BRANCH"
+          else
+            git push --force origin "$BRANCH"
+          fi
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/discord_i18n.py upsert-pr --apply-result /tmp/apply_result.json
+
+      - name: Notify Cloudflare Worker of apply result
+        if: always()
+        env:
+          WORKER_URL: ${{ secrets.DISCORD_I18N_WORKER_URL }}
+          DISCORD_I18N_CALLBACK_SECRET: ${{ secrets.DISCORD_I18N_CALLBACK_SECRET }}
+          I18N_SUGGESTION_ID: ${{ github.event.client_payload.suggestion_id }}
+          I18N_LOCALE: ${{ github.event.client_payload.locale }}
+          APPLY_CHANGED: ${{ steps.apply_edit.outputs.changed }}
+          APPLY_OUTCOME: ${{ steps.apply_edit.outcome }}
+          PREPARE_OUTCOME: ${{ steps.prepare_branch.outcome }}
+          PUBLISH_OUTCOME: ${{ steps.publish_pr.outcome }}
+          OPEN_PR_NUMBER: ${{ steps.open_pr.outputs.pr_number }}
+          OPEN_PR_URL: ${{ steps.open_pr.outputs.pr_url }}
+          PUBLISHED_PR_NUMBER: ${{ steps.publish_pr.outputs.pr_number }}
+          PUBLISHED_PR_URL: ${{ steps.publish_pr.outputs.pr_url }}
+          COMMIT_SHA: ${{ steps.publish_pr.outputs.commit_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WORKER_URL" ] || [ -z "$DISCORD_I18N_CALLBACK_SECRET" ]; then
+            echo "Worker callback secrets not configured; skipping callback."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          error_path = Path("/tmp/apply_error.txt")
+          error_text = error_path.read_text(encoding="utf-8", errors="replace").strip() if error_path.is_file() else ""
+
+          prepare_ok = os.environ.get("PREPARE_OUTCOME") == "success"
+          apply_ok = os.environ.get("APPLY_OUTCOME") == "success"
+          changed = os.environ.get("APPLY_CHANGED") == "true"
+          publish_outcome = os.environ.get("PUBLISH_OUTCOME", "")
+
+          if prepare_ok and apply_ok and (not changed or publish_outcome == "success"):
+              status = "applied" if changed else "unchanged"
+          else:
+              status = "failed"
+              if not error_text:
+                  error_text = "Workflow failed while applying the translation. Check the GitHub Actions run log."
+
+          pr_number_raw = os.environ.get("PUBLISHED_PR_NUMBER") or os.environ.get("OPEN_PR_NUMBER") or ""
+          pr_url = os.environ.get("PUBLISHED_PR_URL") or os.environ.get("OPEN_PR_URL") or ""
+
+          payload = {
+              "suggestion_id": os.environ.get("I18N_SUGGESTION_ID", ""),
+              "locale": os.environ.get("I18N_LOCALE", ""),
+              "status": status,
+              "pr_number": int(pr_number_raw) if pr_number_raw.isdigit() else None,
+              "pr_url": pr_url or None,
+              "commit_sha": os.environ.get("COMMIT_SHA") or None,
+              "error": error_text[:500] if status == "failed" else None,
+              "run_url": os.environ.get("RUN_URL", ""),
+          }
+          Path("/tmp/callback_payload.json").write_text(
+              json.dumps(payload, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          python3 .github/scripts/discord_i18n.py sign-post \
+            --url "${WORKER_URL%/}/internal/apply-result" \
+            --payload-file /tmp/callback_payload.json
+
+  sync-catalog:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: discord-i18n-sync
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Check Worker sync configuration
+        id: sync_cfg
+        env:
+          WORKER_URL: ${{ secrets.DISCORD_I18N_WORKER_URL }}
+          CALLBACK_SECRET: ${{ secrets.DISCORD_I18N_CALLBACK_SECRET }}
+        run: |
+          if [ -n "$WORKER_URL" ] && [ -n "$CALLBACK_SECRET" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "DISCORD_I18N_WORKER_URL or DISCORD_I18N_CALLBACK_SECRET not configured; skipping catalog sync."
+          fi
+
+      - name: Build and push locale catalog bundles
+        if: steps.sync_cfg.outputs.configured == 'true'
+        env:
+          WORKER_URL: ${{ secrets.DISCORD_I18N_WORKER_URL }}
+          DISCORD_I18N_CALLBACK_SECRET: ${{ secrets.DISCORD_I18N_CALLBACK_SECRET }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_LOCALE: ${{ github.event.inputs.locale }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/i18n-catalogs
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET_LOCALE="${INPUT_LOCALE:-all}"
+            python3 .github/scripts/discord_i18n.py build-catalog \
+              --output-dir /tmp/i18n-catalogs \
+              --locale "$TARGET_LOCALE" \
+              --sha "$AFTER_SHA"
+          else
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              git diff --name-only "$BEFORE_SHA" "$AFTER_SHA" -- 'crates/*/locales/*.json' \
+                | python3 .github/scripts/discord_i18n.py build-catalog \
+                    --output-dir /tmp/i18n-catalogs \
+                    --locales-from-stdin \
+                    --sha "$AFTER_SHA"
+            else
+              python3 .github/scripts/discord_i18n.py build-catalog \
+                --output-dir /tmp/i18n-catalogs \
+                --locale all \
+                --sha "$AFTER_SHA"
+            fi
+          fi
+          for bundle in /tmp/i18n-catalogs/*.json; do
+            [ -f "$bundle" ] || continue
+            echo "Syncing $(basename "$bundle")..."
+            python3 .github/scripts/discord_i18n.py sign-post \
+              --url "${WORKER_URL%/}/internal/sync-catalog" \
+              --payload-file "$bundle"
+          done
+
+  notify-merged:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'i18n/community-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Notify Discord channel about merged community PR
+        env:
+          WORKER_URL: ${{ secrets.DISCORD_I18N_WORKER_URL }}
+          DISCORD_I18N_CALLBACK_SECRET: ${{ secrets.DISCORD_I18N_CALLBACK_SECRET }}
+          PR_HEAD: ${{ github.event.pull_request.head.ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WORKER_URL" ] || [ -z "$DISCORD_I18N_CALLBACK_SECRET" ]; then
+            echo "Worker callback secrets not configured; skipping merge notification."
+            exit 0
+          fi
+          python3 .github/scripts/discord_i18n.py extract-merge-summary \
+            --pr-number "$PR_NUMBER" \
+            --pr-url "$PR_URL" \
+            --output-file /tmp/merge_summary.json
+          python3 .github/scripts/discord_i18n.py sign-post \
+            --url "${WORKER_URL%/}/internal/pr-merged" \
+            --payload-file /tmp/merge_summary.json
