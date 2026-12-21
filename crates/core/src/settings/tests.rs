@@ -1553,3 +1553,34 @@ fn default_folders_use_portable_root_when_present() {
     assert_eq!(p_games, portable.join("Games"));
     assert_eq!(p_extras, portable.join("Downloads"));
 }
+
+#[test]
+fn overlay_toggle_trigger_defaults_round_trips_and_respects_steam_game_mode() {
+    let default_overlay = OverlayPrefs::default();
+    assert_eq!(default_overlay.toggle_trigger, OverlayToggleTrigger::Guide);
+    assert_eq!(
+        default_overlay.effective_toggle_trigger(false),
+        OverlayToggleTrigger::Guide
+    );
+    assert_eq!(
+        default_overlay.effective_toggle_trigger(true),
+        OverlayToggleTrigger::SelectStart
+    );
+
+    // Existing configs without `toggleTrigger` deserialize cleanly to `Guide`.
+    let legacy: OverlayPrefs = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
+    assert_eq!(legacy.toggle_trigger, OverlayToggleTrigger::Guide);
+
+    let select_start = OverlayPrefs {
+        toggle_trigger: OverlayToggleTrigger::SelectStart,
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&select_start).unwrap();
+    assert!(json.contains(r#""toggleTrigger":"selectStart""#));
+    let decoded: OverlayPrefs = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded.toggle_trigger, OverlayToggleTrigger::SelectStart);
+    assert_eq!(
+        decoded.effective_toggle_trigger(false),
+        OverlayToggleTrigger::SelectStart
+    );
+}

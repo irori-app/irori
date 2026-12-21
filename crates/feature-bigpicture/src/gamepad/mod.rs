@@ -295,13 +295,20 @@ fn overlay_shortcuts(app: &irori_core::settings::AppSettings) -> Chords {
     )
 }
 
-/// Hold the controllers from the game while the overlay is open (see
-/// `grab`); `None` when there is nothing to hold or this system can't.
-pub(crate) fn start_grab(cx: &App) -> Option<grab::Grab> {
-    let shared = irori_ui::gamepad::shared_config(cx)?;
-    let tx = irori_ui::gamepad::message_sender(cx)?;
-    let devices = shared.devices.lock().clone();
-    grab::Grab::start(devices, shared, tx)
+/// Hold the controllers from the game while Big Picture is focused over a
+/// running game via the single-owner [`InGameInputRouter`].
+pub(crate) fn start_grab(cx: &App) -> Option<InputLease> {
+    irori_ui::gamepad::input_router(cx).map(|router| router.acquire(InputOwner::BigPicture))
+}
+
+fn overlay_toggle_cooldown_ok() -> bool {
+    let now = Instant::now();
+    let mut last = LAST_BACK_START.write();
+    if last.is_some_and(|t| now.saturating_duration_since(t) < BACK_START_COOLDOWN) {
+        return false;
+    }
+    *last = Some(now);
+    true
 }
 
 /// Whether a controller connecting opens Big Picture: when the user asked
@@ -417,18 +424,12 @@ fn on_message(
             }
         }
         Message::BackStart if !disabled => {
-            if capture::is_capturing(cx) {
+            if capture::is_capturing(cx) || !overlay_toggle_cooldown_ok() {
                 return;
             }
-            let now = Instant::now();
-            {
-                let mut last = LAST_BACK_START.write();
-                if last.is_some_and(|t| now.saturating_duration_since(t) < BACK_START_COOLDOWN) {
-                    return;
-                }
-                *last = Some(now);
-            }
-            if in_active_big_picture(cx) {
+            if crate::overlay::drawer::is_open(cx) {
+                crate::overlay::drawer::close(cx);
+            } else if in_active_big_picture(cx) {
                 if game_running(cx)
                     && let Some(handle) = active_window(cx)
                 {
@@ -437,7 +438,7 @@ fn on_message(
                     });
                 }
             } else if let Some(game) = crate::overlay::running_game(cx) {
-                crate::overlay::switch_to_big_picture_from_game(game, cx);
+                crate::overlay::toggle_in_game_overlay(game, cx);
             }
         }
         Message::BackStart => {}
@@ -633,6 +634,26 @@ fn guide_opens_big_picture(cx: &App) -> bool {
 /// Big Picture, every controller input routes normally.
 pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     if capture::is_capturing(cx) {
+        return;
+    }
+    if crate::overlay::drawer::is_open(cx) {
+        if input == GamepadInput::Guide && !overlay_toggle_cooldown_ok() {
+            return;
+        }
+        crate::overlay::drawer::dispatch_input(input, cx);
+        return;
+    }
+    if input == GamepadInput::Guide
+        && active_window(cx).is_none()
+        && let Some(game) = crate::overlay::running_game(cx)
+    {
+        let trigger = crate::overlay::prefs(cx)
+            .effective_toggle_trigger(irori_core::platform::in_steam_game_mode());
+        if trigger == irori_core::settings::OverlayToggleTrigger::Guide
+            && overlay_toggle_cooldown_ok()
+        {
+            crate::overlay::toggle_in_game_overlay(game, cx);
+        }
         return;
     }
     let in_desktop_mode = cx.has_global::<irori_ui::nav::NavigatorHandle>()

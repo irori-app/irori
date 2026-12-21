@@ -243,6 +243,17 @@ impl VolumeChordMode {
 /// Sentinel stored in [`OverlayPrefs::chords`] when a chord is turned off.
 pub const CHORD_NONE: &str = "none";
 
+/// Controller shortcut that opens and closes the in-game overlay while a game runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OverlayToggleTrigger {
+    /// Short tap on Guide / Home / Xbox / PS (falls back to `SelectStart` in Steam Game Mode).
+    #[default]
+    Guide,
+    /// `Select + Start` (`Back + Start` / `View + Menu`) chord.
+    SelectStart,
+}
+
 /// The in-game overlay (`iroriOverlay`): Guide over a game Irori started
 /// opens it instead of Big Picture. Off by default while it is in beta.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -251,6 +262,8 @@ pub struct OverlayPrefs {
     pub enabled: bool,
     /// Where the panel sits on the screen.
     pub side: OverlaySide,
+    /// Controller trigger that opens and closes the in-game overlay (`toggleTrigger`).
+    pub toggle_trigger: OverlayToggleTrigger,
     /// Guide + RB (R1) takes a screenshot (or custom button in `chords`).
     pub screenshot_chord: bool,
     /// Windows and macOS: Ctrl+Shift+S (⌃⇧S) takes a screenshot while a game
@@ -282,6 +295,7 @@ impl Default for OverlayPrefs {
         Self {
             enabled: false,
             side: OverlaySide::Right,
+            toggle_trigger: OverlayToggleTrigger::Guide,
             screenshot_chord: true,
             screenshot_key: true,
             volume_chords: true,
@@ -295,6 +309,16 @@ impl Default for OverlayPrefs {
 }
 
 impl OverlayPrefs {
+    /// Effective in-game overlay trigger, forcing [`OverlayToggleTrigger::SelectStart`]
+    /// inside Steam Game Mode / Big Picture where SteamOS consumes the Guide button.
+    pub fn effective_toggle_trigger(&self, in_steam_gamepad_ui: bool) -> OverlayToggleTrigger {
+        if in_steam_gamepad_ui {
+            OverlayToggleTrigger::SelectStart
+        } else {
+            self.toggle_trigger
+        }
+    }
+
     /// [`Self::volume_step`] within the offered range, 1 to 25 percent.
     pub fn volume_step(&self) -> i32 {
         self.volume_step.clamp(1, 25) as i32

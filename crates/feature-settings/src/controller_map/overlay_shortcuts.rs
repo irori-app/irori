@@ -8,7 +8,9 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div,
 };
-use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeChordMode};
+use irori_core::settings::{
+    HoldButton, OverlayChordAction, OverlayPrefs, OverlayToggleTrigger, VolumeChordMode,
+};
 use irori_ui::backend;
 use irori_ui::gamepad::bindings::REBINDABLE;
 use irori_ui::gamepad::{ControllerKind, PadButton};
@@ -92,6 +94,87 @@ pub(crate) fn open_big_picture_description(
         ),
         HoldButton::Off => t("settings.overlay.open_with_desc_off"),
     }
+}
+
+pub(crate) fn overlay_trigger_description(
+    overlay: &OverlayPrefs,
+    shown: ControllerKind,
+    in_steam: bool,
+) -> SharedString {
+    if in_steam {
+        return t_args(
+            "settings.overlay.trigger_desc_steam_mode",
+            &[
+                ("select", shown.button_label(PadButton::Select)),
+                ("start", shown.button_label(PadButton::Start)),
+                ("guide", guide_label(shown)),
+            ],
+        );
+    }
+    match overlay.effective_toggle_trigger(false) {
+        OverlayToggleTrigger::Guide => t_args(
+            "settings.overlay.trigger_desc_guide",
+            &[("guide", guide_label(shown))],
+        ),
+        OverlayToggleTrigger::SelectStart => t_args(
+            "settings.overlay.trigger_desc_select_start",
+            &[
+                ("select", shown.button_label(PadButton::Select)),
+                ("start", shown.button_label(PadButton::Start)),
+            ],
+        ),
+    }
+}
+
+pub(crate) fn render_overlay_trigger_dropdown(
+    overlay: &OverlayPrefs,
+    shown: ControllerKind,
+    in_steam: bool,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    let guide_n = guide_label(shown);
+    let select_start_label: SharedString = format!(
+        "{} + {}",
+        shown.button_label(PadButton::Select),
+        shown.button_label(PadButton::Start)
+    )
+    .into();
+    let effective = overlay.effective_toggle_trigger(in_steam);
+    let current_label = match effective {
+        OverlayToggleTrigger::Guide => guide_n.into(),
+        OverlayToggleTrigger::SelectStart => select_start_label.clone(),
+    };
+    let content = row()
+        .gap_1()
+        .child(txt_xs(current_label, c.fg).font_medium())
+        .into_any_element();
+    if in_steam {
+        return render_text_keycap(select_start_label, cx);
+    }
+    let guide_opt = t_args(
+        "settings.overlay.trigger_option_guide",
+        &[("guide", guide_n)],
+    );
+    let chord_opt = t_args(
+        "settings.overlay.trigger_option_select_start",
+        &[
+            ("select", shown.button_label(PadButton::Select)),
+            ("start", shown.button_label(PadButton::Start)),
+        ],
+    );
+    shortcut_dropdown("overlay-ingame-trigger", true, content, move |menu| {
+        menu.item(menu_choice(
+            guide_opt.clone(),
+            effective == OverlayToggleTrigger::Guide,
+            |cx| save_overlay(cx, |o| o.toggle_trigger = OverlayToggleTrigger::Guide),
+        ))
+        .item(menu_choice(
+            chord_opt.clone(),
+            effective == OverlayToggleTrigger::SelectStart,
+            |cx| save_overlay(cx, |o| o.toggle_trigger = OverlayToggleTrigger::SelectStart),
+        ))
+    })
 }
 
 pub(crate) fn render_open_big_picture_dropdown(
@@ -390,6 +473,19 @@ mod tests {
         assert_eq!(
             game_mode_shortcut_key(OverlayChordAction::Moment),
             "settings.controller_map.overview.quick_access"
+        );
+    }
+
+    #[test]
+    fn overlay_trigger_respects_steam_game_mode_override() {
+        let prefs = OverlayPrefs::default();
+        assert_eq!(
+            prefs.effective_toggle_trigger(false),
+            OverlayToggleTrigger::Guide
+        );
+        assert_eq!(
+            prefs.effective_toggle_trigger(true),
+            OverlayToggleTrigger::SelectStart
         );
     }
 }

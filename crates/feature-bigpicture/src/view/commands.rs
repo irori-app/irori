@@ -573,4 +573,57 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move { b.userdata.set_hidden(&id, on) }).detach();
     }
+
+    pub(super) fn apply_pending_ingame_return(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.intro = None;
+        self.menu_guard_until =
+            Some(std::time::Instant::now() + std::time::Duration::from_millis(900));
+        if crate::overlay::take_pending_compose_osk(cx) {
+            self.close_all_modals();
+            self.open_game_osk_modal(cx);
+            self.focus.focus(window, cx);
+            return;
+        }
+        #[cfg(any(target_os = "linux", test))]
+        match crate::overlay::take_pending_bp_dest(cx) {
+            Some(crate::overlay::PendingBpDest::Home) => {
+                self.page = None;
+                self.close_all_modals();
+                self.set_tab(super::Tab::Home, cx);
+                self.focus.focus(window, cx);
+                return;
+            }
+            Some(crate::overlay::PendingBpDest::Library) => {
+                self.page = None;
+                self.close_all_modals();
+                self.set_tab(super::Tab::Library, cx);
+                self.focus.focus(window, cx);
+                return;
+            }
+            Some(crate::overlay::PendingBpDest::Mods) => {
+                self.page = None;
+                self.close_all_modals();
+                self.open_mod_store(None, cx);
+                self.focus.focus(window, cx);
+                return;
+            }
+            Some(crate::overlay::PendingBpDest::QuickAccess) | None => {}
+        }
+        if let Some(running_id) = crate::overlay::running_game(cx)
+            .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
+        {
+            self.return_home_for_running_game(running_id, cx);
+        } else {
+            self.page = None;
+            self.close_all_modals();
+            self.tab = super::Tab::Home;
+            self.home_focus = super::HomeFocus::Games;
+            self.after_focus_change(cx);
+        }
+        self.focus.focus(window, cx);
+    }
 }

@@ -34,7 +34,7 @@ const MARGIN: f32 = 28.;
 pub(super) struct LiveOsk {
     window: AnyWindowHandle,
     view: Entity<LiveOskView>,
-    _grab: Option<crate::gamepad::grab::Grab>,
+    _grab: Option<crate::gamepad::InputLease>,
     dock_top: bool,
 }
 
@@ -152,7 +152,8 @@ fn open_compose_fallback(cx: &mut App) {
 
 fn open_live(osk_state: OskState, dock_top: bool, cx: &mut App) -> anyhow::Result<()> {
     let (window, view) = open_live_window(osk_state, dock_top, cx)?;
-    let grab = crate::gamepad::start_grab(cx);
+    let grab = irori_ui::gamepad::input_router(cx)
+        .map(|router| router.acquire(crate::gamepad::InputOwner::LiveOsk));
     super::state(cx).live_osk = Some(LiveOsk {
         window,
         view,

@@ -634,9 +634,9 @@ pub struct BigPictureView {
     found_roms: Vec<std::path::PathBuf>,
     /// Whether adding discovered ROM folders is currently running.
     adding_roms: bool,
-    /// Linux `EVIOCGRAB` held while Big Picture is focused over a running game,
-    /// so navigation presses do not leak into the background game.
-    pub(crate) bg_grab: Option<crate::gamepad::grab::Grab>,
+    /// Linux `EVIOCGRAB` lease held while Big Picture is focused over a running
+    /// game, coordinated through `InGameInputRouter`.
+    pub(crate) bg_grab: Option<crate::gamepad::InputLease>,
     /// True after a next-launch enhancer (LSFG/AFMF/vkBasalt) was changed while
     /// a game is running, surfacing 1-click Save & Restart in Quick Access.
     pub(crate) enhancer_restart_needed: bool,
@@ -1400,23 +1400,7 @@ impl Focusable for BigPictureView {
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if crate::overlay::take_pending_ingame_return(cx) {
-            self.intro = None;
-            self.menu_guard_until = Some(std::time::Instant::now() + Duration::from_millis(900));
-            if crate::overlay::take_pending_compose_osk(cx) {
-                self.close_all_modals();
-                self.open_game_osk_modal(cx);
-            } else if let Some(running_id) = crate::overlay::running_game(cx)
-                .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
-            {
-                self.return_home_for_running_game(running_id, cx);
-            } else {
-                self.page = None;
-                self.close_all_modals();
-                self.tab = Tab::Home;
-                self.home_focus = HomeFocus::Games;
-                self.after_focus_change(cx);
-            }
-            self.focus.focus(window, cx);
+            self.apply_pending_ingame_return(window, cx);
         } else if crate::overlay::take_pending_compose_osk(cx) {
             self.intro = None;
             if self.overlay == Some(Overlay::GameOsk) {

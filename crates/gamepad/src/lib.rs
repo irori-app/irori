@@ -20,6 +20,7 @@ pub mod xinput;
 
 use parking_lot::RwLock;
 
+pub use grab::{ExternalGrabOwner, InGameInputRouter, InputLease, InputOwner};
 pub use input::{
     BackStart, Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput,
     GuideTap, HoldRelease, HoldTimer, InputSource, PadButton, PadIdentity, Repeater,

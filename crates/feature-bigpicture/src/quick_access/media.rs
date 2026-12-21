@@ -21,7 +21,7 @@ use crate::view::row_helpers::{
 use crate::view::{BigPictureView, Colors, Overlay};
 
 #[derive(Clone, Copy)]
-pub(super) enum MediaCmd {
+pub(crate) enum MediaCmd {
     PlayPause,
     Next,
     Prev,
@@ -29,7 +29,7 @@ pub(super) enum MediaCmd {
     LaunchYtm,
 }
 
-pub(super) fn spawn_media_cmd(cmd: MediaCmd, cx: &App) {
+pub(crate) fn spawn_media_cmd(cmd: MediaCmd, cx: &App) {
     let b = irori_ui::backend(cx);
     irori_ui::run(cx, async move {
         match cmd {
