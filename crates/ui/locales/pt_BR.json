@@ -1,7 +1,7 @@
 {
   "ui.actions.add": "Adicionar uma ação…",
   "ui.actions.edit": "Editar ações…",
-  "ui.actions.failed": "Não foi possível executar {name}",
+  "ui.actions.failed": "Falha ao executar {name}",
   "ui.actions.started": "{name} iniciado",
   "ui.app_update.restart_failed": "Não foi possível reiniciar com a atualização",
   "ui.app_update.terminal_failed": "Não foi possível abrir a atualização no terminal",
