@@ -463,12 +463,15 @@ impl Backend {
         }
     }
 
+    /// Whether the game has this mod, in any file version: a collection pins
+    /// old versions, and replacing the newer one the user chose would break
+    /// their other profiles.
     async fn is_installed(&self, id: &GameId, source: &ModSource) -> Result<bool> {
         let lib = ModLibrary::for_game(id);
         let source = source.clone();
         self.spawn_blocking(move || {
             let list = lib.load()?;
-            Ok(list.mods.iter().any(|m| m.source == source))
+            Ok(list.mods.iter().any(|m| same_mod(&m.source, &source)))
         })
         .await?
     }
@@ -501,6 +504,11 @@ impl Backend {
         .await
         .context("ordering the collection's mods")
     }
+}
+
+/// The same file, or the same Nexus mod in another file version.
+fn same_mod(installed: &ModSource, wanted: &ModSource) -> bool {
+    installed == wanted || installed.key().is_some_and(|k| Some(k) == wanted.key())
 }
 
 fn entry_of(m: &PlanMod, source: ModSource) -> irori_mods::ModEntry {

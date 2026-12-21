@@ -85,3 +85,14 @@ fn a_download_name_is_the_last_part_of_the_link_and_safe() {
     assert_eq!(file_name_of("https://example.org/"), "download.zip");
     assert!(!file_name_of("https://example.org/..%2f..%2fx").contains('/'));
 }
+
+#[test]
+fn another_file_of_an_installed_nexus_mod_counts_as_there() {
+    let nexus = |mod_id, file_id| ModSource::Nexus {
+        domain: "starfield".into(),
+        mod_id,
+        file_id,
+    };
+    assert!(same_mod(&nexus(106, 1), &nexus(106, 2)));
+    assert!(!same_mod(&nexus(106, 1), &nexus(107, 1)));
+}
