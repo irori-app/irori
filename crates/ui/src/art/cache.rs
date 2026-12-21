@@ -24,6 +24,9 @@ pub const DEFAULT_IMAGE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
 /// Decoded-BGRA budget for the Library Grid / Focus view (24 MiB, holding ~2
 /// screens of 320 px covers so rapid scrolling never flashes or re-decodes).
 pub const GRID_IMAGE_BUDGET_BYTES: usize = 24 * 1024 * 1024;
+/// Decoded-BGRA budget for Big Picture shelves and grid (48 MiB, holding two
+/// full shelves of 720 px wide 2x covers plus overscan without eviction churn).
+pub const BIG_PICTURE_IMAGE_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 /// Decoded-BGRA budget for Stores, Deals, News, Recomps, Mods, and Downloads (12 MiB).
 pub const STORES_IMAGE_BUDGET_BYTES: usize = 12 * 1024 * 1024;
 /// Decoded-BGRA budget for Game Page hero, screenshots, fullscreen viewer, and achievements (24 MiB).

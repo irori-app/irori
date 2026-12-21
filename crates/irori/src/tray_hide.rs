@@ -201,6 +201,9 @@ fn clear_caches_for_tray(cx: &mut App) {
 
 /// Delay before running the deferred tray-hide memory reclaim pass.
 const TRAY_RECLAIM_DELAY: Duration = Duration::from_millis(150);
+/// Settle window after an art burst drains before sweeping allocator arenas,
+/// so rapid browsing never stalls the UI thread or GPUI decode workers.
+const ART_BURST_RECLAIM_DELAY: Duration = Duration::from_millis(400);
 /// Upper bound a GPUI worker waits at the reclaim rendezvous when another
 /// worker in the pool is busy, avoiding deadlocks and busy-waiting.
 const WORKER_RENDEZVOUS_TIMEOUT: Duration = Duration::from_millis(25);
@@ -395,6 +398,26 @@ pub fn sweep_executors(cx: &mut App, label: &'static str) {
     };
     let bg = cx.background_executor().clone();
     let task = cx.spawn(async move |_cx| sweep_background_pools(&bg, &backend, label).await);
+    cx.set_global(TrayReclaim(Some(task)));
+}
+
+/// Schedule a one-shot allocator sweep after an art burst settles so rapid
+/// scrolling/hero switching is never interrupted by `mi_collect` or worker
+/// rendezvous barriers. Cancels any pending reclaim and leaves zero timers once done.
+pub fn schedule_art_burst_reclaim(cx: &mut App) {
+    cancel_reclaim(cx);
+    let Some(backend) = cx
+        .try_global::<irori_ui::state::AppState>()
+        .map(|_| irori_ui::backend(cx))
+    else {
+        return;
+    };
+    let bg = cx.background_executor().clone();
+    let task = cx.spawn(async move |_cx| {
+        bg.timer(ART_BURST_RECLAIM_DELAY).await;
+        irori_core::util::release_freed_memory();
+        sweep_background_pools(&bg, &backend, "art_burst_done").await;
+    });
     cx.set_global(TrayReclaim(Some(task)));
 }
 

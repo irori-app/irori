@@ -8,20 +8,46 @@
 //! narrow windows; this module computes the width needed to satisfy both
 //! container axes without upscaling.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
-use gpui_kit::{Context, SharedString};
+use gpui_kit::{App, Context, SharedString};
 use tokio::sync::Semaphore;
 
 use super::cache::BurstGuard;
 use super::{
-    Art, ArtKey, ArtStore, BUCKETS, aspect_of, bucket, digest, local_path, original, original_path,
-    produce, produce_from_source, thumb_path,
+    Art, ArtKey, ArtStore, BUCKETS, DECODES, art_store, aspect_of, bucket, digest, local_path,
+    original, original_path, produce, resize, thumb_path, try_passthrough,
 };
 use crate::state::backend;
+
+const LEGACY_STEAM_ASSETS_PREFIX: &str =
+    "https://shared.cloudflare.steamstatic.com/store_item_assets/";
+const DIRECT_STEAM_ASSETS_PREFIX: &str = "https://shared.steamstatic.com/store_item_assets/";
+
+/// Rewrite legacy Steam CDN asset URLs that now return a slow HTTP 301
+/// redirect to `shared.steamstatic.com`, while callers keep the original URL
+/// as the on-disk cache key so previously cached files remain valid.
+pub(super) fn download_url(url: &str) -> Cow<'_, str> {
+    match url.strip_prefix(LEGACY_STEAM_ASSETS_PREFIX) {
+        Some(rest) => Cow::Owned(format!("{DIRECT_STEAM_ASSETS_PREFIX}{rest}")),
+        None => Cow::Borrowed(url),
+    }
+}
+
+/// Warm the disk cache and in-memory cover lookup for `url` without mounting
+/// an image element yet (used to prefetch adjacent Big Picture hero backdrops).
+pub fn prefetch_cover(url: &str, box_w: u32, box_h: u32, keep_alpha: bool, cx: &mut App) {
+    if url.is_empty() {
+        return;
+    }
+    art_store(cx).update(cx, |s, cx| {
+        drop(s.get_cover(url, box_w, box_h, keep_alpha, cx));
+    });
+}
 
 /// Minimum physical thumbnail width needed so an image with `aspect`
 /// (`height / width`) fills a `box_w × box_h` container under `ObjectFit::Cover`
@@ -105,6 +131,54 @@ fn probe_disk_cover(url: &str, box_w: u32, box_h: u32, keep_alpha: bool) -> Disk
     }
 }
 
+enum CoverAfterDownload {
+    Ready(CoverProduced),
+    NeedsResize {
+        thumb: PathBuf,
+        width: u32,
+        aspect: Option<f32>,
+    },
+}
+
+/// Inspect a freshly downloaded (or local) source once on the blocking pool,
+/// resolving the height-sufficient bucket and completing zero-decode passthrough
+/// in the same hop so only downscaled images need a second blocking call.
+fn prepare_downloaded_cover(
+    url: &str,
+    source: &Path,
+    box_w: u32,
+    box_h: u32,
+    keep_alpha: bool,
+) -> Result<CoverAfterDownload> {
+    let aspect = image::image_dimensions(source)
+        .ok()
+        .and_then(|(w, h)| aspect_of(w, h));
+    let required = aspect.map_or(box_w, |a| cover_required_width(box_w, box_h, a));
+    let width = bucket(required);
+    let thumb = thumb_path(url, width, keep_alpha);
+    if thumb.is_file() {
+        return Ok(CoverAfterDownload::Ready(CoverProduced {
+            path: thumb,
+            width,
+            aspect,
+            from_disk: true,
+        }));
+    }
+    if try_passthrough(source, width, keep_alpha, &thumb)? {
+        return Ok(CoverAfterDownload::Ready(CoverProduced {
+            path: thumb,
+            width,
+            aspect,
+            from_disk: false,
+        }));
+    }
+    Ok(CoverAfterDownload::NeedsResize {
+        thumb,
+        width,
+        aspect,
+    })
+}
+
 /// Resolve the exact `ObjectFit::Cover` bucket for `url` inside `box_w × box_h`
 /// off the UI thread, reusing an existing disk thumbnail without decoding when
 /// already present and producing only the height-sufficient bucket otherwise.
@@ -145,33 +219,32 @@ pub(crate) async fn produce_cover(
         }
         DiskProbe::Miss => {
             let source = original(url, &downloads).await?;
-            let dim_src = source.clone();
-            let aspect = irori_core::task::spawn_blocking(move || {
-                image::image_dimensions(&dim_src)
-                    .ok()
-                    .and_then(|(w, h)| aspect_of(w, h))
+            let prep_url = url.to_string();
+            let prep_src = source.clone();
+            let prepared = irori_core::task::spawn_blocking(move || {
+                prepare_downloaded_cover(&prep_url, &prep_src, box_w, box_h, keep_alpha)
             })
-            .await?;
-            let required = aspect.map_or(box_w, |a| cover_required_width(box_w, box_h, a));
-            let width = bucket(required);
-            let thumb = thumb_path(url, width, keep_alpha);
-            let check_thumb = thumb.clone();
-            let on_disk = irori_core::task::spawn_blocking(move || check_thumb.is_file()).await?;
-            if on_disk {
-                return Ok(CoverProduced {
-                    path: thumb,
+            .await??;
+            match prepared {
+                CoverAfterDownload::Ready(done) => Ok(done),
+                CoverAfterDownload::NeedsResize {
+                    thumb,
                     width,
                     aspect,
-                    from_disk: true,
-                });
+                } => {
+                    let _decode = DECODES.clone().acquire_owned().await?;
+                    let path = irori_core::task::spawn_blocking(move || {
+                        resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
+                    })
+                    .await??;
+                    Ok(CoverProduced {
+                        path,
+                        width,
+                        aspect,
+                        from_disk: false,
+                    })
+                }
             }
-            let path = produce_from_source(source, width, keep_alpha, thumb).await?;
-            Ok(CoverProduced {
-                path,
-                width,
-                aspect,
-                from_disk: false,
-            })
         }
     }
 }
@@ -314,6 +387,19 @@ mod tests {
                 dir
             })
             .path()
+    }
+
+    #[test]
+    fn download_url_rewrites_legacy_steam_cloudflare_redirect() {
+        let legacy = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/65790/abc/library_hero_2x.jpg?t=1";
+        assert_eq!(
+            download_url(legacy),
+            "https://shared.steamstatic.com/store_item_assets/steam/apps/65790/abc/library_hero_2x.jpg?t=1"
+        );
+        let direct = "https://shared.steamstatic.com/store_item_assets/steam/apps/65790/abc/library_hero_2x.jpg?t=1";
+        assert!(matches!(download_url(direct), Cow::Borrowed(u) if u == direct));
+        let other = "https://cdn.example.com/art.jpg";
+        assert!(matches!(download_url(other), Cow::Borrowed(u) if u == other));
     }
 
     #[test]

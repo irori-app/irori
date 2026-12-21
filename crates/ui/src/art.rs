@@ -40,9 +40,10 @@ mod notify;
 mod physical;
 use cache::BurstGuard;
 pub use cache::{
-    DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES, GRID_IMAGE_BUDGET_BYTES,
-    LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
+    BIG_PICTURE_IMAGE_BUDGET_BYTES, DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES,
+    GRID_IMAGE_BUDGET_BYTES, LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
+pub use cover::prefetch_cover;
 use irori_services::art_cache::encode::{resize, try_passthrough};
 pub(crate) use notify::{NOTIFICATION_FIT_SIZE, notification_thumb};
 pub use physical::{
@@ -71,10 +72,10 @@ const AMBIENT_BLUR_SOFT: f32 = 4.0;
 const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
 /// simultaneous thumbnails do not trigger dozens of full view redraws.
-const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(24);
+const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(16);
 /// Concurrent decodes. A full-size store image decodes to tens of MiB, so this
 /// bounds peak memory (results are cached on disk; this only paces first loads).
-const MAX_DECODES: usize = 4;
+const MAX_DECODES: usize = 6;
 
 static DECODES: once_cell::sync::Lazy<Arc<Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(Semaphore::new(MAX_DECODES)));
@@ -771,8 +772,9 @@ async fn original(url: &str, downloads: &Arc<Semaphore>) -> Result<PathBuf> {
         return Ok(orig);
     }
     let _permit = downloads.clone().acquire_owned().await.ok();
+    let fetch_url = cover::download_url(url);
     let bytes = irori_core::http::client()
-        .get(url)
+        .get(fetch_url.as_ref())
         .send()
         .await?
         .error_for_status()?

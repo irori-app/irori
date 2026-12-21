@@ -20,7 +20,7 @@ use gpui_kit::{
     linear_gradient,
 };
 use irori_core::GameInfo;
-use irori_ui::components::{art_img, art_img_cover, strongest_legible_weight};
+use irori_ui::components::{ArtImage, art_image_cover, art_img, strongest_legible_weight};
 use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion, visible_size};
 
@@ -121,13 +121,20 @@ fn crisp_art_layer(
     (width_px, height_px): (u32, u32),
     image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
     fallback_alpha: f32,
+    paint_bg: bool,
     c: Colors,
     cx: &mut App,
-) -> Div {
+) -> (Div, bool) {
     let url = game.and_then(|g| g.hero_art().map(str::to_owned));
-    let crisp = url
-        .as_deref()
-        .and_then(|u| art_img_cover(u, width_px, height_px, false, cx));
+    let state = match url.as_deref() {
+        Some(u) => art_image_cover(u, width_px, height_px, false, cx),
+        None => ArtImage::Missing,
+    };
+    let loading = matches!(state, ArtImage::Loading);
+    let crisp = match state {
+        ArtImage::Ready(img) => Some(img),
+        ArtImage::Loading | ArtImage::Missing => None,
+    };
     let fallback = crisp
         .is_none()
         .then(|| {
@@ -136,14 +143,15 @@ fn crisp_art_layer(
                 .map(|a| gpui_kit::img(a.backdrop))
         })
         .flatten();
-    full_layer()
-        .bg(c.background)
+    let layer = full_layer()
+        .when(paint_bg || crisp.is_none(), |d| d.bg(c.background))
         .when_some(crisp, |d, img| {
             d.child(cover_img(img.image_cache(image_cache)))
         })
         .when_some(fallback, |d, img| {
             d.child(cover_img(img).opacity(fallback_alpha))
-        })
+        });
+    (layer, loading)
 }
 
 impl BigPictureView {
@@ -165,6 +173,27 @@ impl BigPictureView {
             irori_ui::art::drop_image_asset(old, Some(window), cx);
         }
         self.active_picture = next.cloned();
+    }
+
+    /// Warm the on-disk hero cache for the immediate left/right neighbors on
+    /// Home once focus has settled, so single-step browsing hits `Art::Ready`
+    /// without prefetching passed-over games during rapid scrolling.
+    fn prefetch_neighbor_heroes(&self, (width_px, height_px): (u32, u32), cx: &mut App) {
+        if self.hero.as_ref().map(|g| g.id()) != self.focused_game().map(|g| g.id()) {
+            return;
+        }
+        let Some((row, col)) = self.home_focused() else {
+            return;
+        };
+        let games = self.home_games(row);
+        for ix in [col.checked_sub(1), col.checked_add(1)]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(url) = games.get(ix).and_then(|g| g.hero_art()) {
+                irori_ui::art::prefetch_cover(url, width_px, height_px, false, cx);
+            }
+        }
     }
 
     pub(super) fn render_backdrop(
@@ -222,9 +251,11 @@ impl BigPictureView {
                 hero_size_px(window),
                 &self.hero_image_cache,
                 0.75,
+                true,
                 c,
                 cx,
             )
+            .0
             .child(bg_grad(90., (left_start, 0.), (left_end, 0.78), c))
             .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
             .into_any_element();
@@ -237,19 +268,25 @@ impl BigPictureView {
         };
         if self.tab == Tab::Home {
             let size_px = hero_size_px(window);
-            let prev = self
-                .hero_prev
-                .as_deref()
-                .map(|p| crisp_art_layer(Some(p), size_px, &self.hero_image_cache, 0.8, c, cx));
-            let cur = crisp_art_layer(
+            let prev = self.hero_prev.as_deref().map(|p| {
+                crisp_art_layer(Some(p), size_px, &self.hero_image_cache, 0.8, true, c, cx).0
+            });
+            let (cur, cur_loading) = crisp_art_layer(
                 self.hero.as_deref(),
                 size_px,
                 &self.hero_image_cache,
                 0.8,
+                prev.is_none(),
                 c,
                 cx,
             );
-            return stack(prev, cur)
+            self.prefetch_neighbor_heroes(size_px, cx);
+            let layered = if cur_loading && let Some(prev) = prev {
+                full_layer().child(prev)
+            } else {
+                stack(prev, cur)
+            };
+            return layered
                 .when(irori_ui::theme::reduce_transparency(cx), |d| {
                     d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
                 })
