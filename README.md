@@ -265,6 +265,7 @@ A controller-first console interface for TVs, HTPCs, and handhelds.
 
 - Cinema Home, full-screen Game Pages with HowLongToBeat and achievements, a 4-tab Quick Access menu (`Menu`, `Performance`, `Audio`, `Controllers`), on-screen keyboard, and a controller Mod Hub.
 - Tune FPS limits, MangoHud, Gamescope, OptiScaler, FSR 4, and MAKO Frame Generation from the couch and sync your launch options straight to Steam in one press.
+- Give each game its own music from your own files: add songs from Options or the desktop Music dialog, pick a main one, and it plays while the game is focused (and, if you turn it on, on its desktop page).
 - Open Big Picture from Desktop mode with a short press of the Guide button, or install `irori-session` on Linux to boot straight into Big Picture from your login screen without loading a desktop environment first.
 
 <p align="center">
