@@ -1309,6 +1309,7 @@
   "library.sort.dir.smallest_first": "Menor tamanho",
   "library.sort.dir.not_installed_first": "Não instalados primeiro",
   "library.look.hover": "Ao passar",
+  "library.menu.select_multiple": "Selecionar vários",
   "library.shuffle.hltb_main": "Principal: {hours}h",
   "library.shuffle.hltb_extra": "Principal + extras: {hours}h",
   "library.shuffle.hltb_complete": "100%: {hours}h",
