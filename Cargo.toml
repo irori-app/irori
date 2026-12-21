@@ -137,7 +137,7 @@ hex = "0.4"
 nix = { version = "0.32", features = ["signal", "process", "fs", "user"] }
 which = "8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 flate2 = "1"
 tar = "0.4"
 xz2 = { version = "0.1", features = ["static"] }
