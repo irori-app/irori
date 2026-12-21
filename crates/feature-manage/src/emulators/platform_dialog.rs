@@ -32,7 +32,8 @@ use irori_ui::{backend, models};
 
 use super::configure::open_engine_settings;
 use super::custom::{
-    confirm_remove_custom_engine, open_custom_engine_dialog, open_custom_engine_dialog_for_system,
+    confirm_remove_custom_engine, custom_definition, open_custom_engine_dialog,
+    open_custom_engine_dialog_for_system,
 };
 use super::open::{self, open_engine};
 use super::ops::{
@@ -42,10 +43,10 @@ use super::ops::{
 use super::setup::open_emulation_setup;
 use super::ui::{
     bios_line, btn, can_install_choice, cheevos_badge, choice_installed, choice_name, close_btn,
-    close_then_open, confirm_danger_dialog, custom_definition, dialog_scroll_height, games_label,
-    icon_btn, install_choice, latest_update, logo_frame, neutral_pill, not_downloadable_text,
-    prompt_paths, render_op, scrollable_viewport, semantic_pill, single_install_meta,
-    spawn_ops_ticker, spinner_center, surface_row, system_name, themed_system_logo,
+    close_then_open, confirm_danger_dialog, dialog_scroll_height, games_label, icon_btn,
+    install_choice, latest_update, logo_frame, neutral_pill, prompt_paths, render_op,
+    scrollable_viewport, semantic_pill, single_install_meta, spawn_ops_ticker, spinner_center,
+    surface_row, system_name, themed_system_logo,
 };
 use crate::common::{PILL, muted_xs, notify_error, row_between, title_sm};
 use crate::format;
@@ -308,8 +309,22 @@ impl PlatformDialog {
                             window,
                             cx,
                             async move {
-                                b.set_engine_program(&choice.engine, Some(path)).await?;
-                                b.set_engine_default(&choice.engine, "custom").await?;
+                                let promoted = b
+                                    .register_program_or_adopt_portable(&choice.engine, path)
+                                    .await?;
+                                if promoted {
+                                    let name = irori_engines::engine(&choice.engine)
+                                        .map(|m| m.name.clone())
+                                        .unwrap_or_else(|| choice.engine.clone());
+                                    b.bus.notice(irori_core::Notice::new(
+                                        irori_core::NoticeLevel::Info,
+                                        t_args(
+                                            "manage.emulators.portable.linked",
+                                            &[("engine", &name)],
+                                        )
+                                        .to_string(),
+                                    ));
+                                }
                                 if !had_ready {
                                     b.set_system_engine(&sys_id, Some(&choice));
                                 }
@@ -702,6 +717,25 @@ impl PlatformDialog {
                 .into_any_element(),
         )
     }
+}
+
+fn not_downloadable_text(m: &EngineManifest, host: Host) -> SharedString {
+    let found_elsewhere = m.sources.iter().any(|s| !s.is_managed());
+    let hosts = match irori_engines::EngineUnavailable::no_build(m, host).map(|e| e.reason) {
+        Some(irori_engines::Unavailable::NoBuild { hosts }) => hosts,
+        _ => Vec::new(),
+    };
+    if found_elsewhere || hosts.is_empty() {
+        return t("manage.emulators.not_downloadable");
+    }
+    let hosts: Vec<String> = hosts
+        .iter()
+        .map(|h| irori_engines::host::label(h))
+        .collect();
+    t_args(
+        "manage.emulators.no_build",
+        &[("engine", &m.name), ("hosts", &hosts.join(", "))],
+    )
 }
 
 mod render;

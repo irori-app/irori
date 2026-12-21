@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord durumu",
   "ui.settings_transfer.key.in_sunshine": "Sunshine’da göster",
   "ui.settings_transfer.key.steam_overlay": "Steam arayüzü",
-  "ui.settings_transfer.key.instant_replay": "Anında yeniden oynatma"
+  "ui.settings_transfer.key.instant_replay": "Anında yeniden oynatma",
+  "ui.engine.bios_drop_hint": "BIOS dosyalarını veya klasörünü buraya bırakın",
+  "ui.engine.portable_linked": "{engine} bağlandı · taşınabilir güncellemeler açık"
 }

@@ -20,9 +20,11 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, visible_size};
 use irori_ui::theme::UiColors;
 
+use super::source_dialog::{SourceTab, open_add_source_dialog};
 use super::ui::{MakerFilter, btn, can_install_choice, install_choice, system_needs_attention};
 use super::{
-    EmulatorsView, bios_dialog, cores, open_custom_engine_dialog, open_emulation_setup, ops, retro,
+    EmulatorsTab, EmulatorsView, bios_dialog, catalogs_dialog, cores, open_emulation_setup, ops,
+    retro,
 };
 use crate::common::{
     PILL, capsule_input, filter_toolbar_bar, plain_tooltip, responsive_page_header,
@@ -31,6 +33,7 @@ use crate::common::{
 
 pub(super) struct HeaderMetrics {
     pub updates_count: usize,
+    pub catalog_updates_count: usize,
     pub ra_cores_installed: usize,
     pub ra_cores_total: usize,
     pub ready_systems: usize,
@@ -72,6 +75,11 @@ impl EmulatorsView {
     pub(super) fn compute_header_metrics(&self, cx: &Context<Self>) -> HeaderMetrics {
         let (host, has_fp) = (Host::current(), irori_engines::flatpak::is_available());
         let updates_count = self.statuses.as_ref().map_or(0, |s| {
+            s.iter()
+                .filter(|st| !st.effective_track_only && self.latest_update(st).is_some())
+                .count()
+        });
+        let catalog_updates_count = self.statuses.as_ref().map_or(0, |s| {
             s.iter()
                 .filter(|st| self.latest_update(st).is_some())
                 .count()
@@ -133,6 +141,7 @@ impl EmulatorsView {
 
         HeaderMetrics {
             updates_count,
+            catalog_updates_count,
             ra_cores_installed,
             ra_cores_total,
             ready_systems,
@@ -203,16 +212,6 @@ impl EmulatorsView {
             );
         }
 
-        actions.push(
-            btn("setup-emulation", t("manage.setup.open"))
-                .debug_selector(|| "setup-emulation".into())
-                .primary()
-                .small()
-                .icon(IconName::FolderPlus)
-                .on_click(|_, window, cx| open_emulation_setup(window, cx))
-                .into_any_element(),
-        );
-
         let bios_dot = if metrics.missing_bios_count > 0 {
             Some(c.warning)
         } else if has_bios_folder {
@@ -220,71 +219,71 @@ impl EmulatorsView {
         } else {
             None
         };
-        actions.push(dot_outline_btn(
-            "emulators-bios-btn",
-            IconName::Cpu,
-            t("manage.emulators.bios.button"),
-            bios_dot,
-            Some(bios_tip),
-            |_, window, cx| bios_dialog::open_bios_dialog(window, cx),
-        ));
-        actions.push(dot_outline_btn(
-            "emulators-achievements-btn",
-            IconName::Trophy,
-            t("manage.emulators.tab.achievements"),
-            retro_connected.then_some(c.success),
-            None,
-            move |_, window, cx| retro::open_retro_dialog(retro_entity.clone(), window, cx),
-        ));
-        actions.push(
-            Button::new("emulators-more-btn")
-                .debug_selector(|| "emulators-more-btn".into())
+        let is_catalog = self.active_tab == EmulatorsTab::Catalog;
+        if is_catalog {
+            actions.push(dot_outline_btn(
+                "emulators-bios-btn",
+                IconName::Cpu,
+                t("manage.emulators.bios.button"),
+                bios_dot,
+                Some(bios_tip),
+                |_, window, cx| bios_dialog::open_bios_dialog(window, cx),
+            ));
+            actions.push(
+                btn(
+                    "emulators-catalogs-btn",
+                    t("manage.emulators.catalog.catalogs_button"),
+                )
+                .debug_selector(|| "emulators-catalogs-btn".into())
                 .outline()
                 .small()
-                .compact()
-                .rounded(PILL)
-                .icon(IconName::Ellipsis)
-                .accessibility_label(t("manage.emulators.more"))
-                .dropdown_menu(move |menu, _, _| {
-                    let mut menu = menu
-                        .item(
-                            PopupMenuItem::new(t_args(
-                                "manage.emulators.cores.button",
-                                &[
-                                    ("installed", &ra_inst.to_string()),
-                                    ("total", &ra_total.to_string()),
-                                ],
-                            ))
-                            .icon(IconName::Layers)
-                            .on_click(|_, window, cx| cores::open_cores_dialog(window, cx)),
-                        )
-                        .item(
-                            PopupMenuItem::new(t("manage.emulators.custom.add"))
-                                .icon(IconName::Plus)
-                                .on_click(|_, window, cx| {
-                                    open_custom_engine_dialog(None, window, cx)
-                                }),
-                        );
-                    if let Some(bios_dir) = bios_open_path.clone() {
-                        menu = menu.item(
-                            PopupMenuItem::new(t("manage.emulators.bios.open_folder"))
-                                .icon(IconName::FolderOpen)
-                                .on_click(move |_, _, cx| cx.reveal_path(&bios_dir)),
-                        );
-                    }
-                    menu.separator().item(
-                        PopupMenuItem::new(t("manage.emulators.artwork_link"))
-                            .icon(IconName::Image)
-                            .on_click(|_, _, cx| {
-                                irori_ui::navigate(
-                                    irori_ui::Route::Settings("advanced/artwork".into()),
-                                    cx,
-                                );
-                            }),
-                    )
+                .icon(IconName::Globe)
+                .on_click(|_, window, cx| catalogs_dialog::open_catalogs_dialog(window, cx))
+                .into_any_element(),
+            );
+            actions.push(
+                btn(
+                    "emulators-add-source-btn",
+                    t("manage.emulators.catalog.add_button"),
+                )
+                .debug_selector(|| "emulators-add-source-btn".into())
+                .primary()
+                .small()
+                .icon(IconName::Plus)
+                .on_click(|_, window, cx| {
+                    open_add_source_dialog(SourceTab::Repository, None, window, cx)
                 })
                 .into_any_element(),
-        );
+            );
+        } else {
+            actions.push(
+                btn("setup-emulation", t("manage.setup.open"))
+                    .debug_selector(|| "setup-emulation".into())
+                    .primary()
+                    .small()
+                    .icon(IconName::FolderPlus)
+                    .on_click(|_, window, cx| open_emulation_setup(window, cx))
+                    .into_any_element(),
+            );
+            actions.push(dot_outline_btn(
+                "emulators-bios-btn",
+                IconName::Cpu,
+                t("manage.emulators.bios.button"),
+                bios_dot,
+                Some(bios_tip),
+                |_, window, cx| bios_dialog::open_bios_dialog(window, cx),
+            ));
+            actions.push(dot_outline_btn(
+                "emulators-achievements-btn",
+                IconName::Trophy,
+                t("manage.emulators.tab.achievements"),
+                retro_connected.then_some(c.success),
+                None,
+                move |_, window, cx| retro::open_retro_dialog(retro_entity.clone(), window, cx),
+            ));
+        }
+        let more_btn = self.render_more_menu_button(is_catalog, ra_inst, ra_total, bios_open_path);
+        actions.push(more_btn);
 
         let avail_w = if self.grid_width.get() > px(0.) {
             self.grid_width.get()
@@ -304,6 +303,88 @@ impl EmulatorsView {
             actions_row,
             window,
         )
+    }
+
+    fn render_more_menu_button(
+        &self,
+        is_catalog: bool,
+        ra_inst: usize,
+        ra_total: usize,
+        bios_open_path: Option<PathBuf>,
+    ) -> AnyElement {
+        let retro_for_menu = self.retro.clone();
+        Button::new("emulators-more-btn")
+            .debug_selector(|| "emulators-more-btn".into())
+            .outline()
+            .small()
+            .compact()
+            .rounded(PILL)
+            .icon(IconName::Ellipsis)
+            .accessibility_label(t("manage.emulators.more"))
+            .dropdown_menu(move |menu, _, _| {
+                let mut menu = menu.item(
+                    PopupMenuItem::new(t_args(
+                        "manage.emulators.cores.button",
+                        &[
+                            ("installed", &ra_inst.to_string()),
+                            ("total", &ra_total.to_string()),
+                        ],
+                    ))
+                    .icon(IconName::Layers)
+                    .on_click(|_, window, cx| cores::open_cores_dialog(window, cx)),
+                );
+                if is_catalog {
+                    let retro_ent = retro_for_menu.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t("manage.emulators.tab.achievements"))
+                            .icon(IconName::Trophy)
+                            .on_click(move |_, window, cx| {
+                                retro::open_retro_dialog(retro_ent.clone(), window, cx)
+                            }),
+                    );
+                } else {
+                    menu = menu
+                        .item(
+                            PopupMenuItem::new(t("manage.emulators.catalog.catalogs_button"))
+                                .icon(IconName::Globe)
+                                .on_click(|_, window, cx| {
+                                    catalogs_dialog::open_catalogs_dialog(window, cx)
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(t("manage.emulators.custom.add"))
+                                .icon(IconName::Plus)
+                                .on_click(|_, window, cx| {
+                                    open_add_source_dialog(SourceTab::Repository, None, window, cx)
+                                }),
+                        );
+                }
+                if let Some(bios_dir) = bios_open_path.clone() {
+                    menu = menu.item(
+                        PopupMenuItem::new(t("manage.emulators.bios.open_folder"))
+                            .icon(IconName::FolderOpen)
+                            .on_click(move |_, _, cx| cx.reveal_path(&bios_dir)),
+                    );
+                }
+                menu = menu.item(
+                    PopupMenuItem::new(t("manage.emulators.portable.emulators_folder"))
+                        .icon(IconName::FolderSearch)
+                        .on_click(|_, window, cx| {
+                            open_add_source_dialog(SourceTab::Portable, None, window, cx)
+                        }),
+                );
+                menu.separator().item(
+                    PopupMenuItem::new(t("manage.emulators.artwork_link"))
+                        .icon(IconName::Image)
+                        .on_click(|_, _, cx| {
+                            irori_ui::navigate(
+                                irori_ui::Route::Settings("advanced/artwork".into()),
+                                cx,
+                            );
+                        }),
+                )
+            })
+            .into_any_element()
     }
 
     pub(super) fn render_filter_bar(

@@ -338,7 +338,7 @@ fn open_missing_engine(
     });
 }
 
-fn choose_program_then_play(
+pub(super) fn choose_program_then_play(
     id: GameId,
     params: LaunchParams,
     missing: EngineMissing,
@@ -354,6 +354,7 @@ fn choose_program_then_play(
     });
     let b = backend(cx);
     let engine_id = missing.engine;
+    let engine_name = missing.name;
     window
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(paths))) = paths.await else {
@@ -366,8 +367,8 @@ fn choose_program_then_play(
             };
             let Ok(task) = cx.update(|_, cx| {
                 run(cx, async move {
-                    b.set_engine_program(&engine_id, Some(program)).await?;
-                    b.set_engine_default(&engine_id, "custom").await
+                    b.register_program_or_adopt_portable(&engine_id, program)
+                        .await
                 })
             }) else {
                 drop(fix);
@@ -376,7 +377,18 @@ fn choose_program_then_play(
             let result = task.await;
             drop(fix);
             let _ = cx.update(|window, cx| match result {
-                Ok(()) => relaunch(id.clone(), params.clone(), window, cx),
+                Ok(adopted_portable) => {
+                    if adopted_portable {
+                        window.push_notification(
+                            Notification::info(t_args(
+                                "ui.engine.portable_linked",
+                                &[("engine", &engine_name)],
+                            )),
+                            cx,
+                        );
+                    }
+                    relaunch(id.clone(), params.clone(), window, cx);
+                }
                 Err(e) => window.push_notification(
                     Notification::error(format!("{e:#}")).title(t("ui.engine.program_failed")),
                     cx,

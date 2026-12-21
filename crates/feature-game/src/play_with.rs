@@ -6,23 +6,29 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Selectable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    Disableable as _, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    SharedString, Styled as _, Subscription, Window, div, px,
 };
-use irori_core::GameId;
-use irori_engines::{EngineRef, Host, Installation, Origin, RecommendationReason, systems};
+use irori_core::{GameId, OpContext};
+use irori_engines::{
+    CatalogOrigin, EngineRef, Host, Installation, Origin, RecommendationReason, systems,
+};
 use irori_services::EngineStatus;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
-use irori_ui::{Route, backend, models, navigate};
+use irori_ui::tooltip::info_tip;
+use irori_ui::{Route, backend, models, navigate, style};
 use serde_json::Value;
 
-use crate::ops::{muted_sm, muted_xs, open_entity_modal};
+use crate::ops::muted_xs;
 
 /// Open "Play with…" for `id`.
 pub fn open_play_with_dialog(id: GameId, window: &mut Window, cx: &mut App) {
@@ -31,19 +37,28 @@ pub fn open_play_with_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         return;
     };
     let dialog = cx.new(|cx| PlayWith::new(id, window, cx));
-    open_entity_modal(
-        t_args("game.play_with.title", &[("title", &game.title)]),
-        34.0,
-        dialog,
-        window,
-        cx,
-    );
+    let rem = window.rem_size();
+    let width = (rem * 34.).min(style::visible_size(window).width - rem * 4.);
+    let title = t_args("game.play_with.title", &[("title", &game.title)]);
+    window.open_dialog(cx, move |d, _, cx| {
+        let header = h_flex()
+            .items_center()
+            .gap_2()
+            .child(title.clone())
+            .child(info_tip(
+                "play-with-desc-tip",
+                t("game.play_with.description"),
+                cx,
+            ));
+        d.title(header).width(width).child(dialog.clone())
+    });
 }
 
 struct RowBadges {
     recommended: bool,
     closed_source: bool,
     experimental: bool,
+    source_tag: Option<SharedString>,
     ready: bool,
     selected: bool,
 }
@@ -66,6 +81,7 @@ struct PlayWith {
     system: String,
     is_exo: bool,
     statuses: Option<Vec<EngineStatus>>,
+    installing: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -101,6 +117,7 @@ impl PlayWith {
             system,
             is_exo,
             statuses: None,
+            installing: None,
             _subscriptions: vec![cx.observe(&settings, |_, _, cx| cx.notify())],
         };
         this.load(window, cx);
@@ -142,6 +159,59 @@ impl PlayWith {
         self.set("iroriEngineVersion", None, cx);
     }
 
+    fn install_and_choose(
+        &mut self,
+        choice: EngineRef,
+        engine_installed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.installing.is_some() {
+            return;
+        }
+        let key = choice.to_string();
+        self.installing = Some(key);
+        cx.notify();
+        let b = backend(cx);
+        let c = choice.clone();
+        let task = irori_ui::run(cx, async move {
+            let ctx = OpContext::detached();
+            if !engine_installed {
+                b.install_engine(&c.engine, None, true, &ctx).await?;
+            }
+            if let Some(core) = c.core.as_deref() {
+                b.install_core(core, &ctx).await?;
+            }
+            Ok(())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if this
+                .update_in(cx, |this, window, cx| {
+                    this.installing = None;
+                    match result {
+                        Ok(()) => {
+                            this.choose(Some(&choice), cx);
+                            this.load(window, cx);
+                        }
+                        Err(e) => {
+                            window.push_notification(
+                                Notification::error(format!("{e:#}"))
+                                    .title(t("game.play_with.install_failed")),
+                                cx,
+                            );
+                            cx.notify();
+                        }
+                    }
+                })
+                .is_err()
+            {
+                // Dialog closed before installation completed.
+            }
+        })
+        .detach();
+    }
+
     fn render_versions(
         &self,
         status: &EngineStatus,
@@ -153,11 +223,13 @@ impl PlayWith {
         }
         let label = |i: &Installation| -> SharedString {
             match (i.origin, &i.version) {
-                (Origin::Managed, Some(v)) => {
+                (Origin::Managed, Some(v)) | (Origin::ExternalPortable, Some(v)) => {
                     t_args("game.play_with.version", &[("version", v.as_str())])
                 }
+                (Origin::ExternalPortable, None) | (Origin::Custom, _) => {
+                    t("game.play_with.custom")
+                }
                 (Origin::Flatpak, _) => t("game.play_with.flatpak"),
-                (Origin::Custom, _) => t("game.play_with.custom"),
                 _ => t("game.play_with.system"),
             }
         };
@@ -201,15 +273,70 @@ impl PlayWith {
             v_flex()
                 .gap_2()
                 .child(
-                    div()
-                        .text_xs()
-                        .font_medium()
-                        .child(t("game.play_with.versions")),
+                    h_flex()
+                        .gap_1p5()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .child(t("game.play_with.versions")),
+                        )
+                        .child(info_tip(
+                            "play-with-versions-tip",
+                            t("game.play_with.versions_help"),
+                            cx,
+                        )),
                 )
-                .child(muted_xs(t("game.play_with.versions_help"), cx))
                 .child(h_flex().flex_wrap().gap_1().children(rows))
                 .into_any_element(),
         )
+    }
+    fn render_choice_row(
+        label: String,
+        detail: Option<SharedString>,
+        badges: RowBadges,
+        muted: gpui_kit::Hsla,
+    ) -> impl IntoElement {
+        h_flex()
+            .gap_3()
+            .w_full()
+            .items_center()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_start()
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .flex_wrap()
+                            .items_center()
+                            .child(div().text_sm().font_medium().truncate().child(label))
+                            .when(badges.recommended, |r| {
+                                r.child(Pill::tonal(
+                                    t("game.play_with.recommended"),
+                                    PillTone::Primary,
+                                ))
+                            })
+                            .when(badges.closed_source, |r| {
+                                r.child(Pill::neutral(t("game.play_with.closed_source")))
+                            })
+                            .when(badges.experimental, |r| {
+                                r.child(Pill::neutral(t("game.play_with.experimental")))
+                            })
+                            .when_some(badges.source_tag, |r, tag| r.child(Pill::neutral(tag))),
+                    )
+                    .when_some(detail, |d, detail| {
+                        d.child(div().text_xs().text_color(muted).truncate().child(detail))
+                    }),
+            )
+            .when(!badges.ready, |d| {
+                d.child(Pill::neutral(t("game.play_with.not_installed")))
+            })
+            .when(badges.selected, |d| {
+                d.child(Pill::tonal(t("game.play_with.chosen"), PillTone::Info))
+            })
     }
 }
 
@@ -236,71 +363,27 @@ impl Render for PlayWith {
                 .iter()
                 .any(|s| s.manifest.id == c.engine && s.plays(c))
         };
+        let host = Host::current();
+        let has_fp = irori_engines::flatpak::is_available();
         let system = systems::get(&self.system);
-        let recommended = system.and_then(|s| {
-            s.recommended_engine_for(Host::current(), irori_engines::flatpak::is_available())
-        });
-        let row = |label: String, detail: Option<SharedString>, badges: RowBadges| {
-            h_flex()
-                .gap_3()
-                .w_full()
-                .items_center()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_start()
-                        .child(
-                            h_flex()
-                                .gap_1p5()
-                                .flex_wrap()
-                                .items_center()
-                                .child(div().text_sm().font_medium().truncate().child(label))
-                                .when(badges.recommended, |r| {
-                                    r.child(Pill::tonal(
-                                        t("game.play_with.recommended"),
-                                        PillTone::Primary,
-                                    ))
-                                })
-                                .when(badges.closed_source, |r| {
-                                    r.child(Pill::neutral(t("game.play_with.closed_source")))
-                                })
-                                .when(badges.experimental, |r| {
-                                    r.child(Pill::neutral(t("game.play_with.experimental")))
-                                }),
-                        )
-                        .when_some(detail, |d, detail| {
-                            d.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(colors.muted)
-                                    .truncate()
-                                    .child(detail),
-                            )
-                        }),
-                )
-                .when(!badges.ready, |d| {
-                    d.child(Pill::neutral(t("game.play_with.not_installed")))
-                })
-                .when(badges.selected, |d| {
-                    d.child(Pill::tonal(t("game.play_with.chosen"), PillTone::Info))
-                })
-        };
+        let recommended = system.and_then(|s| s.recommended_engine_for(host, has_fp));
         let mut items: Vec<AnyElement> = vec![
             Button::new("choice-default")
                 .ghost()
                 .w_full()
                 .selected(chosen.is_none())
-                .child(row(
+                .child(Self::render_choice_row(
                     t("game.play_with.default").to_string(),
                     default.as_ref().map(|d| SharedString::from(name(d))),
                     RowBadges {
                         recommended: false,
                         closed_source: false,
                         experimental: false,
+                        source_tag: None,
                         ready: default.as_ref().is_none_or(plays),
                         selected: chosen.is_none(),
                     },
+                    colors.muted,
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.choose(None, cx)))
                 .into_any_element(),
@@ -311,10 +394,21 @@ impl Render for PlayWith {
         {
             let selected = chosen.as_ref() == Some(&c);
             let ready = plays(&c);
+            let status = statuses.iter().find(|s| s.manifest.id == c.engine);
             let manifest = irori_engines::engine(&c.engine);
             let is_recommended = recommended.as_ref() == Some(&c);
             let closed_source = manifest.as_deref().is_some_and(|m| m.is_closed_source());
             let experimental = manifest.as_deref().is_some_and(|m| m.experimental);
+            let eng_installed = status.is_some_and(|s| s.is_installed());
+            let can_install = !ready
+                && manifest.as_deref().is_some_and(|m| {
+                    m.installable_on(host, has_fp) || (c.core.is_some() && eng_installed)
+                });
+            let source_tag: Option<SharedString> = status.and_then(|s| match &s.origin {
+                CatalogOrigin::Subscribed { name, .. } => Some(name.clone().into()),
+                _ if s.external_portable.is_some() => Some(t("game.play_with.portable")),
+                _ => None,
+            });
             let license = c
                 .core
                 .as_deref()
@@ -336,23 +430,49 @@ impl Render for PlayWith {
                 (None, None) => None,
             };
             let choice = c.clone();
+            let key = c.to_string();
+            let this_installing = self.installing.as_deref() == Some(key.as_str());
+            let any_installing = self.installing.is_some();
+            let install_btn = can_install.then(|| {
+                let c_install = c.clone();
+                Button::new(SharedString::from(format!("choice-install-{ix}")))
+                    .outline()
+                    .xsmall()
+                    .rounded(px(999.))
+                    .icon(IconName::Download)
+                    .label(t("game.play_with.install"))
+                    .loading(this_installing)
+                    .disabled(any_installing && !this_installing)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.install_and_choose(c_install.clone(), eng_installed, window, cx);
+                    }))
+            });
+            let choice_btn = Button::new(SharedString::from(format!("choice-{ix}")))
+                .ghost()
+                .flex_1()
+                .min_w_0()
+                .selected(selected)
+                .child(Self::render_choice_row(
+                    name(&c),
+                    detail,
+                    RowBadges {
+                        recommended: is_recommended,
+                        closed_source,
+                        experimental,
+                        source_tag,
+                        ready: ready || can_install,
+                        selected,
+                    },
+                    colors.muted,
+                ))
+                .on_click(cx.listener(move |this, _, _, cx| this.choose(Some(&choice), cx)));
             items.push(
-                Button::new(SharedString::from(format!("choice-{ix}")))
-                    .ghost()
+                h_flex()
                     .w_full()
-                    .selected(selected)
-                    .child(row(
-                        name(&c),
-                        detail,
-                        RowBadges {
-                            recommended: is_recommended,
-                            closed_source,
-                            experimental,
-                            ready,
-                            selected,
-                        },
-                    ))
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose(Some(&choice), cx)))
+                    .gap_2()
+                    .items_center()
+                    .child(choice_btn)
+                    .when_some(install_btn, |r, btn| r.child(btn))
                     .into_any_element(),
             );
         }
@@ -382,7 +502,6 @@ impl Render for PlayWith {
         });
         v_flex()
             .gap_3()
-            .child(muted_sm(t("game.play_with.description"), cx))
             .child(v_flex().gap_1().children(items))
             .children(versions)
             .children(exo_script)

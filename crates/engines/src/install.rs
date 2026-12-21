@@ -9,6 +9,13 @@
 //! version becomes the engine's default, later ones only when the caller
 //! asks (the Update button does).
 
+mod maintenance;
+pub use maintenance::{
+    adopt_external_portable, detach_external_portable, install_external_portable,
+    prune_old_versions, rollback, rollback_candidate, set_channel_override,
+    set_track_only_override,
+};
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,12 +32,12 @@ use crate::state::{self, ManagedInstall};
 
 /// Exclusive per-engine filesystem lock (`<data>/engines/<id>/.install.lock`)
 /// serializing installs, upgrades, and removals of the same engine.
-struct InstallLock {
+pub(crate) struct InstallLock {
     file: Option<std::fs::File>,
 }
 
 impl InstallLock {
-    async fn acquire(root: PathBuf) -> Result<Self> {
+    pub(crate) async fn acquire(root: PathBuf) -> Result<Self> {
         let file = irori_core::task::spawn_blocking(move || -> Result<std::fs::File> {
             std::fs::create_dir_all(&root)
                 .with_context(|| format!("creating {}", root.display()))?;
@@ -77,7 +84,7 @@ pub async fn download(
 }
 
 /// Download one file of `release` (the main one or an extra).
-async fn download_file(
+pub(crate) async fn download_file(
     manifest: &EngineManifest,
     release: &Release,
     file: &ReleaseFile,
@@ -369,12 +376,24 @@ pub async fn install(
         let _ = crate::archive::make_executable(&program);
     }
 
-    // Migrate any legacy portable user data from previous versions (including
-    // the backup of an overwritten version) into `<data>/engines/home/<id>/`.
+    // Migrate any legacy portable user data and sync preserved root files from
+    // previous versions (including the backup of an overwritten version) into
+    // `<data>/engines/home/<id>/`.
     if let Some(layout) = crate::portable::active_layout(manifest, Os::current()).cloned() {
         let engine_home = crate::dirs::home(&manifest.id);
         let prev_dirs = collect_previous_version_dirs(&root, &dir, had_existing.then_some(&backup));
+        let manifest_clone = manifest.clone();
         if let Err(e) = irori_core::task::spawn_blocking(move || {
+            for prev in &prev_dirs {
+                if let Err(e) = crate::portable::sync_preserved_files_back(
+                    &manifest_clone,
+                    prev,
+                    &engine_home,
+                    Os::current(),
+                ) {
+                    tracing::debug!("syncing preserved files from {}: {e:#}", prev.display());
+                }
+            }
             crate::portable::migrate_legacy_portable(&layout, &prev_dirs, &engine_home)
         })
         .await

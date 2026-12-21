@@ -168,6 +168,13 @@ mod tests {
             default: None,
             cores: Vec::new(),
             managed_flatpak: None,
+            origin: irori_engines::CatalogOrigin::Official,
+            effective_channel: irori_engines::ReleaseChannel::Stable,
+            channel_overridden: false,
+            effective_track_only: false,
+            external_portable: None,
+            rollback_version: None,
+            data_home: std::path::PathBuf::new(),
             manifest,
         }
     }

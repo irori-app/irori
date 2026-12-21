@@ -72,5 +72,15 @@
   "biosLayout": {
     "ignoreSystemSubdir": true
   },
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "data",
+      "mappings"
+    ],
+    "preserveFiles": [
+      "emu.cfg"
+    ]
+  },
   "exitHotkey": "Esc"
 }

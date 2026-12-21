@@ -13,6 +13,7 @@ pub mod forgejo;
 pub mod github;
 pub mod gitlab;
 pub mod page;
+pub mod probe;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

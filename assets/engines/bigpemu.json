@@ -51,5 +51,16 @@
     ]
   },
   "options": [],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "Data",
+      "Saves",
+      "Scripts"
+    ],
+    "preserveFiles": [
+      "BigPEmuConfig.bigpcfg"
+    ]
+  },
   "exitHotkey": "Alt+F4"
 }

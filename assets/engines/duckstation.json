@@ -91,6 +91,9 @@
       "screenshots",
       "shaders",
       "textures"
+    ],
+    "preserveFiles": [
+      "settings.ini"
     ]
   },
   "exitHotkey": "Esc"

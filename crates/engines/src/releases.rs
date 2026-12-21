@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::forges::{buildbot, forgejo, github, gitlab, page};
 use crate::host::Host;
-use crate::manifest::{EngineManifest, Source};
+use crate::manifest::{EngineManifest, ReleaseChannel, Source};
 
 /// How long a cached list is used without asking the source again.
 const FRESH: Duration = Duration::from_secs(24 * 60 * 60);
@@ -77,13 +77,34 @@ pub struct ReleaseFile {
 struct CachedList {
     fetched_at: u64,
     host: String,
+    #[serde(default)]
+    channel: Option<ReleaseChannel>,
     releases: Vec<Release>,
 }
 
-fn cache_file(id: &str) -> std::path::PathBuf {
-    crate::dirs::cache()
-        .join("releases")
-        .join(format!("{id}.json"))
+fn cache_file(id: &str, channel: Option<ReleaseChannel>) -> std::path::PathBuf {
+    let name = match channel {
+        Some(ReleaseChannel::Prerelease) => format!("{id}-prerelease.json"),
+        Some(ReleaseChannel::Rolling) => format!("{id}-rolling.json"),
+        Some(ReleaseChannel::Stable) => format!("{id}-stable.json"),
+        None => format!("{id}.json"),
+    };
+    crate::dirs::cache().join("releases").join(name)
+}
+
+/// The default [`ReleaseChannel`] declared by the first managed source matching
+/// `host`, if any.
+pub fn default_channel_for(manifest: &EngineManifest, host: Host) -> Option<ReleaseChannel> {
+    manifest
+        .sources
+        .iter()
+        .find(|s| s.asset_for(host).is_some())
+        .and_then(|s| match s {
+            Source::Github { channel, .. }
+            | Source::Gitlab { channel, .. }
+            | Source::Forgejo { channel, .. } => Some(*channel),
+            _ => None,
+        })
 }
 
 fn now() -> u64 {
@@ -95,7 +116,17 @@ fn now() -> u64 {
 
 /// The cached list of `id` for this host, without touching the network.
 pub fn cached(id: &str) -> Option<Vec<Release>> {
-    let list: CachedList = json_store::read(&cache_file(id)).ok().flatten()?;
+    cached_for_channel(id, None)
+}
+
+/// The cached list of `id` for this host and optional channel override.
+pub fn cached_for_channel(
+    id: &str,
+    channel_override: Option<ReleaseChannel>,
+) -> Option<Vec<Release>> {
+    let list: CachedList = json_store::read(&cache_file(id, channel_override))
+        .ok()
+        .flatten()?;
     (list.host == Host::current().key()).then_some(list.releases)
 }
 
@@ -118,8 +149,19 @@ pub async fn list_with_kind(
     refresh: bool,
     check: CheckKind,
 ) -> Result<Vec<Release>> {
+    list_for_channel(manifest, None, refresh, check).await
+}
+
+/// Like [`list_with_kind`], with an optional user [`ReleaseChannel`] override
+/// stored in its own per-channel cache slot.
+pub async fn list_for_channel(
+    manifest: &EngineManifest,
+    channel_override: Option<ReleaseChannel>,
+    refresh: bool,
+    check: CheckKind,
+) -> Result<Vec<Release>> {
     let host = Host::current();
-    let file = cache_file(&manifest.id);
+    let file = cache_file(&manifest.id, channel_override);
     let cached: Option<CachedList> = json_store::read(&file).ok().flatten();
     let cached = cached.filter(|c| c.host == host.key());
     if !refresh
@@ -128,11 +170,12 @@ pub async fn list_with_kind(
     {
         return Ok(c.releases.clone());
     }
-    match fetch_checked(manifest, host, cached.is_some(), check).await {
+    match fetch_checked(manifest, host, channel_override, cached.is_some(), check).await {
         Ok(Some(releases)) => {
             let list = CachedList {
                 fetched_at: now(),
                 host: host.key(),
+                channel: channel_override,
                 releases: releases.clone(),
             };
             if let Err(e) = json_store::write(&file, &list) {
@@ -148,6 +191,7 @@ pub async fn list_with_kind(
             let list = CachedList {
                 fetched_at: now(),
                 host: host.key(),
+                channel: channel_override,
                 releases: releases.clone(),
             };
             if let Err(e) = json_store::write(&file, &list) {
@@ -170,7 +214,7 @@ pub async fn list_with_kind(
 
 /// Ask the first managed source with a build for `host`.
 pub async fn fetch(manifest: &EngineManifest, host: Host) -> Result<Vec<Release>> {
-    fetch_checked(manifest, host, false, CheckKind::Manual)
+    fetch_checked(manifest, host, None, false, CheckKind::Manual)
         .await?
         .with_context(|| format!("{} lists no download for {host} right now", manifest.name))
 }
@@ -181,6 +225,7 @@ pub async fn fetch(manifest: &EngineManifest, host: Host) -> Result<Vec<Release>
 async fn fetch_checked(
     manifest: &EngineManifest,
     host: Host,
+    channel_override: Option<ReleaseChannel>,
     has_cached: bool,
     check: CheckKind,
 ) -> Result<Option<Vec<Release>>> {
@@ -193,6 +238,10 @@ async fn fetch_checked(
     };
     let pattern = source.asset_for(host).unwrap_or_default();
     let extras = source.extras_for(host);
+    let cache_id = match channel_override {
+        Some(ch) => format!("{}-{ch:?}", manifest.id),
+        None => manifest.id.clone(),
+    };
     let fetched = match source {
         Source::Github {
             repo,
@@ -201,15 +250,16 @@ async fn fetch_checked(
             checksums,
             ..
         } => {
+            let effective = channel_override.unwrap_or(*channel);
             github::fetch(
-                &manifest.id,
+                &cache_id,
                 &manifest.name,
                 repo,
                 host,
                 pattern,
                 extras,
                 checksums.as_deref(),
-                *channel,
+                effective,
                 tag_pattern.as_deref(),
                 has_cached,
                 check,
@@ -224,14 +274,15 @@ async fn fetch_checked(
             checksums,
             ..
         } => {
+            let effective = channel_override.unwrap_or(*channel);
             gitlab::fetch(
-                &manifest.id,
+                &cache_id,
                 gl_host,
                 project,
                 host,
                 pattern,
                 checksums.as_deref(),
-                *channel,
+                effective,
                 tag_pattern.as_deref(),
                 has_cached,
             )
@@ -245,14 +296,15 @@ async fn fetch_checked(
             checksums,
             ..
         } => {
+            let effective = channel_override.unwrap_or(*channel);
             forgejo::fetch(
-                &manifest.id,
+                &cache_id,
                 fj_host,
                 repo,
                 host,
                 pattern,
                 checksums.as_deref(),
-                *channel,
+                effective,
                 tag_pattern.as_deref(),
                 has_cached,
             )

@@ -70,5 +70,15 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "roms",
+      "saves"
+    ],
+    "preserveFiles": [
+      "config.txt"
+    ]
+  },
   "exitHotkey": "F4"
 }

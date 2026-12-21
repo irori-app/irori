@@ -60,6 +60,7 @@ pub fn command(
     };
 
     let mut args: Vec<OsString> = Vec::new();
+    let mut portable_env: BTreeMap<String, String> = BTreeMap::new();
     let mut shared: Vec<PathBuf> = Vec::new();
     if manifest.kind == EngineKind::Retroarch {
         args.extend(crate::retroarch::config_args(
@@ -75,7 +76,7 @@ pub fn command(
             crate::retroarch::cores_dir(),
         ]);
     } else {
-        let portable_args = crate::portable::prepare(
+        let prepared = crate::portable::prepare(
             manifest,
             installation,
             &engine_dir,
@@ -83,7 +84,8 @@ pub fn command(
             own_settings,
             Os::current(),
         )?;
-        args.extend(portable_args);
+        args.extend(prepared.args);
+        portable_env = prepared.env;
     }
 
     let mut spec = match installation.origin {
@@ -100,6 +102,9 @@ pub fn command(
         }
         _ => CommandSpec::new(program_of(&installation.program)?).args(args),
     };
+    for (k, v) in portable_env {
+        spec = spec.env(k, v);
+    }
     for (k, v) in &manifest.launch.env {
         spec = spec.env(k.clone(), vars.expand(v));
     }

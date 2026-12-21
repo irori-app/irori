@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "Stáhnout metadata",
   "game.info.details_from_sources": "Podrobnosti z: {sources}",
   "game.info.fix_match": "Opravit shodu",
-  "game.info.download_launchbox": "Stáhnout LaunchBox (~110 MB)"
+  "game.info.download_launchbox": "Stáhnout LaunchBox (~110 MB)",
+  "game.play_with.install": "Nainstalovat",
+  "game.play_with.install_failed": "Emulátor se nepodařilo nainstalovat",
+  "game.play_with.portable": "Přenosný"
 }

@@ -64,6 +64,20 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "bios",
+      "saves"
+    ],
+    "preserveFiles": [
+      "xemu.toml",
+      "eeprom.bin",
+      "xbox_hdd.qcow2",
+      "mcpx_1.0.bin",
+      "Complex_4627v1.03.bin"
+    ]
+  },
   "exitHotkey": "Esc",
   "experimental": true
 }

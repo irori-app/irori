@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "Télécharger les métadonnées",
   "game.info.details_from_sources": "Détails de {sources}",
   "game.info.fix_match": "Corriger la fiche",
-  "game.info.download_launchbox": "Télécharger LaunchBox (~110 Mo)"
+  "game.info.download_launchbox": "Télécharger LaunchBox (~110 Mo)",
+  "game.play_with.install": "Installer",
+  "game.play_with.install_failed": "Impossible d’installer l’émulateur",
+  "game.play_with.portable": "Portable"
 }

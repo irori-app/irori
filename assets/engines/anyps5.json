@@ -44,6 +44,10 @@
     "lzcnt",
     "movbe"
   ],
+  "preservePaths": [
+    "libs",
+    "cache"
+  ],
   "exitHotkey": "Alt+F4",
   "experimental": true
 }

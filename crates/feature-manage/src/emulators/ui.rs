@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 use irori_engines::bios::{DetectedBiosFolder, FileState, SystemBios, SystemState};
 use irori_engines::releases::{self, Release};
-use irori_engines::{EngineManifest, EngineRef, Host, Origin, systems};
+use irori_engines::{EngineManifest, EngineRef, Host, Origin, ReleaseChannel, systems};
 use irori_services::EngineStatus;
 use irori_ui::components::{
     ConfirmModalSpec, ModalBodyFn, ModalFooterFn, PillTone, SystemLogo, clamped_modal_width,
@@ -559,11 +559,66 @@ pub(super) fn latest_update(
 ) -> Option<Release> {
     let newest = releases_map.get(&status.manifest.id)?.first()?.clone();
     status
-        .newest_managed()
+        .tracked_version()
         .is_some_and(|have| {
             releases::compare_versions(&newest.version, have) == std::cmp::Ordering::Greater
         })
         .then_some(newest)
+}
+
+pub(super) fn channel_label(channel: ReleaseChannel) -> SharedString {
+    match channel {
+        ReleaseChannel::Stable => t("manage.emulators.channel.stable"),
+        ReleaseChannel::Prerelease => t("manage.emulators.tag.channel_prerelease"),
+        ReleaseChannel::Rolling => t("manage.emulators.tag.channel_rolling"),
+    }
+}
+
+pub(super) fn engine_has_sha256(
+    status: &EngineStatus,
+    releases_map: &HashMap<String, Vec<Release>>,
+) -> bool {
+    releases_map
+        .get(&status.manifest.id)
+        .and_then(|l| l.first())
+        .is_some_and(|r| r.sha256.is_some() || r.checksum_url.is_some())
+        || status.manifest.sources.iter().any(|s| match s {
+            irori_engines::manifest::Source::Github { checksums, .. }
+            | irori_engines::manifest::Source::Gitlab { checksums, .. }
+            | irori_engines::manifest::Source::Forgejo { checksums, .. } => checksums.is_some(),
+            _ => false,
+        })
+}
+
+pub(super) fn protection_tooltip(
+    status: &EngineStatus,
+    releases_map: &HashMap<String, Vec<Release>>,
+    host: Host,
+) -> Option<SharedString> {
+    let extra = status
+        .external_portable
+        .as_ref()
+        .map(|e| e.extra_preserve.as_slice())
+        .unwrap_or(&[]);
+    let paths = irori_engines::portable::protected_paths(&status.manifest, host.os, extra);
+    let sha = engine_has_sha256(status, releases_map);
+    if paths.is_empty() && !sha {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if sha {
+        parts.push(t("manage.emulators.tag.sha256").to_string());
+    }
+    if !paths.is_empty() {
+        parts.push(
+            t_args(
+                "manage.emulators.catalog.preserves",
+                &[("paths", &preview_names(&paths, 6))],
+            )
+            .to_string(),
+        );
+    }
+    Some(parts.join(" · ").into())
 }
 
 pub(super) fn single_install_meta(status: &EngineStatus) -> Option<String> {
@@ -580,6 +635,14 @@ pub(super) fn single_install_meta(status: &EngineStatus) -> Option<String> {
             };
             format!("{ver} · {detail}")
         }
+        Origin::ExternalPortable => match i.version.as_deref() {
+            Some(ver) => format!(
+                "{} · {}",
+                t_args("manage.emulators.origin.managed", &[("version", ver)]),
+                t("manage.emulators.origin.external_portable")
+            ),
+            None => t("manage.emulators.origin.external_portable").to_string(),
+        },
         Origin::Flatpak => t("manage.emulators.origin.flatpak").to_string(),
         Origin::System | Origin::Windows => t("manage.emulators.origin.system").to_string(),
         Origin::App => t("manage.emulators.origin.app").to_string(),
@@ -720,44 +783,4 @@ pub(super) fn render_op(live: &OpLive, cx: &App) -> Div {
             )
             .truncate(),
         )
-}
-
-pub(super) fn custom_definition(
-    status: &EngineStatus,
-) -> (String, irori_engines::custom::CustomEngine) {
-    let m = &status.manifest;
-    let program = status
-        .installations
-        .iter()
-        .find(|i| i.origin == Origin::Custom)
-        .map(|i| i.program.clone())
-        .unwrap_or_default();
-    (
-        m.id.clone(),
-        irori_engines::custom::CustomEngine {
-            name: m.name.clone(),
-            program,
-            args: irori_engines::custom::args_line(&m.launch.args),
-            systems: m.systems.clone(),
-        },
-    )
-}
-
-pub(super) fn not_downloadable_text(m: &EngineManifest, host: Host) -> SharedString {
-    let found_elsewhere = m.sources.iter().any(|s| !s.is_managed());
-    let hosts = match irori_engines::EngineUnavailable::no_build(m, host).map(|e| e.reason) {
-        Some(irori_engines::Unavailable::NoBuild { hosts }) => hosts,
-        _ => Vec::new(),
-    };
-    if found_elsewhere || hosts.is_empty() {
-        return t("manage.emulators.not_downloadable");
-    }
-    let hosts: Vec<String> = hosts
-        .iter()
-        .map(|h| irori_engines::host::label(h))
-        .collect();
-    t_args(
-        "manage.emulators.no_build",
-        &[("engine", &m.name), ("hosts", &hosts.join(", "))],
-    )
 }

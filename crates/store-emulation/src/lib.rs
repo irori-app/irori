@@ -632,6 +632,66 @@ impl EmulationStore {
     }
 }
 
+pub(crate) fn configured_bios_roots(
+    app: &irori_core::AppSettings,
+    system_id: &str,
+) -> (Vec<PathBuf>, Option<PathBuf>) {
+    let mut roots = Vec::new();
+    if !app.bios_folder.trim().is_empty() {
+        roots.push(irori_core::paths::expand_home(&app.bios_folder));
+    }
+    for folder in app.system_bios_folders.values() {
+        if !folder.trim().is_empty() {
+            let p = irori_core::paths::expand_home(folder);
+            if !roots.contains(&p) {
+                roots.push(p);
+            }
+        }
+    }
+    let preferred = app
+        .system_bios_folders
+        .get(system_id)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| irori_core::paths::expand_home(s));
+    (roots, preferred)
+}
+
+pub(crate) fn precheck_missing_bios(
+    manifest: &irori_engines::EngineManifest,
+    system_id: &str,
+    bios_roots: &[PathBuf],
+    preferred_root: Option<&Path>,
+    own_settings: bool,
+    host: irori_engines::Host,
+) -> Result<(), irori_engines::BiosMissing> {
+    let will_need_bios = !own_settings
+        && !manifest.custom
+        && (manifest.kind == irori_engines::EngineKind::Retroarch
+            || manifest.bios_dir.get(host.os).is_some());
+    if !will_need_bios {
+        return Ok(());
+    }
+    let Some(sys) = systems::get(system_id) else {
+        return Ok(());
+    };
+    let mut index = irori_engines::bios::cached_index();
+    let current_roots: Vec<PathBuf> = index
+        .all_roots()
+        .into_iter()
+        .map(Path::to_path_buf)
+        .collect();
+    if !bios_roots.is_empty()
+        && (current_roots != bios_roots || index.is_stale())
+        && let Ok(fresh) = irori_engines::bios::scan_roots(bios_roots, &index)
+    {
+        index = fresh;
+    }
+    if let Some(pref) = preferred_root {
+        irori_core::util::sort_by_key(&mut index.files, |f| !f.path.starts_with(pref));
+    }
+    irori_engines::BiosMissing::check_for_engine(sys, manifest, &index)
+}
+
 #[cfg(test)]
 mod flatpak_hud_tests;
 

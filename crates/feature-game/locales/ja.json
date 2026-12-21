@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "メタデータをダウンロード",
   "game.info.details_from_sources": "詳細提供: {sources}",
   "game.info.fix_match": "一致を修正",
-  "game.info.download_launchbox": "LaunchBoxをダウンロード（約110 MB）"
+  "game.info.download_launchbox": "LaunchBoxをダウンロード（約110 MB）",
+  "game.play_with.install": "インストール",
+  "game.play_with.install_failed": "エミュレーターをインストールできませんでした",
+  "game.play_with.portable": "ポータブル"
 }

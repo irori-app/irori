@@ -74,5 +74,17 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves",
+      "iwads",
+      "screenshots"
+    ],
+    "preserveFiles": [
+      "uzdoom_portable.ini",
+      "uzdoom.ini"
+    ]
+  },
   "exitHotkey": "F10"
 }

@@ -129,9 +129,12 @@ fn isolated_home(
     Some((roots.engine_home(engine), layout))
 }
 
-/// Whether a managed Windows install runs in legacy portable mode (its
-/// settings beside the program).
+/// Whether a managed Windows install or user-adopted external portable folder
+/// runs in portable mode (its settings beside the program).
 fn portable_dir(install: &Installation, roots: &Roots) -> Option<PathBuf> {
+    if install.origin == Origin::ExternalPortable {
+        return install.dir.clone();
+    }
     (roots.os == Os::Windows && install.origin == Origin::Managed)
         .then(|| install.dir.clone())
         .flatten()
@@ -193,11 +196,8 @@ fn dolphin_config(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// DuckStation's `settings.ini`.
 fn duckstation_settings(install: &Installation, roots: &Roots) -> PathBuf {
-    // DuckStation keeps `settings.ini` at the portable root (not inside a
-    // subdirectory linked by `MarkerAndLink`), so only redirect it into
-    // `engine_home` when a `UserDirArg` layout moves the whole user root.
-    if let Some((dir, crate::portable::PortableLayout::UserDirArg { .. })) =
-        isolated_home("duckstation", install, roots)
+    if let Some((dir, layout)) = isolated_home("duckstation", install, roots)
+        && layout.preserves_file("settings.ini")
     {
         return dir.join("settings.ini");
     }
@@ -628,13 +628,13 @@ mod tests {
         };
         assert_eq!(pcsx2_ini, r.engine_home("pcsx2").join("inis/PCSX2.ini"));
 
-        // DuckStation uses MarkerAndLink for subdirectories while keeping
-        // `settings.ini` beside the portable executable.
+        // DuckStation preserves `settings.ini` inside `engine_home` alongside
+        // its linked portable directories so settings survive upgrades.
         let Outcome::Enabled(ds_ini) = sign_in("duckstation", &managed, &login(), &r).unwrap()
         else {
             panic!()
         };
-        assert_eq!(ds_ini, dir.join("settings.ini"));
+        assert_eq!(ds_ini, r.engine_home("duckstation").join("settings.ini"));
 
         let other = install(Origin::Windows, None);
         let Outcome::SignedIn(ini) = sign_in("pcsx2", &other, &login(), &r).unwrap() else {

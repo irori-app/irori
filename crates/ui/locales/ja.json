@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord プレゼンス",
   "ui.settings_transfer.key.in_sunshine": "Sunshine に公開",
   "ui.settings_transfer.key.steam_overlay": "Steam オーバーレイ",
-  "ui.settings_transfer.key.instant_replay": "インスタントリプレイ"
+  "ui.settings_transfer.key.instant_replay": "インスタントリプレイ",
+  "ui.engine.bios_drop_hint": "BIOS ファイルまたはフォルダーをここにドロップ",
+  "ui.engine.portable_linked": "{engine} を登録 · ポータブル更新オン"
 }

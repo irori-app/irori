@@ -20,9 +20,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, ExternalPaths,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use irori_engines::bios::{DetectedBiosFolder, SystemBios, SystemState};
 use irori_engines::{EngineRef, Host};
@@ -199,13 +199,15 @@ impl SetupGuide {
         let task = irori_ui::run(cx, work);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 this.scanning = false;
                 if let Err(e) = result {
                     notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx);
                 }
                 this.load(window, cx);
-            });
+            }) {
+                tracing::debug!("setup dialog closed before BIOS import: {err:#}");
+            }
         })
         .detach();
     }
@@ -289,6 +291,132 @@ impl SetupGuide {
                 (system, count, choice, ready)
             })
             .collect()
+    }
+
+    fn import_bios_files_for_system(
+        &mut self,
+        system_id: String,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() || self.scanning {
+            return;
+        }
+        let b = backend(cx);
+        self.scanning = true;
+        cx.notify();
+        let task = irori_ui::run(cx, async move {
+            if paths.len() == 1
+                && let Some(only) = paths.first()
+                && only.is_dir()
+            {
+                b.set_system_bios_folder(system_id, only.clone()).await
+            } else {
+                b.import_system_bios_files(system_id, paths).await
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.scanning = false;
+                if let Err(e) = result {
+                    notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx);
+                }
+                this.load(window, cx);
+            }) {
+                tracing::debug!("setup dialog closed before BIOS import: {err:#}");
+            }
+        })
+        .detach();
+    }
+
+    fn pick_bios_files_for_system(
+        &mut self,
+        system_id: String,
+        system_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t_args(
+                "manage.emulators.bios.choose_file_for_system",
+                &[("system", &system_name)],
+            )),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.import_bios_files_for_system(system_id, paths, window, cx);
+            }) {
+                tracing::debug!("setup dialog closed before BIOS pick: {err:#}");
+            }
+        })
+        .detach();
+    }
+
+    /// 1-click "Set up all": adds checked detected ROM folders, applies any
+    /// detected BIOS folder, and starts installing all missing emulators/cores.
+    fn set_up_all(
+        &mut self,
+        rom_paths: Vec<PathBuf>,
+        detected_bios: Option<DetectedBiosFolder>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.scanning {
+            return;
+        }
+        let b = backend(cx);
+        self.scanning = true;
+        cx.notify();
+        let task = irori_ui::run(cx, async move {
+            if !rom_paths.is_empty() {
+                b.add_rom_folders(rom_paths).await?;
+            }
+            if let Some(det) = detected_bios {
+                let single_sys = (det.systems.len() == 1)
+                    .then(|| det.systems.into_iter().next())
+                    .flatten();
+                match single_sys {
+                    Some(sys_id) => {
+                        b.set_system_bios_folder(sys_id, det.path).await?;
+                    }
+                    None => {
+                        b.set_bios_folder(det.path).await?;
+                    }
+                }
+            }
+            let statuses = b.engine_statuses().await;
+            let bios = b.bios_statuses().await;
+            Ok((statuses, bios))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.scanning = false;
+                match result {
+                    Ok((statuses, bios)) => {
+                        this.statuses = Some(statuses);
+                        this.bios = bios.into_iter().map(|b| (b.system.clone(), b)).collect();
+                        this.install_missing(window, cx);
+                        this.load(window, cx);
+                    }
+                    Err(e) => {
+                        notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx);
+                        this.load(window, cx);
+                    }
+                }
+            }) {
+                tracing::debug!("setup dialog closed before set_up_all finished: {err:#}");
+            }
+        })
+        .detach();
     }
 
     fn install_missing(&mut self, window: &mut Window, cx: &mut Context<Self>) {

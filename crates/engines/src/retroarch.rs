@@ -58,7 +58,7 @@ pub fn core_file(core: &str) -> Option<String> {
     Some(format!("{core}_libretro.{ext}"))
 }
 
-/// The installed library of `core`, if any.
+/// The installed library of `core` inside Irori's managed cores folder, if any.
 pub fn installed_core(core: &str) -> Option<PathBuf> {
     let s = state::load();
     s.cores
@@ -117,7 +117,10 @@ pub fn own_system_dir(installation: &Installation) -> Option<PathBuf> {
 /// they chose, or one in a known Windows location), so its own folders and
 /// settings are theirs.
 pub fn is_users_own(installation: &Installation) -> bool {
-    matches!(installation.origin, Origin::Custom | Origin::Windows)
+    matches!(
+        installation.origin,
+        Origin::Custom | Origin::Windows | Origin::ExternalPortable
+    )
 }
 
 /// The value of `key` in a RetroArch config (`key = "value"`).
@@ -734,5 +737,30 @@ mod tests {
             .await
             .is_err()
         );
+    }
+
+    #[test]
+    fn finds_cores_inside_portable_retroarch_folder() {
+        let Some(name) = core_file("swanstation") else {
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let cores = tmp.path().join("cores");
+        std::fs::create_dir_all(&cores).unwrap();
+        let core_path = cores.join(&name);
+        std::fs::write(&core_path, b"lib").unwrap();
+
+        let inst = Installation {
+            engine: "retroarch".into(),
+            origin: Origin::ExternalPortable,
+            version: Some("1.20.0".into()),
+            program: tmp.path().join("retroarch.exe"),
+            flatpak: None,
+            dir: Some(tmp.path().to_path_buf()),
+            size: 0,
+        };
+        assert_eq!(core_for("swanstation", &inst), Some(core_path.clone()));
+        let scanned = own_cores(&inst);
+        assert_eq!(scanned, vec![("swanstation".into(), core_path)]);
     }
 }

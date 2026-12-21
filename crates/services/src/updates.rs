@@ -87,6 +87,8 @@ enum Target {
     Tool(DxTool),
     Wine(Box<manager::Release>),
     Engine(String, Box<releases::Release>),
+    /// User-adopted external portable folder updated in-place.
+    ExternalPortableEngine(String, Box<releases::Release>),
     /// User-scope Flathub app installed by Irori (`flatpak update --user -y`).
     ManagedFlatpak(String),
     Runtime(runtimes::RuntimeName),
@@ -260,6 +262,7 @@ fn engine_update_entry(
     installed: String,
     newest: releases::Release,
     track_only: bool,
+    in_place_external: bool,
 ) -> ComponentUpdate {
     let latest = newest.version.clone();
     ComponentUpdate {
@@ -271,10 +274,12 @@ fn engine_update_entry(
         skip_key: latest,
         skipped: false,
         external: track_only,
-        in_place: false,
+        in_place: in_place_external,
         notes_url: None,
         target: if track_only {
             Target::External
+        } else if in_place_external {
+            Target::ExternalPortableEngine(id.to_string(), Box::new(newest))
         } else {
             Target::Engine(id.to_string(), Box::new(newest))
         },
@@ -785,6 +790,9 @@ impl Backend {
             }
             Err(e) => record_err(e),
         }
+        if !self.isolated && self.is_online() {
+            self.sync_catalogs_for_check(check).await;
+        }
         let engines = self.engine_statuses().await;
         let from_flatpak = engines
             .iter()
@@ -813,7 +821,7 @@ impl Backend {
                     &status.manifest.name,
                     version,
                     managed,
-                    status.manifest.track_only,
+                    status.effective_track_only,
                 ));
             }
             match retroarch::check_core_updates(&status.cores).await {
@@ -835,7 +843,15 @@ impl Backend {
                 Ok(None) => {}
                 Err(e) => record_err(e),
             }
-            let Some(have) = status.newest_managed().map(str::to_string) else {
+            let (have, in_place_external) = if let Some(v) = status.newest_managed() {
+                (v.to_string(), false)
+            } else if let Some(v) = status
+                .external_portable
+                .as_ref()
+                .and_then(|e| e.version.as_deref())
+            {
+                (v.to_string(), true)
+            } else {
                 continue;
             };
             let id = status.manifest.id.clone();
@@ -853,7 +869,8 @@ impl Backend {
                         &status.manifest.name,
                         have,
                         newest,
-                        status.manifest.track_only,
+                        status.effective_track_only,
+                        in_place_external,
                     ));
                 }
                 Err(e) => record_err(e),
@@ -1002,6 +1019,10 @@ impl Backend {
                 .map(|_| ()),
             Target::Engine(engine, release) => self
                 .install_engine(engine, Some((**release).clone()), true, &ctx)
+                .await
+                .map(|_| ()),
+            Target::ExternalPortableEngine(engine, release) => self
+                .update_external_portable(engine, Some((**release).clone()), &ctx)
                 .await
                 .map(|_| ()),
             Target::ManagedFlatpak(app_id) => {

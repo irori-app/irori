@@ -76,6 +76,12 @@ pub enum InstallTarget {
         release: Option<Release>,
         make_default: bool,
     },
+    /// An adopted external portable folder updated in-place while preserving
+    /// BIOS, saves, configs, and user folders.
+    ExternalPortable {
+        id: String,
+        release: Option<Release>,
+    },
     /// A RetroArch core.
     Core { id: String },
 }
@@ -83,7 +89,9 @@ pub enum InstallTarget {
 impl InstallTarget {
     fn key(&self) -> String {
         match self {
-            InstallTarget::Engine { id, .. } => engine_key(id),
+            InstallTarget::Engine { id, .. } | InstallTarget::ExternalPortable { id, .. } => {
+                engine_key(id)
+            }
             InstallTarget::Core { id } => core_key(id),
         }
     }
@@ -143,6 +151,34 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
                             t_args(
                                 "manage.emulators.installed_notice",
                                 &[("engine", &name), ("version", &inst.version)],
+                            )
+                            .to_string()
+                        })
+                    })
+                    .map_err(|e| {
+                        let title = t_args("manage.emulators.install_failed", &[("engine", &name)])
+                            .to_string();
+                        let gh_hint = irori_core::github_releases::rate_limited(&e).is_some()
+                            || irori_core::github_releases::invalid_token(&e);
+                        (title, e, gh_hint)
+                    })
+            }
+            InstallTarget::ExternalPortable { id, release } => {
+                let name = irori_engines::engine(&id)
+                    .map(|m| m.name.clone())
+                    .unwrap_or_else(|| id.clone());
+                b.update_external_portable(&id, release, &ctx)
+                    .await
+                    .map(|opt| {
+                        opt.map(|(ext, report)| {
+                            let ver = ext.version.as_deref().unwrap_or("latest");
+                            t_args(
+                                "manage.emulators.portable.updated_notice",
+                                &[
+                                    ("engine", &name),
+                                    ("version", ver),
+                                    ("preserved", &report.files_preserved.to_string()),
+                                ],
                             )
                             .to_string()
                         })

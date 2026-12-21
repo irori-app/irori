@@ -114,6 +114,12 @@ pub(super) fn render_row_tags(
         (m.experimental, t("manage.emulators.tag.experimental"), None),
         (m.custom, t("manage.emulators.tag.custom"), None),
     ];
+    let subscribed_tag = (!m.custom)
+        .then(|| irori_engines::engine_origin(&m.id))
+        .and_then(|o| match o {
+            irori_engines::CatalogOrigin::Subscribed { name, .. } => Some(name),
+            _ => None,
+        });
     h_flex()
         .gap_1p5()
         .flex_wrap()
@@ -127,6 +133,7 @@ pub(super) fn render_row_tags(
                     None => neutral_pill(label, cx),
                 }),
         )
+        .when_some(subscribed_tag, |r, name| r.child(neutral_pill(name, cx)))
         .when(cheevos::SUPPORTED.contains(&m.id.as_str()), |r| {
             r.child(cheevos_badge(&format!("dlg-{}-{}", flags.ix, m.id), cx))
         })
@@ -169,6 +176,45 @@ pub(super) fn build_more_menu(
             );
         }
     } else {
+        if let Some(prev) = st.rollback_version.clone() {
+            let (v, id, nm) = (view.clone(), m.id.clone(), m.name.clone());
+            menu = menu.item(
+                PopupMenuItem::new(t_args(
+                    "manage.emulators.catalog.rollback_to",
+                    &[("version", &prev)],
+                ))
+                .icon(IconName::RotateCcw)
+                .on_click(move |_, w, cx| {
+                    let (b, id_run, nm_err) = (backend(cx), id.clone(), nm.clone());
+                    let err = t_args(
+                        "manage.emulators.catalog.rollback_failed",
+                        &[("engine", &nm_err)],
+                    );
+                    if let Err(err) = v.update(cx, |this, cx| {
+                        this.run_action(err, w, cx, async move {
+                            b.rollback_engine(&id_run).await.map(|_| ())
+                        });
+                    }) {
+                        tracing::debug!("platform dialog closed before rollback: {err:#}");
+                    }
+                }),
+            );
+        }
+        let managed_count = st
+            .installations
+            .iter()
+            .filter(|i| i.origin == Origin::Managed)
+            .count();
+        if managed_count > 0 || m.downloadable_on(Host::current()) {
+            let id = m.id.clone();
+            menu = menu.item(
+                PopupMenuItem::new(t("manage.emulators.catalog.versions"))
+                    .icon(IconName::Layers)
+                    .on_click(move |_, w, cx| {
+                        crate::emulators::versions_dialog::open_versions_dialog(id.clone(), w, cx)
+                    }),
+            );
+        }
         let ver = single
             .filter(|i| i.origin == Origin::Managed)
             .and_then(|i| i.version.clone());

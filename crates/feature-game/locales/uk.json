@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "Завантажити метадані",
   "game.info.details_from_sources": "Деталі з {sources}",
   "game.info.fix_match": "Виправити збіг",
-  "game.info.download_launchbox": "Завантажити LaunchBox (~110 МБ)"
+  "game.info.download_launchbox": "Завантажити LaunchBox (~110 МБ)",
+  "game.play_with.install": "Встановити",
+  "game.play_with.install_failed": "Не вдалося встановити емулятор",
+  "game.play_with.portable": "Портативний"
 }

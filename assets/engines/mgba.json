@@ -72,5 +72,23 @@
       "default": true
     }
   ],
+  "portableMarker": {
+    "windows": "portable.ini"
+  },
+  "portableLayout": {
+    "kind": "markerAndLink",
+    "marker": "portable.ini",
+    "linkDirs": [
+      "saves",
+      "states",
+      "bios",
+      "cheats",
+      "screenshots"
+    ],
+    "preserveFiles": [
+      "config.ini",
+      "qt.ini"
+    ]
+  },
   "exitHotkey": "Ctrl+Q"
 }
