@@ -178,6 +178,40 @@ def _write_locale_file(path: Path, catalog: Mapping[str, str]) -> None:
         handle.write(serialized)
 
 
+def _insert_preserving_order(
+    target_catalog: Mapping[str, str],
+    en_catalog: Mapping[str, str],
+    key: str,
+    value: str,
+) -> dict[str, str]:
+    """Insert ``key`` into ``target_catalog`` near its ``en.json`` neighbors without reordering untouched keys."""
+    en_keys = list(en_catalog.keys())
+    try:
+        en_idx = en_keys.index(key)
+    except ValueError:
+        en_idx = -1
+
+    insert_after: str | None = None
+    if en_idx > 0:
+        for prev_key in reversed(en_keys[:en_idx]):
+            if prev_key in target_catalog:
+                insert_after = prev_key
+                break
+
+    out: dict[str, str] = {}
+    if insert_after is None:
+        out[key] = value
+        for k, v in target_catalog.items():
+            out[k] = v
+        return out
+
+    for k, v in target_catalog.items():
+        out[k] = v
+        if k == insert_after:
+            out[key] = value
+    return out
+
+
 def apply_translation(
     *,
     repo_root: Path,
@@ -186,7 +220,7 @@ def apply_translation(
     key: str,
     value: str,
 ) -> dict[str, object]:
-    """Validate and apply a single translation edit while preserving key order and LF."""
+    """Validate and apply (or insert) a single translation edit while preserving key order and LF."""
     if locale not in TRANSLATABLE_LOCALES:
         raise ValueError(f"Locale '{locale}' cannot be edited through the Discord bot.")
     if crate not in LOCALE_CRATES:
@@ -199,16 +233,21 @@ def apply_translation(
 
     target_path = locales_dir / f"{locale}.json"
     target_catalog = _load_locale_file(target_path)
-    if key not in target_catalog:
-        raise ValueError(f"Key '{key}' does not exist in crates/{crate}/locales/{locale}.json.")
 
     en_value = en_catalog[key]
     normalized = normalize_translation_value(value, en_value)
-    previous = target_catalog[key]
-    changed = previous != normalized
-    if changed:
-        target_catalog[key] = normalized
-        _write_locale_file(target_path, target_catalog)
+
+    if key in target_catalog:
+        previous = target_catalog[key]
+        changed = previous != normalized
+        if changed:
+            target_catalog[key] = normalized
+            _write_locale_file(target_path, target_catalog)
+    else:
+        previous = en_value
+        changed = True
+        updated_catalog = _insert_preserving_order(target_catalog, en_catalog, key, normalized)
+        _write_locale_file(target_path, updated_catalog)
 
     return {
         "locale": locale,

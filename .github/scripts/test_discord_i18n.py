@@ -127,6 +127,58 @@ class DiscordI18nTests(unittest.TestCase):
             )
             self.assertFalse(res2["changed"])
 
+    def test_apply_translation_inserts_missing_locale_key_in_en_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            loc_dir = root / "crates" / "feature-library" / "locales"
+            loc_dir.mkdir(parents=True)
+            en_data = {
+                "library.a": "Alpha",
+                "library.menu.select_multiple": "Select multiple",
+                "library.z": "Omega",
+            }
+            pt_data = {
+                "library.a": "Alfa",
+                "library.z": "Ômega",
+            }
+            (loc_dir / "en.json").write_text(
+                json.dumps(en_data, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            (loc_dir / "pt_BR.json").write_text(
+                json.dumps(pt_data, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            res = discord_i18n.apply_translation(
+                repo_root=root,
+                locale="pt_BR",
+                crate="feature-library",
+                key="library.menu.select_multiple",
+                value="Selecionar vários",
+            )
+            self.assertTrue(res["changed"])
+            self.assertEqual(res["previous"], "Select multiple")
+
+            loaded = json.loads((loc_dir / "pt_BR.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                list(loaded.keys()),
+                ["library.a", "library.menu.select_multiple", "library.z"],
+            )
+            self.assertEqual(loaded["library.menu.select_multiple"], "Selecionar vários")
+            self.assertEqual(
+                pr_rules._check_single_locale_against_en(
+                    "crates/feature-library/locales",
+                    "pt_BR",
+                    en_data,
+                    loaded,
+                    pt_data,
+                ),
+                [],
+            )
+
     def test_merge_pr_entry_deduplicates_same_key_and_preserves_original_previous(self):
         first = discord_i18n.merge_pr_entry(
             [],
