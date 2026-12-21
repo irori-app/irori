@@ -7,6 +7,7 @@
 //! rules, and the files bundled with the collection.
 
 pub mod manifest;
+pub mod plan;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};

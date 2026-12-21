@@ -81,6 +81,7 @@ pub struct Source {
     pub logical_filename: Option<String>,
     #[serde(rename = "fileExpression")]
     pub file_expression: Option<String>,
+    pub tag: Option<String>,
 }
 
 /// An installer's choices: per step, group and option.
@@ -139,6 +140,17 @@ pub struct Reference {
     #[serde(rename = "idHint")]
     pub id_hint: Option<String>,
     pub tag: Option<String>,
+    pub repo: Option<Repo>,
+}
+
+/// A mod on Nexus Mods, as a rule names it.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Repo {
+    #[serde(rename = "modId", deserialize_with = "lenient_u64")]
+    pub mod_id: Option<u64>,
+    #[serde(rename = "fileId", deserialize_with = "lenient_u64")]
+    pub file_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]

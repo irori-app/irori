@@ -135,3 +135,147 @@ mod manifest_tests {
         Ok(())
     }
 }
+
+mod plan_tests {
+    use super::super::manifest::parse;
+    use super::super::plan::{Origin, plan};
+    use super::super::{Revision, RevisionMod};
+
+    fn revision() -> Revision {
+        Revision {
+            mods: vec![RevisionMod {
+                domain: "skyrimspecialedition".into(),
+                mod_id: 10,
+                file_id: 100,
+                mod_name: "Alpha Mod".into(),
+                file_name: "Alpha-1.zip".into(),
+                author: "Ann".into(),
+                version: "1".into(),
+                optional: false,
+                size_bytes: 5000,
+            }],
+            ..Revision::default()
+        }
+    }
+
+    fn manifest(rules: &str) -> anyhow::Result<super::super::manifest::Manifest> {
+        parse(
+            format!(
+                r#"{{
+          "info": {{ "name": "Pack", "domainName": "skyrimspecialedition", "author": "Zed" }},
+          "mods": [
+            {{ "name": "Alpha", "version": "1", "optional": false, "phase": 1,
+               "source": {{ "type": "nexus", "modId": 10, "fileId": 100, "md5": "m-a" }} }},
+            {{ "name": "Beta", "optional": true, "phase": 0,
+               "source": {{ "type": "nexus", "modId": 11, "fileId": 101, "md5": "m-b" }} }},
+            {{ "name": "Gamma", "phase": 1,
+               "source": {{ "type": "bundle", "md5": "m-c", "logicalFilename": "Gamma.7z" }} }},
+            {{ "name": "Delta", "phase": 1,
+               "source": {{ "type": "direct", "url": "https://example.org/d.zip", "md5": "m-d" }} }},
+            {{ "name": "Echo",
+               "source": {{ "type": "browse", "url": "https://example.org/e", "instructions": "Click" }} }}
+          ],
+          "modRules": [{rules}],
+          "plugins": [ {{ "name": "A.esp", "enabled": true }}, {{ "name": "Off.esp", "enabled": false }},
+                       {{ "name": "B.esp" }} ]
+        }}"#
+            )
+            .as_bytes(),
+        )
+    }
+
+    fn names(p: &super::super::plan::Plan) -> Vec<&str> {
+        p.mods.iter().map(|m| m.name.as_str()).collect()
+    }
+
+    #[test]
+    fn mods_install_by_phase_then_manifest_order() -> anyhow::Result<()> {
+        let p = plan(&revision(), &manifest("")?);
+        assert_eq!(names(&p), ["Beta", "Echo", "Alpha", "Gamma", "Delta"]);
+        assert_eq!(
+            (p.name.as_str(), p.domain.as_str(), p.author.as_str()),
+            ("Pack", "skyrimspecialedition", "Zed")
+        );
+        assert_eq!(p.required(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn each_mod_knows_where_it_comes_from() -> anyhow::Result<()> {
+        let p = plan(&revision(), &manifest("")?);
+        let by = |n: &str| {
+            p.mods
+                .iter()
+                .find(|m| m.name == n)
+                .map(|m| m.origin.clone())
+        };
+        assert_eq!(
+            by("Alpha"),
+            Some(Origin::Nexus {
+                domain: "skyrimspecialedition".into(),
+                mod_id: 10,
+                file_id: 100
+            })
+        );
+        assert_eq!(by("Gamma"), Some(Origin::Bundle));
+        assert_eq!(
+            by("Delta"),
+            Some(Origin::Direct {
+                url: "https://example.org/d.zip".into()
+            })
+        );
+        assert_eq!(
+            by("Echo"),
+            Some(Origin::Manual {
+                url: Some("https://example.org/e".into()),
+                instructions: "Click".into()
+            })
+        );
+        let alpha = p.mods.iter().find(|m| m.name == "Alpha");
+        assert_eq!(
+            alpha.map(|m| (m.size_bytes, m.file_name.as_str())),
+            Some((5000, "Alpha-1.zip"))
+        );
+        assert_eq!(p.download_bytes(|m| !m.optional), 5000);
+        Ok(())
+    }
+
+    #[test]
+    fn rules_order_mods_within_a_phase() -> anyhow::Result<()> {
+        // Delta must come before Alpha; Gamma after Delta: Delta, Alpha, Gamma.
+        let rules = r#"
+          { "type": "before", "source": { "fileMD5": "m-d" }, "reference": { "fileMD5": "m-a" } },
+          { "type": "after", "source": { "logicalFileName": "Gamma.7z" }, "reference": { "md5Hint": "m-d" } }"#;
+        let p = plan(&revision(), &manifest(rules)?);
+        assert_eq!(names(&p), ["Beta", "Echo", "Delta", "Alpha", "Gamma"]);
+        Ok(())
+    }
+
+    #[test]
+    fn contradicting_rules_fall_back_to_manifest_order() -> anyhow::Result<()> {
+        let rules = r#"
+          { "type": "before", "source": { "fileMD5": "m-a" }, "reference": { "fileMD5": "m-c" } },
+          { "type": "before", "source": { "fileMD5": "m-c" }, "reference": { "fileMD5": "m-a" } }"#;
+        let p = plan(&revision(), &manifest(rules)?);
+        assert_eq!(p.mods.len(), 5);
+        assert_eq!(names(&p)[..2], ["Beta", "Echo"]);
+        Ok(())
+    }
+
+    #[test]
+    fn rules_naming_unknown_mods_or_other_phases_are_ignored() -> anyhow::Result<()> {
+        let rules = r#"
+          { "type": "after", "source": { "fileMD5": "nope" }, "reference": { "fileMD5": "m-a" } },
+          { "type": "before", "source": { "fileMD5": "m-b" }, "reference": { "fileMD5": "m-d" } }"#;
+        let p = plan(&revision(), &manifest(rules)?);
+        assert_eq!(names(&p), ["Beta", "Echo", "Alpha", "Gamma", "Delta"]);
+        Ok(())
+    }
+
+    #[test]
+    fn plugins_keep_the_collections_order_without_the_disabled() -> anyhow::Result<()> {
+        let p = plan(&revision(), &manifest("")?);
+        assert_eq!(p.plugins, ["A.esp", "B.esp"]);
+        Ok(())
+    }
+}
