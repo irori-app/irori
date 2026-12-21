@@ -165,3 +165,73 @@ fn catalog_saved_before_removed_entries_still_loads() {
         "an empty list is not written, keeping romm.json unchanged for users who never remove games"
     );
 }
+
+#[tokio::test]
+async fn restoring_one_game_brings_a_kept_entry_back_at_once() {
+    let server = start_server();
+    let store = connected_store("romm-removed-games-restore-one", &server).await;
+    store.sync_romm().await.unwrap();
+    remove_from_library(&store, "romm:102").await;
+    remove_from_library(&store, "romm:201").await;
+    let requests_before = server.requests().len();
+
+    assert!(store.restore_romm_excluded_game(102).await.unwrap());
+    assert!(store.game("romm:102").is_some(), "back without a sync");
+    assert_eq!(
+        server.requests().len(),
+        requests_before,
+        "restoring a kept entry never contacts the server"
+    );
+    assert_eq!(
+        store.romm_excluded_games(),
+        vec![named(201, "Golden Sun", "Game Boy Advance")]
+    );
+    assert_eq!(store.romm_status().excluded_count, 1);
+
+    // The restore survives the next sync.
+    store.sync_romm().await.unwrap();
+    assert!(store.game("romm:102").is_some());
+    assert!(store.game("romm:201").is_none());
+
+    // Restoring something that is not removed is an error, not a no-op.
+    assert!(store.restore_romm_excluded_game(102).await.is_err());
+}
+
+#[tokio::test]
+async fn restoring_a_game_known_only_by_id_waits_for_the_next_sync() {
+    let server = start_server();
+    let store = connected_store("romm-removed-games-restore-legacy", &server).await;
+    store.sync_romm().await.unwrap();
+    {
+        let mut catalog = store.romm.catalog.write();
+        catalog
+            .entries
+            .retain(|e| e.romm.as_ref().is_some_and(|m| m.rom_id != 102));
+        catalog.excluded_ids.insert(102);
+    }
+
+    assert!(!store.restore_romm_excluded_game(102).await.unwrap());
+    assert!(store.game("romm:102").is_none());
+    assert!(store.romm_excluded_games().is_empty());
+
+    store.sync_romm().await.unwrap();
+    assert!(store.game("romm:102").is_some());
+}
+
+#[tokio::test]
+async fn restoring_a_game_of_a_disabled_platform_reports_it_is_not_back_yet() {
+    let server = start_server();
+    let store = connected_store("romm-removed-games-restore-disabled", &server).await;
+    store.sync_romm().await.unwrap();
+    remove_from_library(&store, "romm:201").await;
+
+    let mut platforms = store.romm_status().platforms;
+    for platform in &mut platforms {
+        platform.enabled = platform.platform_id != 2;
+    }
+    store.update_romm_platforms(platforms).await.unwrap();
+
+    assert!(!store.restore_romm_excluded_game(201).await.unwrap());
+    assert!(store.game("romm:201").is_none());
+    assert!(store.romm_excluded_games().is_empty());
+}

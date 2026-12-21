@@ -199,6 +199,42 @@ impl EmulationStore {
         Ok(cleared)
     }
 
+    /// Stop excluding one removed RomM game. When its entry was kept it goes
+    /// straight back into the library; otherwise (removed before entries were
+    /// kept) the next sync brings it back. Returns whether the game is in the
+    /// library right away, which is also false while its platform is disabled.
+    pub async fn restore_romm_excluded_game(&self, rom_id: u64) -> Result<bool> {
+        let app_name = app_name_for(rom_id);
+        {
+            let mut catalog = self.romm.catalog.write();
+            if !catalog.excluded_ids.remove(&rom_id) {
+                bail!("RomM game {rom_id} is not in the removed list");
+            }
+            let kept = catalog
+                .excluded_entries
+                .iter()
+                .position(|e| e.romm.as_ref().is_some_and(|m| m.rom_id == rom_id))
+                .map(|index| catalog.excluded_entries.remove(index));
+            let already_listed = catalog.entries.iter().any(|e| e.app_name == app_name);
+            if let Some(entry) = kept
+                && !already_listed
+            {
+                let key = entry.title.to_lowercase();
+                let at = catalog
+                    .entries
+                    .partition_point(|e| e.title.to_lowercase() <= key);
+                catalog.entries.insert(at, entry);
+            }
+        }
+        self.romm.save_catalog().await?;
+        self.republish();
+        Ok(self
+            .romm
+            .visible_entries()
+            .iter()
+            .any(|e| e.app_name == app_name))
+    }
+
     /// Explicit, on-demand RomM catalog synchronization. Never called by
     /// `init()` or `refresh()`.
     pub async fn sync_romm(&self) -> Result<RommSyncReport> {

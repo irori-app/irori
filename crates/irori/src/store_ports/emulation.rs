@@ -315,6 +315,10 @@ impl EmulationPort for EmulationPortImpl {
         self.0.restore_romm_excluded().await
     }
 
+    async fn restore_romm_excluded_game(&self, rom_id: u64) -> Result<bool> {
+        self.0.restore_romm_excluded_game(rom_id).await
+    }
+
     async fn update_romm_platforms(&self, platforms: Vec<RommPlatformConfig>) -> Result<()> {
         self.0
             .update_romm_platforms(platforms.into_iter().map(to_platform_cfg).collect())

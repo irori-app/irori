@@ -248,6 +248,8 @@ pub trait EmulationPort: Send + Sync {
     async fn disconnect_romm(&self) -> Result<()>;
     async fn sync_romm(&self) -> Result<RommSyncReport>;
     async fn restore_romm_excluded(&self) -> Result<usize>;
+    /// Restore one removed game; `true` when it is back in the library now.
+    async fn restore_romm_excluded_game(&self, rom_id: u64) -> Result<bool>;
     async fn update_romm_platforms(&self, platforms: Vec<RommPlatformConfig>) -> Result<()>;
 
     fn retro_login_input(&self, username: &str, api_key: &str) -> String;

@@ -1,7 +1,8 @@
 //! "Removed games" dialog for [`super::RommDetailPanel`]: lists the RomM games
-//! removed from the library with their platform, searchable, and offers
-//! restoring all of them.
+//! removed from the library with their platform, searchable, and restores
+//! them one by one or all at once.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -11,8 +12,8 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, VirtualListScrollHandle, WindowExt as _,
-    h_flex, v_flex, v_virtual_list,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    VirtualListScrollHandle, WindowExt as _, h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -28,6 +29,7 @@ use irori_ui::surface::surface_box;
 use irori_ui::theme::UiColors;
 
 use super::RommDetailPanel;
+use crate::common::{notify_error, notify_success};
 
 const MODAL_WIDTH_REMS: f32 = 40.0;
 const ROW_HEIGHT_REMS: f32 = 2.5;
@@ -35,6 +37,7 @@ const LIST_MAX_REMS: f32 = 24.0;
 
 /// Display strings for one removed game, built once when the dialog opens.
 struct RemovedRow {
+    rom_id: u64,
     title: SharedString,
     platform: SharedString,
     identified: bool,
@@ -57,6 +60,7 @@ impl RemovedRow {
         };
         let search_key = format!("{title} {platform}").to_lowercase();
         Self {
+            rom_id: game.rom_id,
             title,
             platform,
             identified: game.title.is_some(),
@@ -81,6 +85,9 @@ struct RemovedGamesDialog {
     visible: Rc<Vec<usize>>,
     row_sizes: (usize, Pixels, Rc<Vec<Size<Pixels>>>),
     unidentified: usize,
+    filter: String,
+    /// Games whose restore is running, so their button shows a spinner.
+    restoring: HashSet<u64>,
     filter_input: Entity<InputState>,
     scroll: VirtualListScrollHandle,
     panel: WeakEntity<RommDetailPanel>,
@@ -103,8 +110,8 @@ impl RemovedGamesDialog {
             window,
             |this, input, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
-                    let filter = input.read(cx).value().to_string();
-                    this.visible = Rc::new(matching_rows(&this.rows, &filter));
+                    this.filter = input.read(cx).value().to_string();
+                    this.visible = Rc::new(matching_rows(&this.rows, &this.filter));
                     this.scroll.scroll_to_item(0, ScrollStrategy::Top);
                     cx.notify();
                 }
@@ -117,6 +124,8 @@ impl RemovedGamesDialog {
             rows,
             row_sizes: (0, gpui_kit::px(0.), Rc::new(Vec::new())),
             unidentified,
+            filter: String::new(),
+            restoring: HashSet::new(),
             filter_input,
             scroll: VirtualListScrollHandle::new(),
             panel,
@@ -162,6 +171,22 @@ impl RemovedGamesDialog {
                     .flex_shrink_0()
                     .max_w(gpui_kit::rems(14.0))
                     .child(div().truncate().child(row.platform.clone()));
+                let rom_id = row.rom_id;
+                let busy = self.restoring.contains(&rom_id);
+                let restore =
+                    Button::new(SharedString::from(format!("romm-removed-restore-{rom_id}")))
+                        .debug_selector(move || format!("romm-removed-restore-{rom_id}"))
+                        .ghost()
+                        .small()
+                        .rounded_full()
+                        .flex_shrink_0()
+                        .icon(IconName::RotateCcw)
+                        .label(t("manage.romm.removed.restore"))
+                        .loading(busy)
+                        .disabled(busy)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.restore_one(rom_id, window, cx);
+                        }));
                 Some(
                     h_flex()
                         .id(SharedString::from(format!("romm-removed-row-{index}")))
@@ -173,10 +198,78 @@ impl RemovedGamesDialog {
                         .flex_nowrap()
                         .child(title)
                         .child(platform)
+                        .child(restore)
                         .into_any_element(),
                 )
             })
             .collect()
+    }
+
+    fn restore_one(&mut self, rom_id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(emu) = crate::emulation_store(cx) else {
+            return;
+        };
+        if !self.restoring.insert(rom_id) {
+            return;
+        }
+        cx.notify();
+        let task = irori_ui::run(
+            cx,
+            async move { emu.restore_romm_excluded_game(rom_id).await },
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.finish_restore(rom_id, result, window, cx);
+            }) {
+                tracing::debug!("removed-games dialog closed before a restore finished: {err:#}");
+            }
+        })
+        .detach();
+    }
+
+    fn finish_restore(
+        &mut self,
+        rom_id: u64,
+        result: anyhow::Result<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.restoring.remove(&rom_id);
+        let back_now = match result {
+            Ok(back_now) => back_now,
+            Err(err) => {
+                notify_error(t("manage.romm.restore_failed"), &err, window, cx);
+                cx.notify();
+                return;
+            }
+        };
+        let Some(index) = self.rows.iter().position(|row| row.rom_id == rom_id) else {
+            return;
+        };
+        let row = self.rows.remove(index);
+        if !row.identified {
+            self.unidentified = self.unidentified.saturating_sub(1);
+        }
+        self.visible = Rc::new(matching_rows(&self.rows, &self.filter));
+        let title = row.title.as_ref();
+        let message = if back_now {
+            t_args("manage.romm.removed.restored_now", &[("title", title)])
+        } else {
+            t_args(
+                "manage.romm.removed.restored_next_sync",
+                &[("title", title)],
+            )
+        };
+        notify_success(message, window, cx);
+        // The panel's "Removed games (N)" button reads the new count on render.
+        if let Err(err) = self.panel.update(cx, |_, cx| cx.notify()) {
+            tracing::debug!("RomM panel closed before a restore finished: {err:#}");
+        }
+        if self.rows.is_empty() {
+            window.close_dialog(cx);
+        }
+        cx.notify();
     }
 
     fn restore_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -359,6 +452,7 @@ mod tests {
 
     fn row(title: &str, platform: &str) -> RemovedRow {
         RemovedRow {
+            rom_id: 1,
             title: title.to_string().into(),
             platform: platform.to_string().into(),
             identified: true,

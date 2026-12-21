@@ -371,6 +371,10 @@ impl EmulationPort for TestEmulation {
         Ok(0)
     }
 
+    async fn restore_romm_excluded_game(&self, _rom_id: u64) -> Result<bool> {
+        Ok(false)
+    }
+
     async fn update_romm_platforms(&self, _: Vec<RommPlatformConfig>) -> Result<()> {
         Ok(())
     }
