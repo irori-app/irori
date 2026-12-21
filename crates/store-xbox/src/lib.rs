@@ -674,43 +674,6 @@ impl XboxStore {
         Ok(Outcome::Done)
     }
 
-    /// Install a `Durable` DLC package into `dir` and attach it to `parent_app`
-    /// so `XODUS_CONTENT_ROOTS` mounts it at launch.
-    pub(crate) async fn install_dlc_into(
-        &self,
-        dlc_app: &str,
-        parent_app: &str,
-        content_id: &str,
-        dir: PathBuf,
-        ctx: &OpContext,
-    ) -> Result<Outcome> {
-        (ctx.step)("Preparing");
-        irori_msixvc::bandwidth::set_limit_kib((self.settings)().max_download_speed);
-        let (url, _) = self.package_url(content_id).await?;
-        let download = irori_msixvc::http_client()?;
-        let remote = match install::Remote::open(&download, &url, &dir).await {
-            Ok(remote) => remote,
-            Err(e) => return Ok(Outcome::Error(e.to_string())),
-        };
-        let (key, _) = self
-            .content_key(&remote.content_id().to_string(), false)
-            .await?;
-        (ctx.step)("Downloading");
-        match Box::pin(remote.install(key, 0, &ctx.progress, &ctx.cancel)).await {
-            Ok(()) => {}
-            Err(install::InstallError::Cancelled) => return Ok(Outcome::Abort),
-            Err(e) => return Ok(Outcome::Error(e.to_string())),
-        }
-        let dlc_path = dir.to_string_lossy().into_owned();
-        self.update_installed(|m| {
-            if let Some(parent) = m.get_mut(parent_app) {
-                parent.content.insert(dlc_app.to_string(), dlc_path);
-            }
-        })
-        .await?;
-        Ok(Outcome::Done)
-    }
-
     fn install_dir(&self, request: &InstallRequest, title: &str) -> PathBuf {
         irori_core::store_helpers::resolve_install_dir(
             request,
