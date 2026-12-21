@@ -1,6 +1,6 @@
 use gpui_kit::{AppContext as _, TestAppContext};
-use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
-use irori_bigpicture::gamepad::{self, ControllerKind, PadButton};
+use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
+use irori_ui::gamepad::{self, ControllerKind, PadButton};
 
 use crate::controller_map::{ButtonMapPanel, PanelMode, wizard};
 

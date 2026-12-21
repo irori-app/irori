@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use crate::gamepad::input::PadButton;
+use crate::input::PadButton;
 
 use super::super::{Colours, Part, Shape, centres, is_dpad};
 

@@ -21,7 +21,7 @@ use irori_ui::models;
 pub(super) use super::glyphs::{active_kind, glyph};
 use super::row_helpers::{bp_dot, bp_tint};
 use super::{BigPictureView, Colors, PageView, Tab, clock_text};
-use crate::gamepad::{self, GamepadInput};
+use crate::gamepad::{self, BatteryExt as _, ControllerKindExt as _, GamepadInput};
 use crate::layout::Metrics;
 
 /// A hint: the buttons (one, or a pair such as LB RB) and what they do.

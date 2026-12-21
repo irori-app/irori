@@ -9,12 +9,12 @@ use gpui_kit::{
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, div, img, rems,
 };
-use irori_bigpicture::gamepad::drawing::{self, Colours, Part, Shape};
-use irori_bigpicture::gamepad::{ControllerKind, PadButton};
-use irori_bigpicture::overlay::support::Os;
+use irori_core::overlay_support::Os;
 use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeChordMode};
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone};
+use irori_ui::gamepad::drawing::{self, Colours, Part, Shape};
+use irori_ui::gamepad::{ControllerKind, PadButton};
 use irori_ui::i18n::t;
 
 use crate::appearance::hex;

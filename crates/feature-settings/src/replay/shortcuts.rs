@@ -55,9 +55,9 @@ impl ReplayPanel {
 
     fn active_clip_chord(&self, cx: &Context<Self>) -> Option<(SharedString, SharedString)> {
         let app = models(cx).settings.read(cx).app.clone();
-        let kind = irori_bigpicture::gamepad::model(cx)
+        let kind = irori_ui::gamepad::model(cx)
             .and_then(|m| m.read(cx).controllers().first().map(|c| c.kind))
-            .unwrap_or(irori_bigpicture::gamepad::ControllerKind::Xbox);
+            .unwrap_or(irori_ui::gamepad::ControllerKind::Xbox);
         clip_chord_labels(&app, kind)
     }
 
@@ -338,16 +338,16 @@ impl ReplayPanel {
 /// using the connected controller's glyph family (honoring user glyph overrides).
 pub(super) fn clip_chord_labels(
     app: &irori_core::settings::AppSettings,
-    kind: irori_bigpicture::gamepad::ControllerKind,
+    kind: irori_ui::gamepad::ControllerKind,
 ) -> Option<(SharedString, SharedString)> {
     app.overlay
         .chord_button(OverlayChordAction::Clip)
-        .and_then(irori_bigpicture::gamepad::PadButton::from_any_id)
+        .and_then(irori_ui::gamepad::PadButton::from_any_id)
         .map(|btn| {
-            let shown = irori_bigpicture::gamepad::bindings::ButtonMap::from_prefs(&app.controller)
+            let shown = irori_ui::gamepad::bindings::ButtonMap::from_prefs(&app.controller)
                 .display_kind(kind);
             (
-                SharedString::from(shown.button_label(irori_bigpicture::gamepad::PadButton::Guide)),
+                SharedString::from(shown.button_label(irori_ui::gamepad::PadButton::Guide)),
                 SharedString::from(shown.button_label(btn)),
             )
         })
@@ -356,8 +356,8 @@ pub(super) fn clip_chord_labels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_bigpicture::gamepad::ControllerKind;
     use irori_core::settings::AppSettings;
+    use irori_ui::gamepad::ControllerKind;
 
     #[test]
     fn clip_chord_labels_follow_connected_controller_kind() {

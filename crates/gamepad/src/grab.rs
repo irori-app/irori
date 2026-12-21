@@ -31,10 +31,10 @@ use super::reader::{GrabDevice, Message, SharedConfig};
 /// The longest the grab is kept after the overlay closed, waiting for the
 /// buttons to be let go. Only the Linux grab waits.
 #[cfg(target_os = "linux")]
-pub(crate) const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_millis(800);
+pub const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_millis(800);
 
 /// The controllers held from the game; dropping it lets go of them.
-pub(crate) struct Grab {
+pub struct Grab {
     #[cfg(target_os = "linux")]
     stop: Option<std::os::fd::OwnedFd>,
 }
@@ -43,7 +43,7 @@ pub(crate) struct Grab {
 impl Grab {
     /// Grab `devices` (event device and family) on a thread of their own.
     /// `None` when there is nothing to grab or the thread couldn't start.
-    pub(crate) fn start(
+    pub fn start(
         devices: Vec<GrabDevice>,
         shared: Arc<SharedConfig>,
         tx: UnboundedSender<Message>,
@@ -78,7 +78,7 @@ impl Grab {
 impl Grab {
     /// Windows and macOS offer no grab a program may use (see
     /// `overlay::support`): the game sees the overlay's presses too.
-    pub(crate) fn start(
+    pub fn start(
         _devices: Vec<GrabDevice>,
         _shared: Arc<SharedConfig>,
         _tx: UnboundedSender<Message>,

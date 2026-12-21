@@ -12,7 +12,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::QuickTab;
-use crate::gamepad;
+use crate::gamepad::{self, BatteryExt as _, ControllerKindExt as _};
 use crate::nav_sound::Cue;
 use crate::view::row_helpers::{
     bp_art_box, bp_chip, bp_h_box, bp_step_media_volume_wheel, bp_subtext, bp_tint, bp_trunc,

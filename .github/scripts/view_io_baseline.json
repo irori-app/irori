@@ -1,6 +1,4 @@
 {
-  "crates/feature-bigpicture/src/gamepad/lazy_linux.rs": 2,
-  "crates/feature-bigpicture/src/gamepad/reader/probe.rs": 4,
   "crates/feature-bigpicture/src/nav_sound.rs": 1,
   "crates/feature-bigpicture/src/theme/store.rs": 4,
   "crates/feature-bigpicture/src/view/file_picker.rs": 1,

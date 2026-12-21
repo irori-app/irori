@@ -47,7 +47,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,romm,gog-galaxy,launchers}`
    never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates.
 3. Domain and runtime engines:
-   `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform}`
+   `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
    never depend on `crates/store-*` or UI crates.
 4. Store adapters and backend facade: `crates/store-*` implement `irori_core::Store`;
    `crates/services` (`irori-services`) has zero compile-time `crates/store-*` deps
@@ -56,11 +56,10 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
    zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
    `crates/feature-{library,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
-   helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay independent
-   except `irori-settings` reading `irori_bigpicture::{gamepad,overlay::support}` and must not add
-   new `crates/store-*` or protocol deps (`check_architecture.py` ratchets
-   `.github/scripts/feature_store_deps_baseline.json`); cross-feature flows use `irori_ui::hooks`
-   and events.
+   helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay strictly
+   independent and must not add new `crates/store-*` or protocol deps (`check_architecture.py`
+   ratchets `.github/scripts/feature_store_deps_baseline.json`); cross-feature flows use
+   `irori_ui::{gamepad,hooks}` and events.
 
 Always-on rules:
 
@@ -69,7 +68,7 @@ Always-on rules:
   `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`,
   `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`,
   `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
-  to the 8 OS FFI crates (`crates/{core,feature-bigpicture,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/services` enforces `#![forbid(unsafe_code)]`.
+  to the 9 OS FFI crates (`crates/{core,feature-bigpicture,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/services` enforces `#![forbid(unsafe_code)]`.
 - Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked `[i]`, and raw UTF-8 byte slicing
   (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
   `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.

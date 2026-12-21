@@ -48,10 +48,27 @@ pub(super) fn kernel_driver(_pad: &gilrs::Gamepad<'_>) -> Option<String> {
     None
 }
 
-/// The Bluetooth address of `pad`, for turning it off from the overlay.
+/// The Bluetooth address of `pad` read from sysfs (`id/bustype == 0005` + `uniq`),
+/// for turning it off from the overlay on Linux.
 #[cfg(target_os = "linux")]
 pub(super) fn bluetooth_address(pad: &gilrs::Gamepad<'_>) -> Option<String> {
-    irori_services::bluetooth::address_of(pad.devpath())
+    const BUS_BLUETOOTH: u16 = 0x0005;
+    let name = pad.devpath().file_name()?;
+    let device = std::path::Path::new("/sys/class/input")
+        .join(name)
+        .join("device");
+    let bustype = std::fs::read_to_string(device.join("id/bustype")).ok()?;
+    let bus = u16::from_str_radix(bustype.trim(), 16).ok()?;
+    if bus != BUS_BLUETOOTH {
+        return None;
+    }
+    let uniq = std::fs::read_to_string(device.join("uniq")).ok()?;
+    let parts: Vec<&str> = uniq.trim().split(':').collect();
+    let valid = parts.len() == 6
+        && parts
+            .iter()
+            .all(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_hexdigit()));
+    valid.then(|| parts.join(":").to_ascii_uppercase())
 }
 
 #[cfg(not(target_os = "linux"))]

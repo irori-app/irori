@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::controller_map::profiles::{count_games_using_profile, delete_profile_description};
 use crate::controller_map::{ButtonMapPanel, PanelMode, gamepad};
-use irori_bigpicture::gamepad::{ControllerKind, PadButton};
+use irori_ui::gamepad::{ControllerKind, PadButton};
 
 use super::{open_host_in, test_backend};
 

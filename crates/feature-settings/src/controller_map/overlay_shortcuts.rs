@@ -8,10 +8,10 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _,
 };
-use irori_bigpicture::gamepad::bindings::REBINDABLE;
-use irori_bigpicture::gamepad::{ControllerKind, PadButton};
 use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeChordMode};
 use irori_ui::backend;
+use irori_ui::gamepad::bindings::REBINDABLE;
+use irori_ui::gamepad::{ControllerKind, PadButton};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;

@@ -19,7 +19,6 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
-use irori_bigpicture::gamepad::ControllerInfo;
 use irori_core::Paths;
 use irori_core::controller_prefs::{
     ControllerPrefs, DEFAULT_GAME_PROFILE_ID, steam_env_prefix_for_profile_file,
@@ -28,6 +27,7 @@ use irori_services::steam_launch_compose::{
     SteamLaunchFeature, SteamLaunchScope, compose_steam_launch_for_settings,
 };
 use irori_ui::components::{CapsuleBtnVariant, StoreLogo};
+use irori_ui::gamepad::ControllerInfo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::surface::surface_inset;

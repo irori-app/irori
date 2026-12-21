@@ -8,9 +8,9 @@ use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
     Styled as _, TestAppContext, VisualTestContext, Window, div, px,
 };
-use irori_bigpicture::gamepad::{self, ControllerInfo, ControllerKind, LivePadSnapshot, PadButton};
 use irori_core::controller_prefs::{ConfirmButton, GlyphStyle};
 use irori_core::{GlobalHudMode, HudBackend, HudColorPalette, HudPosition, HudPreset};
+use irori_ui::gamepad::{self, ControllerInfo, ControllerKind, LivePadSnapshot, PadButton};
 
 use super::{assert_bounds_in_viewport, draw_twice, open_at};
 use crate::controller_map::{ButtonMapPanel, wizard};

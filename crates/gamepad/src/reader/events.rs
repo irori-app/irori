@@ -7,7 +7,6 @@ use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Envelope, Repeat, Rep
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 
 use super::super::ControllerInfo;
-use super::super::capture::{CAPTURE_CALIBRATED, CAPTURE_NONE};
 use super::super::input::{
     AxisChange, Chord, ControllerKind, GamepadInput, HoldRelease, PadButton, PadIdentity,
     SelectStartEvent,
@@ -17,6 +16,7 @@ use super::super::telemetry::{
 };
 use super::probe::{ConnectionProbe, detect_connection_kind, face_fix};
 use super::{HoldEvent, Message, Reader, Source, TRIGGER_PRESS, battery, pad_button};
+use crate::{CAPTURE_CALIBRATED, CAPTURE_NONE};
 
 /// Compute `(play_for, ramp)` in `gilrs` 50ms ticks for `RumblePattern::Pulse`
 /// (`Wave`), guaranteeing `attack_length + fade_length < play_for` as asserted

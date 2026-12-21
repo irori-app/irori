@@ -68,12 +68,7 @@ class CheckArchitectureTests(unittest.TestCase):
                 'irori-platform = { path = "../platform" }\n',
             )
             _write_crate(root, "feature-bigpicture", "irori-bigpicture")
-            _write_crate(
-                root,
-                "feature-settings",
-                "irori-settings",
-                '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }',
-            )
+            _write_crate(root, "feature-settings", "irori-settings")
             _write_crate(root, "sign-in", "irori-sign-in")
             self.assertEqual(check_repo(root), [])
 
@@ -88,6 +83,12 @@ class CheckArchitectureTests(unittest.TestCase):
                 "feature-bigpicture",
                 "irori-bigpicture",
                 '[dependencies]\nirori-epic = { path = "../store-epic" }',
+            )
+            _write_crate(
+                root,
+                "feature-settings",
+                "irori-settings",
+                '[dependencies]\nirori-bigpicture = { path = "../feature-bigpicture" }',
             )
             _write_crate(
                 root,

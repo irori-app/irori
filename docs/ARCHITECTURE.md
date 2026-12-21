@@ -42,6 +42,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/rtss` | `irori-rtss` | Windows RTSS Performance HUD and FPS limiter service (shared memory, hooks, hardware telemetry, hotkeys, managed installer) |
 | `crates/windows-sandbox` | `irori-windows-sandbox` | Windows restricted-account game sandbox (`irori-sandbox`, scoped DACLs, SID-scoped WFP firewall filters, Win32 Job Objects) |
 | `crates/platform` | `irori-platform` | OS and hardware FFI bridges (audio, displays, screenshots, GPU controls, power, game windows, portals, global shortcuts, process tracking) |
+| `crates/gamepad` | `irori-gamepad` | Headless `gilrs` controller reader (`reader.rs`), Linux `evdev` grab/lazy hotplug (`grab.rs`, `lazy_linux.rs`), Windows XInput background chords (`xinput.rs`), bindings, diagrams, and 60 Hz telemetry |
 | `crates/store-epic` | `irori-epic` | Epic Games `Store` adapter (`Runner::Legendary`) |
 | `crates/store-gog` | `irori-gog` | GOG `Store` adapter (`Runner::Gog`, plus Windows GOG Galaxy registry import) |
 | `crates/store-amazon` | `irori-amazon` | Amazon Games `Store` adapter (`Runner::Nile`) |
@@ -57,12 +58,12 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
 | `crates/services` | `irori-services` | `#![forbid(unsafe_code)]` `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, delegating OS FFI to `irori-platform`/`irori-rtss`/`irori-windows-sandbox` |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (12 controls/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
-| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `nav`, `hooks`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, and domain components (re-exports `irori-ui-kit`) |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, and domain components (re-exports `irori-ui-kit`) |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, stats, Year in Review, sideload and Lutris dialogs |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
 | `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
 | `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Split Studio MangoHud (`hud/panel.rs`), OptiScaler/ReShade, Controller Hub (`controller_map.rs`), Storage, Logs |
-| `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), `gilrs` controller thread (`gamepad/reader.rs`), and in-game layer-shell/popup overlay (`overlay/`) |
+| `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), window-level controller input routing (`gamepad/`), and in-game layer-shell/popup overlay (`overlay/`) |
 | `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
 | `crates/session` | `irori-session` | Zero-dependency standalone Linux Wayland gaming session launcher (`kwin_wayland`, `sway`, `gamescope`), packaged as an optional Linux subpackage |
@@ -129,6 +130,7 @@ flowchart TD
         FileAchievements["irori-file-achievements (crates/file-achievements)"]
         Sync["irori-sync (crates/sync)"]
         Extras["irori-extras (crates/extras)"]
+        Gamepad["irori-gamepad (crates/gamepad)"]
         Troubleshoot["irori-troubleshoot (crates/troubleshoot)"]
         Rtss["irori-rtss (crates/rtss)"]
         WinSandbox["irori-windows-sandbox (crates/windows-sandbox)"]
@@ -216,13 +218,13 @@ flowchart TD
     Runtime --> Ui
     Engines --> Ui
     Extras --> Ui
+    Gamepad --> Ui
 
     Ui -- "models + focus_zones + hooks" --> FeatLib
     Ui -- "models + focus_zones + hooks" --> FeatGame
     Ui -- "models + focus_zones + hooks" --> FeatManage
     Ui -- "models + focus_zones + hooks" --> FeatBp
     Ui -- "models + focus_zones + hooks" --> FeatSettings
-    FeatBp -- "gamepad + overlay::support" --> FeatSettings
     Core --> FeatLib
     Core --> FeatGame
     Core --> FeatManage

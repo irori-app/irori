@@ -9,7 +9,7 @@ mod dpad;
 
 use std::fmt::Write as _;
 
-use crate::gamepad::input::PadButton;
+use crate::input::PadButton;
 
 use super::{
     BODY_Y_SHIFT, Colours, FACE_R, HEIGHT, Part, RASTER, STICK_R, Shape, WIDTH, centre, centres,

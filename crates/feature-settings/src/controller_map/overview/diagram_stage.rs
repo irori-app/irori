@@ -8,10 +8,10 @@ use gpui_kit::{
     PathBuilder, Stateful, StatefulInteractiveElement as _, Styled as _, canvas, div, img, point,
     px, rems,
 };
-use irori_bigpicture::gamepad::PadButton as B;
-use irori_bigpicture::gamepad::bindings::ButtonMap;
-use irori_bigpicture::gamepad::drawing::{self, Part, Shape};
-use irori_bigpicture::gamepad::{ControllerKind, LivePadSnapshot};
+use irori_ui::gamepad::PadButton as B;
+use irori_ui::gamepad::bindings::ButtonMap;
+use irori_ui::gamepad::drawing::{self, Part, Shape};
+use irori_ui::gamepad::{ControllerKind, LivePadSnapshot};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hairline_strong;

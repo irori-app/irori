@@ -15,7 +15,6 @@ irori-runtime.workspace = true
 irori-reshade.workspace = true
 irori-extras.workspace = true
 irori-steam.workspace = true
-irori-bigpicture.workspace = true
 gpui-kit.workspace = true
 image.workspace = true
 anyhow.workspace = true

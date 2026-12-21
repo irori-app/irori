@@ -12,12 +12,12 @@ use gpui_kit::{
     AnyElement, Context, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, div, img, rems,
 };
-use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
-use irori_bigpicture::gamepad::drawing::{self, Colours, Part, Shape};
-use irori_bigpicture::gamepad::telemetry::button_bit;
-use irori_bigpicture::gamepad::{ControllerInfo, ControllerKind, LivePadSnapshot};
 use irori_core::controller_prefs::ControllerPrefs;
 use irori_ui::components::CapsuleBtnVariant;
+use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
+use irori_ui::gamepad::drawing::{self, Colours, Part, Shape};
+use irori_ui::gamepad::telemetry::button_bit;
+use irori_ui::gamepad::{ControllerInfo, ControllerKind, LivePadSnapshot};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 

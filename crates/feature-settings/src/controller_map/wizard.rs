@@ -15,14 +15,14 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
     img, rems,
 };
-use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
-use irori_bigpicture::gamepad::drawing::{self, Colours, Part, Shape};
-use irori_bigpicture::gamepad::{
+use irori_ui::art::LruImageCache;
+use irori_ui::components::CapsuleBtnVariant as V;
+use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER};
+use irori_ui::gamepad::drawing::{self, Colours, Part, Shape};
+use irori_ui::gamepad::{
     self, ControllerInfo, ControllerKind,
     PadButton::{self, *},
 };
-use irori_ui::art::LruImageCache;
-use irori_ui::components::CapsuleBtnVariant as V;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion;
 use irori_ui::theme::UiColors;

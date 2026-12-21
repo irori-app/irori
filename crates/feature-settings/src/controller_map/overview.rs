@@ -14,11 +14,11 @@ use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems, rgb,
 };
-use irori_bigpicture::gamepad::bindings::{ButtonMap, REBINDABLE};
-use irori_bigpicture::gamepad::drawing::{self, Part, Shape};
-use irori_bigpicture::gamepad::{self, ControllerInfo, ControllerKind, GamepadInput, PadButton};
 use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs};
 use irori_ui::components::CapsuleBtnVariant;
+use irori_ui::gamepad::bindings::{ButtonMap, REBINDABLE};
+use irori_ui::gamepad::drawing::{self, Part, Shape};
+use irori_ui::gamepad::{self, ControllerInfo, ControllerKind, GamepadInput, PadButton};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;

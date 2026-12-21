@@ -28,14 +28,14 @@ use gpui_kit::{
     Focusable, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Pixels, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
-use irori_bigpicture::gamepad::drawing::{Colours, Part, Shape};
-use irori_bigpicture::gamepad::{
-    self, ControllerKind, GamepadInput, PadButton, RumbleCommand, RumblePattern,
-};
 use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
+use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
+use irori_ui::gamepad::drawing::{Colours, Part, Shape};
+use irori_ui::gamepad::{
+    self, ControllerKind, GamepadInput, PadButton, RumbleCommand, RumblePattern,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};

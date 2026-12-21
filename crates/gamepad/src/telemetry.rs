@@ -155,7 +155,7 @@ impl RumbleCommand {
 /// Shared reader/UI telemetry coordination state (reference-counted active guard +
 /// latest snapshot + one-shot pending rumble command).
 #[derive(Default)]
-pub(crate) struct TelemetryBridge {
+pub struct TelemetryBridge {
     active_listeners: AtomicUsize,
     reset_epoch: AtomicU64,
     latest: Mutex<LivePadSnapshot>,
@@ -164,7 +164,7 @@ pub(crate) struct TelemetryBridge {
 }
 
 impl TelemetryBridge {
-    pub(crate) fn set_waker(&self, waker: gilrs::Waker) {
+    pub fn set_waker(&self, waker: gilrs::Waker) {
         *self.waker.lock() = Some(waker);
     }
 
@@ -174,11 +174,11 @@ impl TelemetryBridge {
         }
     }
 
-    pub(crate) fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.active_listeners.load(Ordering::Acquire) > 0
     }
 
-    pub(crate) fn acquire(self: &Arc<Self>) -> TelemetryGuard {
+    pub fn acquire(self: &Arc<Self>) -> TelemetryGuard {
         self.active_listeners.fetch_add(1, Ordering::AcqRel);
         self.wake_reader();
         TelemetryGuard {
@@ -186,7 +186,7 @@ impl TelemetryBridge {
         }
     }
 
-    pub(crate) fn request_reset(&self) -> u64 {
+    pub fn request_reset(&self) -> u64 {
         let next = self.reset_epoch.fetch_add(1, Ordering::AcqRel) + 1;
         let mut latest = self.latest.lock();
         latest.left_sectors = [0.0; CIRCULARITY_SECTORS];
@@ -195,24 +195,24 @@ impl TelemetryBridge {
         next
     }
 
-    pub(crate) fn reset_epoch(&self) -> u64 {
+    pub fn reset_epoch(&self) -> u64 {
         self.reset_epoch.load(Ordering::Acquire)
     }
 
-    pub(crate) fn publish(&self, snap: LivePadSnapshot) {
+    pub fn publish(&self, snap: LivePadSnapshot) {
         *self.latest.lock() = snap;
     }
 
-    pub(crate) fn latest(&self) -> LivePadSnapshot {
+    pub fn latest(&self) -> LivePadSnapshot {
         self.latest.lock().clone()
     }
 
-    pub(crate) fn queue_rumble(&self, cmd: RumbleCommand) {
+    pub fn queue_rumble(&self, cmd: RumbleCommand) {
         *self.pending_rumble.lock() = Some(cmd);
         self.wake_reader();
     }
 
-    pub(crate) fn take_rumble(&self) -> Option<RumbleCommand> {
+    pub fn take_rumble(&self) -> Option<RumbleCommand> {
         self.pending_rumble.lock().take()
     }
 }

@@ -371,7 +371,7 @@ impl ButtonMap {
 
     /// Translate a physical button inside a specific game profile (`"default"`
     /// or custom id), falling back to identity when unremapped.
-    pub(crate) fn translate_for_game_profile(
+    pub fn translate_for_game_profile(
         prefs: &ControllerPrefs,
         profile_id: &str,
         physical: PadButton,
@@ -488,7 +488,7 @@ impl ButtonMap {
 
     /// The job `button` has on a controller of `kind`, `None` when the user
     /// gave it none.
-    pub(crate) fn input(&self, button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
+    pub fn input(&self, button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
         match self.rebound.iter().find(|(b, _)| *b == button) {
             Some((_, job)) => *job,
             None => base_input(button, self.swaps(kind)),
@@ -603,7 +603,7 @@ impl ButtonMap {
 static CURRENT: Lazy<RwLock<ButtonMap>> = Lazy::new(|| RwLock::new(ButtonMap::default()));
 
 /// Use `map` from now on; returns whether it changed.
-pub(crate) fn set(map: ButtonMap) -> bool {
+pub fn set(map: ButtonMap) -> bool {
     let mut current = CURRENT.write();
     if *current == map {
         return false;
@@ -613,23 +613,23 @@ pub(crate) fn set(map: ButtonMap) -> bool {
 }
 
 /// The map in use.
-pub(crate) fn current() -> ButtonMap {
+pub fn current() -> ButtonMap {
     CURRENT.read().clone()
 }
 
 /// The button giving `input` on a controller of `kind` with the map in use.
-pub(crate) fn button_for(input: GamepadInput, kind: ControllerKind) -> Option<PadButton> {
+pub fn button_for(input: GamepadInput, kind: ControllerKind) -> Option<PadButton> {
     CURRENT.read().button_for(input, kind)
 }
 
 /// The job `button` has on a controller of `kind` with the map in use.
-pub(crate) fn input(button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
+pub fn input(button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
     CURRENT.read().input(button, kind)
 }
 
 /// Translate a raw physical button press on `identity` through the active
 /// per-device calibration map (falling back to identity when uncalibrated).
-pub(super) fn translate_physical(button: PadButton, identity: &PadIdentity) -> PadButton {
+pub fn translate_physical(button: PadButton, identity: &PadIdentity) -> PadButton {
     CURRENT.read().translate_physical(button, identity)
 }
 

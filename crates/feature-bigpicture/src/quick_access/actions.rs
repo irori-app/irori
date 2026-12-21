@@ -10,7 +10,7 @@ use super::{
     QuickRow, QuickTab, step_confirm_button, step_glyph_style, step_launch_splash,
     step_remap_profile, step_startup_intro,
 };
-use crate::gamepad;
+use crate::gamepad::{self, ControllerKindExt as _};
 use crate::model::{GameAction, MenuItem, step_scale, step_sounds};
 use crate::nav_sound::Cue;
 use crate::view::perf_studio::PerfTab;
