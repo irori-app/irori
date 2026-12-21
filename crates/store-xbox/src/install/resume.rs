@@ -440,6 +440,7 @@ impl Journal {
         if valid { offset } else { 0 }
     }
 
+    #[cfg(test)]
     pub(super) fn checkpoint(&mut self, name: &str, offset: u64) -> io::Result<()> {
         let file = target(&self.root, name)?;
         // File data reaches storage before the journal claims it can be resumed.
