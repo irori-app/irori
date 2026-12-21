@@ -1,6 +1,7 @@
 //! The library screen view.
 
 mod actions;
+pub(crate) mod art_fetch;
 pub(crate) mod bulk;
 mod continue_card;
 pub(crate) mod details;
@@ -180,6 +181,8 @@ pub struct LibraryView {
     score_fetch_attempted: HashSet<(GameId, irori_services::ScoreProvider)>,
     /// In-flight disk-only local score cache harvest task.
     score_harvest_task: Option<gpui_kit::Task<()>>,
+    /// Highest `ArtworkFillSummary::revision` already toasted by this view.
+    last_artwork_fill_toast_rev: u64,
     /// Whether a game has desktop/app-menu shortcuts, with when it was
     /// checked. Checked when a game is hovered or focused, so its menu can
     /// offer the one shortcut command that applies.
@@ -273,6 +276,7 @@ impl LibraryView {
             // A reordered queue moves the places queued covers show.
             cx.observe(&m.downloads, |_, _, cx| cx.notify()),
             cx.observe(&m.accounts, |_, _, cx| cx.notify()),
+            cx.observe(&m.artwork_fill, |_, _, cx| cx.notify()),
             cx.observe(&art, |_, _, cx| cx.notify()),
             cx.observe(&filters, |this, filters, cx| {
                 this.sync_tab_from_filter(filters, cx);
@@ -280,71 +284,7 @@ impl LibraryView {
             }),
             cx.observe(&saved_views, |_, _, cx| cx.notify()),
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
-                let ui = settings.read(cx).app.ui.clone();
-                let prev = this.ui_prefs.clone();
-                let tab_prefs = this
-                    .active_tab
-                    .as_ref()
-                    .and_then(|k| {
-                        crate::views::saved_views(cx)
-                            .read(cx)
-                            .views()
-                            .prefs_for(k)
-                            .cloned()
-                    })
-                    .unwrap_or_default();
-                if prev.library_layout != ui.library_layout && tab_prefs.layout.is_none() {
-                    // Switched from elsewhere (Settings → Appearance).
-                    this.chosen_layout = ui.library_layout;
-                    this.layout = ui.library_layout;
-                    this.scroll_to_focused();
-                }
-                if prev.cover_shape != ui.cover_shape && tab_prefs.cover_shape.is_none() {
-                    this.cover_shape = ui.cover_shape;
-                }
-                if prev.library_list_row_size != ui.library_list_row_size
-                    && tab_prefs.list_row_size.is_none()
-                {
-                    this.list_row_size = ui.library_list_row_size;
-                }
-                if prev.library_focus_cover_size != ui.library_focus_cover_size
-                    && tab_prefs.focus_cover_size.is_none()
-                {
-                    this.focus_cover_size = ui.library_focus_cover_size;
-                }
-                if prev.library_focus_sidebar_mode != ui.library_focus_sidebar_mode
-                    && tab_prefs.focus_sidebar_mode.is_none()
-                {
-                    this.focus_sidebar_mode = ui.library_focus_sidebar_mode;
-                }
-                if (prev.library_focus_list_width - ui.library_focus_list_width).abs()
-                    > f32::EPSILON
-                {
-                    this.focus_list_rem = ui.library_focus_list_width;
-                }
-                if !ui.library_auto_layout {
-                    this.auto_wide = None;
-                }
-                this.density = ui.density;
-                this.ui_prefs = ui.clone();
-                if prev.library_list_columns.score != ui.library_list_columns.score
-                    || prev.library_layout != ui.library_layout
-                {
-                    this.on_score_sort_changed(cx);
-                }
-                if !this.compat_active() {
-                    this.cancel_compat();
-                }
-                let size = ui.tile_size.clamp(grid::MIN_TILE_REM, grid::MAX_TILE_REM);
-                if (prev.tile_size - ui.tile_size).abs() > f32::EPSILON
-                    && tab_prefs.tile_size.is_none()
-                    && (size - this.tile_rem).abs() > f32::EPSILON
-                {
-                    this.tile_rem = size;
-                    this.tile_slider
-                        .update(cx, |s, cx| s.set_value(size, window, cx));
-                }
-                cx.notify();
+                this.on_settings_changed(&settings, window, cx);
             }),
             cx.subscribe_in(
                 &search,
@@ -447,6 +387,7 @@ impl LibraryView {
             score_fetch: None,
             score_fetch_attempted: HashSet::new(),
             score_harvest_task: None,
+            last_artwork_fill_toast_rev: 0,
             shortcuts: HashMap::new(),
             shortcut_checks: HashSet::new(),
             language: irori_ui::i18n::LanguageStamp::new(),
@@ -1171,8 +1112,9 @@ impl Render for LibraryView {
         self.prepare_frame(window, cx);
         self.ensure_grid_selection(window, cx);
         self.sync_panel(window, cx);
+        self.maybe_push_artwork_fill_toast(window, cx);
         self.register_focus_zones(window, cx);
-        let bulk_bar = self.render_bulk_bar(cx);
+        let bulk_bar = self.render_bulk_bar(window, cx);
         let focus_backdrop = self.render_focus_backdrop(cx);
         let backdrop_url = (self.layout != LibraryLayout::Focus)
             .then(|| self.backdrop_url(cx))

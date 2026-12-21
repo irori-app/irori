@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Falha na cópia de segurança da biblioteca: {name}",
   "shell.notice.library_restore_done": "{count} prefixos Wine restaurados de {name}",
   "shell.notice.library_restore_partial": "{count} prefixos Wine restaurados ({skipped} ignorados por o Wine estar em execução)",
-  "shell.notice.library_restore_failed": "Falha ao restaurar a biblioteca: {name}"
+  "shell.notice.library_restore_failed": "Falha ao restaurar a biblioteca: {name}",
+  "shell.palette.find_picked_artwork": "Procurar artes em falta ({count} selecionados)",
+  "shell.palette.find_library_artwork": "Procurar artes em falta na biblioteca",
+  "shell.palette.find_artwork_keywords": "arte capa banner logo icone falta preencher steamgriddb"
 }

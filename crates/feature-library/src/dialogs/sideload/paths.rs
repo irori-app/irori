@@ -142,8 +142,12 @@ impl SideloadDialog {
             let _ = this.update_in(cx, |this, window, cx| {
                 let input = target(this).clone();
                 set_input(&input, value, window, cx);
+                if std::ptr::eq(target(this), &this.icon) {
+                    this.s.icon_from_exe = false;
+                }
                 if std::ptr::eq(target(this), &this.executable) {
                     this.fill_title_from_path(&path, window, cx);
+                    this.maybe_extract_exe_icon(&path, window, cx);
                     if this.editing.is_none()
                         && this.created_prefix.is_none()
                         && let Some(wine) = &this.wine

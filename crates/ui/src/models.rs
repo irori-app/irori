@@ -13,8 +13,8 @@ use irori_core::{
     AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
 };
 use irori_services::{
-    AppUpdateStatus, CategoryIndex, ComponentReport, DownloadQueueSnapshot, LibrarySnapshot,
-    LocalTaskSnapshot, UserData, WebDownloadSnapshot,
+    AppUpdateStatus, ArtworkFillState, CategoryIndex, ComponentReport, DownloadQueueSnapshot,
+    LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
@@ -136,52 +136,14 @@ pub struct NewsModel {
     pub revision: u64,
 }
 
-/// Accounts of every store and connectivity.
-pub struct AccountsModel {
-    pub users: BTreeMap<Runner, Option<UserInfo>>,
-    /// Every account of each store with accounts, in the store's order.
-    pub accounts: BTreeMap<Runner, Vec<StoreAccount>>,
-    /// Stores whose saved login was refused, with the store's reason.
-    pub expired: BTreeMap<Runner, String>,
-    pub online: bool,
+/// Live state of manual bulk, Settings backlog, or automatic new-game artwork fill.
+#[derive(Default)]
+pub struct ArtworkFillModel {
+    pub state: ArtworkFillState,
 }
 
-impl AccountsModel {
-    pub fn user(&self, runner: Runner) -> Option<&UserInfo> {
-        self.users.get(&runner).and_then(Option::as_ref)
-    }
-
-    /// The store's accounts (signed in, or signed out with games installed).
-    pub fn accounts(&self, runner: Runner) -> &[StoreAccount] {
-        self.accounts.get(&runner).map_or(&[], Vec::as_slice)
-    }
-
-    pub fn is_logged_in(&self, runner: Runner) -> bool {
-        self.user(runner).is_some()
-    }
-
-    /// The store refused the saved login; the user must log in again.
-    pub fn login_expired(&self, runner: Runner) -> Option<&str> {
-        self.expired.get(&runner).map(String::as_str)
-    }
-
-    /// Whether the user is signed in to a store with accounts.
-    pub fn any_logged_in(&self) -> bool {
-        self.users
-            .iter()
-            .any(|(r, u)| r.has_account() && u.is_some())
-    }
-
-    /// Whether any store or account slot has an expired login that needs attention.
-    pub fn any_expired(&self) -> bool {
-        !self.expired.is_empty()
-            || self
-                .accounts
-                .values()
-                .flatten()
-                .any(|a| a.expired.is_some())
-    }
-}
+mod accounts;
+pub use accounts::AccountsModel;
 
 /// Application settings snapshot.
 pub struct SettingsModel {
@@ -326,6 +288,7 @@ pub struct Models {
     pub components: Entity<ComponentsModel>,
     pub news: Entity<NewsModel>,
     pub now_playing: Entity<NowPlayingModel>,
+    pub artwork_fill: Entity<ArtworkFillModel>,
 }
 
 impl Global for Models {}
@@ -440,6 +403,9 @@ pub(crate) fn install(cx: &mut App) {
         local_art_key: None,
         local_art: None,
     });
+    let artwork_fill = cx.new(|_| ArtworkFillModel {
+        state: b.artwork_fill_state(),
+    });
     cx.set_global(Models {
         library,
         statuses,
@@ -452,6 +418,7 @@ pub(crate) fn install(cx: &mut App) {
         components,
         news,
         now_playing: now_playing.clone(),
+        artwork_fill,
     });
     sync_now_playing_local_art(&b, &now_playing, cx);
     spawn_pump(cx);
@@ -502,6 +469,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
     let mut components = resync;
     let mut news = false;
     let mut now_playing = resync;
+    let mut artwork_fill = resync;
     let mut statuses: Vec<Event> = Vec::new();
     let mut changed_games: Vec<GameId> = Vec::new();
     let mut changed_game = None;
@@ -535,6 +503,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::ComponentUpdatesChanged => components = true,
             Event::NewsChanged => news = true,
             Event::NowPlayingChanged => now_playing = true,
+            Event::ArtworkFillChanged => artwork_fill = true,
             Event::GameSettingsChanged(id) => changed_game = Some(id),
             Event::Connectivity(online) => {
                 m.accounts.update(cx, |a, cx| {
@@ -588,28 +557,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         }
     }
 
-    if resync {
-        let all = b.statuses.all();
-        m.statuses.update(cx, |s, cx| {
-            s.statuses = all.into_iter().map(|s| (s.id.clone(), s)).collect();
-            cx.notify();
-        });
-    } else if !statuses.is_empty() {
-        m.statuses.update(cx, |s, cx| {
-            for e in statuses {
-                match e {
-                    Event::Status(st) => {
-                        s.statuses.insert(st.id.clone(), st);
-                    }
-                    Event::StatusCleared(id) => {
-                        s.statuses.remove(&id);
-                    }
-                    _ => {}
-                }
-            }
-            cx.notify();
-        });
-    }
+    apply_status_updates(&b, &m, resync, statuses, cx);
     if library {
         apply_library_update(&b, &m, changed_games, cx);
     }
@@ -635,6 +583,15 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             }
         });
         sync_now_playing_local_art(&b, &m.now_playing, cx);
+    }
+    if artwork_fill {
+        let state = b.artwork_fill_state();
+        m.artwork_fill.update(cx, |af, cx| {
+            if af.state != state {
+                af.state = state;
+                cx.notify();
+            }
+        });
     }
     if app_update {
         let status = b.app_update();
@@ -745,6 +702,37 @@ pub fn refresh_library(full: bool, cx: &mut App) {
         }
     })
     .detach();
+}
+
+fn apply_status_updates(
+    b: &irori_services::Backend,
+    m: &Models,
+    resync: bool,
+    statuses: Vec<Event>,
+    cx: &mut App,
+) {
+    if resync {
+        let all = b.statuses.all();
+        m.statuses.update(cx, |s, cx| {
+            s.statuses = all.into_iter().map(|s| (s.id.clone(), s)).collect();
+            cx.notify();
+        });
+    } else if !statuses.is_empty() {
+        m.statuses.update(cx, |s, cx| {
+            for e in statuses {
+                match e {
+                    Event::Status(st) => {
+                        s.statuses.insert(st.id.clone(), st);
+                    }
+                    Event::StatusCleared(id) => {
+                        s.statuses.remove(&id);
+                    }
+                    _ => {}
+                }
+            }
+            cx.notify();
+        });
+    }
 }
 
 fn apply_library_update(

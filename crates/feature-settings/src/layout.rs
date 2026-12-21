@@ -62,7 +62,9 @@ fn controller_subtab(path: &str) -> Option<&'static str> {
 
 fn advanced_subtab(path: &str) -> Option<&'static str> {
     match path {
-        "steamGridDbApiKey"
+        "iroriAutoFillArtwork"
+        | "panel.artwork-backlog"
+        | "steamGridDbApiKey"
         | "iroriIgdb"
         | "panel.igdb"
         | "iroriSteamTitleMatch"

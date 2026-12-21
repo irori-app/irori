@@ -228,6 +228,8 @@ pub struct SettingsForm {
     panels: HashMap<&'static str, AnyView>,
     /// Whether the LaunchBox storage panel has active or stored content to show.
     launchbox_visible: bool,
+    /// Whether the artwork backlog row has missing games or active fill state to show.
+    artwork_backlog_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<Entity<OptiscalerPanel>>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
@@ -337,6 +339,7 @@ impl SettingsForm {
             busy: HashSet::new(),
             panels: HashMap::new(),
             launchbox_visible: false,
+            artwork_backlog_visible: false,
             optiscaler_panel: None,
             steam_launch_panel: None,
             controller_test_panel: None,

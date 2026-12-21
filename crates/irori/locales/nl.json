@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Bibliotheekback-up mislukt: {name}",
   "shell.notice.library_restore_done": "{count} Wine-prefixes hersteld uit {name}",
   "shell.notice.library_restore_partial": "{count} Wine-prefixes hersteld ({skipped} overgeslagen omdat Wine actief is)",
-  "shell.notice.library_restore_failed": "Herstellen van bibliotheek mislukt: {name}"
+  "shell.notice.library_restore_failed": "Herstellen van bibliotheek mislukt: {name}",
+  "shell.palette.find_picked_artwork": "Ontbrekende afbeeldingen zoeken ({count} geselecteerd)",
+  "shell.palette.find_library_artwork": "Ontbrekende afbeeldingen voor bibliotheek zoeken",
+  "shell.palette.find_artwork_keywords": "afbeelding hoes banner logo pictogram ontbrekend steamgriddb"
 }

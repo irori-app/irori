@@ -226,3 +226,23 @@ fn achievement_metadata_defaults_and_round_trips() {
         }
     }
 }
+
+#[test]
+fn cleared_art_tombstones_round_trip_and_affect_is_empty() {
+    let mut o = GameOverrides::default();
+    assert!(o.is_empty());
+    assert!(!o.is_art_cleared(ArtSlotKind::Icon));
+    assert!(!serde_json::to_string(&o).unwrap().contains("cleared_art"));
+
+    o.cleared_art.insert(ArtSlotKind::Icon);
+    o.cleared_art.insert(ArtSlotKind::Logo);
+    assert!(!o.is_empty());
+    assert!(o.is_art_cleared(ArtSlotKind::Icon));
+    assert!(o.is_art_cleared(ArtSlotKind::Logo));
+    assert!(!o.is_art_cleared(ArtSlotKind::Cover));
+
+    let json = serde_json::to_string(&o).unwrap();
+    let back: GameOverrides = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, o);
+    assert!(crate::AppSettings::default().auto_fill_artwork);
+}

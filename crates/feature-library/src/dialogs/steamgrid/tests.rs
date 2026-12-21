@@ -198,8 +198,8 @@ fn filters_per_kind() {
 }
 
 #[test]
-fn steam_source_offers_covers_wide_and_backgrounds_only() {
-    let m = SteamArtMatch::from_app(570, "Dota 2".into());
+fn steam_source_offers_covers_wide_backgrounds_logo_and_icon() {
+    let mut m = SteamArtMatch::from_app(570, "Dota 2".into());
     let covers = steam_images(ArtKind::Cover, &m);
     assert_eq!(covers.len(), 1);
     assert_eq!(covers[0].id, 570);
@@ -213,8 +213,19 @@ fn steam_source_offers_covers_wide_and_backgrounds_only() {
     assert!(backgrounds[0].url.ends_with("/570/library_hero.jpg"));
     assert!(backgrounds[1].url.ends_with("/570/header.jpg"));
     assert!(steam_images(ArtKind::Square, &m).is_empty());
-    assert!(steam_images(ArtKind::Logo, &m).is_empty());
+    let default_logos = steam_images(ArtKind::Logo, &m);
+    assert_eq!(default_logos.len(), 1);
+    assert!(default_logos[0].url.ends_with("/570/logo.png"));
     assert!(steam_images(ArtKind::Icon, &m).is_empty());
+
+    m.logo_url = Some("https://cdn.example/570/custom-logo.png".into());
+    m.icon_url = Some("https://cdn.example/570/icon.jpg".into());
+    let logos = steam_images(ArtKind::Logo, &m);
+    assert_eq!(logos.len(), 1);
+    assert_eq!(logos[0].url, "https://cdn.example/570/custom-logo.png");
+    let icons = steam_images(ArtKind::Icon, &m);
+    assert_eq!(icons.len(), 1);
+    assert_eq!(icons[0].url, "https://cdn.example/570/icon.jpg");
 }
 
 #[test]

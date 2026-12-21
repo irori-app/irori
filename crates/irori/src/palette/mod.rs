@@ -117,6 +117,8 @@ pub(crate) enum PaletteTarget {
     SyncSaves(GameId),
     Trailer(GameId),
     RemovePicked,
+    FindPickedArtwork,
+    FindLibraryArtwork,
     RefreshPicked,
     EditPickedMetadata,
     EditMetadata(GameId),

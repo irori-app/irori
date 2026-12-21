@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
 use irori_core::{ExtraInfo, GameId, GameInfo, Runner};
-use irori_extras::gamedb::{self, Client, GameDbGame, Lookup, OwnStoreId};
+use irori_extras::gamedb::{self, Client, GameDbGame, GameDbSearchItem, Lookup, OwnStoreId};
 
 use crate::Backend;
 
@@ -69,23 +69,78 @@ impl Backend {
         }
     }
 
-    /// GameDB's record of `game` (PC games only) while `iroriGameDb` is on.
+    /// GameDB's record of `game` while `iroriGameDb` is on.
     pub async fn gamedb_game(&self, game: &GameInfo) -> Result<Option<GameDbGame>> {
-        if game.runner() == Runner::Emulation {
-            return Ok(None);
-        }
         let Some(client) = self.gamedb_client() else {
             return Ok(None);
         };
         gamedb::game_for(&client, &gamedb::cache_dir(), &self.gamedb_lookup(game)).await
     }
 
-    /// Search GameDB title buckets for `query`.
+    /// Search GameDB title buckets for `query` (PC games only).
     pub async fn search_gamedb(&self, query: &str) -> Result<Vec<GameDbGame>> {
+        self.search_gamedb_scoped(query, true, 12).await
+    }
+
+    /// Warm the 2-character GameDB title bucket(s) for `query` in RAM and disk
+    /// when `iroriGameDb` is enabled.
+    pub async fn prefetch_gamedb_bucket(&self, query: &str) {
+        let Some(client) = self.gamedb_client() else {
+            return;
+        };
+        if let Err(e) = client.prefetch_bucket(&gamedb::cache_dir(), query).await {
+            tracing::debug!("GameDB bucket prefetch for {query}: {e:#}");
+        }
+    }
+
+    /// Fetch a single full GameDB record by exact ID (`/games/{id}.json`).
+    pub async fn gamedb_game_by_id(&self, id: u64) -> Result<Option<GameDbGame>> {
+        let Some(client) = self.gamedb_client() else {
+            return Ok(None);
+        };
+        client.game(&gamedb::cache_dir(), id).await
+    }
+
+    /// Fast hybrid GameDB search returning cached records immediately, hydrating
+    /// at most `hydrate_uncached` uncached records, and returning remaining hits
+    /// as lazy stubs when `stop_after_exact` is false.
+    pub async fn search_gamedb_hybrid(
+        &self,
+        query: &str,
+        pc_only: bool,
+        hydrate_uncached: usize,
+        total_limit: usize,
+        stop_after_exact: bool,
+    ) -> Result<Vec<GameDbSearchItem>> {
         let Some(client) = self.gamedb_client() else {
             bail!("Turn on GameDB in Settings first");
         };
-        client.search(&gamedb::cache_dir(), query).await
+        client
+            .search_hybrid(
+                &gamedb::cache_dir(),
+                query,
+                pc_only,
+                hydrate_uncached,
+                total_limit,
+                stop_after_exact,
+            )
+            .await
+    }
+
+    /// Search GameDB title buckets for `query` with explicit PC-only filter and
+    /// result cap (pass `pc_only = false` for emulated/console games and art pickers).
+    pub async fn search_gamedb_scoped(
+        &self,
+        query: &str,
+        pc_only: bool,
+        limit: usize,
+    ) -> Result<Vec<GameDbGame>> {
+        let Some(client) = self.gamedb_client() else {
+            bail!("Turn on GameDB in Settings first");
+        };
+        client
+            .search_with_scope(&gamedb::cache_dir(), query, pc_only, limit)
+            .await
     }
 
     /// Pin a GameDB/IGDB ID (`iroriGameDbId`) for `id`, `"none"` to skip, or
@@ -100,21 +155,18 @@ impl Backend {
 
     /// Forget cached GameDB match for `game`.
     pub(crate) async fn forget_gamedb(&self, game: &GameInfo) {
-        if game.runner() == Runner::Emulation {
-            return;
-        }
         gamedb::forget(&gamedb::cache_dir(), &self.gamedb_lookup(game)).await;
     }
 
-    /// Fill `info`'s gaps with GameDB (PC games only). When `pinned_only` is
-    /// true, runs only for games with an explicit `iroriGameDbId` pin.
+    /// Fill `info`'s gaps with GameDB. When `pinned_only` is true, runs only
+    /// for games with an explicit `iroriGameDbId` pin.
     pub(crate) async fn fill_from_gamedb_mode(
         &self,
         id: &GameId,
         info: &mut ExtraInfo,
         pinned_only: bool,
     ) {
-        if id.runner == Runner::Emulation || self.gamedb_client().is_none() {
+        if self.gamedb_client().is_none() {
             return;
         }
         let library = self.library();

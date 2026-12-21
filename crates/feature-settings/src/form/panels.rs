@@ -192,6 +192,19 @@ impl SettingsForm {
                     }));
                 entity.into()
             }),
+            PanelKind::ArtworkBacklog => {
+                let entity = cx.new(crate::artwork_backlog::ArtworkBacklogPanel::new);
+                self.artwork_backlog_visible = entity.read(cx).has_visible_content(cx);
+                self._subscriptions
+                    .push(cx.observe(&entity, |this, panel, cx| {
+                        let visible = panel.read(cx).has_visible_content(cx);
+                        if this.artwork_backlog_visible != visible {
+                            this.artwork_backlog_visible = visible;
+                            cx.notify();
+                        }
+                    }));
+                Some(entity.into())
+            }
             PanelKind::SteamLaunchOptions => game_id
                 .filter(|id| id.runner == Runner::Steam)
                 .and_then(|id| {

@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "Bibliotekssäkerhetskopiering misslyckades: {name}",
   "shell.notice.library_restore_done": "Återställde {count} Wine-prefix från {name}",
   "shell.notice.library_restore_partial": "Återställde {count} Wine-prefix ({skipped} hoppades över eftersom Wine körs)",
-  "shell.notice.library_restore_failed": "Återställning av biblioteket misslyckades: {name}"
+  "shell.notice.library_restore_failed": "Återställning av biblioteket misslyckades: {name}",
+  "shell.palette.find_picked_artwork": "Hitta saknade bilder ({count} valda)",
+  "shell.palette.find_library_artwork": "Hitta saknade bilder i biblioteket",
+  "shell.palette.find_artwork_keywords": "bild omslag banderoll logotyp ikon saknad steamgriddb"
 }

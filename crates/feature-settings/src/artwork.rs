@@ -26,13 +26,13 @@ mod tray;
 
 #[cfg(test)]
 use slots::{
-    Source, accepts_screenshot, clear_all_art, custom_count, is_exe, is_icon_file, is_image,
-    is_local_runner, override_of, source, source_with_exe, store_art, with_art,
+    Source, accepts_screenshot, clear_all_art, clear_auto_slot, custom_count, is_exe, is_icon_file,
+    is_image, is_local_runner, override_of, source, source_with_exe, store_art, with_art,
 };
 #[cfg(not(test))]
 use slots::{
-    clear_all_art, is_exe, is_icon_file, is_image, is_local_runner, override_of, store_art,
-    with_art,
+    clear_all_art, clear_auto_slot, is_exe, is_icon_file, is_image, is_local_runner, override_of,
+    store_art, with_art,
 };
 
 /// Screenshots offered at once, newest first. Older ones are rarely the
@@ -129,6 +129,16 @@ impl ArtworkPanel {
     pub(super) fn set_art(&mut self, slot: ArtSlot, value: Option<String>, cx: &mut Context<Self>) {
         let store = self.store_game(cx);
         let next = with_art(&self.overrides(cx), store.as_deref(), slot, value);
+        let b = backend(cx);
+        let id = self.id.clone();
+        irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
+            .detach();
+        self.choosing = None;
+        cx.notify();
+    }
+
+    pub(super) fn clear_slot(&mut self, slot: ArtSlot, cx: &mut Context<Self>) {
+        let next = clear_auto_slot(&self.overrides(cx), slot);
         let b = backend(cx);
         let id = self.id.clone();
         irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })

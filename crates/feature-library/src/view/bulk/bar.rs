@@ -64,9 +64,86 @@ fn category_undo_message(add: bool, count: usize, name: &str) -> SharedString {
 }
 
 impl LibraryView {
+    fn render_bulk_find_art_btn(
+        &self,
+        viewer: bool,
+        missing_art_count: usize,
+        ids: &Rc<Vec<GameId>>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<CapsuleBtn> {
+        let online = !backend(cx).working_offline() && models(cx).accounts.read(cx).online;
+        let wide_enough = irori_ui::style::visible_size(window).width
+            >= window.rem_size() * crate::view::art_fetch::DOCK_FIND_ART_MIN_REM;
+        (!viewer && online && missing_art_count > 0 && wide_enough).then(|| {
+            let ids = ids.clone();
+            let mut btn = dock_btn(
+                "bulk-find-art",
+                CapsuleBtnVariant::Outline,
+                Some(IconName::Sparkles),
+                t("library.bulk.art.short"),
+                Box::new(cx.listener(move |this, _, window, cx| {
+                    this.start_artwork_fill_for(
+                        ids.to_vec(),
+                        irori_services::ArtworkFillKind::ManualSelection,
+                        true,
+                        window,
+                        cx,
+                    );
+                })),
+            );
+            btn.tooltip = Some(t("library.bulk.art.tooltip"));
+            btn
+        })
+    }
+
+    fn render_bulk_uninstall_btn(
+        &self,
+        viewer: bool,
+        removable: &Rc<Vec<std::sync::Arc<GameInfo>>>,
+        danger_fg: gpui_kit::Hsla,
+        mono_font: gpui_kit::SharedString,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let c = UiColors::of(cx);
+        (!viewer && !removable.is_empty()).then(|| {
+            let games = removable.clone();
+            let count_str = removable.len().to_string();
+            let tip = t_args("library.bulk.uninstall", &[("count", &count_str)]);
+            h_flex()
+                .id("bulk-uninstall")
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .h(rems(1.75))
+                .px_2p5()
+                .rounded_full()
+                .cursor_pointer()
+                .bg(c.danger.opacity(0.12))
+                .border_1()
+                .border_color(c.danger.opacity(0.34))
+                .text_color(danger_fg)
+                .hover(move |s| s.bg(c.danger.opacity(0.22)))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(Icon::new(IconName::Trash).xsmall().text_color(danger_fg))
+                .child(
+                    div()
+                        .font_family(mono_font)
+                        .text_xs()
+                        .font_semibold()
+                        .child(count_str),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.confirm_uninstall(games.to_vec(), window, cx)
+                }))
+                .into_any_element()
+        })
+    }
+
     /// Floating dock shown over the library while selection mode is active.
     pub(in crate::view) fn render_bulk_bar(
         &mut self,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !self.selection.is_active() {
@@ -82,6 +159,7 @@ impl LibraryView {
             ids,
             all_favourite,
             all_hidden,
+            missing_art_count,
             collections,
             categories,
         } = (*summary).clone();
@@ -96,15 +174,13 @@ impl LibraryView {
         let theme = cx.theme();
         let is_dark = theme.mode.is_dark();
         let glass_bg = theme.popover.opacity(if is_dark { 0.95 } else { 0.98 });
+        let popover_fg = theme.popover_foreground;
+        let popover_bg = theme.popover;
+        let mono_font = theme.mono_font_family.clone();
         let glass_border = irori_ui::surface::hairline_strong(cx);
         let specular = gpui_kit::white().opacity(if is_dark { 0.08 } else { 0.6 });
-        let danger_fg = irori_ui::style::legible(
-            c.danger,
-            &[theme.popover],
-            irori_ui::style::TEXT_CONTRAST,
-            cx,
-        );
-        let mono_font = theme.mono_font_family.clone();
+        let danger_fg =
+            irori_ui::style::legible(c.danger, &[popover_bg], irori_ui::style::TEXT_CONTRAST, cx);
 
         let divider = || {
             div()
@@ -226,6 +302,8 @@ impl LibraryView {
             )
         };
 
+        let find_art = self.render_bulk_find_art_btn(viewer, missing_art_count, &ids, window, cx);
+
         let combine = (count >= 2).then(|| {
             let ids = ids.clone();
             let mut btn = dock_btn(
@@ -256,37 +334,8 @@ impl LibraryView {
             to_remove,
         });
 
-        let quick_uninstall = (!viewer && !removable.is_empty()).then(|| {
-            let games = removable.clone();
-            let count_str = removable.len().to_string();
-            let tip = t_args("library.bulk.uninstall", &[("count", &count_str)]);
-            h_flex()
-                .id("bulk-uninstall")
-                .flex_shrink_0()
-                .items_center()
-                .gap_1()
-                .h(rems(1.75))
-                .px_2p5()
-                .rounded_full()
-                .cursor_pointer()
-                .bg(c.danger.opacity(0.12))
-                .border_1()
-                .border_color(c.danger.opacity(0.34))
-                .text_color(danger_fg)
-                .hover(move |s| s.bg(c.danger.opacity(0.22)))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .child(Icon::new(IconName::Trash).xsmall().text_color(danger_fg))
-                .child(
-                    div()
-                        .font_family(mono_font)
-                        .text_xs()
-                        .font_semibold()
-                        .child(count_str),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.confirm_uninstall(games.to_vec(), window, cx)
-                }))
-        });
+        let quick_uninstall =
+            self.render_bulk_uninstall_btn(viewer, &removable, danger_fg, mono_font, cx);
 
         let done = dock_btn(
             "bulk-done",
@@ -326,7 +375,7 @@ impl LibraryView {
                         .max_w_full()
                         .rounded_full()
                         .bg(glass_bg)
-                        .text_color(theme.popover_foreground)
+                        .text_color(popover_fg)
                         .border_1()
                         .border_color(glass_border)
                         .shadow(irori_ui::surface::elevation_shadow(cx))
@@ -348,6 +397,7 @@ impl LibraryView {
                                     .child(categories_button)
                                     .child(status_button)
                                     .child(favourite)
+                                    .children(find_art)
                                     .children(combine)
                                     .child(more_button)
                                     .children(quick_uninstall)

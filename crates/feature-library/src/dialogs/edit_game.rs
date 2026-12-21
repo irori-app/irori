@@ -4,6 +4,7 @@
 //! Sideloaded apps are edited in [`super::sideload`] instead.
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -17,7 +18,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
     rems,
 };
-use irori_core::{GameId, GameInfo, GameMode, GameOverrides, MetadataEdit, Runner};
+use irori_core::{ArtSlotKind, GameId, GameInfo, GameMode, GameOverrides, MetadataEdit, Runner};
 use irori_ui::components::{
     CapsuleBtnVariant, CapsuleTab, CapsuleTabs, Pill, PillTone, art_img, clamped_modal_width,
     close_modal_button, physical_width,
@@ -136,6 +137,7 @@ pub struct EditGameDialog {
     title: Entity<InputState>,
     art: [Option<String>; 6],
     existing_game_modes: Option<Vec<GameMode>>,
+    existing_cleared_art: BTreeSet<ArtSlotKind>,
     before_meta: Shared,
     developer: Entity<InputState>,
     publisher: Entity<InputState>,
@@ -171,6 +173,7 @@ impl EditGameDialog {
             .unwrap_or_default();
         let has_overrides = !current.is_empty();
         let existing_game_modes = current.game_modes.clone();
+        let existing_cleared_art = current.cleared_art.clone();
         let art = ART_SLOTS.map(|kind| {
             override_of(&current, kind)
                 .map(|s| s.trim().to_string())
@@ -211,6 +214,7 @@ impl EditGameDialog {
             title,
             art,
             existing_game_modes,
+            existing_cleared_art,
             before_meta,
             developer,
             publisher,
@@ -241,12 +245,14 @@ impl EditGameDialog {
 
     fn entered_overrides(&self, cx: &App) -> GameOverrides {
         let vals: [&str; 6] = std::array::from_fn(|i| self.art[i].as_deref().unwrap_or(""));
-        overrides_for(
+        let mut o = overrides_for(
             &self.original,
             &text(&self.title, cx),
             vals,
             self.existing_game_modes.clone(),
-        )
+        );
+        o.cleared_art = preserve_cleared_art(&self.existing_cleared_art, vals);
+        o
     }
 
     fn entered_metadata(&self, cx: &App) -> MetadataEdit {
@@ -484,6 +490,7 @@ impl EditGameDialog {
         }
         self.art = Default::default();
         self.existing_game_modes = None;
+        self.existing_cleared_art.clear();
         self.pending_steam_link = None;
         self.pending_igdb_id = None;
         self.pending_fetched_extra = irori_services::FetchedApply::default();
@@ -527,6 +534,28 @@ impl EditGameDialog {
         })
         .detach();
     }
+}
+
+fn preserve_cleared_art(
+    existing: &BTreeSet<ArtSlotKind>,
+    vals: [&str; 6],
+) -> BTreeSet<ArtSlotKind> {
+    const SLOT_KINDS: [ArtSlotKind; 6] = [
+        ArtSlotKind::Cover,
+        ArtSlotKind::Square,
+        ArtSlotKind::Wide,
+        ArtSlotKind::Background,
+        ArtSlotKind::Logo,
+        ArtSlotKind::Icon,
+    ];
+    existing
+        .iter()
+        .copied()
+        .filter(|k| {
+            let ix = SLOT_KINDS.iter().position(|s| s == k).unwrap_or(0);
+            vals[ix].trim().is_empty()
+        })
+        .collect()
 }
 
 #[path = "edit_game_ui.rs"]
@@ -636,5 +665,16 @@ mod tests {
             Some("https://cdn2.steamgriddb.com/icon/hades.png")
         );
         assert_eq!(o.game_modes, Some(vec![GameMode::Single, GameMode::Coop]));
+    }
+
+    #[test]
+    fn cleared_art_tombstones_survive_unrelated_edits_and_clear_on_fill() {
+        let mut existing = BTreeSet::new();
+        existing.insert(ArtSlotKind::Logo);
+        existing.insert(ArtSlotKind::Icon);
+        // Logo stays empty (tombstone preserved); Icon gets filled (tombstone removed).
+        let kept = preserve_cleared_art(&existing, ["", "", "", "", "", "https://cdn/icon.png"]);
+        assert!(kept.contains(&ArtSlotKind::Logo));
+        assert!(!kept.contains(&ArtSlotKind::Icon));
     }
 }

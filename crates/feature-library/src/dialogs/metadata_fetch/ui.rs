@@ -7,7 +7,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::select::Select;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,7 +16,7 @@ use gpui_kit::{
 };
 use irori_ui::components::{Pill, PillTone, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, legible, max_h_scroll};
+use irori_ui::style::{KeyboardFocusable as _, max_h_scroll};
 use irori_ui::theme::UiColors;
 
 use super::super::collection_look::icon_capsule;
@@ -71,6 +70,7 @@ pub(super) fn segmented_pill_rail(items: Vec<AnyElement>, cx: &App) -> AnyElemen
     let c = UiColors::of(cx);
     h_flex()
         .flex_shrink_0()
+        .items_center()
         .p(rems(0.16))
         .gap(rems(0.15))
         .rounded_full()
@@ -106,20 +106,33 @@ impl MetadataFetcher {
         .on_click(cx.listener(|this, _, w, cx| this.set_source(FetchSource::All, w, cx)))
         .child(source_label(FetchSource::All))
         .into_any_element();
-        let filter_label = if active == FetchSource::All {
-            t("library.meta_fetch.source_filter")
-        } else {
+        let c = UiColors::of(cx);
+        let filter_active = active != FetchSource::All;
+        let filter_label = if filter_active {
             source_label(active)
+        } else {
+            t("library.meta_fetch.source_filter")
         };
         let mut filter_btn = Button::new("meta-fetch-src-menu")
-            .xsmall()
+            .ghost()
+            .small()
             .rounded_full()
+            .px_2p5()
+            .py(rems(0.18))
+            .border_1()
+            .text_xs()
+            .font_semibold()
             .label(filter_label)
-            .icon(IconName::ChevronDown);
-        filter_btn = if active != FetchSource::All {
-            filter_btn.primary()
+            .dropdown_caret(true);
+        filter_btn = if filter_active {
+            filter_btn
+                .bg(c.primary.opacity(0.16))
+                .border_color(c.primary.opacity(0.55))
+                .text_color(c.fg)
         } else {
-            filter_btn.ghost()
+            filter_btn
+                .border_color(gpui_kit::transparent_black())
+                .text_color(c.muted)
         };
         let dropdown = filter_btn
             .dropdown_menu(move |mut menu, _, _| {
@@ -141,73 +154,6 @@ impl MetadataFetcher {
             })
             .into_any_element();
         segmented_pill_rail(vec![all_pill, dropdown], cx)
-    }
-
-    fn render_system_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let select = self.rom_system_select.as_ref()?;
-        let missing = self.selected_rom_system(cx).is_none();
-        let c = UiColors::of(cx);
-        let icon_color = legible(
-            cx.theme().chart_5,
-            &[c.bg, c.secondary],
-            irori_ui::style::ICON_CONTRAST,
-            cx,
-        );
-        Some(
-            h_flex()
-                .id("meta-fetch-system-bar")
-                .w_full()
-                .items_center()
-                .flex_wrap()
-                .gap_2()
-                .px_2p5()
-                .py_1p5()
-                .rounded_lg()
-                .bg(c.secondary.opacity(0.4))
-                .border_1()
-                .border_color(if missing {
-                    c.primary.opacity(0.45)
-                } else {
-                    c.hairline
-                })
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .flex_shrink_0()
-                        .child(
-                            Icon::new(IconName::Gamepad2)
-                                .xsmall()
-                                .text_color(icon_color),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.fg)
-                                .child(t("library.sideload.field.system")),
-                        ),
-                )
-                .child(
-                    div().w(rems(15.5)).flex_shrink_0().child(
-                        Select::new(select)
-                            .small()
-                            .placeholder(t("library.sideload.system_placeholder")),
-                    ),
-                )
-                .when(missing, |row| {
-                    row.child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(c.muted)
-                            .child(t("library.meta_fetch.pick_system_hint")),
-                    )
-                })
-                .into_any_element(),
-        )
     }
 
     fn render_candidate(
@@ -425,7 +371,6 @@ impl MetadataFetcher {
             .w_full()
             .gap_3()
             .child(search_bar)
-            .children(self.render_system_bar(cx))
             .child(body)
             .child(footer)
             .into_any_element()
@@ -441,10 +386,10 @@ impl Render for MetadataFetcher {
             FetcherStep::Search => self.render_search_step(window, cx),
             FetcherStep::Resolving(title) => v_flex()
                 .w_full()
-                .py_10()
+                .py_6()
                 .items_center()
-                .gap_3()
-                .child(muted_sm(
+                .gap_2()
+                .child(spinner_notice(
                     t_args("library.meta_fetch.loading_game", &[("title", title)]),
                     cx,
                 ))
@@ -452,6 +397,7 @@ impl Render for MetadataFetcher {
                     "meta-fetch-cancel-load",
                     t("library.common.cancel"),
                     cx.listener(|this, _, _, cx| {
+                        this._task = None;
                         this.step = FetcherStep::Search;
                         cx.notify();
                     }),
@@ -465,7 +411,23 @@ impl Render for MetadataFetcher {
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &gpui_kit::component::dialog::Confirm, _, _| {}))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if ev.keystroke.key != "enter" || ev.keystroke.modifiers.modified() {
+                if ev.keystroke.modifiers.modified() {
+                    return;
+                }
+                if ev.keystroke.key == "escape"
+                    && matches!(
+                        this.step,
+                        FetcherStep::Preview(_) | FetcherStep::Resolving(_)
+                    )
+                {
+                    cx.stop_propagation();
+                    this._task = None;
+                    this.step = FetcherStep::Search;
+                    this.search.focus_handle(cx).focus(window, cx);
+                    cx.notify();
+                    return;
+                }
+                if ev.keystroke.key != "enter" {
                     return;
                 }
                 match &this.step {

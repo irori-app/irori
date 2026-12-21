@@ -257,6 +257,21 @@ impl Client {
             year: year_of(en_desc),
         }))
     }
+
+    /// Resolve a localized Wikipedia lead summary for a title directly (on demand).
+    pub async fn summary_for_title(
+        &self,
+        title: &str,
+        year: Option<u32>,
+        language: &str,
+    ) -> Result<Option<WikiSummary>> {
+        let q = title.trim();
+        if q.is_empty() {
+            return Ok(None);
+        }
+        let lang = normalize_lang(language);
+        self.resolve(q, year, &lang).await
+    }
 }
 
 /// Normalize `"pt_BR"` -> `"pt"`, `"zh_Hans"` -> `"zh"`, defaulting to `"en"`.

@@ -152,31 +152,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             P::RemovePicked,
         );
     }
-    if let Some(count) = irori_library::picked_count(cx) {
-        let count = count.to_string();
-        for (l, k, i, t) in [
-            (
-                "shell.palette.refresh_picked",
-                "shell.palette.refresh_picked_keywords",
-                I::RefreshCw,
-                P::RefreshPicked,
-            ),
-            (
-                "shell.palette.edit_picked_metadata",
-                "shell.palette.edit_metadata_keywords",
-                I::Tags,
-                P::EditPickedMetadata,
-            ),
-            (
-                "shell.palette.link_picked",
-                "shell.palette.steam_link_keywords",
-                I::Link,
-                P::LinkPickedToSteam,
-            ),
-        ] {
-            b.push(arg_cmd(l, ("count", &count), k, i).window_only(), t);
-        }
-    }
+    append_picked_and_artwork_commands(&mut b, cx);
     for engine in irori_manage::openable_engines(cx) {
         b.push(
             arg_cmd(
@@ -308,6 +284,50 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         .collect();
     rows.extend(settings::rows(cx));
     rows
+}
+
+fn append_picked_and_artwork_commands(b: &mut super::commands::CmdList<'_>, cx: &App) {
+    use IconName as I;
+    use PaletteTarget as P;
+    if let Some(count) = irori_library::picked_count(cx) {
+        let count = count.to_string();
+        for (l, k, i, t) in [
+            (
+                "shell.palette.find_picked_artwork",
+                "shell.palette.find_artwork_keywords",
+                I::Sparkles,
+                P::FindPickedArtwork,
+            ),
+            (
+                "shell.palette.refresh_picked",
+                "shell.palette.refresh_picked_keywords",
+                I::RefreshCw,
+                P::RefreshPicked,
+            ),
+            (
+                "shell.palette.edit_picked_metadata",
+                "shell.palette.edit_metadata_keywords",
+                I::Tags,
+                P::EditPickedMetadata,
+            ),
+            (
+                "shell.palette.link_picked",
+                "shell.palette.steam_link_keywords",
+                I::Link,
+                P::LinkPickedToSteam,
+            ),
+        ] {
+            b.push(arg_cmd(l, ("count", &count), k, i).window_only(), t);
+        }
+    }
+    if irori_ui::backend(cx).missing_artwork_backlog_count() > 0 {
+        b.win(
+            "shell.palette.find_library_artwork",
+            "shell.palette.find_artwork_keywords",
+            I::Sparkles,
+            P::FindLibraryArtwork,
+        );
+    }
 }
 
 /// Command row that toggles Steam's `-silent` launch flag from the Command Palette.

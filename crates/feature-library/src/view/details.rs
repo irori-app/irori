@@ -136,9 +136,29 @@ impl LibraryView {
         view: WeakEntity<Self>,
         ids: Rc<Vec<GameId>>,
     ) -> PopupMenu {
-        let (refresh, link) = (view.clone(), view);
-        let (refresh_ids, link_ids, edit_ids) = (ids.clone(), ids.clone(), ids);
+        let (art_view, refresh, link) = (view.clone(), view.clone(), view);
+        let (art_ids, refresh_ids, link_ids, edit_ids) =
+            (ids.clone(), ids.clone(), ids.clone(), ids);
         menu.item(
+            PopupMenuItem::new(t("library.bulk.details.find_artwork"))
+                .icon(IconName::Sparkles)
+                .on_click(move |_, window, cx| {
+                    let ids = art_ids.to_vec();
+                    if let Err(e) = art_view.update(cx, |this, cx| {
+                        this.start_artwork_fill_for(
+                            ids,
+                            irori_services::ArtworkFillKind::ManualSelection,
+                            true,
+                            window,
+                            cx,
+                        );
+                    }) {
+                        tracing::debug!("start artwork fill from details menu: {e:#}");
+                    }
+                }),
+        )
+        .separator()
+        .item(
             PopupMenuItem::new(t("library.bulk.details.fields"))
                 .icon(IconName::ListFilter)
                 .on_click(|_, window, cx| crate::dialogs::fields::open_fields_dialog(window, cx)),

@@ -241,3 +241,38 @@ fn custom_count_counts_only_file_and_web_overrides() {
     let two = with_art(&one, Some(&g), ArtSlot::Background, Some("/bg.png".into()));
     assert_eq!(custom_count(&two, Some(&g), true, true), 2);
 }
+
+#[test]
+fn auto_artwork_badge_and_cleared_tombstones_behave_cleanly() {
+    use super::slots::source_with_auto;
+
+    let g = store();
+    let empty = GameOverrides::default();
+    // Missing store slot with learned auto art shows Source::Auto.
+    assert_eq!(
+        source_with_auto(&empty, Some(&g), ArtSlot::Background, false, false, true),
+        Source::Auto
+    );
+    // Clearing an auto slot writes a cleared_art tombstone and hides Source::Auto.
+    let cleared = clear_auto_slot(&empty, ArtSlot::Background);
+    assert!(cleared.is_art_cleared(irori_core::ArtSlotKind::Background));
+    assert_eq!(
+        source_with_auto(&cleared, Some(&g), ArtSlot::Background, false, false, true),
+        Source::None
+    );
+    // Explicitly setting artwork removes the tombstone.
+    let restored = with_art(
+        &cleared,
+        Some(&g),
+        ArtSlot::Background,
+        Some("https://cdn/custom-bg.jpg".into()),
+    );
+    assert!(!restored.is_art_cleared(irori_core::ArtSlotKind::Background));
+    assert_eq!(
+        source_with_auto(&restored, Some(&g), ArtSlot::Background, false, false, true),
+        Source::Web
+    );
+    // Reset all removes all tombstones as well.
+    let reset = clear_all_art(&cleared);
+    assert!(reset.cleared_art.is_empty());
+}

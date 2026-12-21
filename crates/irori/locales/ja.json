@@ -373,5 +373,8 @@
   "shell.notice.library_backup_failed": "ライブラリバックアップに失敗しました: {name}",
   "shell.notice.library_restore_done": "{name} から {count} 件の Wine プレフィックスを復元しました",
   "shell.notice.library_restore_partial": "{count} 件の Wine プレフィックスを復元しました（Wine 実行中のため {skipped} 件をスキップ）",
-  "shell.notice.library_restore_failed": "ライブラリの復元に失敗しました: {name}"
+  "shell.notice.library_restore_failed": "ライブラリの復元に失敗しました: {name}",
+  "shell.palette.find_picked_artwork": "不足しているアートワークを検索（{count} 件選択中）",
+  "shell.palette.find_library_artwork": "ライブラリの不足アートワークを検索",
+  "shell.palette.find_artwork_keywords": "アートワーク カバー バナー ロゴ アイコン 不足 steamgriddb"
 }

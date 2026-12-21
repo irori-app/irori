@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use gpui_kit::SharedString;
-use irori_core::{GameInfo, GameOverrides, Runner};
+use irori_core::{ArtSlotKind, GameInfo, GameOverrides, Runner};
 use irori_ui::art_picker::ArtSlot;
 use irori_ui::i18n::t;
 
@@ -34,8 +34,20 @@ pub(crate) fn is_local_runner(runner: Runner) -> bool {
     )
 }
 
-/// Clear the five art overrides managed by this panel while keeping title,
-/// square art, game modes, and all other overrides intact.
+/// Map a UI [`ArtSlot`] to its persistent [`ArtSlotKind`].
+pub(crate) const fn slot_kind(slot: ArtSlot) -> ArtSlotKind {
+    match slot {
+        ArtSlot::Cover => ArtSlotKind::Cover,
+        ArtSlot::Wide => ArtSlotKind::Wide,
+        ArtSlot::Background => ArtSlotKind::Background,
+        ArtSlot::Logo => ArtSlotKind::Logo,
+        ArtSlot::Icon => ArtSlotKind::Icon,
+    }
+}
+
+/// Clear the five art overrides managed by this panel (and any cleared-slot
+/// tombstones) while keeping title, square art, game modes, and all other
+/// overrides intact.
 pub(crate) fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
     let mut next = overrides.clone();
     next.art_cover = None;
@@ -43,6 +55,22 @@ pub(crate) fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
     next.art_background = None;
     next.art_logo = None;
     next.art_icon = None;
+    next.cleared_art.clear();
+    next
+}
+
+/// Explicitly clear `slot` so auto-filled art is removed and stays empty on
+/// future automatic or bulk artwork lookups.
+pub(crate) fn clear_auto_slot(overrides: &GameOverrides, slot: ArtSlot) -> GameOverrides {
+    let mut next = overrides.clone();
+    match slot {
+        ArtSlot::Cover => next.art_cover = None,
+        ArtSlot::Wide => next.art_wide = None,
+        ArtSlot::Background => next.art_background = None,
+        ArtSlot::Logo => next.art_logo = None,
+        ArtSlot::Icon => next.art_icon = None,
+    }
+    next.cleared_art.insert(slot_kind(slot));
     next
 }
 
@@ -73,6 +101,8 @@ const ICON_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "ico", "exe"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Source {
     Store,
+    /// Filled automatically into `StoreFacts` (not provided by the native store).
+    Auto,
     /// Extracted automatically from the game's Windows `.exe`.
     Program,
     /// A local file (picked, extracted from an `.exe`, or a screenshot).
@@ -139,6 +169,9 @@ pub(crate) fn with_art(
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty() && Some(canonical_art(v)) != original);
     let mut next = overrides.clone();
+    if value.is_some() {
+        next.cleared_art.remove(&slot_kind(slot));
+    }
     match slot {
         ArtSlot::Cover => next.art_cover = value,
         ArtSlot::Wide => next.art_wide = value,
@@ -164,10 +197,26 @@ pub(crate) fn source_with_exe(
     from_exe: bool,
     has_exe_icon: bool,
 ) -> Source {
+    source_with_auto(overrides, store, slot, from_exe, has_exe_icon, false)
+}
+
+/// Where the art shown for `slot` comes from, accounting for `from_exe` on
+/// `ArtSlot::Icon`, auto-filled `StoreFacts` art, and explicit `cleared_art`
+/// tombstones.
+pub(crate) fn source_with_auto(
+    overrides: &GameOverrides,
+    store: Option<&GameInfo>,
+    slot: ArtSlot,
+    from_exe: bool,
+    has_exe_icon: bool,
+    has_auto_art: bool,
+) -> Source {
+    let cleared = overrides.is_art_cleared(slot_kind(slot));
     match override_of(overrides, slot) {
         Some(v) if v.starts_with("http://") || v.starts_with("https://") => Source::Web,
         Some(_) => Source::File,
         None if slot == ArtSlot::Icon
+            && !cleared
             && from_exe
             && has_exe_icon
             && store.is_none_or(|g| {
@@ -177,6 +226,7 @@ pub(crate) fn source_with_exe(
             Source::Program
         }
         None if store.and_then(|g| store_art(g, slot)).is_some() => Source::Store,
+        None if !cleared && has_auto_art => Source::Auto,
         None => Source::None,
     }
 }

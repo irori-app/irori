@@ -64,6 +64,24 @@ impl Backend {
         wikipedia::forget(&wikipedia::cache_dir(), &self.wikipedia_lookup(game)).await;
     }
 
+    /// Resolve a localized Wikipedia lead summary by title when `iroriWikipedia`
+    /// is enabled (used as a last-resort description fallback in `Download metadata`).
+    pub async fn wikipedia_summary_for_title(
+        &self,
+        title: &str,
+        year: Option<u32>,
+    ) -> Option<wikipedia::WikiSummary> {
+        let client = self.wikipedia_client()?;
+        let lang = self.settings.app().ui_language.clone();
+        match client.summary_for_title(title, year, &lang).await {
+            Ok(summary) => summary,
+            Err(e) => {
+                tracing::debug!("Wikipedia title lookup for {title}: {e:#}");
+                None
+            }
+        }
+    }
+
     /// Fill `info.description` from Wikipedia ONLY when no description exists yet.
     pub(crate) async fn fill_from_wikipedia(&self, id: &GameId, info: &mut ExtraInfo) {
         let has_desc = info

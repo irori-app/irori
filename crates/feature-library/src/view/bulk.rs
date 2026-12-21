@@ -56,6 +56,8 @@ pub(super) struct BulkSummary {
     ids: Rc<Vec<GameId>>,
     all_favourite: bool,
     all_hidden: bool,
+    /// How many of the picked games lack at least one managed artwork slot.
+    missing_art_count: usize,
     /// Each hybrid/smart collection and how many of the picked games are in it.
     collections: Rc<Vec<BulkCollection>>,
     /// Each manual category, and how many of the picked games are in it.
@@ -309,6 +311,11 @@ impl LibraryView {
         let keys: Vec<String> = ids.iter().map(GameId::key).collect();
         let all_favourite = !keys.is_empty() && keys.iter().all(|k| user.favourites.contains(k));
         let all_hidden = !keys.is_empty() && keys.iter().all(|k| user.hidden.contains(k));
+        let missing_art_count = picked
+            .iter()
+            .zip(&keys)
+            .filter(|(g, k)| irori_services::has_missing_artwork(g, user.overrides.get(k.as_str())))
+            .count();
         let collections = user
             .categories_in_order()
             .into_iter()
@@ -351,6 +358,7 @@ impl LibraryView {
             ids: Rc::new(ids),
             all_favourite,
             all_hidden,
+            missing_art_count,
             collections: Rc::new(collections),
             categories: Rc::new(categories),
         });
