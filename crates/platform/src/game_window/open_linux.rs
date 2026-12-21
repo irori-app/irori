@@ -167,8 +167,6 @@ fn list_x11_windows(own_pid: u32) -> Result<Vec<OpenWindow>> {
         .atom;
     let net_wm_name = conn.intern_atom(false, b"_NET_WM_NAME")?.reply()?.atom;
     let net_wm_pid = conn.intern_atom(false, b"_NET_WM_PID")?.reply()?.atom;
-    let utf8_string = conn.intern_atom(false, b"UTF8_STRING")?.reply()?.atom;
-    let _ = utf8_string;
 
     let active_win = conn
         .get_property(false, root, net_active_window, AtomEnum::WINDOW, 0, 1)
@@ -251,11 +249,15 @@ fn focus_x11_window(win: u32) -> Result<()> {
         event,
     )?;
     // Also raise + set input focus as a best-effort fallback for minimal XWayland WMs.
-    let _ = conn.configure_window(
+    if let Err(err) = conn.configure_window(
         win,
         &x11rb::protocol::xproto::ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
-    );
-    let _ = conn.set_input_focus(InputFocus::PARENT, win, x11rb::CURRENT_TIME);
+    ) {
+        tracing::debug!("X11 configure_window raise failed: {err}");
+    }
+    if let Err(err) = conn.set_input_focus(InputFocus::PARENT, win, x11rb::CURRENT_TIME) {
+        tracing::debug!("X11 set_input_focus failed: {err}");
+    }
     conn.flush()?;
     Ok(())
 }
@@ -283,7 +285,9 @@ fn close_x11_window(win: u32) -> Result<()> {
     let wm_protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
     let wm_delete = conn.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
     let delete_ev = ClientMessageEvent::new(32, win, wm_protocols, [wm_delete, 0, 0, 0, 0]);
-    let _ = conn.send_event(false, win, EventMask::NO_EVENT, delete_ev);
+    if let Err(err) = conn.send_event(false, win, EventMask::NO_EVENT, delete_ev) {
+        tracing::debug!("X11 WM_DELETE_WINDOW send_event failed: {err}");
+    }
     conn.flush()?;
     Ok(())
 }
@@ -318,17 +322,22 @@ pub(super) async fn focus_open(id: &WindowRef) -> Result<()> {
     match id {
         WindowRef::Hyprland(addr) => {
             let target = format!("address:{addr}");
-            let _ = tool(
+            if let Err(err) = tool(
                 "hyprctl",
                 &["dispatch", "movetoworkspace", &format!("e+0,{target}")],
             )
-            .await;
+            .await
+            {
+                tracing::debug!("hyprctl movetoworkspace failed: {err:#}");
+            }
             tool("hyprctl", &["dispatch", "focuswindow", &target]).await?;
             Ok(())
         }
         WindowRef::Sway(con_id) => {
             let selector = format!("[con_id={con_id}]");
-            let _ = tool("swaymsg", &[&selector, "scratchpad", "show"]).await;
+            if let Err(err) = tool("swaymsg", &[&selector, "scratchpad", "show"]).await {
+                tracing::debug!("swaymsg scratchpad show failed: {err:#}");
+            }
             tool("swaymsg", &[&selector, "focus"]).await?;
             Ok(())
         }

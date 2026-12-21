@@ -22,19 +22,15 @@ impl Keyring for OsKeyring {
         self.set_with_prompt(key, true)
     }
 
-    fn get_with_prompt(&self, allow_prompt: bool) -> Result<Option<String>> {
+    fn get_with_prompt(&self, _allow_prompt: bool) -> Result<Option<String>> {
         #[cfg(target_os = "linux")]
-        unlock_default_collection(allow_prompt)?;
-        #[cfg(not(target_os = "linux"))]
-        let _ = allow_prompt;
+        unlock_default_collection(_allow_prompt)?;
         map_get_result(entry()?.get_password())
     }
 
-    fn set_with_prompt(&self, key: &str, allow_prompt: bool) -> Result<()> {
+    fn set_with_prompt(&self, key: &str, _allow_prompt: bool) -> Result<()> {
         #[cfg(target_os = "linux")]
-        unlock_default_collection(allow_prompt)?;
-        #[cfg(not(target_os = "linux"))]
-        let _ = allow_prompt;
+        unlock_default_collection(_allow_prompt)?;
         entry()?.set_password(key).context("saving the key")
     }
 }

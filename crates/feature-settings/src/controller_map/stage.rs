@@ -91,6 +91,54 @@ impl ButtonMapPanel {
         image
     }
 
+    fn render_cradle_remap_button(
+        &self,
+        target_pad: Option<ControllerInfo>,
+        box_h: f32,
+        c: UiColors,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let disabled = target_pad.is_none();
+        let label = t("settings.controller_map.remap_with_controller");
+        let inner = row()
+            .gap_2()
+            .child(Icon::new(IconName::Gamepad2).small())
+            .child(div().text_xs().font_semibold().child(label.clone()))
+            .when(!disabled, |r| r.child(dot(0.375, c.success)));
+        let btn = Button::new("controller-remap-wizard")
+            .primary()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .h_8()
+            .px_3p5()
+            .accessibility_label(label)
+            .disabled(disabled)
+            .when(disabled, |b| {
+                b.tooltip(t("settings.controller_map.remap_connect_tooltip"))
+            })
+            .child(inner)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let Some(target) = target_pad.clone() else {
+                    return;
+                };
+                this.stop_editing(cx);
+                let pid = Some(
+                    ButtonMapPanel::prefs(cx)
+                        .active_game_profile_id()
+                        .to_owned(),
+                );
+                wizard::open_calibration_wizard_for_profile(target, pid, window, cx);
+            }));
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(rems(box_h * 0.80))
+            .flex()
+            .justify_center()
+            .child(btn)
+    }
+
     pub(super) fn render_hero_stage(
         &mut self,
         HeroStageCtx {
@@ -145,48 +193,8 @@ impl ButtonMapPanel {
         };
         let overlays = self.build_front_overlays(&spec, cx);
 
-        let cradle_remap = is_games.then(|| {
-            let target_pad = selected_pad.clone();
-            let disabled = target_pad.is_none();
-            let label = t("settings.controller_map.remap_with_controller");
-            let inner = row()
-                .gap_2()
-                .child(Icon::new(IconName::Gamepad2).small())
-                .child(div().text_xs().font_semibold().child(label.clone()))
-                .when(!disabled, |r| r.child(dot(0.375, c.success)));
-            let btn = Button::new("controller-remap-wizard")
-                .primary()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .h_8()
-                .px_3p5()
-                .accessibility_label(label)
-                .disabled(disabled)
-                .when(disabled, |b| {
-                    b.tooltip(t("settings.controller_map.remap_connect_tooltip"))
-                })
-                .child(inner)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let Some(target) = target_pad.clone() else {
-                        return;
-                    };
-                    this.stop_editing(cx);
-                    let pid = Some(
-                        ButtonMapPanel::prefs(cx)
-                            .active_game_profile_id()
-                            .to_owned(),
-                    );
-                    wizard::open_calibration_wizard_for_profile(target, pid, window, cx);
-                }));
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .top(rems(box_h * 0.80))
-                .flex()
-                .justify_center()
-                .child(btn)
-        });
+        let cradle_remap =
+            is_games.then(|| self.render_cradle_remap_button(selected_pad.clone(), box_h, c, cx));
 
         let diagram = div()
             .image_cache(self.images.clone())

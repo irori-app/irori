@@ -304,25 +304,7 @@ fn main() -> Result<()> {
         start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));
         #[cfg(unix)]
-        {
-            let quit_tx = tx.clone();
-            backend.spawn(async move {
-                let mut sigterm =
-                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-                tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
-                    _ = async {
-                        match sigterm.as_mut() {
-                            Some(signal) => {
-                                signal.recv().await;
-                            }
-                            None => std::future::pending::<()>().await,
-                        }
-                    } => {}
-                }
-                let _ = quit_tx.unbounded_send(ShellCommand::Quit);
-            });
-        }
+        install_unix_signal_quit(&backend, tx.clone());
         if !irori_core::platform::in_standalone_session() {
             start_tray(&backend, tx.clone(), app.clone(), cx);
         }
@@ -404,6 +386,28 @@ fn main() -> Result<()> {
     });
     instance::release();
     Ok(())
+}
+
+#[cfg(unix)]
+fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<ShellCommand>) {
+    backend.spawn(async move {
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                match sigterm.as_mut() {
+                    Some(signal) => {
+                        signal.recv().await;
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            } => {}
+        }
+        if let Err(err) = quit_tx.unbounded_send(ShellCommand::Quit) {
+            tracing::debug!("forwarding Unix quit signal failed: {err}");
+        }
+    });
 }
 
 fn start_background_services(backend: &Backend) {

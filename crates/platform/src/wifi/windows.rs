@@ -167,7 +167,10 @@ pub(super) async fn scan() -> Result<WifiStatus> {
         let client = WlanClient::open()?;
         if let Some((guid, _)) = client.first_interface()? {
             // SAFETY: valid handle and GUID; null optional SSID/IE pointers.
-            let _ = unsafe { WlanScan(client.0, &guid, ptr::null(), ptr::null(), ptr::null()) };
+            let code = unsafe { WlanScan(client.0, &guid, ptr::null(), ptr::null(), ptr::null()) };
+            if code != ERROR_SUCCESS {
+                tracing::debug!("WlanScan returned error code {code}");
+            }
         }
         Ok(())
     })

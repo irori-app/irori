@@ -25,6 +25,35 @@ use crate::osk::{OskKey, OskLayer, OskOutcome, OskState};
 use crate::view::glyphs::{active_kind, glyph};
 use crate::view::{BigPictureView, Colors, Overlay};
 
+fn game_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<IconName>, bool) {
+    match key {
+        OskKey::Char(ch) => {
+            let shown = if layer == OskLayer::Alpha {
+                SharedString::from(ch.to_lowercase())
+            } else {
+                SharedString::new_static(ch)
+            };
+            (shown, None, false)
+        }
+        OskKey::Shift => (t("bigpicture.osk.shift"), Some(IconName::ArrowUp), false),
+        OskKey::Backspace => (SharedString::default(), Some(IconName::ArrowLeft), false),
+        OskKey::Space => (t("bigpicture.osk.space"), None, false),
+        OskKey::Enter => (t("bigpicture.osk.enter"), None, false),
+        OskKey::Escape => (t("bigpicture.osk.esc"), None, false),
+        OskKey::Clear => (t("bigpicture.osk.clear"), None, false),
+        OskKey::ToggleLayer => (
+            t(match layer {
+                OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
+                OskLayer::Symbols => "bigpicture.osk.accents",
+                OskLayer::Accents => "bigpicture.osk.letters",
+            }),
+            None,
+            false,
+        ),
+        OskKey::Done => (t("bigpicture.game_osk.send"), Some(IconName::Check), true),
+    }
+}
+
 impl BigPictureView {
     pub(crate) fn open_game_osk_modal(&mut self, cx: &mut Context<Self>) {
         self.system_hub.game_osk = OskState::for_in_game();
@@ -92,7 +121,9 @@ impl BigPictureView {
         let b_task = b.clone();
         irori_ui::run(cx, async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            let _ = b_task.inject_game_key(key).await;
+            if let Err(err) = b_task.inject_game_key(key).await {
+                tracing::debug!("injecting single game key failed: {err:#}");
+            }
             Ok::<_, anyhow::Error>(())
         })
         .detach();
@@ -115,11 +146,13 @@ impl BigPictureView {
         let b_task = b.clone();
         irori_ui::run(cx, async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            if !text.is_empty() {
-                let _ = b_task.inject_game_key(InjectedKey::Text(text)).await;
+            if !text.is_empty()
+                && let Err(err) = b_task.inject_game_key(InjectedKey::Text(text)).await
+            {
+                tracing::debug!("injecting game OSK text failed: {err:#}");
             }
-            if press_enter {
-                let _ = b_task.inject_game_key(InjectedKey::Enter).await;
+            if press_enter && let Err(err) = b_task.inject_game_key(InjectedKey::Enter).await {
+                tracing::debug!("injecting game OSK Enter failed: {err:#}");
             }
             Ok::<_, anyhow::Error>(())
         })
@@ -127,16 +160,14 @@ impl BigPictureView {
         cx.notify();
     }
 
-    pub(crate) fn render_game_osk_modal(
+    fn render_game_osk_rows(
         &self,
+        osk: OskState,
         c: Colors,
         m: Metrics,
+        is_dark: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let is_dark = c.background.l < 0.5;
-        let osk = self.system_hub.game_osk;
-        let text = self.system_hub.game_osk_buffer.clone();
-        let press_enter = self.system_hub.game_osk_press_enter;
+    ) -> Vec<gpui_kit::Div> {
         let rows = osk.rows();
         let mut row_els = Vec::with_capacity(rows.len());
 
@@ -144,38 +175,10 @@ impl BigPictureView {
             let mut key_els = Vec::with_capacity(row.len());
             for (ci, &key) in row.iter().enumerate() {
                 let focused = ri == osk.row && ci == osk.col;
-                let (label, icon, is_done) = match key {
-                    OskKey::Char(ch) => {
-                        let shown = if osk.layer == OskLayer::Alpha {
-                            SharedString::from(ch.to_lowercase())
-                        } else {
-                            SharedString::new_static(ch)
-                        };
-                        (shown, None, false)
-                    }
-                    OskKey::Shift => (t("bigpicture.osk.shift"), Some(IconName::ArrowUp), false),
-                    OskKey::Backspace => {
-                        (SharedString::default(), Some(IconName::ArrowLeft), false)
-                    }
-                    OskKey::Space => (t("bigpicture.osk.space"), None, false),
-                    OskKey::Enter => (t("bigpicture.osk.enter"), None, false),
-                    OskKey::Escape => (t("bigpicture.osk.esc"), None, false),
-                    OskKey::Clear => (t("bigpicture.osk.clear"), None, false),
-                    OskKey::ToggleLayer => (
-                        t(match osk.layer {
-                            OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
-                            OskLayer::Symbols => "bigpicture.osk.accents",
-                            OskLayer::Accents => "bigpicture.osk.letters",
-                        }),
-                        None,
-                        false,
-                    ),
-                    OskKey::Done => (t("bigpicture.game_osk.send"), Some(IconName::Check), true),
-                };
+                let (label, icon, is_done) = game_osk_key_meta(key, osk.layer);
                 let fixed_w: Option<f32> = match key {
                     OskKey::Backspace | OskKey::Shift | OskKey::ToggleLayer => Some(5.4),
-                    OskKey::Clear => Some(4.8),
-                    OskKey::Enter | OskKey::Escape => Some(4.8),
+                    OskKey::Clear | OskKey::Enter | OskKey::Escape => Some(4.8),
                     OskKey::Done => Some(8.5),
                     _ => None,
                 };
@@ -240,6 +243,20 @@ impl BigPictureView {
             }
             row_els.push(h_flex().w_full().gap_1p5().children(key_els));
         }
+        row_els
+    }
+
+    pub(crate) fn render_game_osk_modal(
+        &self,
+        c: Colors,
+        m: Metrics,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_dark = c.background.l < 0.5;
+        let osk = self.system_hub.game_osk;
+        let text = self.system_hub.game_osk_buffer.clone();
+        let press_enter = self.system_hub.game_osk_press_enter;
+        let row_els = self.render_game_osk_rows(osk, c, m, is_dark, cx);
 
         let width = 50.0_f32.min(m.width - 2.0 * m.gutter);
         let card = v_flex()

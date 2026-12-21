@@ -54,7 +54,6 @@ use std::collections::HashMap;
 use anyhow::Result;
 use serde_json::Value;
 
-
 /// Typed Wi-Fi failure category attached to `anyhow::Error` chains so the UI
 /// can display localized copy while logging the full diagnostic chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

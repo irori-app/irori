@@ -806,10 +806,8 @@ impl BigPictureView {
         focus.focus(window, cx);
         let look = Look::new(&m.settings.read(cx).app.ui);
         let window_handle = window.window_handle();
-        cx.on_release(move |this: &mut Self, cx| {
-            this.cleanup_on_release(window_handle, cx);
-        })
-        .detach();
+        cx.on_release(move |this: &mut Self, cx| this.cleanup_on_release(window_handle, cx))
+            .detach();
         let mut this = Self {
             focus,
             look,

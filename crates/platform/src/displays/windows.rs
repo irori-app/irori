@@ -294,12 +294,16 @@ pub fn move_window_to_display(hwnd: usize, connector: Option<&str>) -> bool {
     };
     // SAFETY: `target` outlives `EnumDisplayMonitors`.
     unsafe {
-        let _ = EnumDisplayMonitors(
+        if EnumDisplayMonitors(
             std::ptr::null_mut(),
             std::ptr::null(),
             Some(find_monitor_rect),
             (&mut target as *mut MonitorTarget<'_>) as LPARAM,
-        );
+        ) == 0
+            && target.found.is_none()
+        {
+            tracing::debug!("EnumDisplayMonitors did not find target monitor");
+        }
     }
     let Some(rect) = target.found else {
         return false;

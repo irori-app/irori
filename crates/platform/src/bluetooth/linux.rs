@@ -193,7 +193,9 @@ pub(super) async fn pair_and_connect(address: &str) -> Result<()> {
             .context("Bluetooth pairing failed")
             .context(BluetoothFailure::PairFailed)?;
     }
-    let _ = device.set_property("Trusted", true).await;
+    if let Err(err) = device.set_property("Trusted", true).await {
+        tracing::debug!("failed to mark Bluetooth device {address} trusted: {err}");
+    }
     device
         .call::<_, _, ()>("Connect", &())
         .await

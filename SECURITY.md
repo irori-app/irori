@@ -236,7 +236,7 @@ Opt-in Windows game sandboxing ([`crates/windows-sandbox/src/`](crates/windows-s
 
 ### Linux System Bus and Backlight Access
 
-Big Picture's `System` tab ([`crates/services/src/wifi/`](crates/services/src/wifi/), [`crates/services/src/bluetooth/`](crates/services/src/bluetooth/), [`crates/services/src/brightness.rs`](crates/services/src/brightness.rs)) queries host hardware only on demand while the drawer or sheet is open (no background polling):
+Big Picture's `System` tab ([`crates/platform/src/wifi/`](crates/platform/src/wifi/), [`crates/platform/src/bluetooth/`](crates/platform/src/bluetooth/), [`crates/platform/src/brightness.rs`](crates/platform/src/brightness.rs)) queries host hardware only on demand while the drawer or sheet is open (no background polling):
 
 - `org.freedesktop.NetworkManager` (declared as `--system-talk-name=org.freedesktop.NetworkManager` in [`packaging/flatpak/app.irori.Irori.yml`](packaging/flatpak/app.irori.Irori.yml)): lists, scans, toggles, connects, disconnects, and forgets Wi-Fi networks in Big Picture. Passphrases are never logged and are cleared when closing the prompt.
 - `org.bluez` (declared as `--system-talk-name=org.bluez` in [`packaging/flatpak/app.irori.Irori.yml`](packaging/flatpak/app.irori.Irori.yml)): lists devices and battery levels, runs on-demand discovery (stopped automatically when closing the sheet), toggles adapter power, pairs, connects, disconnects, and removes Bluetooth devices.

@@ -22,25 +22,45 @@ pub(crate) fn masked_password(password: &str) -> String {
     "•".repeat(password.chars().count())
 }
 
+fn wifi_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<IconName>, bool) {
+    match key {
+        OskKey::Char(ch) => {
+            let s = if layer == OskLayer::Alpha {
+                SharedString::from(ch.to_lowercase())
+            } else {
+                SharedString::new_static(ch)
+            };
+            (s, None, false)
+        }
+        OskKey::Shift => (t("bigpicture.osk.shift"), Some(IconName::ArrowUp), false),
+        OskKey::Backspace => (SharedString::default(), Some(IconName::ArrowLeft), false),
+        OskKey::Space => (t("bigpicture.osk.space"), None, false),
+        OskKey::Clear => (t("bigpicture.osk.clear"), None, false),
+        OskKey::ToggleLayer => (
+            t(match layer {
+                OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
+                OskLayer::Symbols => "bigpicture.osk.accents",
+                OskLayer::Accents => "bigpicture.osk.letters",
+            }),
+            None,
+            false,
+        ),
+        OskKey::Done => (t("bigpicture.wifi.connect"), Some(IconName::Check), true),
+        OskKey::Enter => (t("bigpicture.osk.enter"), None, false),
+        OskKey::Escape => (t("bigpicture.osk.esc"), None, false),
+    }
+}
+
 impl BigPictureView {
-    pub(super) fn render_wifi_password_prompt(
+    fn render_wifi_osk_rows(
         &self,
         ssid: &str,
+        osk: OskState,
         c: Colors,
         m: Metrics,
+        is_dark: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let osk = self
-            .system_hub
-            .wifi_osk
-            .unwrap_or_else(OskState::for_password);
-        let is_dark = c.background.l < 0.5;
-        let display_val = if self.system_hub.wifi_show_password {
-            self.system_hub.wifi_password.clone()
-        } else {
-            masked_password(&self.system_hub.wifi_password)
-        };
-        let connecting = self.system_hub.wifi_connecting.is_some();
+    ) -> Vec<gpui_kit::Div> {
         let rows = osk.rows();
         let mut row_els = Vec::with_capacity(rows.len());
         let ssid_submit = ssid.to_string();
@@ -48,34 +68,7 @@ impl BigPictureView {
             let mut key_els = Vec::with_capacity(row.len());
             for (ci, &key) in row.iter().enumerate() {
                 let focused = ri == osk.row && ci == osk.col;
-                let (label, icon, is_done) = match key {
-                    OskKey::Char(ch) => {
-                        let s = if osk.layer == OskLayer::Alpha {
-                            SharedString::from(ch.to_lowercase())
-                        } else {
-                            SharedString::new_static(ch)
-                        };
-                        (s, None, false)
-                    }
-                    OskKey::Shift => (t("bigpicture.osk.shift"), Some(IconName::ArrowUp), false),
-                    OskKey::Backspace => {
-                        (SharedString::default(), Some(IconName::ArrowLeft), false)
-                    }
-                    OskKey::Space => (t("bigpicture.osk.space"), None, false),
-                    OskKey::Clear => (t("bigpicture.osk.clear"), None, false),
-                    OskKey::ToggleLayer => (
-                        t(match osk.layer {
-                            OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
-                            OskLayer::Symbols => "bigpicture.osk.accents",
-                            OskLayer::Accents => "bigpicture.osk.letters",
-                        }),
-                        None,
-                        false,
-                    ),
-                    OskKey::Done => (t("bigpicture.wifi.connect"), Some(IconName::Check), true),
-                    OskKey::Enter => (t("bigpicture.osk.enter"), None, false),
-                    OskKey::Escape => (t("bigpicture.osk.esc"), None, false),
-                };
+                let (label, icon, is_done) = wifi_osk_key_meta(key, osk.layer);
                 let fixed_w: Option<f32> = match key {
                     OskKey::Backspace | OskKey::Shift | OskKey::ToggleLayer => Some(5.0),
                     OskKey::Clear => Some(4.6),
@@ -141,6 +134,28 @@ impl BigPictureView {
             }
             row_els.push(h_flex().w_full().gap_1p5().children(key_els));
         }
+        row_els
+    }
+
+    pub(super) fn render_wifi_password_prompt(
+        &self,
+        ssid: &str,
+        c: Colors,
+        m: Metrics,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let osk = self
+            .system_hub
+            .wifi_osk
+            .unwrap_or_else(OskState::for_password);
+        let is_dark = c.background.l < 0.5;
+        let display_val = if self.system_hub.wifi_show_password {
+            self.system_hub.wifi_password.clone()
+        } else {
+            masked_password(&self.system_hub.wifi_password)
+        };
+        let connecting = self.system_hub.wifi_connecting.is_some();
+        let row_els = self.render_wifi_osk_rows(ssid, osk, c, m, is_dark, cx);
 
         v_flex()
             .w_full()

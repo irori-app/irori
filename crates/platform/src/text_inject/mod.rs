@@ -35,7 +35,6 @@ mod platform {
 
 use anyhow::Result;
 
-
 /// One synthetic key or text chunk sent to the focused game window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InjectedKey {

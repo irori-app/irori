@@ -64,10 +64,12 @@ pub(crate) fn toggle(cx: &mut App) {
 /// Close the Live Overlay OSK and immediately drop `EVIOCGRAB` so controllers
 /// return to the game.
 pub(crate) fn close(cx: &mut App) {
-    if let Some(live) = super::state(cx).live_osk.take() {
-        let _ = live
+    if let Some(live) = super::state(cx).live_osk.take()
+        && let Err(err) = live
             .window
-            .update(cx, |_, window, _| window.remove_window());
+            .update(cx, |_, window, _| window.remove_window())
+    {
+        tracing::debug!("closing live OSK window failed: {err:#}");
     }
 }
 
@@ -107,9 +109,12 @@ fn toggle_dock_edge(cx: &mut App) {
     let osk_state = view.read(cx).osk;
     let prev = super::state(cx).live_osk.take();
     if let Some(live) = prev {
-        let _ = live
+        if let Err(err) = live
             .window
-            .update(cx, |_, window, _| window.remove_window());
+            .update(cx, |_, window, _| window.remove_window())
+        {
+            tracing::debug!("removing previous live OSK window failed: {err:#}");
+        }
         let grab = live._grab;
         match open_live_window(osk_state, dock_top, cx) {
             Ok((window, view)) => {
@@ -139,7 +144,9 @@ fn open_compose_fallback(cx: &mut App) {
         irori_ui::nav::navigate(irori_ui::Route::BigPicture, cx);
     }
     for handle in cx.windows() {
-        let _ = handle.update(cx, |_, window, _| window.refresh());
+        if let Err(err) = handle.update(cx, |_, window, _| window.refresh()) {
+            tracing::debug!("refreshing window for compose OSK failed: {err:#}");
+        }
     }
 }
 
@@ -335,34 +342,13 @@ fn inject(key: InjectedKey, cx: &App) {
     });
 }
 
-impl Render for LiveOskView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl LiveOskView {
+    fn render_key_rows(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::Div> {
         let theme = cx.theme();
-        let bg = theme.popover.opacity(0.94);
-        let border = theme.foreground.opacity(0.16);
         let primary = theme.primary;
         let primary_fg = theme.primary_foreground;
         let fg = theme.foreground;
-        let muted = theme.muted_foreground;
         let ring = theme.ring;
-        let success = theme.success;
-        let kind = gamepad::model(cx).and_then(|m| m.read(cx).active_kind());
-        let rb_label = kind.map_or("RB", |k| k.button_label(PadButton::RightShoulder));
-        let lb_label = kind.map_or("LB", |k| k.button_label(PadButton::LeftShoulder));
-        let back_label = kind.map_or("Esc", |k| k.button_label(PadButton::East));
-        let guide_label = match kind {
-            Some(gamepad::ControllerKind::PlayStation4 | gamepad::ControllerKind::PlayStation5) => {
-                "PS"
-            }
-            Some(gamepad::ControllerKind::Nintendo) => "Home",
-            _ => "Guide",
-        };
-
-        let dock_label = if self.dock_top {
-            t("bigpicture.game_osk.dock_bottom")
-        } else {
-            t("bigpicture.game_osk.dock_top")
-        };
 
         let rows = self.osk.rows();
         let mut row_els = Vec::with_capacity(rows.len());
@@ -370,57 +356,8 @@ impl Render for LiveOskView {
             let mut key_els = Vec::with_capacity(row.len());
             for (ci, &key) in row.iter().enumerate() {
                 let focused = ri == self.osk.row && ci == self.osk.col;
-                let (label, icon, is_char, is_done) = match key {
-                    OskKey::Char(ch) => {
-                        let shown = if self.osk.layer == OskLayer::Alpha {
-                            SharedString::from(ch.to_lowercase())
-                        } else {
-                            SharedString::new_static(ch)
-                        };
-                        (shown, None, true, false)
-                    }
-                    OskKey::Shift => (
-                        t("bigpicture.osk.shift"),
-                        Some(IconName::ArrowUp),
-                        false,
-                        false,
-                    ),
-                    OskKey::Backspace => (
-                        SharedString::default(),
-                        Some(IconName::ArrowLeft),
-                        false,
-                        false,
-                    ),
-                    OskKey::Space => (t("bigpicture.osk.space"), None, false, false),
-                    OskKey::Enter => (t("bigpicture.osk.enter"), None, false, false),
-                    OskKey::Escape => (t("bigpicture.osk.esc"), None, false, false),
-                    OskKey::Clear => (t("bigpicture.osk.clear"), None, false, false),
-                    OskKey::ToggleLayer => (
-                        t(match self.osk.layer {
-                            OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
-                            OskLayer::Symbols => "bigpicture.osk.accents",
-                            OskLayer::Accents => "bigpicture.osk.letters",
-                        }),
-                        None,
-                        false,
-                        false,
-                    ),
-                    OskKey::Done => (
-                        t("bigpicture.hint.done"),
-                        Some(IconName::Check),
-                        false,
-                        true,
-                    ),
-                };
-                let fixed_w: Option<f32> = match key {
-                    OskKey::Backspace => Some(5.2),
-                    OskKey::Shift => Some(5.2),
-                    OskKey::ToggleLayer => Some(5.0),
-                    OskKey::Clear => Some(4.6),
-                    OskKey::Enter | OskKey::Escape => Some(5.0),
-                    OskKey::Done => Some(8.2),
-                    OskKey::Char(_) | OskKey::Space => None,
-                };
+                let (label, icon, is_char, is_done) = live_osk_key_meta(key, self.osk.layer);
+                let fixed_w = live_osk_fixed_width(key);
                 key_els.push(
                     h_flex()
                         .id(SharedString::from(format!("live-osk-{ri}-{ci}")))
@@ -473,6 +410,93 @@ impl Render for LiveOskView {
             }
             row_els.push(h_flex().w_full().gap(rems(0.35)).children(key_els));
         }
+        row_els
+    }
+}
+
+fn live_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<IconName>, bool, bool) {
+    match key {
+        OskKey::Char(ch) => {
+            let shown = if layer == OskLayer::Alpha {
+                SharedString::from(ch.to_lowercase())
+            } else {
+                SharedString::new_static(ch)
+            };
+            (shown, None, true, false)
+        }
+        OskKey::Shift => (
+            t("bigpicture.osk.shift"),
+            Some(IconName::ArrowUp),
+            false,
+            false,
+        ),
+        OskKey::Backspace => (
+            SharedString::default(),
+            Some(IconName::ArrowLeft),
+            false,
+            false,
+        ),
+        OskKey::Space => (t("bigpicture.osk.space"), None, false, false),
+        OskKey::Enter => (t("bigpicture.osk.enter"), None, false, false),
+        OskKey::Escape => (t("bigpicture.osk.esc"), None, false, false),
+        OskKey::Clear => (t("bigpicture.osk.clear"), None, false, false),
+        OskKey::ToggleLayer => (
+            t(match layer {
+                OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
+                OskLayer::Symbols => "bigpicture.osk.accents",
+                OskLayer::Accents => "bigpicture.osk.letters",
+            }),
+            None,
+            false,
+            false,
+        ),
+        OskKey::Done => (
+            t("bigpicture.hint.done"),
+            Some(IconName::Check),
+            false,
+            true,
+        ),
+    }
+}
+
+fn live_osk_fixed_width(key: OskKey) -> Option<f32> {
+    match key {
+        OskKey::Backspace | OskKey::Shift => Some(5.2),
+        OskKey::ToggleLayer | OskKey::Enter | OskKey::Escape => Some(5.0),
+        OskKey::Clear => Some(4.6),
+        OskKey::Done => Some(8.2),
+        OskKey::Char(_) | OskKey::Space => None,
+    }
+}
+
+impl Render for LiveOskView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let bg = theme.popover.opacity(0.94);
+        let border = theme.foreground.opacity(0.16);
+        let primary = theme.primary;
+        let fg = theme.foreground;
+        let muted = theme.muted_foreground;
+        let success = theme.success;
+        let kind = gamepad::model(cx).and_then(|m| m.read(cx).active_kind());
+        let rb_label = kind.map_or("RB", |k| k.button_label(PadButton::RightShoulder));
+        let lb_label = kind.map_or("LB", |k| k.button_label(PadButton::LeftShoulder));
+        let back_label = kind.map_or("Esc", |k| k.button_label(PadButton::East));
+        let guide_label = match kind {
+            Some(gamepad::ControllerKind::PlayStation4 | gamepad::ControllerKind::PlayStation5) => {
+                "PS"
+            }
+            Some(gamepad::ControllerKind::Nintendo) => "Home",
+            _ => "Guide",
+        };
+
+        let dock_label = if self.dock_top {
+            t("bigpicture.game_osk.dock_bottom")
+        } else {
+            t("bigpicture.game_osk.dock_top")
+        };
+
+        let row_els = self.render_key_rows(cx);
 
         v_flex()
             .id("irori-live-osk")

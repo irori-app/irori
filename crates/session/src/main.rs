@@ -202,24 +202,33 @@ mod linux {
             std::thread::sleep(Duration::from_millis(100));
         }
         if let Some(ref mut child) = shutdown_child {
-            let _ = child.kill();
-            let _ = child.wait();
+            if let Err(err) = child.kill() {
+                eprintln!("irori-session: stopping Steam shutdown helper failed: {err}");
+            }
+            if let Err(err) = child.wait() {
+                eprintln!("irori-session: waiting for Steam shutdown helper failed: {err}");
+            }
         }
         if process_is_steam(pid) {
             if is_flatpak && let Some(flatpak) = find_in_path("flatpak", path_env) {
-                let _ = Command::new(flatpak)
+                if let Err(err) = Command::new(flatpak)
                     .args(["kill", "com.valvesoftware.Steam"])
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
-                    .status();
-            } else if let Some(kill_bin) = find_in_path("kill", path_env) {
-                let _ = Command::new(kill_bin)
+                    .status()
+                {
+                    eprintln!("irori-session: flatpak kill Steam failed: {err}");
+                }
+            } else if let Some(kill_bin) = find_in_path("kill", path_env)
+                && let Err(err) = Command::new(kill_bin)
                     .args(["-TERM", &pid.to_string()])
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
-                    .status();
+                    .status()
+            {
+                eprintln!("irori-session: SIGTERM Steam pid {pid} failed: {err}");
             }
         }
     }
@@ -596,26 +605,30 @@ mod linux {
         env: &BTreeMap<String, String>,
         path_env: &str,
     ) {
-        if let Some(kscreen) = find_in_path("kscreen-doctor", path_env) {
-            let _ = Command::new(kscreen)
+        if let Some(kscreen) = find_in_path("kscreen-doctor", path_env)
+            && let Err(err) = Command::new(kscreen)
                 .arg(format!("output.{output}.primary"))
                 .envs(env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status()
+        {
+            eprintln!("irori-session: kscreen-doctor failed: {err}");
         }
     }
 
     fn start_gnome_keyring_secrets(env: &BTreeMap<String, String>, path_env: &str) {
-        if let Some(daemon) = find_in_path("gnome-keyring-daemon", path_env) {
-            let _ = Command::new(daemon)
+        if let Some(daemon) = find_in_path("gnome-keyring-daemon", path_env)
+            && let Err(err) = Command::new(daemon)
                 .args(["--start", "--components=secrets"])
                 .envs(env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status()
+        {
+            eprintln!("irori-session: gnome-keyring-daemon failed: {err}");
         }
     }
 
@@ -653,14 +666,16 @@ mod linux {
     }
 
     fn start_ibus_best_effort(env: &BTreeMap<String, String>, path_env: &str) {
-        if let Some(ibus) = find_in_path("ibus-daemon", path_env) {
-            let _ = Command::new(ibus)
+        if let Some(ibus) = find_in_path("ibus-daemon", path_env)
+            && let Err(err) = Command::new(ibus)
                 .args(["-d", "-r", "--panel=disable", "--emoji-extension=disable"])
                 .envs(env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
+                .status()
+        {
+            eprintln!("irori-session: ibus-daemon failed: {err}");
         }
     }
 

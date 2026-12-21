@@ -55,7 +55,6 @@ mod platform {
 use anyhow::Result;
 use serde_json::Value;
 
-
 /// Whether this system lets Irori disconnect a Bluetooth controller inline.
 pub const DISCONNECTS: bool = cfg!(target_os = "linux");
 

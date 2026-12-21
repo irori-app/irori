@@ -16,7 +16,7 @@ use irori_services::wifi::WifiNetwork;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::rise_in;
 
-use super::confirm::render_confirm_card;
+use super::confirm::{ConfirmCardSpec, render_confirm_card};
 use super::{SystemErrorCtx, system_error_message};
 use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
@@ -45,13 +45,15 @@ impl BigPictureView {
         let task = irori_ui::run(cx, async move { b.wifi_scan().await });
         cx.spawn(async move |this, cx| {
             let res = task.await;
-            let _ = this.update(cx, |this, cx| {
+            if let Err(err) = this.update(cx, |this, cx| {
                 this.system_hub.wifi_scanning = false;
                 if let Ok(status) = res {
                     this.system_hub.wifi = status;
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("wifi scan update dropped: {err:#}");
+            }
         })
         .detach();
     }
@@ -62,14 +64,16 @@ impl BigPictureView {
         let task = irori_ui::run(cx, async move { b.wifi_set_enabled(next).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 if let Err(e) = res {
                     tracing::warn!("wifi power toggle failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
                     window.push_notification(Notification::error(msg), cx);
                 }
                 this.refresh_wifi(cx);
-            });
+            }) {
+                tracing::debug!("wifi power update dropped: {err:#}");
+            }
         })
         .detach();
     }
@@ -78,13 +82,14 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { b.open_wifi_settings().await });
         cx.spawn_in(window, async move |_, cx| {
-            let res = task.await;
-            if let Err(e) = res {
-                let _ = cx.update(|window, cx| {
+            if let Err(e) = task.await
+                && let Err(err) = cx.update(|window, cx| {
                     tracing::warn!("open OS wifi settings failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
                     window.push_notification(Notification::error(msg), cx);
-                });
+                })
+            {
+                tracing::debug!("wifi settings toast dropped: {err:#}");
             }
         })
         .detach();
@@ -101,14 +106,16 @@ impl BigPictureView {
             let task = irori_ui::run(cx, async move { b.wifi_disconnect().await });
             cx.spawn_in(window, async move |this, cx| {
                 let res = task.await;
-                let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(err) = this.update_in(cx, |this, window, cx| {
                     if let Err(e) = res {
                         tracing::warn!("wifi disconnect failed: {e:#}");
                         let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
                         window.push_notification(Notification::error(msg), cx);
                     }
                     this.refresh_wifi(cx);
-                });
+                }) {
+                    tracing::debug!("wifi disconnect update dropped: {err:#}");
+                }
             })
             .detach();
             return;
@@ -131,14 +138,16 @@ impl BigPictureView {
         let task = irori_ui::run(cx, async move { b.wifi_forget(&ssid).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 if let Err(e) = res {
                     tracing::warn!("wifi forget failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
                     window.push_notification(Notification::error(msg), cx);
                 }
                 this.refresh_wifi(cx);
-            });
+            }) {
+                tracing::debug!("wifi forget update dropped: {err:#}");
+            }
         })
         .detach();
     }
@@ -163,7 +172,7 @@ impl BigPictureView {
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 this.system_hub.wifi_connecting = None;
                 match res {
                     Ok(()) => {
@@ -188,7 +197,9 @@ impl BigPictureView {
                     }
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("wifi connect update dropped: {err:#}");
+            }
         })
         .detach();
     }
@@ -297,21 +308,10 @@ impl BigPictureView {
         }
     }
 
-    pub(crate) fn render_wifi_sheet(
-        &self,
-        c: Colors,
-        m: Metrics,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let is_dark = c.background.l < 0.5;
+    fn render_wifi_header(&self, c: Colors, cx: &mut Context<Self>) -> gpui_kit::Div {
         let kind = active_kind(cx);
         let wifi = &self.system_hub.wifi;
-        let focused_ix = self
-            .system_hub
-            .sheet_ix
-            .min(wifi.networks.len().saturating_sub(1));
-
-        let header = h_flex()
+        h_flex()
             .w_full()
             .items_center()
             .justify_between()
@@ -391,7 +391,193 @@ impl BigPictureView {
                                 this.focus.focus(window, cx);
                             })),
                     ),
-            );
+            )
+    }
+
+    fn render_wifi_network_rows(
+        &self,
+        focused_ix: usize,
+        c: Colors,
+        is_dark: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rows: Vec<AnyElement> = self
+            .system_hub
+            .wifi
+            .networks
+            .iter()
+            .enumerate()
+            .map(|(i, net)| {
+                let focused = i == focused_ix;
+                if self.system_hub.confirm_forget_wifi.as_deref() == Some(&net.ssid) {
+                    let forget_yes = net.ssid.clone();
+                    return render_confirm_card(
+                        ConfirmCardSpec {
+                            id: format!("bp-wifi-forget-confirm-{i}").into(),
+                            yes_id: format!("bp-wifi-forget-yes-{i}").into(),
+                            prompt: t_args(
+                                "bigpicture.wifi.forget_confirm",
+                                &[("ssid", net.ssid.as_str())],
+                            ),
+                            subtitle: Some(t("bigpicture.wifi.forget_desc")),
+                            confirm_label: t("bigpicture.wifi.forget"),
+                            focused,
+                            is_dark,
+                        },
+                        c,
+                        move |this, window, cx| {
+                            this.system_hub.confirm_forget_wifi = None;
+                            this.forget_wifi_network(forget_yes.clone(), window, cx);
+                        },
+                        cx,
+                    );
+                }
+                let connecting = self.system_hub.wifi_connecting.as_deref() == Some(&net.ssid);
+                let net_click = net.clone();
+                let forget_ssid = net.ssid.clone();
+                let mut meta_parts = Vec::new();
+                if !net.band.is_empty() {
+                    meta_parts.push(net.band.clone());
+                }
+                if !net.security.is_empty() {
+                    meta_parts.push(net.security.clone());
+                }
+                meta_parts.push(format!("{}%", net.signal_percent));
+                let meta = meta_parts.join(" · ");
+                h_flex()
+                    .id(SharedString::from(format!("bp-wifi-net-{i}")))
+                    .role(Role::MenuItem)
+                    .aria_selected(focused)
+                    .w_full()
+                    .min_h(rems(3.5))
+                    .px_3p5()
+                    .py_2()
+                    .gap_3()
+                    .items_center()
+                    .rounded(rems(0.75))
+                    .border_1()
+                    .cursor_pointer()
+                    .map(|d| {
+                        if focused {
+                            d.bg(c.primary.opacity(if is_dark { 0.22 } else { 0.15 }))
+                                .border_color(c.primary.opacity(0.88))
+                        } else {
+                            d.bg(c.foreground.opacity(if is_dark { 0.04 } else { 0.03 }))
+                                .border_color(c.foreground.opacity(0.08))
+                                .hover(|s| s.bg(c.foreground.opacity(0.09)))
+                        }
+                    })
+                    .child(Icon::new(IconName::Wifi).small().text_color(
+                        if net.connected || focused {
+                            c.primary
+                        } else {
+                            c.muted_foreground
+                        },
+                    ))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(div().font_semibold().truncate().child(net.ssid.clone()))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted_foreground)
+                                    .truncate()
+                                    .child(meta),
+                            ),
+                    )
+                    .when(net.connected, |d| {
+                        d.child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(999.))
+                                .bg(c.primary.opacity(0.18))
+                                .text_xs()
+                                .font_bold()
+                                .text_color(c.primary)
+                                .child(t("bigpicture.wifi.connected")),
+                        )
+                    })
+                    .when(!net.connected && net.known, |d| {
+                        d.child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(999.))
+                                .bg(c.foreground.opacity(0.09))
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(c.muted_foreground)
+                                .child(t("bigpicture.wifi.saved")),
+                        )
+                    })
+                    .when(net.known, |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("bp-wifi-forget-{i}")))
+                                .p_1p5()
+                                .rounded(rems(0.4))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(c.danger.opacity(0.18)))
+                                .child(Icon::new(IconName::Trash).xsmall().text_color(c.danger))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.system_hub.sheet_ix = i;
+                                    this.system_hub.confirm_forget_wifi = Some(forget_ssid.clone());
+                                    this.focus.focus(window, cx);
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(net.secured, |d| {
+                        d.child(
+                            Icon::new(IconName::Lock)
+                                .xsmall()
+                                .text_color(c.muted_foreground),
+                        )
+                    })
+                    .when(connecting, |d| d.child(Spinner::new()))
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if this.system_hub.sheet_ix != i {
+                            this.system_hub.sheet_ix = i;
+                            this.system_hub.confirm_forget_wifi = None;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.system_hub.sheet_ix = i;
+                        this.activate_wifi_network(net_click.clone(), window, cx);
+                        this.focus.focus(window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        v_flex()
+            .id("bp-wifi-rows")
+            .flex_shrink_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_2()
+            .children(rows)
+            .into_any_element()
+    }
+
+    pub(crate) fn render_wifi_sheet(
+        &self,
+        c: Colors,
+        m: Metrics,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_dark = c.background.l < 0.5;
+        let wifi = &self.system_hub.wifi;
+        let focused_ix = self
+            .system_hub
+            .sheet_ix
+            .min(wifi.networks.len().saturating_sub(1));
+        let header = self.render_wifi_header(c, cx);
 
         let body: AnyElement = if let Some(ssid) = self.system_hub.wifi_prompt_ssid.as_deref() {
             self.render_wifi_password_prompt(ssid, c, m, cx)
@@ -445,165 +631,7 @@ impl BigPictureView {
                 .child(t("bigpicture.wifi.empty"))
                 .into_any_element()
         } else {
-            let rows: Vec<AnyElement> = wifi
-                .networks
-                .iter()
-                .enumerate()
-                .map(|(i, net)| {
-                    let focused = i == focused_ix;
-                    if self.system_hub.confirm_forget_wifi.as_deref() == Some(&net.ssid) {
-                        let forget_yes = net.ssid.clone();
-                        return render_confirm_card(
-                            format!("bp-wifi-forget-confirm-{i}"),
-                            format!("bp-wifi-forget-yes-{i}"),
-                            t_args(
-                                "bigpicture.wifi.forget_confirm",
-                                &[("ssid", net.ssid.as_str())],
-                            ),
-                            Some(t("bigpicture.wifi.forget_desc")),
-                            t("bigpicture.wifi.forget"),
-                            focused,
-                            c,
-                            is_dark,
-                            move |this, window, cx| {
-                                this.system_hub.confirm_forget_wifi = None;
-                                this.forget_wifi_network(forget_yes.clone(), window, cx);
-                            },
-                            cx,
-                        );
-                    }
-                    let connecting = self.system_hub.wifi_connecting.as_deref() == Some(&net.ssid);
-                    let net_click = net.clone();
-                    let forget_ssid = net.ssid.clone();
-                    let mut meta_parts = Vec::new();
-                    if !net.band.is_empty() {
-                        meta_parts.push(net.band.clone());
-                    }
-                    if !net.security.is_empty() {
-                        meta_parts.push(net.security.clone());
-                    }
-                    meta_parts.push(format!("{}%", net.signal_percent));
-                    let meta = meta_parts.join(" · ");
-                    h_flex()
-                        .id(SharedString::from(format!("bp-wifi-net-{i}")))
-                        .role(Role::MenuItem)
-                        .aria_selected(focused)
-                        .w_full()
-                        .min_h(rems(3.5))
-                        .px_3p5()
-                        .py_2()
-                        .gap_3()
-                        .items_center()
-                        .rounded(rems(0.75))
-                        .border_1()
-                        .cursor_pointer()
-                        .map(|d| {
-                            if focused {
-                                d.bg(c.primary.opacity(if is_dark { 0.22 } else { 0.15 }))
-                                    .border_color(c.primary.opacity(0.88))
-                            } else {
-                                d.bg(c.foreground.opacity(if is_dark { 0.04 } else { 0.03 }))
-                                    .border_color(c.foreground.opacity(0.08))
-                                    .hover(|s| s.bg(c.foreground.opacity(0.09)))
-                            }
-                        })
-                        .child(Icon::new(IconName::Wifi).small().text_color(
-                            if net.connected || focused {
-                                c.primary
-                            } else {
-                                c.muted_foreground
-                            },
-                        ))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(div().font_semibold().truncate().child(net.ssid.clone()))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(c.muted_foreground)
-                                        .truncate()
-                                        .child(meta),
-                                ),
-                        )
-                        .when(net.connected, |d| {
-                            d.child(
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded(px(999.))
-                                    .bg(c.primary.opacity(0.18))
-                                    .text_xs()
-                                    .font_bold()
-                                    .text_color(c.primary)
-                                    .child(t("bigpicture.wifi.connected")),
-                            )
-                        })
-                        .when(!net.connected && net.known, |d| {
-                            d.child(
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded(px(999.))
-                                    .bg(c.foreground.opacity(0.09))
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(c.muted_foreground)
-                                    .child(t("bigpicture.wifi.saved")),
-                            )
-                        })
-                        .when(net.known, |d| {
-                            d.child(
-                                div()
-                                    .id(SharedString::from(format!("bp-wifi-forget-{i}")))
-                                    .p_1p5()
-                                    .rounded(rems(0.4))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(c.danger.opacity(0.18)))
-                                    .child(Icon::new(IconName::Trash).xsmall().text_color(c.danger))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.system_hub.sheet_ix = i;
-                                        this.system_hub.confirm_forget_wifi =
-                                            Some(forget_ssid.clone());
-                                        this.focus.focus(window, cx);
-                                        cx.notify();
-                                    })),
-                            )
-                        })
-                        .when(net.secured, |d| {
-                            d.child(
-                                Icon::new(IconName::Lock)
-                                    .xsmall()
-                                    .text_color(c.muted_foreground),
-                            )
-                        })
-                        .when(connecting, |d| d.child(Spinner::new()))
-                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                            if this.system_hub.sheet_ix != i {
-                                this.system_hub.sheet_ix = i;
-                                this.system_hub.confirm_forget_wifi = None;
-                                cx.notify();
-                            }
-                        }))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.system_hub.sheet_ix = i;
-                            this.activate_wifi_network(net_click.clone(), window, cx);
-                            this.focus.focus(window, cx);
-                        }))
-                        .into_any_element()
-                })
-                .collect();
-            v_flex()
-                .id("bp-wifi-rows")
-                .flex_shrink_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .gap_2()
-                .children(rows)
-                .into_any_element()
+            self.render_wifi_network_rows(focused_ix, c, is_dark, cx)
         };
 
         let width = if self.system_hub.wifi_prompt_ssid.is_some() {

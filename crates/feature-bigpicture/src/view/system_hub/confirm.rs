@@ -58,28 +58,29 @@ pub(super) fn bt_battery_icon(pct: u8) -> IconName {
     }
 }
 
+/// Parameters for [`render_confirm_card`].
+pub(super) struct ConfirmCardSpec {
+    pub id: SharedString,
+    pub yes_id: SharedString,
+    pub prompt: SharedString,
+    pub subtitle: Option<SharedString>,
+    pub confirm_label: SharedString,
+    pub focused: bool,
+    pub is_dark: bool,
+}
+
 /// Render an armed inline confirmation card with `[A] <confirm_label>`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal helper takes explicit parameters matching its call site"
-)]
 pub(super) fn render_confirm_card(
-    id: impl Into<SharedString>,
-    yes_id: impl Into<SharedString>,
-    prompt: SharedString,
-    subtitle: Option<SharedString>,
-    confirm_label: SharedString,
-    focused: bool,
+    spec: ConfirmCardSpec,
     c: Colors,
-    is_dark: bool,
     on_confirm: impl Fn(&mut BigPictureView, &mut Window, &mut Context<BigPictureView>) + 'static,
     cx: &mut Context<BigPictureView>,
 ) -> AnyElement {
     let kind = active_kind(cx);
     h_flex()
-        .id(id.into())
+        .id(spec.id)
         .role(Role::MenuItem)
-        .aria_selected(focused)
+        .aria_selected(spec.focused)
         .w_full()
         .min_h(rems(3.75))
         .px_3p5()
@@ -88,21 +89,21 @@ pub(super) fn render_confirm_card(
         .items_center()
         .rounded(rems(0.75))
         .border_1()
-        .bg(c.danger.opacity(if is_dark { 0.20 } else { 0.14 }))
+        .bg(c.danger.opacity(if spec.is_dark { 0.20 } else { 0.14 }))
         .border_color(c.danger.opacity(0.85))
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().font_bold().truncate().child(prompt))
-                .when_some(subtitle, |d, sub| {
+                .child(div().font_bold().truncate().child(spec.prompt))
+                .when_some(spec.subtitle, |d, sub| {
                     d.child(div().text_xs().text_color(c.muted_foreground).child(sub))
                 }),
         )
         .child(
             h_flex()
-                .id(yes_id.into())
+                .id(spec.yes_id)
                 .px_2p5()
                 .h(rems(1.9))
                 .gap_1()
@@ -114,7 +115,7 @@ pub(super) fn render_confirm_card(
                 .font_bold()
                 .cursor_pointer()
                 .child(glyph(GamepadInput::Confirm, kind, c, cx))
-                .child(confirm_label)
+                .child(spec.confirm_label)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     on_confirm(this, window, cx);

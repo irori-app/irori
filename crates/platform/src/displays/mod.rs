@@ -395,9 +395,7 @@ pub async fn cached_displays(refresh: bool) -> Arc<DisplayReport> {
 /// Apply live compositor output switching on Linux (Hyprland, Sway, KDE Plasma)
 /// after persisting the preferred display.
 #[cfg(target_os = "linux")]
-pub async fn apply_linux_preferred_display(
-    linux_connector: Option<&str>,
-) -> DisplayApplyOutcome {
+pub async fn apply_linux_preferred_display(linux_connector: Option<&str>) -> DisplayApplyOutcome {
     if irori_core::platform::in_gamescope_session() {
         return DisplayApplyOutcome::SavedForNextSession;
     }
@@ -408,13 +406,12 @@ pub async fn apply_linux_preferred_display(
         if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
             && let Some(hyprctl) = irori_core::host::find_program("hyprctl").await
         {
-            let spec = irori_core::host::command(
-                irori_core::process::CommandSpec::new(&hyprctl).args([
+            let spec =
+                irori_core::host::command(irori_core::process::CommandSpec::new(&hyprctl).args([
                     "dispatch",
                     "movewindow",
                     &format!("mon:{conn}"),
-                ]),
-            );
+                ]));
             if irori_core::process::run(&spec, Default::default())
                 .await
                 .is_ok_and(|o| o.success())
@@ -426,15 +423,14 @@ pub async fn apply_linux_preferred_display(
         if std::env::var_os("SWAYSOCK").is_some()
             && let Some(swaymsg) = irori_core::host::find_program("swaymsg").await
         {
-            let move_spec = irori_core::host::command(
-                irori_core::process::CommandSpec::new(&swaymsg).args([
+            let move_spec =
+                irori_core::host::command(irori_core::process::CommandSpec::new(&swaymsg).args([
                     "move",
                     "container",
                     "to",
                     "output",
                     conn,
-                ]),
-            );
+                ]));
             if let Err(err) = irori_core::process::run(&move_spec, Default::default()).await {
                 tracing::debug!("swaymsg move container failed: {err:#}");
             }
@@ -450,9 +446,7 @@ pub async fn apply_linux_preferred_display(
         let is_kde = std::env::var("XDG_CURRENT_DESKTOP")
             .ok()
             .is_some_and(|v| v.split(':').any(|p| p.eq_ignore_ascii_case("kde")));
-        if is_kde
-            && let Some(kscreen) = irori_core::host::find_program("kscreen-doctor").await
-        {
+        if is_kde && let Some(kscreen) = irori_core::host::find_program("kscreen-doctor").await {
             let spec = irori_core::host::command(
                 irori_core::process::CommandSpec::new(kscreen)
                     .arg(format!("output.{conn}.primary")),

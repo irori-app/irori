@@ -206,7 +206,9 @@ pub(super) async fn scan() -> Result<WifiStatus> {
         )
         .await?;
         let opts: HashMap<&str, Value<'_>> = HashMap::new();
-        let _ = wifi.call::<_, _, ()>("RequestScan", &(opts,)).await;
+        if let Err(err) = wifi.call::<_, _, ()>("RequestScan", &(opts,)).await {
+            tracing::debug!("NetworkManager RequestScan failed: {err}");
+        }
         tokio::time::sleep(Duration::from_millis(800)).await;
     }
     status_inner().await
@@ -318,8 +320,9 @@ async fn delete_connection_profile(bus: &Connection, path: &OwnedObjectPath) {
         "org.freedesktop.NetworkManager.Settings.Connection",
     )
     .await
+        && let Err(err) = conn.call::<_, _, ()>("Delete", &()).await
     {
-        let _ = conn.call::<_, _, ()>("Delete", &()).await;
+        tracing::debug!("NetworkManager Delete connection failed: {err}");
     }
 }
 

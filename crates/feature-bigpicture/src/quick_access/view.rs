@@ -28,6 +28,20 @@ use crate::view::{BigPictureView, Colors, Overlay, clock_text};
 /// Width of the Quick Access drawer, in rem.
 const SHEET_W: f32 = 28.5;
 
+fn quick_drawer_sheen(c: Colors, cx: &gpui_kit::App) -> Option<gpui_kit::Div> {
+    (!irori_ui::theme::reduce_transparency(cx)).then(|| {
+        div()
+            .absolute()
+            .inset_0()
+            .rounded(rems(1.25))
+            .bg(linear_gradient(
+                180.0,
+                linear_color_stop(bp_tint(c.foreground, c, 0.04, 0.10), 0.0),
+                linear_color_stop(c.background.opacity(0.06), 1.0),
+            ))
+    })
+}
+
 impl BigPictureView {
     pub(super) fn hover_quick_row(&mut self, row_ix: usize, cx: &mut Context<Self>) {
         if matches!(self.overlay, Some(Overlay::Menu { ix: cur }) if cur != row_ix) {
@@ -178,38 +192,9 @@ impl BigPictureView {
 
         let width = SHEET_W.min(m.width * 0.9);
         let inset = 0.9_f32;
-        let b = irori_ui::backend(cx);
-        let offline = !b.is_online() || b.working_offline();
+        let header = self.render_quick_header(c, cx);
         let glass_bg = bp_modal_surface(c, 0.92, 0.97, cx);
-        let sheen = (!irori_ui::theme::reduce_transparency(cx)).then(|| {
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(rems(1.25))
-                .bg(linear_gradient(
-                    180.0,
-                    linear_color_stop(bp_tint(c.foreground, c, 0.04, 0.10), 0.0),
-                    linear_color_stop(c.background.opacity(0.06), 1.0),
-                ))
-        });
-
-        let header_right = Self::downloads_summary(cx).map_or_else(
-            || {
-                bp_muted_xs(clock_text(), c)
-                    .text_sm()
-                    .font_semibold()
-                    .into_any_element()
-            },
-            |dl| {
-                bp_chip(dl, c.primary.opacity(0.18), c.foreground)
-                    .px_2p5()
-                    .max_w(rems(9.5))
-                    .min_w_0()
-                    .truncate()
-                    .into_any_element()
-            },
-        );
-
+        let sheen = quick_drawer_sheen(c, cx);
         let top_offset = m.top_bar + 0.35;
         let max_height = (m.height - top_offset - 3.6).max(18.0);
 
@@ -227,29 +212,7 @@ impl BigPictureView {
             .shadow_2xl()
             .on_click(|_, _, cx| cx.stop_propagation())
             .when_some(sheen, |d, el| d.child(el))
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(BrandMark::new(rems(1.35)))
-                            .child(bp_title(self.quick_tab.label(), c).font_bold()),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .when(offline, |d| {
-                                d.child(bp_pill(t("bigpicture.status.offline"), c.danger))
-                            })
-                            .child(header_right),
-                    ),
-            )
+            .child(header)
             .when_some(pinned_running, |d, card| d.child(card))
             .child(tab_rail)
             .when(self.quick_tab == QuickTab::Performance, |d| {
@@ -282,18 +245,47 @@ impl BigPictureView {
             )
             .into_any_element()
     }
-}
 
-/// Which divided group of its tab `row` sits in.
-fn row_group(tab: QuickTab, row: &QuickRow) -> u8 {
-    match (tab, row) {
-        (QuickTab::Menu, QuickRow::Menu(_) | QuickRow::LaunchSplash) => 1,
-        (QuickTab::Menu, QuickRow::OfflineMode | QuickRow::RefreshLibrary) => 2,
-        (
-            QuickTab::Audio,
-            QuickRow::AudioOutput | QuickRow::AudioNavSounds | QuickRow::AudioStartupIntro,
-        ) => 1,
-        (QuickTab::Controllers, QuickRow::DisconnectController(_, _)) => 1,
-        _ => 0,
+    fn render_quick_header(&self, c: Colors, cx: &Context<Self>) -> AnyElement {
+        let b = irori_ui::backend(cx);
+        let offline = !b.is_online() || b.working_offline();
+        let header_right = Self::downloads_summary(cx).map_or_else(
+            || {
+                bp_muted_xs(clock_text(), c)
+                    .text_sm()
+                    .font_semibold()
+                    .into_any_element()
+            },
+            |dl| {
+                bp_chip(dl, c.primary.opacity(0.18), c.foreground)
+                    .px_2p5()
+                    .max_w(rems(9.5))
+                    .min_w_0()
+                    .truncate()
+                    .into_any_element()
+            },
+        );
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(BrandMark::new(rems(1.35)))
+                    .child(bp_title(self.quick_tab.label(), c).font_bold()),
+            )
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .items_center()
+                    .when(offline, |d| {
+                        d.child(bp_pill(t("bigpicture.status.offline"), c.danger))
+                    })
+                    .child(header_right),
+            )
+            .into_any_element()
     }
 }

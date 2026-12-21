@@ -398,6 +398,49 @@ impl BigPictureView {
                     &[("name", name.as_str())],
                 ),
             ),
+            QuickRow::ResumeGame(_)
+            | QuickRow::StopGame(_)
+            | QuickRow::OpenWindowRow(_)
+            | QuickRow::OpenGameOsk
+            | QuickRow::SaveClip
+            | QuickRow::MarkMoment
+            | QuickRow::UnlockKeyring
+            | QuickRow::Brightness
+            | QuickRow::OpenWifi
+            | QuickRow::OpenBluetooth
+            | QuickRow::OpenDisplay => self.system_quick_row_spec(row, settings, cx),
+            QuickRow::ToggleDownloads => {
+                let dl = models(cx).downloads.read(cx);
+                let paused = dl.queue.paused || dl.web.paused;
+                spec(
+                    "bp-qa-toggle-dl",
+                    if paused { I::Play } else { I::CircleStop },
+                    t(if paused {
+                        "bigpicture.menu.resume_downloads"
+                    } else {
+                        "bigpicture.menu.pause_downloads"
+                    }),
+                    A::None,
+                )
+            }
+            QuickRow::RefreshLibrary => spec(
+                "bp-qa-refresh",
+                I::RefreshCw,
+                t("bigpicture.quick.refresh_library"),
+                A::None,
+            ),
+        }
+    }
+
+    fn system_quick_row_spec(
+        &self,
+        row: &QuickRow,
+        settings: &irori_core::AppSettings,
+        cx: &App,
+    ) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        match row {
             QuickRow::ResumeGame(id) => spec(
                 format!("bp-qa-resume-{}", id.key()),
                 I::Play,
@@ -569,26 +612,7 @@ impl BigPictureView {
                     },
                 )
             }
-            QuickRow::ToggleDownloads => {
-                let dl = models(cx).downloads.read(cx);
-                let paused = dl.queue.paused || dl.web.paused;
-                spec(
-                    "bp-qa-toggle-dl",
-                    if paused { I::Play } else { I::CircleStop },
-                    t(if paused {
-                        "bigpicture.menu.resume_downloads"
-                    } else {
-                        "bigpicture.menu.pause_downloads"
-                    }),
-                    A::None,
-                )
-            }
-            QuickRow::RefreshLibrary => spec(
-                "bp-qa-refresh",
-                I::RefreshCw,
-                t("bigpicture.quick.refresh_library"),
-                A::None,
-            ),
+            _ => unreachable!("only system/window rows dispatch here"),
         }
     }
 }

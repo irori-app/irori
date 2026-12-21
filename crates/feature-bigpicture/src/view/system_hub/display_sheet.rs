@@ -116,9 +116,10 @@ fn move_window_to_preferred_display(
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;
     };
-    if let RawWindowHandle::Win32(win32) = handle.as_raw() {
-        let _ =
-            irori_services::displays::move_window_to_display(win32.hwnd.get() as usize, preferred);
+    if let RawWindowHandle::Win32(win32) = handle.as_raw()
+        && !irori_services::displays::move_window_to_display(win32.hwnd.get() as usize, preferred)
+    {
+        tracing::debug!("move_window_to_display did not reposition window");
     }
 }
 
@@ -128,6 +129,48 @@ fn move_window_to_preferred_display(
     _window: &mut Window,
     _cx: &gpui_kit::App,
 ) {
+}
+
+fn display_option_text(
+    index: usize,
+    opt: &DisplayOption,
+) -> (SharedString, Option<SharedString>, Vec<SharedString>) {
+    match opt {
+        DisplayOption::Auto => (
+            t("bigpicture.display.auto"),
+            Some(t("bigpicture.display.auto_desc")),
+            Vec::new(),
+        ),
+        DisplayOption::Monitor(d) => {
+            let label = if d.label().is_empty() {
+                t_args(
+                    "bigpicture.display.numbered",
+                    &[("index", &index.to_string())],
+                )
+            } else {
+                SharedString::from(d.label())
+            };
+            let mut parts = Vec::new();
+            if !d.connector.is_empty() && d.name.is_some() {
+                parts.push(d.connector.clone());
+            }
+            if let Some(mode) = d.current {
+                parts.push(mode.plain());
+            }
+            let sub = (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")));
+            let mut tags = Vec::new();
+            if d.primary {
+                tags.push(t("bigpicture.display.primary"));
+            }
+            if d.hdr_on == Some(true) {
+                tags.push(SharedString::new_static("HDR"));
+            }
+            if d.vrr_on == Some(true) {
+                tags.push(SharedString::new_static("VRR"));
+            }
+            (label, sub, tags)
+        }
+    }
 }
 
 impl BigPictureView {
@@ -210,7 +253,7 @@ impl BigPictureView {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 match result {
                     Ok(DisplayApplyOutcome::AppliedLive) => {
                         this.system_hub.display_saved_next_session = false;
@@ -234,44 +277,27 @@ impl BigPictureView {
                 }
                 this.refresh_displays(true, cx);
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("display apply update dropped: {err:#}");
+            }
         })
         .detach();
     }
 
-    pub(crate) fn render_display_sheet(
+    fn render_display_wireframe_cards(
         &self,
+        preferred: Option<&str>,
         c: Colors,
-        m: Metrics,
+        is_dark: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let is_dark = c.background.l < 0.5;
-        let kind = active_kind(cx);
-        let in_gamescope = irori_core::platform::in_gamescope_session();
-        let pending_next = self.system_hub.display_saved_next_session;
-        let session_output = std::env::var("IRORI_SESSION_OUTPUT").ok();
-        let preferred = models(cx)
-            .settings
-            .read(cx)
-            .app
-            .big_picture
-            .preferred_display
-            .clone();
-        let options = self.display_options();
-        let focused_ix = self
-            .system_hub
-            .sheet_ix
-            .min(options.len().saturating_sub(1));
-
-        // Multi-monitor wireframe diagram matching the revamped mockup (clickable).
-        let wireframe_cards: Vec<AnyElement> = self
-            .system_hub
+    ) -> Vec<AnyElement> {
+        self.system_hub
             .displays
             .iter()
             .enumerate()
             .map(|(i, disp)| {
                 let opt = DisplayOption::Monitor(disp.clone());
-                let is_selected = opt.matches_preferred(preferred.as_deref(), Some(i), cx);
+                let is_selected = opt.matches_preferred(preferred, Some(i), cx);
                 let is_active = is_selected || (preferred.is_none() && disp.primary);
                 let num = format!("{}", i + 1);
                 let sub = if !disp.connector.is_empty() {
@@ -330,7 +356,6 @@ impl BigPictureView {
                                     .child(sub),
                             ),
                     )
-                    // Monitor stand neck + foot.
                     .child(
                         div()
                             .w(rems(1.4))
@@ -347,55 +372,30 @@ impl BigPictureView {
                     )
                     .into_any_element()
             })
-            .collect();
+            .collect()
+    }
 
-        let rows: Vec<AnyElement> = options
+    fn render_display_option_rows(
+        &self,
+        options: &[DisplayOption],
+        focused_ix: usize,
+        preferred: Option<&str>,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let is_dark = c.background.l < 0.5;
+        let pending_next = self.system_hub.display_saved_next_session;
+        let session_output = std::env::var("IRORI_SESSION_OUTPUT").ok();
+        options
             .iter()
             .enumerate()
             .map(|(i, opt)| {
                 let focused = i == focused_ix;
                 let monitor_idx = i.checked_sub(1);
-                let selected = opt.matches_preferred(preferred.as_deref(), monitor_idx, cx);
+                let selected = opt.matches_preferred(preferred, monitor_idx, cx);
                 let click_opt = opt.clone();
-                let (title, subtitle, mut badges): (
-                    SharedString,
-                    Option<SharedString>,
-                    Vec<SharedString>,
-                ) = match opt {
-                    DisplayOption::Auto => (
-                        t("bigpicture.display.auto"),
-                        Some(t("bigpicture.display.auto_desc")),
-                        Vec::new(),
-                    ),
-                    DisplayOption::Monitor(d) => {
-                        let label = if d.label().is_empty() {
-                            t_args("bigpicture.display.numbered", &[("index", &i.to_string())])
-                        } else {
-                            SharedString::from(d.label())
-                        };
-                        let mut parts = Vec::new();
-                        if !d.connector.is_empty() && d.name.is_some() {
-                            parts.push(d.connector.clone());
-                        }
-                        if let Some(mode) = d.current {
-                            parts.push(mode.plain());
-                        }
-                        let sub =
-                            (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")));
-                        let mut tags = Vec::new();
-                        if d.primary {
-                            tags.push(t("bigpicture.display.primary"));
-                        }
-                        if d.hdr_on == Some(true) {
-                            tags.push(SharedString::new_static("HDR"));
-                        }
-                        if d.vrr_on == Some(true) {
-                            tags.push(SharedString::new_static("VRR"));
-                        }
-                        (label, sub, tags)
-                    }
-                };
-                let is_active = match (&opt, &session_output) {
+                let (title, subtitle, mut badges) = display_option_text(i, opt);
+                let is_active = match (opt, session_output.as_deref()) {
                     (DisplayOption::Monitor(d), Some(out)) if !d.connector.is_empty() => {
                         d.connector.eq_ignore_ascii_case(out)
                     }
@@ -483,7 +483,36 @@ impl BigPictureView {
                     }))
                     .into_any_element()
             })
-            .collect();
+            .collect()
+    }
+
+    pub(crate) fn render_display_sheet(
+        &self,
+        c: Colors,
+        m: Metrics,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_dark = c.background.l < 0.5;
+        let kind = active_kind(cx);
+        let in_gamescope = irori_core::platform::in_gamescope_session();
+        let pending_next = self.system_hub.display_saved_next_session;
+        let preferred = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .big_picture
+            .preferred_display
+            .clone();
+        let options = self.display_options();
+        let focused_ix = self
+            .system_hub
+            .sheet_ix
+            .min(options.len().saturating_sub(1));
+
+        let wireframe_cards =
+            self.render_display_wireframe_cards(preferred.as_deref(), c, is_dark, cx);
+        let rows =
+            self.render_display_option_rows(&options, focused_ix, preferred.as_deref(), c, cx);
 
         let width = 42.0_f32.min(m.width - 2.0 * m.gutter);
         let card = v_flex()

@@ -9,7 +9,6 @@ use std::path::Path;
 
 use anyhow::Result;
 
-
 /// Minimum allowed brightness percentage (5%).
 pub const MIN_BRIGHTNESS_PERCENT: u8 = 5;
 
@@ -199,7 +198,7 @@ mod tests {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        let _ = irori_core::fs_guard::remove_temp_dir_all(&dir);
+        let _ = irori_core::fs_guard::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create test backlight root");
         dir
     }
@@ -244,7 +243,7 @@ mod tests {
             })
         );
 
-        let _ = irori_core::fs_guard::remove_temp_dir_all(&root);
+        let _ = irori_core::fs_guard::remove_dir_all(&root);
     }
 
     #[test]

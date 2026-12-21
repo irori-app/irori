@@ -2,6 +2,7 @@
 //! unified Open Windows list, keyring unlock flow, Display / Wi-Fi / Bluetooth
 //! sheets, and the Compose & Send in-game OSK modal.
 
+mod bluetooth_render;
 pub(crate) mod bluetooth_sheet;
 mod confirm;
 pub(crate) mod display_sheet;
@@ -141,8 +142,8 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.list_open_windows().await) });
         cx.spawn(async move |this, cx| {
-            if let Ok(list) = task.await {
-                let _ = this.update(cx, |this, cx| {
+            if let Ok(list) = task.await
+                && let Err(err) = this.update(cx, |this, cx| {
                     this.system_hub.open_windows = list;
                     if let Some(ref confirm) = this.system_hub.confirm_close_window
                         && !this
@@ -154,7 +155,9 @@ impl BigPictureView {
                         this.system_hub.confirm_close_window = None;
                     }
                     cx.notify();
-                });
+                })
+            {
+                tracing::debug!("open windows update dropped: {err:#}");
             }
         })
         .detach();
@@ -175,17 +178,15 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.displays(force).await) });
         cx.spawn(async move |this, cx| {
-            if let Ok(report) = task.await {
-                let _ = this.update(cx, |this, cx| {
+            let res = task.await;
+            if let Err(err) = this.update(cx, |this, cx| {
+                if let Ok(report) = res {
                     this.system_hub.displays = report.displays.clone();
-                    this.system_hub.displays_loading = false;
-                    cx.notify();
-                });
-            } else {
-                let _ = this.update(cx, |this, cx| {
-                    this.system_hub.displays_loading = false;
-                    cx.notify();
-                });
+                }
+                this.system_hub.displays_loading = false;
+                cx.notify();
+            }) {
+                tracing::debug!("displays refresh update dropped: {err:#}");
             }
         })
         .detach();
@@ -196,17 +197,15 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.wifi_status().await) });
         cx.spawn(async move |this, cx| {
-            if let Ok(status) = task.await {
-                let _ = this.update(cx, |this, cx| {
+            let res = task.await;
+            if let Err(err) = this.update(cx, |this, cx| {
+                if let Ok(status) = res {
                     this.system_hub.wifi = status;
-                    this.system_hub.wifi_loading = false;
-                    cx.notify();
-                });
-            } else {
-                let _ = this.update(cx, |this, cx| {
-                    this.system_hub.wifi_loading = false;
-                    cx.notify();
-                });
+                }
+                this.system_hub.wifi_loading = false;
+                cx.notify();
+            }) {
+                tracing::debug!("wifi refresh update dropped: {err:#}");
             }
         })
         .detach();
@@ -217,19 +216,17 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.bluetooth_status().await) });
         cx.spawn(async move |this, cx| {
-            if let Ok(status) = task.await {
-                let _ = this.update(cx, |this, cx| {
+            let res = task.await;
+            if let Err(err) = this.update(cx, |this, cx| {
+                if let Ok(status) = res {
                     this.system_hub.bt_scanning = status.discovering;
                     this.system_hub.bluetooth = status;
                     this.system_hub.bluetooth_loaded = true;
-                    this.system_hub.bluetooth_loading = false;
-                    cx.notify();
-                });
-            } else {
-                let _ = this.update(cx, |this, cx| {
-                    this.system_hub.bluetooth_loading = false;
-                    cx.notify();
-                });
+                }
+                this.system_hub.bluetooth_loading = false;
+                cx.notify();
+            }) {
+                tracing::debug!("bluetooth refresh update dropped: {err:#}");
             }
         })
         .detach();
@@ -272,7 +269,7 @@ impl BigPictureView {
         let task = irori_ui::run(cx, async move { Ok(b.retry_keyring_unlock().await) });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 this.system_hub.unlocking_keyring = false;
                 match result {
                     Ok(true) => {
@@ -289,7 +286,9 @@ impl BigPictureView {
                     }
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("keyring unlock update dropped: {err:#}");
+            }
         })
         .detach();
     }
@@ -317,13 +316,15 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.brightness().await) });
         cx.spawn(async move |this, cx| {
-            if let Ok(br) = task.await {
-                let _ = this.update(cx, |this, cx| {
+            if let Ok(br) = task.await
+                && let Err(err) = this.update(cx, |this, cx| {
                     let pct = br.map(|b| b.percent);
                     this.system_hub.brightness = pct;
                     this.system_hub.brightness_confirmed = pct;
                     cx.notify();
-                });
+                })
+            {
+                tracing::debug!("brightness refresh update dropped: {err:#}");
             }
         })
         .detach();
@@ -361,7 +362,7 @@ impl BigPictureView {
                 return;
             };
             let res = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 if !should_apply_brightness_result(this.system_hub.brightness_gen, generation) {
                     return;
                 }
@@ -380,7 +381,9 @@ impl BigPictureView {
                     }
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("brightness step update dropped: {err:#}");
+            }
         }));
     }
 }
