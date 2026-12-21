@@ -883,11 +883,20 @@ impl Backend {
 
     /// The game's Nexus Mods name (`skyrimspecialedition`): the user's
     /// choice, else the one its Nexus mods came from, else its title in
-    /// lower case without spaces, which is how Nexus names most games.
+    /// lower case without spaces, which is how Nexus names most games. Without
+    /// a choice or Nexus mods, Nexus is asked for the game by its title first.
     pub async fn mod_nexus_domain(&self, id: &GameId) -> Result<String> {
         let (game, _) = self.mod_game(id)?;
         let lib = ModLibrary::for_game(id);
         let list = self.spawn_blocking(move || lib.load()).await??;
+        if let Some(known) = known_nexus_domain(&list) {
+            return Ok(known);
+        }
+        // Titles like "The Elder Scrolls V: Skyrim Special Edition" differ
+        // from Nexus's own name, so ask Nexus before guessing from the title.
+        if let Ok(Some(found)) = nexus::resolve_game_domain(nexus::API, &game.title).await {
+            return Ok(found);
+        }
         Ok(nexus_domain_of(&list, &game.title))
     }
 
@@ -1494,19 +1503,23 @@ pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource
 
 /// [`Backend::mod_nexus_domain`] for a mod list and title.
 fn nexus_domain_of(list: &ModList, title: &str) -> String {
-    if let Some(d) = list.nexus_domain.as_ref().filter(|d| nexus::is_domain(d)) {
-        return d.clone();
-    }
-    let from_mods = list.mods.iter().rev().find_map(|m| match &m.source {
-        ModSource::Nexus { domain, .. } => Some(domain.clone()),
-        _ => None,
-    });
-    from_mods.unwrap_or_else(|| {
+    known_nexus_domain(list).unwrap_or_else(|| {
         title
             .chars()
             .filter(char::is_ascii_alphanumeric)
             .map(|c| c.to_ascii_lowercase())
             .collect()
+    })
+}
+
+/// The Nexus Mods game the user chose, else the one its Nexus mods came from.
+fn known_nexus_domain(list: &ModList) -> Option<String> {
+    if let Some(d) = list.nexus_domain.as_ref().filter(|d| nexus::is_domain(d)) {
+        return Some(d.clone());
+    }
+    list.mods.iter().rev().find_map(|m| match &m.source {
+        ModSource::Nexus { domain, .. } => Some(domain.clone()),
+        _ => None,
     })
 }
 
