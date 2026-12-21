@@ -17,7 +17,6 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
-use irori_mods::fomod::Choices;
 use irori_mods::nexus::collections::plan::{Origin, Plan, PlanMod, plan};
 use irori_mods::nexus::collections::{
     self as collections, CollectionPage, CollectionSort, Revision, manifest,
@@ -72,7 +71,6 @@ struct Inner {
     links: HashMap<usize, NxmLink>,
     files: HashMap<usize, PathBuf>,
     skipped: HashSet<usize>,
-    answers: HashMap<usize, Choices>,
 }
 
 /// One installation of a collection, shared with the UI that shows it.
@@ -122,6 +120,31 @@ impl CollectionRun {
         self.inner.lock().items.clone()
     }
 
+    /// The state of the mod at `pos`.
+    pub fn item(&self, pos: usize) -> Option<ItemState> {
+        self.inner.lock().items.get(pos).cloned()
+    }
+
+    /// How many mods are settled (installed, there already, skipped or
+    /// failed) and how many the run has.
+    pub fn progress(&self) -> (usize, usize) {
+        let inner = self.inner.lock();
+        let settled = inner
+            .items
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i,
+                    ItemState::Done
+                        | ItemState::Present
+                        | ItemState::Skipped
+                        | ItemState::Failed(_)
+                )
+            })
+            .count();
+        (settled, inner.items.len())
+    }
+
     pub fn cancel(&self) {
         self.cancel.cancel();
     }
@@ -134,11 +157,6 @@ impl CollectionRun {
     /// The archive the user got for the mod at `pos`.
     pub fn provide_file(&self, pos: usize, path: PathBuf) {
         self.inner.lock().files.insert(pos, path);
-    }
-
-    /// The user's answers for the FOMOD installer of the mod at `pos`.
-    pub fn answer(&self, pos: usize, choices: Choices) {
-        self.inner.lock().answers.insert(pos, choices);
     }
 
     fn set(&self, pos: usize, state: ItemState) {
@@ -424,13 +442,22 @@ impl Backend {
         match outcome {
             InstallOutcome::Installed { .. } => Ok(Some((ItemState::Done, source))),
             InstallOutcome::Choose(prompt) => {
+                // The installer's own dialog finishes the install (and drops
+                // it from the pending ones); wait for that.
                 let token = prompt.token;
                 run.set(pos, ItemState::NeedsChoice(Box::new(prompt)));
-                let Some(choices) = run.wait(pos, |i| i.answers.remove(&pos)).await else {
+                let answered = run
+                    .wait(pos, |_| {
+                        (!super::PENDING.lock().contains_key(&token)).then_some(())
+                    })
+                    .await;
+                if answered.is_none() {
+                    super::PENDING.lock().remove(&token);
                     return Ok(None);
-                };
-                run.set(pos, ItemState::Installing);
-                self.finish_fomod(token, choices).await?;
+                }
+                if !self.is_installed(id, &source).await? {
+                    bail!("the installer was closed without installing");
+                }
                 Ok(Some((ItemState::Done, source)))
             }
         }

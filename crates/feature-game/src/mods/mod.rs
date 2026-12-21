@@ -2,6 +2,7 @@
 //! from, which files they fight over, and installing more from a file,
 //! Thunderstore or Nexus Mods. The work happens in `irori_services::mods`.
 
+mod collections;
 mod details;
 mod fomod;
 mod link;
@@ -402,6 +403,10 @@ impl ModsPanel {
 
     fn open_nexus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         nexus::open_nexus_dialog(cx.entity(), self.id.clone(), window, cx);
+    }
+
+    fn open_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        collections::open_collections_dialog(self.id.clone(), window, cx);
     }
 
     fn workshop_panel(

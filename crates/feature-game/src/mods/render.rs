@@ -82,6 +82,11 @@ impl ModsPanel {
                     IconName::Link,
                     ModsPanel::open_nexus,
                 ))
+                .item(item(
+                    t("game.mods.add_collection"),
+                    IconName::Package,
+                    ModsPanel::open_collections,
+                ))
             });
         let folder_btn = self.view.ready().map(|v| {
             let dir = v.folder.clone();

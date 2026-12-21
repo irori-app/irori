@@ -69,7 +69,7 @@ async fn waiting_ends_with_the_users_file_a_skip_or_a_cancel() {
     let run = CollectionRun::from_mods(vec![nexus_mod(0, 1, 10, false)]);
     let waiting = {
         let run = run.clone();
-        tokio::spawn(async move { run.wait(0, |i| i.answers.remove(&0)).await })
+        tokio::spawn(async move { run.wait(0, |i| i.files.remove(&0)).await })
     };
     tokio::time::sleep(Duration::from_millis(50)).await;
     run.cancel();

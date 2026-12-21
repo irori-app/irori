@@ -41,7 +41,13 @@ enum ModLink {
 /// game it is for and install it there.
 pub fn open_nxm_dialog(raw: &str, window: &mut Window, cx: &mut App) {
     match NxmLink::parse(raw) {
-        Some(link) => open(ModLink::Nexus(link), window, cx),
+        Some(link) => {
+            // A collection install waiting for this file takes it first.
+            if irori_ui::backend(cx).deliver_collection_link(&link) {
+                return;
+            }
+            open(ModLink::Nexus(link), window, cx);
+        }
         None => window.push_notification(Notification::error(t("game.mods.nexus_bad_link")), cx),
     }
 }
