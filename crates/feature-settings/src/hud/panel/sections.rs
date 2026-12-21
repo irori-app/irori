@@ -149,19 +149,28 @@ impl HudPanel {
         }
     }
 
-    fn global_hud_changed_highlight(&self, cx: &App) -> bool {
-        if !matches!(self.scope, HudPanelScope::Global) {
+    fn hud_changed_highlight(&self, cx: &App) -> bool {
+        let app = irori_ui::models(cx).settings.read(cx).app.clone();
+        if !app.ui.highlight_changed_settings {
             return false;
         }
-        let app = irori_ui::models(cx).settings.read(cx).app.clone();
-        app.ui.highlight_changed_settings && crate::changed_defaults::hud_changed(&app)
+        match &self.scope {
+            HudPanelScope::Global => crate::changed_defaults::hud_changed(&app),
+            HudPanelScope::PerGame { id, .. } => {
+                let defaults = crate::store_sandbox::game_defaults_for(&app, id.runner);
+                let overrides = irori_ui::backend(cx).settings.overrides(id);
+                crate::value::effective_overrides(&defaults, &overrides)
+                    .iter()
+                    .any(|k| k == "iroriGameHud")
+            }
+        }
     }
 
     pub(super) fn render_mode_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut mode_row =
             SettingRow::new(t("settings.hud.mode.label"), self.render_mode_group(cx))
                 .tooltip(SharedString::new_static("hud-mode-help"), self.mode_help());
-        mode_row.changed_from_default = self.global_hud_changed_highlight(cx);
+        mode_row.changed_from_default = self.hud_changed_highlight(cx);
 
         let mut rows = vec![mode_row.into_any_element()];
         let mut notes: Vec<SharedString> = Vec::new();
@@ -274,7 +283,7 @@ impl HudPanel {
             .gap_2()
             .px_4()
             .py_3()
-            .when(self.global_hud_changed_highlight(cx), |d| {
+            .when(self.hud_changed_highlight(cx), |d| {
                 d.rounded(cx.theme().radius)
                     .bg(c.warning.opacity(0.08))
                     .border_1()

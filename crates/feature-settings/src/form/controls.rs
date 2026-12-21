@@ -155,6 +155,8 @@ impl SettingsForm {
                 }
             }
             FormTarget::Game(id) => {
+                self.highlight_changed = app.ui.highlight_changed_settings;
+                self.changed_app_fields.clear();
                 let game = b.game(id);
                 self.native = is_native(game.as_deref());
                 self.supports_optiscaler = game
@@ -196,12 +198,17 @@ impl SettingsForm {
             && get_path(&self.defaults_json, spec.path) != self.value(spec.path)
     }
 
-    /// Whether this field should be highlighted as differing from Irori's
-    /// default (App/Defaults target while "Highlight changed settings" is on).
+    /// Whether this field should be highlighted as differing from its baseline
+    /// default while "Highlight changed settings" is on (Irori defaults for
+    /// App/Defaults targets; `GameDefaults` overrides for a game target).
     pub(super) fn is_changed_from_default(&self, spec: &FieldSpec) -> bool {
-        self.highlight_changed
-            && matches!(self.target, FormTarget::App | FormTarget::Defaults)
-            && self.changed_app_fields.contains(spec.path)
+        if !self.highlight_changed {
+            return false;
+        }
+        match self.target {
+            FormTarget::App | FormTarget::Defaults => self.changed_app_fields.contains(spec.path),
+            FormTarget::Game(_) => self.is_overridden(spec),
+        }
     }
 
     pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {

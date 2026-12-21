@@ -13,7 +13,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div, px,
     rems,
 };
-use irori_core::{Event, Paths, ProtonCpuLevel};
+use irori_core::{AppSettings, Event, Paths, ProtonCpuLevel};
 use irori_runtime::manager::wants_x86_64_v3;
 use irori_ui::components::{Pill, PillTone, SectionCard, SettingRow, label_with_tooltip};
 use irori_ui::i18n::{t, t_args};
@@ -106,21 +106,59 @@ impl FolderField {
     }
 }
 
-fn switch_setting(
+/// Whether any tunable setting in `Wine Manager -> Settings` differs from
+/// `AppSettings::default()` on this host.
+pub(super) fn wine_settings_changed(app: &AppSettings) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let def = AppSettings::default();
+    app.download_proton_to_steam != def.download_proton_to_steam
+        || app.show_valve_proton != def.show_valve_proton
+        || app.proton_cpu_level != def.proton_cpu_level
+}
+
+fn reset_setting_btn(
+    id: &'static str,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let tip = t("manage.wine.settings.reset_default");
+    Button::new(id)
+        .debug_selector(move || id.into())
+        .ghost()
+        .xsmall()
+        .rounded_full()
+        .icon(IconName::RotateCcw)
+        .tooltip(tip.clone())
+        .accessibility_label(tip)
+        .on_click(move |_, w, cx| on_click(w, cx))
+        .into_any_element()
+}
+
+struct SwitchRowSpec {
     id: &'static str,
     title: SharedString,
     tip_key: &'static str,
     tip: SharedString,
     status: Option<AnyElement>,
     checked: bool,
+    changed_from_default: bool,
+    reset: Option<AnyElement>,
+}
+
+fn switch_setting(
+    spec: SwitchRowSpec,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let id = spec.id;
     let sw = div()
         .debug_selector(move || id.into())
-        .child(Switch::new(id).checked(checked).on_change(on_change))
+        .child(Switch::new(id).checked(spec.checked).on_change(on_change))
         .into_any_element();
-    let mut row = SettingRow::new(title, sw).tooltip(tip_key.into(), tip);
-    row.status = status;
+    let mut row = SettingRow::new(spec.title, sw).tooltip(spec.tip_key.into(), spec.tip);
+    row.status = spec.status;
+    row.changed_from_default = spec.changed_from_default;
+    row.reset = spec.reset;
     row.into_any_element()
 }
 
@@ -315,6 +353,128 @@ impl WineManagerView {
             .into_any_element()
     }
 
+    fn render_steam_section(
+        &self,
+        app: &AppSettings,
+        irori_protons: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let highlight_on = app.ui.highlight_changed_settings;
+        let def_app = highlight_on.then(AppSettings::default);
+        let share_changed = def_app
+            .as_ref()
+            .is_some_and(|d| app.download_proton_to_steam != d.download_proton_to_steam);
+        let valve_changed = def_app
+            .as_ref()
+            .is_some_and(|d| app.show_valve_proton != d.show_valve_proton);
+        let cpu_changed = def_app
+            .as_ref()
+            .is_some_and(|d| app.proton_cpu_level != d.proton_cpu_level);
+        let linked_pill = (app.download_proton_to_steam && irori_protons > 0).then(|| {
+            Pill::tonal(
+                t_args(
+                    "manage.wine.settings.steam_linked",
+                    &[("count", &irori_protons.to_string())],
+                ),
+                PillTone::Info,
+            )
+            .into_any_element()
+        });
+        let mut cpu_row = SettingRow::new(
+            t("manage.wine.settings.cpu_level"),
+            div()
+                .w(rems(11.5))
+                .flex_shrink_0()
+                .child(wine_capsule_select(
+                    &self.cpu_level_select,
+                    true,
+                    window,
+                    cx,
+                ))
+                .into_any_element(),
+        )
+        .tooltip(
+            "wine-settings-cpu-level".into(),
+            t("manage.wine.settings.cpu_level_info"),
+        );
+        cpu_row.changed_from_default = cpu_changed;
+        cpu_row.reset = cpu_changed.then(|| {
+            let def_level = AppSettings::default().proton_cpu_level;
+            reset_setting_btn("reset-wine-cpu-level", move |_, cx| {
+                backend_op(cx, move |b| {
+                    b.settings
+                        .update_app(move |s| s.proton_cpu_level = def_level);
+                });
+            })
+        });
+        Some(
+            SectionCard::new()
+                .first(true)
+                .title(t("manage.wine.settings.group.steam_proton"))
+                .row(switch_setting(
+                    SwitchRowSpec {
+                        id: "wine-share-steam",
+                        title: t("manage.wine.controls.share_steam"),
+                        tip_key: "wine-settings-share-steam",
+                        tip: t("manage.wine.controls.share_steam_info"),
+                        status: linked_pill,
+                        checked: app.download_proton_to_steam,
+                        changed_from_default: share_changed,
+                        reset: share_changed.then(|| {
+                            let def_val = AppSettings::default().download_proton_to_steam;
+                            reset_setting_btn("reset-wine-share-steam", move |_, cx| {
+                                backend_op(cx, move |b| {
+                                    b.settings
+                                        .update_app(move |s| s.download_proton_to_steam = def_val);
+                                });
+                            })
+                        }),
+                    },
+                    |v, _, cx| {
+                        let v = *v;
+                        backend_op(cx, move |b| {
+                            b.settings
+                                .update_app(move |s| s.download_proton_to_steam = v);
+                        });
+                    },
+                ))
+                .row(switch_setting(
+                    SwitchRowSpec {
+                        id: "wine-show-valve-proton",
+                        title: t("manage.wine.settings.show_valve_proton"),
+                        tip_key: "wine-settings-valve-proton",
+                        tip: t("manage.wine.settings.show_valve_proton_info"),
+                        status: None,
+                        checked: app.show_valve_proton,
+                        changed_from_default: valve_changed,
+                        reset: valve_changed.then(|| {
+                            let def_val = AppSettings::default().show_valve_proton;
+                            reset_setting_btn("reset-wine-show-valve-proton", move |_, cx| {
+                                backend_op(cx, move |b| {
+                                    b.settings
+                                        .update_app(move |s| s.show_valve_proton = def_val);
+                                    b.bus.emit(Event::WineVersionsChanged);
+                                });
+                            })
+                        }),
+                    },
+                    |v, _, cx| {
+                        let v = *v;
+                        backend_op(cx, move |b| {
+                            b.settings.update_app(move |s| s.show_valve_proton = v);
+                            b.bus.emit(Event::WineVersionsChanged);
+                        });
+                    },
+                ))
+                .row(cpu_row.into_any_element())
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn render_settings_tab(
         &self,
         window: &Window,
@@ -325,72 +485,7 @@ impl WineManagerView {
         let width = self.viewport_dims(window).width;
         let two_col = width == px(0.) || width / window.rem_size() >= OPTIONS_TWO_COL_REM;
 
-        let steam_section = cfg!(target_os = "linux").then(|| {
-            let linked_pill = (app.download_proton_to_steam && irori_protons > 0).then(|| {
-                Pill::tonal(
-                    t_args(
-                        "manage.wine.settings.steam_linked",
-                        &[("count", &irori_protons.to_string())],
-                    ),
-                    PillTone::Info,
-                )
-                .into_any_element()
-            });
-            SectionCard::new()
-                .first(true)
-                .title(t("manage.wine.settings.group.steam_proton"))
-                .row(switch_setting(
-                    "wine-share-steam",
-                    t("manage.wine.controls.share_steam"),
-                    "wine-settings-share-steam",
-                    t("manage.wine.controls.share_steam_info"),
-                    linked_pill,
-                    app.download_proton_to_steam,
-                    |v, _, cx| {
-                        let v = *v;
-                        backend_op(cx, move |b| {
-                            b.settings
-                                .update_app(move |s| s.download_proton_to_steam = v);
-                        });
-                    },
-                ))
-                .row(switch_setting(
-                    "wine-show-valve-proton",
-                    t("manage.wine.settings.show_valve_proton"),
-                    "wine-settings-valve-proton",
-                    t("manage.wine.settings.show_valve_proton_info"),
-                    None,
-                    app.show_valve_proton,
-                    |v, _, cx| {
-                        let v = *v;
-                        backend_op(cx, move |b| {
-                            b.settings.update_app(move |s| s.show_valve_proton = v);
-                            b.bus.emit(Event::WineVersionsChanged);
-                        });
-                    },
-                ))
-                .row(
-                    SettingRow::new(
-                        t("manage.wine.settings.cpu_level"),
-                        div()
-                            .w(rems(11.5))
-                            .flex_shrink_0()
-                            .child(wine_capsule_select(
-                                &self.cpu_level_select,
-                                true,
-                                window,
-                                cx,
-                            ))
-                            .into_any_element(),
-                    )
-                    .tooltip(
-                        "wine-settings-cpu-level".into(),
-                        t("manage.wine.settings.cpu_level_info"),
-                    )
-                    .into_any_element(),
-                )
-                .into_any_element()
-        });
+        let steam_section = self.render_steam_section(&app, irori_protons, window, cx);
 
         let prefix_mode_card =
             self.render_prefix_mode_card(two_col || !cfg!(target_os = "linux"), window, cx);

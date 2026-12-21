@@ -162,6 +162,13 @@ impl OptiscalerPanel {
             busy,
         } = tile;
         let selected = self.active_lane == Some(lane);
+        let highlight_on = irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .highlight_changed_settings;
+        let amber_tile = highlight_on && modified;
         let c = UiColors::of(cx);
         let strong_border = hairline_strong(cx);
         let hover = hover_wash(cx);
@@ -203,12 +210,16 @@ impl OptiscalerPanel {
             .gap_1()
             .rounded(cx.theme().radius_lg)
             .border_1()
-            .bg(if selected {
+            .bg(if amber_tile {
+                c.warning.opacity(0.08)
+            } else if selected {
                 c.primary.opacity(0.08)
             } else {
                 c.secondary.opacity(0.45)
             })
-            .border_color(if selected {
+            .border_color(if amber_tile {
+                c.warning.opacity(if selected { 0.65 } else { 0.55 })
+            } else if selected {
                 c.primary.opacity(0.55)
             } else {
                 c.hairline
@@ -253,12 +264,26 @@ impl OptiscalerPanel {
                             .items_center()
                             .gap_1()
                             .when_some(conflict_tip, |row, tip| {
-                                row.child(status_dot(format!("{id}-conflict"), c.warning, tip))
+                                row.child(
+                                    div()
+                                        .id(ElementId::Name(format!("{id}-conflict").into()))
+                                        .flex_none()
+                                        .flex()
+                                        .items_center()
+                                        .tooltip(move |w, cx| {
+                                            irori_ui::tooltip::plain(tip.clone(), w, cx)
+                                        })
+                                        .child(
+                                            Icon::new(IconName::TriangleAlert)
+                                                .xsmall()
+                                                .text_color(c.warning),
+                                        ),
+                                )
                             })
                             .when(modified, |row| {
                                 row.child(status_dot(
                                     format!("{id}-modified"),
-                                    c.primary,
+                                    if highlight_on { c.warning } else { c.primary },
                                     t("settings.optiscaler.pipeline.changed_tip"),
                                 ))
                             }),
@@ -311,7 +336,15 @@ impl OptiscalerPanel {
             ),
         };
 
-        let reset_btn = self.lane_modified(lane).then(|| {
+        let lane_mod = self.lane_modified(lane);
+        let highlight_lane = lane_mod
+            && irori_ui::models(cx)
+                .settings
+                .read(cx)
+                .app
+                .ui
+                .highlight_changed_settings;
+        let reset_btn = lane_mod.then(|| {
             let mut btn = CapsuleBtn::ghost("optiscaler-lane-reset", t("settings.framegen.reset"));
             btn.size = gpui_kit::component::Size::XSmall;
             btn.icon = Some(IconName::RotateCcw);
@@ -325,7 +358,12 @@ impl OptiscalerPanel {
         Some(
             group_panel(cx)
                 .overflow_hidden()
-                .border_color(c.primary.opacity(0.45))
+                .when(highlight_lane, |d| d.bg(c.warning.opacity(0.06)))
+                .border_color(if highlight_lane {
+                    c.warning.opacity(0.55)
+                } else {
+                    c.primary.opacity(0.45)
+                })
                 .child(
                     h_flex()
                         .w_full()

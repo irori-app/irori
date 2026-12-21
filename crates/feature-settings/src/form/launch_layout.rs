@@ -198,6 +198,11 @@ impl SettingsForm {
                     .border_1()
                     .border_color(c.primary.opacity(0.45))
             })
+            .when(self.highlighted_field != Some(path) && changed, |d| {
+                d.bg(c.warning.opacity(0.08))
+                    .border_l_2()
+                    .border_color(c.warning)
+            })
             .child(
                 h_flex()
                     .w_full()
@@ -210,7 +215,7 @@ impl SettingsForm {
                             .items_center()
                             .gap_1p5()
                             .child(label_with_tooltip(row.label, row.tooltip, cx))
-                            .when(overridden, |r| {
+                            .when(overridden && !changed, |r| {
                                 r.child(semantic_pill_tag(
                                     t("settings.field.overridden"),
                                     c.primary,
