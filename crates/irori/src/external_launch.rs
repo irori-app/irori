@@ -11,7 +11,9 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, nav};
 use parking_lot::Mutex;
 
-use crate::{AppHandles, open_main_window, shell, stores};
+#[cfg(feature = "store-launchers")]
+use crate::stores;
+use crate::{AppHandles, open_main_window, shell};
 
 fn open_window_deferred(
     app: &Arc<Mutex<AppHandles>>,
@@ -34,6 +36,7 @@ pub(crate) fn blocked_by_viewer_mode(app: &Arc<Mutex<AppHandles>>, cx: &mut App)
 
 /// Open a third-party launcher Irori set up (its shortcut, `--open-launcher`,
 /// `irori://launcher/<id>`). A failure becomes a notice.
+#[cfg(feature = "store-launchers")]
 pub(crate) fn open_launcher(id: &str, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     if blocked_by_viewer_mode(app, cx) {
         return;
@@ -64,6 +67,12 @@ pub(crate) fn open_launcher(id: &str, app: &Arc<Mutex<AppHandles>>, cx: &mut App
             );
         }
     });
+}
+
+/// Stub when `store-launchers` is compiled out.
+#[cfg(not(feature = "store-launchers"))]
+pub(crate) fn open_launcher(id: &str, _app: &Arc<Mutex<AppHandles>>, _cx: &mut App) {
+    tracing::warn!("third-party launchers are disabled in this build (requested {id})");
 }
 
 /// A link can come from any web page or program, and playing runs the game's

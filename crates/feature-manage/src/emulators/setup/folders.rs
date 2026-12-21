@@ -13,9 +13,9 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::AppSettings;
-use irori_emulation::FolderScanSummary;
 use irori_engines::systems::{self, System};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::emulation::FolderScanSummary;
 use irori_ui::theme::UiColors;
 
 use super::SetupGuide;

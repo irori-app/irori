@@ -4,8 +4,8 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, Context, SharedString, Window};
-use irori_launchers::{XboxFriend, XboxOnlineState};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::launchers::{XboxFriend, XboxOnlineState};
 
 use super::FriendsDialog;
 

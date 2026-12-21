@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems, rgb, rgba,
 };
-use irori_recomp_api::CatalogEntry;
+use irori_ui::store_ports::recomp::CatalogEntry;
 use irori_ui::theme::UiColors;
 
 use crate::common::row_between;

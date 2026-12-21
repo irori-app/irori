@@ -648,7 +648,7 @@ impl LibraryView {
         });
 
         let box_art_button = crate::emulation_store(cx).and_then(|store| {
-            use irori_emulation::LaunchBoxStatus;
+            use irori_ui::store_ports::emulation::LaunchBoxStatus;
             match store.launchbox_status() {
                 LaunchBoxStatus::Ready => None,
                 status => {

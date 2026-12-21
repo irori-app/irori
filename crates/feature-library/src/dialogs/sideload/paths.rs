@@ -43,15 +43,18 @@ impl SideloadDialog {
         if !expanded.is_absolute() || expanded.file_name().is_none() {
             return;
         }
-        let next_text = irori_sideload::reconcile_install_folder(
-            self.initial_executable.as_deref(),
-            Some(&expanded),
-            self.initial_install_folder.as_deref(),
-            self.launch_link.is_some(),
-        )
-        .as_deref()
-        .map(path_str)
-        .unwrap_or_default();
+        let next_text = crate::sideload_store(cx)
+            .and_then(|s| {
+                s.reconcile_install_folder(
+                    self.initial_executable.as_deref(),
+                    Some(&expanded),
+                    self.initial_install_folder.as_deref(),
+                    self.launch_link.is_some(),
+                )
+            })
+            .as_deref()
+            .map(path_str)
+            .unwrap_or_default();
         if next_text != current {
             self.last_synced_install_folder = next_text.clone();
             set_input(&self.install_folder, next_text, window, cx);
@@ -171,24 +174,28 @@ impl SideloadDialog {
         let picked = pick_path(true, t("library.sideload.picker.select"), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = picked.await else { return };
-            let emulation = this
-                .read_with(cx, |_, cx| crate::emulation_store(cx))
+            let (emulation, sideload) = this
+                .read_with(cx, |_, cx| {
+                    (crate::emulation_store(cx), crate::sideload_store(cx))
+                })
                 .ok()
-                .flatten();
+                .unwrap_or((None, None));
             let check = path.clone();
             let (detected, has_nested) = cx
                 .background_executor()
                 .spawn(async move {
-                    if let Some(sys) = super::sections::detect_emulated_path(&check) {
+                    if let Some(sys) =
+                        super::sections::detect_emulated_path(&check, emulation.as_ref())
+                    {
                         return (Some(sys), false);
                     }
                     let has_roms = emulation
                         .as_ref()
                         .is_some_and(|e| !e.scan_folder_preview(&check).is_empty());
-                    (
-                        None,
-                        has_roms || !irori_sideload::scan::scan_folder(&check).is_empty(),
-                    )
+                    let has_pc = sideload
+                        .as_ref()
+                        .is_some_and(|s| !s.scan_folder(&check).is_empty());
+                    (None, has_roms || has_pc)
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {

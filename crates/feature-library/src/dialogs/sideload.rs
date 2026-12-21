@@ -18,14 +18,14 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, Window, div, rems,
 };
-use irori_core::{GameId, GameMode, Runner, SandboxSettings, Store as _};
+use irori_core::{GameId, GameMode, Runner, SandboxSettings};
 use irori_engines::Host;
 use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_extras::shortcuts::{self, ShortcutTargets};
 use irori_services::EngineStatus;
-use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::style::visible_size;
 use irori_ui::wine_choice::{WineChoice, WineSetup};
 
@@ -512,7 +512,10 @@ impl SideloadDialog {
             return self.add_as_rom(window, cx);
         }
         let app = self.collect(cx);
-        if let Err(e) = app.clone().normalized() {
+        let Some(store) = crate::sideload_store(cx) else {
+            return self.set_error(t("library.sideload.error.unavailable"), cx);
+        };
+        if let Err(e) = store.validate_app(&app) {
             return self.set_error(format!("{e:#}").into(), cx);
         }
         let env_vars = if app.platform == SideloadPlatform::Browser {
@@ -522,9 +525,6 @@ impl SideloadDialog {
                 Ok(vars) => vars,
                 Err(err) => return self.set_error(err, cx),
             }
-        };
-        let Some(store) = crate::sideload_store(cx) else {
-            return self.set_error(t("library.sideload.error.unavailable"), cx);
         };
         let (title, mode, b) = (
             app.title.trim().to_string(),

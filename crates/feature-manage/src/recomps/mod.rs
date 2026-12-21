@@ -34,11 +34,11 @@ use gpui_kit::{
     Subscription, Task, Window, div, px, rems,
 };
 use irori_core::settings::RecompStorePrefs;
-use irori_recomp::{CopyScanQuery, DetectedCopy, InstalledPcGame};
-use irori_recomp_api::Catalog;
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{CapsuleBtnVariant, PillTone, status_banner};
 use irori_ui::i18n::t;
+use irori_ui::store_ports::recomp::Catalog;
+use irori_ui::store_ports::recomp::{CopyScanQuery, DetectedCopy, InstalledPcGame};
 use irori_ui::surface::{icon_halo, surface};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
@@ -333,8 +333,8 @@ impl RecompsSection {
                         e.requirement_text().is_some()
                             || !matches!(
                                 e.file_mode(),
-                                irori_recomp_api::FileMode::None
-                                    | irori_recomp_api::FileMode::Unknown
+                                irori_ui::store_ports::recomp::FileMode::None
+                                    | irori_ui::store_ports::recomp::FileMode::Unknown
                             )
                     })
                     .map(|e| CopyScanQuery {
@@ -402,7 +402,7 @@ impl RecompsSection {
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut groups = Vec::new();
 
-        for g in cat.grouped_entries(false) {
+        for g in cat.grouped_entries() {
             let mut playable = std::iter::once(g.primary)
                 .chain(g.alternatives)
                 .filter(|entry| host_playable(entry));

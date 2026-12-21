@@ -221,7 +221,7 @@ impl LaunchersSection {
                             .text_base()
                             .font_semibold()
                             .truncate()
-                            .child(irori_launchers::XBOX_APP),
+                            .child(irori_ui::store_ports::launchers::XBOX_APP),
                     )
                     .child(state),
             )

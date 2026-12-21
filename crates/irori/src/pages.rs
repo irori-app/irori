@@ -81,6 +81,7 @@ fn clear_media_caches(window: &mut Window, cx: &mut App) {
 }
 
 fn clear_steam_and_anticheat() {
+    #[cfg(feature = "store-steam")]
     if let Some(steam) = crate::stores::STEAM.get() {
         steam.clear_details_cache();
     }
@@ -89,6 +90,7 @@ fn clear_steam_and_anticheat() {
 
 fn clear_store_auxiliary_caches(window: &mut Window, cx: &mut App) {
     irori_manage::clear_deals_cache(cx);
+    #[cfg(feature = "store-recomp")]
     if let Some(recomp) = crate::stores::RECOMP.get() {
         recomp.clear_catalog_cache();
     }
@@ -222,9 +224,11 @@ impl Pages {
             library.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
         }
         irori_manage::clear_deals_cache(cx);
+        #[cfg(feature = "store-steam")]
         if let Some(steam) = crate::stores::STEAM.get() {
             steam.clear_details_cache();
         }
+        #[cfg(feature = "store-recomp")]
         if let Some(recomp) = crate::stores::RECOMP.get() {
             recomp.clear_catalog_cache();
         }

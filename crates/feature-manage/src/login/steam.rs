@@ -22,13 +22,12 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::process::CancellationToken;
-use irori_steam::signin::{
-    STEAM_API_KEY_URL, STEAM_LOGIN_URL, STEAM_PRIVACY_URL, api_key_login_input,
-    detected_local_steamid, parse_steamid_input, validate_api_key, web_login_input,
-};
 use irori_ui::backend;
 use irori_ui::components::{Pill, capsule_input_shell};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::{
+    STEAM_API_KEY_URL, STEAM_LOGIN_URL, STEAM_PRIVACY_URL, parse_steamid_input, validate_api_key,
+};
 use irori_ui::theme::UiColors;
 
 use crate::common::{capsule_input, segmented_pill, segmented_track, status_banner_card};
@@ -118,7 +117,9 @@ impl SteamSignInView {
         );
 
         let settings = irori_ui::models(cx).settings.read(cx).app.clone();
-        let detect_handle = backend(cx).spawn_blocking(move || detected_local_steamid(&settings));
+        let steam_port = crate::steam_library::steam_store(cx);
+        let detect_handle = backend(cx)
+            .spawn_blocking(move || steam_port.and_then(|s| s.detected_local_steamid(&settings)));
         let detect = cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(id)) = detect_handle.await else {
                 return;
@@ -192,7 +193,15 @@ impl SteamSignInView {
                 match outcome {
                     Ok(WindowOutcome::SignedIn(payload)) => {
                         this.web_window = WebWindow::Idle;
-                        match web_login_input(&payload) {
+                        match crate::steam_library::steam_store(cx)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!(t_args(
+                                    "manage.login.not_in_build",
+                                    &[("store", "Steam")],
+                                ))
+                            })
+                            .and_then(|s| s.web_login_input(&payload))
+                        {
                             Ok(input) => cx.emit(SteamSignedIn(input)),
                             Err(e) => this.error = Some(format!("{e:#}").into()),
                         }
@@ -235,8 +244,13 @@ impl SteamSignInView {
                 return;
             }
         };
+        let Some(steam) = crate::steam_library::steam_store(cx) else {
+            self.error = Some(t_args("manage.login.not_in_build", &[("store", "Steam")]));
+            cx.notify();
+            return;
+        };
         self.error = None;
-        cx.emit(SteamSignedIn(api_key_login_input(steamid, &key)));
+        cx.emit(SteamSignedIn(steam.api_key_login_input(steamid, &key)));
         cx.notify();
     }
 

@@ -375,19 +375,11 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_crate(root, "store-epic", "irori-epic")
             _write_crate(root, "store-gog", "irori-gog")
             _write_crate(root, "recomp", "irori-recomp-api")
-            _write_crate(
-                root,
-                "feature-game",
-                "irori-game",
-                '[dependencies]\nirori-epic = { path = "../store-epic" }\n',
-            )
-            _write(
-                root / FEATURE_STORE_DEPS_BASELINE_REL,
-                json.dumps({"crates/feature-game": ["irori-epic"]}),
-            )
+            _write_crate(root, "feature-game", "irori-game")
+            _write(root / FEATURE_STORE_DEPS_BASELINE_REL, "{}\n")
             self.assertEqual(check_repo(root), [])
 
-            # Adding a new store or protocol dep fails.
+            # Any store or protocol dep fails unconditionally, even if listed in the baseline.
             _write_crate(
                 root,
                 "feature-game",
@@ -397,13 +389,27 @@ class CheckArchitectureTests(unittest.TestCase):
                 'irori-gog = { path = "../store-gog" }\n'
                 'irori-recomp-api = { path = "../recomp" }\n',
             )
+            _write(
+                root / FEATURE_STORE_DEPS_BASELINE_REL,
+                json.dumps({"crates/feature-game": ["irori-epic"]}),
+            )
             joined = "\n".join(check_repo(root))
-            self.assertIn("introduces feature-to-store/protocol dependency (irori-gog, irori-recomp-api)", joined)
+            self.assertIn(
+                "introduces feature-to-store/protocol dependency (irori-epic, irori-gog, irori-recomp-api)",
+                joined,
+            )
+            self.assertIn(
+                "feature-to-store/protocol baseline must stay empty ({}); remove `crates/feature-game`",
+                joined,
+            )
 
-            # Removing the grandfathered dep requires cleaning the baseline.
+            # Removing the dep still fails until the baseline is cleared back to {}.
             _write_crate(root, "feature-game", "irori-game")
             joined = "\n".join(check_repo(root))
-            self.assertIn("`crates/feature-game` no longer depends on irori-epic", joined)
+            self.assertIn(
+                "feature-to-store/protocol baseline must stay empty ({}); remove `crates/feature-game`",
+                joined,
+            )
 
     def test_enforces_large_fn_ratchet(self) -> None:
         def _make_fn(name: str, body_lines: int) -> str:
@@ -596,7 +602,7 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertEqual(changed.get(VIEW_IO_BASELINE_REL), 2)
             self.assertEqual(changed.get(LINT_SUPPRESSIONS_BASELINE_REL), 1)
             self.assertEqual(changed.get(LARGE_FN_BASELINE_REL), 2)
-            self.assertEqual(changed.get(FEATURE_STORE_DEPS_BASELINE_REL), 1)
+            self.assertEqual(changed.get(FEATURE_STORE_DEPS_BASELINE_REL), 2)
             self.assertNotIn(SILENT_DISCARD_BASELINE_REL, changed)
 
             self.assertEqual(
@@ -613,7 +619,7 @@ class CheckArchitectureTests(unittest.TestCase):
             )
             self.assertEqual(
                 json.loads((root / FEATURE_STORE_DEPS_BASELINE_REL).read_text(encoding="utf-8")),
-                {"crates/feature-game": ["irori-epic"]},
+                {},
             )
             # Silent discard baseline stayed at 2 and brand_new.rs was NOT inserted.
             self.assertEqual(
@@ -654,7 +660,14 @@ class CheckArchitectureTests(unittest.TestCase):
                 '[package]\nname = "irori-game"\nversion = "0.1.0"\nedition = "2024"\n'
                 '\n[dependencies]\nirori-epic = { path = "../store-epic" }\n',
             )
-            self.assertEqual(tighten_baselines(root), {})
+            self.assertEqual(
+                tighten_baselines(root),
+                {FEATURE_STORE_DEPS_BASELINE_REL: 1},
+            )
+            self.assertEqual(
+                (root / FEATURE_STORE_DEPS_BASELINE_REL).read_text(encoding="utf-8"),
+                "{}\n",
+            )
             self.assertEqual(
                 (root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8"),
                 "{invalid json",

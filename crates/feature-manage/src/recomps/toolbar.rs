@@ -8,9 +8,9 @@ use gpui_kit::{
     AnyElement, App, Context, Div, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_recomp_api::CatalogEntry;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, SectionTitle};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::recomp::CatalogEntry;
 use irori_ui::theme::UiColors;
 
 use crate::common::{
@@ -524,8 +524,8 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
         .recomps_catalog_url
         .trim()
         .to_owned();
-    let is_default =
-        url.is_empty() || url.eq_ignore_ascii_case(irori_recomp_api::DEFAULT_CATALOG_URL);
+    let is_default = url.is_empty()
+        || url.eq_ignore_ascii_case(irori_ui::store_ports::recomp::DEFAULT_CATALOG_URL);
     let credit = is_default.then(|| {
         cap_btn_xs(
             "recomp-catalog-credit",

@@ -23,10 +23,12 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
     rems,
 };
-use irori_emulation::{RommConnectInput, RommError, RommPlatformConfig, RommStatusSnapshot};
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::models;
+use irori_ui::store_ports::emulation::{
+    RommConnectInput, RommError, RommPlatformConfig, RommStatusSnapshot,
+};
 use irori_ui::theme::UiColors;
 
 use crate::common::{backend_op, card, notify_error, notify_success};
@@ -327,7 +329,7 @@ impl RommDetailPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
         op: impl FnOnce(
-            std::sync::Arc<irori_emulation::EmulationStore>,
+            std::sync::Arc<dyn irori_ui::store_ports::emulation::EmulationPort>,
             &mut Context<Self>,
         ) -> irori_ui::BackendTask<anyhow::Result<T>>,
         on_done: impl FnOnce(&mut Self, anyhow::Result<T>, &mut Window, &mut Context<Self>) + 'static,

@@ -18,10 +18,10 @@ use gpui_kit::{
     div, rems,
 };
 use irori_core::Runner;
-use irori_steam::ClientLibraryMode;
 use irori_ui::components::{ModalShellSpec, Pill, PillTone, open_modal_shell};
 use irori_ui::i18n::t;
 use irori_ui::models;
+use irori_ui::store_ports::steam::ClientLibraryMode;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible};
 use irori_ui::theme::UiColors;
 

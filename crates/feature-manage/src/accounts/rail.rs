@@ -281,7 +281,7 @@ impl AccountsView {
 
     pub(super) fn render_wine_launcher_rail_row(
         &self,
-        status: &irori_launchers::LauncherStatus,
+        status: &irori_ui::store_ports::launchers::LauncherStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let kind = status.launcher;

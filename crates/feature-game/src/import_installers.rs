@@ -15,12 +15,12 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::{GameId, InstallRequest, Runner};
-use irori_gog::FoundInstaller;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, SectionCard, close_modal_button, inline_empty_state,
     modal_footer,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::gog::FoundInstaller;
 use irori_ui::style::max_h_scroll;
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};

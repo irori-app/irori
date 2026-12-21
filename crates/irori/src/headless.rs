@@ -132,34 +132,43 @@ pub fn run(args: &[String]) -> Result<i32> {
                 Box::pin(import_launcher(&backend, args[0].as_str())).await
             }
             "import-steam-collections" => {
-                let steam = crate::stores::STEAM
-                    .get()
-                    .cloned()
-                    .context("Steam store is not available")?;
-                let s = Box::pin(crate::steam_collections::import(&backend, &steam, false)).await?;
-                if !s.known {
-                    println!("No readable Steam collections were found on this computer.");
-                } else if s.favourites_added + s.collections_added + s.collections_extended == 0 {
-                    println!("Already up to date.");
-                } else {
-                    println!(
-                        "Imported {} favourites, {} new collections, {} updated collections",
-                        s.favourites_added, s.collections_added, s.collections_extended
-                    );
+                #[cfg(feature = "store-steam")]
+                {
+                    let steam = crate::stores::STEAM
+                        .get()
+                        .cloned()
+                        .context("Steam store is not available")?;
+                    let s =
+                        Box::pin(crate::steam_collections::import(&backend, &steam, false)).await?;
+                    if !s.known {
+                        println!("No readable Steam collections were found on this computer.");
+                    } else if s.favourites_added + s.collections_added + s.collections_extended == 0
+                    {
+                        println!("Already up to date.");
+                    } else {
+                        println!(
+                            "Imported {} favourites, {} new collections, {} updated collections",
+                            s.favourites_added, s.collections_added, s.collections_extended
+                        );
+                    }
+                    if s.collections_skipped > 0 {
+                        println!(
+                            "Skipped {} collections whose names are used by smart categories",
+                            s.collections_skipped
+                        );
+                    }
+                    if s.unlisted_favourites > 0 {
+                        println!(
+                            "{} Steam favourites are not currently in Irori's library",
+                            s.unlisted_favourites
+                        );
+                    }
+                    Ok(0)
                 }
-                if s.collections_skipped > 0 {
-                    println!(
-                        "Skipped {} collections whose names are used by smart categories",
-                        s.collections_skipped
-                    );
+                #[cfg(not(feature = "store-steam"))]
+                {
+                    bail!("Steam store is not compiled in this build")
                 }
-                if s.unlisted_favourites > 0 {
-                    println!(
-                        "{} Steam favourites are not currently in Irori's library",
-                        s.unlisted_favourites
-                    );
-                }
-                Ok(0)
             }
             "refresh" => {
                 Box::pin(backend.refresh_all(false)).await;
@@ -404,11 +413,13 @@ async fn import_heroic(backend: &Backend) -> Result<i32> {
 async fn import_launcher(backend: &Backend, cmd: &str) -> Result<i32> {
     let sideload = crate::stores::SIDELOAD.get().cloned();
     let (launcher, s) = match cmd {
-        "import-lutris" => (
-            "Lutris",
-            crate::lutris::import(backend, sideload, crate::stores::EMULATION.get().cloned())
-                .await?,
-        ),
+        "import-lutris" => ("Lutris", {
+            #[cfg(feature = "store-emulation")]
+            let emu = crate::stores::EMULATION.get().cloned();
+            #[cfg(not(feature = "store-emulation"))]
+            let emu = None;
+            crate::lutris::import(backend, sideload, emu).await?
+        }),
         "import-bottles" => (
             "Bottles",
             crate::lutris::import_bottles(backend, sideload).await?,
@@ -533,6 +544,7 @@ async fn playtime(backend: &Backend, args: &[String]) -> Result<i32> {
         rec.total_minutes,
         rec.last_played.as_deref().unwrap_or("never")
     );
+    #[cfg(feature = "store-gog")]
     if id.runner == Runner::Gog
         && let Some(gog) = crate::stores::GOG.get()
     {

@@ -11,15 +11,12 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use irori_core::process::CancellationToken;
-use irori_core::{GameId, Runner, Store as _};
+use irori_core::{GameId, Runner};
 use irori_services::InstallerFailure;
-use irori_sideload::SideloadPlatform;
-use irori_sideload::scan::{
-    DetectionOutcome, InstalledCandidate, PrefixSnapshot, detect_installed_executables,
-};
 use irori_ui::backend;
 use irori_ui::components::PillTone;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::sideload::{DetectionOutcome, InstalledCandidate, SideloadPlatform};
 
 use crate::dialogs::{CapsuleBtnExt as _, ghost_btn, muted_xs, outline_btn, pick_path, text};
 
@@ -95,9 +92,10 @@ impl SideloadDialog {
             let log_file =
                 (!app_s.disable_logs).then(|| irori_core::Paths::get().operation_log_file(&id));
             let snap_prefix = prefix.clone();
+            let snap_store = store.clone();
             let snapshot = b
                 .spawn_blocking(move || {
-                    PrefixSnapshot::capture(&snap_prefix, extra_snap.as_deref())
+                    snap_store.capture_prefix_snapshot(&snap_prefix, extra_snap.as_deref())
                 })
                 .await?;
             Ok((id, created, prefix, log_file, Arc::new(snapshot)))
@@ -174,15 +172,23 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (title, info) = (text(&self.title, cx), run_info.clone());
+        let (title, info, store) = (
+            text(&self.title, cx),
+            run_info.clone(),
+            crate::sideload_store(cx),
+        );
         let scan = backend(cx).spawn_blocking(move || {
-            let outcome = detect_installed_executables(
-                &info.prefix,
-                &title,
-                &info.installer,
-                info.extra_dir.as_deref(),
-                &info.snapshot,
-            );
+            let outcome = store
+                .map(|s| {
+                    s.detect_installed_executables(
+                        &info.prefix,
+                        &title,
+                        &info.installer,
+                        info.extra_dir.as_deref(),
+                        &info.snapshot,
+                    )
+                })
+                .unwrap_or(DetectionOutcome::None);
             (outcome, info.log_file.as_deref().is_some_and(Path::is_file))
         });
         let task = irori_ui::run(cx, async move { Ok(scan.await?) });

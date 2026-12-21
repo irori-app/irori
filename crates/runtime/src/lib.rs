@@ -39,6 +39,7 @@ pub mod runtimes;
 pub mod sandbox;
 pub mod setup;
 pub mod sikarugir;
+pub mod steam_launch_options;
 pub mod steam_tools;
 pub mod sysinfo;
 pub mod tools;

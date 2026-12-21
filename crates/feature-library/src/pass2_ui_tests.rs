@@ -728,8 +728,8 @@ fn sideload_modal_artwork_bios_prefix_controls_and_clamping(cx: &mut TestAppCont
         .expect("emu init");
 
     cx.update(|cx| {
-        crate::install_sideload_store(sideload_store.clone(), cx);
-        crate::install_emulation_store(emu_store.clone(), cx);
+        crate::install_sideload_store(crate::test_ports::sideload_port(sideload_store.clone()), cx);
+        crate::install_emulation_store(crate::test_ports::emulation_port(emu_store.clone()), cx);
     });
     enable_reduce_motion(cx);
 

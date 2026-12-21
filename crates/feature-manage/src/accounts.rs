@@ -84,7 +84,7 @@ pub struct AccountsView {
     logging_out: BTreeSet<(Runner, String)>,
     disconnecting: BTreeSet<Runner>,
     steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
-    steam_bottles: Vec<irori_steam::DetectedBottle>,
+    steam_bottles: Vec<irori_ui::store_ports::steam::DetectedBottle>,
     steam_bottle_creating: bool,
     steam_bottle_opening: bool,
     steam_bottle_killing: bool,
@@ -97,7 +97,7 @@ pub struct AccountsView {
     steam_flags_open: bool,
     xbox_market: Entity<InputState>,
     #[cfg(target_os = "linux")]
-    xbox_live: irori_launchers::XboxAccountStatus,
+    xbox_live: irori_ui::store_ports::launchers::XboxAccountStatus,
     #[cfg(target_os = "linux")]
     xbox_live_signing_out: bool,
     _subscriptions: Vec<Subscription>,
@@ -229,7 +229,7 @@ impl AccountsView {
             steam_flags_open: false,
             xbox_market,
             #[cfg(target_os = "linux")]
-            xbox_live: irori_launchers::XboxAccountStatus::default(),
+            xbox_live: irori_ui::store_ports::launchers::XboxAccountStatus::default(),
             #[cfg(target_os = "linux")]
             xbox_live_signing_out: false,
             _subscriptions: subscriptions,
@@ -248,7 +248,7 @@ impl AccountsView {
 
     pub(crate) fn select_wine_launcher(
         &mut self,
-        launcher: irori_launchers::LauncherKind,
+        launcher: irori_ui::store_ports::launchers::LauncherKind,
         cx: &mut Context<Self>,
     ) {
         self.select_source(SourceSelection::WineLauncher(launcher), cx);
@@ -325,7 +325,7 @@ impl Render for AccountsView {
             }
         }
 
-        let wine_statuses: Vec<irori_launchers::LauncherStatus> = self
+        let wine_statuses: Vec<irori_ui::store_ports::launchers::LauncherStatus> = self
             .launchers
             .as_ref()
             .map(|l| l.read(cx).statuses().to_vec())

@@ -20,9 +20,9 @@ use irori_core::process::CancellationToken;
 use irori_core::{
     GameId, GameInfo, InstallPlatform, OpContext, Outcome, Paths, Runner, StatusKind,
 };
-use irori_epic::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::epic::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 

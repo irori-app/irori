@@ -50,7 +50,7 @@ use std::sync::Arc;
 
 use gpui_kit::{App, Global, KeyBinding, Window};
 use irori_core::GameId;
-use irori_sideload::SideloadStore;
+use irori_ui::store_ports::sideload::SideloadPort;
 
 pub use commands::{GameCommand, GameState};
 pub use dialogs::categories::{export_categories, import_categories, open_categories_dialog};
@@ -215,26 +215,25 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-struct SideloadHandle(Arc<SideloadStore>);
-impl Global for SideloadHandle {}
-
-pub fn install_sideload_store(store: Arc<SideloadStore>, cx: &mut App) {
-    cx.set_global(SideloadHandle(store));
+pub fn install_sideload_store(store: Arc<dyn SideloadPort>, cx: &mut App) {
+    irori_ui::store_ports::install_sideload_port(Some(store), cx);
 }
 
-pub(crate) fn sideload_store(cx: &App) -> Option<Arc<SideloadStore>> {
-    cx.try_global::<SideloadHandle>().map(|h| h.0.clone())
+pub(crate) fn sideload_store(cx: &App) -> Option<Arc<dyn SideloadPort>> {
+    irori_ui::store_ports::sideload_port(cx)
 }
 
-struct EmulationHandle(Arc<irori_emulation::EmulationStore>);
-impl Global for EmulationHandle {}
-
-pub fn install_emulation_store(store: Arc<irori_emulation::EmulationStore>, cx: &mut App) {
-    cx.set_global(EmulationHandle(store));
+pub fn install_emulation_store(
+    store: Arc<dyn irori_ui::store_ports::emulation::EmulationPort>,
+    cx: &mut App,
+) {
+    irori_ui::store_ports::install_emulation_port(Some(store), cx);
 }
 
-pub(crate) fn emulation_store(cx: &App) -> Option<Arc<irori_emulation::EmulationStore>> {
-    cx.try_global::<EmulationHandle>().map(|h| h.0.clone())
+pub(crate) fn emulation_store(
+    cx: &App,
+) -> Option<Arc<dyn irori_ui::store_ports::emulation::EmulationPort>> {
+    irori_ui::store_ports::emulation_port(cx)
 }
 
 fn read_filter<T>(cx: &App, f: impl FnOnce(&ViewFilter) -> T) -> Option<T> {
@@ -533,5 +532,7 @@ pub(crate) fn notify_error(
 
 #[cfg(test)]
 mod pass2_ui_tests;
+#[cfg(test)]
+mod test_ports;
 #[cfg(test)]
 mod ui_tests;

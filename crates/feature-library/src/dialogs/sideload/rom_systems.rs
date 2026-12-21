@@ -43,7 +43,10 @@ pub(crate) fn rom_system_items() -> SearchableVec<RomSystemItem> {
 }
 
 /// Detect which emulated system a picked file or folder belongs to. Blocking; call off UI thread.
-pub(super) fn detect_emulated_path(path: &Path) -> Option<&'static irori_engines::System> {
+pub(super) fn detect_emulated_path(
+    path: &Path,
+    emulation: Option<&std::sync::Arc<dyn irori_ui::store_ports::emulation::EmulationPort>>,
+) -> Option<&'static irori_engines::System> {
     if std::fs::metadata(path).ok()?.is_dir() {
         for sys in irori_engines::systems::all() {
             if sys
@@ -55,7 +58,10 @@ pub(super) fn detect_emulated_path(path: &Path) -> Option<&'static irori_engines
                 return Some(sys);
             }
         }
-        return irori_emulation::dos_program(path).and_then(|_| irori_engines::systems::get("dos"));
+        return emulation
+            .is_some_and(|e| e.has_dos_program(path))
+            .then(|| irori_engines::systems::get("dos"))
+            .flatten();
     }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     const NON_ROM: &[&str] = &[

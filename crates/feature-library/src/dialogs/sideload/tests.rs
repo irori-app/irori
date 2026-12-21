@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use irori_core::{EnvVar, GameInfo, GameMode, GameOverrides, Runner};
-use irori_sideload::{SideloadApp, SideloadPlatform};
+use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
 
 use super::helpers::*;
 use super::openers::{dropped_app, rom_as_app};
@@ -134,7 +134,7 @@ fn save_modes() {
 
 #[test]
 fn a_dropped_file_fills_in_the_form() {
-    use irori_sideload::scan::{FoundGame, FoundKind};
+    use irori_ui::store_ports::sideload::{FoundGame, FoundKind};
     let rom = dropped_app(Path::new("/roms/Super_Mario.sfc"), None);
     assert_eq!(rom.title, "Super Mario");
     assert_eq!(

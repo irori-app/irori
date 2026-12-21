@@ -2,7 +2,6 @@
 //! for the online Art Picker dialog.
 
 use gpui_kit::SharedString;
-use irori_emulation::launchbox::LaunchBoxGame;
 use irori_extras::gamedb::GameDbGame;
 use irori_extras::igdb::{IgdbGame, ImageSize, image_url};
 use irori_extras::lutris::LutrisGame;
@@ -10,6 +9,7 @@ use irori_extras::steamgrid::{ImageFilter, SgdbGame, SgdbImage};
 use irori_extras::vndb::VndbNovel;
 use irori_extras::wiki::SteamArtMatch;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::emulation::LaunchBoxGame;
 
 /// Which artwork to pick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

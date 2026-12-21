@@ -13,15 +13,15 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Global, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task,
     Window, div,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{OpContext, Outcome};
-use irori_epic::{EosOverlayStatus, EpicStore};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
+use irori_ui::store_ports::epic::{EGL2_DATA_DIR, EosOverlayStatus, EpicToolsPort};
 use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
@@ -31,19 +31,15 @@ use crate::common::{capsule_input, card, notify_error, notify_success};
 use super::model::{StatusTone, status_pill};
 use super::widgets::card_title;
 
-struct EpicHandle(Option<Arc<EpicStore>>);
-
-impl Global for EpicHandle {}
-
-/// Give the management feature the concrete Epic store, enabling EOS overlay
-/// and Epic Games Launcher (EGL) sync cards inside Stores -> Epic Games.
-pub fn install_epic_store(epic: Option<Arc<EpicStore>>, cx: &mut App) {
-    cx.set_global(EpicHandle(epic));
+/// Give the management feature the Epic tools port, enabling EOS overlay and
+/// Epic Games Launcher (EGL) sync cards inside Stores -> Epic Games.
+pub fn install_epic_store(epic: Option<Arc<dyn EpicToolsPort>>, cx: &mut App) {
+    irori_ui::store_ports::install_epic_port(epic, cx);
 }
 
-/// The Epic store handle, when the shell installed it.
-pub(super) fn epic_store(cx: &App) -> Option<Arc<EpicStore>> {
-    cx.try_global::<EpicHandle>().and_then(|h| h.0.clone())
+/// The Epic tools port, when the shell installed it.
+pub(super) fn epic_store(cx: &App) -> Option<Arc<dyn EpicToolsPort>> {
+    irori_ui::store_ports::epic_port(cx)
 }
 
 /// A running overlay operation.
@@ -132,7 +128,7 @@ impl SharedPercent {
 
 /// EOS overlay card rendered inside Stores -> Epic Games.
 pub(super) struct EosOverlayPanel {
-    epic: Arc<EpicStore>,
+    epic: Arc<dyn EpicToolsPort>,
     status: Option<EosOverlayStatus>,
     latest: Option<String>,
     checking: bool,
@@ -143,7 +139,11 @@ pub(super) struct EosOverlayPanel {
 }
 
 impl EosOverlayPanel {
-    pub(super) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        epic: Arc<dyn EpicToolsPort>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut this = Self {
             epic,
             status: None,
@@ -432,7 +432,7 @@ fn windows_egl_dir() -> Option<PathBuf> {
         return None;
     }
     let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(local).join(irori_epic::EGL2_DATA_DIR))
+    Some(PathBuf::from(local).join(EGL2_DATA_DIR))
 }
 
 fn egl_path_hint() -> SharedString {
@@ -454,7 +454,7 @@ pub(crate) fn egl_prefix_from_text(text: &str) -> Result<PathBuf, String> {
 
 /// Epic Games Launcher (EGL) sync card rendered inside Stores -> Epic Games.
 pub(super) struct EglSyncPanel {
-    epic: Arc<EpicStore>,
+    epic: Arc<dyn EpicToolsPort>,
     input: Entity<InputState>,
     busy: bool,
     error: Option<SharedString>,
@@ -463,7 +463,11 @@ pub(super) struct EglSyncPanel {
 }
 
 impl EglSyncPanel {
-    pub(super) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        epic: Arc<dyn EpicToolsPort>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let linked = backend(cx).settings.app().egs_linked_path.clone();
         let input = cx.new(|cx| {
             InputState::new(window, cx)

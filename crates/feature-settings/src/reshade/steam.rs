@@ -6,14 +6,14 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_reshade::Manifest;
-use irori_steam::{LaunchOptionsState, SteamRunning, SteamStore};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::{LaunchOptionsState, SteamPort, SteamRunning};
 
 use super::ReshadePanel;
 use crate::graphics_mods::spawn_task;
 
 pub(super) struct SteamLine {
-    pub(super) store: Arc<SteamStore>,
+    pub(super) store: Arc<dyn SteamPort>,
     pub(super) state: Option<LaunchOptionsState>,
     pub(super) removed: Vec<String>,
     pub(super) follow: bool,
@@ -21,7 +21,7 @@ pub(super) struct SteamLine {
 }
 
 impl SteamLine {
-    pub(super) fn new(store: Arc<SteamStore>) -> Self {
+    pub(super) fn new(store: Arc<dyn SteamPort>) -> Self {
         Self {
             store,
             state: None,
@@ -48,7 +48,11 @@ pub(super) fn wanted_line(
         .copied()
         .chain(removed.iter().map(String::as_str))
         .collect();
-    let next = irori_steam::with_dll_overrides(line, if on { &ours } else { &[] }, &unset);
+    let next = irori_runtime::steam_launch_options::with_dll_overrides(
+        line,
+        if on { &ours } else { &[] },
+        &unset,
+    );
     (next != line.trim()).then(|| (!next.is_empty()).then_some(next))
 }
 

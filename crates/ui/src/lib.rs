@@ -53,6 +53,7 @@ pub mod save_conflict;
 pub mod settings_transfer;
 pub mod state;
 pub mod steam_switch_problem;
+pub mod store_ports;
 pub mod style;
 pub mod surface;
 pub mod system_notify;

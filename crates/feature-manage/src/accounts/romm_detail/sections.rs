@@ -15,10 +15,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
-use irori_emulation::{RommPlatformConfig, RommStatusSnapshot};
 use irori_engines::systems::{self, System};
 use irori_ui::components::{CapsuleBtn, Pill, RowClickFn, StoreLogo, divided_stack};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::emulation::{RommPlatformConfig, RommStatusSnapshot};
 use irori_ui::style::{ICON_CONTRAST, legible};
 use irori_ui::surface::hairline_color;
 use irori_ui::theme::UiColors;

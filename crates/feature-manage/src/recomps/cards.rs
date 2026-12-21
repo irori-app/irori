@@ -10,10 +10,10 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
     linear_color_stop, linear_gradient, rems, rgb, rgba,
 };
-use irori_recomp::DetectedCopy;
-use irori_recomp_api::CatalogEntry;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::recomp::CatalogEntry;
+use irori_ui::store_ports::recomp::DetectedCopy;
 use irori_ui::theme::UiColors;
 
 use crate::common::{muted_xs, row_between, title_sm, wrapped_tooltip};

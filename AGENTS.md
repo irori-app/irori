@@ -57,9 +57,11 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
    `crates/feature-{library,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
    helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay strictly
-   independent and must not add new `crates/store-*` or protocol deps (`check_architecture.py`
-   ratchets `.github/scripts/feature_store_deps_baseline.json`); cross-feature flows use
-   `irori_ui::{gamepad,hooks}` and events.
+   independent and have zero `crates/store-*` or protocol deps (enforced at zero by
+   `check_architecture.py` via `.github/scripts/feature_store_deps_baseline.json`); store-specific
+   UI flows use narrow capability ports in `crates/ui/src/store_ports/` wired in
+   `crates/irori/src/store_ports/`, and cross-feature flows use `irori_ui::{gamepad,hooks}` and
+   events.
 
 Always-on rules:
 

@@ -186,9 +186,11 @@ fn clear_caches_for_tray(cx: &mut App) {
     irori_ui::models::clear_volatile_caches(cx);
     irori_settings::clear_winetricks_cache();
     irori_ui::backend(cx).clear_volatile_caches();
+    #[cfg(feature = "store-steam")]
     if let Some(steam) = crate::stores::STEAM.get() {
         steam.clear_details_cache();
     }
+    #[cfg(feature = "store-recomp")]
     if let Some(recomp) = crate::stores::RECOMP.get() {
         recomp.clear_catalog_cache();
     }

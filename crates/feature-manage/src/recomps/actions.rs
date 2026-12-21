@@ -7,15 +7,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
-use gpui_kit::{
-    AnyElement, App, ElementId, Global, Hsla, IntoElement, SharedString, Styled as _, Window,
-};
+use gpui_kit::{AnyElement, App, ElementId, Hsla, IntoElement, SharedString, Styled as _, Window};
 use irori_core::settings::{RecompLayout, RecompSortPref};
 use irori_core::{GameId, HostPlatform, Runner};
-use irori_recomp::{DetectedCopy, RecompStore};
-use irori_recomp_api::CatalogEntry;
 use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::recomp::{CatalogEntry, DetectedCopy, FileMode, RecompPort};
 use irori_ui::style::{ICON_CONTRAST, MenuItemTone, danger_menu_item, legible, styled_menu_item};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate, web_url};
@@ -25,16 +22,13 @@ use crate::common::{backend_op, muted_xs, notify_error, notify_success};
 use super::detail::open_detail_dialog;
 use super::query::GroupState;
 
-struct RecompHandle(Arc<RecompStore>);
-impl Global for RecompHandle {}
-
-/// Give the management screens the concrete [`RecompStore`] handle.
-pub fn install_recomp_store(store: Arc<RecompStore>, cx: &mut App) {
-    cx.set_global(RecompHandle(store));
+/// Give the management screens the [`RecompPort`] handle.
+pub fn install_recomp_store(store: Arc<dyn RecompPort>, cx: &mut App) {
+    irori_ui::store_ports::install_recomp_port(Some(store), cx);
 }
 
-pub(crate) fn recomp_store(cx: &App) -> Option<Arc<RecompStore>> {
-    cx.try_global::<RecompHandle>().map(|h| h.0.clone())
+pub(crate) fn recomp_store(cx: &App) -> Option<Arc<dyn RecompPort>> {
+    irori_ui::store_ports::recomp_port(cx)
 }
 
 pub(crate) type RecompSort = RecompSortPref;
@@ -250,10 +244,7 @@ pub(crate) fn inline_fav_button(
 
 fn entry_needs_copy(entry: &CatalogEntry) -> bool {
     entry.requirement_text().is_some()
-        || !matches!(
-            entry.file_mode(),
-            irori_recomp_api::FileMode::None | irori_recomp_api::FileMode::Unknown
-        )
+        || !matches!(entry.file_mode(), FileMode::None | FileMode::Unknown)
 }
 
 pub(crate) fn status_indicator(

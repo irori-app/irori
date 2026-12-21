@@ -172,7 +172,7 @@ struct StoresTabRequest {
     tab: StoresTab,
     game: Option<GameId>,
     runner: Option<Runner>,
-    launcher: Option<irori_launchers::LauncherKind>,
+    launcher: Option<irori_ui::store_ports::launchers::LauncherKind>,
     deals_wishlist: bool,
 }
 
@@ -243,7 +243,7 @@ pub fn request_store_runner(runner: Runner, cx: &mut gpui_kit::App) {
 /// Open `Stores > Stores` pre-selected on a PC launcher (`Battle.net`, `EA app`,
 /// `Ubisoft Connect`, or `Rockstar Games`).
 pub(crate) fn request_store_launcher(
-    launcher: irori_launchers::LauncherKind,
+    launcher: irori_ui::store_ports::launchers::LauncherKind,
     cx: &mut gpui_kit::App,
 ) {
     post_tab_request(

@@ -23,7 +23,7 @@ fn search_outcomes() {
 
 #[test]
 fn launchbox_boxes_are_captioned_by_region() {
-    use irori_emulation::launchbox::BoxArt;
+    use irori_extras::launchbox::BoxArt;
     crate::i18n::register();
     let art = |file: &str, region: Option<&str>, reconstructed| BoxArt {
         file: file.into(),
@@ -252,8 +252,8 @@ fn ellipsize_caption_caps_long_labels_without_clipping_short_ones() {
 
 #[test]
 fn gamedb_lutris_and_launchbox_supply_expected_art_kinds() {
-    use irori_emulation::launchbox::BoxArt;
     use irori_extras::gamedb::GameDbGame;
+    use irori_extras::launchbox::BoxArt;
     use irori_extras::lutris::LutrisGame;
 
     let gdb = GameDbGame {

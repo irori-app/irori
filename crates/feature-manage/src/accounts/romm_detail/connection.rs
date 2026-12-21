@@ -11,9 +11,9 @@ use gpui_kit::{
     AnyElement, App, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
-use irori_emulation::RommStatusSnapshot;
 use irori_ui::components::{CapsuleBtn, Pill, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::emulation::RommStatusSnapshot;
 use irori_ui::surface::hairline_color;
 use irori_ui::theme::UiColors;
 

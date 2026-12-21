@@ -16,9 +16,9 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
-use irori_sideload::SideloadPlatform;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::sideload::SideloadPlatform;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::{hairline_strong, icon_halo};
 use irori_ui::theme::UiColors;
@@ -152,9 +152,10 @@ impl SideloadDialog {
             return;
         }
         let path = PathBuf::from(&raw);
+        let emulation = crate::emulation_store(cx);
         let task = cx
             .background_executor()
-            .spawn(async move { detect_emulated_path(&path) });
+            .spawn(async move { detect_emulated_path(&path, emulation.as_ref()) });
         self.s._detect_rom_task = Some(cx.spawn_in(window, async move |this, cx| {
             let detected = task.await;
             let _ = this.update_in(cx, |this, w, cx| {
@@ -176,9 +177,11 @@ impl SideloadDialog {
                     && text(&this.title, cx).is_empty()
                     && let Some(stem) = Path::new(&raw).file_stem().and_then(|s| s.to_str())
                 {
-                    let parsed = irori_emulation::parse_name(stem);
-                    if !parsed.title.is_empty() {
-                        set_input(&this.title, parsed.title, w, cx);
+                    let parsed_title = crate::emulation_store(cx)
+                        .map(|e| e.parse_rom_title(stem))
+                        .unwrap_or_else(|| stem.to_string());
+                    if !parsed_title.is_empty() {
+                        set_input(&this.title, parsed_title, w, cx);
                         this.schedule_auto_match(w, cx);
                         changed = true;
                     }

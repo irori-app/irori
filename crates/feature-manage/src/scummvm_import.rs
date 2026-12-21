@@ -26,11 +26,11 @@ use gpui_kit::{
     ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
     Window, div, rems, size,
 };
-use irori_emulation::ScummvmUpsertReport;
 use irori_extras::scummvm_import::ScummvmPlan;
 use irori_ui::components::{ModalShellSpec, PillTone, capsule_input_shell, open_modal_shell};
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
+use irori_ui::store_ports::emulation::ScummvmUpsertReport;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, visible_size};
 use irori_ui::surface::{hover_wash, surface_box};
 use irori_ui::theme::UiColors;

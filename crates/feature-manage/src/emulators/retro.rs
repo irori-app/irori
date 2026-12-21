@@ -20,12 +20,12 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Subscription, Window,
 };
 use irori_core::Runner;
-use irori_emulation::retro::{self, EmulatorSignIn};
 use irori_engines::cheevos;
 use irori_engines::{Host, systems};
 use irori_services::EngineStatus;
 use irori_ui::components::PillTone;
 use irori_ui::i18n::{LanguageStamp, t, t_args};
+use irori_ui::store_ports::emulation::{EmulatorSignIn, RETRO_SLOT};
 use irori_ui::{backend, models};
 
 use super::open;
@@ -142,7 +142,7 @@ fn current_account(cx: &App) -> Option<String> {
         .store(Runner::Emulation)?
         .accounts()
         .into_iter()
-        .find(|a| a.slot == retro::SLOT)
+        .find(|a| a.slot == RETRO_SLOT)
         .map(|a| a.display_name)
 }
 
@@ -269,11 +269,13 @@ impl RetroView {
         self.error = None;
         cx.notify();
         let b = backend(cx);
+        let emu = crate::emulation_store(cx);
         let task = irori_ui::run(cx, async move {
+            let emu = emu.ok_or_else(|| anyhow::anyhow!("the ROM library is not available"))?;
             let store = b
                 .store(Runner::Emulation)
                 .ok_or_else(|| anyhow::anyhow!("the ROM library is not available"))?;
-            store.login(&retro::login_input(&username, &key)).await
+            store.login(&emu.retro_login_input(&username, &key)).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -358,8 +360,11 @@ impl RetroView {
         let options = cheevos::SignInOptions {
             suppress_osd: self.suppress_osd,
         };
+        let emu = crate::emulation_store(cx);
         let task = irori_ui::run(cx, async move {
-            retro::sign_in_emulators_with_options(&username, &password, hardcore, options).await
+            let emu = emu.ok_or_else(|| anyhow::anyhow!("the ROM library is not available"))?;
+            emu.retro_sign_in_emulators(&username, &password, hardcore, options)
+                .await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

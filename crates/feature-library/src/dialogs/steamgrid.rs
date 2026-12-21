@@ -20,7 +20,6 @@ use gpui_kit::{
     UniformListScrollHandle, Window,
 };
 use irori_core::{GameId, Runner};
-use irori_emulation::launchbox::LaunchBoxGame;
 use irori_extras::gamedb::GameDbGame;
 use irori_extras::igdb::IgdbGame;
 use irori_extras::lutris::LutrisGame;
@@ -32,6 +31,7 @@ use irori_extras::wiki::SteamArtMatch;
 use irori_ui::art_picker::{ArtSlot, OnPicked};
 use irori_ui::components::clamped_modal_width;
 use irori_ui::i18n::t;
+use irori_ui::store_ports::emulation::LaunchBoxGame;
 use irori_ui::{backend, models};
 
 #[cfg(test)]

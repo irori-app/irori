@@ -28,11 +28,10 @@ use gpui_kit::{
     Styled as _, StyledImage as _, Subscription, Window, div, px, rems, size,
 };
 use irori_core::GameId;
-use irori_emulation::RomEntry;
-use irori_sideload::scan::{FoundGame, FoundKind};
-use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::components::{art_img, close_modal_button, modal_footer, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::emulation::RomEntry;
+use irori_ui::store_ports::sideload::{FoundGame, FoundKind, SideloadApp, SideloadPlatform};
 use irori_ui::theme::UiColors;
 
 use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
@@ -672,22 +671,19 @@ fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let scan = cx.update(|_, cx| {
-                let (folder, emulation) = (folder.clone(), crate::emulation_store(cx));
+                let (folder, sideload, emulation) = (
+                    folder.clone(),
+                    crate::sideload_store(cx),
+                    crate::emulation_store(cx),
+                );
                 let scan = irori_ui::backend(cx).spawn_blocking(move || {
-                    let pc = irori_sideload::scan::scan_folder(&folder);
+                    let pc = sideload
+                        .as_ref()
+                        .map(|s| s.scan_folder(&folder))
+                        .unwrap_or_default();
                     let (roms, unrecognized) = emulation
                         .as_ref()
-                        .map(|e| {
-                            let (entries, unrecognized) = e.scan_folder_preview_report(&folder);
-                            let preview = entries
-                                .into_iter()
-                                .map(|entry| {
-                                    let cover = e.preview_cover(&entry);
-                                    (entry, cover)
-                                })
-                                .collect::<Vec<_>>();
-                            (preview, unrecognized)
-                        })
+                        .map(|e| e.scan_folder_preview_report(&folder))
                         .unwrap_or_default();
                     (pc, roms, unrecognized)
                 });

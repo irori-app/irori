@@ -39,6 +39,7 @@ mod routing;
 mod shell;
 mod sidebar;
 mod steam_collections;
+mod store_ports;
 mod stores;
 mod strings;
 mod title_bar;
@@ -294,11 +295,7 @@ fn main() -> Result<()> {
         let prefs = backend.settings.app().ui.clone();
         irori_ui::theme::apply(&prefs, None, cx);
 
-        launcher_sync::start(backend.clone());
-        deals_alerts::start(backend.clone());
-        if let Some(steam) = stores::STEAM.get() {
-            steam_collections::start_auto_sync(backend.clone(), steam.clone());
-        }
+        start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));
         #[cfg(unix)]
         {
@@ -403,33 +400,24 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn install_feature_store_handles(cx: &mut gpui_kit::App) {
-    let epic = stores::EPIC.get().map(|epic| epic.main());
-    irori_manage::install_epic_store(epic.clone(), cx);
-    irori_settings::install_store_handles(stores::STEAM.get().cloned(), cx);
-    irori_game::install_store_handles(epic, stores::GOG.get().cloned(), cx);
+fn start_background_services(backend: &Backend) {
+    launcher_sync::start(backend.clone());
+    deals_alerts::start(backend.clone());
+    #[cfg(feature = "store-steam")]
     if let Some(steam) = stores::STEAM.get() {
-        irori_manage::install_steam_store(steam.clone(), cx);
-        irori_manage::install_steam_library_store(steam.clone(), cx);
+        steam_collections::start_auto_sync(backend.clone(), steam.clone());
     }
+}
+
+fn install_feature_store_handles(cx: &mut gpui_kit::App) {
+    store_ports::install(cx);
     #[cfg(all(target_os = "linux", feature = "store-xbox"))]
     if let Some(xbox) = stores::XBOX.get() {
         irori_manage::install_xbox_store(stores::xbox_account_store(xbox.clone()), cx);
     }
-    if let Some(recomp) = stores::RECOMP.get() {
-        irori_manage::install_recomp_store(recomp.clone(), cx);
-        irori_game::install_recomp_store(recomp.clone(), cx);
-    }
-    if let Some(sideload) = stores::SIDELOAD.get() {
-        irori_library::install_sideload_store(sideload.clone(), cx);
-        if let Some(launchers) = stores::LAUNCHERS.get() {
-            irori_manage::install_launchers_store(launchers.clone(), cx);
-        }
-        if let Some(emulation) = stores::EMULATION.get() {
-            irori_library::install_emulation_store(emulation.clone(), cx);
-            irori_manage::install_emulation_store(emulation.clone(), cx);
-            irori_settings::install_emulation_store(stores::launchbox_store(emulation.clone()), cx);
-        }
+    #[cfg(feature = "store-emulation")]
+    if let Some(emulation) = stores::EMULATION.get() {
+        irori_settings::install_emulation_store(stores::launchbox_store(emulation.clone()), cx);
     }
 }
 

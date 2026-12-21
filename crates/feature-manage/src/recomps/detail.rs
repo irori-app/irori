@@ -13,13 +13,13 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, Runner};
-use irori_recomp::DetectedCopy;
-use irori_recomp_api::CatalogEntry;
 use irori_ui::art::art_store;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, modal_footer, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::recomp::CatalogEntry;
+use irori_ui::store_ports::recomp::DetectedCopy;
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{icon_halo, surface_inset};
 use irori_ui::theme::UiColors;
@@ -406,9 +406,8 @@ impl RecompDetailDialog {
         let c = UiColors::of(cx);
         let needs_text = entry.requirement_text().map(str::to_owned);
         let note_text = entry
-            .boot
-            .as_ref()
-            .and_then(|b| b.player_note.as_deref())
+            .player_note
+            .as_deref()
             .filter(|s| !s.trim().is_empty());
         let append_note = |mut tip: String| {
             if let Some(note) = note_text {

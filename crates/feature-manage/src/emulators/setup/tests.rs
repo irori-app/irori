@@ -1,5 +1,5 @@
 use irori_core::AppSettings;
-use irori_emulation::FolderScanSummary;
+use irori_ui::store_ports::emulation::FolderScanSummary;
 
 use super::*;
 

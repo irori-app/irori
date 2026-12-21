@@ -16,9 +16,9 @@ use gpui_kit::{
 use irori_core::{
     AppSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, Runner, WineInstallation,
 };
-use irori_steam::DetectedBottle;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::steam::DetectedBottle;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
@@ -65,7 +65,7 @@ fn runtime_badge_for(kind: MacSteamBottleKind, wine_bin: Option<&Path>) -> Optio
     if kind == MacSteamBottleKind::CrossOver {
         return None;
     }
-    wine_bin.and_then(irori_steam::bottle::runtime_display_name)
+    wine_bin.and_then(irori_ui::store_ports::steam::runtime_display_name)
 }
 
 /// Build the displayed bottle rows from auto-detected bottles plus any active
@@ -496,7 +496,7 @@ mod tests {
     use std::path::PathBuf;
 
     use irori_core::{MacSteamBottleConfig, MacSteamBottleKind};
-    use irori_steam::DetectedBottle;
+    use irori_ui::store_ports::steam::DetectedBottle;
 
     use super::*;
 

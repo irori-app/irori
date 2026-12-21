@@ -14,7 +14,6 @@ irori-ui.workspace = true
 irori-runtime.workspace = true
 irori-reshade.workspace = true
 irori-extras.workspace = true
-irori-steam.workspace = true
 gpui-kit.workspace = true
 image.workspace = true
 anyhow.workspace = true
@@ -32,6 +31,7 @@ gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
 tempfile = "3"
 regex.workspace = true
 irori-emulation.workspace = true
+irori-steam.workspace = true
 irori-steam-api.workspace = true
 
 [lints]

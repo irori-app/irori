@@ -1168,7 +1168,9 @@ fn editing_an_app_keeps_and_changes_its_description(cx: &mut TestAppContext) {
     let backend = start(cx);
     let settings = backend.settings.clone();
     let store = SideloadStore::new(backend.bus.clone(), Arc::new(move || settings.app()));
-    cx.update(|cx| crate::install_sideload_store(store.clone(), cx));
+    cx.update(|cx| {
+        crate::install_sideload_store(crate::test_ports::sideload_port(store.clone()), cx)
+    });
     let id = backend
         .runtime()
         .block_on(store.add_app(SideloadApp {
@@ -1236,7 +1238,9 @@ fn editing_sideload_executable_reconciles_install_folder_live_and_on_save(cx: &m
         tmp.0.join("sideload-config"),
     );
     backend.runtime().block_on(store.init()).expect("init");
-    cx.update(|cx| crate::install_sideload_store(store.clone(), cx));
+    cx.update(|cx| {
+        crate::install_sideload_store(crate::test_ports::sideload_port(store.clone()), cx)
+    });
 
     let id = backend
         .runtime()
@@ -1297,6 +1301,8 @@ fn editing_sideload_executable_reconciles_install_folder_live_and_on_save(cx: &m
 
 #[gpui_kit::test]
 fn a_dropped_file_opens_add_game_filled_in(cx: &mut TestAppContext) {
+    use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
+
     let _backend = start(cx);
     let prefill = SideloadApp {
         title: "Hollow Knight".into(),
@@ -1326,7 +1332,9 @@ fn a_dropped_file_opens_add_game_filled_in(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn installer_detection_fills_single_executable_and_asks_for_multiple(cx: &mut TestAppContext) {
     use crate::dialogs::sideload::InstallerRun;
-    use irori_sideload::scan::{DetectionOutcome, InstalledCandidate, PrefixSnapshot};
+    use irori_ui::store_ports::sideload::{
+        DetectionOutcome, InstalledCandidate, PrefixSnapshot, SideloadApp, SideloadPlatform,
+    };
 
     let _backend = start(cx);
     let prefill = SideloadApp {
@@ -1412,7 +1420,9 @@ fn installer_detection_fills_single_executable_and_asks_for_multiple(cx: &mut Te
 fn installer_failure_without_detected_exe_surfaces_error_and_open_log(cx: &mut TestAppContext) {
     use crate::dialogs::sideload::InstallerRun;
     use gpui_kit::VisualTestContext;
-    use irori_sideload::scan::{DetectionOutcome, InstalledCandidate, PrefixSnapshot};
+    use irori_ui::store_ports::sideload::{
+        DetectionOutcome, InstalledCandidate, PrefixSnapshot, SideloadApp, SideloadPlatform,
+    };
 
     crate::i18n::register();
     let _backend = start(cx);
@@ -1930,7 +1940,9 @@ fn a_roms_cover_picker_opens_on_its_launchbox_boxes(cx: &mut TestAppContext) {
         let rt = backend.runtime();
         rt.block_on(store.init()).unwrap();
         let id = rt.block_on(store.add_game(&rom, None, None)).unwrap();
-        cx.update(|cx| crate::install_emulation_store(store, cx));
+        cx.update(|cx| {
+            crate::install_emulation_store(crate::test_ports::emulation_port(store), cx)
+        });
         cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| {
@@ -3321,9 +3333,9 @@ fn sideload_dialog_uses_shared_default_prefix_without_pinning_override(cx: &mut 
         ))),
         ..Default::default()
     };
-    let prefill = irori_sideload::SideloadApp {
+    let prefill = irori_ui::store_ports::sideload::SideloadApp {
         title: "Hollow Knight".into(),
-        platform: irori_sideload::SideloadPlatform::Windows,
+        platform: irori_ui::store_ports::sideload::SideloadPlatform::Windows,
         executable: Some(exe_path),
         ..Default::default()
     };
@@ -5761,7 +5773,9 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
     let rt = backend.runtime();
     rt.block_on(emu_store.init()).unwrap();
     let rom_id = rt.block_on(emu_store.add_game(&rom, None, None)).unwrap();
-    cx.update(|cx| crate::install_emulation_store(emu_store, cx));
+    cx.update(|cx| {
+        crate::install_emulation_store(crate::test_ports::emulation_port(emu_store), cx)
+    });
 
     let (window, _) = cx
         .update(|cx| {
@@ -5913,7 +5927,9 @@ fn sideload_dialog_syncs_artwork_bidirectionally_with_userdata_overrides(cx: &mu
     let backend = start(cx);
     let settings = backend.settings.clone();
     let store = SideloadStore::new(backend.bus.clone(), Arc::new(move || settings.app()));
-    cx.update(|cx| crate::install_sideload_store(store.clone(), cx));
+    cx.update(|cx| {
+        crate::install_sideload_store(crate::test_ports::sideload_port(store.clone()), cx)
+    });
     let id = backend
         .runtime()
         .block_on(store.add_app(SideloadApp {

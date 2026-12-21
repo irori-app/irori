@@ -142,11 +142,13 @@ mod tests {
                 Vec::new()
             },
             can_add: false,
-            steam_client: (runner == Runner::Steam).then(|| irori_steam::ClientLibraryState {
-                steam_found: true,
-                can_restart_steam: true,
-                signed_in,
-                ..Default::default()
+            steam_client: (runner == Runner::Steam).then(|| {
+                irori_ui::store_ports::steam::ClientLibraryState {
+                    steam_found: true,
+                    can_restart_steam: true,
+                    signed_in,
+                    ..Default::default()
+                }
             }),
             steam_hidden: None,
             steam_hidden_chip: None,

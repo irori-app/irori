@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use irori_emulation::EmulationStore;
 use irori_extras::igdb::ImageSize;
 use irori_extras::libretro_thumbs;
 use irori_extras::steamgrid::{self, ApiKey};
 use irori_extras::wiki;
 use irori_services::{Backend, SteamAppMetadata};
+use irori_ui::store_ports::emulation::EmulationPort;
 
 use super::resolve::resolve_candidate;
 use super::{Candidate, FetchSource, FetchedArt, ResolvedBundle};
@@ -123,7 +123,7 @@ pub(super) fn build_libretro_bundle(
 
 pub(super) struct SearchParams {
     pub backend: Backend,
-    pub emulation_store: Option<Arc<EmulationStore>>,
+    pub emulation_store: Option<Arc<dyn EmulationPort>>,
     pub query: String,
     pub source: FetchSource,
     pub language: String,
@@ -139,7 +139,7 @@ pub(super) struct SearchParams {
 
 async fn search_launchbox_candidates(
     b: &Backend,
-    emulation_store: Option<&Arc<EmulationStore>>,
+    emulation_store: Option<&Arc<dyn EmulationPort>>,
     emulated: bool,
     has_launchbox: bool,
     rom_system: Option<&str>,
@@ -213,7 +213,7 @@ async fn search_steam_candidates(
 
 pub(crate) struct QuickMatchParams {
     pub backend: Backend,
-    pub emulation_store: Option<Arc<EmulationStore>>,
+    pub emulation_store: Option<Arc<dyn EmulationPort>>,
     pub query: String,
     pub language: String,
     pub sgdb_key: Option<ApiKey>,

@@ -186,9 +186,13 @@ impl InstallSheet {
         self.offline = OfflineInstallerState::Starting;
         cx.notify();
 
-        let (snap_prefix, snap_container) = (prefix.clone(), container_dir.clone());
+        let (snap_prefix, snap_container, sideload) = (
+            prefix.clone(),
+            container_dir.clone(),
+            irori_ui::store_ports::sideload_port(cx),
+        );
         let snap_task = b.spawn_blocking(move || {
-            OfflineSnapshot::capture(&snap_prefix, snap_container.as_deref())
+            OfflineSnapshot::capture(sideload.as_ref(), &snap_prefix, snap_container.as_deref())
         });
         let prep = irori_ui::run(cx, async move { Ok(snap_task.await?) });
 
@@ -282,9 +286,14 @@ impl InstallSheet {
     ) {
         self.offline = OfflineInstallerState::Scanning;
         cx.notify();
-        let (id, title, scan_info) = (self.id.clone(), self.game.title.clone(), run_info.clone());
+        let (id, title, scan_info, sideload) = (
+            self.id.clone(),
+            self.game.title.clone(),
+            run_info.clone(),
+            irori_ui::store_ports::sideload_port(cx),
+        );
         let scan = backend(cx).spawn_blocking(move || {
-            let found = detect_installed_folders(&scan_info, &id, &title);
+            let found = detect_installed_folders(sideload.as_ref(), &scan_info, &id, &title);
             let log_exists = scan_info.log_file.as_deref().is_some_and(Path::is_file);
             (found, log_exists)
         });

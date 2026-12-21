@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use irori_emulation::{ScummvmMeta, ScummvmUpsertItem};
 use irori_extras::scummvm_import::{ScummvmPlan, ScummvmPlannedGame};
+use irori_ui::store_ports::emulation::{ScummvmMeta, ScummvmUpsertItem};
 
 /// How a `scummvm.ini` entry compares to the user's current Irori library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,7 +233,7 @@ impl ScummvmPickerState {
     }
 
     /// Convert actionable selected entries (`New` and `FolderMoved`) into
-    /// [`ScummvmUpsertItem`] payloads for [`irori_emulation::EmulationStore`].
+    /// [`ScummvmUpsertItem`] payloads for [`irori_ui::store_ports::emulation::EmulationStore`].
     pub fn selected_upsert_items(&self) -> Vec<ScummvmUpsertItem> {
         self.items
             .iter()

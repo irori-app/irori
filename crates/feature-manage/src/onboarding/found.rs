@@ -189,7 +189,7 @@ impl FoundSourcesView {
 
     fn render_pc_launchers(&self, cx: &App) -> AnyElement {
         let c = UiColors::of(cx);
-        let buttons: Vec<AnyElement> = irori_launchers::LauncherKind::ALL
+        let buttons: Vec<AnyElement> = irori_ui::store_ports::launchers::LauncherKind::ALL
             .into_iter()
             .map(|kind| {
                 let icon = StoreLogo::of_launcher(kind.id())
