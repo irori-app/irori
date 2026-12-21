@@ -870,6 +870,7 @@ impl SteamStore {
                 None => {
                     let mut existing = updated_art.get(&key).cloned().unwrap_or_default();
                     existing.platforms = Some(irori_steam_api::Platforms::default());
+                    existing.hires_checked = true;
                     existing
                 }
             };
