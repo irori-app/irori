@@ -15,8 +15,8 @@ use tokio::task::JoinSet;
 
 use crate::romm::mapping::map_platform;
 use crate::romm::state::{
-    RommAuth, RommConnectInput, RommPlatformConfig, RommStatusSnapshot, RommSyncReport,
-    build_client_from_parts, ensure_non_empty_token,
+    RommAuth, RommConnectInput, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot,
+    RommSyncReport, build_client_from_parts, ensure_non_empty_token,
 };
 use crate::romm::{RommMeta, app_name_for};
 use crate::{EmulationStore, RomEntry, names};
@@ -51,6 +51,11 @@ impl EmulationStore {
     /// Current RomM status snapshot from memory (zero blocking I/O).
     pub fn romm_status(&self) -> RommStatusSnapshot {
         self.romm.status()
+    }
+
+    /// Games the user removed from the RomM library (pure in-memory read).
+    pub fn romm_excluded_games(&self) -> Vec<RommExcludedGame> {
+        self.romm.excluded_games()
     }
 
     /// Whether a RomM server connection is currently saved in memory.
@@ -112,6 +117,7 @@ impl EmulationStore {
             if !same_server {
                 catalog.entries.clear();
                 catalog.excluded_ids.clear();
+                catalog.excluded_entries.clear();
                 catalog.last_synced_at = None;
                 catalog.platforms = merge_platforms(&[], &remote_platforms, true);
             } else {
@@ -179,13 +185,14 @@ impl EmulationStore {
         Ok(())
     }
 
-    /// Clear `excluded_ids` so previously removed RomM games reappear on the
+    /// Clear `excluded_ids` (and their kept entries) so previously removed RomM games reappear on the
     /// next sync. Returns the number of restored IDs.
     pub async fn restore_romm_excluded(&self) -> Result<usize> {
         let cleared = {
             let mut catalog = self.romm.catalog.write();
             let count = catalog.excluded_ids.len();
             catalog.excluded_ids.clear();
+            catalog.excluded_entries.clear();
             count
         };
         self.romm.save_catalog().await?;
@@ -225,7 +232,7 @@ impl EmulationStore {
             .map_err(map_authenticated_error)
             .context("Fetching platforms from RomM")?;
 
-        let (merged_platforms, existing_by_id, excluded_ids, previous_ids) = {
+        let (merged_platforms, existing_by_id, excluded_ids, known_excluded, previous_ids) = {
             let catalog = self.romm.catalog.read();
             let enable_new = catalog.platforms.is_empty();
             let merged = merge_platforms(&catalog.platforms, &remote_platforms, enable_new);
@@ -237,7 +244,18 @@ impl EmulationStore {
                     by_id.insert(meta.rom_id, entry.clone());
                 }
             }
-            (merged, by_id, catalog.excluded_ids.clone(), prev_ids)
+            let known_excluded: HashSet<u64> = catalog
+                .excluded_entries
+                .iter()
+                .filter_map(|e| e.romm.as_ref().map(|m| m.rom_id))
+                .collect();
+            (
+                merged,
+                by_id,
+                catalog.excluded_ids.clone(),
+                known_excluded,
+                prev_ids,
+            )
         };
 
         let active_platforms: Vec<(RommPlatformConfig, String)> = merged_platforms
@@ -252,6 +270,10 @@ impl EmulationStore {
 
         let mut synced_entries: Vec<RomEntry> = Vec::new();
         let mut seen_ids: HashSet<u64> = HashSet::new();
+        // Removed games saved before Irori kept their entry are only known by
+        // ID; name the ones this sync sees so the removed-games list can.
+        let mut identified_ids = known_excluded;
+        let mut newly_identified: Vec<RomEntry> = Vec::new();
         for (platform_cfg, system_id) in &active_platforms {
             let roms = client
                 .platform_roms(platform_cfg.platform_id, |_, _| {})
@@ -259,7 +281,14 @@ impl EmulationStore {
                 .map_err(map_authenticated_error)
                 .with_context(|| format!("Fetching RomM games for {}", platform_cfg.name))?;
             for rom in roms {
-                if excluded_ids.contains(&rom.id) || !seen_ids.insert(rom.id) {
+                if excluded_ids.contains(&rom.id) {
+                    if !identified_ids.contains(&rom.id) {
+                        identified_ids.insert(rom.id);
+                        newly_identified.push(build_rom_entry(&rom, platform_cfg, system_id, None));
+                    }
+                    continue;
+                }
+                if !seen_ids.insert(rom.id) {
                     continue;
                 }
                 let prev = existing_check.get(&rom.id);
@@ -299,6 +328,15 @@ impl EmulationStore {
             }
             catalog.platforms = merged_platforms;
             catalog.entries = synced_entries;
+            for entry in newly_identified {
+                let still_excluded = entry
+                    .romm
+                    .as_ref()
+                    .is_some_and(|m| catalog.excluded_ids.contains(&m.rom_id));
+                if still_excluded {
+                    catalog.excluded_entries.push(entry);
+                }
+            }
             catalog.last_synced_at = Some(irori_core::util::now_rfc3339());
             catalog.last_error = None;
         }

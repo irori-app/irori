@@ -13,6 +13,8 @@ pub mod state;
 pub mod sync;
 
 #[cfg(test)]
+mod excluded_tests;
+#[cfg(test)]
 mod folder_rom_tests;
 #[cfg(test)]
 mod platform_options_tests;
@@ -27,7 +29,8 @@ use serde::{Deserialize, Serialize};
 
 pub use mapping::map_platform;
 pub use state::{
-    RommConnectInput, RommPlatformConfig, RommState, RommStatusSnapshot, RommSyncReport,
+    RommConnectInput, RommExcludedGame, RommPlatformConfig, RommState, RommStatusSnapshot,
+    RommSyncReport,
 };
 
 /// Prefix of `GameInfo::app_name` for every RomM catalog entry.

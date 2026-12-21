@@ -10,8 +10,8 @@ use irori_emulation::EmulationStore;
 use irori_engines::cheevos;
 use irori_ui::store_ports::emulation::{
     EmulationPort, EmulatorSignIn, FolderScanSummary, LaunchBoxGame, LaunchBoxStatus, RomEntry,
-    RommConnectInput, RommError, RommPlatformConfig, RommStatusSnapshot, RommSyncReport,
-    ScummvmUpsertItem, ScummvmUpsertReport,
+    RommConnectInput, RommError, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot,
+    RommSyncReport, ScummvmUpsertItem, ScummvmUpsertReport,
 };
 
 struct EmulationPortImpl(Arc<EmulationStore>);
@@ -265,6 +265,18 @@ impl EmulationPort for EmulationPortImpl {
 
     fn romm_status(&self) -> RommStatusSnapshot {
         from_romm_status(self.0.romm_status())
+    }
+
+    fn romm_excluded_games(&self) -> Vec<RommExcludedGame> {
+        self.0
+            .romm_excluded_games()
+            .into_iter()
+            .map(|g| RommExcludedGame {
+                rom_id: g.rom_id,
+                title: g.title,
+                platform_name: g.platform_name,
+            })
+            .collect()
     }
 
     fn reload_romm_visibility(&self) {

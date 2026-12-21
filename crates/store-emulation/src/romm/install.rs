@@ -168,7 +168,8 @@ pub(crate) async fn install(
 /// - `args.delete_files && romm.installed`: delete only the local downloaded
 ///   copy, keeping the entry in the library as reinstallable.
 /// - `!args.delete_files`: remove the entry from the RomM catalog and record
-///   its `rom_id` in `excluded_ids` so future syncs keep it excluded.
+///   its `rom_id` in `excluded_ids` so future syncs keep it excluded, keeping
+///   the entry in `excluded_entries` for the removed-games list.
 pub(crate) async fn uninstall(
     store: &EmulationStore,
     entry: &RomEntry,
@@ -215,6 +216,10 @@ pub(crate) async fn uninstall(
         let mut catalog = store.romm.catalog.write();
         catalog.entries.retain(|e| e.app_name != entry.app_name);
         catalog.excluded_ids.insert(rom_id);
+        catalog
+            .excluded_entries
+            .retain(|e| e.romm.as_ref().is_none_or(|m| m.rom_id != rom_id));
+        catalog.excluded_entries.push(entry.clone());
     }
     store.romm.save_catalog().await?;
     store.republish();

@@ -12,8 +12,8 @@ use irori_engines::cheevos;
 use irori_sideload::SideloadStore;
 use irori_ui::store_ports::emulation::{
     EmulationPort, EmulatorSignIn, FolderScanSummary, LaunchBoxGame, LaunchBoxStatus, RomEntry,
-    RommConnectInput, RommPlatformConfig, RommStatusSnapshot, RommSyncReport, ScummvmUpsertItem,
-    ScummvmUpsertReport,
+    RommConnectInput, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot, RommSyncReport,
+    ScummvmUpsertItem, ScummvmUpsertReport,
 };
 use irori_ui::store_ports::sideload::{
     DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SideloadApp,
@@ -347,6 +347,10 @@ impl EmulationPort for TestEmulation {
 
     fn romm_status(&self) -> RommStatusSnapshot {
         RommStatusSnapshot::default()
+    }
+
+    fn romm_excluded_games(&self) -> Vec<RommExcludedGame> {
+        Vec::new()
     }
 
     fn reload_romm_visibility(&self) {}

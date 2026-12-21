@@ -7,6 +7,7 @@
 
 mod connection;
 mod platform_options;
+mod removed_games;
 mod sections;
 #[cfg(test)]
 mod tests;

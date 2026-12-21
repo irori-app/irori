@@ -141,6 +141,15 @@ pub struct RommStatusSnapshot {
     pub syncing: bool,
 }
 
+/// One RomM game removed from the library, as listed in the removed-games
+/// dialog. `title` is `None` when only its RomM ID is known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RommExcludedGame {
+    pub rom_id: u64,
+    pub title: Option<String>,
+    pub platform_name: Option<String>,
+}
+
 /// Summary returned by a RomM sync pass.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RommSyncReport {
@@ -233,6 +242,7 @@ pub trait EmulationPort: Send + Sync {
     ) -> Result<Vec<LaunchBoxGame>>;
 
     fn romm_status(&self) -> RommStatusSnapshot;
+    fn romm_excluded_games(&self) -> Vec<RommExcludedGame>;
     fn reload_romm_visibility(&self);
     async fn connect_romm(&self, input: RommConnectInput) -> Result<RommStatusSnapshot>;
     async fn disconnect_romm(&self) -> Result<()>;
