@@ -389,8 +389,8 @@ serde_flat::define_app_settings! {
     #[serde(rename = "iroriLaunchBox", default)]
     pub launchbox: bool,
     /// Show transparent cartridge or disc art behind emulated game logos on
-    /// Game pages and Big Picture. Off by default. Irori-only.
-    #[serde(rename = "iroriPhysicalMediaLogos", default)]
+    /// Game pages and Big Picture. On by default (emulated games only). Irori-only.
+    #[serde(rename = "iroriPhysicalMediaLogos")]
     pub physical_media_logos: bool,
     /// Keyless PC metadata and artwork fallback from LizardByte GameDB (on demand).
     #[serde(rename = "iroriGameDb")]
@@ -546,7 +546,7 @@ impl Default for AppSettings {
             igdb: false,
             vndb: false,
             launchbox: false,
-            physical_media_logos: false,
+            physical_media_logos: true,
             gamedb: true,
             lutris: true,
             wikipedia: true,
