@@ -263,6 +263,18 @@ mod tests {
             kind: WineKind::Proton,
             ..Default::default()
         };
+        if cfg!(windows) {
+            // Windows discovers native launchers directly instead of adopting Wine prefixes.
+            let err = port
+                .adopt(LauncherKind::BattleNet, prefix.clone(), Some(wine.clone()))
+                .await
+                .unwrap_err();
+            assert!(
+                format!("{err:#}").contains("Windows"),
+                "expected Windows-specific error from adopt, got {err:#}"
+            );
+            return;
+        }
         port.adopt(LauncherKind::BattleNet, prefix.clone(), Some(wine.clone()))
             .await
             .unwrap();
