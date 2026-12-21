@@ -137,14 +137,20 @@ impl Render for AddFolderDialog {
                 })
                 .when(self.offer_launchbox, |d| {
                     d.child(
-                        Checkbox::new("folder-download-launchbox")
-                            .label(t("library.folder.download_launchbox"))
-                            .checked(self.download_launchbox)
-                            .disabled(self.adding)
-                            .on_change(cx.listener(|this, on: &bool, _, cx| {
-                                this.download_launchbox = *on;
-                                cx.notify();
-                            })),
+                        h_flex().child(
+                            div()
+                                .debug_selector(|| "folder-download-launchbox".into())
+                                .child(
+                                    Checkbox::new("folder-download-launchbox")
+                                        .label(t("library.folder.download_launchbox"))
+                                        .checked(self.download_launchbox)
+                                        .disabled(self.adding)
+                                        .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                            this.download_launchbox = *on;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
                     )
                 })
                 .child(

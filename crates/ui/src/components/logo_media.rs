@@ -135,21 +135,23 @@ pub fn logo_with_media_custom(
                 .object_fit(ObjectFit::Contain),
         );
 
-    let composite = h_flex()
-        .flex_row_reverse()
-        .w_auto()
-        .h(rems(logo_h))
-        .max_w(rems(max_w))
-        .items_center()
-        .overflow_hidden()
-        .child(media_el)
-        .child(logo_box);
-
+    // `flex_row_reverse` paints `media_el` FIRST (behind) and `logo_box` SECOND
+    // (on top) while placing `logo_box` on the left and `media_el` on the right.
+    // Give the flex container an explicit `w_full()` so Taffy never collapses an
+    // auto-width `flex_row_reverse` container to 0 px around async-decoded images:
+    // `.justify_start()` (`JustifyContent::Start`, physical left in LTR) anchors
+    // `logo_box` to the left edge and `.justify_center()` centers the composite.
     h_flex()
         .w_full()
         .max_w_full()
+        .h(rems(logo_h))
+        .when(!centered, |d| d.max_w(rems(max_w)).justify_start())
         .when(centered, |d| d.justify_center())
-        .child(composite)
+        .flex_row_reverse()
+        .items_center()
+        .overflow_hidden()
+        .child(media_el)
+        .child(logo_box)
         .into_any_element()
 }
 
@@ -286,5 +288,122 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[gpui_kit::test]
+    fn logo_with_media_renders_async_file_pngs_with_nonzero_bounds(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use std::path::Path;
+        use std::time::{Duration, Instant};
+
+        struct FileHarness {
+            logo_path: Arc<Path>,
+            media_path: Arc<Path>,
+            cache: Entity<LruImageCache>,
+            logo_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+            media_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+        }
+
+        impl Render for FileHarness {
+            fn render(
+                &mut self,
+                _: &mut gpui_kit::Window,
+                _: &mut gpui_kit::Context<Self>,
+            ) -> impl IntoElement {
+                let lb = Rc::clone(&self.logo_bounds);
+                let mb = Rc::clone(&self.media_bounds);
+                let el = logo_with_media_custom(
+                    img(self.logo_path.clone()),
+                    Some(img(self.media_path.clone())),
+                    5.25,
+                    24.0,
+                    false,
+                    Some(&self.cache),
+                    LogoMediaHooks {
+                        on_logo_bounds: Some(Box::new(move |b| lb.set(b))),
+                        media_transform: None,
+                    },
+                );
+                let measured = div()
+                    .on_children_prepainted(move |children, _, _| {
+                        mb.set(children.first().copied());
+                    })
+                    .child(el);
+                gpui_kit::component::h_flex()
+                    .w(px(1200.0))
+                    .h(px(300.0))
+                    .items_end()
+                    .gap(rems(1.5))
+                    .child(div().w(rems(8.75)).h(rems(13.0)).flex_shrink_0())
+                    .child(
+                        gpui_kit::component::v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2p5()
+                            .child(measured),
+                    )
+            }
+        }
+
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let logo_file = dir.path().join("logo.png");
+        let media_file = dir.path().join("cart.png");
+        image::RgbaImage::from_pixel(320, 120, image::Rgba([255, 220, 120, 255]))
+            .save(&logo_file)
+            .expect("save logo png");
+        image::RgbaImage::from_pixel(200, 160, image::Rgba([180, 180, 190, 255]))
+            .save(&media_file)
+            .expect("save media png");
+
+        let logo_bounds = Rc::new(Cell::new(None));
+        let media_bounds = Rc::new(Cell::new(None));
+        let lb = Rc::clone(&logo_bounds);
+        let mb = Rc::clone(&media_bounds);
+        let lp: Arc<Path> = logo_file.into();
+        let mp: Arc<Path> = media_file.into();
+        let (_view, vcx) = cx.add_window_view(move |_, cx| FileHarness {
+            logo_path: lp,
+            media_path: mp,
+            cache: LruImageCache::new(16, cx),
+            logo_bounds: lb,
+            media_bounds: mb,
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            vcx.update(|w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+            vcx.run_until_parked();
+            if let (Some(l), Some(m)) = (logo_bounds.get(), media_bounds.get())
+                && l.size.width > px(10.)
+                && m.size.width > px(10.)
+            {
+                break;
+            }
+            if Instant::now() >= deadline {
+                panic!(
+                    "async PNGs never got non-zero width: logo={:?}, media={:?}",
+                    logo_bounds.get(),
+                    media_bounds.get()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+
+        let logo_rect = logo_bounds.get().unwrap();
+        let outer_rect = media_bounds.get().unwrap();
+        assert!(logo_rect.size.width > px(40.), "logo_rect={logo_rect:?}");
+        assert!(
+            (logo_rect.left() - outer_rect.left()).abs() < px(2.),
+            "left-aligned logo must align with hero column left edge: logo={logo_rect:?}, outer={outer_rect:?}"
+        );
+        assert!(
+            logo_rect.right() <= outer_rect.right() + px(1.),
+            "logo must stay inside hero column: logo={logo_rect:?}, outer={outer_rect:?}"
+        );
     }
 }

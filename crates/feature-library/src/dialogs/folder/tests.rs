@@ -57,3 +57,149 @@ fn choosing_another_program_swaps_it_with_the_chosen_one() {
     g.others.clear();
     assert!(programs_of(&g).is_empty());
 }
+
+#[gpui_kit::test]
+fn folder_dialog_offers_unchecked_launchbox_opt_in_only_for_roms_when_missing(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{Bounds, Modifiers, WindowBounds, WindowOptions, point};
+    use irori_core::{Paths, Store as _};
+    use irori_extras::launchbox::{IndexState, table_key};
+
+    let backend = crate::ui_tests::start(cx);
+    cx.update(crate::init);
+
+    let root = Paths::get().cache.join("ui-folder-launchbox-opt-in");
+    let rom_dir = root.join("roms");
+    let rom_path = rom_dir.join("Super Mario World (USA).sfc");
+    std::fs::create_dir_all(&rom_dir).unwrap();
+    std::fs::write(&rom_path, b"SNES").unwrap();
+
+    let settings = backend.settings.clone();
+    let emu_store = irori_emulation::EmulationStore::with_dirs(
+        backend.bus.clone(),
+        std::sync::Arc::new(move || settings.app()),
+        root.join("config"),
+        root.join("cache"),
+    );
+    assert_eq!(
+        emu_store.launchbox_status(),
+        irori_emulation::LaunchBoxStatus::Missing
+    );
+    cx.update(|cx| crate::install_emulation_store(emu_store.clone(), cx));
+
+    let rom = RomEntry {
+        app_name: "snes/smw".into(),
+        system: "snes".into(),
+        title: "Super Mario World".into(),
+        tags: vec!["USA".into()],
+        path: rom_path,
+        discs: Vec::new(),
+        size: 4,
+        stem: "Super Mario World (USA)".into(),
+        root: rom_dir.clone(),
+        exo: None,
+        romm: None,
+        scummvm: None,
+    };
+
+    let open_dialog = |cx: &mut gpui_kit::TestAppContext,
+                       pcs: Vec<FoundGame>,
+                       roms: Vec<(RomEntry, Option<String>)>| {
+        let dir = rom_dir.clone();
+        cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(800.), px(700.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                move |_, cx| {
+                    cx.new(|cx| AddFolderDialog::new(dir, pcs, roms, 0, HashMap::new(), false, cx))
+                },
+            )
+            .expect("open folder dialog window")
+        })
+    };
+
+    // 1. ROMs present + LaunchBox missing -> checkbox shown, unchecked by default, clickable.
+    let (win, view) = open_dialog(cx, Vec::new(), vec![(rom.clone(), None)]);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(win, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.read(|cx| {
+            assert!(view.read(cx).offer_launchbox);
+            assert!(!view.read(cx).download_launchbox);
+        });
+        let cb = vcx
+            .debug_bounds("folder-download-launchbox")
+            .expect("LaunchBox opt-in checkbox rendered for ROM folder");
+        vcx.simulate_click(
+            point(cb.origin.x + px(8.), cb.center().y),
+            Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        vcx.read(|cx| assert!(view.read(cx).download_launchbox));
+        vcx.simulate_click(
+            point(cb.origin.x + px(8.), cb.center().y),
+            Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        vcx.read(|cx| assert!(!view.read(cx).download_launchbox));
+    }
+
+    // 2. PC-only folder -> LaunchBox checkbox is not offered.
+    let (pc_win, pc_view) = open_dialog(cx, vec![game()], Vec::new());
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(pc_win, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.read(|cx| assert!(!pc_view.read(cx).offer_launchbox));
+        assert!(vcx.debug_bounds("folder-download-launchbox").is_none());
+    }
+
+    // 3. Once LaunchBox index is Ready -> ROM folder does not re-offer the download checkbox.
+    irori_core::json_store::write(
+        &root.join("cache/launchbox/state.json"),
+        &IndexState {
+            updated_at: irori_extras::launchbox::now(),
+            systems: vec!["snes".into()],
+            table: table_key(&irori_emulation::launchbox::platforms()),
+            physical_media: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    backend.runtime().block_on(emu_store.init()).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while emu_store.launchbox_status() != irori_emulation::LaunchBoxStatus::Ready
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        emu_store.launchbox_status(),
+        irori_emulation::LaunchBoxStatus::Ready
+    );
+    let (ready_win, ready_view) = open_dialog(cx, Vec::new(), vec![(rom, None)]);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(ready_win, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.read(|cx| assert!(!ready_view.read(cx).offer_launchbox));
+        assert!(vcx.debug_bounds("folder-download-launchbox").is_none());
+    }
+}

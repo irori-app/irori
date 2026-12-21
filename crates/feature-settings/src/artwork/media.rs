@@ -183,6 +183,7 @@ impl ArtworkPanel {
 
         group_panel(cx)
             .id("art-slot-media")
+            .debug_selector(|| "art-slot-media".into())
             .p_3p5()
             .gap_3()
             .when(has_override, |card| card.border_color(c.info.opacity(0.45)))
@@ -260,6 +261,7 @@ impl ArtworkPanel {
                         Some(
                             div()
                                 .id(SharedString::from(format!("art-media-variant-{ix}")))
+                                .debug_selector(move || format!("art-media-variant-{ix}"))
                                 .w(rems(3.0))
                                 .h(rems(3.0))
                                 .p_1()
