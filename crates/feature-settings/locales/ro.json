@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Ilustrații adăugate la {filled} jocuri · {missed} fără potrivire.",
   "settings.art_backlog.stopped_none": "Oprit · Nicio ilustrație adăugată.",
   "settings.art_backlog.stopped_one": "Oprit · Ilustrații adăugate la 1 din {total} verificate.",
-  "settings.art_backlog.stopped_other": "Oprit · Ilustrații adăugate la {filled} din {total} verificate."
+  "settings.art_backlog.stopped_other": "Oprit · Ilustrații adăugate la {filled} din {total} verificate.",
+  "settings.field.physical_media_logos.label": "Grafică de cartuș și disc",
+  "settings.field.physical_media_logos.tip": "Afișează cartușul sau discul în spatele siglei pe paginile jocurilor și în Big Picture. Folosește lista de jocuri LaunchBox când este activată (listele vechi necesită o actualizare).",
+  "settings.launchbox.update": "Actualizează",
+  "settings.launchbox.physical_update_hint": "Actualizează lista de jocuri o dată pentru a adăuga grafica de cartuș și disc.",
+  "settings.art.media_cartridge": "Cartuș",
+  "settings.art.media_disc": "Disc",
+  "settings.art.media_either": "Cartuș sau disc",
+  "settings.art.media_hint": "Imagine PNG sau WebP transparentă afișată în spatele siglei jocului.",
+  "settings.art.media_hidden": "Ascuns",
+  "settings.art.media_paste_url": "Lipește URL",
+  "settings.art.media_hide": "Ascunde",
+  "settings.art.media_use_launchbox": "Folosește LaunchBox",
+  "settings.art.media_apply": "Aplică",
+  "settings.art.media_needs_alpha": "Necesită fundal transparent.",
+  "settings.art.media_not_cutout": "Alege o imagine PNG sau WebP transparentă."
 }

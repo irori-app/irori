@@ -97,6 +97,8 @@ pub struct AddFolderDialog {
     find_art: bool,
     can_watch_roms: bool,
     watch_roms: bool,
+    offer_launchbox: bool,
+    download_launchbox: bool,
     unrecognized_roms: usize,
     adding: bool,
     sizes: Rc<Vec<gpui_kit::Size<Pixels>>>,
@@ -152,6 +154,10 @@ impl AddFolderDialog {
                 .map(|p| p.display().to_string());
             push_item(game.executable.clone(), ScannedItem::Pc(game), cover);
         }
+        let offer_launchbox = has_roms
+            && crate::emulation_store(cx).is_some_and(|s| {
+                s.launchbox_status() == irori_ui::store_ports::emulation::LaunchBoxStatus::Missing
+            });
         let art = irori_ui::art::art_store(cx);
         Self {
             folder,
@@ -163,6 +169,8 @@ impl AddFolderDialog {
             find_art: irori_ui::models(cx).settings.read(cx).app.auto_fill_artwork,
             can_watch_roms: has_roms && !already_watched,
             watch_roms: false,
+            offer_launchbox,
+            download_launchbox: false,
             unrecognized_roms,
             adding: false,
             sizes: Rc::default(),
@@ -284,6 +292,7 @@ impl AddFolderDialog {
         let items = self.picked();
         let (sideload, emulation) = (crate::sideload_store(cx), crate::emulation_store(cx));
         let watch_roms = self.can_watch_roms && self.watch_roms;
+        let download_launchbox = self.offer_launchbox && self.download_launchbox;
         if (items.is_empty() && !watch_roms) || self.adding {
             return;
         }
@@ -374,6 +383,9 @@ impl AddFolderDialog {
                                 )
                             };
                             window.push_notification(Notification::success(message), cx);
+                        }
+                        if download_launchbox && (added > 0 || watch_roms) {
+                            crate::launchbox::start_download(window, cx);
                         }
                         for (title, error) in failed {
                             window.push_notification(

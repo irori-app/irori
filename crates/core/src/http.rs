@@ -269,7 +269,7 @@ pub fn builder() -> HttpClientBuilder {
         cookie_provider: None,
         default_headers: None,
         pool_idle_timeout: Some(Duration::from_secs(30)),
-        pool_max_idle_per_host: Some(12),
+        pool_max_idle_per_host: Some(16),
     }
 }
 

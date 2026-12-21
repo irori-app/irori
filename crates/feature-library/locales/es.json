@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Detenido · No se añadió arte.",
   "library.bulk.art.stopped_one": "Detenido · Arte añadido a 1 de {total} comprobados.",
   "library.bulk.art.stopped_other": "Detenido · Arte añadido a {filled} de {total} comprobados.",
-  "library.sideload.match_toggle_tip": "Ver o editar detalles rellenados"
+  "library.sideload.match_toggle_tip": "Ver o editar detalles rellenados",
+  "library.folder.download_launchbox": "Descargar artes y detalles de LaunchBox (~110 MB) para carátulas, logotipos y cartuchos"
 }

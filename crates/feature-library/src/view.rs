@@ -72,7 +72,7 @@ use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache};
 
 /// Decoded images kept by the library's image cache until the first layout
 /// sizes it to the viewport (see [`grid::cached_images`]).
-const IMAGE_CACHE_CAPACITY: usize = 48;
+const IMAGE_CACHE_CAPACITY: usize = 64;
 
 /// The library screen. Create one per window with [`LibraryView::new`] and
 /// render it for `Route::Library`. Emits [`LibraryEvent`]s for actions owned
@@ -183,11 +183,10 @@ pub struct LibraryView {
     score_harvest_task: Option<gpui_kit::Task<()>>,
     /// Highest `ArtworkFillSummary::revision` already toasted by this view.
     last_artwork_fill_toast_rev: u64,
-    /// Whether a game has desktop/app-menu shortcuts, with when it was
-    /// checked. Checked when a game is hovered or focused, so its menu can
-    /// offer the one shortcut command that applies.
+    /// Cached shortcut presence checks (populated on hover/focus).
     shortcuts: HashMap<GameId, (bool, Instant)>,
     shortcut_checks: HashSet<GameId>,
+    prefetch: render_list::OverscanPrefetch,
     language: irori_ui::i18n::LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -325,13 +324,12 @@ impl LibraryView {
             ),
         ];
 
-        let search_open = !filters.read(cx).filter().query.is_empty();
         let mut view = Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
             nav_focus,
             search,
-            search_open,
+            search_open: !filters.read(cx).filter().query.is_empty(),
             search_help_open: false,
             filters,
             filters_panel,
@@ -390,6 +388,7 @@ impl LibraryView {
             last_artwork_fill_toast_rev: 0,
             shortcuts: HashMap::new(),
             shortcut_checks: HashSet::new(),
+            prefetch: Default::default(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };

@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "已為 {filled} 款遊戲加入圖片 · {missed} 款無相符項目。",
   "settings.art_backlog.stopped_none": "已停止 · 未加入圖片。",
   "settings.art_backlog.stopped_one": "已停止 · 已檢查 {total} 款，為 1 款加入圖片。",
-  "settings.art_backlog.stopped_other": "已停止 · 已檢查 {total} 款，為 {filled} 款加入圖片。"
+  "settings.art_backlog.stopped_other": "已停止 · 已檢查 {total} 款，為 {filled} 款加入圖片。",
+  "settings.field.physical_media_logos.label": "卡匣與光碟圖樣",
+  "settings.field.physical_media_logos.tip": "在遊戲頁面與 Big Picture 的標誌後方顯示卡匣或光碟。啟用時使用 LaunchBox 遊戲清單（舊清單需更新一次）。",
+  "settings.launchbox.update": "更新",
+  "settings.launchbox.physical_update_hint": "更新一次遊戲清單即可新增卡匣與光碟圖樣。",
+  "settings.art.media_cartridge": "卡匣",
+  "settings.art.media_disc": "光碟",
+  "settings.art.media_either": "卡匣或光碟",
+  "settings.art.media_hint": "顯示於遊戲標誌後方的透明 PNG 或 WebP 圖片。",
+  "settings.art.media_hidden": "已隱藏",
+  "settings.art.media_paste_url": "貼上 URL",
+  "settings.art.media_hide": "隱藏",
+  "settings.art.media_use_launchbox": "使用 LaunchBox",
+  "settings.art.media_apply": "套用",
+  "settings.art.media_needs_alpha": "需要透明背景。",
+  "settings.art.media_not_cutout": "請選擇透明的 PNG 或 WebP 圖片。"
 }

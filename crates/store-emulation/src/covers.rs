@@ -105,6 +105,16 @@ impl EmulationStore {
             .flatten()
     }
 
+    /// Whether the stored LaunchBox game list includes cartridge and disc entries.
+    pub async fn launchbox_has_physical_media(&self) -> bool {
+        let Some(me) = self.me.upgrade() else {
+            return false;
+        };
+        irori_core::task::spawn_blocking(move || me.launchbox.has_physical_media())
+            .await
+            .unwrap_or(false)
+    }
+
     /// Delete LaunchBox's stored game list; covers go back to libretro's
     /// thumbnails.
     pub async fn remove_launchbox(&self) -> Result<()> {

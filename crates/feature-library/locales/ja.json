@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "停止しました · アートワークは追加されませんでした。",
   "library.bulk.art.stopped_one": "停止 · {total} 本中 1 本にアートワークを追加しました。",
   "library.bulk.art.stopped_other": "停止 · {total} 本中 {filled} 本にアートワークを追加しました。",
-  "library.sideload.match_toggle_tip": "取得した詳細を表示または編集"
+  "library.sideload.match_toggle_tip": "取得した詳細を表示または編集",
+  "library.folder.download_launchbox": "カバー・ロゴ・カートリッジ用にLaunchBoxのアートと詳細をダウンロード（約110 MB）"
 }

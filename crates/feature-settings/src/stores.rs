@@ -15,6 +15,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub trait LaunchBoxStore: Send + Sync {
     /// Bytes used on disk by the stored LaunchBox metadata list, if present.
     fn launchbox_stored(&self) -> BoxFuture<'_, Option<u64>>;
+    /// Whether the stored LaunchBox metadata list includes physical media entries.
+    fn launchbox_has_physical_media(&self) -> BoxFuture<'_, bool>;
     /// Remove the stored LaunchBox metadata list from disk.
     fn remove_launchbox(&self) -> BoxFuture<'_, anyhow::Result<()>>;
 }

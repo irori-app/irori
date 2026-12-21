@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Остановлено · Обложки не добавлены.",
   "library.bulk.art.stopped_one": "Остановлено · Обложки добавлены для 1 из {total} проверенных.",
   "library.bulk.art.stopped_other": "Остановлено · Обложки добавлены для {filled} из {total} проверенных.",
-  "library.sideload.match_toggle_tip": "Посмотреть или изменить заполненные данные"
+  "library.sideload.match_toggle_tip": "Посмотреть или изменить заполненные данные",
+  "library.folder.download_launchbox": "Загрузить арты и описания LaunchBox (~110 МБ) для обложек, логотипов и картриджей"
 }

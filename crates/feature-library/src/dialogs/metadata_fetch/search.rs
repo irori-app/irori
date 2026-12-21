@@ -353,17 +353,24 @@ pub(crate) async fn quick_auto_match(
     };
     let primary_source = short_source_name(picked.source).to_owned();
     let fallback_thumb = picked.thumb_url.clone();
-    let mut bundle = resolve_candidate(
+    let mut bundle = Box::pin(resolve_candidate(
         b.clone(),
         picked,
         language.clone(),
         sgdb_key.clone(),
         emulated,
-    )
+    ))
     .await
     .ok()?;
     for extra in secondary {
-        if let Ok(sec) = resolve_candidate(b.clone(), extra, language.clone(), None, emulated).await
+        if let Ok(sec) = Box::pin(resolve_candidate(
+            b.clone(),
+            extra,
+            language.clone(),
+            None,
+            emulated,
+        ))
+        .await
         {
             merge_secondary_bundle(&mut bundle, sec);
         }

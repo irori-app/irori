@@ -11,10 +11,14 @@ fn classify(name: &OsStr) -> Option<(usize, usize)> {
         "library_600x900_2x.jpg" => Some((0, 0)),
         "library_600x900.jpg" => Some((0, 1)),
         "library_capsule.jpg" => Some((0, 2)),
-        "library_hero.jpg" => Some((1, 0)),
-        "logo.png" => Some((2, 0)),
-        "library_header.jpg" => Some((3, 0)),
-        "header.jpg" => Some((3, 1)),
+        "library_hero_2x.jpg" => Some((1, 0)),
+        "library_hero.jpg" => Some((1, 1)),
+        "library_logo_2x.png" => Some((2, 0)),
+        "logo.png" => Some((2, 1)),
+        "library_header_2x.jpg" => Some((3, 0)),
+        "header_2x.jpg" => Some((3, 1)),
+        "library_header.jpg" => Some((3, 2)),
+        "header.jpg" => Some((3, 3)),
         _ => None,
     }
 }

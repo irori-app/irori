@@ -2,6 +2,7 @@
 //! pick marks.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -11,12 +12,12 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, rems,
+    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px, rems,
 };
 use irori_core::StatusKind;
-use irori_core::settings::ListRowSize;
-use irori_ui::components::{GameCover, SectionTitle, StoreLogo};
+use irori_core::settings::{CoverShape, LibraryLayout, ListRowSize};
+use irori_ui::components::{GameCover, SectionTitle, StoreLogo, cover_art_for, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;
 use irori_ui::theme::UiColors;
@@ -28,6 +29,21 @@ use crate::commands::{self, GameCommand};
 use crate::filter::{self, GroupKind};
 use crate::grid;
 
+/// Debounce before warming disk thumbnails for rows just outside the viewport.
+const OVERSCAN_PREFETCH_DELAY: Duration = Duration::from_millis(120);
+/// Rows below and above the settled viewport to warm at `ArtPriority::Prefetch`.
+const OVERSCAN_ROWS_BELOW: usize = 2;
+const OVERSCAN_ROWS_ABOVE: usize = 1;
+/// Hard cap on covers warmed per settled viewport so ultra-wide grids stay polite.
+const OVERSCAN_MAX_COVERS: usize = 16;
+
+/// Debounced overscan prefetch state owned by [`LibraryView`].
+#[derive(Default)]
+pub(super) struct OverscanPrefetch {
+    last_key: Option<(usize, usize, LibraryLayout, Range<usize>)>,
+    task: Option<gpui_kit::Task<()>>,
+}
+
 impl LibraryView {
     pub(super) fn render_items(
         &mut self,
@@ -35,6 +51,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        self.schedule_overscan_prefetch(range.clone(), window, cx);
         let items = self.frame.items.clone();
         range
             .filter_map(|ix| items.get(ix).copied())
@@ -57,6 +74,86 @@ impl LibraryView {
                 Item::FocusListRow(ix) => self.render_focus_list_row(ix, window, cx),
             })
             .collect()
+    }
+
+    fn schedule_overscan_prefetch(
+        &mut self,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if range.is_empty() || self.frame.items.is_empty() {
+            return;
+        }
+        let key = (
+            self.frame.games.len(),
+            self.frame.items.len(),
+            self.layout,
+            range.clone(),
+        );
+        if self.prefetch.last_key.as_ref() == Some(&key) {
+            return;
+        }
+        self.prefetch.last_key = Some(key);
+        self.prefetch.task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(OVERSCAN_PREFETCH_DELAY)
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.prefetch_overscan_rows(range, window, cx);
+            })
+            .ok();
+        }));
+    }
+
+    fn prefetch_overscan_rows(&self, range: Range<usize>, window: &Window, cx: &mut Context<Self>) {
+        let len = self.frame.items.len();
+        if len == 0 {
+            return;
+        }
+        let below = range.end..range.end.saturating_add(OVERSCAN_ROWS_BELOW).min(len);
+        let above = range.start.saturating_sub(OVERSCAN_ROWS_ABOVE)..range.start.min(len);
+        let shape = match self.layout {
+            LibraryLayout::Grid => self.cover_shape,
+            _ => CoverShape::Portrait,
+        };
+        let tile_rem = self.frame.metrics.tile_rem;
+        let grid_w = physical_width(Rems(tile_rem), window);
+        let grid_h = physical_width(Rems(tile_rem * shape.ratio()), window);
+        let list_w = physical_width(
+            Rems(grid::list_thumb_rem_at(self.list_row_size, self.density)),
+            window,
+        );
+        let mut budget = OVERSCAN_MAX_COVERS;
+        for row_ix in below.chain(above) {
+            if budget == 0 {
+                break;
+            }
+            let Some(item) = self.frame.items.get(row_ix).copied() else {
+                continue;
+            };
+            match item {
+                Item::GridRow { start, end } => {
+                    let end = end.min(self.frame.games.len());
+                    for game in self.frame.games.get(start.min(end)..end).unwrap_or(&[]) {
+                        if budget == 0 {
+                            break;
+                        }
+                        if let Some(url) = cover_art_for(game, shape) {
+                            irori_ui::art::prefetch_cover(url, grid_w, grid_h, false, cx);
+                            budget -= 1;
+                        }
+                    }
+                }
+                Item::ListRow(ix) | Item::FocusListRow(ix) => {
+                    if let Some(url) = self.frame.games.get(ix).and_then(|g| g.cover_art()) {
+                        irori_ui::art::prefetch_thumb(url, list_w, false, cx);
+                        budget -= 1;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// A section's heading: its play status's colour or its game mode's

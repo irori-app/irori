@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Dodano grafiki do {filled} gier · {missed} bez dopasowania.",
   "settings.art_backlog.stopped_none": "Zatrzymano · Nie dodano grafik.",
   "settings.art_backlog.stopped_one": "Zatrzymano · Dodano grafiki do 1 z {total} sprawdzonych.",
-  "settings.art_backlog.stopped_other": "Zatrzymano · Dodano grafiki do {filled} z {total} sprawdzonych."
+  "settings.art_backlog.stopped_other": "Zatrzymano · Dodano grafiki do {filled} z {total} sprawdzonych.",
+  "settings.field.physical_media_logos.label": "Grafika kartridża i płyty",
+  "settings.field.physical_media_logos.tip": "Pokazuje kartridż lub płytę za logo na stronach gier i w Big Picture. Korzysta z listy gier LaunchBox, gdy jest włączona (starsze listy wymagają jednej aktualizacji).",
+  "settings.launchbox.update": "Aktualizuj",
+  "settings.launchbox.physical_update_hint": "Zaktualizuj listę gier raz, aby dodać grafiki kartridży i płyt.",
+  "settings.art.media_cartridge": "Kartridż",
+  "settings.art.media_disc": "Płyta",
+  "settings.art.media_either": "Kartridż lub płyta",
+  "settings.art.media_hint": "Przezroczysty obraz PNG lub WebP wyświetlany za logo gry.",
+  "settings.art.media_hidden": "Ukryte",
+  "settings.art.media_paste_url": "Wklej URL",
+  "settings.art.media_hide": "Ukryj",
+  "settings.art.media_use_launchbox": "Użyj LaunchBox",
+  "settings.art.media_apply": "Zastosuj",
+  "settings.art.media_needs_alpha": "Wymaga przezroczystego tła.",
+  "settings.art.media_not_cutout": "Wybierz przezroczysty obraz PNG lub WebP."
 }

@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "중지됨 · 추가된 아트워크가 없습니다.",
   "library.bulk.art.stopped_one": "중지됨 · 확인된 {total}개 중 1개에 아트워크 추가됨.",
   "library.bulk.art.stopped_other": "중지됨 · 확인된 {total}개 중 {filled}개에 아트워크 추가됨.",
-  "library.sideload.match_toggle_tip": "가져온 세부 정보 보기 또는 편집"
+  "library.sideload.match_toggle_tip": "가져온 세부 정보 보기 또는 편집",
+  "library.folder.download_launchbox": "커버, 로고, 카트리지용 LaunchBox 아트워크 및 정보 다운로드(~110 MB)"
 }

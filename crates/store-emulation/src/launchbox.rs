@@ -147,6 +147,7 @@ pub(crate) struct LaunchBoxArt {
     pub(crate) cover: Option<String>,
     pub(crate) logo: Option<String>,
     pub(crate) fanart: Option<String>,
+    pub(crate) media: Vec<String>,
 }
 /// What a game was matched to, and under which title, pin, and index.
 #[derive(Clone)]
@@ -361,8 +362,9 @@ impl Covers {
         };
         LaunchBoxArt {
             cover: launchbox::best(&game.boxes, tags).map(BoxArt::url),
-            logo: game.logo_url(),
+            logo: launchbox::best_logo(&game.logos, game.logo.as_deref(), tags),
             fanart: game.fanart_url(),
+            media: launchbox::rank_physical(&game.media, tags),
         }
     }
 
@@ -490,6 +492,12 @@ impl Covers {
         Some(self.index.size()).filter(|n| *n > 0)
     }
 
+    /// Whether the stored LaunchBox index includes physical media entries. Blocking.
+    pub(crate) fn has_physical_media(&self) -> bool {
+        let state = self.index.state();
+        state.has_index() && state.physical_media
+    }
+
     /// Delete the index, after `fs_guard` vetted its folder.
     pub(crate) async fn remove(&self, app: &irori_core::AppSettings) -> Result<()> {
         let dir = self.index.dir().to_path_buf();
@@ -564,7 +572,9 @@ mod tests {
                     reconstructed: false,
                 }],
                 logo: None,
+                logos: Vec::new(),
                 fanart: None,
+                media: Vec::new(),
             }],
         };
         let lookup = Lookup::new(&index);

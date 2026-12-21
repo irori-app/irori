@@ -193,9 +193,51 @@ fn apply_display_overrides(cloned: &mut GameInfo, o: &irori_core::GameOverrides)
     if let Some(l) = &o.art_logo {
         cloned.art_logo = Some(l.clone());
     }
+    if let Some(m) = &o.art_media {
+        let trimmed = m.trim();
+        if trimmed.is_empty() {
+            cloned.art_media.clear();
+        } else {
+            cloned.art_media = vec![trimmed.to_owned()];
+        }
+    }
     if let Some(i) = &o.art_icon {
         cloned.art_icon = Some(i.clone());
         cloned.custom_art_icon = true;
+    }
+}
+
+#[cfg(test)]
+mod display_override_tests {
+    use super::*;
+    use irori_core::{GameInfo, GameOverrides};
+
+    #[test]
+    fn art_media_override_replaces_or_clears_candidates() {
+        let mut game = GameInfo {
+            art_media: vec![
+                "https://images.launchbox-app.com/cart1.png".into(),
+                "https://images.launchbox-app.com/cart2.png".into(),
+            ],
+            ..Default::default()
+        };
+        apply_display_overrides(
+            &mut game,
+            &GameOverrides {
+                art_media: Some("https://example.org/custom.png".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(game.art_media, ["https://example.org/custom.png"]);
+
+        apply_display_overrides(
+            &mut game,
+            &GameOverrides {
+                art_media: Some("   ".into()),
+                ..Default::default()
+            },
+        );
+        assert!(game.art_media.is_empty());
     }
 }
 

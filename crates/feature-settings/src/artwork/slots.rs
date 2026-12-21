@@ -5,6 +5,7 @@ use std::path::Path;
 
 use gpui_kit::SharedString;
 use irori_core::{ArtSlotKind, GameInfo, GameOverrides, Runner};
+use irori_extras::launchbox::{PhysicalMedium, medium_for_system};
 use irori_ui::art_picker::ArtSlot;
 use irori_ui::i18n::t;
 
@@ -45,15 +46,16 @@ pub(crate) const fn slot_kind(slot: ArtSlot) -> ArtSlotKind {
     }
 }
 
-/// Clear the five art overrides managed by this panel (and any cleared-slot
-/// tombstones) while keeping title, square art, game modes, and all other
-/// overrides intact.
+/// Clear the art overrides managed by this panel (including physical media and
+/// any cleared-slot tombstones) while keeping title, square art, game modes,
+/// and all other overrides intact.
 pub(crate) fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
     let mut next = overrides.clone();
     next.art_cover = None;
     next.art_wide = None;
     next.art_background = None;
     next.art_logo = None;
+    next.art_media = None;
     next.art_icon = None;
     next.cleared_art.clear();
     next
@@ -74,14 +76,15 @@ pub(crate) fn clear_auto_slot(overrides: &GameOverrides, slot: ArtSlot) -> GameO
     next
 }
 
-/// Count how many managed art slots currently carry a custom override (`File` or `Web`).
+/// Count how many managed art slots currently carry a custom override (`File`,
+/// `Web`, or a physical-media override).
 pub(crate) fn custom_count(
     overrides: &GameOverrides,
     store: Option<&GameInfo>,
     from_exe: bool,
     has_exe_icon: bool,
 ) -> usize {
-    SLOTS
+    let slot_count = SLOTS
         .into_iter()
         .filter(|&slot| {
             matches!(
@@ -89,7 +92,43 @@ pub(crate) fn custom_count(
                 Source::File | Source::Web
             )
         })
-        .count()
+        .count();
+    slot_count + usize::from(overrides.art_media.is_some())
+}
+
+/// Whether `path` has an extension that can carry cutout transparency (`.png` or `.webp`).
+pub(crate) fn is_physical_media_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("webp"))
+}
+
+/// Effective physical-media candidates shown for an emulated game after
+/// applying `overrides.art_media`.
+pub(crate) fn effective_physical_media(
+    overrides: &GameOverrides,
+    store: Option<&GameInfo>,
+) -> Vec<String> {
+    match overrides.art_media.as_deref() {
+        Some(v) if v.trim().is_empty() => Vec::new(),
+        Some(v) => vec![v.trim().to_owned()],
+        None => store.map(|g| g.art_media.clone()).unwrap_or_default(),
+    }
+}
+
+/// Whether the optional physical-media override row should appear in
+/// `Game Settings -> Artwork`.
+pub(crate) fn show_physical_media_row(runner: Runner, enabled: bool) -> bool {
+    enabled && runner == Runner::Emulation
+}
+
+/// Console-aware label for the physical-media override row.
+pub(crate) fn physical_media_label(system: Option<&str>) -> SharedString {
+    match system.and_then(medium_for_system) {
+        Some(PhysicalMedium::Cartridge) => t("settings.art.media_cartridge"),
+        Some(PhysicalMedium::Disc) => t("settings.art.media_disc"),
+        None => t("settings.art.media_either"),
+    }
 }
 
 /// Image formats the art store reads for non-icon slots.

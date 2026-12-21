@@ -75,6 +75,7 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "iroriVndb"
         | "iroriLaunchBox"
         | "panel.launchbox"
+        | "iroriPhysicalMediaLogos"
         | "iroriUi.programIconArt" => Some("artwork"),
         "githubApiToken"
         | "defaultSteamPath"

@@ -14,8 +14,11 @@ use gpui_kit::{
     Window, black, div, linear_color_stop, linear_gradient, rems, transparent_black,
 };
 use irori_core::{GameInfo, GameOverrides};
+use irori_ui::art::physical_art_img;
 use irori_ui::art_picker::{self, ArtSlot};
-use irori_ui::components::{ArtImage, art_image, art_loading, label_with_tooltip, physical_width};
+use irori_ui::components::{
+    ArtImage, art_image, art_loading, label_with_tooltip, logo_with_media, physical_width,
+};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
@@ -27,8 +30,9 @@ use crate::widgets::{
 
 use super::ArtworkPanel;
 use super::slots::{
-    Source, accepts_screenshot, is_local_runner, override_of, slot_hint, slot_id, slot_kind,
-    slot_label, source_with_auto, store_art,
+    Source, accepts_screenshot, effective_physical_media, is_local_runner, override_of,
+    show_physical_media_row, slot_hint, slot_id, slot_kind, slot_label, source_with_auto,
+    store_art,
 };
 
 /// Max content width in rem (keeps 21:9 / 32:9 ultrawide layouts balanced).
@@ -49,6 +53,7 @@ struct SlotCardCtx<'a> {
     overrides: &'a GameOverrides,
     store: Option<&'a GameInfo>,
     logo_overlay: Option<&'a str>,
+    media_candidates: &'a [String],
     wide_layout: bool,
 }
 
@@ -56,6 +61,7 @@ struct WellSpec<'a> {
     slot: ArtSlot,
     url: Option<&'a str>,
     logo_overlay: Option<&'a str>,
+    media_candidates: &'a [String],
     wide_layout: bool,
     online: bool,
 }
@@ -86,11 +92,21 @@ impl ArtworkPanel {
         let three_col_row2 = viewport_rem >= ROW2_THREE_COL_REM;
         let two_col_row2 = viewport_rem >= ROW2_TWO_COL_REM;
 
+        let show_physical = show_physical_media_row(
+            self.id.runner,
+            models(cx).settings.read(cx).app.physical_media_logos,
+        );
+        let media_candidates = if show_physical {
+            effective_physical_media(overrides, store)
+        } else {
+            Vec::new()
+        };
         let logo_url = self.effective_url(ArtSlot::Logo, overrides, store, cx);
         let ctx_of = |logo_overlay, wide_layout| SlotCardCtx {
             overrides,
             store,
             logo_overlay,
+            media_candidates: &media_candidates,
             wide_layout,
         };
 
@@ -173,6 +189,10 @@ impl ArtworkPanel {
             .filter(|s| matches!(s, ArtSlot::Wide))
             .map(|slot| self.render_shots_tray(slot, window, cx));
 
+        let physical_row = show_physical.then(|| {
+            self.render_physical_media_row(overrides, store, &media_candidates, window, cx)
+        });
+
         v_flex()
             .w_full()
             .max_w(rems(MAX_PANEL_REM))
@@ -181,6 +201,7 @@ impl ArtworkPanel {
             .children(tray_row1)
             .child(row2)
             .children(tray_row2)
+            .children(physical_row)
             .child(self.render_footer(overrides, store, cx))
             .into_any_element()
     }
@@ -308,6 +329,7 @@ impl ArtworkPanel {
             overrides,
             store,
             logo_overlay,
+            media_candidates,
             wide_layout,
         } = ctx;
         let name = slot_id(slot);
@@ -378,6 +400,7 @@ impl ArtworkPanel {
                 slot,
                 url: shown,
                 logo_overlay: logo_overlay.filter(|_| self.preview_logo),
+                media_candidates,
                 wide_layout,
                 online,
             },
@@ -451,6 +474,7 @@ impl ArtworkPanel {
             slot,
             url,
             logo_overlay,
+            media_candidates,
             wide_layout,
             online,
         } = spec;
@@ -535,6 +559,8 @@ impl ArtworkPanel {
         };
 
         let composite_overlay: Option<AnyElement> = logo_overlay.and_then(|u| {
+            let media_img =
+                physical_art_img(media_candidates, physical_width(Rems(10.0), window), cx);
             match art_image(u, physical_width(Rems(18.0), window), true, cx) {
                 ArtImage::Ready(img) => Some(
                     div()
@@ -551,12 +577,7 @@ impl ArtworkPanel {
                         .items_end()
                         .justify_start()
                         .p_4()
-                        .child(
-                            div()
-                                .max_w(rems(18.0))
-                                .max_h(rems(5.5))
-                                .child(img.size_full().object_fit(ObjectFit::Contain)),
-                        )
+                        .child(logo_with_media(img, media_img, 5.0, 18.0, false, None))
                         .into_any_element(),
                 ),
                 _ => None,

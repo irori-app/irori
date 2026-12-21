@@ -243,6 +243,10 @@ pub(crate) struct RemoteArt {
     /// until fetched (keeping older `library.json` caches backward-compatible).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platforms: Option<irori_steam_api::Platforms>,
+    /// True once `header` has been resolved with high-resolution (`main_capsule_2x`,
+    /// `header_2x`, `main_capsule`) selection; older caches refresh once to upgrade.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hires_checked: bool,
 }
 
 impl RemoteArt {

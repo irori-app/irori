@@ -446,6 +446,24 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     )
     .keywords(&["launchbox", "game list", "remove", "disk", "space"]),
     adv(
+        "iroriPhysicalMediaLogos",
+        "settings.field.physical_media_logos.label",
+        G_ART,
+        Toggle,
+    )
+    .tooltip("settings.field.physical_media_logos.tip")
+    .keywords(&[
+        "cartridge",
+        "disc",
+        "cd",
+        "dvd",
+        "logo",
+        "physical",
+        "launchbox",
+        "emulation",
+        "big picture",
+    ]),
+    adv(
         "iroriUi.programIconArt",
         "settings.field.ui_program_icon_art.label",
         G_ART,

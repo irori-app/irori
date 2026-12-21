@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Interrotto · Nessuna grafica aggiunta.",
   "library.bulk.art.stopped_one": "Interrotto · Grafiche aggiunte a 1 di {total} controllati.",
   "library.bulk.art.stopped_other": "Interrotto · Grafiche aggiunte a {filled} di {total} controllati.",
-  "library.sideload.match_toggle_tip": "Visualizza o modifica i dettagli compilati"
+  "library.sideload.match_toggle_tip": "Visualizza o modifica i dettagli compilati",
+  "library.folder.download_launchbox": "Scarica immagini e dettagli LaunchBox (~110 MB) per copertine, loghi e cartucce"
 }

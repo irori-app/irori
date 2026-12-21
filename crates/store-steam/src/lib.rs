@@ -663,11 +663,7 @@ impl SteamStore {
                 }),
         );
         irori_core::util::sort_by(&mut games, |a, b| a.app_name.cmp(&b.app_name));
-        let missing_art: Vec<String> = games
-            .iter()
-            .filter(|g| entries::needs_remote_assets(remote.get(&g.app_name)))
-            .map(|g| g.app_name.clone())
-            .collect();
+        let missing_art = entries::missing_remote_art(&games, &remote);
         let old = self.library.read().clone();
         for g in &mut games {
             if let Some(prev) = old.by_app.get(&g.app_name).filter(|p| entries::same(p, g)) {
@@ -854,7 +850,7 @@ impl SteamStore {
             return Ok(false);
         };
         let language = entries::store_language(&(self.settings)().ui_language);
-        let found = match client.store_assets(&missing, language, "US").await {
+        let found = match entries::fetch_store_assets(client, &missing, language).await {
             Ok(found) => found,
             Err(e) => {
                 tracing::warn!("reading Steam store art: {e:#}");
@@ -870,6 +866,7 @@ impl SteamStore {
                 None => {
                     let mut existing = updated_art.get(&key).cloned().unwrap_or_default();
                     existing.platforms = Some(irori_steam_api::Platforms::default());
+                    existing.hires_checked = true;
                     existing
                 }
             };

@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Обкладинки додано для {filled} ігор · {missed} без збігів.",
   "settings.art_backlog.stopped_none": "Зупинено · Обкладинки не додано.",
   "settings.art_backlog.stopped_one": "Зупинено · Обкладинки додано для 1 із {total} перевірених.",
-  "settings.art_backlog.stopped_other": "Зупинено · Обкладинки додано для {filled} із {total} перевірених."
+  "settings.art_backlog.stopped_other": "Зупинено · Обкладинки додано для {filled} із {total} перевірених.",
+  "settings.field.physical_media_logos.label": "Зображення картриджа й диска",
+  "settings.field.physical_media_logos.tip": "Показує картридж або диск за логотипом на сторінках ігор і в Big Picture. Використовує список ігор LaunchBox, коли його ввімкнено (старі списки потребують одного оновлення).",
+  "settings.launchbox.update": "Оновити",
+  "settings.launchbox.physical_update_hint": "Оновіть список ігор один раз, щоб додати зображення картриджів і дисків.",
+  "settings.art.media_cartridge": "Картридж",
+  "settings.art.media_disc": "Диск",
+  "settings.art.media_either": "Картридж або диск",
+  "settings.art.media_hint": "Прозорий PNG або WebP, що відображається за логотипом гри.",
+  "settings.art.media_hidden": "Приховано",
+  "settings.art.media_paste_url": "Вставити URL",
+  "settings.art.media_hide": "Приховати",
+  "settings.art.media_use_launchbox": "Використовувати LaunchBox",
+  "settings.art.media_apply": "Застосувати",
+  "settings.art.media_needs_alpha": "Потрібен прозорий фон.",
+  "settings.art.media_not_cutout": "Виберіть прозоре зображення PNG або WebP."
 }

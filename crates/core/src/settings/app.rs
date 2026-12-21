@@ -388,6 +388,10 @@ serde_flat::define_app_settings! {
     /// Off by default; the art picker's and the palette's download turn it on. Irori-only.
     #[serde(rename = "iroriLaunchBox", default)]
     pub launchbox: bool,
+    /// Show transparent cartridge or disc art behind emulated game logos on
+    /// Game pages and Big Picture. On by default (emulated games only). Irori-only.
+    #[serde(rename = "iroriPhysicalMediaLogos")]
+    pub physical_media_logos: bool,
     /// Keyless PC metadata and artwork fallback from LizardByte GameDB (on demand).
     #[serde(rename = "iroriGameDb")]
     pub gamedb: bool,
@@ -542,6 +546,7 @@ impl Default for AppSettings {
             igdb: false,
             vndb: false,
             launchbox: false,
+            physical_media_logos: true,
             gamedb: true,
             lutris: true,
             wikipedia: true,

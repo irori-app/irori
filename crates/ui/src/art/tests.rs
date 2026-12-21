@@ -92,7 +92,65 @@ fn buckets_round_up() {
     assert_eq!(bucket(721), 960);
     assert_eq!(bucket(960), 960);
     assert_eq!(bucket(961), 1280);
-    assert_eq!(bucket(5000), 1920);
+    assert_eq!(bucket(1921), 2560);
+    assert_eq!(bucket(2561), 3840);
+    assert_eq!(bucket(5000), 3840);
+}
+
+#[test]
+fn hero_passthrough_measurement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("hero-3840x1240.jpg");
+    // Synthesize a realistic 3840x1240 hero JPEG (~800-1200 KiB, typical Steam library_hero_2x).
+    let img = image::RgbImage::from_fn(3840, 1240, |x, y| {
+        let bx = (x / 16) as u8;
+        let by = (y / 16) as u8;
+        let fine = (((x / 3) ^ (y / 3)) & 0x1f) as u8;
+        let r = bx.wrapping_mul(5).wrapping_add(fine);
+        let g = by.wrapping_mul(7).wrapping_add(fine);
+        let b = bx.wrapping_add(by).wrapping_mul(3).wrapping_add(fine);
+        image::Rgb([r, g, b])
+    });
+    {
+        let file = std::io::BufWriter::new(std::fs::File::create(&src).unwrap());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 88)
+            .encode_image(&img)
+            .unwrap();
+    }
+    let src_bytes = std::fs::metadata(&src).unwrap().len();
+    let req_width = bucket(3345);
+    let out = tmp.path().join(format!("hero-{req_width}.jpg"));
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let start = Instant::now();
+    rt.block_on(produce_from_source(
+        src.clone(),
+        req_width,
+        false,
+        out.clone(),
+    ))
+    .unwrap();
+    let elapsed = start.elapsed();
+    let (out_w, out_h) = image::image_dimensions(&out).unwrap();
+    let out_bytes = std::fs::metadata(&out).unwrap().len();
+    #[cfg(unix)]
+    let same_inode = {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(&src).unwrap().ino() == std::fs::metadata(&out).unwrap().ino()
+    };
+    #[cfg(not(unix))]
+    let same_inode = false;
+    println!(
+        "BENCH_HERO src_bytes={src_bytes} req_bucket={req_width} out_dims={out_w}x{out_h} out_bytes={out_bytes} same_inode={same_inode} wall_ms={:.2}",
+        elapsed.as_secs_f64() * 1000.0
+    );
+    assert_eq!(req_width, 3840);
+    assert_eq!((out_w, out_h), (3840, 1240));
+    assert_eq!(out_bytes, src_bytes);
+    #[cfg(unix)]
+    assert!(
+        same_inode,
+        "expected zero-copy hard_link passthrough on same filesystem"
+    );
 }
 
 #[test]
@@ -861,4 +919,194 @@ fn prepended_misses_in_new_frame_never_evict_still_visible_siblings(
         let cache = view.read(cx).cache.clone();
         assert_eq!(cache.read(cx).len(), 3);
     });
+}
+
+#[gpui_kit::test]
+fn off_frame_loading_entries_are_cancelled_while_ready_entries_stay_warm(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{
+        Entity, IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let mk = |name: &str, rgb: [u8; 4]| -> Arc<Path> {
+        let p = dir.path().join(name);
+        image::RgbaImage::from_pixel(64, 64, image::Rgba(rgb))
+            .save(&p)
+            .unwrap();
+        Arc::from(p)
+    };
+    let ready_img = mk("ready.png", [20, 140, 220, 255]);
+    let scrolled_past = mk("scrolled-past.png", [220, 60, 40, 255]);
+    let landed = mk("landed.png", [40, 200, 90, 255]);
+
+    struct FastScrollView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for FastScrollView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let (view, vcx) = cx.add_window_view(|_, cx| FastScrollView {
+        cache: LruImageCache::with_budget(16, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+        paths: vec![ready_img.clone()],
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Paint `scrolled_past` so it enters `Loading`, then immediately paint the
+    // next frame with `landed` before background decoding completes.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![scrolled_past.clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![landed.clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        let c = cache.read(cx);
+        assert!(
+            c.is_ready(&Resource::Path(ready_img.clone())),
+            "previously decoded off-frame Ready image must stay warm within budget"
+        );
+        assert!(
+            c.is_ready(&Resource::Path(landed.clone())),
+            "currently visible landed image must finish decoding"
+        );
+        assert!(
+            !c.is_ready(&Resource::Path(scrolled_past.clone())),
+            "off-frame Loading image must be cancelled at paint-pass end"
+        );
+    });
+}
+
+#[test]
+fn probe_local_thumb_source_prefers_bigger_thumb_then_orig_then_download() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let thumbs = dir.path().join("thumbs");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    let orig = dir.path().join("orig/abc123456789012345678901");
+    let key = "abc123456789012345678901";
+
+    assert!(matches!(
+        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        super::LocalThumbSource::NeedsDownload
+    ));
+
+    std::fs::create_dir_all(orig.parent().unwrap()).unwrap();
+    std::fs::write(&orig, b"orig").unwrap();
+    assert!(matches!(
+        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        super::LocalThumbSource::Orig(ref p) if p == &orig
+    ));
+
+    let bigger = thumbs.join(format!("{key}-720.jpg"));
+    std::fs::write(&bigger, b"bigger").unwrap();
+    assert!(matches!(
+        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        super::LocalThumbSource::BiggerThumb(ref p) if p == &bigger
+    ));
+}
+
+#[gpui_kit::test]
+fn lru_image_cache_coalesces_burst_decode_notifications(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths: Vec<Arc<Path>> = (0..12)
+        .map(|i| {
+            let p = dir.path().join(format!("tile-{i}.png"));
+            image::RgbaImage::from_pixel(32, 32, image::Rgba([i as u8 * 20, 120, 200, 255]))
+                .save(&p)
+                .unwrap();
+            Arc::from(p.as_path())
+        })
+        .collect();
+
+    struct BurstView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+        notifies: Arc<AtomicUsize>,
+    }
+    impl Render for BurstView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for p in &self.paths {
+                root = root.child(img(p.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let notifies = Arc::new(AtomicUsize::new(0));
+    let n_clone = Arc::clone(&notifies);
+    let paths_clone = paths.clone();
+    let (view, vcx) = cx.add_window_view(move |_, cx| {
+        let entity = cx.entity();
+        cx.observe(&entity, move |_, _, _| {
+            n_clone.fetch_add(1, Ordering::Relaxed);
+        })
+        .detach();
+        BurstView {
+            cache: LruImageCache::with_budget(24, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+            paths: paths_clone,
+            notifies: Arc::clone(&notifies),
+        }
+    });
+
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    let count = view.read_with(vcx, |v, _| v.notifies.load(Ordering::Relaxed));
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        let c = cache.read(cx);
+        for p in &paths {
+            assert!(
+                c.is_ready(&Resource::Path(p.clone())),
+                "every burst image must finish decoding: {}",
+                p.display()
+            );
+        }
+    });
+    assert!(
+        count >= 1 && count < paths.len(),
+        "expected coalesced view notifications (< {}), got {count}",
+        paths.len()
+    );
 }

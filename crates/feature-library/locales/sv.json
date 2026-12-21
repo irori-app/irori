@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Stoppad · Inga bilder tillagda.",
   "library.bulk.art.stopped_one": "Stoppad · Bilder tillagda för 1 av {total} kontrollerade.",
   "library.bulk.art.stopped_other": "Stoppad · Bilder tillagda för {filled} av {total} kontrollerade.",
-  "library.sideload.match_toggle_tip": "Visa eller redigera hämtade detaljer"
+  "library.sideload.match_toggle_tip": "Visa eller redigera hämtade detaljer",
+  "library.folder.download_launchbox": "Ladda ner LaunchBox-bilder och detaljer (~110 MB) för omslag, logotyper och kassetter"
 }

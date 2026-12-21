@@ -74,7 +74,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::{GameId, GameInfo, InstallPlatform};
-use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache, art_store};
+use irori_ui::art::{BIG_PICTURE_IMAGE_BUDGET_BYTES as TILE_BUDGET, LruImageCache, art_store};
 use irori_ui::i18n::t;
 use irori_ui::models;
 pub(crate) use look::{Colors, Look};
@@ -91,13 +91,13 @@ use irori_services::{LibrarySnapshot, UserData};
 
 /// Focus must rest this long before the backdrop art follows it, so fast
 /// scrolling does not fetch a hero image per cover passed.
-const HERO_DELAY: Duration = Duration::from_millis(250);
+const HERO_DELAY: Duration = Duration::from_millis(80);
 /// Decoded cover images kept in memory.
-const IMAGE_CACHE: usize = 48;
-/// Dedicated hero backdrop slots (current + crossfade previous + 1 warm).
-const HERO_IMAGE_CACHE: usize = 3;
-/// Byte budget for full-viewport crisp hero backdrops (up to 3x 1080p BGRA).
-const HERO_IMAGE_BUDGET_BYTES: usize = 24 * 1024 * 1024;
+const IMAGE_CACHE: usize = 64;
+/// Dedicated hero backdrop slots (current + crossfade previous + 2 warm).
+const HERO_IMAGE_CACHE: usize = 4;
+/// Byte budget for crisp hero backdrops (current + previous + 1 warm 3840x1240).
+const HERO_IMAGE_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
 /// Big Picture's top-level tabs, switched with the shoulder buttons.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -872,7 +872,7 @@ impl BigPictureView {
             outputs: Default::default(),
             switching_output: false,
             syncing_romm: false,
-            image_cache: LruImageCache::with_budget(IMAGE_CACHE, GRID_IMAGE_BUDGET_BYTES, cx),
+            image_cache: LruImageCache::with_budget(IMAGE_CACHE, TILE_BUDGET, cx),
             hero_image_cache: LruImageCache::with_budget(
                 HERO_IMAGE_CACHE,
                 HERO_IMAGE_BUDGET_BYTES,

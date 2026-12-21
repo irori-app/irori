@@ -4,10 +4,14 @@ use irori_core::Paths;
 
 use crate::{launchbox, names};
 
-/// `game` with its boxes in the order a ROM with `tags` wants them.
+/// `game` with its boxes and Clear Logos in the order a ROM with `tags` wants them.
 pub(crate) fn ranked(game: &launchbox::LaunchBoxGame, tags: &[String]) -> launchbox::LaunchBoxGame {
     launchbox::LaunchBoxGame {
         boxes: irori_extras::launchbox::rank(&game.boxes, tags)
+            .into_iter()
+            .cloned()
+            .collect(),
+        logos: irori_extras::launchbox::rank_logos(&game.logos, tags)
             .into_iter()
             .cloned()
             .collect(),

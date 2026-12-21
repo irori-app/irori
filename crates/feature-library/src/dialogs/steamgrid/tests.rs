@@ -40,7 +40,9 @@ fn launchbox_boxes_are_captioned_by_region() {
             art("x.png", None, false),
         ],
         logo: Some("logo.png".into()),
+        logos: Vec::new(),
         fanart: Some("fanart.jpg".into()),
+        media: Vec::new(),
     };
     let boxes = launchbox_images(ArtKind::Cover, &game);
     assert_eq!(boxes.len(), 3);
@@ -304,10 +306,30 @@ fn gamedb_lutris_and_launchbox_supply_expected_art_kinds() {
             reconstructed: false,
         }],
         logo: Some("logo.png".into()),
+        logos: Vec::new(),
         fanart: Some("fanart.jpg".into()),
+        media: Vec::new(),
     };
     assert_eq!(launchbox_images(ArtKind::Cover, &lb).len(), 1);
     assert_eq!(launchbox_images(ArtKind::Logo, &lb).len(), 1);
     assert_eq!(launchbox_images(ArtKind::Background, &lb).len(), 1);
     assert!(launchbox_images(ArtKind::Icon, &lb).is_empty());
+
+    let regional_lb = LaunchBoxGame {
+        logos: vec![
+            irori_extras::launchbox::LogoArt {
+                file: "us-logo.png".into(),
+                region: Some("North America".into()),
+            },
+            irori_extras::launchbox::LogoArt {
+                file: "jp-logo.png".into(),
+                region: Some("Japan".into()),
+            },
+        ],
+        ..lb
+    };
+    let regional_logos = launchbox_images(ArtKind::Logo, &regional_lb);
+    assert_eq!(regional_logos.len(), 2);
+    assert_eq!(regional_logos[0].1.as_ref(), "North America");
+    assert_eq!(regional_logos[1].1.as_ref(), "Japan");
 }

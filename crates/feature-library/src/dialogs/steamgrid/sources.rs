@@ -241,11 +241,26 @@ pub fn launchbox_images(kind: ArtKind, game: &LaunchBoxGame) -> Vec<(Found, Shar
                 (make(art.url()), caption)
             })
             .collect(),
-        ArtKind::Logo => game
-            .logo_url()
-            .into_iter()
-            .map(|url| (make(url), t("library.art.launchbox.clear_logo")))
-            .collect(),
+        ArtKind::Logo => {
+            if !game.logos.is_empty() {
+                game.logos
+                    .iter()
+                    .map(|art| {
+                        let caption = art
+                            .region
+                            .clone()
+                            .map(SharedString::from)
+                            .unwrap_or_else(|| t("library.art.launchbox.clear_logo"));
+                        (make(art.url()), caption)
+                    })
+                    .collect()
+            } else {
+                game.logo_url()
+                    .into_iter()
+                    .map(|url| (make(url), t("library.art.launchbox.clear_logo")))
+                    .collect()
+            }
+        }
         ArtKind::Background => game
             .fanart_url()
             .into_iter()

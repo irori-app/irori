@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Zatrzymano · Nie dodano grafik.",
   "library.bulk.art.stopped_one": "Zatrzymano · Dodano grafiki do 1 z {total} sprawdzonych.",
   "library.bulk.art.stopped_other": "Zatrzymano · Dodano grafiki do {filled} z {total} sprawdzonych.",
-  "library.sideload.match_toggle_tip": "Wyświetl lub edytuj pobrane szczegóły"
+  "library.sideload.match_toggle_tip": "Wyświetl lub edytuj pobrane szczegóły",
+  "library.folder.download_launchbox": "Pobierz grafiki i opisy z LaunchBox (~110 MB) dla okładek, logo i kartridży"
 }

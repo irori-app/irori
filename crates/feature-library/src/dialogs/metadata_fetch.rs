@@ -602,7 +602,10 @@ impl MetadataFetcher {
         let exe_path = self.existing.exe_path.clone();
         let emulated = self.existing.emulated;
         let task = irori_ui::run(cx, async move {
-            let mut bundle = resolve_candidate(b, candidate, language, sgdb_key, emulated).await?;
+            let mut bundle = Box::pin(resolve_candidate(
+                b, candidate, language, sgdb_key, emulated,
+            ))
+            .await?;
             if bundle.art[5].is_none()
                 && let Some(exe) = exe_path
                     .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))

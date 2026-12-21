@@ -57,6 +57,7 @@ async fn downloads_builds_and_asks_again_with_the_etag() {
     assert_eq!(names["3countb"].name, "3 Count Bout");
     let state = index.state();
     assert!(state.has_index());
+    assert!(state.physical_media);
     assert_eq!(state.etag.as_deref(), Some("\"v1\""));
     assert_eq!(state.systems, ["genesis", "nes"]);
     let nes = index.load("nes").unwrap();
@@ -265,4 +266,149 @@ async fn layer2_details_sqlite_stores_metadata_art_and_fills_extra() {
 
     index.remove().await.unwrap();
     assert!(index.details(99).is_none());
+}
+
+#[tokio::test]
+async fn physical_media_parses_by_platform_and_forced_refresh_upgrades_legacy_index() {
+    let xml = r#"<?xml version="1.0" standalone="yes"?>
+<LaunchBox>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>early-cart.png</FileName>
+    <Type>Cart - Front</Type>
+    <Region>Europe</Region>
+  </GameImage>
+  <Game>
+    <Name>Super Metroid</Name>
+    <DatabaseID>10</DatabaseID>
+    <Platform>Super Nintendo Entertainment System</Platform>
+  </Game>
+  <Game>
+    <Name>Metal Gear Solid</Name>
+    <DatabaseID>20</DatabaseID>
+    <Platform>Sony Playstation</Platform>
+  </Game>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>snes-box.jpg</FileName>
+    <Type>Box - Front</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>cart-us.png</FileName>
+    <Type>Cart - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>cart-3d.webp</FileName>
+    <Type>Cart - 3D</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>cart-fanart.png</FileName>
+    <Type>Fanart - Cart - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>cart-opaque.jpg</FileName>
+    <Type>Cart - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>../escape.png</FileName>
+    <Type>Cart - Front</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>10</DatabaseID>
+    <FileName>wrong-disc.png</FileName>
+    <Type>Disc</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>20</DatabaseID>
+    <FileName>psx-box.jpg</FileName>
+    <Type>Box - Front</Type>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>20</DatabaseID>
+    <FileName>psx-disc-us.png</FileName>
+    <Type>Disc</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>20</DatabaseID>
+    <FileName>wrong-cart.png</FileName>
+    <Type>Cart - Front</Type>
+  </GameImage>
+</LaunchBox>"#;
+    let body = archive(xml);
+    let server = TestServer::start(move |req| {
+        if req.header("If-None-Match") == Some("\"v1\"") {
+            return Resp::status(304);
+        }
+        Resp {
+            status: 200,
+            headers: vec![("ETag".into(), "\"v1\"".into())],
+            body: body.clone(),
+            ..Default::default()
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let platforms: HashMap<String, String> = [
+        ("Super Nintendo Entertainment System".into(), "snes".into()),
+        ("Sony Playstation".into(), "psx".into()),
+    ]
+    .into_iter()
+    .collect();
+    // Simulate a legacy FORMAT=3 index built before physical_media existed.
+    let legacy = IndexState {
+        updated_at: now(),
+        attempted_at: now(),
+        etag: Some("\"v1\"".into()),
+        table: table_key(&platforms),
+        physical_media: false,
+        ..Default::default()
+    };
+    json_store::write(&dir.path().join("state.json"), &legacy).unwrap();
+
+    let index = Index::with_url(dir.path().to_path_buf(), server.url("/Metadata.zip"));
+    // Non-forced check stays NotDue (zero unsolicited redownload).
+    assert_eq!(
+        index.refresh(&platforms, false).await.unwrap(),
+        Refreshed::NotDue
+    );
+    // Explicit forced Update bypasses ETag 304 when physical_media is false.
+    assert_eq!(
+        index.refresh(&platforms, true).await.unwrap(),
+        Refreshed::Updated { games: 2 }
+    );
+    assert!(index.state().physical_media);
+
+    let snes = index.load("snes").unwrap();
+    let sm = snes.find("Super Metroid").unwrap();
+    let ranked_us = rank_physical(&sm.media, &["USA".into()]);
+    assert_eq!(
+        ranked_us,
+        [
+            "https://images.launchbox-app.com/cart-us.png",
+            "https://images.launchbox-app.com/cart-3d.webp",
+            "https://images.launchbox-app.com/cart-fanart.png",
+            "https://images.launchbox-app.com/early-cart.png",
+        ]
+    );
+    let ranked_eu = rank_physical(&sm.media, &["Europe".into()]);
+    assert_eq!(
+        ranked_eu[0],
+        "https://images.launchbox-app.com/early-cart.png"
+    );
+
+    let psx = index.load("psx").unwrap();
+    let mgs = psx.find("Metal Gear Solid").unwrap();
+    assert_eq!(
+        rank_physical(&mgs.media, &["USA".into()]),
+        ["https://images.launchbox-app.com/psx-disc-us.png"]
+    );
 }

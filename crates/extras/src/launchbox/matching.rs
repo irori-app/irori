@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use super::{BoxArt, LaunchBoxGame, SystemIndex};
+use super::{BoxArt, IMAGE_BASE, LaunchBoxGame, LogoArt, SystemIndex};
 
 /// What a title is compared by: plain, and with Roman numerals as digits.
 fn folds(title: &str) -> (String, String) {
@@ -239,6 +239,39 @@ pub fn best<'a>(boxes: &'a [BoxArt], tags: &[String]) -> Option<&'a BoxArt> {
     rank(boxes, tags).into_iter().next()
 }
 
+/// `logos` ordered for a ROM with `tags`: its own region first, then `World` or
+/// untagged logos, then remaining regions in LaunchBox order.
+pub fn rank_logos<'a>(logos: &'a [LogoArt], tags: &[String]) -> Vec<&'a LogoArt> {
+    let wanted = wanted_regions(tags);
+    let mut ranked: Vec<(usize, usize, &LogoArt)> = logos
+        .iter()
+        .enumerate()
+        .map(|(ix, art)| {
+            let place = match art.region.as_deref() {
+                Some(r) => match wanted.iter().position(|w| w.eq_ignore_ascii_case(r)) {
+                    Some(p) => p,
+                    None if r.eq_ignore_ascii_case("World") => wanted.len(),
+                    None => wanted.len() + 1,
+                },
+                None => wanted.len(),
+            };
+            (place, ix, art)
+        })
+        .collect();
+    irori_core::util::sort_by_key(&mut ranked, |(place, ix, _)| (*place, *ix));
+    ranked.into_iter().map(|(.., art)| art).collect()
+}
+
+/// Best `Clear Logo` URL for a ROM with `tags`, preferring regional `logos`
+/// before falling back to a legacy single `logo` filename.
+pub fn best_logo(logos: &[LogoArt], fallback: Option<&str>, tags: &[String]) -> Option<String> {
+    rank_logos(logos, tags)
+        .into_iter()
+        .next()
+        .map(LogoArt::url)
+        .or_else(|| fallback.map(|f| format!("{IMAGE_BASE}{f}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,7 +289,9 @@ mod tests {
                 })
                 .collect(),
             logo: None,
+            logos: Vec::new(),
             fanart: None,
+            media: Vec::new(),
         }
     }
 

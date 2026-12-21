@@ -1471,5 +1471,6 @@
   "library.bulk.art.stopped_none": "Gestoppt · Keine Grafiken hinzugefügt.",
   "library.bulk.art.stopped_one": "Gestoppt · Grafiken zu 1 von {total} geprüften hinzugefügt.",
   "library.bulk.art.stopped_other": "Gestoppt · Grafiken zu {filled} von {total} geprüften hinzugefügt.",
-  "library.sideload.match_toggle_tip": "Gefüllte Details anzeigen oder bearbeiten"
+  "library.sideload.match_toggle_tip": "Gefüllte Details anzeigen oder bearbeiten",
+  "library.folder.download_launchbox": "LaunchBox-Grafiken & Details (~110 MB) für Cover, Logos und Module herunterladen"
 }

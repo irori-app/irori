@@ -29,28 +29,49 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Image, SharedString, Window,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Image, SharedString, Task,
+    Window,
 };
 use irori_core::Paths;
 use tokio::sync::Semaphore;
 
 mod cache;
+mod color;
 mod cover;
 mod notify;
+mod physical;
+mod produce;
+mod scheduler;
 use cache::BurstGuard;
 pub use cache::{
-    DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES, GRID_IMAGE_BUDGET_BYTES,
-    LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
+    BIG_PICTURE_IMAGE_BUDGET_BYTES, DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES,
+    GRID_IMAGE_BUDGET_BYTES, LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
+pub use color::dominant_color;
+use color::tonal_range;
+pub use cover::prefetch_cover;
+use irori_services::art_cache::encode::{resize, try_passthrough};
 pub(crate) use notify::{NOTIFICATION_FIT_SIZE, notification_thumb};
+pub use physical::{
+    physical_art_for_game, physical_art_img, validate_and_trim_cutout,
+    validate_manual_physical_source,
+};
+use produce::produce;
+#[cfg(test)]
+use produce::{
+    LocalThumbSource, larger_cached_thumb, probe_local_thumb_source, produce_from_source,
+};
+use scheduler::{
+    ArtPriority, ArtScheduler, FailureTracker, JobCancelled, JobKey, is_job_cancelled,
+};
 
 use crate::state::backend;
 
 /// Thumbnail widths in physical pixels. Requests round up to the next bucket so
 /// small window resizes reuse files.
-const BUCKETS: [u32; 8] = [160, 240, 320, 480, 720, 960, 1280, 1920];
+const BUCKETS: [u32; 10] = [160, 240, 320, 480, 720, 960, 1280, 1920, 2560, 3840];
 /// Concurrent art downloads.
-const MAX_DOWNLOADS: usize = 12;
+const MAX_DOWNLOADS: usize = 16;
 /// Width of blurred backdrops in physical pixels.
 const AMBIENT_WIDTH: u32 = 480;
 /// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`] (`1.1` at
@@ -65,15 +86,32 @@ const AMBIENT_BLUR_SOFT: f32 = 4.0;
 const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
 /// simultaneous thumbnails do not trigger dozens of full view redraws.
-const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(24);
-/// Maximum file size eligible for zero-decode thumbnail passthrough.
-const MAX_PASSTHROUGH_BYTES: u64 = 512 * 1024;
+const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(16);
 /// Concurrent decodes. A full-size store image decodes to tens of MiB, so this
 /// bounds peak memory (results are cached on disk; this only paces first loads).
-const MAX_DECODES: usize = 2;
+const MAX_DECODES: usize = 6;
 
 static DECODES: once_cell::sync::Lazy<Arc<Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(Semaphore::new(MAX_DECODES)));
+
+/// Per-digest in-flight locks so concurrent callers requesting the same URL
+/// share a single network download and never race on the `.tmp` write.
+static INFLIGHT_DOWNLOADS: once_cell::sync::Lazy<
+    parking_lot::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+> = once_cell::sync::Lazy::new(Default::default);
+
+fn inflight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut map = INFLIGHT_DOWNLOADS.lock();
+    if let Some(existing) = map.get(key).and_then(std::sync::Weak::upgrade) {
+        return existing;
+    }
+    if map.len() > 256 {
+        map.retain(|_, v| v.strong_count() > 0);
+    }
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    map.insert(key.to_owned(), Arc::downgrade(&lock));
+    lock
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ArtKey {
@@ -139,13 +177,16 @@ pub struct Ambient {
 pub struct ArtStore {
     ready: HashMap<ArtKey, Arc<Path>>,
     pending: HashSet<ArtKey>,
-    failed: HashSet<ArtKey>,
+    failed: FailureTracker<ArtKey>,
     /// Pending thumbnails shown meanwhile at another width (see
     /// [`ArtStore::stand_in`]); they replace it without a fade.
     stood_in: HashSet<ArtKey>,
     cover_pending: HashSet<(SharedString, bool)>,
-    cover_failed: HashSet<(SharedString, bool)>,
+    cover_failed: FailureTracker<(SharedString, bool)>,
     cover_stood_in: HashSet<(SharedString, bool)>,
+    physical_ready: HashMap<(SharedString, u32), Arc<Path>>,
+    physical_pending: HashSet<(SharedString, u32)>,
+    physical_rejected: HashSet<(SharedString, u32)>,
     /// When thumbnails produced in this session became ready (art already on
     /// disk is not listed: it shows at once and needs no fade).
     arrived: HashMap<ArtKey, Instant>,
@@ -154,13 +195,19 @@ pub struct ArtStore {
     /// Height over width of art by URL, learnt from its thumbnail; `None`
     /// when it could not be read.
     aspects: HashMap<SharedString, Option<f32>>,
+    /// Persisted aspect ratios indexed by 24-hex URL digest for synchronous
+    /// frame-1 `get_cover()` disk cache hits across restarts.
+    aspects_by_digest: HashMap<String, f32>,
+    aspects_save_task: Option<Task<()>>,
     aspect_pending: HashSet<SharedString>,
     /// URLs whose shape a view asked for; only theirs is read.
     aspect_wanted: HashSet<SharedString>,
     /// The last thumbnail made ready per URL, to read a shape from.
     shown: HashMap<SharedString, Arc<Path>>,
     ambient_pending: HashSet<AmbientKey>,
-    downloads: Arc<Semaphore>,
+    scheduler: ArtScheduler,
+    render_gen: u64,
+    in_render_pass: bool,
     last_notify: Option<Instant>,
     notify_scheduled: bool,
     notify_dirty: bool,
@@ -170,11 +217,39 @@ pub struct ArtStore {
 struct ArtStoreHandle(Entity<ArtStore>);
 impl Global for ArtStoreHandle {}
 
+/// Warm the disk cache and in-memory thumbnail lookup for `url` at `width`
+/// without mounting an image element or decoding into GPU/BGRA RAM yet.
+pub fn prefetch_thumb(url: &str, width: u32, keep_alpha: bool, cx: &mut App) {
+    if url.is_empty() {
+        return;
+    }
+    art_store(cx).update(cx, |s, cx| {
+        drop(s.get_with_priority(url, width, keep_alpha, ArtPriority::Prefetch, cx));
+    });
+}
+
 /// The blurred backdrop and colour of `url` at the standard blur radius,
 /// starting their production when they are not on disk yet. `None` until they
 /// are ready or if they fail.
 pub fn ambient(url: &str, cx: &mut App) -> Option<Ambient> {
     ambient_with_blur(url, AmbientBlur::Standard, cx)
+}
+
+/// Already-cached blurred backdrop of `url` in memory, without triggering any
+/// download, disk read, or CPU blur encode.
+pub fn ambient_cached(url: &str, cx: &App) -> Option<Ambient> {
+    if url.is_empty() {
+        return None;
+    }
+    let key = AmbientKey {
+        url: SharedString::from(url.to_string()),
+        blur: AmbientBlur::Standard,
+    };
+    art_store(cx)
+        .read(cx)
+        .ambient
+        .get(&key)
+        .and_then(Clone::clone)
 }
 
 /// The blurred backdrop and colour of `url` at `blur`, starting their
@@ -211,23 +286,42 @@ pub(crate) fn install(cx: &mut App) {
     let store = cx.new(|_| ArtStore {
         ready: HashMap::new(),
         pending: HashSet::new(),
-        failed: HashSet::new(),
+        failed: FailureTracker::new(),
         stood_in: HashSet::new(),
         cover_pending: HashSet::new(),
-        cover_failed: HashSet::new(),
+        cover_failed: FailureTracker::new(),
         cover_stood_in: HashSet::new(),
+        physical_ready: HashMap::new(),
+        physical_pending: HashSet::new(),
+        physical_rejected: HashSet::new(),
         arrived: HashMap::new(),
         ambient: HashMap::new(),
         aspects: HashMap::new(),
+        aspects_by_digest: HashMap::new(),
+        aspects_save_task: None,
         aspect_pending: HashSet::new(),
         aspect_wanted: HashSet::new(),
         shown: HashMap::new(),
         ambient_pending: HashSet::new(),
-        downloads: Arc::new(Semaphore::new(MAX_DOWNLOADS)),
+        scheduler: ArtScheduler::new(MAX_DOWNLOADS),
+        render_gen: 0,
+        in_render_pass: false,
         last_notify: None,
         notify_scheduled: false,
         notify_dirty: false,
     });
+    if let Some(b) = crate::state::try_backend(cx) {
+        let weak = store.downgrade();
+        let job = b.spawn_blocking(irori_services::art_cache::aspects::load_aspects);
+        cx.spawn(async move |cx| {
+            if let Ok(loaded) = job.await
+                && !loaded.is_empty()
+            {
+                weak.update(cx, |s, _| s.hydrate_aspects(loaded)).ok();
+            }
+        })
+        .detach();
+    }
     cx.set_global(ArtStoreHandle(store));
 }
 
@@ -236,7 +330,7 @@ fn bucket(width: u32) -> u32 {
         .iter()
         .copied()
         .find(|b| *b >= width)
-        .unwrap_or(*BUCKETS.last().unwrap_or(&1920))
+        .unwrap_or(*BUCKETS.last().unwrap_or(&3840))
 }
 
 fn digest(url: &str) -> String {
@@ -270,49 +364,29 @@ fn original_path(url: &str) -> PathBuf {
 
 /// Every file the art store may keep for `url`.
 fn cached_files(url: &str) -> Vec<PathBuf> {
-    let (ambient, rgb) = ambient_paths(url, AmbientBlur::Standard);
-    let (ambient_soft, rgb_soft) = ambient_paths(url, AmbientBlur::Soft);
-    let legacy_dir = Paths::get().images_dir().join("thumbs");
-    let legacy = format!("{}-ambient", digest(url));
-    let legacy2 = format!("{}-ambient2", digest(url));
-    let legacy3 = format!("{}-ambient3", digest(url));
-    let legacy4 = format!("{}-ambient4", digest(url));
-    let legacy5 = format!("{}-ambient5", digest(url));
-    let legacy6 = format!("{}-ambient6", digest(url));
-    let legacy6_soft = format!("{}-ambient6-soft", digest(url));
-    let legacy7 = format!("{}-ambient7", digest(url));
-    let legacy7_soft = format!("{}-ambient7-soft", digest(url));
-    let legacy8_soft = format!("{}-ambient8-soft", digest(url));
-    let legacy9_soft = format!("{}-ambient9-soft", digest(url));
-    let mut files = vec![
-        original_path(url),
-        ambient,
-        rgb,
-        ambient_soft,
-        rgb_soft,
-        legacy_dir.join(format!("{legacy}.jpg")),
-        legacy_dir.join(format!("{legacy}.rgb")),
-        legacy_dir.join(format!("{legacy2}.jpg")),
-        legacy_dir.join(format!("{legacy2}.rgb")),
-        legacy_dir.join(format!("{legacy3}.jpg")),
-        legacy_dir.join(format!("{legacy3}.rgb")),
-        legacy_dir.join(format!("{legacy4}.jpg")),
-        legacy_dir.join(format!("{legacy4}.rgb")),
-        legacy_dir.join(format!("{legacy5}.jpg")),
-        legacy_dir.join(format!("{legacy5}.rgb")),
-        legacy_dir.join(format!("{legacy6}.jpg")),
-        legacy_dir.join(format!("{legacy6}.rgb")),
-        legacy_dir.join(format!("{legacy6_soft}.jpg")),
-        legacy_dir.join(format!("{legacy6_soft}.rgb")),
-        legacy_dir.join(format!("{legacy7}.jpg")),
-        legacy_dir.join(format!("{legacy7}.rgb")),
-        legacy_dir.join(format!("{legacy7_soft}.jpg")),
-        legacy_dir.join(format!("{legacy7_soft}.rgb")),
-        legacy_dir.join(format!("{legacy8_soft}.jpg")),
-        legacy_dir.join(format!("{legacy8_soft}.rgb")),
-        legacy_dir.join(format!("{legacy9_soft}.jpg")),
-        legacy_dir.join(format!("{legacy9_soft}.rgb")),
+    let key_digest = digest(url);
+    let dir = Paths::get().images_dir().join("thumbs");
+    let suffixes = [
+        AmbientBlur::Standard.cache_suffix(),
+        AmbientBlur::Soft.cache_suffix(),
+        "ambient",
+        "ambient2",
+        "ambient3",
+        "ambient4",
+        "ambient5",
+        "ambient6",
+        "ambient6-soft",
+        "ambient7",
+        "ambient7-soft",
+        "ambient8-soft",
+        "ambient9-soft",
     ];
+    let mut files = Vec::with_capacity(1 + suffixes.len() * 2 + BUCKETS.len() * 4);
+    files.push(original_path(url));
+    for suffix in suffixes {
+        files.push(dir.join(format!("{key_digest}-{suffix}.jpg")));
+        files.push(dir.join(format!("{key_digest}-{suffix}.rgb")));
+    }
     for width in BUCKETS {
         let thumb = thumb_path(url, width, false);
         if let Some(fitted) = notify::fitted_path(&thumb, NOTIFICATION_FIT_SIZE) {
@@ -320,6 +394,7 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
         }
         files.push(thumb);
         files.push(thumb_path(url, width, true));
+        files.push(physical::physical_thumb_path(url, width));
     }
     files
 }
@@ -347,6 +422,10 @@ impl ArtStore {
         self.cover_failed.shrink_to_fit();
         self.cover_stood_in.clear();
         self.cover_stood_in.shrink_to_fit();
+        self.physical_ready.clear();
+        self.physical_ready.shrink_to_fit();
+        self.physical_rejected.clear();
+        self.physical_rejected.shrink_to_fit();
         self.arrived.clear();
         self.arrived.shrink_to_fit();
         self.ambient.clear();
@@ -363,6 +442,17 @@ impl ArtStore {
     /// thumbnail when missing; observers are notified when it is ready.
     /// `keep_alpha` keeps transparency (logos) by storing PNG.
     pub fn get(&mut self, url: &str, width: u32, keep_alpha: bool, cx: &mut Context<Self>) -> Art {
+        self.get_with_priority(url, width, keep_alpha, ArtPriority::Visible, cx)
+    }
+
+    pub(super) fn get_with_priority(
+        &mut self,
+        url: &str,
+        width: u32,
+        keep_alpha: bool,
+        priority: ArtPriority,
+        cx: &mut Context<Self>,
+    ) -> Art {
         if url.is_empty() {
             return Art::Missing;
         }
@@ -374,10 +464,22 @@ impl ArtStore {
         if let Some(p) = self.ready.get(&key) {
             return Art::Ready(p.clone());
         }
-        if self.failed.contains(&key) {
+        let now = Instant::now();
+        if self.failed.is_blocked(&key, now) {
             return Art::Missing;
         }
+        let render_gen = if priority == ArtPriority::Visible {
+            self.begin_render_pass(cx)
+        } else {
+            self.render_gen
+        };
+        let job_key = JobKey::Thumb {
+            url: key.url.clone(),
+            width: key.width,
+            alpha: keep_alpha,
+        };
         if self.pending.contains(&key) {
+            self.scheduler.touch(&job_key, priority, render_gen);
             return self.stand_in_or_loading(&key);
         }
         // Shown from now on: the disk cache's trim keeps it.
@@ -392,14 +494,25 @@ impl ArtStore {
         self.pending.insert(key.clone());
         let shown = self.stand_in_or_loading(&key);
         let b = backend(cx);
-        let permits = self.downloads.clone();
+        let scheduler = self.scheduler.clone();
+        let job_id = scheduler.register(job_key, priority, render_gen);
         let url = key.url.to_string();
         let width = key.width;
-        let job = b.spawn(async move { produce(&url, width, keep_alpha, thumb, permits).await });
+        let job = b.spawn(async move {
+            let res = produce(&url, width, keep_alpha, thumb, scheduler.clone(), job_id).await;
+            scheduler.complete_without_download(job_id);
+            res
+        });
         let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
-            let _ = this.update(cx, |store, cx| {
+            this.update(cx, |store, cx| {
+                if let Err(ref e) = result
+                    && is_job_cancelled(e)
+                {
+                    burst.finish(cx);
+                    return;
+                }
                 store.pending.remove(&key);
                 let flush_now = store.pending.is_empty() && store.cover_pending.is_empty();
                 let stood_in = store.stood_in.remove(&key);
@@ -414,12 +527,13 @@ impl ArtStore {
                     }
                     Err(e) => {
                         tracing::debug!("art {}: {e:#}", key.url);
-                        store.failed.insert(key);
+                        store.failed.record_error(key, &e, Instant::now());
                     }
                 }
                 store.notify_batched(flush_now, cx);
                 burst.finish(cx);
-            });
+            })
+            .ok();
         })
         .detach();
         shown
@@ -465,13 +579,12 @@ impl ArtStore {
         let url = url.clone();
         cx.spawn(async move |this, cx| {
             let size = job.await.ok().flatten();
-            let _ = this.update(cx, |store, cx| {
+            this.update(cx, |store, cx| {
                 store.aspect_pending.remove(&url);
-                store
-                    .aspects
-                    .insert(url, size.and_then(|(w, h)| aspect_of(w, h)));
+                store.record_aspect(&url, size.and_then(|(w, h)| aspect_of(w, h)), cx);
                 store.notify_batched(store.aspect_pending.is_empty(), cx);
-            });
+            })
+            .ok();
         })
         .detach();
     }
@@ -556,10 +669,14 @@ impl ArtStore {
             return Some(found);
         }
         self.ambient_pending.insert(key.clone());
-        let permits = self.downloads.clone();
+        let scheduler = self.scheduler.clone();
+        let job_id = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 0);
         let source = key.url.to_string();
-        let job = backend(cx)
-            .spawn(async move { produce_ambient(&source, blur, image, rgb, permits).await });
+        let job = backend(cx).spawn(async move {
+            let res = produce_ambient(&source, blur, image, rgb, scheduler.clone(), job_id).await;
+            scheduler.complete_without_download(job_id);
+            res
+        });
         let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
@@ -601,8 +718,13 @@ impl ArtStore {
                 store.failed.retain(|k| !known(&k.url));
                 store.cover_failed.retain(|k| !known(&k.0));
                 store.cover_stood_in.retain(|k| !known(&k.0));
+                store.physical_ready.retain(|k, _| !known(&k.0));
+                store.physical_rejected.retain(|k| !known(&k.0));
                 store.ambient.retain(|k, _| !known(&k.url));
                 store.aspects.retain(|k, _| !known(k));
+                for u in &urls {
+                    store.aspects_by_digest.remove(&digest(u));
+                }
                 store.shown.retain(|k, _| !known(k));
                 cx.notify();
             });
@@ -614,10 +736,14 @@ impl ArtStore {
     pub fn retry_failed(&mut self, cx: &mut Context<Self>) {
         let before = self.ambient.len();
         self.ambient.retain(|_, a| a.is_some());
-        if !self.failed.is_empty() || !self.cover_failed.is_empty() || self.ambient.len() != before
+        if !self.failed.is_empty()
+            || !self.cover_failed.is_empty()
+            || !self.physical_rejected.is_empty()
+            || self.ambient.len() != before
         {
             self.failed.clear();
             self.cover_failed.clear();
+            self.physical_rejected.clear();
             cx.notify();
         }
     }
@@ -630,9 +756,12 @@ impl ArtStore {
         self.stood_in.clear();
         self.cover_failed.clear();
         self.cover_stood_in.clear();
+        self.physical_ready.clear();
+        self.physical_rejected.clear();
         self.arrived.clear();
         self.ambient.clear();
         self.aspects.clear();
+        self.aspects_by_digest.clear();
         self.shown.clear();
         cx.notify();
     }
@@ -686,7 +815,7 @@ fn aspect_of(width: u32, height: u32) -> Option<f32> {
 /// wherever a screenshot would (missing while the computer has no ffmpeg).
 /// Acquires a download permit only for network fetches and drops it as soon as
 /// the response is written, before any decode or resize begins.
-async fn original(url: &str, downloads: &Arc<Semaphore>) -> Result<PathBuf> {
+async fn original(url: &str, scheduler: &ArtScheduler, job_id: u64) -> Result<PathBuf> {
     if let Some(p) = local_path(url) {
         if irori_services::screenshots::is_video(&p) {
             return irori_services::media::posters::poster(&p).await;
@@ -694,96 +823,40 @@ async fn original(url: &str, downloads: &Arc<Semaphore>) -> Result<PathBuf> {
         return Ok(p);
     }
     let orig = original_path(url);
-    if orig.is_file() {
+    let check_path = orig.clone();
+    if irori_core::task::spawn_blocking(move || check_path.is_file())
+        .await
+        .unwrap_or(false)
+    {
         return Ok(orig);
     }
-    let _permit = downloads.clone().acquire_owned().await.ok();
-    if !orig.is_file() {
-        let bytes = irori_core::http::client()
-            .get(url)
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
-            .await?;
-        irori_core::json_store::write_bytes(&orig, &bytes)?;
-    }
-    Ok(orig)
-}
-
-/// Return the smallest already-cached thumbnail in `thumbs_dir` wider than
-/// `width` with matching alpha format (e.g. `1280.jpg` when producing `960.jpg`),
-/// so downscaling avoids decoding a multi-megabyte full-resolution original.
-fn larger_cached_thumb(
-    thumbs_dir: &Path,
-    key_digest: &str,
-    width: u32,
-    keep_alpha: bool,
-) -> Option<PathBuf> {
-    let ext = if keep_alpha { "png" } else { "jpg" };
-    BUCKETS
-        .iter()
-        .copied()
-        .filter(|&b| b > width)
-        .map(|b| thumbs_dir.join(format!("{key_digest}-{b}.{ext}")))
-        .find(|p| p.is_file())
-}
-
-/// Download (or read) the original and write a resized thumbnail, preferring
-/// to downsample from an already-cached larger thumbnail when present and
-/// bypassing full pixel decode/re-encode when the source already matches the
-/// target format and fits within `width`.
-async fn produce(
-    url: &str,
-    width: u32,
-    keep_alpha: bool,
-    thumb: PathBuf,
-    downloads: Arc<Semaphore>,
-) -> Result<PathBuf> {
-    let key_digest = digest(url);
-    if let Some(thumbs_dir) = thumb.parent().map(Path::to_path_buf) {
-        let bigger = irori_core::task::spawn_blocking(move || {
-            larger_cached_thumb(&thumbs_dir, &key_digest, width, keep_alpha)
-        })
+    let key = digest(url);
+    let url_lock = inflight_lock(&key);
+    let _url_guard = url_lock.lock().await;
+    let recheck = orig.clone();
+    if irori_core::task::spawn_blocking(move || recheck.is_file())
         .await
-        .ok()
-        .flatten();
-        if let Some(bigger_src) = bigger {
-            let _decode = DECODES.clone().acquire_owned().await?;
-            let out = thumb.clone();
-            let resized = irori_core::task::spawn_blocking(move || {
-                resize(&bigger_src, width, keep_alpha, &out).map(|_| out)
-            })
-            .await?;
-            if let Ok(done) = resized {
-                return Ok(done);
-            }
-        }
+        .unwrap_or(false)
+    {
+        return Ok(orig);
     }
-    let source = original(url, &downloads).await?;
-    produce_from_source(source, width, keep_alpha, thumb).await
-}
-
-async fn produce_from_source(
-    source: PathBuf,
-    width: u32,
-    keep_alpha: bool,
-    thumb: PathBuf,
-) -> Result<PathBuf> {
-    let passthrough_src = source.clone();
-    let passthrough_out = thumb.clone();
-    let reused = irori_core::task::spawn_blocking(move || {
-        try_passthrough(&passthrough_src, width, keep_alpha, &passthrough_out)
+    let Some(_permit) = scheduler.acquire(job_id).await else {
+        return Err(anyhow::Error::new(JobCancelled));
+    };
+    let fetch_url = cover::download_url(url);
+    let bytes = irori_core::http::client()
+        .get(fetch_url.as_ref())
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+    let write_path = orig.clone();
+    irori_core::task::spawn_blocking(move || {
+        irori_core::json_store::write_bytes(&write_path, &bytes)
     })
     .await??;
-    if reused {
-        return Ok(thumb);
-    }
-    let _decode = DECODES.clone().acquire_owned().await?;
-    irori_core::task::spawn_blocking(move || {
-        resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
-    })
-    .await?
+    Ok(orig)
 }
 
 /// Download (or read) the original and write its blurred backdrop and colour.
@@ -792,50 +865,12 @@ async fn produce_ambient(
     blur: AmbientBlur,
     image: PathBuf,
     rgb: PathBuf,
-    downloads: Arc<Semaphore>,
+    scheduler: ArtScheduler,
+    job_id: u64,
 ) -> Result<Ambient> {
-    let source = original(url, &downloads).await?;
+    let source = original(url, &scheduler, job_id).await?;
     let _decode = DECODES.clone().acquire_owned().await?;
     irori_core::task::spawn_blocking(move || write_ambient(&source, blur, &image, &rgb)).await?
-}
-
-/// Fast path for thumbnails that already match the target format and width:
-/// checks only the file size and image header (no pixel decode), then
-/// atomically copies `source` to `out`.
-fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<bool> {
-    let Ok(meta) = std::fs::metadata(source) else {
-        return Ok(false);
-    };
-    if meta.len() == 0 || meta.len() > MAX_PASSTHROUGH_BYTES {
-        return Ok(false);
-    }
-    let Ok(reader) = image::ImageReader::open(source) else {
-        return Ok(false);
-    };
-    let Ok(reader) = reader.with_guessed_format() else {
-        return Ok(false);
-    };
-    let expected = if keep_alpha {
-        image::ImageFormat::Png
-    } else {
-        image::ImageFormat::Jpeg
-    };
-    if reader.format() != Some(expected) {
-        return Ok(false);
-    }
-    let Ok((src_w, src_h)) = reader.into_dimensions() else {
-        return Ok(false);
-    };
-    if src_w == 0 || src_h == 0 || src_w > width || src_h > max_thumb_height(width) {
-        return Ok(false);
-    }
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = out.with_extension("tmp");
-    std::fs::copy(source, &tmp)?;
-    std::fs::rename(&tmp, out)?;
-    Ok(true)
 }
 
 fn write_ambient(
@@ -889,94 +924,6 @@ fn read_ambient(image: &Path, rgb: &Path) -> Option<Ambient> {
         darkest: [dr, dg, db],
         lightest: [lr, lg, lb],
     })
-}
-
-/// The pixels of least and greatest luminance.
-fn tonal_range(img: &image::RgbImage) -> ([u8; 3], [u8; 3]) {
-    let luma = |p: &[u8; 3]| 2126 * p[0] as u32 + 7152 * p[1] as u32 + 722 * p[2] as u32;
-    let mut pixels = img.pixels().map(|p| p.0);
-    let Some(first) = pixels.next() else {
-        return ([0; 3], [255; 3]);
-    };
-    pixels.fold((first, first), |(dark, light), p| {
-        (
-            if luma(&p) < luma(&dark) { p } else { dark },
-            if luma(&p) > luma(&light) { p } else { light },
-        )
-    })
-}
-
-/// The colour an image is mostly made of. Pixels vote for one of 24 hue
-/// bins, weighted by how vivid they are (near-grey, near-black and
-/// near-white pixels barely count); the winning bin's average is the answer.
-/// Images with no vivid colour at all get their plain average.
-pub fn dominant_color(img: &image::RgbImage) -> [u8; 3] {
-    const BINS: usize = 24;
-    let mut bins = [[0f64; 4]; BINS];
-    let mut total = [0f64; 3];
-    for p in img.pixels() {
-        let [r, g, b] = p.0.map(|c| c as f64 / 255.0);
-        total[0] += r;
-        total[1] += g;
-        total[2] += b;
-        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-        let chroma = max - min;
-        if chroma < 0.08 || max < 0.15 {
-            continue;
-        }
-        let hue = if max == r {
-            ((g - b) / chroma).rem_euclid(6.0)
-        } else if max == g {
-            (b - r) / chroma + 2.0
-        } else {
-            (r - g) / chroma + 4.0
-        } / 6.0;
-        // Vivid, mid-bright pixels weigh most; pale highlights least.
-        let weight = chroma * (1.0 - (max - 0.6).abs());
-        let bin = &mut bins[((hue * BINS as f64) as usize).min(BINS - 1)];
-        bin[0] += r * weight;
-        bin[1] += g * weight;
-        bin[2] += b * weight;
-        bin[3] += weight;
-    }
-    let to_u8 = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-    let best = bins.iter().max_by(|a, b| a[3].total_cmp(&b[3]));
-    match best {
-        Some(bin) if bin[3] > img.pixels().len() as f64 * 0.01 => {
-            [bin[0], bin[1], bin[2]].map(|c| to_u8(c / bin[3]))
-        }
-        _ => {
-            let n = img.pixels().len().max(1) as f64;
-            total.map(|c| to_u8(c / n))
-        }
-    }
-}
-
-fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<()> {
-    let img = image::ImageReader::open(source)?
-        .with_guessed_format()?
-        .decode()
-        .with_context(|| format!("decoding {}", source.display()))?;
-    let max_height = max_thumb_height(width);
-    let img = if img.width() > width || img.height() > max_height {
-        img.resize(width, max_height, image::imageops::FilterType::CatmullRom)
-    } else {
-        img
-    };
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = out.with_extension("tmp");
-    if keep_alpha {
-        img.save_with_format(&tmp, image::ImageFormat::Png)?;
-    } else {
-        let rgb = img.into_rgb8();
-        let file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(file, 86);
-        enc.encode_image(&rgb)?;
-    }
-    std::fs::rename(&tmp, out)?;
-    Ok(())
 }
 
 /// Evict an `ImageSource::Image` asset from both the GPU sprite atlas (when a

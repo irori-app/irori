@@ -35,8 +35,12 @@ pub struct AppAssets {
     pub logo_2x: Option<String>,
     /// Store header, 460×215.
     pub header: Option<String>,
+    /// Store header, 920×430 (`header_2x.jpg`).
+    pub header_2x: Option<String>,
     /// Store main capsule, 616×353.
     pub main_capsule: Option<String>,
+    /// Store main capsule, 1232×706 (`capsule_616x353_2x.jpg`).
+    pub main_capsule_2x: Option<String>,
     /// Operating systems Steam lists for the app.
     pub platforms: Platforms,
 }
@@ -72,7 +76,9 @@ struct RawAssets {
     library_logo: String,
     library_logo_2x: String,
     header: String,
+    header_2x: String,
     main_capsule: String,
+    main_capsule_2x: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -175,7 +181,9 @@ impl Client {
             logo: url(&assets.library_logo),
             logo_2x: url(&assets.library_logo_2x),
             header: url(&assets.header),
+            header_2x: url(&assets.header_2x),
             main_capsule: url(&assets.main_capsule),
+            main_capsule_2x: url(&assets.main_capsule_2x),
             platforms,
         })
     }
@@ -252,7 +260,9 @@ mod tests {
                         "assets": {
                             "asset_url_format": format!("steam/apps/{id}/abc123/${{FILENAME}}?t=1700000000"),
                             "main_capsule": "capsule_616x353.jpg",
+                            "main_capsule_2x": "capsule_616x353_2x.jpg",
                             "header": "header.jpg",
+                            "header_2x": "header_2x.jpg",
                             "library_capsule": "library_600x900.jpg",
                             "library_capsule_2x": "library_600x900_2x.jpg",
                             "library_hero": "library_hero.jpg",
@@ -307,6 +317,14 @@ mod tests {
         assert_eq!(
             game.header.as_deref(),
             Some(format!("{cdn}/header.jpg?t=1700000000").as_str())
+        );
+        assert_eq!(
+            game.header_2x.as_deref(),
+            Some(format!("{cdn}/header_2x.jpg?t=1700000000").as_str())
+        );
+        assert_eq!(
+            game.main_capsule_2x.as_deref(),
+            Some(format!("{cdn}/capsule_616x353_2x.jpg?t=1700000000").as_str())
         );
         assert_eq!(game.developers, ["Valve"]);
         assert_eq!(game.publishers, ["Valve"]);

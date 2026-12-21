@@ -20,7 +20,7 @@ use gpui_kit::{
     linear_gradient,
 };
 use irori_core::GameInfo;
-use irori_ui::components::{art_img, strongest_legible_weight};
+use irori_ui::components::{ArtImage, art_image_cover, art_img, strongest_legible_weight};
 use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion, visible_size};
 
@@ -64,10 +64,12 @@ fn bg_grad(angle: f32, from: (f32, f32), to: (f32, f32), c: Colors) -> Div {
     ))
 }
 
-fn hero_width_px(window: &Window) -> u32 {
-    (f32::from(visible_size(window).width) * window.scale_factor())
-        .round()
-        .clamp(640.0, 3840.0) as u32
+fn hero_size_px(window: &Window) -> (u32, u32) {
+    let vis = visible_size(window);
+    let scale = window.scale_factor();
+    let w = (f32::from(vis.width) * scale).round().clamp(640.0, 3840.0) as u32;
+    let h = (f32::from(vis.height) * scale).round().clamp(360.0, 2160.0) as u32;
+    (w, h)
 }
 
 fn crossfade(el: Div, animate: bool, generation: u64) -> AnyElement {
@@ -116,30 +118,40 @@ fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> Div {
 /// Crisp full-bleed hero artwork with ambient fallback while full decode finishes.
 fn crisp_art_layer(
     game: Option<&GameInfo>,
-    width_px: u32,
+    (width_px, height_px): (u32, u32),
     image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
     fallback_alpha: f32,
+    paint_bg: bool,
     c: Colors,
     cx: &mut App,
-) -> Div {
+) -> (Div, bool) {
     let url = game.and_then(|g| g.hero_art().map(str::to_owned));
-    let crisp = url.as_deref().and_then(|u| art_img(u, width_px, false, cx));
+    let state = match url.as_deref() {
+        Some(u) => art_image_cover(u, width_px, height_px, false, cx),
+        None => ArtImage::Missing,
+    };
+    let loading = matches!(state, ArtImage::Loading);
+    let crisp = match state {
+        ArtImage::Ready(img) => Some(img),
+        ArtImage::Loading | ArtImage::Missing => None,
+    };
     let fallback = crisp
         .is_none()
         .then(|| {
             url.as_deref()
-                .and_then(|u| irori_ui::art::ambient(u, cx))
+                .and_then(|u| irori_ui::art::ambient_cached(u, cx))
                 .map(|a| gpui_kit::img(a.backdrop))
         })
         .flatten();
-    full_layer()
-        .bg(c.background)
+    let layer = full_layer()
+        .when(paint_bg || crisp.is_none(), |d| d.bg(c.background))
         .when_some(crisp, |d, img| {
             d.child(cover_img(img.image_cache(image_cache)))
         })
         .when_some(fallback, |d, img| {
             d.child(cover_img(img).opacity(fallback_alpha))
-        })
+        });
+    (layer, loading)
 }
 
 impl BigPictureView {
@@ -161,6 +173,27 @@ impl BigPictureView {
             irori_ui::art::drop_image_asset(old, Some(window), cx);
         }
         self.active_picture = next.cloned();
+    }
+
+    /// Warm the on-disk hero cache for the immediate left/right neighbors on
+    /// Home once focus has settled, so single-step browsing hits `Art::Ready`
+    /// without prefetching passed-over games during rapid scrolling.
+    fn prefetch_neighbor_heroes(&self, (width_px, height_px): (u32, u32), cx: &mut App) {
+        if self.hero.as_ref().map(|g| g.id()) != self.focused_game().map(|g| g.id()) {
+            return;
+        }
+        let Some((row, col)) = self.home_focused() else {
+            return;
+        };
+        let games = self.home_games(row);
+        for ix in [col.checked_sub(1), col.checked_add(1)]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(url) = games.get(ix).and_then(|g| g.hero_art()) {
+                irori_ui::art::prefetch_cover(url, width_px, height_px, false, cx);
+            }
+        }
     }
 
     pub(super) fn render_backdrop(
@@ -215,12 +248,14 @@ impl BigPictureView {
             let target = page_game.as_deref().or(self.hero.as_deref());
             return crisp_art_layer(
                 target,
-                hero_width_px(window),
+                hero_size_px(window),
                 &self.hero_image_cache,
                 0.75,
+                true,
                 c,
                 cx,
             )
+            .0
             .child(bg_grad(90., (left_start, 0.), (left_end, 0.78), c))
             .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
             .into_any_element();
@@ -232,26 +267,32 @@ impl BigPictureView {
                 .child(crossfade(current, animate, self.hero_gen))
         };
         if self.tab == Tab::Home {
-            let width_px = hero_width_px(window);
-            let prev = self
-                .hero_prev
-                .as_deref()
-                .map(|p| crisp_art_layer(Some(p), width_px, &self.hero_image_cache, 0.8, c, cx));
-            let cur = crisp_art_layer(
+            let size_px = hero_size_px(window);
+            let prev = self.hero_prev.as_deref().map(|p| {
+                crisp_art_layer(Some(p), size_px, &self.hero_image_cache, 0.8, true, c, cx).0
+            });
+            let (cur, cur_loading) = crisp_art_layer(
                 self.hero.as_deref(),
-                width_px,
+                size_px,
                 &self.hero_image_cache,
                 0.8,
+                prev.is_none(),
                 c,
                 cx,
             );
-            return stack(prev, cur)
+            self.prefetch_neighbor_heroes(size_px, cx);
+            let layered = if cur_loading && let Some(prev) = prev {
+                full_layer().child(prev)
+            } else {
+                stack(prev, cur)
+            };
+            return layered
                 .when(irori_ui::theme::reduce_transparency(cx), |d| {
                     d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
                 })
-                .child(bg_grad(180., (0.76, 0.), (0., 0.24), c))
-                .child(bg_grad(0., (0.92, 0.), (0., 0.36), c))
-                .child(bg_grad(90., (0.62, 0.), (0., 0.45), c))
+                .child(bg_grad(180., (0.78, 0.), (0., 0.24), c))
+                .child(bg_grad(0., (0.95, 0.), (0., 0.44), c))
+                .child(bg_grad(90., (0.84, 0.), (0., 0.56), c))
                 .into_any_element();
         }
         let prev = self.hero_prev.as_deref().map(|p| layer(Some(p), c, cx));

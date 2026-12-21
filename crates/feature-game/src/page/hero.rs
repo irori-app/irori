@@ -19,8 +19,9 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_services::userdata::MAX_RATING;
+use irori_ui::art::physical_art_for_game;
 use irori_ui::components::{
-    ArtImage, CAPSULE_RADIUS as PILL, GameCover, StoreLogo, art_image, art_img,
+    ArtImage, CAPSULE_RADIUS as PILL, GameCover, StoreLogo, art_image, art_img, logo_with_media,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, art_tint, legible};
@@ -96,17 +97,10 @@ impl GamePage {
             .filter(|l| !l.is_empty() && is_dark)
             .and_then(|u| art_img(u, 720, true, cx))
         {
-            Some(logo) => div()
-                .h(rems(logo_h))
-                .max_w_full()
-                .overflow_hidden()
-                .child(
-                    logo.image_cache(&self.image_cache)
-                        .h(rems(logo_h))
-                        .max_w(rems(24.))
-                        .object_fit(ObjectFit::Contain),
-                )
-                .into_any_element(),
+            Some(logo) => {
+                let media = physical_art_for_game(game, 320, cx);
+                logo_with_media(logo, media, logo_h, 24., false, Some(&self.image_cache))
+            }
             None => {
                 let (ts, lh) = if tight { (1.75, 2.05) } else { (2.35, 2.65) };
                 div()

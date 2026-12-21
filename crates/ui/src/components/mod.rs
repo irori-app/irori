@@ -9,6 +9,7 @@ mod clip;
 pub mod color_wheel;
 mod cover;
 pub mod fomod;
+mod logo_media;
 pub mod match_dialog;
 mod protondb;
 mod status;
@@ -49,6 +50,9 @@ pub use fomod::{
 };
 pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_rail, select_row, switch_row,
+};
+pub use logo_media::{
+    LogoBoundsFn, LogoMediaHooks, MediaTransformFn, logo_with_media, logo_with_media_custom,
 };
 pub use match_dialog::{
     MatchAfterSaveFn, MatchCandidate, MatchDialogLabels, MatchDialogSpec, MatchSaveFn,

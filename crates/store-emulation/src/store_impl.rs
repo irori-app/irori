@@ -128,6 +128,7 @@ pub(crate) fn game_info(
         art_square,
         art_wide,
         art_logo,
+        art_media: lb.media,
         art_background,
         is_installed,
         install: is_installed.then(|| InstalledInfo {

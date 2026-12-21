@@ -10,8 +10,8 @@ use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, rems,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, rems,
 };
 use irori_core::{ControllerSupport, ExtraInfo, GameInfo};
 use irori_services::PlayStatus;
@@ -174,26 +174,36 @@ fn compat_pill_with_lead(
     }
 }
 
-/// The game's logo as the page heading. It reports where it was laid out to
-/// `spot`, so the launch splash can glide the logo out from here.
-fn logo_heading(logo: gpui_kit::Img, title: &str, spot: Option<LogoSpot>) -> AnyElement {
+/// The game's logo as the page heading. It reports where the foreground logo
+/// was laid out to `spot`, so the launch splash can glide the logo out from here.
+fn logo_heading(
+    logo: gpui_kit::Img,
+    media: Option<gpui_kit::Img>,
+    title: &str,
+    spot: Option<LogoSpot>,
+    image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
+) -> AnyElement {
+    let on_bounds = spot
+        .map(|s| -> irori_ui::components::LogoBoundsFn { Box::new(move |bounds| s.set(bounds)) });
     div()
-        .on_children_prepainted(move |children, _, _| {
-            if let Some(spot) = &spot {
-                spot.set(children.first().copied());
-            }
-        })
         .id("bp-page-title")
         .role(Role::Heading)
         .aria_label(SharedString::from(title.to_owned()))
         .h(rems(LOGO_H))
         .max_w_full()
         .overflow_hidden()
-        .child(
-            logo.h(rems(LOGO_H))
-                .max_w(rems(LOGO_MAX_W))
-                .object_fit(ObjectFit::Contain),
-        )
+        .child(irori_ui::components::logo_with_media_custom(
+            logo,
+            media,
+            LOGO_H,
+            LOGO_MAX_W,
+            false,
+            Some(image_cache),
+            irori_ui::components::LogoMediaHooks {
+                on_logo_bounds: on_bounds,
+                media_transform: None,
+            },
+        ))
         .into_any_element()
 }
 
@@ -219,6 +229,46 @@ fn stat_item(label: SharedString, value: AnyElement, c: Colors) -> AnyElement {
 }
 
 impl BigPictureView {
+    fn render_page_title(
+        &self,
+        game: &GameInfo,
+        narrow: bool,
+        c: Colors,
+        m: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_dark = c.background.l < 0.5;
+        let logo = (is_dark && !m.compact)
+            .then(|| game.art_logo.as_deref().filter(|url| !url.is_empty()))
+            .flatten()
+            .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
+        let media_w = physical_width(rems(LOGO_H * 2.0), window);
+        let media = logo
+            .is_some()
+            .then(|| irori_ui::art::physical_art_for_game(game, media_w, cx))
+            .flatten();
+        match logo {
+            Some(logo) => logo_heading(
+                logo,
+                media,
+                &game.title,
+                self.page.as_ref().map(|p| p.logo_spot.clone()),
+                &self.image_cache,
+            ),
+            None => div()
+                .id("bp-page-title")
+                .role(Role::Heading)
+                .text_size(rems(if m.compact || narrow { 2.0 } else { 2.85 }))
+                .line_height(rems(if m.compact || narrow { 2.35 } else { 3.1 }))
+                .font_extrabold()
+                .text_color(c.foreground)
+                .line_clamp(if m.compact { 1 } else { 2 })
+                .child(game.title.clone())
+                .into_any_element(),
+        }
+    }
+
     pub(super) fn render_page_header(
         &self,
         game: &Arc<GameInfo>,
@@ -237,29 +287,7 @@ impl BigPictureView {
         let is_dark = c.background.l < 0.5;
         let page_ref = self.page.as_ref();
         let extra = page_ref.and_then(|p| p.extras.extra.as_ref());
-
-        let logo = (is_dark && !m.compact)
-            .then(|| game.art_logo.as_deref().filter(|url| !url.is_empty()))
-            .flatten()
-            .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
-
-        let heading: AnyElement = match logo {
-            Some(logo) => logo_heading(
-                logo.image_cache(&self.image_cache),
-                &game.title,
-                page_ref.map(|p| p.logo_spot.clone()),
-            ),
-            None => div()
-                .id("bp-page-title")
-                .role(Role::Heading)
-                .text_size(rems(if m.compact || narrow { 2.0 } else { 2.85 }))
-                .line_height(rems(if m.compact || narrow { 2.35 } else { 3.1 }))
-                .font_extrabold()
-                .text_color(c.foreground)
-                .line_clamp(if m.compact { 1 } else { 2 })
-                .child(game.title.clone())
-                .into_any_element(),
-        };
+        let heading = self.render_page_title(game, narrow, c, m, window, cx);
 
         let compat = page_ref.and_then(|p| p.extras.compat);
         let mut pills: Vec<AnyElement> = Self::status_pill(game, state, cx)

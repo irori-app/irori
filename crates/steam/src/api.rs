@@ -22,8 +22,9 @@ pub const STORE_BASE: &str = "https://store.steampowered.com";
 pub const LOGIN_BASE: &str = "https://login.steampowered.com";
 
 /// Steam's CDN for store art (`IStoreBrowseService` asset paths are
-/// relative to it).
-pub const ASSETS_BASE: &str = "https://shared.cloudflare.steamstatic.com/store_item_assets";
+/// relative to it). Uses `shared.steamstatic.com` directly to avoid the
+/// permanent 301 redirect on the legacy `shared.cloudflare.steamstatic.com` host.
+pub const ASSETS_BASE: &str = "https://shared.steamstatic.com/store_item_assets";
 
 /// Server base addresses (overridable for tests).
 #[derive(Debug, Clone, PartialEq, Eq)]
