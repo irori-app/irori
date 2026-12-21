@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Stare Discord",
   "ui.settings_transfer.key.in_sunshine": "Expune în Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Suprapunere Steam",
-  "ui.settings_transfer.key.instant_replay": "Reluare instantanee"
+  "ui.settings_transfer.key.instant_replay": "Reluare instantanee",
+  "ui.engine.bios_drop_hint": "Trage fișierele sau folderul BIOS aici",
+  "ui.engine.portable_linked": "{engine} conectat · actualizări portabile active"
 }

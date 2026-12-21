@@ -10,17 +10,20 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions,
-    Render, Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use irori_core::GameId;
 use irori_engines::bios::DetectedBiosFolder;
-use irori_engines::{BiosMissing, Host};
+use irori_engines::{BiosMissing, EngineMissing, Host};
 use irori_services::LaunchParams;
 
 use super::{PendingFix, relaunch_after_fix};
 use crate::i18n::{t, t_args};
 use crate::state::{backend, run};
+use crate::surface::hairline_color;
+use crate::tooltip::{info_tip, plain as plain_tooltip};
 
 struct MissingBiosBody {
     id: GameId,
@@ -28,7 +31,7 @@ struct MissingBiosBody {
     missing: BiosMissing,
     fix: Entity<PendingFix>,
     detected: Option<DetectedBiosFolder>,
-    pending_engine: Option<String>,
+    pending_engine: Option<(String, String)>,
 }
 
 impl MissingBiosBody {
@@ -61,7 +64,7 @@ impl MissingBiosBody {
                     let auto_ok = st.manifest.downloadable_on(host)
                         || st.manifest.installable_via_flatpak(host, has_fp)
                         || (choice.core.is_some() && st.is_installed());
-                    auto_ok.then(|| st.manifest.name.clone())
+                    auto_ok.then(|| (st.manifest.id.clone(), st.manifest.name.clone()))
                 });
             Ok((matching_bios, pending_engine))
         });
@@ -69,11 +72,13 @@ impl MissingBiosBody {
             let Ok((detected, pending_engine)) = task.await else {
                 return;
             };
-            let _ = this.update(cx, |this, cx| {
+            if let Err(err) = this.update(cx, |this, cx| {
                 this.detected = detected;
                 this.pending_engine = pending_engine;
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("missing BIOS dialog closed before load: {err:#}");
+            }
         })
         .detach();
         Self {
@@ -85,50 +90,230 @@ impl MissingBiosBody {
             pending_engine: None,
         }
     }
-}
-
-impl Render for MissingBiosBody {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_dropzone(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let info = theme.info;
-        let radius = theme.radius;
-        let detected = self.detected.clone();
-        let pending_engine = self.pending_engine.clone();
+        let (muted, primary, radius, secondary, drop_bg) = (
+            theme.muted_foreground,
+            theme.primary,
+            theme.radius,
+            theme.secondary,
+            theme.drop_target,
+        );
+        let hairline = hairline_color(cx);
+        let (drop_id, drop_params, drop_sys, drop_fix) = (
+            self.id.clone(),
+            self.params.clone(),
+            self.missing.system.clone(),
+            self.fix.clone(),
+        );
         v_flex()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .child(t_args("ui.engine.bios", &[("system", &self.missing.name)])),
-            )
+            .id("bios-missing-dropzone")
+            .debug_selector(|| "bios-missing-dropzone".into())
+            .w_full()
+            .p_3()
+            .gap_1p5()
+            .rounded(radius)
+            .bg(secondary)
+            .border_1()
+            .border_color(hairline)
+            .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style.border_color(primary).bg(drop_bg)
+            })
+            .on_drop(move |paths: &ExternalPaths, window, cx| {
+                let dropped = paths.paths().to_vec();
+                if dropped.is_empty() {
+                    return;
+                }
+                window.close_dialog(cx);
+                if dropped.len() == 1
+                    && let Some(only) = dropped.first()
+                    && only.is_dir()
+                {
+                    apply_bios_folder_then_play(
+                        drop_id.clone(),
+                        drop_sys.clone(),
+                        only.clone(),
+                        drop_params.clone(),
+                        drop_fix.clone(),
+                        window,
+                        cx,
+                    );
+                } else {
+                    import_bios_files_then_play(
+                        drop_id.clone(),
+                        drop_sys.clone(),
+                        dropped,
+                        drop_params.clone(),
+                        drop_fix.clone(),
+                        window,
+                        cx,
+                    );
+                }
+            })
             .child(
                 div()
                     .text_sm()
                     .font_family(theme.mono_font_family.clone())
                     .child(self.missing.files.join("\n")),
             )
-            .when_some(pending_engine, |col, engine| {
-                col.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .text_xs()
-                        .text_color(info)
-                        .child(Icon::new(IconName::Download).xsmall())
-                        .child(t_args(
-                            "ui.engine.bios_then_install",
-                            &[("engine", &engine)],
-                        )),
-                )
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .items_center()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(Icon::new(IconName::Download).xsmall())
+                    .child(t("ui.engine.bios_drop_hint")),
+            )
+    }
+
+    fn render_footer(
+        &self,
+        has_detected: bool,
+        pending_engine: Option<(String, String)>,
+    ) -> DialogFooter {
+        let (btn_id, btn_params, btn_fix) =
+            (self.id.clone(), self.params.clone(), self.fix.clone());
+        let sys_id_files = self.missing.system.clone();
+        let sys_id_folder = self.missing.system.clone();
+        DialogFooter::new()
+            .child(if let Some((engine_id, engine_name)) = pending_engine {
+                let (id, params, fix) = (btn_id.clone(), btn_params.clone(), btn_fix.clone());
+                Button::new("bios-choose-program")
+                    .ghost()
+                    .rounded(px(999.))
+                    .label(t("ui.engine.choose_program"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        super::choose_program_then_play(
+                            id.clone(),
+                            params.clone(),
+                            EngineMissing {
+                                engine: engine_id.clone(),
+                                name: engine_name.clone(),
+                                core: None,
+                                pinned: None,
+                            },
+                            fix.clone(),
+                            window,
+                            cx,
+                        );
+                    })
+            } else {
+                Button::new("bios-emulators")
+                    .ghost()
+                    .rounded(px(999.))
+                    .label(t("ui.engine.open_emulators"))
+                    .on_click(|_, window, cx| {
+                        window.close_dialog(cx);
+                        crate::navigate(crate::Route::Emulators, cx);
+                    })
             })
+            .child(
+                Button::new("bios-choose")
+                    .outline()
+                    .rounded(px(999.))
+                    .icon(IconName::FolderOpen)
+                    .label(t("ui.engine.choose_bios"))
+                    .on_click({
+                        let (id, params, fix) =
+                            (btn_id.clone(), btn_params.clone(), btn_fix.clone());
+                        move |_, window, cx| {
+                            window.close_dialog(cx);
+                            choose_bios_then_play(
+                                id.clone(),
+                                sys_id_folder.clone(),
+                                params.clone(),
+                                fix.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+            )
+            .child(
+                Button::new("bios-choose-file")
+                    .map(|b| {
+                        if has_detected {
+                            b.outline()
+                        } else {
+                            b.primary()
+                        }
+                    })
+                    .rounded(px(999.))
+                    .icon(IconName::File)
+                    .label(t("ui.engine.choose_bios_file"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        choose_bios_files_then_play(
+                            btn_id.clone(),
+                            sys_id_files.clone(),
+                            btn_params.clone(),
+                            btn_fix.clone(),
+                            window,
+                            cx,
+                        );
+                    }),
+            )
+    }
+}
+
+impl Render for MissingBiosBody {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (muted, info, radius) = (theme.muted_foreground, theme.info, theme.radius);
+        let detected = self.detected.clone();
+        let has_detected = detected.is_some();
+        let pending_engine = self.pending_engine.clone();
+
+        v_flex()
+            .gap_3()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .child(t_args("ui.engine.bios", &[("system", &self.missing.name)])),
+                    )
+                    .when_some(pending_engine.as_ref(), |row, (_, engine)| {
+                        let tip: SharedString =
+                            t_args("ui.engine.bios_then_install", &[("engine", engine)]);
+                        row.child(
+                            h_flex()
+                                .id("bios-pending-engine-chip")
+                                .flex_shrink_0()
+                                .gap_1()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .bg(info.opacity(0.14))
+                                .border_1()
+                                .border_color(info.opacity(0.35))
+                                .items_center()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(info)
+                                .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                                .child(Icon::new(IconName::Download).xsmall())
+                                .child(format!("+ {engine}")),
+                        )
+                    }),
+            )
+            .child(self.render_dropzone(cx))
             .when_some(detected, |col, det| {
-                let id = self.id.clone();
-                let params = self.params.clone();
-                let sys_id = self.missing.system.clone();
-                let fix = self.fix.clone();
-                let source = det.label.clone();
-                let path = det.path.clone();
+                let (id, params, sys_id, fix) = (
+                    self.id.clone(),
+                    self.params.clone(),
+                    self.missing.system.clone(),
+                    self.fix.clone(),
+                );
+                let (source, path) = (det.label.clone(), det.path.clone());
                 col.child(
                     h_flex()
                         .gap_2()
@@ -166,6 +351,7 @@ impl Render for MissingBiosBody {
                             Button::new("bios-use-detected")
                                 .primary()
                                 .xsmall()
+                                .rounded(px(999.))
                                 .label(t("ui.engine.use_bios_and_play"))
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
@@ -182,12 +368,7 @@ impl Render for MissingBiosBody {
                         ),
                 )
             })
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("ui.engine.bios_never")),
-            )
+            .child(self.render_footer(has_detected, pending_engine))
     }
 }
 
@@ -210,66 +391,49 @@ pub(super) fn open_missing_bios(
             cx,
         )
     });
-    window.open_dialog(cx, move |dialog, _, _| {
-        let (id, params, fix) = (id.clone(), params.clone(), fix.clone());
-        let sys_id_files = missing.system.clone();
-        let sys_id_folder = missing.system.clone();
-        dialog
-            .title(t_args("ui.engine.bios_title", &[("system", &missing.name)]))
-            .w(width)
-            .child(body.clone())
-            .footer(
-                DialogFooter::new()
-                    .child(
-                        Button::new("bios-emulators")
-                            .ghost()
-                            .label(t("ui.engine.open_emulators"))
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                                crate::navigate(crate::Route::Emulators, cx);
-                            }),
-                    )
-                    .child(
-                        Button::new("bios-choose-file")
-                            .outline()
-                            .icon(IconName::File)
-                            .label(t("ui.engine.choose_bios_file"))
-                            .on_click({
-                                let id = id.clone();
-                                let params = params.clone();
-                                let fix = fix.clone();
-                                move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    choose_bios_files_then_play(
-                                        id.clone(),
-                                        sys_id_files.clone(),
-                                        params.clone(),
-                                        fix.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("bios-choose")
-                            .primary()
-                            .icon(IconName::FolderOpen)
-                            .label(t("ui.engine.choose_bios"))
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                choose_bios_then_play(
-                                    id.clone(),
-                                    sys_id_folder.clone(),
-                                    params.clone(),
-                                    fix.clone(),
-                                    window,
-                                    cx,
-                                );
-                            }),
-                    ),
-            )
+    let title = t_args("ui.engine.bios_title", &[("system", &missing.name)]);
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let header = h_flex()
+            .items_center()
+            .gap_2()
+            .child(title.clone())
+            .child(info_tip("bios-never-tip", t("ui.engine.bios_never"), cx));
+        dialog.title(header).w(width).child(body.clone())
     });
+}
+
+fn import_bios_files_then_play(
+    id: GameId,
+    system_id: String,
+    paths: Vec<std::path::PathBuf>,
+    params: LaunchParams,
+    fix: Entity<PendingFix>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if paths.is_empty() {
+        drop(fix);
+        return;
+    }
+    let b = backend(cx);
+    let task = run(cx, async move {
+        b.import_system_bios_files(system_id, paths)
+            .await
+            .map(|_| ())
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            drop(fix);
+            let _ = cx.update(|window, cx| match result {
+                Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
+                Err(e) => window.push_notification(
+                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
+                    cx,
+                ),
+            });
+        })
+        .detach();
 }
 
 fn apply_bios_folder_then_play(

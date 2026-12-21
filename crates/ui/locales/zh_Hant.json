@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord 狀態",
   "ui.settings_transfer.key.in_sunshine": "在 Sunshine 中顯示",
   "ui.settings_transfer.key.steam_overlay": "Steam 內嵌介面",
-  "ui.settings_transfer.key.instant_replay": "即時重播"
+  "ui.settings_transfer.key.instant_replay": "即時重播",
+  "ui.engine.bios_drop_hint": "將 BIOS 檔案或資料夾拖放至此處",
+  "ui.engine.portable_linked": "已關聯 {engine} · 已啟用可攜版更新"
 }

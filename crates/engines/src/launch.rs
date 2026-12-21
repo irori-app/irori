@@ -261,10 +261,11 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         bios,
         own_settings,
     } = *input;
-    let os = Os::current();
-    let rom_dir = scummvm::rom_dir_for(manifest.kind, game);
-    let home = crate::dirs::home(&manifest.id);
-    let user_home = dirs::home_dir().unwrap_or_default();
+    let (os, rom_dir) = (Os::current(), scummvm::rom_dir_for(manifest.kind, game));
+    let (home, user_home) = (
+        crate::dirs::home(&manifest.id),
+        dirs::home_dir().unwrap_or_default(),
+    );
     let (flatpak_app_root, flatpak_data, flatpak_config) =
         flatpak_sandbox_dirs(installation, &user_home);
     let engine_dir = installation
@@ -289,12 +290,10 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
     };
 
     // Folders the Flatpak sandbox must see (read-write and read-only).
-    let mut shared_rw: Vec<PathBuf> = vec![rom_dir.clone()];
-    let mut shared_ro: Vec<PathBuf> = Vec::new();
+    let (mut shared_rw, mut shared_ro) = (vec![rom_dir.clone()], Vec::new());
     let system = crate::systems::get(&game.system)
         .with_context(|| format!("Irori does not know the system {}", game.system))?;
-
-    let mut args: Vec<OsString> = Vec::new();
+    let (mut args, mut portable_env) = (Vec::<OsString>::new(), BTreeMap::<String, String>::new());
     match manifest.kind {
         EngineKind::Retroarch => {
             let core = core.context("RetroArch needs a core for this system")?;
@@ -305,8 +304,7 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
                     core: Some(core.to_string()),
                     pinned: None,
                 })?;
-            let use_own_config = own_settings && crate::retroarch::is_users_own(installation);
-            let report = if use_own_config {
+            let report = if own_settings && crate::retroarch::is_users_own(installation) {
                 crate::bios::LinkReport::default()
             } else {
                 crate::bios::link_with_layout(
@@ -323,16 +321,13 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
                 &home,
                 report.linked == 0,
             )?);
-            args.extend(["-L".into(), core_path.clone().into_os_string()]);
-            shared_rw.extend([
-                home.clone(),
-                crate::dirs::system(),
-                crate::retroarch::cores_dir(),
-            ]);
+            args.extend(["-L".into(), core_path.into_os_string()]);
+            let cores = crate::retroarch::cores_dir();
+            shared_rw.extend([home.clone(), crate::dirs::system(), cores]);
             shared_ro.extend(report.source_dirs);
         }
         _ => {
-            let portable_args = crate::portable::prepare(
+            let prepared = crate::portable::prepare(
                 manifest,
                 installation,
                 &engine_dir,
@@ -340,7 +335,8 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
                 own_settings,
                 os,
             )?;
-            args.extend(portable_args);
+            args.extend(prepared.args);
+            portable_env = prepared.env;
             if let Some(dir) = resolve_bios_dir(manifest, installation, os, &vars) {
                 let report =
                     crate::bios::link_with_layout(system, bios, &dir, &manifest.bios_layout)?;
@@ -456,6 +452,9 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         }
         _ => CommandSpec::new(program_of(&installation.program)?).args(args),
     };
+    for (k, v) in portable_env {
+        spec = spec.env(k, v);
+    }
     for (k, v) in &manifest.launch.env {
         spec = spec.env(k.clone(), vars.expand(v));
     }
@@ -543,7 +542,11 @@ pub(crate) fn resolve_bios_dir(
         }
     } else {
         let template = manifest.bios_dir.get(os).as_deref()?;
-        if installation.origin != Origin::Managed && template.contains("{engine_dir}") {
+        if !matches!(
+            installation.origin,
+            Origin::Managed | Origin::ExternalPortable
+        ) && template.contains("{engine_dir}")
+        {
             return None;
         }
         vars.expand(template)

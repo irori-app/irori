@@ -9,21 +9,23 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    rems,
 };
 use irori_engines::custom::{CustomEngine, PLACEHOLDERS};
 use irori_engines::systems;
 use irori_ui::backend;
 use irori_ui::components::PillTone;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 use irori_ui::theme::UiColors;
 
 use super::ui::{
@@ -116,8 +118,68 @@ pub fn confirm_remove_custom_engine(id: String, name: String, window: &mut Windo
     );
 }
 
-struct CustomEngineDialog {
+pub(super) fn capsule_text_input(
+    state: &Entity<InputState>,
+    disabled: bool,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        hairline_color(cx)
+    };
+    h_flex()
+        .w_full()
+        .h(rems(2.05))
+        .px_3()
+        .items_center()
+        .rounded_full()
+        .bg(theme.background)
+        .border_1()
+        .border_color(border)
+        .child(
+            div().flex_1().min_w_0().child(
+                Input::new(state)
+                    .appearance(false)
+                    .small()
+                    .disabled(disabled),
+            ),
+        )
+        .into_any_element()
+}
+
+/// Build an editable `(id, CustomEngine)` pair from a custom engine's status.
+pub(super) fn custom_definition(status: &irori_services::EngineStatus) -> (String, CustomEngine) {
+    let m = &status.manifest;
+    let program = status
+        .installations
+        .iter()
+        .find(|i| i.origin == irori_engines::Origin::Custom)
+        .map(|i| i.program.clone())
+        .unwrap_or_default();
+    (
+        m.id.clone(),
+        CustomEngine {
+            name: m.name.clone(),
+            program,
+            args: irori_engines::custom::args_line(&m.launch.args),
+            systems: m.systems.clone(),
+            source: m.sources.first().cloned(),
+            homepage: m.homepage.clone(),
+            binaries: m.binaries.clone(),
+            portable_layout: m.portable_layout.clone(),
+            preserve_paths: m.preserve_paths.clone(),
+            track_only: m.track_only,
+        },
+    )
+}
+
+pub(super) struct CustomEngineDialog {
     id: Option<String>,
+    base: CustomEngine,
     name: Entity<InputState>,
     program: Entity<InputState>,
     args: Entity<InputState>,
@@ -127,7 +189,7 @@ struct CustomEngineDialog {
 }
 
 impl CustomEngineDialog {
-    fn new(
+    pub(super) fn new(
         existing: Option<(String, CustomEngine)>,
         initial_system: Option<String>,
         window: &mut Window,
@@ -163,12 +225,14 @@ impl CustomEngineDialog {
             })
         };
         let subscriptions = vec![repaint(cx, &name), repaint(cx, &program)];
+        let systems = def.systems.iter().cloned().collect();
         Self {
             id,
+            base: def,
             name,
             program,
             args,
-            systems: def.systems.into_iter().collect(),
+            systems,
             saving: false,
             _subscriptions: subscriptions,
         }
@@ -180,6 +244,12 @@ impl CustomEngineDialog {
             program: PathBuf::from(self.program.read(cx).value().trim()),
             args: self.args.read(cx).value().to_string(),
             systems: self.systems.iter().cloned().collect(),
+            source: self.base.source.clone(),
+            homepage: self.base.homepage.clone(),
+            binaries: self.base.binaries.clone(),
+            portable_layout: self.base.portable_layout.clone(),
+            preserve_paths: self.base.preserve_paths.clone(),
+            track_only: self.base.track_only,
         }
     }
 

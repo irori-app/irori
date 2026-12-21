@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "메타데이터 다운로드",
   "game.info.details_from_sources": "세부 정보 출처: {sources}",
   "game.info.fix_match": "일치 항목 수정",
-  "game.info.download_launchbox": "LaunchBox 다운로드 (~110 MB)"
+  "game.info.download_launchbox": "LaunchBox 다운로드 (~110 MB)",
+  "game.play_with.install": "설치",
+  "game.play_with.install_failed": "에뮬레이터를 설치할 수 없습니다",
+  "game.play_with.portable": "포터블"
 }

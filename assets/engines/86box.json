@@ -63,5 +63,16 @@
     ]
   },
   "options": [],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "roms",
+      "machines",
+      "configs"
+    ],
+    "preserveFiles": [
+      "86box.cfg"
+    ]
+  },
   "exitHotkey": "Ctrl+End"
 }

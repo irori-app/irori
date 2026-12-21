@@ -11,6 +11,10 @@ fn built_in_manifests_parse_and_validate() {
         assert_eq!(&m.id, id);
         assert!(!m.systems.is_empty(), "{id} plays no system");
         assert!(!m.exit_hotkey.is_empty(), "{id} has no exit hotkey");
+        assert!(
+            m.portable_layout.is_some() || !m.preserve_paths.is_empty(),
+            "{id} must declare portableLayout or preservePaths to safeguard user data"
+        );
     }
 }
 

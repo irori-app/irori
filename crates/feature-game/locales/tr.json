@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "Meta verileri indir",
   "game.info.details_from_sources": "{sources} kaynağından ayrıntılar",
   "game.info.fix_match": "Eşleşmeyi düzelt",
-  "game.info.download_launchbox": "LaunchBox indir (~110 MB)"
+  "game.info.download_launchbox": "LaunchBox indir (~110 MB)",
+  "game.play_with.install": "Yükle",
+  "game.play_with.install_failed": "Emülatör yüklenemedi",
+  "game.play_with.portable": "Taşınabilir"
 }

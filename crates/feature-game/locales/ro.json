@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "Descarcă metadate",
   "game.info.details_from_sources": "Detalii din {sources}",
   "game.info.fix_match": "Corectează potrivirea",
-  "game.info.download_launchbox": "Descarcă LaunchBox (~110 MB)"
+  "game.info.download_launchbox": "Descarcă LaunchBox (~110 MB)",
+  "game.play_with.install": "Instalează",
+  "game.play_with.install_failed": "Nu s-a putut instala emulatorul",
+  "game.play_with.portable": "Portabil"
 }

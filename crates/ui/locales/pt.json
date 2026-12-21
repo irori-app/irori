@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Presença no Discord",
   "ui.settings_transfer.key.in_sunshine": "Expor no Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Sobreposição do Steam",
-  "ui.settings_transfer.key.instant_replay": "Repetição instantânea"
+  "ui.settings_transfer.key.instant_replay": "Repetição instantânea",
+  "ui.engine.bios_drop_hint": "Largue ficheiros ou pasta de BIOS aqui",
+  "ui.engine.portable_linked": "{engine} associado · atualizações portáteis ativas"
 }

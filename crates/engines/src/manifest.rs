@@ -398,6 +398,10 @@ pub struct EngineManifest {
     /// `<data>/engines/home/<id>/` across upgrades and removals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portable_layout: Option<PortableLayout>,
+    /// Additional relative folders or files (e.g. `bios`, `saves`, `keys.txt`)
+    /// always preserved during in-place updates of adopted portable folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preserve_paths: Vec<String>,
     /// The key or buttons that leave a game, shown once per engine.
     #[serde(default)]
     pub exit_hotkey: String,

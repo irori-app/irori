@@ -964,9 +964,9 @@ async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
     let empty_bios = dir.join("empty-bios");
     std::fs::create_dir_all(&empty_bios).unwrap();
 
-    // 1. Without any PCSX2 installation or BIOS, launching must ask for the
-    //    missing emulator first (so the user can point at an existing exe)
-    //    rather than blocking with BiosMissing.
+    // 1a. When both PCSX2 (installable here) and BIOS are missing with default
+    //     settings, launch reports BiosMissing first so the UI resolves BIOS
+    //     once and auto-installs PCSX2 right after (no double popup).
     irori_engines::state::update(|s| {
         s.managed.remove("pcsx2");
         s.custom.remove("pcsx2");
@@ -993,13 +993,46 @@ async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
         )
         .await
         .unwrap_err();
+    let pcsx2 = irori_engines::engine("pcsx2").unwrap();
+    let host = irori_engines::Host::current();
+    let can_install = pcsx2.installable_via_flatpak(host, irori_engines::flatpak::is_available())
+        || irori_engines::EngineUnavailable::no_build(&pcsx2, host).is_none();
+    if can_install {
+        assert!(
+            BiosMissing::of(&err).is_some(),
+            "expected BiosMissing first when both installable emulator and BIOS are missing, got: {err:#}"
+        );
+    } else {
+        assert!(
+            irori_engines::EngineUnavailable::of(&err).is_some(),
+            "expected EngineUnavailable on hosts without a build, got: {err:#}"
+        );
+    }
+
+    // 1b. With `engine_own_settings = true`, launch skips the BIOS pre-check
+    //     and reports the missing emulator directly.
+    let err_own = s
+        .launch(
+            &ps2_id.app_name,
+            &request(
+                GameSettings {
+                    engine_own_settings: true,
+                    ..Default::default()
+                },
+                &dir,
+            ),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
     assert!(
-        EngineMissing::of(&err).is_some() || irori_engines::EngineUnavailable::of(&err).is_some(),
-        "expected EngineMissing/EngineUnavailable before BiosMissing, got: {err:#}"
+        EngineMissing::of(&err_own).is_some()
+            || irori_engines::EngineUnavailable::of(&err_own).is_some(),
+        "expected EngineMissing/EngineUnavailable with own_settings, got: {err_own:#}"
     );
     assert!(
-        BiosMissing::of(&err).is_none(),
-        "missing emulator must not be masked by BiosMissing"
+        BiosMissing::of(&err_own).is_none(),
+        "own_settings must not surface BiosMissing"
     );
 
     // 2. Pointing PCSX2 at an existing user executable (`Origin::Custom`)

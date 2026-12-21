@@ -816,5 +816,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord presence",
   "ui.settings_transfer.key.in_sunshine": "Expose in Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Steam overlay",
-  "ui.settings_transfer.key.instant_replay": "Instant replay"
+  "ui.settings_transfer.key.instant_replay": "Instant replay",
+  "ui.engine.bios_drop_hint": "Drop BIOS files or folder here",
+  "ui.engine.portable_linked": "{engine} linked · portable updates on"
 }

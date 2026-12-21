@@ -122,18 +122,47 @@ def validate_manifest(manifest: dict[str, object], expected_id: str | None = Non
             tpl = portable.get("argTemplate")
             if not isinstance(tpl, str) or not tpl.strip():
                 raise ValueError(f"{engine_id}: portableLayout.argTemplate cannot be empty")
+            for sub in portable.get("legacyDirs", []):
+                if not isinstance(sub, str) or not is_safe_relative_path(sub):
+                    raise ValueError(f"{engine_id}: portableLayout.legacyDirs has unsafe path {sub!r}")
         elif kind == "markerAndLink":
             marker = portable.get("marker")
             if not isinstance(marker, str) or not is_safe_relative_path(marker):
                 raise ValueError(f"{engine_id}: portableLayout.marker has unsafe path {marker!r}")
-            link_dirs = portable.get("linkDirs", [])
-            if not isinstance(link_dirs, list):
-                raise ValueError(f"{engine_id}: portableLayout.linkDirs must be a list")
-            for sub in link_dirs:
-                if not isinstance(sub, str) or not is_safe_relative_path(sub):
-                    raise ValueError(f"{engine_id}: portableLayout.linkDirs has unsafe path {sub!r}")
+            for field in ("linkDirs", "preserveFiles"):
+                items = portable.get(field, [])
+                if not isinstance(items, list):
+                    raise ValueError(f"{engine_id}: portableLayout.{field} must be a list")
+                for sub in items:
+                    if not isinstance(sub, str) or not is_safe_relative_path(sub):
+                        raise ValueError(f"{engine_id}: portableLayout.{field} has unsafe path {sub!r}")
+        elif kind == "inPlaceData":
+            for field in ("linkDirs", "preserveFiles"):
+                items = portable.get(field, [])
+                if not isinstance(items, list):
+                    raise ValueError(f"{engine_id}: portableLayout.{field} must be a list")
+                for sub in items:
+                    if not isinstance(sub, str) or not is_safe_relative_path(sub):
+                        raise ValueError(f"{engine_id}: portableLayout.{field} has unsafe path {sub!r}")
+            hosts = portable.get("hosts", [])
+            if not isinstance(hosts, list) or any(h not in ("linux", "macos", "windows") for h in hosts):
+                raise ValueError(f"{engine_id}: portableLayout.hosts contains invalid OS")
+        elif kind == "envDirs":
+            env_map = portable.get("env")
+            if not isinstance(env_map, dict) or not env_map:
+                raise ValueError(f"{engine_id}: portableLayout.env must be a non-empty object")
+            for k, v in env_map.items():
+                if not isinstance(k, str) or not k.strip() or "=" in k or not isinstance(v, str):
+                    raise ValueError(f"{engine_id}: portableLayout.env has invalid entry {k!r}")
         else:
             raise ValueError(f"{engine_id}: unknown portableLayout.kind {kind!r}")
+
+    preserve_paths = manifest.get("preservePaths", [])
+    if not isinstance(preserve_paths, list):
+        raise ValueError(f"{engine_id}: preservePaths must be a list")
+    for rel in preserve_paths:
+        if not isinstance(rel, str) or not is_safe_relative_path(rel):
+            raise ValueError(f"{engine_id}: preservePaths has unsafe path {rel!r}")
 
 
 def _validate_source(source: dict[str, object], engine_id: str) -> None:

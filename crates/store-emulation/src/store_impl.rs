@@ -550,7 +550,13 @@ impl Store for EmulationStore {
             choice.core.clone(),
         );
         let game = crate::scummvm::game_file(game_path, sys_id, &entry);
+        let app = (self.settings)();
+        let (bios_roots, preferred_root) = crate::configured_bios_roots(&app, &entry.system);
+
         let m2 = m.clone();
+        let pre_bios_roots = bios_roots.clone();
+        let pre_pref_root = preferred_root.clone();
+        let pre_sys_id = entry.system.clone();
         let installation = irori_core::task::spawn_blocking(move || -> Result<_> {
             let state = irori_engines::state::load();
             let installs = irori_engines::discovery::find(&m2, &state);
@@ -567,14 +573,26 @@ impl Store for EmulationStore {
                 // installs on Linux when flatpak is available).
                 Err(missing) if missing.pinned.is_none() => {
                     let host = Host::current();
-                    if m2.installable_via_flatpak(host, irori_engines::flatpak::is_available()) {
-                        Err(missing.into())
-                    } else {
-                        Err(match EngineUnavailable::no_build(&m2, host) {
+                    let can_install = m2
+                        .installable_via_flatpak(host, irori_engines::flatpak::is_available())
+                        || EngineUnavailable::no_build(&m2, host).is_none();
+                    if !can_install {
+                        return Err(match EngineUnavailable::no_build(&m2, host) {
                             Some(unavailable) => unavailable.into(),
                             None => missing.into(),
-                        })
+                        });
                     }
+                    // Surface `BiosMissing` first when both emulator and BIOS
+                    // are missing so the UI resolves BIOS once then installs.
+                    crate::precheck_missing_bios(
+                        &m2,
+                        &pre_sys_id,
+                        &pre_bios_roots,
+                        pre_pref_root.as_deref(),
+                        own_settings,
+                        host,
+                    )?;
+                    Err(missing.into())
                 }
                 Err(missing) => Err(missing.into()),
             }
@@ -590,24 +608,6 @@ impl Store for EmulationStore {
             own_settings,
             irori_engines::Os::current(),
         );
-        let app = (self.settings)();
-        let mut bios_roots: Vec<PathBuf> = Vec::new();
-        if !app.bios_folder.trim().is_empty() {
-            bios_roots.push(irori_core::paths::expand_home(&app.bios_folder));
-        }
-        for folder in app.system_bios_folders.values() {
-            if !folder.trim().is_empty() {
-                let p = irori_core::paths::expand_home(folder);
-                if !bios_roots.contains(&p) {
-                    bios_roots.push(p);
-                }
-            }
-        }
-        let preferred_root = app
-            .system_bios_folders
-            .get(&entry.system)
-            .filter(|s| !s.trim().is_empty())
-            .map(|s| irori_core::paths::expand_home(s));
         let (sys_id, manifest_for_bios) = (entry.system.clone(), manifest.clone());
         let index = irori_core::task::spawn_blocking(move || -> Result<bios::BiosIndex> {
             let mut index = bios::cached_index();

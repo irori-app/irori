@@ -789,5 +789,7 @@
   "ui.settings_transfer.key.discord_presence": "Discord-status",
   "ui.settings_transfer.key.in_sunshine": "Tonen in Sunshine",
   "ui.settings_transfer.key.steam_overlay": "Steam-overlay",
-  "ui.settings_transfer.key.instant_replay": "Directe herhaling"
+  "ui.settings_transfer.key.instant_replay": "Directe herhaling",
+  "ui.engine.bios_drop_hint": "Sleep BIOS-bestanden of map hierheen",
+  "ui.engine.portable_linked": "{engine} gekoppeld · portable updates actief"
 }

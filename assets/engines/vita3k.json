@@ -63,6 +63,17 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "data",
+      "ux0",
+      "pref"
+    ],
+    "preserveFiles": [
+      "config.yml"
+    ]
+  },
   "exitHotkey": "Alt+F4",
   "experimental": true
 }

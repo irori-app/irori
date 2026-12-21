@@ -76,5 +76,17 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "captures",
+      "glshaders",
+      "mt32-roms",
+      "soundfonts"
+    ],
+    "preserveFiles": [
+      "dosbox-x.conf"
+    ]
+  },
   "exitHotkey": "Ctrl+F9"
 }

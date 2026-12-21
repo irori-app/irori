@@ -74,5 +74,19 @@
     "windows": "{home}/AppData/Roaming/StrikerX3/Ymir/roms/ipl"
   },
   "flatpakBiosDir": "{flatpak_data}/StrikerX3/Ymir/roms/ipl",
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves",
+      "state",
+      "roms",
+      "backup",
+      "screenshots"
+    ],
+    "preserveFiles": [
+      "Ymir.toml",
+      "ymir.toml"
+    ]
+  },
   "exitHotkey": "Alt+F4"
 }

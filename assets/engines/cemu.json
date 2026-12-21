@@ -64,6 +64,19 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "mlc01",
+      "shaderCache",
+      "controllerProfiles",
+      "graphicPacks"
+    ],
+    "preserveFiles": [
+      "settings.xml",
+      "keys.txt"
+    ]
+  },
   "exitHotkey": "Esc",
   "experimental": true
 }

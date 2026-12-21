@@ -69,5 +69,18 @@
       "default": true
     }
   ],
+  "portableLayout": {
+    "kind": "inPlaceData",
+    "linkDirs": [
+      "saves",
+      "states",
+      "bios",
+      "cheats"
+    ],
+    "preserveFiles": [
+      "melonDS.toml",
+      "melonDS.ini"
+    ]
+  },
   "exitHotkey": "Ctrl+Q"
 }

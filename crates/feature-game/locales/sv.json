@@ -1084,5 +1084,8 @@
   "game.menu.download_metadata": "Hämta metadata",
   "game.info.details_from_sources": "Detaljer från {sources}",
   "game.info.fix_match": "Korrigera träff",
-  "game.info.download_launchbox": "Ladda ner LaunchBox (~110 MB)"
+  "game.info.download_launchbox": "Ladda ner LaunchBox (~110 MB)",
+  "game.play_with.install": "Installera",
+  "game.play_with.install_failed": "Kunde inte installera emulatorn",
+  "game.play_with.portable": "Portabel"
 }
