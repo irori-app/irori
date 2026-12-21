@@ -1006,3 +1006,107 @@ fn off_frame_loading_entries_are_cancelled_while_ready_entries_stay_warm(
         );
     });
 }
+
+#[test]
+fn probe_local_thumb_source_prefers_bigger_thumb_then_orig_then_download() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let thumbs = dir.path().join("thumbs");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    let orig = dir.path().join("orig/abc123456789012345678901");
+    let key = "abc123456789012345678901";
+
+    assert!(matches!(
+        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        super::LocalThumbSource::NeedsDownload
+    ));
+
+    std::fs::create_dir_all(orig.parent().unwrap()).unwrap();
+    std::fs::write(&orig, b"orig").unwrap();
+    assert!(matches!(
+        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        super::LocalThumbSource::Orig(ref p) if p == &orig
+    ));
+
+    let bigger = thumbs.join(format!("{key}-720.jpg"));
+    std::fs::write(&bigger, b"bigger").unwrap();
+    assert!(matches!(
+        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        super::LocalThumbSource::BiggerThumb(ref p) if p == &bigger
+    ));
+}
+
+#[gpui_kit::test]
+fn lru_image_cache_coalesces_burst_decode_notifications(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths: Vec<Arc<Path>> = (0..12)
+        .map(|i| {
+            let p = dir.path().join(format!("tile-{i}.png"));
+            image::RgbaImage::from_pixel(32, 32, image::Rgba([i as u8 * 20, 120, 200, 255]))
+                .save(&p)
+                .unwrap();
+            Arc::from(p.as_path())
+        })
+        .collect();
+
+    struct BurstView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+        notifies: Arc<AtomicUsize>,
+    }
+    impl Render for BurstView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for p in &self.paths {
+                root = root.child(img(p.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let notifies = Arc::new(AtomicUsize::new(0));
+    let n_clone = Arc::clone(&notifies);
+    let paths_clone = paths.clone();
+    let (view, vcx) = cx.add_window_view(move |_, cx| {
+        let entity = cx.entity();
+        cx.observe(&entity, move |_, _, _| {
+            n_clone.fetch_add(1, Ordering::Relaxed);
+        })
+        .detach();
+        BurstView {
+            cache: LruImageCache::with_budget(24, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+            paths: paths_clone,
+            notifies: Arc::clone(&notifies),
+        }
+    });
+
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    let count = view.read_with(vcx, |v, _| v.notifies.load(Ordering::Relaxed));
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        let c = cache.read(cx);
+        for p in &paths {
+            assert!(
+                c.is_ready(&Resource::Path(p.clone())),
+                "every burst image must finish decoding: {}",
+                p.display()
+            );
+        }
+    });
+    assert!(
+        count >= 1 && count < paths.len(),
+        "expected coalesced view notifications (< {}), got {count}",
+        paths.len()
+    );
+}

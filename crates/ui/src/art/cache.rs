@@ -9,15 +9,20 @@
 //! without waiting for a future paint pass, while protecting the active frame's
 //! visible working set from eviction thrashing.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     App, AppContext as _, Asset as _, Entity, EntityId, ImageCache, ImageCacheError,
     ImgResourceLoader, RenderImage, Resource, Task, WeakEntity, Window, hash,
 };
 use parking_lot::RwLock;
+
+/// Minimum spacing between view repaint notifications during a burst of
+/// concurrent image decodes (~1 frame at 60 Hz); idle completion flushes at once.
+const DECODE_NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(16);
 
 /// Default decoded-BGRA budget for general-purpose image caches (16 MiB).
 pub const DEFAULT_IMAGE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
@@ -184,6 +189,9 @@ pub struct LruImageCache {
     generation: u64,
     frame_id: u64,
     in_paint_pass: bool,
+    pending_notify: HashSet<EntityId>,
+    notify_scheduled: bool,
+    last_notify: Option<Instant>,
 }
 
 impl LruImageCache {
@@ -202,6 +210,9 @@ impl LruImageCache {
             generation: 0,
             frame_id: 0,
             in_paint_pass: false,
+            pending_notify: HashSet::new(),
+            notify_scheduled: false,
+            last_notify: None,
         });
         cx.observe_release(&entity, |cache, cx| {
             cache.generation = cache.generation.wrapping_add(1);
@@ -264,6 +275,7 @@ impl LruImageCache {
     pub fn clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
         self.generation = self.generation.wrapping_add(1);
         self.order.clear();
+        self.pending_notify.clear();
         self.total_bytes = 0;
         for (_, entry) in self.items.drain() {
             if let Some(image) = entry.slot.ready_image() {
@@ -408,7 +420,63 @@ impl LruImageCache {
             self.evict_superseded(key, group, cx);
         }
         self.evict_excess(Some(key), None, cx);
-        waiters
+        self.queue_waiter_notifications(waiters, cx)
+    }
+
+    /// Coalesce burst decode completions into at most one repaint notification
+    /// per unique view every [`DECODE_NOTIFY_BATCH_WINDOW`] (`16 ms`), flushing
+    /// immediately when the decode burst drains so the final image never waits.
+    fn queue_waiter_notifications(
+        &mut self,
+        waiters: Vec<EntityId>,
+        cx: &mut App,
+    ) -> Vec<EntityId> {
+        if waiters.is_empty() {
+            return Vec::new();
+        }
+        self.pending_notify.extend(waiters);
+        let any_loading = self
+            .items
+            .values()
+            .any(|entry| matches!(entry.slot, CacheSlot::Loading(_)));
+        let now = Instant::now();
+        let due_now = !any_loading
+            || self
+                .last_notify
+                .is_none_or(|last| now.duration_since(last) >= DECODE_NOTIFY_BATCH_WINDOW);
+        if due_now {
+            self.last_notify = Some(now);
+            return self.pending_notify.drain().collect();
+        }
+        if !self.notify_scheduled {
+            self.notify_scheduled = true;
+            let delay = self
+                .last_notify
+                .map(|last| DECODE_NOTIFY_BATCH_WINDOW.saturating_sub(now.duration_since(last)))
+                .unwrap_or(DECODE_NOTIFY_BATCH_WINDOW);
+            let weak = self.self_handle.clone();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(delay).await;
+                cx.update(|cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        let flush = entity.update(cx, |cache, _| {
+                            cache.notify_scheduled = false;
+                            if cache.pending_notify.is_empty() {
+                                Vec::new()
+                            } else {
+                                cache.last_notify = Some(Instant::now());
+                                cache.pending_notify.drain().collect()
+                            }
+                        });
+                        for view_id in flush {
+                            cx.notify(view_id);
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
+        Vec::new()
     }
 }
 

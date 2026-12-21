@@ -40,6 +40,7 @@ mod color;
 mod cover;
 mod notify;
 mod physical;
+mod produce;
 mod scheduler;
 use cache::BurstGuard;
 pub use cache::{
@@ -54,6 +55,11 @@ pub(crate) use notify::{NOTIFICATION_FIT_SIZE, notification_thumb};
 pub use physical::{
     physical_art_for_game, physical_art_img, validate_and_trim_cutout,
     validate_manual_physical_source,
+};
+use produce::produce;
+#[cfg(test)]
+use produce::{
+    LocalThumbSource, larger_cached_thumb, probe_local_thumb_source, produce_from_source,
 };
 use scheduler::{
     ArtPriority, ArtScheduler, FailureTracker, JobCancelled, JobKey, is_job_cancelled,
@@ -210,6 +216,17 @@ pub struct ArtStore {
 #[derive(Clone)]
 struct ArtStoreHandle(Entity<ArtStore>);
 impl Global for ArtStoreHandle {}
+
+/// Warm the disk cache and in-memory thumbnail lookup for `url` at `width`
+/// without mounting an image element or decoding into GPU/BGRA RAM yet.
+pub fn prefetch_thumb(url: &str, width: u32, keep_alpha: bool, cx: &mut App) {
+    if url.is_empty() {
+        return;
+    }
+    art_store(cx).update(cx, |s, cx| {
+        drop(s.get_with_priority(url, width, keep_alpha, ArtPriority::Prefetch, cx));
+    });
+}
 
 /// The blurred backdrop and colour of `url` at the standard blur radius,
 /// starting their production when they are not on disk yet. `None` until they
@@ -840,82 +857,6 @@ async fn original(url: &str, scheduler: &ArtScheduler, job_id: u64) -> Result<Pa
     })
     .await??;
     Ok(orig)
-}
-
-/// Return the smallest already-cached thumbnail in `thumbs_dir` wider than
-/// `width` with matching alpha format (e.g. `1280.jpg` when producing `960.jpg`),
-/// so downscaling avoids decoding a multi-megabyte full-resolution original.
-fn larger_cached_thumb(
-    thumbs_dir: &Path,
-    key_digest: &str,
-    width: u32,
-    keep_alpha: bool,
-) -> Option<PathBuf> {
-    let ext = if keep_alpha { "png" } else { "jpg" };
-    BUCKETS
-        .iter()
-        .copied()
-        .filter(|&b| b > width)
-        .map(|b| thumbs_dir.join(format!("{key_digest}-{b}.{ext}")))
-        .find(|p| p.is_file())
-}
-
-/// Download (or read) the original and write a resized thumbnail, preferring
-/// to downsample from an already-cached larger thumbnail when present and
-/// bypassing full pixel decode/re-encode when the source already matches the
-/// target format and fits within `width`.
-async fn produce(
-    url: &str,
-    width: u32,
-    keep_alpha: bool,
-    thumb: PathBuf,
-    scheduler: ArtScheduler,
-    job_id: u64,
-) -> Result<PathBuf> {
-    let key_digest = digest(url);
-    if let Some(thumbs_dir) = thumb.parent().map(Path::to_path_buf) {
-        let bigger = irori_core::task::spawn_blocking(move || {
-            larger_cached_thumb(&thumbs_dir, &key_digest, width, keep_alpha)
-        })
-        .await
-        .ok()
-        .flatten();
-        if let Some(bigger_src) = bigger {
-            let _decode = DECODES.clone().acquire_owned().await?;
-            let out = thumb.clone();
-            let resized = irori_core::task::spawn_blocking(move || {
-                resize(&bigger_src, width, keep_alpha, &out).map(|_| out)
-            })
-            .await?;
-            if let Ok(done) = resized {
-                return Ok(done);
-            }
-        }
-    }
-    let source = original(url, &scheduler, job_id).await?;
-    produce_from_source(source, width, keep_alpha, thumb).await
-}
-
-async fn produce_from_source(
-    source: PathBuf,
-    width: u32,
-    keep_alpha: bool,
-    thumb: PathBuf,
-) -> Result<PathBuf> {
-    let passthrough_src = source.clone();
-    let passthrough_out = thumb.clone();
-    let reused = irori_core::task::spawn_blocking(move || {
-        try_passthrough(&passthrough_src, width, keep_alpha, &passthrough_out)
-    })
-    .await??;
-    if reused {
-        return Ok(thumb);
-    }
-    let _decode = DECODES.clone().acquire_owned().await?;
-    irori_core::task::spawn_blocking(move || {
-        resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
-    })
-    .await?
 }
 
 /// Download (or read) the original and write its blurred backdrop and colour.
