@@ -25,9 +25,10 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, Hsla,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, hsla, px, rems,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, NavigationDirection,
+    ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, hsla, px,
+    rems,
 };
 use irori_services::{Backend, NewsBadge, NewsFeedSnapshot, NewsScope, NewsState};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
@@ -656,6 +657,25 @@ impl Render for NewsSection {
                     cx.stop_propagation();
                 }
             }))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, window, cx| {
+                    if this.subtab == NewsSubTab::GamingNews
+                        && this.gaming.selected_article.is_some()
+                    {
+                        this.close_gaming_article(window, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, window, cx| {
+                    if this.reopen_forward_gaming_article(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .image_cache(self.images.clone())
             .children(standalone_header)
             .child(div().flex_1().min_h_0().w_full().child(active_body))

@@ -14,15 +14,12 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, TITLE_BAR_HEIGHT,
-    h_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, TITLE_BAR_HEIGHT, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, Window, div, px,
-    relative, rems,
+    AnimationExt as _, AnyElement, App, ClickEvent, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Pixels, SharedString, SpringAnimation,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative, rems,
 };
 use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::i18n::t;
@@ -118,21 +115,52 @@ pub(crate) fn vertical_divider(cx: &App) -> AnyElement {
         .debug_selector(|| "title-bar-controls-divider".into())
         .flex_shrink_0()
         .w(px(1.))
-        .h(rems(1.))
+        .h(rems(1.2))
         .mx_1()
         .bg(irori_ui::surface::hairline_color(cx))
         .into_any_element()
 }
 
-/// Keeps left-button presses on an interactive title-bar control from bubbling
-/// up to the title bar's drag/double-click handlers.
-fn stop_drag(child: impl IntoElement) -> AnyElement {
+/// Circular title-bar icon trigger sized to fill `BAR_HEIGHT_REM` comfortably
+/// while blocking window drag/double-click handlers on mouse-down.
+fn nav_icon_button(
+    id: &'static str,
+    icon: IconName,
+    icon_rem: f32,
+    tip: SharedString,
+    enabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let hover_bg = irori_ui::surface::hover_wash(cx);
+    let fg = cx.theme().muted_foreground;
+    let hover_fg = cx.theme().foreground;
     div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .flex()
         .flex_shrink_0()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+        .items_center()
+        .justify_center()
+        .size(rems(2.0))
+        .rounded_full()
+        .text_color(fg)
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
             cx.stop_propagation();
         })
-        .child(child)
+        .when(enabled, |el| {
+            el.keyboard_focusable(cx)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                .on_click(move |ev, window, cx| {
+                    cx.stop_propagation();
+                    on_click(ev, window, cx);
+                })
+        })
+        .when(!enabled, |el| el.opacity(0.38))
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(Icon::new(icon).size(rems(icon_rem)))
         .into_any_element()
 }
 
@@ -149,12 +177,13 @@ fn brand_rail(
     let hover_bg = palette.highlight;
     let fg = palette.selected_text;
     let toggle_tooltip = t("shell.nav.toggle_sidebar");
+    let target_w = f32::from(width);
 
     let rail = h_flex()
         .id("title-bar-brand-rail")
         .debug_selector(|| "title-bar-brand-rail".into())
         .h_full()
-        .w(width)
+        .overflow_hidden()
         .flex_shrink_0()
         .items_center();
 
@@ -170,7 +199,7 @@ fn brand_rail(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(rems(2.0))
+                    .size(rems(2.25))
                     .rounded_full()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover_bg))
@@ -193,7 +222,7 @@ fn brand_rail(
                             .justify_center()
                             .opacity(1.)
                             .group_hover("collapsed-brand-toggle", |s| s.opacity(0.))
-                            .child(BrandMark::new(rems(1.70))),
+                            .child(BrandMark::new(rems(1.90))),
                     )
                     .child(
                         div()
@@ -206,37 +235,62 @@ fn brand_rail(
                             .text_color(fg)
                             .opacity(0.)
                             .group_hover("collapsed-brand-toggle", |s| s.opacity(1.))
-                            .child(Icon::new(IconName::PanelLeftOpen).small()),
+                            .child(Icon::new(IconName::PanelLeftOpen).size(rems(1.25))),
                     ),
+            )
+            .with_spring(
+                "brand-rail-width-spring",
+                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_w),
+                |el, w| el.w(px(w)),
             )
             .into_any_element()
     } else {
+        let brand_hover = irori_ui::surface::hover_wash(cx);
+        let library_tip = t("shell.nav.library");
         rail.justify_between()
-            .pl_2p5()
+            .pl_3()
             .pr_2()
             .gap_1p5()
             .child(
                 h_flex()
+                    .id("brand-home")
+                    .debug_selector(|| "brand-home".into())
+                    .keyboard_focusable(cx)
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(BrandMark::new(rems(1.70)))
-                    .child(BrandWordmark::new(rems(1.12), palette.text)),
-            )
-            .child(stop_drag(
-                Button::new("toggle-sidebar")
-                    .debug_selector(|| "toggle-sidebar".into())
-                    .ghost()
-                    .small()
+                    .h(rems(2.1))
+                    .pl_1()
+                    .pr_2()
                     .rounded_full()
-                    .text_color(cx.theme().muted_foreground)
-                    .icon(IconName::PanelLeftClose)
-                    .tooltip(toggle_tooltip)
-                    .on_click(move |ev, window, cx| {
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(brand_hover))
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
                         cx.stop_propagation();
-                        on_toggle_sidebar(ev, window, cx);
-                    }),
+                    })
+                    .on_click(|_, _, cx| {
+                        cx.stop_propagation();
+                        nav::navigate(Route::Library, cx);
+                    })
+                    .tooltip(move |window, cx| Tooltip::new(library_tip.clone()).build(window, cx))
+                    .child(BrandMark::new(rems(1.80)))
+                    .child(BrandWordmark::new(rems(1.18), palette.text)),
+            )
+            .child(nav_icon_button(
+                "toggle-sidebar",
+                IconName::PanelLeftClose,
+                1.15,
+                toggle_tooltip,
+                true,
+                on_toggle_sidebar,
+                cx,
             ))
+            .with_spring(
+                "brand-rail-width-spring",
+                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_w),
+                |el, w| el.w(px(w)),
+            )
             .into_any_element()
     }
 }
@@ -272,7 +326,7 @@ fn search_pill(
         .max_w_full()
         .min_w_0()
         .flex_shrink(1.)
-        .h(rems(1.75))
+        .h(rems(2.0))
         .pl_3()
         .pr_1p5()
         .gap_2()
@@ -282,7 +336,7 @@ fn search_pill(
         .bg(pill_bg)
         .border_1()
         .border_color(irori_ui::surface::hairline_strong(cx))
-        .text_xs()
+        .text_sm()
         .text_color(muted)
         .cursor_pointer()
         .hover(move |s| {
@@ -316,7 +370,7 @@ fn search_pill(
                 .flex_1()
                 .items_center()
                 .gap_2()
-                .child(Icon::new(IconName::Search).xsmall())
+                .child(Icon::new(IconName::Search).size(rems(1.05)).flex_shrink_0())
                 .child(div().min_w_0().truncate().child(t("shell.search.short"))),
         )
         .child(
@@ -350,7 +404,7 @@ fn viewer_mode_pill(cx: &App) -> AnyElement {
         .id("viewer-mode-pill")
         .debug_selector(|| "viewer-mode-pill".into())
         .keyboard_focusable(cx)
-        .h(rems(1.55))
+        .h(rems(1.95))
         .px_2p5()
         .gap_1p5()
         .items_center()
@@ -373,7 +427,7 @@ fn viewer_mode_pill(cx: &App) -> AnyElement {
             cx.stop_propagation();
             irori_ui::models::set_viewer_mode(false, cx);
         })
-        .child(Icon::new(IconName::Eye).xsmall())
+        .child(Icon::new(IconName::Eye).size(rems(1.0)))
         .child(t("shell.viewer_mode"))
         .into_any_element()
 }
@@ -431,7 +485,6 @@ pub(crate) fn content(
                         .items_center()
                         .gap_0p5()
                         .when(!onboarding, |d| {
-                            let muted = cx.theme().muted_foreground;
                             d.children(
                                 [
                                     (
@@ -452,20 +505,14 @@ pub(crate) fn content(
                                 .into_iter()
                                 .map(
                                     |(id, icon, tip, enabled, cb)| {
-                                        stop_drag(
-                                            Button::new(id)
-                                                .debug_selector(move || id.to_string())
-                                                .ghost()
-                                                .small()
-                                                .rounded_full()
-                                                .text_color(muted)
-                                                .icon(icon)
-                                                .tooltip(t(tip))
-                                                .disabled(!enabled)
-                                                .on_click(move |_, _, cx| {
-                                                    cx.stop_propagation();
-                                                    cb(cx);
-                                                }),
+                                        nav_icon_button(
+                                            id,
+                                            icon,
+                                            1.2,
+                                            t(tip),
+                                            enabled,
+                                            move |_, _, cx| cb(cx),
+                                            cx,
                                         )
                                     },
                                 ),
@@ -506,9 +553,13 @@ pub(crate) fn content(
                                                 Button::new("working-offline")
                                                     .debug_selector(|| "working-offline".into())
                                                     .ghost()
-                                                    .small()
+                                                    .rounded_full()
+                                                    .h(rems(1.95))
                                                     .min_w_0()
-                                                    .icon(IconName::WifiOff)
+                                                    .icon(
+                                                        Icon::new(IconName::WifiOff)
+                                                            .size(rems(1.0)),
+                                                    )
                                                     .label(t("shell.working_offline"))
                                                     .tooltip(t("shell.working_offline.tooltip"))
                                                     .on_click(|_, _, cx| {
@@ -524,12 +575,14 @@ pub(crate) fn content(
                                     this.child(
                                         h_flex()
                                             .id("offline")
+                                            .h(rems(1.95))
                                             .min_w_0()
-                                            .gap_1()
+                                            .items_center()
+                                            .gap_1p5()
                                             .px_2()
                                             .text_xs()
                                             .text_color(cx.theme().warning)
-                                            .child(Icon::new(IconName::WifiOff).xsmall())
+                                            .child(Icon::new(IconName::WifiOff).size(rems(1.0)))
                                             .child(
                                                 div()
                                                     .min_w_0()

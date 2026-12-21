@@ -13,7 +13,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    SpringConfig, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_ui::i18n::t;
 use irori_ui::nav::{self, Route};
@@ -26,18 +26,20 @@ pub(crate) const NARROW_WINDOW_REM: f32 = 68.;
 /// Width of the expanded and collapsed sidebar (247.5 px at the 18 px desktop base).
 pub(crate) const WIDTH_REM: f32 = 13.75;
 pub(crate) const COLLAPSED_REM: f32 = 4.25;
+/// Row height and icon size for collapsed sidebar controls (within the 3.0 rem inner rail).
+pub(crate) const COLLAPSED_ITEM_H_REM: f32 = 2.75;
+pub(crate) const COLLAPSED_ICON_REM: f32 = 1.35;
+/// Row height and icon size for expanded sidebar controls.
+pub(crate) const EXPANDED_ITEM_H_REM: f32 = 2.45;
+pub(crate) const EXPANDED_ICON_REM: f32 = 1.15;
+/// Critically damped spring (~170 ms, zero overshoot) for syncing sidebar and
+/// title-bar brand-rail width transitions.
+pub(crate) const WIDTH_SPRING: SpringConfig = SpringConfig::new(1350.0, 73.5, 1.0);
 
 /// Routes that carry their own inner navigation rail and therefore collapse the
 /// outer main sidebar to a slim icon rail to avoid double sidebars.
 pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
-    matches!(
-        route,
-        Route::Stores
-            | Route::Settings(_)
-            | Route::GameSettings(..)
-            | Route::WineManager
-            | Route::Emulators
-    )
+    matches!(route, Route::Settings(_) | Route::GameSettings(..))
 }
 
 /// Thin horizontal separator between icon groups in the collapsed sidebar.
@@ -135,7 +137,7 @@ fn drop_pin_frame(
                 .items_center()
                 .justify_center()
                 .gap_1p5()
-                .when_else(collapsed, |d| d.size(rems(2.2)), |d| d.px_3().py_1p5())
+                .when_else(collapsed, |d| d.size(rems(2.6)), |d| d.px_3().py_1p5())
                 .rounded_full()
                 .border_1()
                 .border_color(primary.opacity(0.65))
@@ -146,12 +148,18 @@ fn drop_pin_frame(
                 .font_semibold()
                 .child(
                     Icon::new(IconName::Pin)
-                        .xsmall()
+                        .when_else(collapsed, |ic| ic.small(), |ic| ic.xsmall())
                         .flex_shrink_0()
                         .text_color(primary),
                 )
                 .when(!collapsed, |d| {
-                    d.child(div().min_w_0().truncate().child(t("shell.nav.drop_to_pin")))
+                    d.child(
+                        div()
+                            .min_w_0()
+                            .whitespace_nowrap()
+                            .truncate()
+                            .child(t("shell.nav.drop_to_pin")),
+                    )
                 }),
         )
 }
@@ -232,7 +240,11 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
         .id(id)
         .keyboard_focusable(cx)
         .relative()
-        .h(rems(2.3))
+        .h(rems(if collapsed {
+            COLLAPSED_ITEM_H_REM
+        } else {
+            EXPANDED_ITEM_H_REM
+        }))
         .px_3()
         .gap_2p5()
         .rounded_full()
@@ -248,10 +260,26 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         })
         .cursor_pointer()
-        .child(Icon::new(icon).text_color(icon_color))
+        .child(
+            Icon::new(icon)
+                .size(rems(if collapsed {
+                    COLLAPSED_ICON_REM
+                } else {
+                    EXPANDED_ICON_REM
+                }))
+                .flex_shrink_0()
+                .text_color(icon_color),
+        )
         .when(!collapsed, |d| {
-            d.child(div().flex_1().min_w_0().truncate().child(label))
-                .children(suffix)
+            d.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .truncate()
+                    .child(label),
+            )
+            .children(suffix)
         })
         .when(collapsed, |d| {
             d.tooltip(move |window, cx| match shortcut {
@@ -302,7 +330,11 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .w_full()
         .flex_1()
         .min_w_0()
-        .h(rems(2.45))
+        .h(rems(if collapsed {
+            COLLAPSED_ITEM_H_REM
+        } else {
+            2.55
+        }))
         .px_3()
         .gap_2()
         .justify_center()
@@ -317,11 +349,22 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .when(collapsed, |d| d.px_0())
         .child(
             Icon::new(IconName::Gamepad2)
-                .small()
+                .size(rems(if collapsed {
+                    COLLAPSED_ICON_REM
+                } else {
+                    EXPANDED_ICON_REM
+                }))
+                .flex_shrink_0()
                 .text_color(palette.selected_icon),
         )
         .when(!collapsed, |d| {
-            d.child(div().min_w_0().truncate().child(t("shell.nav.big_picture")))
+            d.child(
+                div()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .truncate()
+                    .child(t("shell.nav.big_picture")),
+            )
         })
         .when(collapsed, |d| {
             d.tooltip(move |window, cx| irori_ui::tooltip::plain(tooltip.clone(), window, cx))

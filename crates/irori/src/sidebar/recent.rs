@@ -113,6 +113,7 @@ pub(crate) struct RecentGames {
     cached: Vec<CachedRecentRow>,
     has_unpinned_recent: bool,
     collapsed: bool,
+    has_pinned_views_above: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,6 +132,7 @@ impl RecentGames {
             cached,
             has_unpinned_recent,
             collapsed: false,
+            has_pinned_views_above: false,
             _subscriptions: vec![
                 cx.observe(&m.library, move |this, _, cx| on_change(this, cx)),
                 cx.observe(&m.settings, move |this, _, cx| on_change(this, cx)),
@@ -140,8 +142,9 @@ impl RecentGames {
         }
     }
 
-    pub(crate) fn set_collapsed(&mut self, collapsed: bool) {
+    pub(crate) fn set_layout(&mut self, collapsed: bool, has_pinned_views_above: bool) {
         self.collapsed = collapsed;
+        self.has_pinned_views_above = has_pinned_views_above;
     }
 }
 
@@ -175,7 +178,11 @@ fn render_recent_header(palette: SidebarPalette, cx: &App) -> AnyElement {
         .pr_1p5()
         .pt_5()
         .pb_2()
-        .child(caption(t("shell.nav.recent"), cx).text_color(palette.caption))
+        .child(
+            caption(t("shell.nav.recent"), cx)
+                .whitespace_nowrap()
+                .text_color(palette.caption),
+        )
         .child(
             div()
                 .flex_none()
@@ -237,13 +244,13 @@ impl RecentGames {
         let tooltip = SharedString::from(game.title.clone());
         let cover = div()
             .relative()
-            .w(rems(if collapsed { 1.75 } else { 1.55 }))
-            .h(rems(if collapsed { 2.2 } else { 1.95 }))
+            .w(rems(if collapsed { 2.55 } else { 1.75 }))
+            .h(rems(if collapsed { 3.25 } else { 2.25 }))
             .flex_shrink_0()
-            .rounded(rems(if collapsed { 0.4 } else { 0.35 }))
+            .rounded(rems(if collapsed { 0.45 } else { 0.38 }))
             .overflow_hidden()
             .border_1()
-            .border_color(if entry.pinned && collapsed {
+            .border_color(if entry.pinned {
                 c.primary.opacity(0.6)
             } else {
                 c.hairline
@@ -257,18 +264,20 @@ impl RecentGames {
                 )
             })
             .when(collapsed && !has_thumb, |d| {
-                d.flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Icon::new(IconName::Gamepad2).xsmall().text_color(c.muted))
+                d.flex().items_center().justify_center().child(
+                    Icon::new(IconName::Gamepad2)
+                        .size(rems(1.25))
+                        .text_color(c.muted),
+                )
             })
-            .when(collapsed && entry.pinned, |d| {
+            .when(entry.pinned, |d| {
+                let (inset, dot_sz) = if collapsed { (4., 7.) } else { (3., 6.) };
                 d.child(
                     div()
                         .absolute()
-                        .top(px(3.))
-                        .right(px(3.))
-                        .size(px(6.))
+                        .top(px(inset))
+                        .right(px(inset))
+                        .size(px(dot_sz))
                         .rounded_full()
                         .bg(c.primary),
                 )
@@ -278,7 +287,7 @@ impl RecentGames {
             .debug_selector(move || selector.to_string())
             .group(group_name.clone())
             .keyboard_focusable(cx)
-            .h(rems(2.65))
+            .h(rems(if collapsed { 3.6 } else { 2.85 }))
             .when_else(
                 collapsed,
                 |d| d.justify_center().px_0().border_1(),
@@ -303,16 +312,9 @@ impl RecentGames {
                     div()
                         .flex_1()
                         .min_w_0()
+                        .whitespace_nowrap()
                         .truncate()
                         .child(game.title.clone()),
-                )
-            })
-            .when(!collapsed && entry.pinned, |d| {
-                d.child(
-                    Icon::new(IconName::Pin)
-                        .xsmall()
-                        .flex_shrink_0()
-                        .text_color(c.primary.opacity(0.75)),
                 )
             })
             .when(collapsed, |d| {
@@ -360,7 +362,10 @@ impl Render for RecentGames {
         let palette = SidebarPalette::new(cx);
         let style = RowStyle {
             collapsed,
-            thumb_width: irori_ui::components::physical_width(rems(2.), window),
+            thumb_width: irori_ui::components::physical_width(
+                rems(if collapsed { 2.75 } else { 2.25 }),
+                window,
+            ),
             viewer_mode: irori_ui::models::viewer_mode(cx),
             palette,
         };
@@ -369,6 +374,7 @@ impl Render for RecentGames {
             .iter()
             .map(|entry| self.render_row(entry, &current, style, cx))
             .collect();
+        let has_pinned_views_above = self.has_pinned_views_above;
 
         v_flex()
             .w_full()
@@ -379,8 +385,31 @@ impl Render for RecentGames {
                 |d| {
                     if show_recent_header {
                         d.child(render_recent_header(palette, cx))
+                    } else if has_pinned_views_above {
+                        d.child(
+                            div()
+                                .h(px(1.))
+                                .mx_3()
+                                .my_2()
+                                .flex_shrink_0()
+                                .bg(irori_ui::surface::hairline_color(cx)),
+                        )
                     } else {
-                        d.pt_3()
+                        d.child(
+                            div()
+                                .h(px(1.))
+                                .mx_3()
+                                .mt_3()
+                                .flex_shrink_0()
+                                .bg(irori_ui::surface::hairline_color(cx)),
+                        )
+                        .child(
+                            div().px_3().pt_3().pb_2().child(
+                                caption(t("shell.nav.pinned"), cx)
+                                    .whitespace_nowrap()
+                                    .text_color(palette.caption),
+                            ),
+                        )
                     }
                 },
             )

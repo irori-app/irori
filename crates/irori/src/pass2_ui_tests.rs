@@ -157,6 +157,7 @@ fn pass2_shell_sidebar_collapses_below_narrow_window_rem_and_on_inner_nav(cx: &m
     backend.settings.update_app(|s| {
         s.ui.viewer_mode = false;
         s.ui.sidebar_collapsed = false;
+        s.ui.reduce_motion = true;
     });
     cx.update(init_shell_features);
 
@@ -178,15 +179,18 @@ fn pass2_shell_sidebar_collapses_below_narrow_window_rem_and_on_inner_nav(cx: &m
         WIDTH_REM * rem
     );
 
-    // Navigating to an inner-nav route (Stores / Settings) auto-collapses the sidebar even when wide.
-    cx.update(|cx| nav::navigate(Route::Stores, cx));
-    redraw(cx, wide);
-    let (w_stores, rem_stores) = sidebar_width_and_rem(cx, wide);
-    assert!(
-        (w_stores - COLLAPSED_REM * rem_stores).abs() < 2.0,
-        "Stores route should auto-collapse sidebar to {} px, got {w_stores} px",
-        COLLAPSED_REM * rem_stores
-    );
+    // Stores, WineManager, and Emulators keep the sidebar expanded in wide windows;
+    // Settings still auto-collapses to avoid double sidebars.
+    for route in [Route::Stores, Route::WineManager, Route::Emulators] {
+        cx.update(|cx| nav::navigate(route.clone(), cx));
+        redraw(cx, wide);
+        let (w_route, rem_route) = sidebar_width_and_rem(cx, wide);
+        assert!(
+            (w_route - WIDTH_REM * rem_route).abs() < 2.0,
+            "{route:?} should keep sidebar expanded at {} px, got {w_route} px",
+            WIDTH_REM * rem_route
+        );
+    }
 
     cx.update(|cx| nav::navigate(Route::Settings("general".into()), cx));
     redraw(cx, wide);
@@ -258,6 +262,7 @@ fn pass2_shell_sidebar_navigation_clicks_and_routes(cx: &mut TestAppContext) {
     backend.settings.update_app(|s| {
         s.ui.viewer_mode = false;
         s.ui.sidebar_collapsed = false;
+        s.ui.reduce_motion = true;
     });
     cx.update(init_shell_features);
 
@@ -379,6 +384,7 @@ fn pass2_shell_palette_opens_closes_and_dispatches_toggle_sidebar(cx: &mut TestA
     backend.settings.update_app(|s| {
         s.ui.viewer_mode = false;
         s.ui.sidebar_collapsed = false;
+        s.ui.reduce_motion = true;
     });
     cx.update(init_shell_features);
 

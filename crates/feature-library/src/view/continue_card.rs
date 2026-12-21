@@ -16,6 +16,7 @@ use irori_core::GameInfo;
 use irori_ui::components::{
     ArtImage, art_image_cover, art_img, art_loading, art_missing, physical_width,
 };
+use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, art_tint};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
@@ -64,6 +65,15 @@ pub(super) struct TopCardSpec {
     pub in_recent: bool,
     pub width_rem: f32,
     pub height_rem: f32,
+}
+
+struct SpotlightPrimaryCtx<'a> {
+    id: &'a irori_core::GameId,
+    key: &'a str,
+    state: &'a crate::commands::GameState,
+    featured: bool,
+    group: &'a SharedString,
+    scrim_base: Hsla,
 }
 
 impl LibraryView {
@@ -136,11 +146,7 @@ impl LibraryView {
             });
         let c = UiColors::of(cx);
         let theme = cx.theme();
-        let (is_dark, primary_fg, mono) = (
-            theme.mode.is_dark(),
-            theme.primary_foreground,
-            theme.mono_font_family.clone(),
-        );
+        let (is_dark, mono) = (theme.mode.is_dark(), theme.mono_font_family.clone());
         let radius = rems(0.9);
         let scrim_base: Hsla = rgb(0x0a0c10).into();
         let rest_edge = if is_dark {
@@ -183,62 +189,18 @@ impl LibraryView {
             || self.menu_open.as_ref() == Some(&id);
 
         let primary = commands::primary(&state).map(|command| {
-            let id = id.clone();
-            let playing = command == GameCommand::Stop;
-            let label = command.label(&state);
-            let button = Button::new(ElementId::Name(format!("card-primary:{key}").into()))
-                .rounded_full()
-                .icon(command.icon(&state))
-                .loading(state.launching)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.run_command(&id, command.clone(), window, cx)
-                }));
-            if featured {
-                let button = button
-                    .h(rems(2.35))
-                    .px_4()
-                    .label(label)
-                    .when(!playing, |b| b.primary());
-                div()
-                    .rounded_full()
-                    .when(!playing, |d| {
-                        d.shadow(vec![BoxShadow {
-                            color: c.primary.opacity(0.44),
-                            offset: point(px(0.), px(5.)),
-                            blur_radius: px(18.),
-                            spread_radius: px(-1.),
-                            inset: false,
-                        }])
-                    })
-                    .child(button)
-            } else {
-                let (bg, border, fg) = if playing {
-                    (c.primary, c.primary, primary_fg)
-                } else {
-                    (
-                        scrim_base.opacity(0.58),
-                        gpui_kit::white().opacity(0.24),
-                        gpui_kit::white(),
-                    )
-                };
-                div().rounded_full().child(
-                    button
-                        .ghost()
-                        .size(rems(2.2))
-                        .tooltip(label)
-                        .bg(bg)
-                        .border_1()
-                        .border_color(border)
-                        .text_color(fg)
-                        .group_hover(group.clone(), move |s| {
-                            s.bg(c.primary)
-                                .border_color(c.primary)
-                                .text_color(primary_fg)
-                        }),
-                )
-            }
-            .into_any_element()
+            self.spotlight_primary_button(
+                command,
+                SpotlightPrimaryCtx {
+                    id: &id,
+                    key: &key,
+                    state: &state,
+                    featured,
+                    group: &group,
+                    scrim_base,
+                },
+                cx,
+            )
         });
 
         let more = div()
@@ -246,7 +208,7 @@ impl LibraryView {
             .when(!keep_more_visible, |el| {
                 el.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))
             })
-            .child(self.more_button(game, in_recent, cx));
+            .child(self.spotlight_more_button(game, in_recent, scrim_base, cx));
 
         let meta_line = (!meta.is_empty()).then(|| {
             div()
@@ -374,6 +336,146 @@ impl LibraryView {
                 game_menu(menu, &view, &menu_game, in_recent, window, cx)
             })
             .into_any_element()
+    }
+
+    /// Primary Play/Install/Stop trigger for a top-row spotlight card: pill CTA
+    /// when `featured`, or a custom circular trigger whose hover escalates from
+    /// card-hover translucent accent to solid `primary_hover` + glow.
+    fn spotlight_primary_button(
+        &self,
+        command: GameCommand,
+        ctx: SpotlightPrimaryCtx<'_>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let theme = cx.theme();
+        let (primary_fg, primary_hover) = (theme.primary_foreground, theme.primary_hover);
+        let id = ctx.id.clone();
+        let playing = command == GameCommand::Stop;
+        let launching = ctx.state.launching;
+        let label = command.label(ctx.state);
+        let cmd_icon = command.icon(ctx.state);
+        if ctx.featured {
+            let button = Button::new(ElementId::Name(format!("card-primary:{}", ctx.key).into()))
+                .rounded_full()
+                .h(rems(2.35))
+                .px_4()
+                .icon(cmd_icon)
+                .label(label)
+                .loading(launching)
+                .when(!playing, |b| b.primary())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.run_command(&id, command.clone(), window, cx)
+                }));
+            return div()
+                .rounded_full()
+                .when(!playing, |d| {
+                    d.shadow(vec![BoxShadow {
+                        color: c.primary.opacity(0.44),
+                        offset: point(px(0.), px(5.)),
+                        blur_radius: px(18.),
+                        spread_radius: px(-1.),
+                        inset: false,
+                    }])
+                })
+                .child(button)
+                .into_any_element();
+        }
+        let tip = label.clone();
+        let btn_id = SharedString::from(format!("card-primary:{}", ctx.key));
+        let btn_sel = btn_id.clone();
+        let btn_glow = vec![BoxShadow {
+            color: c.primary.opacity(0.5),
+            offset: point(px(0.), px(3.)),
+            blur_radius: px(14.),
+            spread_radius: px(0.),
+            inset: false,
+        }];
+        let (rest_bg, rest_border, rest_fg) = if playing {
+            (c.primary, c.primary, primary_fg)
+        } else {
+            (
+                gpui_kit::transparent_black(),
+                gpui_kit::white().opacity(0.24),
+                gpui_kit::white(),
+            )
+        };
+        div()
+            .rounded_full()
+            .bg(ctx.scrim_base.opacity(0.68))
+            .child(
+                h_flex()
+                    .id(ElementId::Name(btn_id))
+                    .debug_selector(move || btn_sel.to_string())
+                    .keyboard_focusable(cx)
+                    .size(rems(2.2))
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_1()
+                    .bg(rest_bg)
+                    .border_color(rest_border)
+                    .text_color(rest_fg)
+                    .cursor_pointer()
+                    .when(!playing, |el| {
+                        el.group_hover(ctx.group.clone(), move |s| {
+                            s.bg(c.primary.opacity(0.26))
+                                .border_color(c.primary.opacity(0.80))
+                                .text_color(c.primary)
+                        })
+                    })
+                    .hover(move |s| {
+                        s.bg(primary_hover)
+                            .border_color(primary_hover)
+                            .text_color(primary_fg)
+                            .shadow(btn_glow.clone())
+                    })
+                    .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        if !launching {
+                            this.run_command(&id, command.clone(), window, cx);
+                        }
+                    }))
+                    .child(Icon::new(if launching {
+                        IconName::LoaderCircle
+                    } else {
+                        cmd_icon
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// Circular dark-scrim "…" menu trigger paired with spotlight banner actions
+    /// so it stays legible over bright artwork in both Night and Day themes.
+    fn spotlight_more_button(
+        &self,
+        game: &Arc<GameInfo>,
+        in_recent: bool,
+        scrim_base: Hsla,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let key = game.id().key();
+        let button = Button::new(ElementId::Name(format!("tile-more:{key}").into()))
+            .ghost()
+            .rounded_full()
+            .size(rems(2.2))
+            .p_0()
+            .text_color(gpui_kit::white())
+            .accessibility_label(t("library.tile.more_actions"))
+            .tooltip(t("library.tile.more_actions"))
+            .child(Icon::new(IconName::Ellipsis));
+        div()
+            .id(ElementId::Name(format!("tile-more-wrap:{key}").into()))
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(scrim_base.opacity(0.64))
+            .border_1()
+            .border_color(gpui_kit::white().opacity(0.24))
+            .hover(|s| s.border_color(gpui_kit::white().opacity(0.45)))
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(self.attach_game_menu(button, game, in_recent, cx))
     }
 
     pub(super) fn render_top_collapse_trigger(

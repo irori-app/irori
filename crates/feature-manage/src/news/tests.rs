@@ -664,3 +664,124 @@ fn releases_week_highlights_picks_major_v1_and_caps_at_three() {
     // Major 1.0 graduations (sorted by review count) lead, then highest-ranked remaining item.
     assert_eq!(appids, vec![2, 4, 1]);
 }
+
+#[gpui_kit::test]
+fn press_reader_mouse_back_and_forward_navigate_article_before_shell(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{
+        AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
+        MouseButton, NavigationDirection, ParentElement as _, Render, Styled as _,
+        VisualTestContext, Window, div, point, px, size,
+    };
+    use irori_services::ArticleContent;
+
+    use super::{NewsSection, NewsSubTab};
+
+    struct PressMouseHarness {
+        news: Entity<NewsSection>,
+        bubbled_back: usize,
+        bubbled_forward: usize,
+    }
+
+    impl Render for PressMouseHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .on_mouse_down(
+                    MouseButton::Navigate(NavigationDirection::Back),
+                    cx.listener(|this, _, _, _| this.bubbled_back += 1),
+                )
+                .on_mouse_down(
+                    MouseButton::Navigate(NavigationDirection::Forward),
+                    cx.listener(|this, _, _, _| this.bubbled_forward += 1),
+                )
+                .child(self.news.clone())
+        }
+    }
+
+    crate::ui_tests::setup(cx);
+    let win = cx.open_window(size(px(1200.), px(760.)), |window, cx| {
+        let news = cx.new(|cx| NewsSection::new_offline_for_test(window, cx));
+        PressMouseHarness {
+            news,
+            bubbled_back: 0,
+            bubbled_forward: 0,
+        }
+    });
+    let harness = win.entity(cx).expect("harness entity");
+    let news = cx.read(|cx| harness.read(cx).news.clone());
+    let mut vcx = VisualTestContext::from_window(win.into(), cx);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+    };
+
+    let article = FeedArticle {
+        id: "press-nav-1".into(),
+        source_id: "polygon".into(),
+        source_name: "Polygon".into(),
+        title: "Press Mouse Nav Story".into(),
+        url: "https://example.invalid/story".into(),
+        published_at: 1_760_000_000,
+        ..Default::default()
+    };
+    let content = ArticleContent {
+        body_html: "<p>Body</p>".into(),
+        image_url: None,
+        used_reader_mode: true,
+        is_summary: false,
+    };
+    vcx.update(|_, cx| {
+        news.update(cx, |n, cx| {
+            n.select_subtab_offline_for_test(NewsSubTab::GamingNews, cx);
+            n.seed_gaming_news_for_test(
+                vec![article.clone()],
+                Some((article.clone(), content)),
+                cx,
+            );
+        });
+    });
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("gaming-reader-panel").is_some());
+
+    let center = point(px(600.), px(380.));
+    // 1. Mouse Back inside article closes it to Press list without bubbling to shell.
+    vcx.simulate_mouse_down(
+        center,
+        MouseButton::Navigate(NavigationDirection::Back),
+        Modifiers::none(),
+    );
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("gaming-reader-panel").is_none());
+    assert_eq!(vcx.update(|_, cx| harness.read(cx).bubbled_back), 0);
+
+    // 2. Mouse Forward from Press list reopens the closed article without bubbling.
+    vcx.simulate_mouse_down(
+        center,
+        MouseButton::Navigate(NavigationDirection::Forward),
+        Modifiers::none(),
+    );
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("gaming-reader-panel").is_some());
+    assert_eq!(vcx.update(|_, cx| harness.read(cx).bubbled_forward), 0);
+
+    // 3. Mouse Back closes again; a second Mouse Back on the list bubbles to the shell.
+    vcx.simulate_mouse_down(
+        center,
+        MouseButton::Navigate(NavigationDirection::Back),
+        Modifiers::none(),
+    );
+    draw(&mut vcx);
+    assert_eq!(vcx.update(|_, cx| harness.read(cx).bubbled_back), 0);
+    vcx.simulate_mouse_down(
+        center,
+        MouseButton::Navigate(NavigationDirection::Back),
+        Modifiers::none(),
+    );
+    draw(&mut vcx);
+    assert_eq!(vcx.update(|_, cx| harness.read(cx).bubbled_back), 1);
+}

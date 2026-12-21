@@ -86,7 +86,7 @@ impl Render for TitleBarMediaPill {
             return div();
         };
 
-        let thumb_px = irori_ui::components::physical_width(rems(1.3), window);
+        let thumb_px = irori_ui::components::physical_width(rems(1.45), window);
         let art = now_playing_art_img(thumb_px, cx);
         let c = UiColors::of(cx);
         let dark = cx.theme().mode.is_dark();
@@ -140,7 +140,7 @@ impl Render for TitleBarMediaPill {
                 .text_color(color)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(fg))
-                .child(Icon::new(icon).xsmall())
+                .child(Icon::new(icon).size(rems(0.95)))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     let b = irori_ui::backend(cx);
@@ -159,7 +159,7 @@ impl Render for TitleBarMediaPill {
             h_flex()
                 .id("title-bar-media-pill")
                 .debug_selector(|| "title-bar-media-pill".into())
-                .h(rems(1.75))
+                .h(rems(2.0))
                 .min_w_0()
                 .pl_1()
                 .pr_1()
@@ -191,7 +191,7 @@ impl Render for TitleBarMediaPill {
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                         .child(
                             div()
-                                .size(rems(1.3))
+                                .size(rems(1.45))
                                 .flex_shrink_0()
                                 .rounded_full()
                                 .overflow_hidden()
@@ -208,7 +208,7 @@ impl Render for TitleBarMediaPill {
                                     )
                                 })
                                 .when(!has_art, |d| {
-                                    d.child(Icon::new(IconName::Music).xsmall().text_color(muted))
+                                    d.child(Icon::new(IconName::Music).small().text_color(muted))
                                 }),
                         )
                         .when(self.show_volume, |d| {
@@ -225,7 +225,7 @@ impl Render for TitleBarMediaPill {
                                     .text_xs()
                                     .font_semibold()
                                     .text_color(primary)
-                                    .child(Icon::new(vol_icon).xsmall())
+                                    .child(Icon::new(vol_icon).small())
                                     .child(format!("{pct}%")),
                             )
                         })
@@ -249,21 +249,21 @@ impl Render for TitleBarMediaPill {
                         .gap_0p5()
                         .child(ctrl_btn(
                             "title-bar-media-prev",
-                            1.3,
+                            1.45,
                             IconName::SkipBack,
                             muted,
                             0,
                         ))
                         .child(ctrl_btn(
                             "title-bar-media-play",
-                            1.35,
+                            1.55,
                             play_icon,
                             if player.playing { primary } else { fg },
                             1,
                         ))
                         .child(ctrl_btn(
                             "title-bar-media-next",
-                            1.3,
+                            1.45,
                             IconName::SkipForward,
                             muted,
                             2,

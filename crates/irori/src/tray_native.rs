@@ -144,7 +144,7 @@ fn apply_menu(handle: &TrayHandle) {
 const ICON_SVG_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/irori.svg.zst"));
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/app.irori.Irori-symbolic.svg");
 const TRAY_ICON_SIZE: u32 = if cfg!(target_os = "macos") { 44 } else { 64 };
-const TRAY_ICON_INSET: u32 = if cfg!(target_os = "macos") { 2 } else { 0 };
+const TRAY_ICON_INSET: u32 = 0;
 
 fn render_icon(mode: TrayIconMode) -> anyhow::Result<Icon> {
     let decoded;

@@ -54,6 +54,10 @@ impl SavedViewsNav {
     pub(crate) fn set_collapsed(&mut self, collapsed: bool) {
         self.collapsed = collapsed;
     }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.cached.is_empty()
+    }
 }
 
 impl Render for SavedViewsNav {
@@ -117,7 +121,11 @@ impl Render for SavedViewsNav {
                     .id(ElementId::Name(entry.id.clone()))
                     .debug_selector(move || selector.to_string())
                     .keyboard_focusable(cx)
-                    .h(rems(if collapsed { 2.3 } else { 2.2 }))
+                    .h(rems(if collapsed {
+                        super::COLLAPSED_ITEM_H_REM
+                    } else {
+                        2.3
+                    }))
                     .when_else(
                         collapsed,
                         |d| d.justify_center().px_0(),
@@ -139,7 +147,14 @@ impl Render for SavedViewsNav {
                     })
                     .when_else(
                         collapsed,
-                        |d| d.child(Icon::new(entry.icon).text_color(collapsed_icon_colour)),
+                        |d| {
+                            d.child(
+                                Icon::new(entry.icon)
+                                    .size(rems(super::COLLAPSED_ICON_REM))
+                                    .flex_shrink_0()
+                                    .text_color(collapsed_icon_colour),
+                            )
+                        },
                         |d| {
                             d.child(irori_ui::surface::icon_halo(
                                 entry.icon,
@@ -154,6 +169,7 @@ impl Render for SavedViewsNav {
                             div()
                                 .flex_1()
                                 .min_w_0()
+                                .whitespace_nowrap()
                                 .truncate()
                                 .child(entry.name.clone()),
                         )
@@ -203,11 +219,11 @@ impl Render for SavedViewsNav {
                 |d| d.child(super::collapsed_divider(cx)),
                 |d| {
                     d.child(
-                        div()
-                            .px_3()
-                            .pt_5()
-                            .pb_2()
-                            .child(caption(t("shell.nav.pinned"), cx).text_color(palette.caption)),
+                        div().px_3().pt_5().pb_2().child(
+                            caption(t("shell.nav.pinned"), cx)
+                                .whitespace_nowrap()
+                                .text_color(palette.caption),
+                        ),
                     )
                 },
             )

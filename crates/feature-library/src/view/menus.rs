@@ -707,7 +707,7 @@ fn command_item(
 }
 
 impl LibraryView {
-    fn attach_game_menu(
+    pub(super) fn attach_game_menu(
         &self,
         button: Button,
         game: &Arc<GameInfo>,

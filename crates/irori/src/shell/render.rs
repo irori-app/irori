@@ -5,9 +5,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Decorations, Hsla, InteractiveElement, IntoElement, MouseButton,
-    NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, rems,
+    AnimationExt as _, AnyElement, App, Context, Decorations, Hsla, InteractiveElement,
+    IntoElement, MouseButton, NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
+    SpringAnimation, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
+    rems,
 };
 use irori_ui::glass;
 use irori_ui::i18n::t;
@@ -176,11 +177,19 @@ impl AppShell {
             + models(cx).components.read(cx).report.pending().count()
             + usize::from(models(cx).app_update.read(cx).status.has_update());
         let collapsed = self.sidebar_collapsed_now(window, cx);
+        let has_pinned_views = !self.saved_views.read(cx).is_empty();
         self.saved_views
             .update(cx, |v, _| v.set_collapsed(collapsed));
-        self.recent.update(cx, |r, _| r.set_collapsed(collapsed));
+        self.recent
+            .update(cx, |r, _| r.set_layout(collapsed, has_pinned_views));
         self.getting_started_badge
             .update(cx, |b, _| b.set_collapsed(collapsed));
+        let target_width_px = f32::from(window.rem_size())
+            * if collapsed {
+                sidebar::COLLAPSED_REM
+            } else {
+                sidebar::WIDTH_REM
+            };
         let accounts_expired = models(cx).accounts.read(cx).any_expired();
         let theme = cx.theme();
         let item = |id, label, icon, active, route, suffix, cx: &App| {
@@ -251,11 +260,7 @@ impl AppShell {
             .track_focus(&self.sidebar_focus)
             .relative()
             .h_full()
-            .w(rems(if collapsed {
-                sidebar::COLLAPSED_REM
-            } else {
-                sidebar::WIDTH_REM
-            }))
+            .overflow_hidden()
             .flex_shrink_0()
             .px_2p5()
             .py_3()
@@ -305,6 +310,11 @@ impl AppShell {
             ))
             .child(sidebar::footer(collapsed, cx))
             .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
+            .with_spring(
+                "sidebar-width-spring",
+                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_width_px),
+                |el, w| el.w(px(w)),
+            )
     }
 }
 
