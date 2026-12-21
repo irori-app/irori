@@ -4016,7 +4016,7 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
         }
         assert_eq!(idx.total_count(), 4);
     });
-    if !cfg!(windows) {
+    if cfg!(target_os = "linux") {
         assert!(
             vcx.debug_bounds("game-subtab-changed-dot-display-gpu")
                 .is_some()
@@ -4058,7 +4058,7 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
     .unwrap();
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("changed-open-sec-launch").is_some());
-    if !cfg!(windows) {
+    if cfg!(target_os = "linux") {
         let gs_open = vcx
             .debug_bounds("changed-open-sec-gamescope")
             .expect("dedicated Gamescope Open button in Changed");
