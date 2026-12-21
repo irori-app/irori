@@ -155,8 +155,9 @@ impl AddFolderDialog {
             push_item(game.executable.clone(), ScannedItem::Pc(game), cover);
         }
         let offer_launchbox = has_roms
-            && crate::emulation_store(cx)
-                .is_some_and(|s| s.launchbox_status() == irori_emulation::LaunchBoxStatus::Missing);
+            && crate::emulation_store(cx).is_some_and(|s| {
+                s.launchbox_status() == irori_ui::store_ports::emulation::LaunchBoxStatus::Missing
+            });
         let art = irori_ui::art::art_store(cx);
         Self {
             folder,

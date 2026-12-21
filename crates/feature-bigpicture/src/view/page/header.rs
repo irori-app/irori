@@ -229,6 +229,46 @@ fn stat_item(label: SharedString, value: AnyElement, c: Colors) -> AnyElement {
 }
 
 impl BigPictureView {
+    fn render_page_title(
+        &self,
+        game: &GameInfo,
+        narrow: bool,
+        c: Colors,
+        m: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_dark = c.background.l < 0.5;
+        let logo = (is_dark && !m.compact)
+            .then(|| game.art_logo.as_deref().filter(|url| !url.is_empty()))
+            .flatten()
+            .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
+        let media_w = physical_width(rems(LOGO_H * 2.0), window);
+        let media = logo
+            .is_some()
+            .then(|| irori_ui::art::physical_art_for_game(game, media_w, cx))
+            .flatten();
+        match logo {
+            Some(logo) => logo_heading(
+                logo,
+                media,
+                &game.title,
+                self.page.as_ref().map(|p| p.logo_spot.clone()),
+                &self.image_cache,
+            ),
+            None => div()
+                .id("bp-page-title")
+                .role(Role::Heading)
+                .text_size(rems(if m.compact || narrow { 2.0 } else { 2.85 }))
+                .line_height(rems(if m.compact || narrow { 2.35 } else { 3.1 }))
+                .font_extrabold()
+                .text_color(c.foreground)
+                .line_clamp(if m.compact { 1 } else { 2 })
+                .child(game.title.clone())
+                .into_any_element(),
+        }
+    }
+
     pub(super) fn render_page_header(
         &self,
         game: &Arc<GameInfo>,
@@ -247,37 +287,7 @@ impl BigPictureView {
         let is_dark = c.background.l < 0.5;
         let page_ref = self.page.as_ref();
         let extra = page_ref.and_then(|p| p.extras.extra.as_ref());
-
-        let logo = (is_dark && !m.compact)
-            .then(|| game.art_logo.as_deref().filter(|url| !url.is_empty()))
-            .flatten()
-            .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
-
-        let media_w = physical_width(rems(LOGO_H * 2.0), window);
-        let media = logo
-            .is_some()
-            .then(|| irori_ui::art::physical_art_for_game(game, media_w, cx))
-            .flatten();
-
-        let heading: AnyElement = match logo {
-            Some(logo) => logo_heading(
-                logo,
-                media,
-                &game.title,
-                page_ref.map(|p| p.logo_spot.clone()),
-                &self.image_cache,
-            ),
-            None => div()
-                .id("bp-page-title")
-                .role(Role::Heading)
-                .text_size(rems(if m.compact || narrow { 2.0 } else { 2.85 }))
-                .line_height(rems(if m.compact || narrow { 2.35 } else { 3.1 }))
-                .font_extrabold()
-                .text_color(c.foreground)
-                .line_clamp(if m.compact { 1 } else { 2 })
-                .child(game.title.clone())
-                .into_any_element(),
-        };
+        let heading = self.render_page_title(game, narrow, c, m, window, cx);
 
         let compat = page_ref.and_then(|p| p.extras.compat);
         let mut pills: Vec<AnyElement> = Self::status_pill(game, state, cx)

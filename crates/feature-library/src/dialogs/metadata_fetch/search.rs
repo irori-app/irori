@@ -363,8 +363,14 @@ pub(crate) async fn quick_auto_match(
     .await
     .ok()?;
     for extra in secondary {
-        if let Ok(sec) =
-            Box::pin(resolve_candidate(b.clone(), extra, language.clone(), None, emulated)).await
+        if let Ok(sec) = Box::pin(resolve_candidate(
+            b.clone(),
+            extra,
+            language.clone(),
+            None,
+            emulated,
+        ))
+        .await
         {
             merge_secondary_bundle(&mut bundle, sec);
         }

@@ -86,7 +86,9 @@ fn folder_dialog_offers_unchecked_launchbox_opt_in_only_for_roms_when_missing(
         emu_store.launchbox_status(),
         irori_emulation::LaunchBoxStatus::Missing
     );
-    cx.update(|cx| crate::install_emulation_store(emu_store.clone(), cx));
+    cx.update(|cx| {
+        crate::install_emulation_store(crate::test_ports::emulation_port(emu_store.clone()), cx)
+    });
 
     let rom = RomEntry {
         app_name: "snes/smw".into(),
@@ -98,9 +100,6 @@ fn folder_dialog_offers_unchecked_launchbox_opt_in_only_for_roms_when_missing(
         size: 4,
         stem: "Super Mario World (USA)".into(),
         root: rom_dir.clone(),
-        exo: None,
-        romm: None,
-        scummvm: None,
     };
 
     let open_dialog = |cx: &mut gpui_kit::TestAppContext,

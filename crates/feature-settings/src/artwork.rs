@@ -269,7 +269,6 @@ impl ArtworkPanel {
             self.media_url_input = Some(input);
         }
         self.media_url_open = true;
->>>>>>> 29894c3a (feat(artwork): show optional cartridge and disc art beside game logos and sharpen Big Picture backdrops)
         cx.notify();
     }
 
