@@ -74,7 +74,7 @@ pub fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result
         .with_context(|| format!("decoding {}", source.display()))?;
     let max_height = max_thumb_height(width);
     let img = if img.width() > width || img.height() > max_height {
-        img.resize(width, max_height, image::imageops::FilterType::CatmullRom)
+        img.resize(width, max_height, image::imageops::FilterType::Triangle)
     } else {
         img
     };

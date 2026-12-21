@@ -103,6 +103,39 @@ pub(crate) fn needs_remote_assets(remote: Option<&RemoteArt>) -> bool {
     remote.is_none_or(|r| r.platforms.is_none() || !r.hires_checked)
 }
 
+/// App IDs missing high-resolution remote art, installed games first so visible
+/// Home/Library tiles upgrade in the very first `store_assets` batch.
+pub(crate) fn missing_remote_art(
+    games: &[std::sync::Arc<GameInfo>],
+    remote: &std::collections::HashMap<String, RemoteArt>,
+) -> Vec<String> {
+    let mut missing: Vec<&std::sync::Arc<GameInfo>> = games
+        .iter()
+        .filter(|g| needs_remote_assets(remote.get(&g.app_name)))
+        .collect();
+    missing.sort_by_key(|g| !g.is_installed);
+    missing.into_iter().map(|g| g.app_name.clone()).collect()
+}
+
+/// Fetch `IStoreBrowseService` store assets in up to 4 concurrent 100-app batches.
+pub(crate) async fn fetch_store_assets(
+    client: &irori_steam_api::Client,
+    missing: &[u32],
+    language: &str,
+) -> anyhow::Result<std::collections::HashMap<u32, AppAssets>> {
+    let batches: Vec<&[u32]> = missing.chunks(100).collect();
+    let mut found = std::collections::HashMap::with_capacity(missing.len());
+    for group in batches.chunks(4) {
+        let futs = group
+            .iter()
+            .map(|chunk| client.store_assets(chunk, language, "US"));
+        for res in futures::future::join_all(futs).await {
+            found.extend(res?);
+        }
+    }
+    Ok(found)
+}
+
 /// The store art and supported platforms worth keeping from Steam's answer.
 pub(crate) fn remote_art(assets: &AppAssets) -> RemoteArt {
     let real_2x = |opt: &Option<String>| opt.as_ref().filter(|u| is_real_2x_url(u)).cloned();

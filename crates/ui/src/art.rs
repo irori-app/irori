@@ -74,10 +74,29 @@ const FRESH_FOR: Duration = Duration::from_millis(500);
 const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(24);
 /// Concurrent decodes. A full-size store image decodes to tens of MiB, so this
 /// bounds peak memory (results are cached on disk; this only paces first loads).
-const MAX_DECODES: usize = 2;
+const MAX_DECODES: usize = 4;
 
 static DECODES: once_cell::sync::Lazy<Arc<Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(Semaphore::new(MAX_DECODES)));
+
+/// Per-digest in-flight locks so concurrent callers requesting the same URL
+/// share a single network download and never race on the `.tmp` write.
+static INFLIGHT_DOWNLOADS: once_cell::sync::Lazy<
+    parking_lot::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+> = once_cell::sync::Lazy::new(Default::default);
+
+fn inflight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut map = INFLIGHT_DOWNLOADS.lock();
+    if let Some(existing) = map.get(key).and_then(std::sync::Weak::upgrade) {
+        return existing;
+    }
+    if map.len() > 256 {
+        map.retain(|_, v| v.strong_count() > 0);
+    }
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    map.insert(key.to_owned(), Arc::downgrade(&lock));
+    lock
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ArtKey {
@@ -182,6 +201,23 @@ impl Global for ArtStoreHandle {}
 /// are ready or if they fail.
 pub fn ambient(url: &str, cx: &mut App) -> Option<Ambient> {
     ambient_with_blur(url, AmbientBlur::Standard, cx)
+}
+
+/// Already-cached blurred backdrop of `url` in memory, without triggering any
+/// download, disk read, or CPU blur encode.
+pub fn ambient_cached(url: &str, cx: &App) -> Option<Ambient> {
+    if url.is_empty() {
+        return None;
+    }
+    let key = AmbientKey {
+        url: SharedString::from(url.to_string()),
+        blur: AmbientBlur::Standard,
+    };
+    art_store(cx)
+        .read(cx)
+        .ambient
+        .get(&key)
+        .and_then(Clone::clone)
 }
 
 /// The blurred backdrop and colour of `url` at `blur`, starting their
@@ -717,20 +753,36 @@ async fn original(url: &str, downloads: &Arc<Semaphore>) -> Result<PathBuf> {
         return Ok(p);
     }
     let orig = original_path(url);
-    if orig.is_file() {
+    let check_path = orig.clone();
+    if irori_core::task::spawn_blocking(move || check_path.is_file())
+        .await
+        .unwrap_or(false)
+    {
+        return Ok(orig);
+    }
+    let key = digest(url);
+    let url_lock = inflight_lock(&key);
+    let _url_guard = url_lock.lock().await;
+    let recheck = orig.clone();
+    if irori_core::task::spawn_blocking(move || recheck.is_file())
+        .await
+        .unwrap_or(false)
+    {
         return Ok(orig);
     }
     let _permit = downloads.clone().acquire_owned().await.ok();
-    if !orig.is_file() {
-        let bytes = irori_core::http::client()
-            .get(url)
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
-            .await?;
-        irori_core::json_store::write_bytes(&orig, &bytes)?;
-    }
+    let bytes = irori_core::http::client()
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+    let write_path = orig.clone();
+    irori_core::task::spawn_blocking(move || {
+        irori_core::json_store::write_bytes(&write_path, &bytes)
+    })
+    .await??;
     Ok(orig)
 }
 

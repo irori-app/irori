@@ -132,7 +132,7 @@ fn crisp_art_layer(
         .is_none()
         .then(|| {
             url.as_deref()
-                .and_then(|u| irori_ui::art::ambient(u, cx))
+                .and_then(|u| irori_ui::art::ambient_cached(u, cx))
                 .map(|a| gpui_kit::img(a.backdrop))
         })
         .flatten();

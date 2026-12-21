@@ -91,13 +91,14 @@ use irori_services::{LibrarySnapshot, UserData};
 
 /// Focus must rest this long before the backdrop art follows it, so fast
 /// scrolling does not fetch a hero image per cover passed.
-const HERO_DELAY: Duration = Duration::from_millis(250);
+const HERO_DELAY: Duration = Duration::from_millis(120);
 /// Decoded cover images kept in memory.
 const IMAGE_CACHE: usize = 48;
 /// Dedicated hero backdrop slots (current + crossfade previous + 1 warm).
 const HERO_IMAGE_CACHE: usize = 3;
-/// Byte budget for full-viewport crisp hero backdrops (up to 3x 1080p BGRA).
-const HERO_IMAGE_BUDGET_BYTES: usize = 24 * 1024 * 1024;
+/// Byte budget for full-viewport crisp hero backdrops (holds current + previous
+/// 3840x1240 BGRA heroes during crossfade without eviction thrashing).
+const HERO_IMAGE_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 
 /// Big Picture's top-level tabs, switched with the shoulder buttons.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
