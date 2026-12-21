@@ -79,18 +79,41 @@ pub fn is_protected_rel(rel: &str, protected: &[String]) -> bool {
 
 /// Detect which protected folders/files from `candidates` currently exist
 /// inside `dir` (for showing the user what will be preserved before adopting).
+///
+/// Matching is ASCII case-insensitive so case-sensitive filesystems (Linux)
+/// still recognize `bios/` when `BIOS` sorts earlier in `candidates`, and the
+/// actual on-disk entry name is returned for top-level matches.
 pub fn detect_existing_protected(dir: &Path, candidates: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut top_entries: Vec<String> = std::fs::read_dir(dir)
+        .ok()
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    top_entries.sort();
+
     for rel in candidates {
         if !is_safe_relative_path(rel) {
             continue;
         }
         let key = rel.to_ascii_lowercase();
-        if !seen.insert(key) {
+        if seen.contains(&key) {
             continue;
         }
-        if dir.join(rel).exists() {
+        if !rel.contains('/') {
+            if let Some(actual) = top_entries
+                .iter()
+                .find(|name| name.eq_ignore_ascii_case(rel))
+            {
+                seen.insert(key);
+                found.push(actual.clone());
+            }
+        } else if dir.join(rel).exists() {
+            seen.insert(key);
             found.push(rel.clone());
         }
     }

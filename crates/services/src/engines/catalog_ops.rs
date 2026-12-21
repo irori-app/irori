@@ -608,7 +608,7 @@ mod tests {
         } else if cfg!(target_os = "macos") {
             "PCSX2.app"
         } else {
-            "pcsx2-qt"
+            "pcsx2-v2.0.0-linux-appimage-x64-Qt.AppImage"
         });
         if cfg!(target_os = "macos") {
             std::fs::create_dir_all(&pcsx2_exe).unwrap();

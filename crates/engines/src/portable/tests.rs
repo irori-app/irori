@@ -231,6 +231,7 @@ fn in_place_external_update_preserves_bios_saves_and_prunes_old_dist_files() {
     std::fs::write(staging_v1.join("old-runtime.dll"), b"dll-v1").unwrap();
 
     let protected = vec![
+        "BIOS".to_string(),
         "bios".to_string(),
         "memcards".to_string(),
         "portable.ini".to_string(),
