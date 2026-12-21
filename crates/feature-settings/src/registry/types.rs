@@ -45,6 +45,8 @@ pub enum CustomKind {
     TrayIcon,
     /// Per-game controller remap profile selector (follow global / off / named profile).
     ControllerProfile,
+    /// Optional Linux SC Controller (`scc-daemon`) per-game profile selector.
+    ScControllerProfile,
     /// Winetricks prefix profile selector (`None | Gaming | Custom…`).
     PrefixProfile,
 }
@@ -83,6 +85,8 @@ pub enum PanelKind {
     Igdb,
     /// LaunchBox's stored game list: its size, and removing it while off.
     LaunchBox,
+    /// Inline 1-click backlog fill row beneath `Fill missing artwork`.
+    ArtworkBacklog,
     /// A Steam game's launch options in Steam itself.
     SteamLaunchOptions,
     /// How a game's next launch starts: command, wrappers, variables.
@@ -145,6 +149,7 @@ impl PanelKind {
             | Self::UserActions
             | Self::Igdb
             | Self::LaunchBox
+            | Self::ArtworkBacklog
             | Self::WebDebrid => PanelLayoutMode::Inline,
             Self::PerformanceHud | Self::Optiscaler => PanelLayoutMode::Standalone,
             Self::SaveSync
@@ -659,6 +664,7 @@ impl FieldSpec {
                     | "panel.artwork"
                     | "panel.steamLaunchOptions"
                     | "iroriControllerProfile"
+                    | "iroriScControllerProfile"
             )
     }
 

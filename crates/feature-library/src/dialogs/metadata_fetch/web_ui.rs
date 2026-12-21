@@ -241,4 +241,90 @@ impl MetadataFetcher {
             .child(body)
             .into_any_element()
     }
+
+    pub(crate) fn set_web_slot(
+        &mut self,
+        slot: WebSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.web.slot = slot;
+        self.web.error = None;
+        if self.web.results[slot.index()].is_none() && !cfg!(test) {
+            self.load_web_slot(slot, window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn load_web_slot(
+        &mut self,
+        slot: WebSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = self.query_text(cx);
+        if query.is_empty() {
+            return;
+        }
+        let system_name = self.selected_system_name(cx);
+        self.web.loading = true;
+        self.web.error = None;
+        cx.notify();
+
+        let task = irori_ui::run(cx, async move {
+            super::web_fallback::search_web_slot(&query, system_name.as_deref(), slot).await
+        });
+        self.web._task = Some(Self::spawn_update(
+            task,
+            window,
+            cx,
+            move |this, result, _, _| {
+                let same_slot = this.web.slot == slot;
+                if same_slot {
+                    this.web.loading = false;
+                }
+                match result {
+                    Ok(images) => {
+                        this.web.results[slot.index()] = Some(images);
+                        if same_slot {
+                            this.web.error = None;
+                        }
+                    }
+                    Err(e) if same_slot => this.web.error = Some(format!("{e:#}")),
+                    Err(_) => {}
+                }
+            },
+        ));
+    }
+
+    pub(crate) fn toggle_web_pick(&mut self, slot: WebSlot, url: String, cx: &mut Context<Self>) {
+        let entry = &mut self.web.selected[slot.index()];
+        *entry = (entry.as_deref() != Some(url.as_str())).then_some(url);
+        cx.notify();
+    }
+
+    pub(crate) fn web_selected_count(&self) -> usize {
+        self.web.selected.iter().filter(|u| u.is_some()).count()
+    }
+
+    pub(crate) fn apply_web_selected(&mut self, cx: &mut Context<Self>) {
+        if self.web_selected_count() == 0 {
+            return;
+        }
+        let mut art: [Option<String>; 6] = Default::default();
+        for slot in WebSlot::ALL {
+            if let Some(url) = self.web.selected[slot.index()].clone() {
+                art[slot.art_slot_index()] = Some(url);
+            }
+        }
+        cx.emit(MetadataFetchEvent::Applied(Box::new(
+            super::FetchedMetadata {
+                matched_name: self.query_text(cx),
+                rom_system: self.selected_rom_system(cx),
+                art,
+                ..Default::default()
+            },
+        )));
+    }
 }

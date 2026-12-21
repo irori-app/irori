@@ -3,6 +3,7 @@
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
+use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset};
 use irori_core::{GameId, HudVsync};
 use irori_services::PlayStatus;
 use irori_ui::i18n::{t, t_args};
@@ -154,6 +155,41 @@ impl BigPictureView {
                     self.mutate_page_game_settings(id, move |gs| gs.ludusavi_interval = mins, cx);
                 }
             }
+            PickerKind::GameControllerProfile { id } => {
+                let next = match ix {
+                    0 => String::new(),
+                    1 => GAME_PROFILE_OFF.to_owned(),
+                    2 => DEFAULT_GAME_PROFILE_ID.to_owned(),
+                    other => {
+                        let profiles = &irori_ui::models(cx)
+                            .settings
+                            .read(cx)
+                            .app
+                            .controller
+                            .game_profiles;
+                        let Some(p) = profiles.get(other.saturating_sub(3)) else {
+                            self.close_picker(cx);
+                            return;
+                        };
+                        p.id.clone()
+                    }
+                };
+                self.mutate_page_game_settings(id, move |gs| gs.controller_profile = next, cx);
+            }
+            PickerKind::ControllerPreset { id } => {
+                if let Some(&preset) = GameRemapPreset::ALL.get(ix) {
+                    self.create_and_assign_controller_preset(id, preset, cx);
+                }
+            }
+            PickerKind::ScControllerProfile { id } => {
+                let next = ix.checked_sub(1).and_then(|i| {
+                    self.page
+                        .as_ref()
+                        .filter(|p| p.id == id)
+                        .and_then(|p| p.extras.sc_controller.profiles.get(i).cloned())
+                });
+                self.mutate_page_game_settings(id, move |gs| gs.sc_controller_profile = next, cx);
+            }
             PickerKind::RestoreList { id } => {
                 if self.picker_backups(&id).get(ix).is_some() {
                     self.replace_picker(
@@ -240,6 +276,74 @@ impl BigPictureView {
             }
         }
         self.close_picker(cx);
+    }
+
+    fn create_and_assign_controller_preset(
+        &mut self,
+        id: GameId,
+        preset: GameRemapPreset,
+        cx: &mut Context<Self>,
+    ) {
+        let pads: Vec<(String, irori_core::controller_prefs::SdlControllerProfile)> =
+            crate::gamepad::model(cx)
+                .map(|m| {
+                    m.read(cx)
+                        .controllers()
+                        .iter()
+                        .map(|pad| (pad.identity().profile_key(), pad.sdl_profile()))
+                        .collect()
+                })
+                .unwrap_or_default();
+        let keys: Vec<String> = pads.iter().map(|(k, _)| k.clone()).collect();
+        let name = preset.default_name().to_owned();
+
+        let mut preview = irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .controller
+            .clone();
+        for (k, sdl) in &pads {
+            preview
+                .sdl_profiles
+                .entry(k.clone())
+                .or_insert_with(|| sdl.clone());
+        }
+        let created_id = preview.create_game_profile_with_preset(&name, &keys, preset);
+
+        let mut effective = self.effective_game_settings(&id, cx);
+        effective.controller_profile = created_id;
+        if let Some(st) = self.perf_studio.as_mut()
+            && st.scope.game_id() == Some(&id)
+        {
+            st.game_settings = Some(effective.clone());
+        }
+
+        let b = irori_ui::backend(cx);
+        let save_id = id;
+        irori_ui::run(cx, async move {
+            let mut synced = None;
+            b.settings.update_app(|app| {
+                let prev_active = app.controller.active_game_profile.clone();
+                for (k, sdl) in pads {
+                    app.controller.sdl_profiles.entry(k).or_insert(sdl);
+                }
+                let actual_id = app
+                    .controller
+                    .create_game_profile_with_preset(&name, &keys, preset);
+                app.controller.active_game_profile = prev_active;
+                effective.controller_profile = actual_id;
+                synced = Some(app.controller.clone());
+            });
+            if let Some(prefs) = synced {
+                b.sync_controller_profiles(&prefs);
+            }
+            b.settings.set_game(&save_id, &effective);
+            Ok::<_, anyhow::Error>(())
+        })
+        .detach();
+        self.recompute_steam_sync_status(cx);
+        cx.notify();
     }
 
     pub(super) fn confirm_ludusavi_restore(

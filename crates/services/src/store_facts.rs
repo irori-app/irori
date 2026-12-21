@@ -10,7 +10,10 @@
 mod gap_fill;
 mod review_scores;
 pub use gap_fill::FetchedApply;
-pub(crate) use gap_fill::{needs_fallback_metadata, needs_lutris_metadata};
+pub(crate) use gap_fill::{
+    LearnedArtSnapshot, is_speculative_libretro_cover, needs_fallback_metadata,
+    needs_lutris_metadata,
+};
 pub use review_scores::{ScoreFetchProgress, ScoreFetchReport};
 
 use std::collections::{HashMap, HashSet};
@@ -87,6 +90,12 @@ pub struct Learned {
     pub art_background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art_logo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_icon: Option<String>,
+    /// Unix timestamp (seconds) of the last automatic/bulk artwork lookup that
+    /// checked this game, used so restarts do not repeat negative searches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_auto_checked_at: Option<u64>,
     /// Learned metadata gap-fill fields (applied strictly before `FieldRules` and `GameOverrides`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub developer: Option<String>,
@@ -250,7 +259,7 @@ impl StoreFactsService {
         if game.controller_support.is_none() {
             game.controller_support = learned.controller.or(learned.wiki_controller);
         }
-        learned.apply_gaps(game);
+        learned.apply_gaps(game, None);
         if game.release_date.is_none()
             && let Some(ref date) = learned.release_date
         {

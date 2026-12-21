@@ -153,6 +153,8 @@ pub enum Event {
     NewsChanged,
     /// Active system media player metadata or playback state changed (MPRIS / SMTC).
     NowPlayingChanged,
+    /// Background or bulk missing-artwork lookup started, progressed, finished, or undid.
+    ArtworkFillChanged,
     Notice(Notice),
     /// A game process exited after `seconds` of play. `crashed` means it
     /// failed to start: it exited with an error within seconds, unasked.

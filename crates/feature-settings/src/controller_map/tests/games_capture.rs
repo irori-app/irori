@@ -498,3 +498,88 @@ fn steam_launch_copy_keeps_controller_remap_when_global_injection_off_with_other
         "Steam launch options must end with %command%; got: {copied}"
     );
 }
+
+#[gpui_kit::test]
+fn preset_creation_usage_badge_and_shortcuts_strip_parity(cx: &mut TestAppContext) {
+    use irori_core::controller_prefs::GameRemapPreset;
+
+    let (handle, host) = open_host_in(PanelMode::Games, cx);
+    let panel = cx.read(|cx| host.read(cx).panel.clone());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+
+    // 1. Default profile with no per-game overrides shows Global scope pill.
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("controller-profile-scope-pill").is_some(),
+        "Global scope pill must appear when no per-game overrides target the active profile"
+    );
+
+    // 2. 1-click preset creation seeds SDL profile and swapped remaps immediately.
+    vcx.update(|window, cx| {
+        panel.update(cx, |this, cx| {
+            this.create_profile_from_preset(GameRemapPreset::NintendoSwap, window, cx);
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    let created_id = vcx.read(|cx| {
+        let prefs = ButtonMapPanel::prefs(cx);
+        assert_eq!(prefs.game_profiles.len(), 1);
+        assert_eq!(prefs.game_profiles[0].name, "Nintendo A/B");
+        let sdl = prefs
+            .sdl_gamecontrollerconfig()
+            .expect("preset creation must emit valid SDL_GAMECONTROLLERCONFIG");
+        assert!(sdl.contains("a:b1,") && sdl.contains("b:b0,"));
+        assert!(sdl.contains("x:b3,") && sdl.contains("y:b2,"));
+        prefs.active_game_profile_id().to_owned()
+    });
+
+    // 3. When games target this profile, usage badge swaps to clickable games-using dropdown.
+    let g1 = GameId::new(Runner::Gog, "usage-alpha");
+    let g2 = GameId::new(Runner::Legendary, "usage-beta");
+    vcx.update(|window, cx| {
+        panel.update(cx, |this, cx| {
+            this.profile_usage_for = Some(created_id.clone());
+            this.profile_usage_games =
+                vec![(g1.clone(), "Alpha".into()), (g2.clone(), "Beta".into())];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("controller-profile-games-using").is_some(),
+        "Games-using-profile dropdown must appear when games override to the active profile"
+    );
+
+    // 4. games_using_profile helper returns matching games sorted alphabetically.
+    vcx.read(|cx| {
+        let b = irori_ui::backend(cx);
+        b.settings.set_game_value(
+            &g1,
+            "iroriControllerProfile",
+            Some(Value::from(created_id.clone())),
+        );
+        b.settings.set_game_value(
+            &g2,
+            "iroriControllerProfile",
+            Some(Value::from(created_id.clone())),
+        );
+        let found = crate::controller_map::profiles::games_using_profile(
+            &b.settings,
+            &[(g2.clone(), "Zeta".into()), (g1.clone(), "Alpha".into())],
+            &created_id,
+        );
+        assert_eq!(
+            found,
+            vec![(g1.clone(), "Alpha".into()), (g2.clone(), "Zeta".into())]
+        );
+        b.settings.remove_game(&g1);
+        b.settings.remove_game(&g2);
+    });
+}

@@ -160,7 +160,7 @@ impl AddFolderDialog {
             renaming: None,
             picker: None,
             _picker_sub: None,
-            find_art: true,
+            find_art: irori_ui::models(cx).settings.read(cx).app.auto_fill_artwork,
             can_watch_roms: has_roms && !already_watched,
             watch_roms: false,
             unrecognized_roms,
@@ -272,12 +272,6 @@ impl AddFolderDialog {
             .collect()
     }
 
-    fn has_picked_pc(&self) -> bool {
-        self.rows
-            .iter()
-            .any(|r| r.picked && !r.known && matches!(r.item, ScannedItem::Pc(_)))
-    }
-
     fn set_all(&mut self, on: bool, cx: &mut Context<Self>) {
         for row in self.rows.iter_mut().filter(|r| !r.known) {
             row.picked = on;
@@ -295,14 +289,13 @@ impl AddFolderDialog {
         }
         self.adding = true;
         cx.notify();
-        let (find_art, ui_language, folder, backend) = (
-            self.find_art,
-            irori_ui::i18n::language(),
-            self.folder.clone(),
-            irori_ui::backend(cx),
-        );
+        let (find_art, folder, backend) =
+            (self.find_art, self.folder.clone(), irori_ui::backend(cx));
         let task = irori_ui::run(cx, async move {
             let (mut added, mut failed) = (0usize, Vec::new());
+            let mut added_ids: Vec<GameId> = Vec::new();
+            let mut rom_batch: Vec<RomEntry> = Vec::new();
+            let mut rom_covers: Vec<(GameId, String)> = Vec::new();
             for (item, custom_cover) in items {
                 match item {
                     ScannedItem::Pc(game) => {
@@ -310,18 +303,8 @@ impl AddFolderDialog {
                             continue;
                         };
                         let picture = game.icon.as_ref().filter(|p| super::is_picture(p));
-                        let (cover, background) = match custom_cover
-                            .or_else(|| picture.map(|p| p.display().to_string()))
-                        {
-                            Some(c) => (Some(c), None),
-                            None if find_art => irori_extras::wiki::steam_art_for_title_in(
-                                &game.title,
-                                &ui_language,
-                            )
-                            .await
-                            .map_or((None, None), |(c, h)| (Some(c), Some(h))),
-                            None => (None, None),
-                        };
+                        let cover =
+                            custom_cover.or_else(|| picture.map(|p| p.display().to_string()));
                         let app = SideloadApp {
                             title: game.title.clone(),
                             executable: Some(game.executable.clone()),
@@ -329,35 +312,48 @@ impl AddFolderDialog {
                             install_folder: game.install_folder.clone(),
                             launcher_args: game.args.clone(),
                             cover_art: cover,
-                            background_art: background,
                             ..Default::default()
                         };
                         match store.add_app(app).await {
-                            Ok(_) => added += 1,
+                            Ok(id) => {
+                                added_ids.push(id);
+                                added += 1;
+                            }
                             Err(e) => failed.push((game.title, format!("{e:#}"))),
                         }
                     }
                     ScannedItem::Rom(rom) => {
-                        let Some(store) = emulation.as_ref() else {
-                            continue;
-                        };
-                        match store
-                            .add_game(&rom.path, Some(&rom.system), Some(rom.title.clone()))
-                            .await
-                        {
-                            Ok(id) => {
-                                if let Some(url) = custom_cover {
-                                    set_cover_override(&backend, &id, url);
-                                }
-                                added += 1;
-                            }
-                            Err(e) => failed.push((rom.title, format!("{e:#}"))),
+                        let id = GameId::new(irori_core::Runner::Emulation, rom.app_name.as_str());
+                        if let Some(url) = custom_cover {
+                            rom_covers.push((id, url));
                         }
+                        rom_batch.push(*rom);
                     }
                 }
             }
+            if !rom_batch.is_empty()
+                && let Some(store) = emulation.as_ref()
+            {
+                match store.add_games_batch(rom_batch).await {
+                    Ok(ids) => {
+                        added += ids.len();
+                        added_ids.extend(ids);
+                    }
+                    Err(e) => failed.push((folder.display().to_string(), format!("{e:#}"))),
+                }
+            }
+            for (id, url) in rom_covers {
+                set_cover_override(&backend, &id, url);
+            }
             if watch_roms && let Err(e) = backend.add_rom_folder(folder.clone()).await {
                 failed.push((folder.display().to_string(), format!("{e:#}")));
+            }
+            if find_art && !added_ids.is_empty() {
+                backend.start_artwork_fill(
+                    added_ids,
+                    irori_services::ArtworkFillKind::AutoNewGames,
+                    false,
+                );
             }
             Ok((added, failed))
         });

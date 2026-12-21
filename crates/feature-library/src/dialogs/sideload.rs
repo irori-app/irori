@@ -49,10 +49,11 @@ const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
 };
 
 mod artwork;
-mod auto_match;
+pub(crate) mod auto_match;
 mod bios;
 mod helpers;
 mod installer;
+mod metadata;
 mod openers;
 mod paths;
 mod prefix;
@@ -92,8 +93,17 @@ struct SideloadState {
     pending_wide: Option<String>,
     pending_logo: Option<String>,
     auto_match: Option<super::metadata_fetch::FetchedMetadata>,
+    auto_match_applied: bool,
+    auto_match_expanded: bool,
+    auto_match_searching: bool,
+    auto_match_candidates: Vec<super::metadata_fetch::Candidate>,
+    auto_match_candidates_query: String,
     auto_match_query: String,
+    auto_match_dismissed_query: String,
+    auto_filled: auto_match::AutoFilledFields,
+    icon_from_exe: bool,
     _auto_match_task: Option<Task<()>>,
+    _exe_icon_task: Option<Task<()>>,
     saving: bool,
     saved: bool,
     provisional: Option<String>,
@@ -140,8 +150,11 @@ pub struct SideloadDialog {
     icon: Entity<InputState>,
     pub(crate) description: Entity<TextareaState>,
     developer: Entity<InputState>,
+    publisher: Entity<InputState>,
     release_date: Entity<InputState>,
     genres: Entity<InputState>,
+    series: Entity<InputState>,
+    themes: Entity<InputState>,
     existing_game_modes: Option<Vec<GameMode>>,
     platform: SideloadPlatform,
     rom_system_select: Entity<sections::RomSystemSelect>,
@@ -161,6 +174,37 @@ pub struct SideloadDialog {
     images: Entity<irori_ui::art::LruImageCache>,
     s: SideloadState,
     _subscriptions: Vec<Subscription>,
+}
+
+fn init_wine_choice(
+    editing: Option<&str>,
+    existing: &SideloadApp,
+    window: &mut Window,
+    cx: &mut Context<SideloadDialog>,
+) -> Option<Entity<WineChoice>> {
+    (irori_core::HostPlatform::current() != irori_core::HostPlatform::Windows).then(|| {
+        let stored = editing.and_then(|n| {
+            Some((
+                GameId::new(Runner::Sideload, n),
+                crate::sideload_store(cx)?.game(n)?,
+            ))
+        });
+        cx.new(|cx| match stored {
+            Some((id, game)) => WineChoice::for_game(&id, &game, window, cx),
+            None => {
+                let mut choice =
+                    WineChoice::new(&openers::new_app_prefix(&existing.title, cx), window, cx);
+                if let Some(det) = existing
+                    .executable
+                    .as_deref()
+                    .and_then(|p| openers::detected_non_shared_prefix(p, cx))
+                {
+                    choice.set_prefix(&det, window, cx);
+                }
+                choice
+            }
+        })
+    })
 }
 
 impl SideloadDialog {
@@ -268,8 +312,15 @@ impl SideloadDialog {
         let background = inp(img_ph.clone(), ibg, cx);
         let icon = inp(img_ph, iico, cx);
         let developer = inp(opt_ph.clone(), existing.developer.clone(), cx);
+        let publisher = inp(
+            opt_ph.clone(),
+            user_ov.as_ref().and_then(|o| o.publisher.clone()),
+            cx,
+        );
         let release_date = inp("2024-05-30".into(), existing.release_date.clone(), cx);
         let genres = inp(opt_ph.clone(), Some(existing.genres.join(", ")), cx);
+        let series = inp(opt_ph.clone(), None, cx);
+        let themes = inp(opt_ph.clone(), None, cx);
         let description = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, 8)
@@ -277,33 +328,7 @@ impl SideloadDialog {
                 .default_value(existing.description.clone().unwrap_or_default())
         });
 
-        let wine =
-            (irori_core::HostPlatform::current() != irori_core::HostPlatform::Windows).then(|| {
-                let stored = editing.as_deref().and_then(|n| {
-                    Some((
-                        GameId::new(Runner::Sideload, n),
-                        crate::sideload_store(cx)?.game(n)?,
-                    ))
-                });
-                cx.new(|cx| match stored {
-                    Some((id, game)) => WineChoice::for_game(&id, &game, window, cx),
-                    None => {
-                        let mut choice = WineChoice::new(
-                            &openers::new_app_prefix(&existing.title, cx),
-                            window,
-                            cx,
-                        );
-                        if let Some(det) = existing
-                            .executable
-                            .as_deref()
-                            .and_then(|p| openers::detected_non_shared_prefix(p, cx))
-                        {
-                            choice.set_prefix(&det, window, cx);
-                        }
-                        choice
-                    }
-                })
-            });
+        let wine = init_wine_choice(editing.as_deref(), &existing, window, cx);
         let more = editing.is_some()
             && (!existing.launcher_args.is_empty()
                 || !initial_env.is_empty()
@@ -321,69 +346,6 @@ impl SideloadDialog {
         let rom_system_select = cx.new(|cx| {
             SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
         });
-        let art = irori_ui::art::art_store(cx);
-        let mut subs = vec![
-            cx.observe(&art, |_, _, cx| cx.notify()),
-            cx.observe(&rom_system_select, |_, _, cx| cx.notify()),
-        ];
-        if let Some(wine) = &wine {
-            subs.push(cx.observe(wine, |_, _, cx| cx.notify()));
-            if editing.is_none() {
-                let wine = wine.clone();
-                subs.push(cx.subscribe_in(&title, window, move |t, st, ev, w, cx| {
-                    t.sync_new_app_prefix(st, ev, &wine, w, cx)
-                }));
-            }
-        }
-        for (state, is_title) in [(&title, true), (&url, false), (&env_vars, false)] {
-            subs.push(
-                cx.subscribe_in(state, window, move |this, _, ev, w, cx| match ev {
-                    InputEvent::Change => {
-                        this.error = None;
-                        if matches!(this.s.prefix_state, prefix::PrefixCreateState::Failed(_)) {
-                            this.s.prefix_state = prefix::PrefixCreateState::Idle;
-                        }
-                        if is_title {
-                            this.schedule_auto_match(w, cx);
-                        }
-                        cx.notify();
-                    }
-                    InputEvent::PressEnter { .. } => this.save(w, cx),
-                    _ => {}
-                }),
-            );
-        }
-        subs.push(
-            cx.subscribe_in(&executable, window, |this, _, ev, w, cx| match ev {
-                InputEvent::Change => {
-                    this.error = None;
-                    this.sync_install_folder_for_executable(w, cx);
-                    this.schedule_rom_detection(w, cx);
-                    cx.notify();
-                }
-                InputEvent::PressEnter { .. } => this.save(w, cx),
-                _ => {}
-            }),
-        );
-        for state in [
-            &cover,
-            &background,
-            &icon,
-            &arguments,
-            &command,
-            &install_folder,
-            &user_agent,
-            &developer,
-            &release_date,
-            &genres,
-        ] {
-            subs.push(cx.subscribe(state, |_, _, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    cx.notify();
-                }
-            }));
-        }
-
         let initial_state = SideloadState::with_overrides(user_ov.as_ref());
         let mut this = Self {
             editing,
@@ -404,8 +366,11 @@ impl SideloadDialog {
             icon,
             description,
             developer,
+            publisher,
             release_date,
             genres,
+            series,
+            themes,
             existing_game_modes: user_ov.and_then(|o| o.game_modes),
             platform: initial_platform,
             rom_system_select,
@@ -424,10 +389,100 @@ impl SideloadDialog {
             picker: None,
             images: irori_ui::art::LruImageCache::new(16, cx),
             s: initial_state,
-            _subscriptions: subs,
+            _subscriptions: Vec::new(),
         };
+        this.attach_subscriptions(window, cx);
         this.init_new_app_tasks(window, cx);
         this
+    }
+
+    fn attach_subscriptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let art = irori_ui::art::art_store(cx);
+        let mut subs = vec![
+            cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe(&self.rom_system_select, |_, _, cx| cx.notify()),
+        ];
+        if let Some(wine) = &self.wine {
+            subs.push(cx.observe(wine, |_, _, cx| cx.notify()));
+            if self.editing.is_none() {
+                let wine = wine.clone();
+                subs.push(
+                    cx.subscribe_in(&self.title, window, move |t, st, ev, w, cx| {
+                        t.sync_new_app_prefix(st, ev, &wine, w, cx)
+                    }),
+                );
+            }
+        }
+        for (state, is_title) in [
+            (&self.title, true),
+            (&self.url, false),
+            (&self.env_vars, false),
+        ] {
+            subs.push(
+                cx.subscribe_in(state, window, move |this, _, ev, w, cx| match ev {
+                    InputEvent::Change => {
+                        this.error = None;
+                        if matches!(this.s.prefix_state, prefix::PrefixCreateState::Failed(_)) {
+                            this.s.prefix_state = prefix::PrefixCreateState::Idle;
+                        }
+                        if is_title {
+                            this.schedule_auto_match(w, cx);
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => this.save(w, cx),
+                    _ => {}
+                }),
+            );
+        }
+        subs.push(
+            cx.subscribe_in(&self.executable, window, |this, _, ev, w, cx| match ev {
+                InputEvent::Change => {
+                    this.error = None;
+                    this.sync_install_folder_for_executable(w, cx);
+                    this.schedule_rom_detection(w, cx);
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => this.save(w, cx),
+                _ => {}
+            }),
+        );
+        for state in [
+            &self.cover,
+            &self.background,
+            &self.icon,
+            &self.arguments,
+            &self.command,
+            &self.install_folder,
+            &self.user_agent,
+            &self.developer,
+            &self.publisher,
+            &self.release_date,
+            &self.genres,
+            &self.series,
+            &self.themes,
+        ] {
+            subs.push(cx.subscribe(state, |_, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            }));
+        }
+        self._subscriptions = subs;
+    }
+
+    pub(super) fn collect_pending_extra(&self, cx: &App) -> irori_services::FetchedApply {
+        let mut extra = self.s.pending_extra.clone();
+        extra.publisher = optional_text(&self.publisher, cx);
+        extra.series = optional_text(&self.series, cx);
+        let themes: Vec<String> = text(&self.themes, cx)
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        extra.themes = (!themes.is_empty()).then_some(themes);
+        extra
     }
 
     fn init_new_app_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -535,7 +590,7 @@ impl SideloadDialog {
         let (modes, pending_links, pending_extra, pending_extra_art, setup) = (
             self.existing_game_modes.clone(),
             self.s.pending_links.clone(),
-            self.s.pending_extra.clone(),
+            self.collect_pending_extra(cx),
             (
                 self.s.pending_square.clone(),
                 self.s.pending_wide.clone(),
@@ -553,19 +608,8 @@ impl SideloadDialog {
         (self.s.saving, self.error) = (true, None);
         cx.notify();
 
-        let ui_lang = settings.ui_language.clone();
         let task = irori_ui::run(cx, async move {
-            let mut app = app;
             let added = matches!(mode, SaveMode::Add | SaveMode::Finish(_));
-            if added
-                && app.cover_art.is_none()
-                && !cfg!(test)
-                && let Some((cover, hero)) =
-                    irori_extras::wiki::steam_art_for_title_in(&app.title, &ui_lang).await
-            {
-                app.cover_art = Some(cover);
-                app.background_art.get_or_insert(hero);
-            }
             let id = match mode {
                 SaveMode::Edit(name) | SaveMode::Finish(name) => {
                     store.edit_app(&name, app).await?;

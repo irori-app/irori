@@ -376,16 +376,21 @@ impl Backend {
         let b = self.clone();
         self.spawn(async move { b.web_progress_emitter().await });
 
-        // Periodic update checks and connectivity.
+        // Periodic update checks, connectivity, and event-driven missing-artwork fill.
         if interactive && !self.isolated {
-            let b = self.clone();
-            self.spawn(async move {
-                b.load_steam_shortcut_queue().await;
-                b.note_other_launchers().await;
-                b.periodic_tasks().await
-            });
-            self.watch_for_sunshine();
+            self.spawn_interactive_tasks();
         }
+    }
+
+    fn spawn_interactive_tasks(&self) {
+        self.spawn_auto_artwork_worker();
+        let b = self.clone();
+        self.spawn(async move {
+            b.load_steam_shortcut_queue().await;
+            b.note_other_launchers().await;
+            b.periodic_tasks().await
+        });
+        self.watch_for_sunshine();
     }
 
     async fn periodic_tasks(&self) {

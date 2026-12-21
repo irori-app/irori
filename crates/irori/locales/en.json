@@ -381,5 +381,8 @@
   "shell.notice.library_backup_failed": "Library backup failed: {name}",
   "shell.notice.library_restore_done": "Restored {count} Wine prefixes from {name}",
   "shell.notice.library_restore_partial": "Restored {count} Wine prefixes ({skipped} skipped because Wine is running)",
-  "shell.notice.library_restore_failed": "Library restore failed: {name}"
+  "shell.notice.library_restore_failed": "Library restore failed: {name}",
+  "shell.palette.find_picked_artwork": "Find missing artwork ({count} selected)",
+  "shell.palette.find_library_artwork": "Find missing artwork for library",
+  "shell.palette.find_artwork_keywords": "artwork cover banner logo icon missing fill steamgriddb"
 }

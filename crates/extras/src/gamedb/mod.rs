@@ -38,6 +38,47 @@ const MAX_GAME_BYTES: usize = 1024 * 1024;
 const MAX_CANDIDATES: usize = 8;
 const MAX_SEARCH: usize = 12;
 
+/// Lightweight index hit from a cached 2-character GameDB title bucket before
+/// `/games/{id}.json` is hydrated on demand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameDbIndexHit {
+    pub id: u64,
+    pub name: String,
+    pub exact: bool,
+}
+
+/// Result entry returned by [`Client::search_hybrid`]: either a full hydrated
+/// [`GameDbGame`] (from disk cache or bounded network fetch) or a lightweight
+/// index stub whose `/games/{id}.json` is loaded only if the user clicks it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameDbSearchItem {
+    Full(Box<GameDbGame>),
+    Stub(GameDbIndexHit),
+}
+
+impl GameDbSearchItem {
+    pub fn id(&self) -> u64 {
+        match self {
+            Self::Full(g) => g.id,
+            Self::Stub(h) => h.id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Full(g) => &g.name,
+            Self::Stub(h) => &h.name,
+        }
+    }
+
+    pub fn into_full(self) -> Option<GameDbGame> {
+        match self {
+            Self::Full(g) => Some(*g),
+            Self::Stub(_) => None,
+        }
+    }
+}
+
 /// Overridable GameDB endpoints for offline tests.
 #[derive(Debug, Clone)]
 pub struct Endpoints {
@@ -202,14 +243,18 @@ impl Client {
         ))
     }
 
-    async fn raw_game(&self, dir: &Path, id: u64) -> Result<Option<RawGame>> {
+    async fn cached_raw_game(&self, dir: &Path, id: u64) -> Option<RawGame> {
         let path = dir.join("games").join(format!("{id}.json"));
-        if let Some(cached) = fresh_json::<RawGame>(&path, GAME_TTL)
+        fresh_json::<RawGame>(&path, GAME_TTL)
             .await
-            .filter(|g| g.id == id)
-        {
+            .filter(|g| g.id == id && !g.name.trim().is_empty())
+    }
+
+    async fn raw_game(&self, dir: &Path, id: u64) -> Result<Option<RawGame>> {
+        if let Some(cached) = self.cached_raw_game(dir, id).await {
             return Ok(Some(cached));
         }
+        let path = dir.join("games").join(format!("{id}.json"));
         let Some(raw) = self
             .get_json::<RawGame>(&format!("/games/{id}.json"), MAX_GAME_BYTES)
             .await?
@@ -223,6 +268,18 @@ impl Client {
         Ok(Some(raw))
     }
 
+    /// Warm the 2-character GameDB title bucket(s) for `query` in RAM and disk
+    /// so subsequent searches match in under 1 ms.
+    pub async fn prefetch_bucket(&self, dir: &Path, query: &str) -> Result<()> {
+        if query.trim().len() < 2 {
+            return Ok(());
+        }
+        for bkey in title_buckets(query) {
+            self.bucket(dir, &bkey).await?;
+        }
+        Ok(())
+    }
+
     /// Fetch a single GameDB game by its exact IGDB/GameDB ID.
     pub async fn game(&self, dir: &Path, id: u64) -> Result<Option<GameDbGame>> {
         Ok(self.raw_game(dir, id).await?.map(GameDbGame::from))
@@ -230,11 +287,49 @@ impl Client {
 
     /// Search GameDB title buckets for `query` and fetch top matching PC games.
     pub async fn search(&self, dir: &Path, query: &str) -> Result<Vec<GameDbGame>> {
+        self.search_with_scope(dir, query, true, MAX_SEARCH).await
+    }
+
+    /// Search GameDB title buckets for `query`, optionally including console
+    /// games (`pc_only = false`) and capping uncached record fetches at `limit`.
+    pub async fn search_with_scope(
+        &self,
+        dir: &Path,
+        query: &str,
+        pc_only: bool,
+        limit: usize,
+    ) -> Result<Vec<GameDbGame>> {
+        let items = self
+            .search_hybrid(dir, query, pc_only, limit, limit, false)
+            .await?;
+        Ok(items
+            .into_iter()
+            .filter_map(GameDbSearchItem::into_full)
+            .collect())
+    }
+
+    /// Fast hybrid bucket search: returns disk-cached hits immediately (0 ms),
+    /// hydrates at most `hydrate_uncached` uncached records over the network,
+    /// and returns remaining ranked hits as lightweight [`GameDbSearchItem::Stub`]
+    /// entries whose `/games/{id}.json` is loaded on demand if picked.
+    ///
+    /// When `stop_after_exact` is true (used by `Add game` auto-match), stops
+    /// fetching additional uncached records as soon as an exact hydrated match
+    /// is found.
+    pub async fn search_hybrid(
+        &self,
+        dir: &Path,
+        query: &str,
+        pc_only: bool,
+        hydrate_uncached: usize,
+        total_limit: usize,
+        stop_after_exact: bool,
+    ) -> Result<Vec<GameDbSearchItem>> {
         let wanted = normalize_title(query);
-        if wanted.is_empty() {
+        if wanted.is_empty() || total_limit == 0 {
             return Ok(Vec::new());
         }
-        let mut ranked: Vec<(u8, u64)> = Vec::new();
+        let mut ranked: Vec<(u8, u64, String)> = Vec::new();
         for bkey in title_buckets(query) {
             let bucket = self.bucket(dir, &bkey).await?;
             for (&id, hit) in bucket.iter() {
@@ -243,20 +338,44 @@ impl Client {
                 }
                 let score = rank_hit(&wanted, &hit.name);
                 if score > 0 {
-                    ranked.push((score, id));
+                    ranked.push((score, id, hit.name.clone()));
                 }
             }
         }
         irori_core::util::sort_by(&mut ranked, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        ranked.dedup_by_key(|(_, id)| *id);
-        ranked.truncate(MAX_SEARCH);
+        ranked.dedup_by_key(|(_, id, _)| *id);
+        let cap = total_limit.min(MAX_SEARCH);
+        ranked.truncate(cap);
 
         let mut out = Vec::new();
-        for (_, id) in ranked {
-            if let Ok(Some(raw)) = self.raw_game(dir, id).await
-                && raw.is_pc()
-            {
-                out.push(GameDbGame::from(raw));
+        let mut net_fetches = 0usize;
+        let mut has_exact_full = false;
+        for (score, id, name) in ranked {
+            if let Some(raw) = self.cached_raw_game(dir, id).await {
+                if !pc_only || raw.is_pc() {
+                    if score >= 95 {
+                        has_exact_full = true;
+                    }
+                    out.push(GameDbSearchItem::Full(Box::new(GameDbGame::from(raw))));
+                }
+                continue;
+            }
+            if !(stop_after_exact && has_exact_full) && net_fetches < hydrate_uncached {
+                net_fetches += 1;
+                if let Ok(Some(raw)) = self.raw_game(dir, id).await
+                    && (!pc_only || raw.is_pc())
+                {
+                    if score >= 95 {
+                        has_exact_full = true;
+                    }
+                    out.push(GameDbSearchItem::Full(Box::new(GameDbGame::from(raw))));
+                }
+            } else if !stop_after_exact {
+                out.push(GameDbSearchItem::Stub(GameDbIndexHit {
+                    id,
+                    name,
+                    exact: score >= 95,
+                }));
             }
         }
         Ok(out)
@@ -463,10 +582,11 @@ fn pick_best_raw(lookup: &Lookup, rows: &[RawGame]) -> Option<RawGame> {
     let wanted = normalize_title(&lookup.title);
     let wanted_num = normalize_romans(&wanted);
 
+    let pc_only = lookup.runner != Runner::Emulation;
     let eligible: Vec<&RawGame> = rows
         .iter()
         .filter(not_conflicting)
-        .filter(|r| r.is_pc())
+        .filter(|r| !pc_only || r.is_pc())
         .filter(year_ok)
         .collect();
 
@@ -568,215 +688,4 @@ fn rank_hit(wanted_norm: &str, candidate: &str) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
-
-    use super::*;
-    use crate::igdb::ImageSize;
-
-    #[tokio::test]
-    async fn resolves_by_steam_store_index_shard_and_validates_igdb_urls() {
-        let shard = store_index::shard_of("620");
-        let shard_path = format!("/store-index/v1/steam/{shard}.json");
-        let server = TestServer::start(move |req| match req.path.as_str() {
-            "/store-index/v1/manifest.json" => Resp::json(serde_json::json!({
-                "schema_version": 1,
-                "shards_per_store": 256,
-                "shard_algorithm": "uid-sha256-first-byte-hex",
-                "partial": false
-            })),
-            p if p == shard_path => Resp::json(serde_json::json!({ "620": [72] })),
-            "/games/72.json" => Resp::json(serde_json::json!({
-                "id": 72,
-                "name": "Portal 2",
-                "summary": "A cooperative puzzle game.",
-                "first_release_date": 1303171200,
-                "aggregated_rating": 95.0,
-                "platforms": [6, 3],
-                "genres": [{"name": "Puzzle"}],
-                "themes": [{"name": "Comedy"}, {"name": "Science fiction"}],
-                "collection": {"name": "Portal"},
-                "game_modes": [{"name": "Single player"}, {"name": "Co-operative"}],
-                "involved_companies": [{"company": {"name": "Valve"}, "developer": true, "publisher": true}],
-                "cover": {"url": "//images.igdb.com/igdb/image/upload/t_thumb/co1rs4.jpg"},
-                "artworks": [{"url": "https://evil.example/payload.jpg"}, {"image_id": "ar99"}],
-                "screenshots": [{"url": "https://images.igdb.com/igdb/image/upload/t_thumb/sc1.jpg"}],
-                "external_games": [{"external_game_source": 1, "uid": "620"}]
-            })),
-            _ => Resp::status(404),
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let client = Client::with_endpoints(Endpoints {
-            base: server.url(""),
-            pace: Duration::ZERO,
-        });
-        let lookup = Lookup {
-            runner: Runner::Steam,
-            app_name: "620".into(),
-            title: "Portal 2".into(),
-            release_year: Some(2011),
-            own_store_id: Some(OwnStoreId::Steam(620)),
-            chosen: None,
-        };
-
-        let game = game_for(&client, dir.path(), &lookup)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(game.id, 72);
-        assert_eq!(game.series.as_deref(), Some("Portal"));
-        assert_eq!(game.themes, ["Comedy", "Science fiction"]);
-        assert_eq!(game.developers, ["Valve"]);
-        assert_eq!(game.publishers, ["Valve"]);
-        assert_eq!(
-            game.cover_url(ImageSize::HD).as_deref(),
-            Some("https://images.igdb.com/igdb/image/upload/t_720p/co1rs4.jpg")
-        );
-        // Arbitrary non-IGDB URL must be rejected; only validated `ar99` survives.
-        assert_eq!(game.artworks, ["ar99"]);
-
-        let mut extra = irori_core::ExtraInfo::default();
-        assert!(fill_extra(&mut extra, &game));
-        assert_eq!(extra.series.as_deref(), Some("Portal"));
-        assert_eq!(extra.themes, ["Comedy", "Science fiction"]);
-        assert_eq!(extra.details_from.as_deref(), Some("GameDB"));
-    }
-
-    #[tokio::test]
-    async fn resolves_by_title_bucket_with_roman_numeral_and_rejects_wrong_year() {
-        let server = TestServer::start(|req| match req.path.as_str() {
-            "/buckets/th.json" => Resp::json(serde_json::json!({
-                "1942": {"name": "The Witcher III: Wild Hunt"}
-            })),
-            "/games/1942.json" => Resp::json(serde_json::json!({
-                "id": 1942,
-                "name": "The Witcher III: Wild Hunt",
-                "first_release_date": 1431993600,
-                "platforms": [6]
-            })),
-            _ => Resp::status(404),
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let client = Client::with_endpoints(Endpoints {
-            base: server.url(""),
-            pace: Duration::ZERO,
-        });
-
-        let matched = game_for(
-            &client,
-            dir.path(),
-            &Lookup {
-                runner: Runner::Sideload,
-                app_name: "w3".into(),
-                title: "The Witcher 3: Wild Hunt - GOTY Edition".into(),
-                release_year: Some(2015),
-                own_store_id: None,
-                chosen: None,
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(matched.map(|g| g.id), Some(1942));
-
-        let mismatched_year = game_for(
-            &client,
-            dir.path(),
-            &Lookup {
-                runner: Runner::Sideload,
-                app_name: "w3-old".into(),
-                title: "The Witcher 3: Wild Hunt".into(),
-                release_year: Some(1999),
-                own_store_id: None,
-                chosen: None,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(mismatched_year.is_none());
-    }
-
-    #[tokio::test]
-    async fn enters_cooldown_after_429() {
-        let server = TestServer::start(|_| Resp::status(429));
-        let dir = tempfile::tempdir().unwrap();
-        let client = Client::with_endpoints(Endpoints {
-            base: server.url(""),
-            pace: Duration::ZERO,
-        });
-        let err1 = client.game(dir.path(), 1).await.unwrap_err();
-        assert!(format!("{err1:#}").contains("429"));
-        let hits = server.requests().len();
-        let err2 = client.game(dir.path(), 2).await.unwrap_err();
-        assert!(format!("{err2:#}").contains("cooldown"));
-        assert_eq!(server.requests().len(), hits);
-    }
-
-    #[tokio::test]
-    async fn pinned_none_and_forget_clear_cached_game_json() {
-        let server = TestServer::start(|req| match req.path.as_str() {
-            "/games/72.json" => Resp::json(serde_json::json!({
-                "id": 72,
-                "name": "Portal 2",
-                "summary": "Fresh summary",
-                "platforms": [6]
-            })),
-            _ => Resp::status(404),
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let client = Client::with_endpoints(Endpoints {
-            base: server.url(""),
-            pace: Duration::ZERO,
-        });
-        let none_lookup = Lookup {
-            runner: Runner::Sideload,
-            app_name: "p2".into(),
-            title: "Portal 2".into(),
-            release_year: None,
-            own_store_id: None,
-            chosen: Some(GAMEDB_NONE.into()),
-        };
-        assert!(
-            game_for(&client, dir.path(), &none_lookup)
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert!(server.requests().is_empty());
-
-        let pinned = Lookup {
-            chosen: Some("72".into()),
-            ..none_lookup
-        };
-        assert_eq!(
-            game_for(&client, dir.path(), &pinned)
-                .await
-                .unwrap()
-                .unwrap()
-                .id,
-            72
-        );
-        let hits = server.requests().len();
-        // Second call hits disk cache (0 HTTP).
-        assert_eq!(
-            game_for(&client, dir.path(), &pinned)
-                .await
-                .unwrap()
-                .unwrap()
-                .id,
-            72
-        );
-        assert_eq!(server.requests().len(), hits);
-
-        // forget removes games/72.json so the next call re-fetches.
-        forget(dir.path(), &pinned).await;
-        assert_eq!(
-            game_for(&client, dir.path(), &pinned)
-                .await
-                .unwrap()
-                .unwrap()
-                .id,
-            72
-        );
-        assert!(server.requests().len() > hits);
-    }
-}
+mod tests;

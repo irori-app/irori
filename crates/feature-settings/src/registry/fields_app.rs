@@ -318,6 +318,30 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
 pub(super) const ADVANCED: &[FieldSpec] = &[
     // ---- Advanced -> Artwork & metadata ----
     adv(
+        "iroriAutoFillArtwork",
+        "settings.field.auto_fill_artwork.label",
+        G_ART,
+        Toggle,
+    )
+    .tooltip("settings.field.auto_fill_artwork.tip")
+    .keywords(&[
+        "artwork",
+        "cover",
+        "banner",
+        "logo",
+        "icon",
+        "missing",
+        "automatic",
+        "fill",
+    ]),
+    adv(
+        "panel.artwork-backlog",
+        "settings.field.panel_artwork_backlog.label",
+        G_ART,
+        Panel(PanelKind::ArtworkBacklog),
+    )
+    .keywords(&["artwork", "missing", "find", "backlog", "covers", "bulk"]),
+    adv(
         "steamGridDbApiKey",
         "settings.field.steam_grid_db_api_key.label",
         G_ART,

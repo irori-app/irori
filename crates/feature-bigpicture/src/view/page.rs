@@ -129,6 +129,7 @@ pub(crate) struct PageExtras {
     pub(crate) wine_builds: Vec<WineInstallation>,
     pub(crate) ludusavi_installed: Option<bool>,
     pub(crate) ludusavi_backups: Option<GameBackups>,
+    pub(crate) sc_controller: irori_services::sc_controller::ScControllerStatus,
 }
 
 impl BigPictureView {

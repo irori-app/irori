@@ -90,6 +90,30 @@ impl SettingsForm {
         .detach();
     }
 
+    /// Look for an external Linux SC Controller daemon and its profiles.
+    pub(super) fn load_sc_controller(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.target, FormTarget::Game(_)) {
+            return;
+        }
+        let b = backend(cx);
+        let job = b.spawn_blocking({
+            let b = b.clone();
+            move || b.sc_controller_status()
+        });
+        let task = irori_ui::run(cx, async move { Ok(job.await?) });
+        cx.spawn_in(window, async move |this, cx| {
+            let status = task.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                if this.sc_controller != status {
+                    this.sc_controller = status;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Look for the prefixes a game (or Game defaults) could share (its prefix menu).
     pub(super) fn load_prefix_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let exclude = match &self.target {

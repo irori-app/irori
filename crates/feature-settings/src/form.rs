@@ -200,6 +200,8 @@ pub struct SettingsForm {
     gamescope_version: Option<Option<String>>,
     /// Probed `gamemoderun` availability on Linux: `None` before probe.
     gamemode_available: Option<bool>,
+    /// Probed Linux SC Controller daemon availability and profiles (game target only).
+    sc_controller: irori_services::sc_controller::ScControllerStatus,
     /// Game target: the prefixes it could use instead of its own, once
     /// looked for.
     prefix_choices: Option<Arc<Vec<irori_services::PrefixChoice>>>,
@@ -226,6 +228,8 @@ pub struct SettingsForm {
     panels: HashMap<&'static str, AnyView>,
     /// Whether the LaunchBox storage panel has active or stored content to show.
     launchbox_visible: bool,
+    /// Whether the artwork backlog row has missing games or active fill state to show.
+    artwork_backlog_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<Entity<OptiscalerPanel>>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
@@ -319,6 +323,7 @@ impl SettingsForm {
             displays: None,
             gamescope_version: None,
             gamemode_available: None,
+            sc_controller: irori_services::sc_controller::ScControllerStatus::default(),
             prefix_choices: None,
             exe_candidates: None,
             exe_scan_install_path: None,
@@ -334,6 +339,7 @@ impl SettingsForm {
             busy: HashSet::new(),
             panels: HashMap::new(),
             launchbox_visible: false,
+            artwork_backlog_visible: false,
             optiscaler_panel: None,
             steam_launch_panel: None,
             controller_test_panel: None,
@@ -370,6 +376,14 @@ impl SettingsForm {
         }
         if this.fields.iter().any(|f| f.path == "iroriHideGpu") {
             this.load_hideable_gpus(window, cx);
+        }
+        if cfg!(target_os = "linux")
+            && this
+                .fields
+                .iter()
+                .any(|f| f.path == "iroriScControllerProfile")
+        {
+            this.load_sc_controller(window, cx);
         }
         let settings_model = models(cx).settings.clone();
         this._subscriptions.push(

@@ -60,6 +60,10 @@ pub(crate) enum OptionItem {
     RestoreBackup,
     AutoBackupAfterSession,
     BackupWhilePlaying,
+    // Controller
+    ControllerProfile,
+    ControllerCreatePreset,
+    ScControllerProfile,
     // Performance (reuses perf_studio rows for PerfScope::Game)
     Perf(PerfRow),
 }
@@ -96,6 +100,7 @@ impl OptionsTab {
             Self::Manage => "bigpicture.options.tab.manage",
             Self::Compatibility => "bigpicture.options.tab.compatibility",
             Self::Saves => "bigpicture.options.tab.saves",
+            Self::Controller => "bigpicture.options.tab.controller",
             Self::Performance => "bigpicture.perf.title",
             Self::DisplayScaling => "bigpicture.options.tab.display_scaling",
             Self::FrameGen => "bigpicture.perf.tab.framegen",
@@ -108,6 +113,7 @@ impl OptionsTab {
             Self::Manage => "bigpicture.options.tag.manage",
             Self::Compatibility => "bigpicture.options.tag.compatibility",
             Self::Saves => "bigpicture.options.tag.saves",
+            Self::Controller => "bigpicture.options.tag.controller",
             Self::Performance => "bigpicture.options.tag.performance",
             Self::DisplayScaling => "bigpicture.options.tag.upscaling",
             Self::FrameGen => "bigpicture.options.tag.framegen",
@@ -120,6 +126,7 @@ impl OptionsTab {
             Self::Manage => IconName::SlidersHorizontal,
             Self::Compatibility => IconName::Cpu,
             Self::Saves => IconName::Cloud,
+            Self::Controller => IconName::Gamepad2,
             Self::Performance => IconName::Gauge,
             Self::DisplayScaling => IconName::Maximize2,
             Self::FrameGen => IconName::Layers,
@@ -178,7 +185,10 @@ pub(super) fn options_perf_section(
             }
             _ => None,
         },
-        OptionsTab::Manage | OptionsTab::Compatibility | OptionsTab::Saves => None,
+        OptionsTab::Manage
+        | OptionsTab::Compatibility
+        | OptionsTab::Saves
+        | OptionsTab::Controller => None,
     }
 }
 
@@ -434,6 +444,20 @@ impl BigPictureView {
                         OptionItem::AutoBackupAfterSession,
                         OptionItem::BackupWhilePlaying,
                     ]);
+                }
+                out
+            }
+            OptionsTab::Controller => {
+                let mut out = vec![
+                    OptionItem::ControllerProfile,
+                    OptionItem::ControllerCreatePreset,
+                ];
+                if self
+                    .page
+                    .as_ref()
+                    .is_some_and(|p| p.extras.sc_controller.available)
+                {
+                    out.push(OptionItem::ScControllerProfile);
                 }
                 out
             }

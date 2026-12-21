@@ -25,6 +25,7 @@ mod advanced;
 pub mod app_update;
 mod appearance;
 mod artwork;
+mod artwork_backlog;
 mod backup;
 mod changed_defaults;
 mod controller_map;

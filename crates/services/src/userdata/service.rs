@@ -715,13 +715,19 @@ impl UserDataService {
 
     /// Note games appearing for the first time and follow the hidden flags
     /// stores report, writing only when something changed.
-    pub fn sync_library(&self, games: &[Arc<GameInfo>]) {
-        let plan = LibrarySync::plan(&self.snapshot(), games);
+    /// Synchronise `first_seen` and store-hidden flags with `games`, returning
+    /// `(newly_seen_keys, had_existing_first_seen)`.
+    pub fn sync_library(&self, games: &[Arc<GameInfo>]) -> (Vec<String>, bool) {
+        let snap = self.snapshot();
+        let had_existing = !snap.first_seen.is_empty();
+        let plan = LibrarySync::plan(&snap, games);
         if plan.is_empty() {
-            return;
+            return (Vec::new(), had_existing);
         }
+        let new_keys = plan.new.clone();
         let now = util::now_rfc3339();
         self.update(None, |d| plan.apply(d, &now));
+        (new_keys, had_existing)
     }
 
     /// Move what the user keeps about `from` to `to` ([`UserData::carry_over`]).

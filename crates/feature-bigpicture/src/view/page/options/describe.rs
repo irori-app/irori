@@ -12,7 +12,7 @@ use super::{
 use crate::model::{GameAction, GameState};
 use crate::view::perf_studio::PerfRow;
 use crate::view::perf_studio::rows::RowControl;
-use crate::view::picker::{SyncMethod, save_interval_label};
+use crate::view::picker::{SyncMethod, controller_profile_display_name, save_interval_label};
 use crate::view::{BigPictureView, OptionsTab};
 
 fn row(
@@ -122,6 +122,145 @@ fn desc_row(
 }
 
 impl BigPictureView {
+    fn describe_controller_option(
+        &self,
+        item: &OptionItem,
+        gs: &irori_core::GameSettings,
+        cx: &App,
+    ) -> Option<RowView> {
+        let pick = |label| ControlDisplay::Picker { label, fill: None };
+        Some(match item {
+            OptionItem::ControllerProfile => {
+                let ctrl = &irori_ui::models(cx).settings.read(cx).app.controller;
+                let raw = gs.controller_profile.trim();
+                let global_name =
+                    controller_profile_display_name(ctrl, ctrl.active_game_profile_id());
+                let (label, sub) = if raw.is_empty() {
+                    if ctrl.game_remap_enabled {
+                        (
+                            t_args(
+                                "bigpicture.options.controller_inherit_active",
+                                &[("profile", global_name.as_ref())],
+                            ),
+                            t_args(
+                                "bigpicture.options.controller_inherit_desc",
+                                &[("profile", global_name.as_ref())],
+                            ),
+                        )
+                    } else {
+                        (
+                            t("bigpicture.options.controller_inherit_off"),
+                            t("bigpicture.options.controller_inherit_off_desc"),
+                        )
+                    }
+                } else if raw == irori_core::controller_prefs::GAME_PROFILE_OFF {
+                    (
+                        t("bigpicture.options.controller_off_label"),
+                        t("bigpicture.options.controller_off_desc"),
+                    )
+                } else {
+                    let count = ctrl.remap_count_for_profile(raw, None);
+                    let sub = if count > 0 {
+                        t_args(
+                            "bigpicture.options.controller_remaps_count",
+                            &[("count", &count.to_string())],
+                        )
+                    } else {
+                        t("bigpicture.options.controller_standard_desc")
+                    };
+                    (controller_profile_display_name(ctrl, raw), sub)
+                };
+                row(
+                    IconName::Gamepad2,
+                    t("bigpicture.options.controller_profile"),
+                    Some(sub),
+                    Some(t("bigpicture.options.section.controller_profile")),
+                    pick(label),
+                )
+            }
+            OptionItem::ControllerCreatePreset => desc_row(
+                IconName::SlidersHorizontal,
+                "bigpicture.options.controller_create_preset",
+                "bigpicture.options.controller_create_preset_desc",
+                None,
+                ACT,
+            ),
+            OptionItem::ScControllerProfile => {
+                let label = gs
+                    .sc_controller_profile
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| SharedString::from(s.to_owned()))
+                    .unwrap_or_else(|| t("bigpicture.options.sc_controller_none"));
+                row(
+                    IconName::Gamepad2,
+                    t("bigpicture.options.sc_controller_profile"),
+                    Some(t("bigpicture.options.sc_controller_profile_desc")),
+                    Some(t("bigpicture.options.section.sc_controller")),
+                    pick(label),
+                )
+            }
+            _ => return None,
+        })
+    }
+
+    fn describe_perf_option(
+        &self,
+        perf_row: &PerfRow,
+        prev: Option<&OptionItem>,
+        tab: OptionsTab,
+        cx: &App,
+    ) -> RowView {
+        let snap = self.perf_snapshot(cx);
+        let (label, ctrl) = self.perf_row_meta(perf_row, &snap);
+        let prev_perf = match prev {
+            Some(OptionItem::Perf(r)) => Some(r),
+            _ => None,
+        };
+        let row_busy = self.perf_studio.as_ref().is_some_and(|s| match perf_row {
+            PerfRow::ShaderPack(pack) => s.busy_pack == Some(*pack),
+            PerfRow::FgInstall(kind) => s.busy_fg == Some(*kind),
+            PerfRow::OptiInstall => s.opti_busy,
+            PerfRow::HudCustomize => false,
+            _ => s.busy_label.is_some(),
+        });
+        let control = match (perf_row, ctrl) {
+            (PerfRow::HudCustomize, RowControl::Action { label, .. }) => {
+                ControlDisplay::ModalLink(label)
+            }
+            (PerfRow::HudCustomize, _) => ControlDisplay::ModalLink(SharedString::new_static("")),
+            (_, RowControl::Toggle(on)) => ControlDisplay::Switch(on),
+            (_, RowControl::DisabledToggle { on, reason }) => {
+                ControlDisplay::DisabledSwitch { on, reason }
+            }
+            (_, RowControl::Stepper { label, fill }) => ControlDisplay::Picker { label, fill },
+            (_, RowControl::Action { label, installed }) => ControlDisplay::Action {
+                danger: false,
+                busy: row_busy,
+                badge: Some((label, installed)),
+            },
+        };
+        let subtitle = if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
+            if snap.gamescope.is_enabled() {
+                Some(t("bigpicture.perf.fps_gamescope_desc"))
+            } else if crate::view::perf_studio::has_mangohud_bin() {
+                Some(t("bigpicture.perf.fps_live_desc"))
+            } else {
+                perf_row_subtitle(perf_row)
+            }
+        } else {
+            perf_row_subtitle(perf_row)
+        };
+        row(
+            perf_row_icon(perf_row),
+            label,
+            subtitle,
+            options_perf_section(tab, perf_row, prev_perf),
+            control,
+        )
+    }
+
     pub(super) fn describe_option_row(
         &self,
         item: &OptionItem,
@@ -345,60 +484,14 @@ impl BigPictureView {
                 None,
                 pick(save_interval_label(gs.ludusavi_interval)),
             ),
-            OptionItem::Perf(perf_row) => {
-                let snap = self.perf_snapshot(cx);
-                let (label, ctrl) = self.perf_row_meta(perf_row, &snap);
-                let prev_perf = match prev {
-                    Some(OptionItem::Perf(r)) => Some(r),
-                    _ => None,
-                };
-                let row_busy = self.perf_studio.as_ref().is_some_and(|s| match perf_row {
-                    PerfRow::ShaderPack(pack) => s.busy_pack == Some(*pack),
-                    PerfRow::FgInstall(kind) => s.busy_fg == Some(*kind),
-                    PerfRow::OptiInstall => s.opti_busy,
-                    PerfRow::HudCustomize => false,
-                    _ => s.busy_label.is_some(),
-                });
-                let control = match (perf_row, ctrl) {
-                    (PerfRow::HudCustomize, RowControl::Action { label, .. }) => {
-                        ControlDisplay::ModalLink(label)
-                    }
-                    (PerfRow::HudCustomize, _) => {
-                        ControlDisplay::ModalLink(SharedString::new_static(""))
-                    }
-                    (_, RowControl::Toggle(on)) => ControlDisplay::Switch(on),
-                    (_, RowControl::DisabledToggle { on, reason }) => {
-                        ControlDisplay::DisabledSwitch { on, reason }
-                    }
-                    (_, RowControl::Stepper { label, fill }) => {
-                        ControlDisplay::Picker { label, fill }
-                    }
-                    (_, RowControl::Action { label, installed }) => ControlDisplay::Action {
-                        danger: false,
-                        busy: row_busy,
-                        badge: Some((label, installed)),
-                    },
-                };
-                let subtitle = if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux")
-                {
-                    if snap.gamescope.is_enabled() {
-                        Some(t("bigpicture.perf.fps_gamescope_desc"))
-                    } else if crate::view::perf_studio::has_mangohud_bin() {
-                        Some(t("bigpicture.perf.fps_live_desc"))
-                    } else {
-                        perf_row_subtitle(perf_row)
-                    }
-                } else {
-                    perf_row_subtitle(perf_row)
-                };
-                row(
-                    perf_row_icon(perf_row),
-                    label,
-                    subtitle,
-                    options_perf_section(tab, perf_row, prev_perf),
-                    control,
-                )
-            }
+            OptionItem::ControllerProfile
+            | OptionItem::ControllerCreatePreset
+            | OptionItem::ScControllerProfile => self
+                .describe_controller_option(item, &gs, cx)
+                .unwrap_or_else(|| {
+                    plain(IconName::Gamepad2, "bigpicture.options.tab.controller", ACT)
+                }),
+            OptionItem::Perf(perf_row) => self.describe_perf_option(perf_row, prev, tab, cx),
         }
     }
 }

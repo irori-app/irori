@@ -40,7 +40,29 @@ async fn resolve_steam_record(mut record: SteamArtMatch, language: &str) -> Stea
     record.cover_url = art.cover_url;
     record.hero_url = art.hero_url;
     record.header_url = art.header_url;
+    record.logo_url = art.logo_url;
+    record.icon_url = art.icon_url;
     record
+}
+
+async fn resolve_lutris_record(
+    b: &irori_services::Backend,
+    stub: irori_extras::lutris::LutrisGame,
+) -> irori_extras::lutris::LutrisGame {
+    if stub.slug.is_empty() {
+        return stub;
+    }
+    match b.lutris_game_by_slug(&stub.slug).await.ok().flatten() {
+        Some(mut full) => {
+            full.cover_url = full.cover_url.or(stub.cover_url);
+            full.background_url = full.background_url.or(stub.background_url);
+            if full.name.trim().is_empty() {
+                full.name = stub.name;
+            }
+            full
+        }
+        None => stub,
+    }
 }
 
 async fn fetch_sgdb_images(
@@ -271,7 +293,10 @@ impl ArtPicker {
             return;
         };
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.search_gamedb(&query).await });
+        let task = irori_ui::run(
+            cx,
+            async move { b.search_gamedb_scoped(&query, false, 8).await },
+        );
         self.spawn_game_search(
             task,
             |this, found| {
@@ -399,7 +424,7 @@ impl ArtPicker {
                 if !gamedb_on {
                     return anyhow::Ok(None);
                 }
-                let found = b.search_gamedb(&query).await?;
+                let found = b.search_gamedb_scoped(&query, false, 8).await?;
                 Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
                     let imgs =
                         wrap_found(ArtSource::GameDb, gamedb_images(kind, g), Some(MAX_IMAGES));
@@ -421,14 +446,16 @@ impl ArtPicker {
                     return anyhow::Ok(None);
                 }
                 let found = b.search_lutris_games(&query).await?;
-                Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
-                    let imgs = wrap_found(
-                        ArtSource::Lutris,
-                        lutris_images(kind, 1, g),
-                        Some(MAX_IMAGES),
-                    );
-                    (g.name.clone(), imgs, Vec::new())
-                }))
+                let Some(picked) = pick_record(&found, &query, |g| &g.name).cloned() else {
+                    return anyhow::Ok(None);
+                };
+                let full = resolve_lutris_record(&b, picked).await;
+                let imgs = wrap_found(
+                    ArtSource::Lutris,
+                    lutris_images(kind, 1, &full),
+                    Some(MAX_IMAGES),
+                );
+                Ok(Some((full.name, imgs, Vec::new())))
             };
             let boxes = async {
                 let game = match (own, launchbox, launchbox_pc) {
@@ -645,24 +672,35 @@ impl ArtPicker {
                     .collect();
                 self.finish_found(name, found, cx);
             }
-            source @ (ArtSource::GameDb | ArtSource::Lutris) => {
-                let images = if source == ArtSource::GameDb {
-                    self.found
-                        .gamedb
-                        .iter()
-                        .find(|g| g.id == game.id)
-                        .map(|g| gamedb_images(self.kind, g))
-                } else {
-                    self.found
-                        .lutris
-                        .get(game.id.saturating_sub(1) as usize)
-                        .map(|g| lutris_images(self.kind, game.id, g))
-                };
+            ArtSource::GameDb => {
+                let images = self
+                    .found
+                    .gamedb
+                    .iter()
+                    .find(|g| g.id == game.id)
+                    .map(|g| gamedb_images(self.kind, g));
                 self.finish_found(
                     name,
-                    wrap_found(source, images.unwrap_or_default(), None),
+                    wrap_found(ArtSource::GameDb, images.unwrap_or_default(), None),
                     cx,
                 );
+            }
+            ArtSource::Lutris => {
+                let Some(stub) = self
+                    .found
+                    .lutris
+                    .get(game.id.saturating_sub(1) as usize)
+                    .cloned()
+                else {
+                    self.finish_found(name, Vec::new(), cx);
+                    return;
+                };
+                let (b, kind, gid) = (backend(cx), self.kind, game.id);
+                let task = irori_ui::run(cx, async move {
+                    let full = resolve_lutris_record(&b, stub).await;
+                    Ok(lutris_images(kind, gid, &full))
+                });
+                self.spawn_images(name, ArtSource::Lutris, None, task, cx);
             }
             ArtSource::Steam => {
                 let record = self

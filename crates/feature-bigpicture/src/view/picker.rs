@@ -5,6 +5,9 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::{Entity, Hsla, ScrollHandle, SharedString, Subscription};
+use irori_core::controller_prefs::{
+    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset,
+};
 use irori_core::{GameId, GameSettings, InstallPlatform};
 use irori_services::PlayStatus;
 use irori_services::vkbasalt::ShaderPackId;
@@ -24,6 +27,40 @@ mod perf_choice;
 mod render;
 
 pub(crate) use perf_choice::PerfChoiceRow;
+
+pub(crate) fn controller_profile_display_name(
+    prefs: &ControllerPrefs,
+    profile_id: &str,
+) -> SharedString {
+    if profile_id.is_empty() || profile_id == DEFAULT_GAME_PROFILE_ID {
+        t("bigpicture.quick.remap_default")
+    } else if profile_id == GAME_PROFILE_OFF {
+        t("bigpicture.toggle.off")
+    } else {
+        prefs
+            .game_profile(profile_id)
+            .map(|p| SharedString::from(p.name.clone()))
+            .unwrap_or_else(|| SharedString::from(profile_id.to_owned()))
+    }
+}
+
+pub(crate) fn preset_label(preset: GameRemapPreset) -> SharedString {
+    t(match preset {
+        GameRemapPreset::Standard => "bigpicture.options.preset_standard",
+        GameRemapPreset::NintendoSwap => "bigpicture.options.preset_nintendo",
+        GameRemapPreset::Souls => "bigpicture.options.preset_souls",
+        GameRemapPreset::BumperJumper => "bigpicture.options.preset_bumper_jumper",
+    })
+}
+
+pub(crate) fn preset_desc(preset: GameRemapPreset) -> SharedString {
+    t(match preset {
+        GameRemapPreset::Standard => "bigpicture.options.preset_standard_desc",
+        GameRemapPreset::NintendoSwap => "bigpicture.options.preset_nintendo_desc",
+        GameRemapPreset::Souls => "bigpicture.options.preset_souls_desc",
+        GameRemapPreset::BumperJumper => "bigpicture.options.preset_bumper_jumper_desc",
+    })
+}
 
 /// Save auto-backup interval slots in minutes (`0` = Never).
 pub(crate) const SAVE_INTERVALS: [u32; 5] = [0, 15, 30, 60, 120];
@@ -226,6 +263,15 @@ pub(crate) enum PickerKind {
         id: GameId,
     },
     SaveInterval {
+        id: GameId,
+    },
+    GameControllerProfile {
+        id: GameId,
+    },
+    ControllerPreset {
+        id: GameId,
+    },
+    ScControllerProfile {
         id: GameId,
     },
     RestoreList {

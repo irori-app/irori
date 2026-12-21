@@ -380,6 +380,8 @@ pub(crate) struct ButtonMapPanel {
     pub(super) editing_game_btn: Option<PadButton>,
     pub(super) overview_rumble_until: Option<Instant>,
     pub(super) deleting_profile: bool,
+    pub(super) profile_usage_for: Option<String>,
+    pub(super) profile_usage_games: Vec<(irori_core::GameId, String)>,
     pub(super) profile_name_mode: Option<ProfileNameMode>,
     pub(super) profile_name_input: Entity<InputState>,
     pub(super) steam_bar_open: bool,
@@ -498,6 +500,8 @@ impl ButtonMapPanel {
             editing_game_btn: None,
             overview_rumble_until: None,
             deleting_profile: false,
+            profile_usage_for: None,
+            profile_usage_games: Vec::new(),
             profile_name_mode: None,
             profile_name_input,
             steam_bar_open: false,
@@ -714,6 +718,9 @@ impl Render for ButtonMapPanel {
         let (controllers, selected_pad) = (connected_controllers(cx), active_controller(cx));
         let pad = Self::active_game_pad(shown, cx);
         let is_games = self.mode == PanelMode::Games;
+        if is_games {
+            self.ensure_profile_usage_loaded(prefs.active_game_profile_id(), cx);
+        }
 
         let games_strip = is_games.then(|| {
             let spec = ControllerStripSpec {

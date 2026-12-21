@@ -119,16 +119,18 @@ impl ButtonMapPanel {
         let any_drift = self.calibrate.left_stick.rest_drift(snap.left_stick, now)
             > DRIFT_WARN_THRESHOLD
             || self.calibrate.right_stick.rest_drift(snap.right_stick, now) > DRIFT_WARN_THRESHOLD;
-        let drift_tag = semantic_pill_tag(
-            t(if any_drift {
-                "settings.controller_map.cal.drift_detected"
-            } else {
-                "settings.controller_map.cal.centers_normally"
-            }),
-            if any_drift { c.warning } else { c.success },
-            cx,
-        );
-        let triggers_tag = self.calibrate.triggers_full_travel().then(|| {
+        let drift_tag = has_pad.then(|| {
+            semantic_pill_tag(
+                t(if any_drift {
+                    "settings.controller_map.cal.drift_detected"
+                } else {
+                    "settings.controller_map.cal.centers_normally"
+                }),
+                if any_drift { c.warning } else { c.success },
+                cx,
+            )
+        });
+        let triggers_tag = (has_pad && self.calibrate.triggers_full_travel()).then(|| {
             semantic_pill_tag(
                 t("settings.controller_map.cal.triggers_full_travel"),
                 c.success,
@@ -159,7 +161,7 @@ impl ButtonMapPanel {
 
         wrap_row()
             .gap_1p5()
-            .child(drift_tag)
+            .children(drift_tag)
             .children(triggers_tag)
             .child(polling)
             .into_any_element()

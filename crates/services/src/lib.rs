@@ -13,6 +13,7 @@ pub mod accounts;
 pub mod achievements;
 pub use irori_app_update::app_update;
 pub mod art_cache;
+pub mod artwork_fill;
 pub mod audio;
 mod background;
 mod background_game;
@@ -94,6 +95,7 @@ pub mod reshade;
 pub mod rtss;
 mod running;
 pub mod save_snapshots;
+pub mod sc_controller;
 pub mod screen;
 pub mod screenshots;
 pub mod scripts;
@@ -148,6 +150,10 @@ pub use achievements::{
     AchievementIndex, AchievementTotals, GameAchievements, Unlock, unlock_notice,
 };
 pub use app_update::{AppUpdateStatus, InstallKind, Release, SelfInstall, SystemPackageManager};
+pub use artwork_fill::{
+    ArtworkFillKind, ArtworkFillProgress, ArtworkFillReport, ArtworkFillState, ArtworkFillSummary,
+    ArtworkUndoEntry, has_missing_artwork, missing_art_slots,
+};
 pub use audio::{GameAudio, Volume, VolumeTarget};
 pub use backup::{
     Backup, BackupParts, ExportFormat, InstallRecord, PathCheck, PathKind, RestoreSummary,
@@ -406,6 +412,7 @@ pub struct Inner {
     last_refresh_rev: std::sync::atomic::AtomicU64,
     github: github::GithubState,
     steamgrid: steamgrid::SteamGridState,
+    artwork_fill: artwork_fill::ArtworkFillCoordinator,
     debrid: debrid::DebridState,
     /// Unix timestamp (seconds) of the most recent external-client install,
     /// uninstall, or verify action (`0` when none is pending). Enables a
@@ -564,6 +571,7 @@ impl Backend {
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
             github: Default::default(),
             steamgrid: Default::default(),
+            artwork_fill: Default::default(),
             debrid: Default::default(),
             last_client_action_at: std::sync::atomic::AtomicU64::new(0),
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
@@ -1422,6 +1430,23 @@ impl Backend {
         irori_extras::anticheat::clear_cache();
         irori_extras::known_fixes::clear_cache();
         irori_runtime::umu::clear_cache();
+    }
+
+    /// Discover whether an external Linux SC Controller daemon is running and
+    /// list its `.sccprofile` profiles. Always returns empty in isolated test
+    /// backends and on non-Linux hosts.
+    pub fn sc_controller_status(&self) -> sc_controller::ScControllerStatus {
+        if self.isolated {
+            return sc_controller::ScControllerStatus::default();
+        }
+        sc_controller::detect()
+    }
+
+    /// Sync SDL controller remap profile files to disk (skipped in isolated test backends).
+    pub fn sync_controller_profiles(&self, prefs: &irori_core::controller_prefs::ControllerPrefs) {
+        if !self.isolated {
+            prefs.sync_profile_files(irori_core::Paths::get());
+        }
     }
 
     /// Record how a call to a store ended. A refused login is remembered and

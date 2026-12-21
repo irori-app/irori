@@ -13,6 +13,72 @@ pub const DEFAULT_GAME_PROFILE_ID: &str = "default";
 /// `SDL_GAMECONTROLLERCONFIG` injection for that specific game.
 pub const GAME_PROFILE_OFF: &str = "off";
 
+/// Built-in game remap presets offered when creating a new remap profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameRemapPreset {
+    /// Standard identity layout (no button swaps).
+    Standard,
+    /// Swap South/East and West/North (Nintendo face button layout).
+    NintendoSwap,
+    /// Swap East (dodge/sprint) with Left Shoulder for Souls-like camera control.
+    Souls,
+    /// Swap South (jump) with Left Shoulder for FPS Bumper Jumper ergonomics.
+    BumperJumper,
+}
+
+impl GameRemapPreset {
+    /// All built-in presets in display order.
+    pub const ALL: [Self; 4] = [
+        Self::Standard,
+        Self::NintendoSwap,
+        Self::Souls,
+        Self::BumperJumper,
+    ];
+
+    /// Stable machine identifier for this preset.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::NintendoSwap => "nintendo-swap",
+            Self::Souls => "souls",
+            Self::BumperJumper => "bumper-jumper",
+        }
+    }
+
+    /// Default English profile name when creating a profile from this preset.
+    pub const fn default_name(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::NintendoSwap => "Nintendo A/B",
+            Self::Souls => "Souls",
+            Self::BumperJumper => "Bumper Jumper",
+        }
+    }
+
+    /// Physical-to-logical button remap map for this preset.
+    pub fn remaps(self) -> BTreeMap<String, String> {
+        let mut map = BTreeMap::new();
+        match self {
+            Self::Standard => {}
+            Self::NintendoSwap => {
+                map.insert("south".to_owned(), "east".to_owned());
+                map.insert("east".to_owned(), "south".to_owned());
+                map.insert("west".to_owned(), "north".to_owned());
+                map.insert("north".to_owned(), "west".to_owned());
+            }
+            Self::Souls => {
+                map.insert("east".to_owned(), "left_shoulder".to_owned());
+                map.insert("left_shoulder".to_owned(), "east".to_owned());
+            }
+            Self::BumperJumper => {
+                map.insert("south".to_owned(), "left_shoulder".to_owned());
+                map.insert("left_shoulder".to_owned(), "south".to_owned());
+            }
+        }
+        map
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -317,6 +383,51 @@ impl ControllerPrefs {
         self.remaps_for_profile(profile_id)
             .and_then(|table| table.get(controller_key))
             .is_some_and(|m| m.iter().any(|(phys, logical)| phys != logical))
+    }
+
+    /// Number of non-identity remapped buttons in `profile_id` for
+    /// `controller_key` (or across all controllers when `controller_key` is `None`).
+    pub fn remap_count_for_profile(&self, profile_id: &str, controller_key: Option<&str>) -> usize {
+        let Some(table) = self.remaps_for_profile(profile_id) else {
+            return 0;
+        };
+        match controller_key {
+            Some(key) => table
+                .get(key)
+                .map_or(0, |m| m.iter().filter(|(p, l)| p != l).count()),
+            None => table
+                .values()
+                .map(|m| m.iter().filter(|(p, l)| p != l).count())
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
+    /// Create a new named game remap profile seeded with `preset` for each
+    /// controller key in `controller_keys` (falling back to all known
+    /// `sdl_profiles` keys when `controller_keys` is empty), select it as
+    /// active, and return its generated id.
+    pub fn create_game_profile_with_preset(
+        &mut self,
+        name: &str,
+        controller_keys: &[String],
+        preset: GameRemapPreset,
+    ) -> String {
+        let id = self.create_game_profile(name, None);
+        let preset_map = preset.remaps();
+        if !preset_map.is_empty() {
+            let targets: Vec<String> = if controller_keys.is_empty() {
+                self.sdl_profiles.keys().cloned().collect()
+            } else {
+                controller_keys.to_vec()
+            };
+            if let Some(table) = self.remaps_for_profile_mut(&id) {
+                for key in targets {
+                    table.insert(key, preset_map.clone());
+                }
+            }
+        }
+        id
     }
 
     /// Create a new named game remap profile (optionally cloning remaps from

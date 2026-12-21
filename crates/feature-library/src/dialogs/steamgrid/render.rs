@@ -105,14 +105,26 @@ impl ArtPicker {
                 t("library.meta_fetch.source_filter")
             };
             let mut menu_btn = Button::new("art-source-menu-btn")
-                .xsmall()
+                .ghost()
+                .small()
                 .rounded_full()
+                .px_3()
+                .py_1()
+                .border_1()
+                .text_xs()
+                .font_semibold()
                 .label(label)
-                .icon(IconName::ChevronDown);
+                .dropdown_caret(true);
             menu_btn = if specific_active {
-                menu_btn.primary()
+                menu_btn
+                    .bg(c.primary.opacity(0.16))
+                    .border_color(c.primary.opacity(0.55))
+                    .text_color(primary_ink)
             } else {
-                menu_btn.outline()
+                menu_btn
+                    .bg(c.secondary.opacity(0.45))
+                    .border_color(c.hairline)
+                    .text_color(c.muted)
             };
             bar = bar.child(
                 div()

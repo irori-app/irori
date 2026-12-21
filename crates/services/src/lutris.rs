@@ -75,6 +75,14 @@ impl Backend {
         client.search(query).await
     }
 
+    /// Fetch the full Lutris record (`/api/games/{slug}`) for a chosen search result.
+    pub async fn lutris_game_by_slug(&self, slug: &str) -> Result<Option<LutrisGame>> {
+        let Some(client) = self.lutris_client() else {
+            return Ok(None);
+        };
+        client.game(slug).await
+    }
+
     /// Pin a Lutris slug (`iroriLutrisSlug`) for `id`, `"none"` to skip, or
     /// `None` to match automatically again.
     pub fn set_lutris_match(&self, id: &GameId, slug: Option<String>) {

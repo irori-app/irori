@@ -522,3 +522,61 @@ async fn resolve_protondb_batch_marks_transient_errors_for_retry() {
     assert!(res.resolved_steam_ids.contains_key("steam-pending"));
     assert!(!res.tiers.contains_key("steam-pending"));
 }
+
+#[tokio::test]
+async fn steam_store_hashed_art_extracts_logo_and_valid_community_icon() {
+    use irori_depot::test_server::{Resp, TestServer};
+
+    let server = TestServer::start(|_| {
+        Resp::json(serde_json::json!({
+            "response": {
+                "store_items": [{
+                    "name": "Portal 2",
+                    "assets": {
+                        "asset_url_format": "steam/apps/620/${FILENAME}",
+                        "library_capsule_2x": "capsule_2x.jpg",
+                        "library_hero_2x": "hero_2x.jpg",
+                        "header": "header.jpg",
+                        "library_logo_2x": "logo_2x.png",
+                        "community_icon": "a1b2c3d4e5f67890"
+                    }
+                }]
+            }
+        }))
+    });
+    let art = steam_store_hashed_art_at(&server.url(""), "620", "english", "US")
+        .await
+        .expect("resolved steam art");
+    assert_eq!(art.name.as_deref(), Some("Portal 2"));
+    assert_eq!(
+        art.logo_url.as_deref(),
+        Some("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/logo_2x.png")
+    );
+    assert_eq!(
+        art.icon_url.as_deref(),
+        Some(
+            "https://shared.akamai.steamstatic.com/community_assets/images/apps/620/a1b2c3d4e5f67890.jpg"
+        )
+    );
+
+    // Path-traversal or malformed community_icon hashes are rejected.
+    let bad = TestServer::start(|_| {
+        Resp::json(serde_json::json!({
+            "response": {
+                "store_items": [{
+                    "name": "Portal 2",
+                    "assets": {
+                        "asset_url_format": "steam/apps/620/${FILENAME}",
+                        "library_capsule": "capsule.jpg",
+                        "community_icon": "../../evil"
+                    }
+                }]
+            }
+        }))
+    });
+    let art = steam_store_hashed_art_at(&bad.url(""), "620", "english", "US")
+        .await
+        .expect("resolved steam art");
+    assert_eq!(art.icon_url, None);
+    assert_eq!(art.logo_url, None);
+}

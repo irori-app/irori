@@ -34,6 +34,23 @@ fn from_rom_entry(e: irori_emulation::RomEntry) -> RomEntry {
     }
 }
 
+fn to_rom_entry(e: RomEntry) -> irori_emulation::RomEntry {
+    irori_emulation::RomEntry {
+        app_name: e.app_name,
+        system: e.system,
+        title: e.title,
+        tags: e.tags,
+        path: e.path,
+        discs: e.discs,
+        size: e.size,
+        stem: e.stem,
+        root: e.root,
+        exo: None,
+        romm: None,
+        scummvm: None,
+    }
+}
+
 fn from_platform_cfg(p: irori_emulation::RommPlatformConfig) -> RommPlatformConfig {
     RommPlatformConfig {
         platform_id: p.platform_id,
@@ -177,6 +194,12 @@ impl EmulationPort for EmulationPortImpl {
         title: Option<String>,
     ) -> Result<GameId> {
         self.0.add_game(path, system, title).await
+    }
+
+    async fn add_games_batch(&self, entries: Vec<RomEntry>) -> Result<Vec<GameId>> {
+        self.0
+            .add_games_batch(entries.into_iter().map(to_rom_entry).collect())
+            .await
     }
 
     fn scummvm_targets(&self) -> HashMap<String, PathBuf> {

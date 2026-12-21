@@ -85,6 +85,7 @@ pub use sidebar_pins::{
 pub use stats::StatsView;
 pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
 pub use view::LibraryView;
+pub use view::art_fetch::{find_library_artwork, find_picked_artwork};
 pub use view::details::{
     edit_picked_metadata, link_picked_to_steam, picked_count, refresh_picked_details,
 };

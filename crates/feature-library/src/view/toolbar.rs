@@ -127,6 +127,7 @@ impl LibraryView {
 
         let emulated_bar = self.render_emulated_systems_bar(filter, cx);
         let score_banner = self.render_score_fetch_banner(filter, cx);
+        let art_banner = self.render_art_fetch_banner(cx);
         v_flex()
             .w_full()
             .gap_2()
@@ -134,6 +135,7 @@ impl LibraryView {
             .children(emulated_bar)
             .children(parts.chips_row)
             .children(score_banner)
+            .children(art_banner)
             .into_any_element()
     }
 

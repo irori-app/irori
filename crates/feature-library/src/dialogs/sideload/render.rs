@@ -204,7 +204,7 @@ impl Render for SideloadDialog {
         let artwork_panel = self.render_artwork_panel(window, cx);
         let split = visible_size(window).width >= window.rem_size() * 48.;
 
-        let auto_match_strip = self.render_auto_match_strip(cx);
+        let auto_match_strip = self.render_auto_match_strip(window, cx);
         let mut form = v_form()
             .child(
                 field()

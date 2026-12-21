@@ -20,13 +20,12 @@ mod web_ui;
 pub use standalone::open_metadata_fetch_dialog;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gpui_kit::SharedString;
-use gpui_kit::component::input::InputState;
-use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription,
-    Task, Window,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Task, Window,
 };
 use irori_extras::gamedb::GameDbGame;
 use irori_extras::igdb::IgdbGame;
@@ -38,12 +37,11 @@ use irori_ui::store_ports::emulation::LaunchBoxGame;
 use irori_ui::store_ports::emulation::LaunchBoxStatus;
 use irori_ui::{backend, models};
 
-use super::sideload::rom_systems::{RomSystemItem, RomSystemSelect, rom_system_items};
 use super::steamgrid::{ArtKind, ArtPicker};
 use super::{labeled_input, subscribe_enter, text};
 use resolve::resolve_candidate;
 use search::{SearchParams, search_candidates};
-use web_fallback::{WebSlot, search_web_slot};
+use web_fallback::WebSlot;
 
 /// Canonical artwork slot order shared across `Edit details` and `MetadataFetcher`.
 pub(crate) const ART_SLOTS: [ArtKind; 6] = [
@@ -100,6 +98,10 @@ pub struct ExistingMetadata {
 #[derive(Debug, Clone, Default)]
 pub struct FetchedMetadata {
     pub matched_name: String,
+    pub source_label: String,
+    pub year: Option<u32>,
+    pub thumb_url: Option<String>,
+    pub exact_match: bool,
     pub title: Option<String>,
     pub developer: Option<String>,
     pub publisher: Option<String>,
@@ -118,6 +120,41 @@ pub struct FetchedMetadata {
     pub rom_system: Option<String>,
     /// Selected artwork URLs in [`ART_SLOTS`] order.
     pub art: [Option<String>; 6],
+}
+
+impl FetchedMetadata {
+    /// Count of populated artwork slots in this payload.
+    pub fn art_count(&self) -> usize {
+        self.art
+            .iter()
+            .filter(|u| u.as_deref().is_some_and(|s| !s.trim().is_empty()))
+            .count()
+    }
+
+    /// Count of populated non-artwork detail fields in this payload.
+    pub fn detail_count(&self) -> usize {
+        usize::from(
+            self.developer
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty()),
+        ) + usize::from(
+            self.publisher
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty()),
+        ) + usize::from(self.genres.as_ref().is_some_and(|g| !g.is_empty()))
+            + usize::from(
+                self.release_date
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()),
+            )
+            + usize::from(
+                self.description
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty()),
+            )
+            + usize::from(self.series.as_deref().is_some_and(|s| !s.trim().is_empty()))
+            + usize::from(self.themes.as_ref().is_some_and(|t| !t.is_empty()))
+    }
 }
 
 /// Events emitted by [`MetadataFetcher`] to its host dialog.
@@ -151,6 +188,7 @@ pub(crate) struct Candidate {
     pub thumb_url: Option<String>,
     pub steam_app_id: Option<u32>,
     pub igdb_game: Option<IgdbGame>,
+    pub gamedb_id: Option<u64>,
     pub gamedb_game: Option<GameDbGame>,
     pub lutris_game: Option<LutrisGame>,
     pub sgdb_id: Option<u64>,
@@ -229,7 +267,6 @@ pub struct MetadataFetcher {
     pub(crate) mode: FetcherMode,
     pub(crate) existing: ExistingMetadata,
     pub(crate) search: Entity<InputState>,
-    pub(crate) rom_system_select: Option<Entity<RomSystemSelect>>,
     pub(crate) source: FetchSource,
     pub(crate) has_sgdb: bool,
     pub(crate) has_igdb: bool,
@@ -244,12 +281,14 @@ pub struct MetadataFetcher {
     pub(crate) step: FetcherStep,
     pub(crate) field_checks: FieldChecks,
     pub(crate) art_checks: [bool; 6],
+    pub(crate) desc_expanded: bool,
     pub(crate) web: WebFallbackState,
     pub(crate) slot_picker: Option<(usize, Entity<ArtPicker>)>,
     pub(crate) slot_picker_sub: Option<Subscription>,
     pub(crate) images: Entity<irori_ui::art::LruImageCache>,
     pub(crate) focus: FocusHandle,
     _task: Option<Task<()>>,
+    _debounce_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -266,6 +305,17 @@ impl MetadataFetcher {
         mode: FetcherMode,
         initial_query: &str,
         existing: ExistingMetadata,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with_prefetched_candidates(mode, initial_query, existing, Vec::new(), window, cx)
+    }
+
+    pub(crate) fn with_prefetched_candidates(
+        mode: FetcherMode,
+        initial_query: &str,
+        existing: ExistingMetadata,
+        prefetched: Vec<Candidate>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -288,40 +338,22 @@ impl MetadataFetcher {
             b.launchbox_pc_ready()
         };
 
-        let rom_system_select = existing.emulated.then(|| {
-            let select = cx
-                .new(|cx| SelectState::new(rom_system_items(), None, window, cx).searchable(true));
-            if let Some(sys_id) = &existing.rom_system {
-                select.update(cx, |s, cx| s.set_selected_value(sys_id, window, cx));
-            }
-            select
-        });
-
         let store = irori_ui::art::art_store(cx);
-        let mut subscriptions = vec![
+        let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             subscribe_enter(&search, window, cx, Self::on_search_enter),
+            cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    this.on_search_change(window, cx);
+                }
+            }),
         ];
-        if let Some(sys_select) = &rom_system_select {
-            subscriptions.push(cx.subscribe_in(
-                sys_select,
-                window,
-                |this, _, e: &SelectEvent<SearchableVec<RomSystemItem>>, window, cx| {
-                    let SelectEvent::Confirm(_) = e;
-                    if !this.query_text(cx).is_empty() {
-                        this.run_search(window, cx);
-                    } else {
-                        cx.notify();
-                    }
-                },
-            ));
-        }
 
+        let use_prefetched = !prefetched.is_empty() && !initial_query.trim().is_empty();
         let mut this = Self {
             mode,
             existing,
             search,
-            rom_system_select,
             source: FetchSource::All,
             has_sgdb,
             has_igdb,
@@ -329,25 +361,78 @@ impl MetadataFetcher {
             has_lutris,
             has_launchbox,
             searching: false,
-            searched_once: false,
-            last_searched_query: String::new(),
+            searched_once: use_prefetched,
+            last_searched_query: if use_prefetched {
+                initial_query.trim().to_owned()
+            } else {
+                String::new()
+            },
             error: None,
-            candidates: Vec::new(),
+            candidates: if use_prefetched {
+                prefetched
+            } else {
+                Vec::new()
+            },
             step: FetcherStep::Search,
             field_checks: FieldChecks::default(),
             art_checks: [false; 6],
+            desc_expanded: false,
             web: WebFallbackState::default(),
             slot_picker: None,
             slot_picker_sub: None,
             images: irori_ui::art::LruImageCache::new(32, cx),
             focus: cx.focus_handle(),
             _task: None,
+            _debounce_task: None,
             _subscriptions: subscriptions,
         };
-        if !initial_query.trim().is_empty() {
+        if !use_prefetched && !initial_query.trim().is_empty() {
             this.run_search(window, cx);
         }
         this
+    }
+
+    fn on_search_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        let query = self.query_text(cx);
+        if query.is_empty() {
+            self._debounce_task = None;
+            self._task = None;
+            self.candidates.clear();
+            self.searching = false;
+            self.searched_once = false;
+            self.last_searched_query.clear();
+            self.error = None;
+            cx.notify();
+            return;
+        }
+        if self.has_gamedb && query.chars().count() >= 2 {
+            let b = backend(cx);
+            let q = query.clone();
+            irori_ui::state::run_infallible(cx, async move {
+                b.prefetch_gamedb_bucket(&q).await;
+            })
+            .detach();
+        }
+        if query.chars().count() < 3 || query == self.last_searched_query {
+            self._debounce_task = None;
+            return;
+        }
+        let expected = query;
+        self._debounce_task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(350))
+                .await;
+            if let Err(e) = this.update_in(cx, |this, window, cx| {
+                if this.query_text(cx) == expected && this.last_searched_query != expected {
+                    this.run_search(window, cx);
+                }
+            }) {
+                tracing::debug!("debounced metadata search skipped: {e:#}");
+            }
+        }));
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -358,11 +443,8 @@ impl MetadataFetcher {
         text(&self.search, cx)
     }
 
-    pub(crate) fn selected_rom_system(&self, cx: &App) -> Option<String> {
-        self.rom_system_select
-            .as_ref()
-            .and_then(|s| s.read(cx).selected_value().cloned())
-            .or_else(|| self.existing.rom_system.clone())
+    pub(crate) fn selected_rom_system(&self, _cx: &App) -> Option<String> {
+        self.existing.rom_system.clone()
     }
 
     pub(crate) fn selected_system_name(&self, cx: &App) -> Option<String> {
@@ -403,7 +485,7 @@ impl MetadataFetcher {
         };
     }
 
-    fn spawn_update<F, T>(
+    pub(crate) fn spawn_update<F, T>(
         task: F,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -448,6 +530,7 @@ impl MetadataFetcher {
             return;
         }
         self.last_searched_query = query.clone();
+        self._debounce_task = None;
         self.searching = true;
         self.error = None;
         self.step = FetcherStep::Search;
@@ -465,6 +548,9 @@ impl MetadataFetcher {
             gamedb_on: self.has_gamedb,
             lutris_on: self.has_lutris,
             emulated: self.existing.emulated,
+            gamedb_hydrate: 2,
+            gamedb_limit: 8,
+            gamedb_stop_after_exact: false,
             rom_system: self.selected_rom_system(cx),
             has_launchbox: self.has_launchbox,
             linked_app: self.existing.linked_steam_app,
@@ -496,90 +582,6 @@ impl MetadataFetcher {
         ));
     }
 
-    pub(crate) fn set_web_slot(
-        &mut self,
-        slot: WebSlot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.web.slot = slot;
-        self.web.error = None;
-        if self.web.results[slot.index()].is_none() && !cfg!(test) {
-            self.load_web_slot(slot, window, cx);
-        } else {
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn load_web_slot(
-        &mut self,
-        slot: WebSlot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let query = self.query_text(cx);
-        if query.is_empty() {
-            return;
-        }
-        let system_name = self.selected_system_name(cx);
-        self.web.loading = true;
-        self.web.error = None;
-        cx.notify();
-
-        let task = irori_ui::run(cx, async move {
-            search_web_slot(&query, system_name.as_deref(), slot).await
-        });
-        self.web._task = Some(Self::spawn_update(
-            task,
-            window,
-            cx,
-            move |this, result, _, _| {
-                let same_slot = this.web.slot == slot;
-                if same_slot {
-                    this.web.loading = false;
-                }
-                match result {
-                    Ok(images) => {
-                        this.web.results[slot.index()] = Some(images);
-                        if same_slot {
-                            this.web.error = None;
-                        }
-                    }
-                    Err(e) if same_slot => this.web.error = Some(format!("{e:#}")),
-                    Err(_) => {}
-                }
-            },
-        ));
-    }
-
-    pub(crate) fn toggle_web_pick(&mut self, slot: WebSlot, url: String, cx: &mut Context<Self>) {
-        let entry = &mut self.web.selected[slot.index()];
-        *entry = (entry.as_deref() != Some(url.as_str())).then_some(url);
-        cx.notify();
-    }
-
-    pub(crate) fn web_selected_count(&self) -> usize {
-        self.web.selected.iter().filter(|u| u.is_some()).count()
-    }
-
-    pub(crate) fn apply_web_selected(&mut self, cx: &mut Context<Self>) {
-        if self.web_selected_count() == 0 {
-            return;
-        }
-        let mut art: [Option<String>; 6] = Default::default();
-        for slot in WebSlot::ALL {
-            if let Some(url) = self.web.selected[slot.index()].clone() {
-                art[slot.art_slot_index()] = Some(url);
-            }
-        }
-        cx.emit(MetadataFetchEvent::Applied(Box::new(FetchedMetadata {
-            matched_name: self.query_text(cx),
-            rom_system: self.selected_rom_system(cx),
-            art,
-            ..Default::default()
-        })));
-    }
-
     pub(crate) fn pick_candidate(
         &mut self,
         index: usize,
@@ -590,6 +592,7 @@ impl MetadataFetcher {
             return;
         };
         self.step = FetcherStep::Resolving(candidate.title.clone());
+        self.desc_expanded = false;
         self.error = None;
         cx.notify();
 
@@ -597,8 +600,9 @@ impl MetadataFetcher {
         let language = irori_ui::i18n::language();
         let sgdb_key = b.cached_steamgrid_api_key();
         let exe_path = self.existing.exe_path.clone();
+        let emulated = self.existing.emulated;
         let task = irori_ui::run(cx, async move {
-            let mut bundle = resolve_candidate(b, candidate, language, sgdb_key).await?;
+            let mut bundle = resolve_candidate(b, candidate, language, sgdb_key, emulated).await?;
             if bundle.art[5].is_none()
                 && let Some(exe) = exe_path
                     .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
@@ -707,6 +711,10 @@ impl MetadataFetcher {
         }
         cx.emit(MetadataFetchEvent::Applied(Box::new(FetchedMetadata {
             matched_name: b.title.clone(),
+            source_label: b.source_label.clone(),
+            year: b.year,
+            thumb_url: b.art[0].as_ref().map(|a| a.url.clone()),
+            exact_match: true,
             title: (f.title && !b.title.is_empty()).then(|| b.title.clone()),
             developer: f.developer.then(|| b.developer.clone()).flatten(),
             publisher: f.publisher.then(|| b.publisher.clone()).flatten(),
