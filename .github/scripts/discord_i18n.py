@@ -567,11 +567,20 @@ def upsert_community_pr(
     *,
     repo: str,
     locale: str,
-    entry: Mapping[str, str],
+    entry: Mapping[str, str] | None = None,
+    entries: Iterable[Mapping[str, str]] | None = None,
     token: str,
     api_url: str = "https://api.github.com",
 ) -> dict[str, object]:
-    """Create a Draft PR or update the existing open Draft PR for ``locale``."""
+    """Create a Draft PR or update the existing open Draft PR for ``locale`` with one or more entries."""
+    new_entries: list[Mapping[str, str]] = []
+    if entries is not None:
+        new_entries.extend(entries)
+    if entry is not None:
+        new_entries.append(entry)
+    if not new_entries:
+        raise ValueError("upsert_community_pr requires at least one entry.")
+
     base_api = api_url.rstrip("/")
     branch = community_branch(locale)
     title = community_pr_title(locale)
@@ -579,8 +588,9 @@ def upsert_community_pr(
 
     if existing is not None:
         pr_number = int(existing["number"])
-        existing_entries = parse_pr_entries(str(existing.get("body") or ""))
-        merged_entries = merge_pr_entry(existing_entries, entry)
+        merged_entries = parse_pr_entries(str(existing.get("body") or ""))
+        for item in new_entries:
+            merged_entries = merge_pr_entry(merged_entries, item)
         body = render_pr_body(locale, merged_entries)
         status, updated, _ = pr_rules._github_api_request(
             f"{base_api}/repos/{repo}/pulls/{pr_number}",
@@ -597,7 +607,9 @@ def upsert_community_pr(
             "entry_count": len(merged_entries),
         }
 
-    merged_entries = merge_pr_entry([], entry)
+    merged_entries: list[dict[str, str]] = []
+    for item in new_entries:
+        merged_entries = merge_pr_entry(merged_entries, item)
     body = render_pr_body(locale, merged_entries)
     status, created, _ = pr_rules._github_api_request(
         f"{base_api}/repos/{repo}/pulls",
@@ -618,6 +630,78 @@ def upsert_community_pr(
         "pr_number": int(created["number"]),
         "pr_url": str(created.get("html_url", "")),
         "entry_count": len(merged_entries),
+    }
+
+
+def apply_translation_batch(
+    *,
+    repo_root: Path,
+    locale: str,
+    items: Iterable[Mapping[str, object]],
+) -> dict[str, object]:
+    """Apply a batch of approved suggestions for one locale, capturing per-item failures."""
+    slug = locale_to_slug(locale)
+    changed_files: list[str] = []
+    seen_files: set[str] = set()
+    applied_entries: list[dict[str, str]] = []
+    results: list[dict[str, object]] = []
+
+    for raw in items:
+        suggestion_id = str(raw.get("suggestion_id", "")).strip()
+        crate = str(raw.get("crate", "")).strip()
+        key = str(raw.get("key", "")).strip()
+        value = str(raw.get("value", ""))
+        author = str(raw.get("author", "")).strip()
+        author_id = str(raw.get("author_id", "")).strip()
+        reviewer = str(raw.get("reviewer", "")).strip()
+
+        try:
+            res = apply_translation(
+                repo_root=repo_root,
+                locale=locale,
+                crate=crate,
+                key=key,
+                value=value,
+            )
+        except Exception as exc:
+            results.append(
+                {
+                    "suggestion_id": suggestion_id,
+                    "status": "failed",
+                    "error": str(exc)[:400],
+                }
+            )
+            continue
+
+        if res["changed"]:
+            rel_file = str(res["file"])
+            if rel_file not in seen_files:
+                seen_files.add(rel_file)
+                changed_files.append(rel_file)
+            applied_entries.append(
+                {
+                    "crate": crate,
+                    "key": key,
+                    "previous": str(res["previous"]),
+                    "updated": str(res["updated"]),
+                    "author": author,
+                    "author_id": author_id,
+                    "reviewer": reviewer,
+                    "suggestion_id": suggestion_id,
+                }
+            )
+            results.append({"suggestion_id": suggestion_id, "status": "applied"})
+        else:
+            results.append({"suggestion_id": suggestion_id, "status": "unchanged"})
+
+    return {
+        "locale": locale,
+        "slug": slug,
+        "changed": len(applied_entries) > 0,
+        "applied_count": len(applied_entries),
+        "changed_files": changed_files,
+        "applied_entries": applied_entries,
+        "results": results,
     }
 
 
@@ -728,25 +812,38 @@ def _cmd_upsert_pr(args: argparse.Namespace) -> int:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if not token:
         raise ValueError("GITHUB_TOKEN is required.")
-    apply_result = json.loads(Path(args.apply_result).read_text(encoding="utf-8"))
-    locale = str(apply_result["locale"])
-    entry = {
-        "crate": str(apply_result["crate"]),
-        "key": str(apply_result["key"]),
-        "previous": str(apply_result["previous"]),
-        "updated": str(apply_result["updated"]),
-        "author": os.environ.get("I18N_AUTHOR", ""),
-        "author_id": os.environ.get("I18N_AUTHOR_ID", ""),
-        "reviewer": os.environ.get("I18N_REVIEWER", ""),
-        "suggestion_id": os.environ.get("I18N_SUGGESTION_ID", ""),
-    }
-    res = upsert_community_pr(
-        repo=repo,
-        locale=locale,
-        entry=entry,
-        token=token,
-        api_url=args.api_url,
-    )
+
+    if args.batch_result:
+        batch = json.loads(Path(args.batch_result).read_text(encoding="utf-8"))
+        locale = str(batch["locale"])
+        entries = list(batch.get("applied_entries") or [])
+        res = upsert_community_pr(
+            repo=repo,
+            locale=locale,
+            entries=entries,
+            token=token,
+            api_url=args.api_url,
+        )
+    else:
+        apply_result = json.loads(Path(args.apply_result).read_text(encoding="utf-8"))
+        locale = str(apply_result["locale"])
+        entry = {
+            "crate": str(apply_result["crate"]),
+            "key": str(apply_result["key"]),
+            "previous": str(apply_result["previous"]),
+            "updated": str(apply_result["updated"]),
+            "author": os.environ.get("I18N_AUTHOR", ""),
+            "author_id": os.environ.get("I18N_AUTHOR_ID", ""),
+            "reviewer": os.environ.get("I18N_REVIEWER", ""),
+            "suggestion_id": os.environ.get("I18N_SUGGESTION_ID", ""),
+        }
+        res = upsert_community_pr(
+            repo=repo,
+            locale=locale,
+            entry=entry,
+            token=token,
+            api_url=args.api_url,
+        )
     _write_github_output(
         {
             "action": str(res["action"]),
@@ -756,6 +853,84 @@ def _cmd_upsert_pr(args: argparse.Namespace) -> int:
         }
     )
     print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+def _cmd_fetch_batch(args: argparse.Namespace) -> int:
+    locale = args.locale or os.environ.get("I18N_LOCALE", "")
+    if locale not in TRANSLATABLE_LOCALES:
+        raise ValueError(f"Unsupported locale '{locale}'.")
+    worker_url = (args.worker_url or os.environ.get("WORKER_URL", "")).strip()
+    secret = os.environ.get("DISCORD_I18N_CALLBACK_SECRET", "").strip()
+    fallback_id = os.environ.get("I18N_SUGGESTION_ID", "").strip()
+
+    items: list[dict[str, object]] = []
+    if worker_url and secret:
+        _, raw_body = sign_post(
+            url=f"{worker_url.rstrip('/')}/internal/claim-batch",
+            secret=secret,
+            payload={"locale": locale, "fallback_suggestion_id": fallback_id or None},
+        )
+        parsed = json.loads(raw_body)
+        if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
+            items = [i for i in parsed["items"] if isinstance(i, dict)]
+
+    if not items and os.environ.get("I18N_KEY", "").strip():
+        items = [
+            {
+                "suggestion_id": fallback_id,
+                "locale": locale,
+                "crate": os.environ.get("I18N_CRATE", "").strip(),
+                "key": os.environ.get("I18N_KEY", "").strip(),
+                "value": os.environ.get("I18N_VALUE", ""),
+                "author": os.environ.get("I18N_AUTHOR", "").strip(),
+                "author_id": os.environ.get("I18N_AUTHOR_ID", "").strip(),
+                "reviewer": os.environ.get("I18N_REVIEWER", "").strip(),
+            }
+        ]
+
+    payload = {"locale": locale, "items": items}
+    Path(args.output_file).write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    _write_github_output({"item_count": str(len(items))})
+    print(json.dumps({"locale": locale, "item_count": len(items)}, ensure_ascii=False))
+    return 0
+
+
+def _cmd_apply_batch(args: argparse.Namespace) -> int:
+    repo_root = Path(args.repo_root).resolve()
+    data = json.loads(Path(args.items_file).read_text(encoding="utf-8"))
+    locale = str(data["locale"])
+    items = list(data.get("items") or [])
+    result = apply_translation_batch(repo_root=repo_root, locale=locale, items=items)
+    Path(args.result_file).write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    _write_github_output(
+        {
+            "changed": "true" if result["changed"] else "false",
+            "applied_count": str(result["applied_count"]),
+            "slug": str(result["slug"]),
+            "branch": community_branch(locale),
+            "changed_files": " ".join(str(f) for f in result["changed_files"]),
+        }
+    )
+    print(
+        json.dumps(
+            {
+                "locale": locale,
+                "changed": result["changed"],
+                "applied_count": result["applied_count"],
+                "result_count": len(result["results"]),
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 
@@ -842,10 +1017,23 @@ def main(argv: list[str]) -> int:
     p_check.set_defaults(func=_cmd_check_open_pr)
 
     p_upsert = sub.add_parser("upsert-pr", help="Create or update the community Draft PR for a locale.")
-    p_upsert.add_argument("--apply-result", required=True)
+    p_upsert.add_argument("--apply-result", default=None)
+    p_upsert.add_argument("--batch-result", default=None)
     p_upsert.add_argument("--repo", default=None)
     p_upsert.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     p_upsert.set_defaults(func=_cmd_upsert_pr)
+
+    p_fetch = sub.add_parser("fetch-batch", help="Claim queued approved translations for a locale from Worker.")
+    p_fetch.add_argument("--locale", default=None)
+    p_fetch.add_argument("--worker-url", default=None)
+    p_fetch.add_argument("--output-file", required=True)
+    p_fetch.set_defaults(func=_cmd_fetch_batch)
+
+    p_batch = sub.add_parser("apply-batch", help="Apply a batch of approved translations for one locale.")
+    p_batch.add_argument("--repo-root", default=".")
+    p_batch.add_argument("--items-file", required=True)
+    p_batch.add_argument("--result-file", required=True)
+    p_batch.set_defaults(func=_cmd_apply_batch)
 
     p_cat = sub.add_parser("build-catalog", help="Build compact per-locale search bundles.")
     p_cat.add_argument("--repo-root", default=".")

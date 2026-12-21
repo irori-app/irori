@@ -312,6 +312,62 @@ class DiscordI18nTests(unittest.TestCase):
             discord_i18n.compute_hmac_signature("other", "1700000000", b'{"ok":true}'),
         )
 
+    def test_apply_translation_batch_applies_valid_items_and_isolates_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            loc_dir = root / "crates" / "feature-game" / "locales"
+            loc_dir.mkdir(parents=True)
+            en_data = {
+                "game.menu.shortcuts": "Shortcuts",
+                "game.menu.rerun_setup": "Re-run first-launch setup",
+            }
+            pt_data = {}
+            (loc_dir / "en.json").write_text(json.dumps(en_data, indent=2) + "\n", encoding="utf-8")
+            (loc_dir / "pt_BR.json").write_text(json.dumps(pt_data, indent=2) + "\n", encoding="utf-8")
+
+            batch = discord_i18n.apply_translation_batch(
+                repo_root=root,
+                locale="pt_BR",
+                items=[
+                    {
+                        "suggestion_id": "s1",
+                        "crate": "feature-game",
+                        "key": "game.menu.shortcuts",
+                        "value": "Atalhos",
+                        "author": "w2eye",
+                        "author_id": "1",
+                        "reviewer": "edward",
+                    },
+                    {
+                        "suggestion_id": "s2",
+                        "crate": "feature-game",
+                        "key": "game.does.not.exist",
+                        "value": "Inválido",
+                        "author": "w2eye",
+                        "author_id": "1",
+                        "reviewer": "edward",
+                    },
+                    {
+                        "suggestion_id": "s3",
+                        "crate": "feature-game",
+                        "key": "game.menu.rerun_setup",
+                        "value": "Refazer configuração inicial",
+                        "author": "w2eye",
+                        "author_id": "1",
+                        "reviewer": "edward",
+                    },
+                ],
+            )
+            self.assertTrue(batch["changed"])
+            self.assertEqual(batch["applied_count"], 2)
+            self.assertEqual(batch["changed_files"], ["crates/feature-game/locales/pt_BR.json"])
+            statuses = {r["suggestion_id"]: r["status"] for r in batch["results"]}
+            self.assertEqual(statuses, {"s1": "applied", "s2": "failed", "s3": "applied"})
+
+            saved = json.loads((loc_dir / "pt_BR.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["game.menu.shortcuts"], "Atalhos")
+            self.assertEqual(saved["game.menu.rerun_setup"], "Refazer configuração inicial")
+
 
 if __name__ == "__main__":
     unittest.main()

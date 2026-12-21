@@ -11,8 +11,16 @@ on:
     types: [closed]
   workflow_dispatch:
     inputs:
+      action:
+        description: 'Action to run: sync (push catalogs to KV) or drain (apply queued approvals)'
+        required: false
+        default: 'sync'
+        type: choice
+        options:
+          - sync
+          - drain
       locale:
-        description: 'Locale code to sync to Cloudflare KV (or "all")'
+        description: 'Locale code (e.g. pt_BR) or "all" (for sync)'
         required: false
         default: 'all'
         type: string
@@ -21,11 +29,13 @@ permissions: {}
 
 jobs:
   apply:
-    if: github.event_name == 'repository_dispatch' && github.event.action == 'discord-i18n-apply'
+    if: >-
+      (github.event_name == 'repository_dispatch' && github.event.action == 'discord-i18n-apply') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'drain')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: discord-i18n-apply-${{ github.event.client_payload.locale || 'default' }}
+      group: discord-i18n-apply-${{ github.event.client_payload.locale || github.event.inputs.locale || 'default' }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -64,17 +74,36 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Claim approved translation batch
+        id: claim_batch
+        env:
+          WORKER_URL: ${{ secrets.DISCORD_I18N_WORKER_URL }}
+          DISCORD_I18N_CALLBACK_SECRET: ${{ secrets.DISCORD_I18N_CALLBACK_SECRET }}
+          I18N_LOCALE: ${{ github.event.client_payload.locale || github.event.inputs.locale }}
+          I18N_SUGGESTION_ID: ${{ github.event.client_payload.suggestion_id }}
+          I18N_CRATE: ${{ github.event.client_payload.crate }}
+          I18N_KEY: ${{ github.event.client_payload.key }}
+          I18N_VALUE: ${{ github.event.client_payload.value }}
+          I18N_AUTHOR: ${{ github.event.client_payload.author }}
+          I18N_AUTHOR_ID: ${{ github.event.client_payload.author_id }}
+          I18N_REVIEWER: ${{ github.event.client_payload.reviewer }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/discord_i18n.py fetch-batch --output-file /tmp/batch_items.json
+
       - name: Check existing community Draft PR
         id: open_pr
+        if: steps.claim_batch.outputs.item_count != '0'
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.IRORI_I18N_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          I18N_LOCALE: ${{ github.event.client_payload.locale }}
+          I18N_LOCALE: ${{ github.event.client_payload.locale || github.event.inputs.locale }}
         run: |
           python3 .github/scripts/discord_i18n.py check-open-pr
 
       - name: Prepare community branch
         id: prepare_branch
+        if: steps.claim_batch.outputs.item_count != '0'
         env:
           BRANCH: ${{ steps.open_pr.outputs.branch }}
           PR_EXISTS: ${{ steps.open_pr.outputs.exists }}
@@ -94,20 +123,14 @@ jobs:
             git checkout -B "$BRANCH" origin/main
           fi
 
-      - name: Apply and validate translation
+      - name: Apply and validate translation batch
         id: apply_edit
-        env:
-          I18N_LOCALE: ${{ github.event.client_payload.locale }}
-          I18N_CRATE: ${{ github.event.client_payload.crate }}
-          I18N_KEY: ${{ github.event.client_payload.key }}
-          I18N_VALUE: ${{ github.event.client_payload.value }}
+        if: steps.claim_batch.outputs.item_count != '0'
         run: |
           set -euo pipefail
-          if ! python3 .github/scripts/discord_i18n.py apply --result-file /tmp/apply_result.json 2>/tmp/apply_stderr.txt; then
-            cat /tmp/apply_stderr.txt >&2
-            cp /tmp/apply_stderr.txt /tmp/apply_error.txt
-            exit 1
-          fi
+          python3 .github/scripts/discord_i18n.py apply-batch \
+            --items-file /tmp/batch_items.json \
+            --result-file /tmp/batch_result.json
           if ! python3 .github/scripts/pr_rules.py --check-i18n --base-sha origin/main 2>&1 | tee /tmp/i18n_check.txt; then
             cp /tmp/i18n_check.txt /tmp/apply_error.txt
             exit 1
@@ -122,31 +145,37 @@ jobs:
           BRANCH: ${{ steps.open_pr.outputs.branch }}
           PR_EXISTS: ${{ steps.open_pr.outputs.exists }}
           SLUG: ${{ steps.apply_edit.outputs.slug }}
-          CHANGED_FILE: ${{ steps.apply_edit.outputs.file }}
-          I18N_KEY: ${{ github.event.client_payload.key }}
-          I18N_AUTHOR: ${{ github.event.client_payload.author }}
-          I18N_AUTHOR_ID: ${{ github.event.client_payload.author_id }}
-          I18N_REVIEWER: ${{ github.event.client_payload.reviewer }}
-          I18N_SUGGESTION_ID: ${{ github.event.client_payload.suggestion_id }}
+          APPLIED_COUNT: ${{ steps.apply_edit.outputs.applied_count }}
         run: |
           set -euo pipefail
-          git add -- "$CHANGED_FILE"
-          git commit -m "i18n(${SLUG}): update ${I18N_KEY} (via Discord)"
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          batch = json.loads(Path("/tmp/batch_result.json").read_text(encoding="utf-8"))
+          files = [str(f) for f in batch.get("changed_files", [])]
+          if files:
+              subprocess.run(["git", "add", "--", *files], check=True)
+          PY
+          if [ "$APPLIED_COUNT" = "1" ]; then
+            MSG="i18n(${SLUG}): apply 1 community translation (via Discord)"
+          else
+            MSG="i18n(${SLUG}): apply ${APPLIED_COUNT} community translations (via Discord)"
+          fi
+          git commit -m "$MSG"
           if [ "$PR_EXISTS" = "true" ]; then
             git push origin "$BRANCH"
           else
             git push --force origin "$BRANCH"
           fi
           echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          python3 .github/scripts/discord_i18n.py upsert-pr --apply-result /tmp/apply_result.json
+          python3 .github/scripts/discord_i18n.py upsert-pr --batch-result /tmp/batch_result.json
 
-      - name: Notify Cloudflare Worker of apply result
-        if: always()
+      - name: Notify Cloudflare Worker of batch result
+        if: always() && steps.claim_batch.outputs.item_count != '0'
         env:
           WORKER_URL: ${{ secrets.DISCORD_I18N_WORKER_URL }}
           DISCORD_I18N_CALLBACK_SECRET: ${{ secrets.DISCORD_I18N_CALLBACK_SECRET }}
-          I18N_SUGGESTION_ID: ${{ github.event.client_payload.suggestion_id }}
-          I18N_LOCALE: ${{ github.event.client_payload.locale }}
+          I18N_LOCALE: ${{ github.event.client_payload.locale || github.event.inputs.locale }}
           APPLY_CHANGED: ${{ steps.apply_edit.outputs.changed }}
           APPLY_OUTCOME: ${{ steps.apply_edit.outcome }}
           PREPARE_OUTCOME: ${{ steps.prepare_branch.outcome }}
@@ -174,27 +203,34 @@ jobs:
           prepare_ok = os.environ.get("PREPARE_OUTCOME") == "success"
           apply_ok = os.environ.get("APPLY_OUTCOME") == "success"
           changed = os.environ.get("APPLY_CHANGED") == "true"
-          publish_outcome = os.environ.get("PUBLISH_OUTCOME", "")
+          publish_ok = not changed or os.environ.get("PUBLISH_OUTCOME") == "success"
 
-          if prepare_ok and apply_ok and (not changed or publish_outcome == "success"):
-              status = "applied" if changed else "unchanged"
+          batch_res_path = Path("/tmp/batch_result.json")
+          batch_items_path = Path("/tmp/batch_items.json")
+
+          if prepare_ok and apply_ok and publish_ok and batch_res_path.is_file():
+              batch_res = json.loads(batch_res_path.read_text(encoding="utf-8"))
+              results = list(batch_res.get("results") or [])
           else:
-              status = "failed"
-              if not error_text:
-                  error_text = "Workflow failed while applying the translation. Check the GitHub Actions run log."
+              fallback_err = error_text[:500] or "Workflow failed while applying the translation batch."
+              results = []
+              if batch_items_path.is_file():
+                  items = json.loads(batch_items_path.read_text(encoding="utf-8")).get("items") or []
+                  for item in items:
+                      sid = str(item.get("suggestion_id", "")).strip()
+                      if sid:
+                          results.append({"suggestion_id": sid, "status": "failed", "error": fallback_err})
 
           pr_number_raw = os.environ.get("PUBLISHED_PR_NUMBER") or os.environ.get("OPEN_PR_NUMBER") or ""
           pr_url = os.environ.get("PUBLISHED_PR_URL") or os.environ.get("OPEN_PR_URL") or ""
 
           payload = {
-              "suggestion_id": os.environ.get("I18N_SUGGESTION_ID", ""),
               "locale": os.environ.get("I18N_LOCALE", ""),
-              "status": status,
               "pr_number": int(pr_number_raw) if pr_number_raw.isdigit() else None,
               "pr_url": pr_url or None,
               "commit_sha": os.environ.get("COMMIT_SHA") or None,
-              "error": error_text[:500] if status == "failed" else None,
               "run_url": os.environ.get("RUN_URL", ""),
+              "results": results,
           }
           Path("/tmp/callback_payload.json").write_text(
               json.dumps(payload, ensure_ascii=False) + "\n",
@@ -202,11 +238,13 @@ jobs:
           )
           PY
           python3 .github/scripts/discord_i18n.py sign-post \
-            --url "${WORKER_URL%/}/internal/apply-result" \
+            --url "${WORKER_URL%/}/internal/apply-batch-result" \
             --payload-file /tmp/callback_payload.json
 
   sync-catalog:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && (github.event.inputs.action == '' || github.event.inputs.action == 'sync'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
