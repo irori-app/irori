@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Afbeeldingen toegevoegd aan {filled} games · {missed} zonder resultaat.",
   "settings.art_backlog.stopped_none": "Gestopt · Geen afbeeldingen toegevoegd.",
   "settings.art_backlog.stopped_one": "Gestopt · Afbeeldingen toegevoegd aan 1 van {total} gecontroleerde.",
-  "settings.art_backlog.stopped_other": "Gestopt · Afbeeldingen toegevoegd aan {filled} van {total} gecontroleerde."
+  "settings.art_backlog.stopped_other": "Gestopt · Afbeeldingen toegevoegd aan {filled} van {total} gecontroleerde.",
+  "settings.field.physical_media_logos.label": "Cartridge- en schijfafbeelding",
+  "settings.field.physical_media_logos.tip": "Toont de cartridge of schijf achter het logo op spelpagina’s en in Big Picture. Gebruikt de LaunchBox-spellijst wanneer ingeschakeld (oudere lijsten moeten eenmaal worden bijgewerkt).",
+  "settings.launchbox.update": "Bijwerken",
+  "settings.launchbox.physical_update_hint": "Werk de spellijst eenmaal bij om cartridge- en schijfafbeeldingen toe te voegen.",
+  "settings.art.media_cartridge": "Cartridge",
+  "settings.art.media_disc": "Schijf",
+  "settings.art.media_either": "Cartridge of schijf",
+  "settings.art.media_hint": "Transparante PNG of WebP die achter het spellogo wordt getoond.",
+  "settings.art.media_hidden": "Verborgen",
+  "settings.art.media_paste_url": "URL plakken",
+  "settings.art.media_hide": "Verbergen",
+  "settings.art.media_use_launchbox": "LaunchBox gebruiken",
+  "settings.art.media_apply": "Toepassen",
+  "settings.art.media_needs_alpha": "Heeft een transparante achtergrond nodig.",
+  "settings.art.media_not_cutout": "Kies een transparante PNG- of WebP-afbeelding."
 }

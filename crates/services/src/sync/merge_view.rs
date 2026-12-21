@@ -289,6 +289,7 @@ pub fn shared_overrides(o: &GameOverrides) -> Option<GameOverrides> {
         art_wide: web(&o.art_wide),
         art_background: web(&o.art_background),
         art_logo: web(&o.art_logo),
+        art_media: web(&o.art_media),
         art_icon: web(&o.art_icon),
         cleared_art: o.cleared_art.clone(),
         game_modes: o.game_modes.clone(),
@@ -317,6 +318,7 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         art_wide: pick(shared.art_wide, &local.art_wide),
         art_background: pick(shared.art_background, &local.art_background),
         art_logo: pick(shared.art_logo, &local.art_logo),
+        art_media: pick(shared.art_media, &local.art_media),
         art_icon: pick(shared.art_icon, &local.art_icon),
         cleared_art: shared.cleared_art,
         game_modes: shared.game_modes,
@@ -326,5 +328,31 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         developer: shared.developer,
         publisher: shared.publisher,
         genres: shared.genres,
+    }
+}
+
+#[cfg(test)]
+mod art_media_sync_tests {
+    use super::*;
+
+    #[test]
+    fn art_media_syncs_web_urls_and_preserves_local_files() {
+        let web_override = GameOverrides {
+            art_media: Some("https://example.org/cart.png".into()),
+            ..Default::default()
+        };
+        let shared = shared_overrides(&web_override).unwrap();
+        assert_eq!(
+            shared.art_media.as_deref(),
+            Some("https://example.org/cart.png")
+        );
+
+        let local_override = GameOverrides {
+            art_media: Some("/home/user/cart.png".into()),
+            ..Default::default()
+        };
+        assert!(shared_overrides(&local_override).is_none());
+        let merged = with_local_art(GameOverrides::default(), &local_override);
+        assert_eq!(merged.art_media.as_deref(), Some("/home/user/cart.png"));
     }
 }

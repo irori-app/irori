@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Artes adicionadas a {filled} jogos · {missed} sem correspondência.",
   "settings.art_backlog.stopped_none": "Interrompido · Nenhuma arte adicionada.",
   "settings.art_backlog.stopped_one": "Interrompido · Artes adicionadas a 1 de {total} verificados.",
-  "settings.art_backlog.stopped_other": "Interrompido · Artes adicionadas a {filled} de {total} verificados."
+  "settings.art_backlog.stopped_other": "Interrompido · Artes adicionadas a {filled} de {total} verificados.",
+  "settings.field.physical_media_logos.label": "Arte de cartucho e disco",
+  "settings.field.physical_media_logos.tip": "Mostra o cartucho ou disco atrás do logo na página do jogo e no Big Picture. Usa a lista do LaunchBox quando ativa (listas antigas precisam de uma atualização).",
+  "settings.launchbox.update": "Atualizar",
+  "settings.launchbox.physical_update_hint": "Atualize a lista de jogos uma vez para incluir arte de cartucho e disco.",
+  "settings.art.media_cartridge": "Cartucho",
+  "settings.art.media_disc": "Disco",
+  "settings.art.media_either": "Cartucho ou disco",
+  "settings.art.media_hint": "PNG ou WebP transparente exibido atrás do logo do jogo.",
+  "settings.art.media_hidden": "Oculto",
+  "settings.art.media_paste_url": "Colar URL",
+  "settings.art.media_hide": "Ocultar",
+  "settings.art.media_use_launchbox": "Usar LaunchBox",
+  "settings.art.media_apply": "Aplicar",
+  "settings.art.media_needs_alpha": "Precisa ter fundo transparente.",
+  "settings.art.media_not_cutout": "Escolha uma imagem PNG ou WebP transparente."
 }

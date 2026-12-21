@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Artwork added to {filled} games · {missed} had no match.",
   "settings.art_backlog.stopped_none": "Stopped · No artwork added.",
   "settings.art_backlog.stopped_one": "Stopped · Artwork added to 1 of {total} checked.",
-  "settings.art_backlog.stopped_other": "Stopped · Artwork added to {filled} of {total} checked."
+  "settings.art_backlog.stopped_other": "Stopped · Artwork added to {filled} of {total} checked.",
+  "settings.field.physical_media_logos.label": "Cartridge and disc art",
+  "settings.field.physical_media_logos.tip": "Shows a game’s cartridge or disc behind its logo on Game pages and Big Picture. Uses the LaunchBox game list when enabled (older lists need one update).",
+  "settings.launchbox.update": "Update",
+  "settings.launchbox.physical_update_hint": "Update the game list once to add cartridge and disc art.",
+  "settings.art.media_cartridge": "Cartridge",
+  "settings.art.media_disc": "Disc",
+  "settings.art.media_either": "Cartridge or disc",
+  "settings.art.media_hint": "Transparent PNG or WebP shown behind the game’s logo.",
+  "settings.art.media_hidden": "Hidden",
+  "settings.art.media_paste_url": "Paste URL",
+  "settings.art.media_hide": "Hide",
+  "settings.art.media_use_launchbox": "Use LaunchBox",
+  "settings.art.media_apply": "Apply",
+  "settings.art.media_needs_alpha": "Needs a transparent background.",
+  "settings.art.media_not_cutout": "Choose a transparent PNG or WebP image."
 }

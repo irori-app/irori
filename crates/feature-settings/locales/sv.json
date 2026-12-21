@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Bilder tillagda för {filled} spel · {missed} utan träff.",
   "settings.art_backlog.stopped_none": "Stoppad · Inga bilder tillagda.",
   "settings.art_backlog.stopped_one": "Stoppad · Bilder tillagda för 1 av {total} kontrollerade.",
-  "settings.art_backlog.stopped_other": "Stoppad · Bilder tillagda för {filled} av {total} kontrollerade."
+  "settings.art_backlog.stopped_other": "Stoppad · Bilder tillagda för {filled} av {total} kontrollerade.",
+  "settings.field.physical_media_logos.label": "Kassett- och skivbild",
+  "settings.field.physical_media_logos.tip": "Visar spelets kassett eller skiva bakom logotypen på spelsidor och i Big Picture. Använder LaunchBox-spellistan när den är aktiverad (äldre listor kräver en uppdatering).",
+  "settings.launchbox.update": "Uppdatera",
+  "settings.launchbox.physical_update_hint": "Uppdatera spellistan en gång för att lägga till kassett- och skivbilder.",
+  "settings.art.media_cartridge": "Kassett",
+  "settings.art.media_disc": "Skiva",
+  "settings.art.media_either": "Kassett eller skiva",
+  "settings.art.media_hint": "Transparent PNG eller WebP som visas bakom spelets logotyp.",
+  "settings.art.media_hidden": "Dold",
+  "settings.art.media_paste_url": "Klistra in URL",
+  "settings.art.media_hide": "Dölj",
+  "settings.art.media_use_launchbox": "Använd LaunchBox",
+  "settings.art.media_apply": "Använd",
+  "settings.art.media_needs_alpha": "Behöver en transparent bakgrund.",
+  "settings.art.media_not_cutout": "Välj en transparent PNG- eller WebP-bild."
 }

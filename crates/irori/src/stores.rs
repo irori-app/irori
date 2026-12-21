@@ -577,6 +577,10 @@ impl irori_settings::LaunchBoxStore for LaunchBoxStoreImpl {
         Box::pin(self.0.launchbox_stored())
     }
 
+    fn launchbox_has_physical_media(&self) -> irori_settings::BoxFuture<'_, bool> {
+        Box::pin(self.0.launchbox_has_physical_media())
+    }
+
     fn remove_launchbox(&self) -> irori_settings::BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(self.0.remove_launchbox())
     }

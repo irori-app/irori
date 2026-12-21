@@ -92,7 +92,65 @@ fn buckets_round_up() {
     assert_eq!(bucket(721), 960);
     assert_eq!(bucket(960), 960);
     assert_eq!(bucket(961), 1280);
-    assert_eq!(bucket(5000), 1920);
+    assert_eq!(bucket(1921), 2560);
+    assert_eq!(bucket(2561), 3840);
+    assert_eq!(bucket(5000), 3840);
+}
+
+#[test]
+fn hero_passthrough_measurement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("hero-3840x1240.jpg");
+    // Synthesize a realistic 3840x1240 hero JPEG (~800-1200 KiB, typical Steam library_hero_2x).
+    let img = image::RgbImage::from_fn(3840, 1240, |x, y| {
+        let bx = (x / 16) as u8;
+        let by = (y / 16) as u8;
+        let fine = (((x / 3) ^ (y / 3)) & 0x1f) as u8;
+        let r = bx.wrapping_mul(5).wrapping_add(fine);
+        let g = by.wrapping_mul(7).wrapping_add(fine);
+        let b = bx.wrapping_add(by).wrapping_mul(3).wrapping_add(fine);
+        image::Rgb([r, g, b])
+    });
+    {
+        let file = std::io::BufWriter::new(std::fs::File::create(&src).unwrap());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 88)
+            .encode_image(&img)
+            .unwrap();
+    }
+    let src_bytes = std::fs::metadata(&src).unwrap().len();
+    let req_width = bucket(3345);
+    let out = tmp.path().join(format!("hero-{req_width}.jpg"));
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let start = Instant::now();
+    rt.block_on(produce_from_source(
+        src.clone(),
+        req_width,
+        false,
+        out.clone(),
+    ))
+    .unwrap();
+    let elapsed = start.elapsed();
+    let (out_w, out_h) = image::image_dimensions(&out).unwrap();
+    let out_bytes = std::fs::metadata(&out).unwrap().len();
+    #[cfg(unix)]
+    let same_inode = {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(&src).unwrap().ino() == std::fs::metadata(&out).unwrap().ino()
+    };
+    #[cfg(not(unix))]
+    let same_inode = false;
+    println!(
+        "BENCH_HERO src_bytes={src_bytes} req_bucket={req_width} out_dims={out_w}x{out_h} out_bytes={out_bytes} same_inode={same_inode} wall_ms={:.2}",
+        elapsed.as_secs_f64() * 1000.0
+    );
+    assert_eq!(req_width, 3840);
+    assert_eq!((out_w, out_h), (3840, 1240));
+    assert_eq!(out_bytes, src_bytes);
+    #[cfg(unix)]
+    assert!(
+        same_inode,
+        "expected zero-copy hard_link passthrough on same filesystem"
+    );
 }
 
 #[test]

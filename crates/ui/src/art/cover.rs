@@ -27,7 +27,7 @@ use crate::state::backend;
 /// (`height / width`) fills a `box_w × box_h` container under `ObjectFit::Cover`
 /// without upscaling either axis, clamped to the largest supported bucket.
 pub(crate) fn cover_required_width(box_w: u32, box_h: u32, aspect: f32) -> u32 {
-    let max_bucket = *BUCKETS.last().unwrap_or(&1920);
+    let max_bucket = *BUCKETS.last().unwrap_or(&3840);
     if !aspect.is_finite() || aspect <= 0.0 || box_h == 0 {
         return box_w.min(max_bucket);
     }
@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(cover_required_width(240, 160, f32::NAN), 240);
         assert_eq!(cover_required_width(240, 160, f32::INFINITY), 240);
         assert_eq!(cover_required_width(240, 0, hero_aspect), 240);
-        assert_eq!(cover_required_width(240, 160, 0.0001), 1920);
+        assert_eq!(cover_required_width(240, 160, 0.0001), 3840);
     }
 
     #[test]

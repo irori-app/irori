@@ -30,6 +30,7 @@ pub(crate) fn should_show_row(enabled: bool, stored: Option<Option<u64>>) -> boo
 pub(crate) struct LaunchBoxPanel {
     store: Arc<dyn LaunchBoxStore>,
     stored: Option<Option<u64>>,
+    has_physical_media: bool,
     removing: bool,
     downloading: bool,
     _subscriptions: Vec<Subscription>,
@@ -42,6 +43,7 @@ impl LaunchBoxPanel {
         let mut this = Self {
             store,
             stored: None,
+            has_physical_media: false,
             removing: false,
             downloading: false,
             _subscriptions: vec![
@@ -59,16 +61,24 @@ impl LaunchBoxPanel {
 
     fn measure(&mut self, cx: &mut Context<Self>) {
         let store = self.store.clone();
-        let task =
-            irori_ui::state::run_infallible(cx, async move { store.launchbox_stored().await });
+        let task = irori_ui::state::run_infallible(cx, async move {
+            let stored = store.launchbox_stored().await;
+            let has_physical = if stored.is_some() {
+                store.launchbox_has_physical_media().await
+            } else {
+                false
+            };
+            (stored, has_physical)
+        });
         cx.spawn(async move |this, cx| {
-            let stored = task.await;
+            let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                let measured = stored.flatten();
-                if measured.is_some() {
+                let (measured, has_physical) = result.unwrap_or((None, false));
+                if measured.is_some() && (has_physical || this.stored.is_none()) {
                     this.downloading = false;
                 }
                 this.stored = Some(measured);
+                this.has_physical_media = has_physical;
                 cx.notify();
             });
         })
@@ -121,7 +131,11 @@ impl LaunchBoxPanel {
 
 impl Render for LaunchBoxPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (on, c) = (models(cx).settings.read(cx).app.launchbox, UiColors::of(cx));
+        let (on, physical_on) = {
+            let app = &models(cx).settings.read(cx).app;
+            (app.launchbox, app.physical_media_logos)
+        };
+        let c = UiColors::of(cx);
         let box_panel = surface_inset(cx)
             .flex()
             .flex_col()
@@ -132,6 +146,8 @@ impl Render for LaunchBoxPanel {
         let Some(stored) = self.stored else {
             return box_panel.child(muted(t("settings.launchbox.looking"), cx));
         };
+        let needs_physical_update =
+            on && physical_on && stored.is_some() && !self.has_physical_media;
         let (badge, text) = match stored {
             Some(size) => {
                 let sz = format_bytes(size);
@@ -175,6 +191,26 @@ impl Render for LaunchBoxPanel {
                                 })),
                         )
                     })
+                    .when(needs_physical_update, |row| {
+                        row.child(
+                            Button::new("launchbox-update-physical")
+                                .primary()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::RefreshCw)
+                                .label(t("settings.launchbox.update"))
+                                .loading(self.downloading)
+                                .disabled(self.downloading)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.downloading {
+                                        return;
+                                    }
+                                    this.downloading = true;
+                                    cx.notify();
+                                    irori_ui::hooks::download_launchbox(window, cx);
+                                })),
+                        )
+                    })
                     .when_some(stored.filter(|_| !on), |row, size| {
                         row.child(
                             Button::new("launchbox-remove")
@@ -192,6 +228,14 @@ impl Render for LaunchBoxPanel {
                         )
                     }),
             )
+            .when(needs_physical_update, |body| {
+                body.child(
+                    div()
+                        .text_xs()
+                        .text_color(c.muted)
+                        .child(t("settings.launchbox.physical_update_hint")),
+                )
+            })
             .when(!on && stored.is_some(), |body| {
                 body.child(
                     div()

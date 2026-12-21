@@ -28,6 +28,7 @@ mod details;
 mod mame;
 mod matching;
 mod parse;
+mod physical;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -43,6 +44,10 @@ use tokio::io::AsyncWriteExt as _;
 pub use details::{LaunchBoxDetails, fill_extra};
 pub use mame::{MameName, MameNames};
 pub use matching::{Lookup, best, rank, wanted_regions};
+pub use physical::{
+    MAX_RANKED_PHYSICAL, PhysicalArt, PhysicalKind, PhysicalMedium, medium_for_system,
+    physical_kinds_for_platform, rank_physical,
+};
 
 /// LaunchBox's whole database, the file it offers other programs.
 pub const METADATA_URL: &str = "https://gamesdb.launchbox-app.com/Metadata.zip";
@@ -111,6 +116,10 @@ pub struct LaunchBoxGame {
     /// Preferred `Fanart - Background` file name on LaunchBox's image server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fanart: Option<String>,
+    /// Candidate transparent physical-media cutouts (`Cart - Front`,
+    /// `Cart - 3D`, or `Disc`) matching the platform's medium.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<PhysicalArt>,
 }
 
 impl LaunchBoxGame {
@@ -157,6 +166,12 @@ pub struct IndexState {
     pub table: String,
     /// The machine list's ETag ([`MAME_DAT_URL`]).
     pub dat_etag: Option<String>,
+    /// True when the stored index includes physical media (`Cart - Front`,
+    /// `Cart - 3D`, `Disc`) entries. Kept as a flag instead of bumping
+    /// [`FORMAT`] so users with physical media off never suffer a forced
+    /// redownload.
+    #[serde(default)]
+    pub physical_media: bool,
 }
 
 impl IndexState {
@@ -307,7 +322,12 @@ impl Index {
             return Ok(Refreshed::NotDue);
         }
         // Another caller brought it up to date while this one waited.
-        if force && state.has_index() && state.table == table && state.updated_at > asked {
+        if force
+            && state.has_index()
+            && state.table == table
+            && state.physical_media
+            && state.updated_at > asked
+        {
             return Ok(Refreshed::Unchanged);
         }
 
@@ -318,7 +338,7 @@ impl Index {
         self.save_state(&next).await?;
 
         let mut request = irori_core::http::download_client().get(&self.url);
-        if state.has_index() && state.table == table {
+        if state.has_index() && state.table == table && (!force || state.physical_media) {
             if let Some(etag) = &state.etag {
                 request = request.header(reqwest::header::IF_NONE_MATCH, etag);
             }
@@ -405,6 +425,7 @@ impl Index {
         next.last_modified = last_modified;
         next.systems = systems;
         next.table = table;
+        next.physical_media = true;
         self.refresh_dat(&mut next).await;
         self.save_state(&next).await?;
         Ok(Refreshed::Updated { games })

@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Obrázky přidány k {filled} hrám · {missed} bez shody.",
   "settings.art_backlog.stopped_none": "Zastaveno · Žádné obrázky nepřidány.",
   "settings.art_backlog.stopped_one": "Zastaveno · Obrázky přidány k 1 z {total} zkontrolovaných.",
-  "settings.art_backlog.stopped_other": "Zastaveno · Obrázky přidány k {filled} z {total} zkontrolovaných."
+  "settings.art_backlog.stopped_other": "Zastaveno · Obrázky přidány k {filled} z {total} zkontrolovaných.",
+  "settings.field.physical_media_logos.label": "Grafika kazety a disku",
+  "settings.field.physical_media_logos.tip": "Zobrazuje kazetu nebo disk za logem na stránkách her a v Big Picture. Používá seznam her LaunchBox, pokud je zapnutý (starší seznamy vyžadují jednu aktualizaci).",
+  "settings.launchbox.update": "Aktualizovat",
+  "settings.launchbox.physical_update_hint": "Aktualizujte seznam her jednou pro přidání grafiky kazet a disků.",
+  "settings.art.media_cartridge": "Kazeta",
+  "settings.art.media_disc": "Disk",
+  "settings.art.media_either": "Kazeta nebo disk",
+  "settings.art.media_hint": "Průhledný obrázek PNG nebo WebP zobrazený za logem hry.",
+  "settings.art.media_hidden": "Skryto",
+  "settings.art.media_paste_url": "Vložit URL",
+  "settings.art.media_hide": "Skrýt",
+  "settings.art.media_use_launchbox": "Použít LaunchBox",
+  "settings.art.media_apply": "Použít",
+  "settings.art.media_needs_alpha": "Vyžaduje průhledné pozadí.",
+  "settings.art.media_not_cutout": "Vyberte průhledný obrázek PNG nebo WebP."
 }

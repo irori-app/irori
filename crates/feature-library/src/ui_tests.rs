@@ -1921,6 +1921,7 @@ fn a_roms_cover_picker_opens_on_its_launchbox_boxes(cx: &mut TestAppContext) {
                 boxes: vec![art("us.jpg", "North America"), art("eu.jpg", "Europe")],
                 logo: None,
                 fanart: None,
+                media: Vec::new(),
             }],
         },
     )
@@ -5743,6 +5744,7 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
                     }],
                     logo: None,
                     fanart: None,
+                    media: Vec::new(),
                 },
                 LaunchBoxGame {
                     id: 11,
@@ -5755,6 +5757,7 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
                     }],
                     logo: None,
                     fanart: None,
+                    media: Vec::new(),
                 },
             ],
         },

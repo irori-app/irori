@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Grafiken zu {filled} Spielen hinzugefügt · {missed} ohne Treffer.",
   "settings.art_backlog.stopped_none": "Gestoppt · Keine Grafiken hinzugefügt.",
   "settings.art_backlog.stopped_one": "Gestoppt · Grafiken zu 1 von {total} geprüften hinzugefügt.",
-  "settings.art_backlog.stopped_other": "Gestoppt · Grafiken zu {filled} von {total} geprüften hinzugefügt."
+  "settings.art_backlog.stopped_other": "Gestoppt · Grafiken zu {filled} von {total} geprüften hinzugefügt.",
+  "settings.field.physical_media_logos.label": "Modul- und Disc-Grafik",
+  "settings.field.physical_media_logos.tip": "Zeigt das Modul oder die Disc hinter dem Logo auf Spieleseiten und in Big Picture an. Nutzt bei Aktivierung die LaunchBox-Spieleliste (ältere Listen erfordern eine Aktualisierung).",
+  "settings.launchbox.update": "Aktualisieren",
+  "settings.launchbox.physical_update_hint": "Aktualisiere die Spieleliste einmal, um Modul- und Disc-Grafiken hinzuzufügen.",
+  "settings.art.media_cartridge": "Modul",
+  "settings.art.media_disc": "Disc",
+  "settings.art.media_either": "Modul oder Disc",
+  "settings.art.media_hint": "Transparentes PNG oder WebP, das hinter dem Spiellogo angezeigt wird.",
+  "settings.art.media_hidden": "Ausgeblendet",
+  "settings.art.media_paste_url": "URL einfügen",
+  "settings.art.media_hide": "Ausblenden",
+  "settings.art.media_use_launchbox": "LaunchBox verwenden",
+  "settings.art.media_apply": "Übernehmen",
+  "settings.art.media_needs_alpha": "Benötigt einen transparenten Hintergrund.",
+  "settings.art.media_not_cutout": "Wähle ein transparentes PNG- oder WebP-Bild."
 }

@@ -37,18 +37,24 @@ use tokio::sync::Semaphore;
 mod cache;
 mod cover;
 mod notify;
+mod physical;
 use cache::BurstGuard;
 pub use cache::{
     DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES, GRID_IMAGE_BUDGET_BYTES,
     LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
+use irori_services::art_cache::encode::{resize, try_passthrough};
 pub(crate) use notify::{NOTIFICATION_FIT_SIZE, notification_thumb};
+pub use physical::{
+    physical_art_for_game, physical_art_img, validate_and_trim_cutout,
+    validate_manual_physical_source,
+};
 
 use crate::state::backend;
 
 /// Thumbnail widths in physical pixels. Requests round up to the next bucket so
 /// small window resizes reuse files.
-const BUCKETS: [u32; 8] = [160, 240, 320, 480, 720, 960, 1280, 1920];
+const BUCKETS: [u32; 10] = [160, 240, 320, 480, 720, 960, 1280, 1920, 2560, 3840];
 /// Concurrent art downloads.
 const MAX_DOWNLOADS: usize = 12;
 /// Width of blurred backdrops in physical pixels.
@@ -66,8 +72,6 @@ const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
 /// simultaneous thumbnails do not trigger dozens of full view redraws.
 const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(24);
-/// Maximum file size eligible for zero-decode thumbnail passthrough.
-const MAX_PASSTHROUGH_BYTES: u64 = 512 * 1024;
 /// Concurrent decodes. A full-size store image decodes to tens of MiB, so this
 /// bounds peak memory (results are cached on disk; this only paces first loads).
 const MAX_DECODES: usize = 2;
@@ -146,6 +150,9 @@ pub struct ArtStore {
     cover_pending: HashSet<(SharedString, bool)>,
     cover_failed: HashSet<(SharedString, bool)>,
     cover_stood_in: HashSet<(SharedString, bool)>,
+    physical_ready: HashMap<(SharedString, u32), Arc<Path>>,
+    physical_pending: HashSet<(SharedString, u32)>,
+    physical_rejected: HashSet<(SharedString, u32)>,
     /// When thumbnails produced in this session became ready (art already on
     /// disk is not listed: it shows at once and needs no fade).
     arrived: HashMap<ArtKey, Instant>,
@@ -216,6 +223,9 @@ pub(crate) fn install(cx: &mut App) {
         cover_pending: HashSet::new(),
         cover_failed: HashSet::new(),
         cover_stood_in: HashSet::new(),
+        physical_ready: HashMap::new(),
+        physical_pending: HashSet::new(),
+        physical_rejected: HashSet::new(),
         arrived: HashMap::new(),
         ambient: HashMap::new(),
         aspects: HashMap::new(),
@@ -236,7 +246,7 @@ fn bucket(width: u32) -> u32 {
         .iter()
         .copied()
         .find(|b| *b >= width)
-        .unwrap_or(*BUCKETS.last().unwrap_or(&1920))
+        .unwrap_or(*BUCKETS.last().unwrap_or(&3840))
 }
 
 fn digest(url: &str) -> String {
@@ -320,6 +330,7 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
         }
         files.push(thumb);
         files.push(thumb_path(url, width, true));
+        files.push(physical::physical_thumb_path(url, width));
     }
     files
 }
@@ -347,6 +358,10 @@ impl ArtStore {
         self.cover_failed.shrink_to_fit();
         self.cover_stood_in.clear();
         self.cover_stood_in.shrink_to_fit();
+        self.physical_ready.clear();
+        self.physical_ready.shrink_to_fit();
+        self.physical_rejected.clear();
+        self.physical_rejected.shrink_to_fit();
         self.arrived.clear();
         self.arrived.shrink_to_fit();
         self.ambient.clear();
@@ -601,6 +616,8 @@ impl ArtStore {
                 store.failed.retain(|k| !known(&k.url));
                 store.cover_failed.retain(|k| !known(&k.0));
                 store.cover_stood_in.retain(|k| !known(&k.0));
+                store.physical_ready.retain(|k, _| !known(&k.0));
+                store.physical_rejected.retain(|k| !known(&k.0));
                 store.ambient.retain(|k, _| !known(&k.url));
                 store.aspects.retain(|k, _| !known(k));
                 store.shown.retain(|k, _| !known(k));
@@ -614,10 +631,14 @@ impl ArtStore {
     pub fn retry_failed(&mut self, cx: &mut Context<Self>) {
         let before = self.ambient.len();
         self.ambient.retain(|_, a| a.is_some());
-        if !self.failed.is_empty() || !self.cover_failed.is_empty() || self.ambient.len() != before
+        if !self.failed.is_empty()
+            || !self.cover_failed.is_empty()
+            || !self.physical_rejected.is_empty()
+            || self.ambient.len() != before
         {
             self.failed.clear();
             self.cover_failed.clear();
+            self.physical_rejected.clear();
             cx.notify();
         }
     }
@@ -630,6 +651,8 @@ impl ArtStore {
         self.stood_in.clear();
         self.cover_failed.clear();
         self.cover_stood_in.clear();
+        self.physical_ready.clear();
+        self.physical_rejected.clear();
         self.arrived.clear();
         self.ambient.clear();
         self.aspects.clear();
@@ -799,45 +822,6 @@ async fn produce_ambient(
     irori_core::task::spawn_blocking(move || write_ambient(&source, blur, &image, &rgb)).await?
 }
 
-/// Fast path for thumbnails that already match the target format and width:
-/// checks only the file size and image header (no pixel decode), then
-/// atomically copies `source` to `out`.
-fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<bool> {
-    let Ok(meta) = std::fs::metadata(source) else {
-        return Ok(false);
-    };
-    if meta.len() == 0 || meta.len() > MAX_PASSTHROUGH_BYTES {
-        return Ok(false);
-    }
-    let Ok(reader) = image::ImageReader::open(source) else {
-        return Ok(false);
-    };
-    let Ok(reader) = reader.with_guessed_format() else {
-        return Ok(false);
-    };
-    let expected = if keep_alpha {
-        image::ImageFormat::Png
-    } else {
-        image::ImageFormat::Jpeg
-    };
-    if reader.format() != Some(expected) {
-        return Ok(false);
-    }
-    let Ok((src_w, src_h)) = reader.into_dimensions() else {
-        return Ok(false);
-    };
-    if src_w == 0 || src_h == 0 || src_w > width || src_h > max_thumb_height(width) {
-        return Ok(false);
-    }
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = out.with_extension("tmp");
-    std::fs::copy(source, &tmp)?;
-    std::fs::rename(&tmp, out)?;
-    Ok(true)
-}
-
 fn write_ambient(
     source: &Path,
     blur: AmbientBlur,
@@ -950,33 +934,6 @@ pub fn dominant_color(img: &image::RgbImage) -> [u8; 3] {
             total.map(|c| to_u8(c / n))
         }
     }
-}
-
-fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<()> {
-    let img = image::ImageReader::open(source)?
-        .with_guessed_format()?
-        .decode()
-        .with_context(|| format!("decoding {}", source.display()))?;
-    let max_height = max_thumb_height(width);
-    let img = if img.width() > width || img.height() > max_height {
-        img.resize(width, max_height, image::imageops::FilterType::CatmullRom)
-    } else {
-        img
-    };
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = out.with_extension("tmp");
-    if keep_alpha {
-        img.save_with_format(&tmp, image::ImageFormat::Png)?;
-    } else {
-        let rgb = img.into_rgb8();
-        let file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(file, 86);
-        enc.encode_image(&rgb)?;
-    }
-    std::fs::rename(&tmp, out)?;
-    Ok(())
 }
 
 /// Evict an `ImageSource::Image` asset from both the GPU sprite atlas (when a

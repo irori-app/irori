@@ -189,6 +189,45 @@ fn art_icon_override_changes_display_and_round_trips() {
 }
 
 #[test]
+fn art_media_override_changes_display_and_round_trips() {
+    let mut game = GameInfo {
+        art_media: vec!["https://images.launchbox-app.com/cart.png".into()],
+        ..Default::default()
+    };
+    let hide = GameOverrides {
+        art_media: Some(String::new()),
+        ..Default::default()
+    };
+    assert!(!hide.is_empty());
+    assert!(hide.would_change_display(&game));
+    game.art_media.clear();
+    assert!(!hide.would_change_display(&game));
+
+    let custom = GameOverrides {
+        art_media: Some("https://example.org/custom-cart.png".into()),
+        ..Default::default()
+    };
+    assert!(custom.would_change_display(&game));
+    game.art_media = vec!["https://example.org/custom-cart.png".into()];
+    assert!(!custom.would_change_display(&game));
+
+    let json = serde_json::to_string(&custom).unwrap();
+    let back: GameOverrides = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, custom);
+    assert!(
+        !serde_json::to_string(&GameOverrides::default())
+            .unwrap()
+            .contains("art_media")
+    );
+
+    let info_json = serde_json::to_string(&game).unwrap();
+    let info_back: GameInfo = serde_json::from_str(&info_json).unwrap();
+    assert_eq!(info_back.art_media, game.art_media);
+    let legacy_info: GameInfo = serde_json::from_str("{}").unwrap();
+    assert!(legacy_info.art_media.is_empty());
+}
+
+#[test]
 fn achievement_metadata_defaults_and_round_trips() {
     let legacy: Achievement = serde_json::from_str(r#"{"id":"1","name":"First"}"#).unwrap();
     assert_eq!(legacy.kind, None);

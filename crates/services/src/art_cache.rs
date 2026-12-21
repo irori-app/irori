@@ -18,6 +18,9 @@ use std::time::{Duration, Instant, SystemTime};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
+pub mod encode;
+pub mod physical;
+
 use crate::Backend;
 
 /// How often the cache is measured and trimmed.

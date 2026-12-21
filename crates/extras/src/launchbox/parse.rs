@@ -18,7 +18,8 @@ use quick_xml::events::Event;
 
 use irori_core::{GameMode, game_mode};
 
-use super::{BoxArt, LaunchBoxDetails, LaunchBoxGame, SystemIndex};
+use super::physical::{may_have_alpha, push_physical_image};
+use super::{BoxArt, LaunchBoxDetails, LaunchBoxGame, PhysicalArt, PhysicalKind, SystemIndex};
 
 /// The longest field value kept; longer names and file names are dropped.
 pub(super) const MAX_FIELD: usize = 512;
@@ -38,6 +39,8 @@ const MAX_BOXES_PER_GAME: usize = 64;
 const MAX_SCREENSHOTS_PER_GAME: usize = 12;
 /// The most fanarts or logos kept per game.
 const MAX_ART_PER_GAME: usize = 8;
+/// The most physical media cutouts kept across all games.
+const MAX_MEDIA: usize = 1_500_000;
 /// The longest run of bytes without a `<`: one text node (an `Overview`) is
 /// a few kilobytes; a file with a longer one is not LaunchBox's.
 pub(crate) const MAX_TEXT_RUN: usize = 1 << 20;
@@ -90,6 +93,7 @@ enum Kind {
 /// A game kept while reading.
 struct Kept {
     system: usize,
+    platform: String,
     game: LaunchBoxGame,
     details: LaunchBoxDetails,
 }
@@ -406,9 +410,11 @@ struct Accumulator {
     games: HashMap<u32, Kept>,
     elsewhere: HashSet<u32>,
     early_boxes: Vec<(u32, BoxArt)>,
+    early_media: Vec<(u32, PhysicalArt)>,
     early_extra_images: Vec<(u32, ExtraImageKind, String)>,
     early_names: Vec<(u32, String)>,
     boxes: usize,
+    media: usize,
     extra_images: usize,
 }
 
@@ -453,6 +459,7 @@ impl Accumulator {
                     id,
                     Kept {
                         system,
+                        platform: record.platform,
                         game: LaunchBoxGame {
                             id,
                             name: record.name,
@@ -460,6 +467,7 @@ impl Accumulator {
                             boxes: Vec::new(),
                             logo: None,
                             fanart: None,
+                            media: Vec::new(),
                         },
                         details,
                     },
@@ -500,7 +508,26 @@ impl Accumulator {
             SHOT_GAMEPLAY | SHOT_TITLE => {
                 self.record_extra_image(id, ExtraImageKind::Screenshot, record.file)
             }
-            _ => {}
+            other => {
+                if let Some(kind) = PhysicalKind::from_xml(other)
+                    && may_have_alpha(&record.file)
+                    && self.media < MAX_MEDIA
+                {
+                    let art = PhysicalArt {
+                        file: record.file,
+                        region: Some(record.region).filter(|r| !r.is_empty()),
+                        kind,
+                    };
+                    if let Some(kept) = self.games.get_mut(&id) {
+                        if push_physical_image(&kept.platform, &mut kept.game.media, art) {
+                            self.media += 1;
+                        }
+                    } else {
+                        self.early_media.push((id, art));
+                        self.media += 1;
+                    }
+                }
+            }
         }
     }
 
@@ -527,6 +554,11 @@ impl Accumulator {
                 && kept.game.boxes.len() < MAX_BOXES_PER_GAME
             {
                 kept.game.boxes.push(art);
+            }
+        }
+        for (id, art) in self.early_media {
+            if let Some(kept) = self.games.get_mut(&id) {
+                push_physical_image(&kept.platform, &mut kept.game.media, art);
             }
         }
         for (id, kind, file) in self.early_extra_images {

@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Обложки добавлены для {filled} игр · {missed} без совпадений.",
   "settings.art_backlog.stopped_none": "Остановлено · Обложки не добавлены.",
   "settings.art_backlog.stopped_one": "Остановлено · Обложки добавлены для 1 из {total} проверенных.",
-  "settings.art_backlog.stopped_other": "Остановлено · Обложки добавлены для {filled} из {total} проверенных."
+  "settings.art_backlog.stopped_other": "Остановлено · Обложки добавлены для {filled} из {total} проверенных.",
+  "settings.field.physical_media_logos.label": "Изображение картриджа и диска",
+  "settings.field.physical_media_logos.tip": "Показывает картридж или диск за логотипом на страницах игр и в Big Picture. Использует список игр LaunchBox, если он включён (старым спискам требуется одно обновление).",
+  "settings.launchbox.update": "Обновить",
+  "settings.launchbox.physical_update_hint": "Обновите список игр один раз, чтобы добавить изображения картриджей и дисков.",
+  "settings.art.media_cartridge": "Картридж",
+  "settings.art.media_disc": "Диск",
+  "settings.art.media_either": "Картридж или диск",
+  "settings.art.media_hint": "Прозрачный PNG или WebP, отображаемый за логотипом игры.",
+  "settings.art.media_hidden": "Скрыто",
+  "settings.art.media_paste_url": "Вставить URL",
+  "settings.art.media_hide": "Скрыть",
+  "settings.art.media_use_launchbox": "Использовать LaunchBox",
+  "settings.art.media_apply": "Применить",
+  "settings.art.media_needs_alpha": "Требуется прозрачный фон.",
+  "settings.art.media_not_cutout": "Выберите прозрачное изображение PNG или WebP."
 }

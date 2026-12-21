@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "已为 {filled} 款游戏添加图片 · {missed} 款无匹配。",
   "settings.art_backlog.stopped_none": "已停止 · 未添加图片。",
   "settings.art_backlog.stopped_one": "已停止 · 已检查 {total} 款，为 1 款添加图片。",
-  "settings.art_backlog.stopped_other": "已停止 · 已检查 {total} 款，为 {filled} 款添加图片。"
+  "settings.art_backlog.stopped_other": "已停止 · 已检查 {total} 款，为 {filled} 款添加图片。",
+  "settings.field.physical_media_logos.label": "卡带和光盘图样",
+  "settings.field.physical_media_logos.tip": "在游戏页面和 Big Picture 的徽标后显示游戏卡带或光盘。启用后使用 LaunchBox 游戏列表（旧列表需更新一次）。",
+  "settings.launchbox.update": "更新",
+  "settings.launchbox.physical_update_hint": "更新一次游戏列表即可添加卡带和光盘图样。",
+  "settings.art.media_cartridge": "卡带",
+  "settings.art.media_disc": "光盘",
+  "settings.art.media_either": "卡带或光盘",
+  "settings.art.media_hint": "显示在游戏徽标后的透明 PNG 或 WebP 图片。",
+  "settings.art.media_hidden": "已隐藏",
+  "settings.art.media_paste_url": "粘贴 URL",
+  "settings.art.media_hide": "隐藏",
+  "settings.art.media_use_launchbox": "使用 LaunchBox",
+  "settings.art.media_apply": "应用",
+  "settings.art.media_needs_alpha": "需要透明背景。",
+  "settings.art.media_not_cutout": "请选择透明的 PNG 或 WebP 图片。"
 }

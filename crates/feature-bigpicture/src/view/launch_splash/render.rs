@@ -17,7 +17,10 @@ use gpui_kit::{
     linear_color_stop, linear_gradient, point, px, relative, rems,
 };
 use irori_core::big_picture_prefs::LaunchSplashLayout;
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::art::physical_art_for_game;
+use irori_ui::components::{
+    LogoMediaHooks, art_img, art_img_cover, logo_with_media_custom, physical_width,
+};
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::{reduce_motion, visible_size};
@@ -114,7 +117,6 @@ impl BigPictureView {
             true,
         );
 
-        let logo_spot = splash.logo_spot.clone();
         let content = match layout {
             LaunchSplashLayout::Cinema => v_flex()
                 .absolute()
@@ -134,8 +136,7 @@ impl BigPictureView {
                 .child(title)
                 .child(div().mt(rems(1.375)).child(bar))
                 .child(div().mt(rems(1.0)).child(words)),
-        }
-        .on_children_prepainted(move |children, _, _| logo_spot.set(children.first().copied()));
+        };
 
         let root_spot = splash.root_spot.clone();
         let root = div()
@@ -211,21 +212,51 @@ impl BigPictureView {
             let id = ("bp-launch-splash-title", n);
             return (enter(title, id, motion::GLIDE, false), None);
         };
-        let logo = logo
-            .image_cache(&self.image_cache)
-            .h(rems(logo_h))
-            .max_w(rems(logo_max_w))
-            .object_fit(ObjectFit::Contain);
+        let centered = layout != LaunchSplashLayout::Cinema;
+        let media = physical_art_for_game(game, physical_width(rems(logo_h * 2.0), window), cx);
+        let spot = splash.logo_spot.clone();
         let gliding = (animate && splash.logo_from.is_some())
             .then(|| logo_url.and_then(|url| art_img(url, logo_px, true, cx)))
             .flatten()
             .map(|img| self.render_gliding_logo(splash, img));
+        let media_transform = gliding.is_some().then(|| {
+            let span = Span {
+                from: motion::GLIDE.to,
+                to: motion::UI_IN.to,
+            };
+            Box::new(move |el: AnyElement| {
+                div()
+                    .child(el)
+                    .with_animation(
+                        ("bp-launch-splash-media-in", n),
+                        Animation::new(motion::entry()),
+                        move |d, t| d.opacity(entry_at(t, span)),
+                    )
+                    .into_any_element()
+            }) as Box<dyn FnOnce(AnyElement) -> AnyElement>
+        });
+        let composite = logo_with_media_custom(
+            logo,
+            media,
+            logo_h,
+            logo_max_w,
+            centered,
+            Some(&self.image_cache),
+            LogoMediaHooks {
+                on_logo_bounds: Some(Box::new(move |bounds| spot.set(bounds))),
+                media_transform,
+            },
+        );
         if gliding.is_none() {
             let id = ("bp-launch-splash-logo", n);
-            return (enter(logo, id, motion::GLIDE, false), None);
+            return (
+                enter(div().child(composite), id, motion::GLIDE, false),
+                None,
+            );
         }
-        // The gliding copy draws the logo until it lands here.
-        let resting = logo
+        // The gliding copy draws the foreground logo until it lands here.
+        let resting = div()
+            .child(composite)
             .with_animation(
                 ("bp-launch-splash-logo-rest", n),
                 Animation::new(motion::entry()),
@@ -246,12 +277,13 @@ impl BigPictureView {
     ) -> AnyElement {
         let n = splash.number;
         let url = splash.game.hero_art();
-        // The page's backdrop asks for the hero art at this width, so the
+        // The page's backdrop asks for the hero art at this cover size, so the
         // splash reuses the copy already decoded for it.
-        let art_width = (f32::from(visible_size(window).width) * window.scale_factor())
-            .round()
-            .clamp(640.0, 3840.0) as u32;
-        let sharp = url.and_then(|url| art_img(url, art_width, false, cx));
+        let vis = visible_size(window);
+        let scale = window.scale_factor();
+        let art_width = (f32::from(vis.width) * scale).round().clamp(640.0, 3840.0) as u32;
+        let art_height = (f32::from(vis.height) * scale).round().clamp(360.0, 2160.0) as u32;
+        let sharp = url.and_then(|url| art_img_cover(url, art_width, art_height, false, cx));
         let blurred = url
             .filter(|_| animate)
             .and_then(|url| irori_ui::art::ambient(url, cx))

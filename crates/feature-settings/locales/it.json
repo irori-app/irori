@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "Grafiche aggiunte a {filled} giochi · {missed} senza corrispondenza.",
   "settings.art_backlog.stopped_none": "Interrotto · Nessuna grafica aggiunta.",
   "settings.art_backlog.stopped_one": "Interrotto · Grafiche aggiunte a 1 di {total} controllati.",
-  "settings.art_backlog.stopped_other": "Interrotto · Grafiche aggiunte a {filled} di {total} controllati."
+  "settings.art_backlog.stopped_other": "Interrotto · Grafiche aggiunte a {filled} di {total} controllati.",
+  "settings.field.physical_media_logos.label": "Grafica cartuccia e disco",
+  "settings.field.physical_media_logos.tip": "Mostra la cartuccia o il disco dietro il logo nelle pagine dei giochi e in Big Picture. Usa l’elenco di LaunchBox quando attivo (gli elenchi precedenti richiedono un aggiornamento).",
+  "settings.launchbox.update": "Aggiorna",
+  "settings.launchbox.physical_update_hint": "Aggiorna una volta l’elenco dei giochi per aggiungere la grafica di cartucce e dischi.",
+  "settings.art.media_cartridge": "Cartuccia",
+  "settings.art.media_disc": "Disco",
+  "settings.art.media_either": "Cartuccia o disco",
+  "settings.art.media_hint": "Immagine PNG o WebP trasparente mostrata dietro il logo del gioco.",
+  "settings.art.media_hidden": "Nascosto",
+  "settings.art.media_paste_url": "Incolla URL",
+  "settings.art.media_hide": "Nascondi",
+  "settings.art.media_use_launchbox": "Usa LaunchBox",
+  "settings.art.media_apply": "Applica",
+  "settings.art.media_needs_alpha": "Richiede uno sfondo trasparente.",
+  "settings.art.media_not_cutout": "Scegli un’immagine PNG o WebP trasparente."
 }

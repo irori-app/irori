@@ -276,3 +276,57 @@ fn auto_artwork_badge_and_cleared_tombstones_behave_cleanly() {
     let reset = clear_all_art(&cleared);
     assert!(reset.cleared_art.is_empty());
 }
+
+#[test]
+fn physical_media_row_is_emulation_only_and_resets_cleanly() {
+    assert!(show_physical_media_row(Runner::Emulation, true));
+    assert!(!show_physical_media_row(Runner::Emulation, false));
+    assert!(!show_physical_media_row(Runner::Steam, true));
+    assert!(!show_physical_media_row(Runner::Sideload, true));
+
+    assert!(is_physical_media_file(Path::new("cart.png")));
+    assert!(is_physical_media_file(Path::new("disc.WEBP")));
+    assert!(!is_physical_media_file(Path::new("scan.jpg")));
+
+    let rom = GameInfo {
+        runner: Some(Runner::Emulation),
+        system: Some("snes".into()),
+        art_media: vec!["https://images.launchbox-app.com/snes-cart.png".into()],
+        ..Default::default()
+    };
+    let empty = GameOverrides::default();
+    assert_eq!(
+        effective_physical_media(&empty, Some(&rom)),
+        ["https://images.launchbox-app.com/snes-cart.png"]
+    );
+    let custom = GameOverrides {
+        art_media: Some("/custom/cart.png".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        effective_physical_media(&custom, Some(&rom)),
+        ["/custom/cart.png"]
+    );
+    assert_eq!(custom_count(&custom, Some(&rom), false, false), 1);
+
+    let hidden = GameOverrides {
+        art_media: Some(String::new()),
+        ..Default::default()
+    };
+    assert!(effective_physical_media(&hidden, Some(&rom)).is_empty());
+    assert_eq!(custom_count(&hidden, Some(&rom), false, false), 1);
+
+    let cleared = clear_all_art(&custom);
+    assert_eq!(cleared.art_media, None);
+    assert_eq!(custom_count(&cleared, Some(&rom), false, false), 0);
+
+    // Console-aware labels resolve non-empty distinct strings for cartridge vs disc.
+    assert_ne!(
+        physical_media_label(Some("snes")),
+        physical_media_label(Some("ps2"))
+    );
+    assert_ne!(
+        physical_media_label(Some("ps2")),
+        physical_media_label(None)
+    );
+}

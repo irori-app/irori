@@ -257,6 +257,7 @@ mod tests {
                 .collect(),
             logo: None,
             fanart: None,
+            media: Vec::new(),
         }
     }
 

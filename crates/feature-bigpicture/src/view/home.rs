@@ -13,11 +13,12 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Hsla, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px, rems,
+    IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameInfo;
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::art::physical_art_for_game;
+use irori_ui::components::{art_img, logo_with_media, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
@@ -297,18 +298,16 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let logo = Some(game)
-            .filter(|g| style.logo > 0.0 && self.hero.as_ref().is_some_and(|h| h.id() == g.id()))
-            .and_then(|g| g.art_logo.clone())
-            .filter(|url| !url.is_empty())
-            .and_then(|url| {
-                art_img(
-                    &url,
-                    physical_width(rems(style.logo * LOGO_ASPECT), window),
-                    true,
-                    cx,
-                )
-            });
+        let logo_w = physical_width(rems(style.logo * LOGO_ASPECT), window);
+        let logo = (style.logo > 0.0 && self.hero.as_ref().is_some_and(|h| h.id() == game.id()))
+            .then(|| game.art_logo.as_deref().filter(|u| !u.is_empty()))
+            .flatten()
+            .and_then(|u| art_img(u, logo_w, true, cx));
+        let media_w = physical_width(rems(style.logo * 2.0), window);
+        let media = logo
+            .is_some()
+            .then(|| physical_art_for_game(game, media_w, cx))
+            .flatten();
         let state = Self::game_state(game, cx);
         let description = (style.lines > 0).then(|| text::description(game)).flatten();
         let (installed_label, playtime) = Self::game_facts_labels(game, state, cx);
@@ -345,18 +344,14 @@ impl BigPictureView {
                     .aria_label(SharedString::from(game.title.clone()))
                     .max_w(rems(style.max_w))
                     .map(|d| match logo {
-                        // Sized only by its box, a logo drew at its own
-                        // size, over the facts and shelf below it.
-                        Some(logo) => d
-                            .h(rems(style.logo))
-                            .max_w(rems(style.logo * LOGO_ASPECT))
-                            .overflow_hidden()
-                            .child(
-                                logo.image_cache(&self.image_cache)
-                                    .h(rems(style.logo))
-                                    .max_w(rems(style.logo * LOGO_ASPECT))
-                                    .object_fit(ObjectFit::Contain),
-                            ),
+                        Some(logo) => d.child(logo_with_media(
+                            logo,
+                            media,
+                            style.logo,
+                            style.logo * LOGO_ASPECT,
+                            style.centered,
+                            Some(&self.image_cache),
+                        )),
                         None => d
                             .text_size(rems(style.title))
                             .line_height(rems(style.title * 1.25))

@@ -41,6 +41,7 @@ fn launchbox_boxes_are_captioned_by_region() {
         ],
         logo: Some("logo.png".into()),
         fanart: Some("fanart.jpg".into()),
+        media: Vec::new(),
     };
     let boxes = launchbox_images(ArtKind::Cover, &game);
     assert_eq!(boxes.len(), 3);
@@ -305,6 +306,7 @@ fn gamedb_lutris_and_launchbox_supply_expected_art_kinds() {
         }],
         logo: Some("logo.png".into()),
         fanart: Some("fanart.jpg".into()),
+        media: Vec::new(),
     };
     assert_eq!(launchbox_images(ArtKind::Cover, &lb).len(), 1);
     assert_eq!(launchbox_images(ArtKind::Logo, &lb).len(), 1);

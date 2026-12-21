@@ -20,7 +20,7 @@ use gpui_kit::{
     linear_gradient,
 };
 use irori_core::GameInfo;
-use irori_ui::components::{art_img, strongest_legible_weight};
+use irori_ui::components::{art_img, art_img_cover, strongest_legible_weight};
 use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion, visible_size};
 
@@ -64,10 +64,12 @@ fn bg_grad(angle: f32, from: (f32, f32), to: (f32, f32), c: Colors) -> Div {
     ))
 }
 
-fn hero_width_px(window: &Window) -> u32 {
-    (f32::from(visible_size(window).width) * window.scale_factor())
-        .round()
-        .clamp(640.0, 3840.0) as u32
+fn hero_size_px(window: &Window) -> (u32, u32) {
+    let vis = visible_size(window);
+    let scale = window.scale_factor();
+    let w = (f32::from(vis.width) * scale).round().clamp(640.0, 3840.0) as u32;
+    let h = (f32::from(vis.height) * scale).round().clamp(360.0, 2160.0) as u32;
+    (w, h)
 }
 
 fn crossfade(el: Div, animate: bool, generation: u64) -> AnyElement {
@@ -116,14 +118,16 @@ fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> Div {
 /// Crisp full-bleed hero artwork with ambient fallback while full decode finishes.
 fn crisp_art_layer(
     game: Option<&GameInfo>,
-    width_px: u32,
+    (width_px, height_px): (u32, u32),
     image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
     fallback_alpha: f32,
     c: Colors,
     cx: &mut App,
 ) -> Div {
     let url = game.and_then(|g| g.hero_art().map(str::to_owned));
-    let crisp = url.as_deref().and_then(|u| art_img(u, width_px, false, cx));
+    let crisp = url
+        .as_deref()
+        .and_then(|u| art_img_cover(u, width_px, height_px, false, cx));
     let fallback = crisp
         .is_none()
         .then(|| {
@@ -215,7 +219,7 @@ impl BigPictureView {
             let target = page_game.as_deref().or(self.hero.as_deref());
             return crisp_art_layer(
                 target,
-                hero_width_px(window),
+                hero_size_px(window),
                 &self.hero_image_cache,
                 0.75,
                 c,
@@ -232,14 +236,14 @@ impl BigPictureView {
                 .child(crossfade(current, animate, self.hero_gen))
         };
         if self.tab == Tab::Home {
-            let width_px = hero_width_px(window);
+            let size_px = hero_size_px(window);
             let prev = self
                 .hero_prev
                 .as_deref()
-                .map(|p| crisp_art_layer(Some(p), width_px, &self.hero_image_cache, 0.8, c, cx));
+                .map(|p| crisp_art_layer(Some(p), size_px, &self.hero_image_cache, 0.8, c, cx));
             let cur = crisp_art_layer(
                 self.hero.as_deref(),
-                width_px,
+                size_px,
                 &self.hero_image_cache,
                 0.8,
                 c,
@@ -249,9 +253,9 @@ impl BigPictureView {
                 .when(irori_ui::theme::reduce_transparency(cx), |d| {
                     d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
                 })
-                .child(bg_grad(180., (0.76, 0.), (0., 0.24), c))
-                .child(bg_grad(0., (0.92, 0.), (0., 0.36), c))
-                .child(bg_grad(90., (0.62, 0.), (0., 0.45), c))
+                .child(bg_grad(180., (0.78, 0.), (0., 0.24), c))
+                .child(bg_grad(0., (0.95, 0.), (0., 0.44), c))
+                .child(bg_grad(90., (0.84, 0.), (0., 0.56), c))
                 .into_any_element();
         }
         let prev = self.hero_prev.as_deref().map(|p| layer(Some(p), c, cx));

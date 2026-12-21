@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "{filled} 本のゲームにアートワークを追加 · {missed} 本は一致なし。",
   "settings.art_backlog.stopped_none": "停止しました · アートワークは追加されませんでした。",
   "settings.art_backlog.stopped_one": "停止 · {total} 本中 1 本にアートワークを追加しました。",
-  "settings.art_backlog.stopped_other": "停止 · {total} 本中 {filled} 本にアートワークを追加しました。"
+  "settings.art_backlog.stopped_other": "停止 · {total} 本中 {filled} 本にアートワークを追加しました。",
+  "settings.field.physical_media_logos.label": "カートリッジ・ディスクアート",
+  "settings.field.physical_media_logos.tip": "ゲームページとBig Pictureでロゴの背後にカートリッジまたはディスクを表示します。有効時はLaunchBoxゲームリストを使用します（古いリストは1回更新が必要です）。",
+  "settings.launchbox.update": "更新",
+  "settings.launchbox.physical_update_hint": "カートリッジとディスクアートを追加するにはゲームリストを1回更新してください。",
+  "settings.art.media_cartridge": "カートリッジ",
+  "settings.art.media_disc": "ディスク",
+  "settings.art.media_either": "カートリッジまたはディスク",
+  "settings.art.media_hint": "ゲームロゴの背後に表示する透過PNGまたはWebP。",
+  "settings.art.media_hidden": "非表示",
+  "settings.art.media_paste_url": "URLを貼り付け",
+  "settings.art.media_hide": "非表示にする",
+  "settings.art.media_use_launchbox": "LaunchBoxを使用",
+  "settings.art.media_apply": "適用",
+  "settings.art.media_needs_alpha": "透明な背景が必要です。",
+  "settings.art.media_not_cutout": "透過PNGまたはWebP画像を選択してください。"
 }

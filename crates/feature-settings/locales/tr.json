@@ -3330,5 +3330,20 @@
   "settings.art_backlog.added_other_missed_other": "{filled} oyuna görsel eklendi · {missed} eşleşmedi.",
   "settings.art_backlog.stopped_none": "Durduruldu · Görsel eklenmedi.",
   "settings.art_backlog.stopped_one": "Durduruldu · Kontrol edilen {total} oyundan 1 tanesine görsel eklendi.",
-  "settings.art_backlog.stopped_other": "Durduruldu · Kontrol edilen {total} oyundan {filled} tanesine görsel eklendi."
+  "settings.art_backlog.stopped_other": "Durduruldu · Kontrol edilen {total} oyundan {filled} tanesine görsel eklendi.",
+  "settings.field.physical_media_logos.label": "Kartuş ve disk görseli",
+  "settings.field.physical_media_logos.tip": "Oyun sayfalarında ve Big Picture modunda logonun arkasında kartuşu veya diski gösterir. Etkinse LaunchBox oyun listesini kullanır (eski listeler bir güncelleme gerektirir).",
+  "settings.launchbox.update": "Güncelle",
+  "settings.launchbox.physical_update_hint": "Kartuş ve disk görsellerini eklemek için oyun listesini bir kez güncelleyin.",
+  "settings.art.media_cartridge": "Kartuş",
+  "settings.art.media_disc": "Disk",
+  "settings.art.media_either": "Kartuş veya disk",
+  "settings.art.media_hint": "Oyun logosunun arkasında gösterilen şeffaf PNG veya WebP görseli.",
+  "settings.art.media_hidden": "Gizli",
+  "settings.art.media_paste_url": "URL yapıştır",
+  "settings.art.media_hide": "Gizle",
+  "settings.art.media_use_launchbox": "LaunchBox kullan",
+  "settings.art.media_apply": "Uygula",
+  "settings.art.media_needs_alpha": "Şeffaf arka plan gerekir.",
+  "settings.art.media_not_cutout": "Şeffaf bir PNG veya WebP görseli seçin."
 }

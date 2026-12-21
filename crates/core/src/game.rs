@@ -41,6 +41,10 @@ pub struct GameInfo {
     /// Wide/landscape cover (banner tiles, Steam headers, wide ROM boxes).
     pub art_wide: Option<String>,
     pub art_logo: Option<String>,
+    /// Ordered candidate URLs or paths for transparent physical-media cutouts
+    /// (cartridge or disc) shown behind `art_logo` for emulated games.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub art_media: Vec<String>,
     pub art_background: Option<String>,
     pub art_icon: Option<String>,
     /// True when `art_icon` came from the user's explicit override rather than
@@ -672,6 +676,10 @@ pub struct GameOverrides {
     pub art_wide: Option<String>,
     pub art_background: Option<String>,
     pub art_logo: Option<String>,
+    /// Optional physical-media cutout override for emulated games:
+    /// `Some("")` hides automatic cartridge/disc art, `Some(url_or_path)` replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_media: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art_icon: Option<String>,
     /// Slots the user explicitly cleared, preventing automatic or bulk artwork
@@ -789,6 +797,15 @@ impl GameOverrides {
                 .art_icon
                 .as_deref()
                 .is_some_and(|i| game.art_icon.as_deref() != Some(i) || !game.custom_art_icon)
+            || self.art_media.as_deref().is_some_and(|m| {
+                let trimmed = m.trim();
+                if trimmed.is_empty() {
+                    !game.art_media.is_empty()
+                } else {
+                    game.art_media.len() != 1
+                        || game.art_media.first().map(String::as_str) != Some(trimmed)
+                }
+            })
     }
 
     /// Whether [`Self::apply_metadata`] would modify `game`.
