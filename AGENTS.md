@@ -36,6 +36,7 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 | [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md) | GPUI views, theming, `crates/ui-kit/` and `crates/ui/src/components/`, viewports, focus zones, UI copy, or 19-locale i18n |
 | [.agents/skills/irori-headless-state/SKILL.md](.agents/skills/irori-headless-state/SKILL.md) | Async dispatch, 0% idle CPU, caches, `models(cx)`, headless state extraction, or offline tests |
 | [.agents/skills/irori-store-protocol/SKILL.md](.agents/skills/irori-store-protocol/SKILL.md) | Store adapters, protocol clients, `irori_core::http`, persistence, runtime/sandbox, or Linux/macOS invariants |
+| [.agents/skills/irori-packaging/SKILL.md](.agents/skills/irori-packaging/SKILL.md) | External programs, system libraries, `-sys` crates, test dependencies, `flake.nix`, `nix/`, or `packaging/` |
 
 ## Architecture and Core Invariants
 
@@ -95,10 +96,10 @@ Always-on rules:
 | --- | --- |
 | Formatting | `cargo fmt --all -- --check` |
 | Workspace lints | `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings` |
-| Offline tests | `xvfb-run -a cargo test --locked --workspace --no-fail-fast --profile ci` (omit `xvfb-run -a` outside headless Linux; CI runs `cargo nextest run`) |
+| Offline tests | `xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci` (omit `xvfb-run -a` outside headless Linux; plain `cargo test` shares one `Paths` root across tests) |
 | Local binaries | `cargo build --locked --profile quick -p irori -p irori-sign-in` |
 | Supply chain and deps | `cargo deny check` and `cargo machete` |
-| Nix flake | `nix build .#irori-unwrapped` when changing `flake.nix`, `nix/`, Cargo manifests, or packaging inputs |
+| Nix flake | `nix build .#checks.x86_64-linux.irori-unwrapped` (sandboxed tests) when changing `flake.nix`, `nix/`, Cargo manifests, packaging inputs, external programs, or system libraries |
 | Packaging tests | `python3 -m unittest discover -s packaging -p "test_*.py"` |
 | Guardrail tests | `python3 -m unittest discover -s .github/scripts -p "test_*.py"` |
 | Docs, routes, and skills | `python3 .github/scripts/check_agent_docs.py` |
