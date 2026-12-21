@@ -66,13 +66,20 @@ pub fn managed_dir() -> PathBuf {
     Paths::get().tools_dir().join("ffmpeg")
 }
 
+/// The dashes between the legend of `ffmpeg -devices` and its list:
+/// `---`, or `--` in ffmpeg 6.1 (Ubuntu 24.04's).
+fn is_rule(line: &str) -> bool {
+    let line = line.trim();
+    line.len() >= 2 && line.chars().all(|c| c == '-')
+}
+
 /// The output devices of `ffmpeg -devices` that play sound, by preference
 /// on this system: PulseAudio (PipeWire answers it too), then ALSA, on
 /// Linux; AudioToolbox on macOS.
 pub fn audio_output(devices: &str) -> Option<String> {
     let muxers: Vec<&str> = devices
         .lines()
-        .skip_while(|l| l.trim() != "---")
+        .skip_while(|l| !is_rule(l))
         .skip(1)
         .filter_map(|l| {
             let mut parts = l.split_whitespace();
@@ -221,6 +228,21 @@ mod tests {
         // Input devices don't count, nor does anything before the rule.
         assert_eq!(audio_output(" DE pulse\n D  pulse\n"), None);
         assert_eq!(audio_output("---\n D  pulse  input\n D  alsa\n"), None);
+    }
+
+    #[test]
+    fn reads_the_shorter_rule_of_ffmpeg_6_1() {
+        let devices = "Devices:\n D. = Demuxing supported\n .E = Muxing supported\n --\n \
+                       DE alsa            ALSA audio output\n  E audiotoolbox    \
+                       AudioToolbox output device\n DE pulse           Pulse audio output\n";
+        let picked = audio_output(devices);
+        if cfg!(target_os = "macos") {
+            assert_eq!(picked.as_deref(), Some("audiotoolbox"));
+        } else if cfg!(target_os = "linux") {
+            assert_eq!(picked.as_deref(), Some("pulse"));
+        } else {
+            assert_eq!(picked, None);
+        }
     }
 
     #[test]
