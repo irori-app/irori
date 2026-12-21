@@ -185,8 +185,8 @@ impl EmulationStore {
         Ok(())
     }
 
-    /// Clear `excluded_ids` (and their kept entries) so previously removed RomM games reappear on the
-    /// next sync. Returns the number of restored IDs.
+    /// Clear `excluded_ids` and their kept entries so previously removed RomM
+    /// games reappear on the next sync. Returns the number of restored IDs.
     pub async fn restore_romm_excluded(&self) -> Result<usize> {
         let cleared = {
             let mut catalog = self.romm.catalog.write();
@@ -318,8 +318,7 @@ impl EmulationStore {
                 .with_context(|| format!("Fetching RomM games for {}", platform_cfg.name))?;
             for rom in roms {
                 if excluded_ids.contains(&rom.id) {
-                    if !identified_ids.contains(&rom.id) {
-                        identified_ids.insert(rom.id);
+                    if identified_ids.insert(rom.id) {
                         newly_identified.push(build_rom_entry(&rom, platform_cfg, system_id, None));
                     }
                     continue;
