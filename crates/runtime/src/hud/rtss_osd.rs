@@ -274,6 +274,24 @@ pub fn format_rtss_osd(
         };
     }
 
+    if profile.is_minimal_fps_frametime() {
+        let col = fps_color_slot(profile, sample.fps);
+        let ms_col = if profile.fps_color_change {
+            "<C5>"
+        } else {
+            "<C0>"
+        };
+        out.push_str(&format!(
+            "{col}{:.0}<S1>FPS<S><C0>  {ms_col}{:.1}<S1>ms<S><C>",
+            sample.fps.max(0.0),
+            sample.frametime_ms.max(0.0)
+        ));
+        return FormattedOsd {
+            text: out,
+            graph: None,
+        };
+    }
+
     let gpu_name = resolve_label(&profile.gpu_label_override, &sample.gpu_label, "GPU");
     let cpu_name = resolve_label(&profile.cpu_label_override, &sample.cpu_label, "CPU");
 

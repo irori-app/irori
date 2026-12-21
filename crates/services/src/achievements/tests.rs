@@ -175,6 +175,30 @@ fn tracks_beaten_and_mastered_flags() {
     assert!(mastered.is_perfect());
 }
 
+#[test]
+fn live_poll_interval_uses_fast_xbox_cadence_with_backoff() {
+    assert_eq!(
+        live_poll_interval(Runner::Xbox, Source::Store, false),
+        LIVE_XBOX_OK
+    );
+    assert_eq!(
+        live_poll_interval(Runner::Xbox, Source::Store, true),
+        LIVE_XBOX_RETRY
+    );
+    assert_eq!(
+        live_poll_interval(Runner::Xbox, Source::Files, false),
+        LIVE_FILES
+    );
+    assert_eq!(
+        live_poll_interval(Runner::Legendary, Source::Store, false),
+        LIVE_STORE
+    );
+    assert_eq!(
+        live_poll_interval(Runner::Legendary, Source::Store, true),
+        LIVE_STORE
+    );
+}
+
 #[tokio::test]
 async fn record_batch_with_summaries_merges_totals_and_preserves_history() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,8 +1,61 @@
 //! Read-only Xbox Achievements V2. Never emits achievement progress or unlock writes.
-use super::profile::{bounded, xbox_session};
+use super::profile::{bounded, xbox_session_identity};
 use crate::tokens::TokenManager;
 use serde_json::{Value, json};
 use std::{collections::HashSet, time::Duration};
+
+const DEFAULT_LOCALE: &str = "en-US";
+
+/// Normalize and validate a BCP-47 language tag (e.g. `pt_BR`, `en-US`,
+/// `zh-Hant`) for the Xbox Achievements `Accept-Language` header, falling back
+/// to `"en-US"` on empty or invalid input.
+pub fn parse_locale(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 35 || trimmed.chars().any(char::is_control) {
+        return DEFAULT_LOCALE.to_owned();
+    }
+    let base = trimmed.split(['.', '@']).next().unwrap_or("");
+    let parts: Vec<&str> = base.split(['-', '_']).filter(|s| !s.is_empty()).collect();
+    let Some(&lang) = parts.first() else {
+        return DEFAULT_LOCALE.to_owned();
+    };
+    if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return DEFAULT_LOCALE.to_owned();
+    }
+    let mut normalized = lang.to_ascii_lowercase();
+    for part in parts.iter().skip(1) {
+        if !part.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return DEFAULT_LOCALE.to_owned();
+        }
+        normalized.push('-');
+        if part.len() == 4 && part.bytes().all(|b| b.is_ascii_alphabetic()) {
+            let mut chars = part.chars();
+            if let Some(first) = chars.next() {
+                normalized.push(first.to_ascii_uppercase());
+                for c in chars {
+                    normalized.push(c.to_ascii_lowercase());
+                }
+            }
+        } else if (part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic()))
+            || (part.len() == 3 && part.bytes().all(|b| b.is_ascii_digit()))
+        {
+            normalized.push_str(&part.to_ascii_uppercase());
+        } else if (5..=8).contains(&part.len()) {
+            normalized.push_str(&part.to_ascii_lowercase());
+        } else {
+            return DEFAULT_LOCALE.to_owned();
+        }
+    }
+    normalized
+}
+
+fn valid_xuid(value: &str) -> Option<&str> {
+    (!value.is_empty()
+        && value.len() <= 20
+        && value.bytes().all(|c| c.is_ascii_digit())
+        && value.parse::<u64>().is_ok_and(|n| n > 0))
+    .then_some(value)
+}
 
 fn short(value: &Value, limit: usize) -> Option<String> {
     let s = value.as_str()?;
@@ -196,33 +249,34 @@ fn page(value: &Value, title: u32) -> Result<(Vec<Value>, Option<String>, bool),
     Ok((items, token, partial))
 }
 
-async fn lookup(tokens: &TokenManager, title: u32) -> Result<Value, &'static str> {
+async fn lookup(tokens: &TokenManager, title: u32, locale: &str) -> Result<Value, &'static str> {
     let snapshot = tokens
         .user_token_snapshot()
         .map_err(|_| "account-changed")?;
-    let (client, authorization, account) = xbox_session(tokens).await?;
-    let response = client
-        .get("https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag")
-        .header("Authorization", &authorization)
-        .header("x-xbl-contract-version", "2")
-        .send()
-        .await
-        .map_err(|_| "profile-request")?;
-    let profile: Value = serde_json::from_slice(&bounded(response, 128 * 1024).await?)
-        .map_err(|_| "profile-json")?;
-    let users = profile["profileUsers"]
-        .as_array()
-        .filter(|v| v.len() == 1)
-        .ok_or("profile-count")?;
-    let xuid = users[0]["id"]
-        .as_str()
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() <= 20
-                && s.bytes().all(|c| c.is_ascii_digit())
-                && s.parse::<u64>().is_ok_and(|n| n > 0)
-        })
-        .ok_or("profile-id")?;
+    let (client, authorization, account, session_xuid) = xbox_session_identity(tokens).await?;
+    let xuid = match session_xuid.as_deref().and_then(valid_xuid) {
+        Some(xuid) => xuid.to_owned(),
+        None => {
+            let response = client
+                .get("https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag")
+                .header("Authorization", &authorization)
+                .header("x-xbl-contract-version", "2")
+                .send()
+                .await
+                .map_err(|_| "profile-request")?;
+            let profile: Value = serde_json::from_slice(&bounded(response, 128 * 1024).await?)
+                .map_err(|_| "profile-json")?;
+            let users = profile["profileUsers"]
+                .as_array()
+                .filter(|v| v.len() == 1)
+                .ok_or("profile-count")?;
+            users[0]["id"]
+                .as_str()
+                .and_then(valid_xuid)
+                .ok_or("profile-id")?
+                .to_owned()
+        }
+    };
     let mut items = Vec::new();
     let mut token: Option<String> = None;
     let mut seen = HashSet::new();
@@ -244,7 +298,7 @@ async fn lookup(tokens: &TokenManager, title: u32) -> Result<Value, &'static str
             .get(url)
             .header("Authorization", &authorization)
             .header("x-xbl-contract-version", "2")
-            .header("Accept-Language", "en-US")
+            .header("Accept-Language", locale)
             .send()
             .await
             .map_err(|_| "achievements-request")?;
@@ -283,12 +337,18 @@ async fn lookup(tokens: &TokenManager, title: u32) -> Result<Value, &'static str
 }
 
 /// The player's achievements of an Xbox title (schema 1: account, title id,
-/// up to 500 items, whether the list is partial), within 30 seconds.
-pub async fn achievements(tokens: &TokenManager, title_id: u32) -> Result<Value, &'static str> {
+/// up to 500 items, whether the list is partial), localized to `locale`
+/// (falling back to `en-US`), within 30 seconds.
+pub async fn achievements(
+    tokens: &TokenManager,
+    title_id: u32,
+    locale: &str,
+) -> Result<Value, &'static str> {
     if title_id == 0 {
         return Err("invalid-title");
     }
-    tokio::time::timeout(Duration::from_secs(30), lookup(tokens, title_id))
+    let locale = parse_locale(locale);
+    tokio::time::timeout(Duration::from_secs(30), lookup(tokens, title_id, &locale))
         .await
         .unwrap_or(Err("achievements-timeout"))
 }
@@ -371,5 +431,24 @@ mod tests {
         assert!(achievement(&r, 42).unwrap()["progress"].is_null());
         r["progressState"] = json!("Unknown");
         assert!(achievement(&r, 42).is_err());
+    }
+
+    #[test]
+    fn normalizes_locales_and_validates_xuids() {
+        assert_eq!(parse_locale("pt_BR"), "pt-BR");
+        assert_eq!(parse_locale("pt_BR.UTF-8"), "pt-BR");
+        assert_eq!(parse_locale("en-us"), "en-US");
+        assert_eq!(parse_locale("zh-hant"), "zh-Hant");
+        assert_eq!(parse_locale("zh_Hant_TW"), "zh-Hant-TW");
+        assert_eq!(parse_locale("pl-PL"), "pl-PL");
+        assert_eq!(parse_locale("fr"), "fr");
+        assert_eq!(parse_locale(""), "en-US");
+        assert_eq!(parse_locale("bad\r\nheader"), "en-US");
+        assert_eq!(parse_locale("12345"), "en-US");
+
+        assert_eq!(valid_xuid("2533274790395904"), Some("2533274790395904"));
+        assert_eq!(valid_xuid("0"), None);
+        assert_eq!(valid_xuid(""), None);
+        assert_eq!(valid_xuid("abc"), None);
     }
 }

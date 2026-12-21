@@ -251,3 +251,22 @@ fn preview_hides_linux_only_items_and_uses_d3d12_on_rtss() {
     }
     assert!(cache.extras.iter().any(|e| e.value.as_ref() == "HDR ON"));
 }
+
+#[test]
+fn preview_minimal_preset_uses_compact_fps_and_frametime_without_api() {
+    let profile = MangoHudProfile::from_preset(HudPreset::MinimalFps);
+    for backend in [HudBackend::Rtss, HudBackend::MangoHud] {
+        let cache = build_cache(
+            backend,
+            &profile,
+            &MetalHudSettings::default(),
+            &LinuxHudEnv::default(),
+            &ThemeHudColors::default(),
+        );
+        assert!(cache.minimal_fps_frametime);
+        assert!(!cache.minimal_fps_only);
+        assert!(!cache.is_empty);
+        assert_eq!(cache.fps_only_value.as_ref(), "120");
+        assert_eq!(cache.frametime_value.as_ref(), "8.3");
+    }
+}

@@ -1,6 +1,6 @@
 //! [`irori_core::Store`] trait implementation for [`super::XboxStore`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,8 +19,8 @@ use crate::launch_view;
 use crate::library::{self, Access, Entry};
 use crate::records::{self, InstalledRecord};
 use crate::{
-    LibraryCache, PLAYER_ACCOUNT, TURNED_OFF, XboxStore, config, install, login_url, packages,
-    session_error,
+    LibraryCache, PLAYER_ACCOUNT, TURNED_OFF, XboxStore, config, install, login_url_for_locale,
+    packages, session_error,
 };
 
 #[async_trait]
@@ -75,21 +75,25 @@ impl Store for XboxStore {
     }
 
     fn login_flow(&self) -> LoginFlow {
-        LoginFlow::MicrosoftAccount { url: login_url() }
+        let lang = (self.settings)().ui_language;
+        LoginFlow::MicrosoftAccount {
+            url: login_url_for_locale(&lang),
+        }
     }
 
     async fn login(&self, input: &str) -> Result<UserInfo> {
         self.sign_in(AccountRole::License, input).await
     }
 
-    /// Signs both accounts out and forgets the device registration and the
-    /// offline licences; installed games stay.
+    /// Signs both accounts out and forgets the offline licences while keeping
+    /// the device registration (matching Nexus Backend 0.2.22 to avoid
+    /// consuming Microsoft's 10-device limit); installed games stay.
     async fn logout(&self) -> Result<()> {
         let tokens = self.tokens.clone();
         let licenses = self.layout.licenses_dir();
         Self::blocking(move || -> Result<()> {
             tokens
-                .remove_all_accounts_and_device()
+                .remove_persistent()
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             irori_msstore_api::ops::subscription::clear();
             match irori_core::fs_guard::remove_dir_all(&licenses) {
@@ -261,7 +265,13 @@ impl Store for XboxStore {
         query: &InstallInfoQuery,
     ) -> Result<InstallInfo> {
         let plan = self.package_plan(app_name).await?;
-        let choice = packages::choose(&plan, query.build.as_deref());
+        let is_dlc = self.game(app_name).is_some_and(|g| g.is_dlc);
+        let choice = if is_dlc {
+            packages::choose_dlc(&plan, query.build.as_deref())
+                .or_else(|| packages::choose(&plan, query.build.as_deref()))
+        } else {
+            packages::choose(&plan, query.build.as_deref())
+        };
         anyhow::ensure!(
             choice.is_some(),
             "The Microsoft Store offers no package of this game that plays on PC"
@@ -286,6 +296,7 @@ impl Store for XboxStore {
     }
 
     async fn updatable_games(&self) -> Result<Vec<String>> {
+        use futures_util::StreamExt as _;
         if !self.enabled() || self.state.read().store_user.is_none() {
             return Ok(Vec::new());
         }
@@ -297,15 +308,22 @@ impl Store for XboxStore {
             .filter(|(_, r)| !r.pinned_version && !r.content_id.is_empty())
             .map(|(a, r)| (a.clone(), r.clone()))
             .collect();
-        let mut out = Vec::new();
-        for (app, record) in installed {
-            let incomplete = install::state::incomplete(record.root()).unwrap_or(false);
-            match self.package_url(&record.content_id).await {
-                Ok((_, version)) if incomplete || newer(&version, &record.version) => out.push(app),
-                Ok(_) => {}
-                Err(e) => tracing::warn!("checking {} for updates: {e:#}", record.title),
-            }
-        }
+        let out: Vec<String> = futures_util::stream::iter(installed)
+            .map(|(app, record)| async move {
+                let incomplete = install::state::incomplete(record.root()).unwrap_or(false);
+                match self.package_url(&record.content_id).await {
+                    Ok((_, version)) if incomplete || newer(&version, &record.version) => Some(app),
+                    Ok(_) => None,
+                    Err(e) => {
+                        tracing::warn!("checking {} for updates: {e:#}", record.title);
+                        None
+                    }
+                }
+            })
+            .buffer_unordered(4)
+            .filter_map(|item| async move { item })
+            .collect()
+            .await;
         Ok(out)
     }
 
@@ -322,6 +340,46 @@ impl Store for XboxStore {
             .game(app_name)
             .with_context(|| format!("{app_name} is not in your Xbox library"))?;
         let plan = self.package_plan(app_name).await?;
+        if game.is_dlc
+            && let Some(dlc_choice) = packages::choose_dlc(&plan, request.build.as_deref())
+        {
+            let parent_id = match dlc_choice.parent_product_id.clone() {
+                Some(id) => Some(id),
+                None => {
+                    let (layout, app) = (self.layout.clone(), app_name.to_owned());
+                    Self::blocking(move || {
+                        records::load_library(&layout)
+                            .entries
+                            .remove(&app)
+                            .and_then(|e| library::parent_of(&e.product).map(str::to_string))
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                }
+            };
+            if let Some(parent_id) = parent_id {
+                let parent_record = self.require_record(&parent_id).with_context(
+                    || "Install the base game before installing this downloadable add-on",
+                )?;
+                let dir = if request.path.as_os_str().is_empty() {
+                    parent_record
+                        .root()
+                        .join("dlc")
+                        .join(irori_core::paths::sanitize(app_name))
+                } else {
+                    irori_core::paths::expand_home(&request.path.to_string_lossy())
+                };
+                return Box::pin(self.install_dlc_into(
+                    app_name,
+                    &parent_id,
+                    &dlc_choice.content_id,
+                    dir,
+                    &ctx,
+                ))
+                .await;
+            }
+        }
         // A package the user chose in the install dialog comes as a build.
         let content = packages::choose(&plan, request.build.as_deref())
             .map(|c| c.content_id.clone())
@@ -403,6 +461,17 @@ impl Store for XboxStore {
             move || irori_runtime::download::dir_size(&dir)
         })
         .await?;
+        let content = if let Ok(plan) = self.package_plan(app_name).await {
+            Self::blocking({
+                let dir = dir.clone();
+                let plan = plan.clone();
+                move || packages::discover_dlc_dirs(&dir, &packages::add_ons(&plan))
+            })
+            .await
+            .unwrap_or_default()
+        } else {
+            BTreeMap::new()
+        };
         let record = InstalledRecord {
             title,
             install_path: dir.to_string_lossy().into_owned(),
@@ -411,6 +480,7 @@ impl Store for XboxStore {
             executable: config.executable().unwrap_or_default().to_string(),
             title_id: config.title_id_number(),
             size,
+            content,
             ..Default::default()
         };
         self.update_installed(|m| {
@@ -506,13 +576,13 @@ impl Store for XboxStore {
         app_name: &str,
         language: &str,
     ) -> Result<Vec<irori_core::Achievement>> {
-        let _ = language;
         let Some(title_id) = self.title_id(app_name) else {
             return Ok(Vec::new());
         };
-        let value = irori_msstore_api::ops::achievements::achievements(&self.tokens, title_id)
-            .await
-            .map_err(|stage| session_error(stage, "Could not read the Xbox achievements"))?;
+        let value =
+            irori_msstore_api::ops::achievements::achievements(&self.tokens, title_id, language)
+                .await
+                .map_err(|stage| session_error(stage, "Could not read the Xbox achievements"))?;
         Ok(value["items"]
             .as_array()
             .into_iter()

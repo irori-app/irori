@@ -93,6 +93,28 @@ impl HudPreview {
                 true,
                 scale,
             )
+        } else if c.minimal_fps_frametime {
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(render_metric_cell(
+                    &PreviewCell::with_unit(
+                        c.fps_only_value.clone(),
+                        SharedString::new_static("FPS"),
+                        c.fps_only_color,
+                    ),
+                    false,
+                    scale,
+                ))
+                .child(render_metric_cell(
+                    &PreviewCell::with_unit(
+                        c.frametime_value.clone(),
+                        SharedString::new_static("ms"),
+                        c.text_color,
+                    ),
+                    false,
+                    scale,
+                ))
         } else if c.horizontal {
             let segs = c.horizontal_segments.iter().map(|seg| {
                 let lbl = (!seg.label.is_empty()).then(|| {

@@ -19,6 +19,61 @@ const FRAMETIME_WAVE_TOP_PX: [f32; 28] = [
     8.0, 8.0, 7.0, 8.0, 5.0, 10.0, 7.0, 8.0, 8.0,
 ];
 
+fn hud_line_row(
+    horizontal: bool,
+    k: &'static str,
+    v: SharedString,
+    col: gpui_kit::Hsla,
+) -> gpui_kit::Div {
+    h_flex()
+        .when(horizontal, |d| d.gap(px(3.0)))
+        .when(!horizontal, |d| d.gap_2().justify_between())
+        .when(!k.is_empty(), |d| {
+            d.child(div().text_color(col).font_bold().child(k))
+        })
+        .child(div().text_color(gpui_kit::white()).child(v))
+}
+
+fn hud_vertical_graph(
+    font_px: f32,
+    col_fps: gpui_kit::Hsla,
+    graph_color: gpui_kit::Hsla,
+    minmax: SharedString,
+) -> gpui_kit::Div {
+    v_flex()
+        .w_full()
+        .pt(px(2.0))
+        .gap(px(1.5))
+        .child(
+            h_flex()
+                .w_full()
+                .justify_between()
+                .gap_1()
+                .text_size(px((font_px * 0.85).max(6.5)))
+                .child(div().text_color(col_fps).font_semibold().child("FT"))
+                .child(
+                    div()
+                        .text_color(gpui_kit::white().opacity(0.85))
+                        .child(minmax),
+                ),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .h(px(11.0))
+                .items_start()
+                .bg(gpui_kit::white().opacity(0.08))
+                .rounded(px(2.0))
+                .children(FRAMETIME_WAVE_TOP_PX.iter().take(20).map(|&top| {
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .pt(px((top * 0.65).clamp(1.0, 9.0)))
+                        .child(div().w_full().h(px(1.5)).bg(graph_color))
+                })),
+        )
+}
+
 /// Reusable simulated 16:9 MangoHud viewport stage used by both `Overlay::PerfStudio`
 /// and the 2-column `Overlay::HudCustomizer` modal.
 pub(crate) fn render_hud_preview_stage(
@@ -112,13 +167,18 @@ pub(crate) fn render_hud_preview_stage(
     if p.device_battery || p.gamepad_battery {
         lines.push(("BAT", SharedString::new_static("84%"), col_bat));
     }
+    let minimal_fps_frametime = p.is_minimal_fps_frametime();
     if p.fps || p.frametime {
         let fps_val: SharedString = match (p.fps, p.frametime || p.frame_timing) {
             (true, true) => format!("{sim_fps} FPS {sim_ms:.1}ms").into(),
             (false, true) => format!("{sim_ms:.1}ms").into(),
             _ => format!("{sim_fps} FPS").into(),
         };
-        lines.push(("DXVK", fps_val, col_fps));
+        lines.push((
+            if minimal_fps_frametime { "" } else { "DXVK" },
+            fps_val,
+            col_fps,
+        ));
     }
     if p.fps_avg {
         let avg = ((sim_fps as f32) * 0.96).round() as u32;
@@ -163,7 +223,9 @@ pub(crate) fn render_hud_preview_stage(
             .line_height(px(font_px * 1.18))
     } else {
         v_flex()
-            .min_w(rems(if compact { 6.6 } else { 7.8 }))
+            .when(!minimal_fps_frametime, |d| {
+                d.min_w(rems(if compact { 6.6 } else { 7.8 }))
+            })
             .gap(px(if compact { 0.5 } else { 1.5 }))
             .py(px(if compact { 3.0 } else { 5.0 }))
             .line_height(px(font_px * 1.16))
@@ -176,13 +238,11 @@ pub(crate) fn render_hud_preview_stage(
         .border_1()
         .border_color(gpui_kit::white().opacity(if alpha > 0.08 { 0.18 } else { 0.0 }))
         .text_size(px(font_px))
-        .children(lines.into_iter().map(|(k, v, col)| {
-            h_flex()
-                .when(horizontal, |d| d.gap(px(3.0)))
-                .when(!horizontal, |d| d.gap_2().justify_between())
-                .child(div().text_color(col).font_bold().child(k))
-                .child(div().text_color(gpui_kit::white()).child(v))
-        }))
+        .children(
+            lines
+                .into_iter()
+                .map(|(k, v, col)| hud_line_row(horizontal, k, v, col)),
+        )
         .when(show_graph && horizontal, |d| {
             d.child(
                 h_flex()
@@ -193,34 +253,7 @@ pub(crate) fn render_hud_preview_stage(
             )
         })
         .when(show_graph && !horizontal, |d| {
-            d.child(
-                v_flex()
-                    .w_full()
-                    .pt(px(2.0))
-                    .gap(px(1.5))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .justify_between()
-                            .gap_1()
-                            .text_size(px((font_px * 0.85).max(6.5)))
-                            .child(div().text_color(col_fps).font_semibold().child("FT"))
-                            .child(
-                                div()
-                                    .text_color(gpui_kit::white().opacity(0.85))
-                                    .child(minmax),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .h(px(11.0))
-                            .items_start()
-                            .bg(gpui_kit::white().opacity(0.08))
-                            .rounded(px(2.0))
-                            .children(wave_bars(20, |top| (top * 0.65).clamp(1.0, 9.0))),
-                    ),
-            )
+            d.child(hud_vertical_graph(font_px, col_fps, graph_color, minmax))
         })
         .into_any_element();
 

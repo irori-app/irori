@@ -62,9 +62,10 @@ fn renders_no_display_minimal_horizontal_and_balanced_profiles() {
     let min = MangoHudProfile::from_preset(HudPreset::MinimalFps);
     let res = format_rtss_osd(&min, &s, None);
     assert!(!res.text.contains('\n'));
-    assert!(res.text.contains("118"));
-    assert!(res.text.contains("8.4"));
-    assert!(res.text.contains("<S1>ms<S>"));
+    assert!(!res.text.contains('\t'));
+    assert!(!res.text.contains("D3D12"));
+    assert!(res.text.contains("118<S1>FPS<S>"));
+    assert!(res.text.contains("8.4<S1>ms<S>"));
     assert!(!res.text.contains("VRAM"));
 
     let horiz = MangoHudProfile::from_preset(HudPreset::HorizontalCompact);
@@ -154,17 +155,31 @@ fn respects_fps_color_thresholds() {
     p.fps_color_change = false;
     let mut s = sample();
     s.fps = 120.0;
-    assert!(format_rtss_osd(&p, &s, None).text.contains("<C0><A0>120"));
+    let plain = format_rtss_osd(&p, &s, None).text;
+    assert!(plain.contains("<C0>120<S1>FPS<S>"));
+    assert!(!plain.contains("D3D12"));
 
     p.fps_color_change = true;
     p.set_fps_color_thresholds(30, 60);
 
     s.fps = 25.0;
-    assert!(format_rtss_osd(&p, &s, None).text.contains("<C7><A0>25"));
+    assert!(
+        format_rtss_osd(&p, &s, None)
+            .text
+            .contains("<C7>25<S1>FPS<S>")
+    );
     s.fps = 45.0;
-    assert!(format_rtss_osd(&p, &s, None).text.contains("<C8><A0>45"));
+    assert!(
+        format_rtss_osd(&p, &s, None)
+            .text
+            .contains("<C8>45<S1>FPS<S>")
+    );
     s.fps = 120.0;
-    assert!(format_rtss_osd(&p, &s, None).text.contains("<C5><A0>120"));
+    assert!(
+        format_rtss_osd(&p, &s, None)
+            .text
+            .contains("<C5>120<S1>FPS<S>")
+    );
 }
 
 #[test]

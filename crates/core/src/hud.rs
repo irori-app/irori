@@ -843,6 +843,34 @@ impl MangoHudProfile {
             && !self.gamepad_battery
     }
 
+    /// Whether the profile is the compact Minimal preset showing only FPS and
+    /// frametime without any graphics API or hardware label prefix.
+    pub const fn is_minimal_fps_frametime(&self) -> bool {
+        matches!(self.preset, HudPreset::MinimalFps)
+            && self.fps
+            && self.frametime
+            && !self.effective_gpu_stats()
+            && !self.vram
+            && !self.effective_cpu_stats()
+            && !self.ram
+            && !self.fps_avg
+            && !self.fps_1_low
+            && !self.fps_0_1_low
+            && !self.frame_timing
+            && !self.histogram
+            && !self.present_mode
+            && !self.resolution
+            && !self.refresh_rate
+            && !self.wine
+            && !self.winesync
+            && !self.fsr
+            && !self.hdr
+            && !self.gamemode
+            && !self.throttling_status
+            && !self.device_battery
+            && !self.gamepad_battery
+    }
+
     /// Transition the preset indicator to [`HudPreset::Custom`] (vertical) or
     /// [`HudPreset::CustomHorizontal`] (horizontal) after a manual edit,
     /// saving the updated selection to its dedicated slot.

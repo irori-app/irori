@@ -5,23 +5,12 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{App, Window};
-use irori_core::{Runner, sort_key};
+use irori_core::sort_key;
 use irori_extras::discounts::{self, CatalogProduct, DealStore, DealsRegion, FreeStore};
 use irori_extras::wiki::ProtonDbTier;
 use irori_services::deals_wishlist::{WishlistEntry, wishlist_matches_product};
-use irori_ui::backend;
-
-use crate::store_window::open_store_window;
 
 use super::{DealSort, DealsScopeTab};
-
-const AFFILIATE_REDIRECT_HOSTS: &[&str] = &[
-    "dpbolvw.net",
-    "anrdoezrs.net",
-    "jdoqocy.com",
-    "tkqlhce.com",
-    "kqzyfj.com",
-];
 
 pub(super) const CANONICAL_DEAL_STORES: &[(&str, &str)] = &[
     ("steam", "Steam"),
@@ -369,173 +358,24 @@ pub(super) fn open_external_url(url: &str, cx: &mut App) {
     }
 }
 
-fn is_direct_host(url: &str, suffix: &str) -> bool {
-    let t = url.trim();
-    let rest = t
-        .strip_prefix("https://")
-        .or_else(|| t.strip_prefix("http://"))
-        .unwrap_or("");
-    let host = rest
-        .split(['/', '?', '#'])
-        .next()
-        .and_then(|a| a.rsplit('@').next())
-        .and_then(|h| h.split(':').next())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    !host.is_empty() && (host == suffix || host.ends_with(&format!(".{suffix}")))
-}
-
-fn percent_decode(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let (mut out, mut i) = (Vec::with_capacity(bytes.len()), 0);
-    while let Some(&b) = bytes.get(i) {
-        if b == b'%'
-            && let (Some(&hi), Some(&lo)) = (bytes.get(i + 1), bytes.get(i + 2))
-            && let (Some(h), Some(l)) = ((hi as char).to_digit(16), (lo as char).to_digit(16))
-        {
-            out.push(((h << 4) | l) as u8);
-            i += 3;
-            continue;
-        }
-        out.push(b);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn is_affiliate_redirect_for(url: &str, store_suffix: &str) -> bool {
-    if !AFFILIATE_REDIRECT_HOSTS
-        .iter()
-        .any(|h| is_direct_host(url, h))
-    {
-        return false;
-    }
-    let Some((_, query)) = url.split_once('?') else {
-        return false;
-    };
-    query
-        .split('#')
-        .next()
-        .unwrap_or(query)
-        .split('&')
-        .any(|pair| {
-            pair.split_once('=')
-                .filter(|(k, _)| k.eq_ignore_ascii_case("url"))
-                .is_some_and(|(_, v)| is_direct_host(&percent_decode(v), store_suffix))
-        })
-}
-
-pub(super) fn is_store_window_url(url: &str, store_suffix: &str) -> bool {
-    is_direct_host(url, store_suffix)
-        || is_direct_host(url, "itad.link")
-        || is_affiliate_redirect_for(url, store_suffix)
-}
-
-fn open_routed_url(
-    url: &str,
-    steam_app_id: Option<&str>,
-    target: Option<(Runner, &'static str)>,
-    is_steam: bool,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(valid) = irori_ui::web_url(url) else {
-        return;
-    };
-    if is_steam
-        && is_direct_host(&valid, "steampowered.com")
-        && let Some(sid) = steam_app_id
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-        && backend(cx)
-            .store(Runner::Steam)
-            .and_then(|s| s.user())
-            .is_some()
-    {
-        irori_ui::deals_steam_hooks::open_steam_url(&format!("steam://store/{sid}"), cx);
-    } else if let Some((runner, host)) = target
-        && is_store_window_url(&valid, host)
-    {
-        open_store_window(runner, Some(valid), window, cx);
-    } else {
-        cx.open_url(&valid);
-    }
-}
-
+/// Open a deal URL in the host OS default browser.
 pub(super) fn open_deal_url(
-    store: DealStore,
+    _store: DealStore,
     url: &str,
-    steam_app_id: Option<&str>,
-    window: &mut Window,
+    _steam_app_id: Option<&str>,
+    _window: &mut Window,
     cx: &mut App,
 ) {
-    let target = match store {
-        DealStore::Gog => Some((Runner::Gog, "gog.com")),
-        DealStore::Epic => Some((Runner::Legendary, "epicgames.com")),
-        _ => None,
-    };
-    open_routed_url(
-        url,
-        steam_app_id,
-        target,
-        store == DealStore::Steam,
-        window,
-        cx,
-    );
+    open_external_url(url, cx);
 }
 
+/// Open a free-game claim URL in the host OS default browser.
 pub(super) fn open_free_url(
-    store: FreeStore,
+    _store: FreeStore,
     url: &str,
-    steam_app_id: Option<&str>,
-    window: &mut Window,
+    _steam_app_id: Option<&str>,
+    _window: &mut Window,
     cx: &mut App,
 ) {
-    let target = match store {
-        FreeStore::Epic => Some((Runner::Legendary, "epicgames.com")),
-        FreeStore::Gog => Some((Runner::Gog, "gog.com")),
-        FreeStore::Itch => Some((Runner::Itch, "itch.io")),
-        _ => None,
-    };
-    open_routed_url(
-        url,
-        steam_app_id,
-        target,
-        store == FreeStore::Steam,
-        window,
-        cx,
-    );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn routes_direct_itad_and_gog_affiliate_links_to_store_window() {
-        assert!(is_store_window_url(
-            "https://www.gog.com/en/game/chicken_shoot_xmas_edition",
-            "gog.com"
-        ));
-        assert!(is_store_window_url(
-            "https://itad.link/0195dd24-f5d4-7166-ab95-9dca9d6693c0/?app=e2mfas",
-            "gog.com"
-        ));
-        assert!(is_store_window_url(
-            "https://www.dpbolvw.net/click-6305441-15456889?url=https%3A%2F%2Fwww.gog.com%2Fen%2Fgame%2Fchicken_shoot_xmas_edition",
-            "gog.com"
-        ));
-        assert!(is_store_window_url(
-            "https://itad.link/018d959e-0873-7148-a8f7-ce80c8e18e09/?app=e2mfas",
-            "epicgames.com"
-        ));
-        assert!(!is_store_window_url(
-            "https://www.dpbolvw.net/click-6305441-15456889?url=https%3A%2F%2Fevil.example%2Fphish",
-            "gog.com"
-        ));
-        assert!(!is_store_window_url(
-            "https://untrusted.example/gog",
-            "gog.com"
-        ));
-    }
+    open_external_url(url, cx);
 }
