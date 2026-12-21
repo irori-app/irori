@@ -108,7 +108,7 @@ pub(super) fn gdi_tracks(gdi: &Path) -> Vec<PathBuf> {
 }
 
 /// Files an `.m3u` playlist lists (stripping optional RetroArch `|label` suffixes).
-pub(super) fn playlist_entries(m3u: &Path) -> Vec<PathBuf> {
+pub(crate) fn playlist_entries(m3u: &Path) -> Vec<PathBuf> {
     let Ok(text) = std::fs::read_to_string(m3u) else {
         return Vec::new();
     };

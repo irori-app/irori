@@ -5,6 +5,7 @@
 //! a launchable, correctly named file either way, also when
 //! `GET /api/roms/{id}` fails.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use irori_core::{AppSettings, EventBus, InstallRequest, OpContext, Outcome, Store as _};
@@ -18,11 +19,11 @@ use crate::EmulationStore;
 const TOKEN: &str = "rmm_nested_file_token";
 const PAYLOAD: &[u8] = b"NESTED_SINGLE_FILE_ROM_BYTES";
 
-fn rom_json(id: u64, folder: &str) -> serde_json::Value {
+fn rom_json(platform_id: u64, slug: &str, id: u64, folder: &str) -> serde_json::Value {
     json!({
         "id": id,
-        "platform_id": 1,
-        "platform_slug": "snes",
+        "platform_id": platform_id,
+        "platform_slug": slug,
         "name": folder,
         "fs_name": folder,
         "fs_name_no_ext": folder,
@@ -32,6 +33,32 @@ fn rom_json(id: u64, folder: &str) -> serde_json::Value {
         "has_nested_single_file": true,
         "has_multiple_files": false
     })
+}
+
+async fn connected_store(dir: &Path, roms_root: &Path, server: &TestServer) -> Arc<EmulationStore> {
+    let settings = Arc::new(RwLock::new(AppSettings {
+        romm: true,
+        romm_download_folder: roms_root.display().to_string(),
+        ..Default::default()
+    }));
+    let store = EmulationStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings.read().clone())),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    store.init().await.unwrap();
+    store
+        .connect_romm(RommConnectInput {
+            server_url: server.base(),
+            api_token: TOKEN.into(),
+            pinned_cert_sha256: None,
+            allow_insecure_remote: false,
+        })
+        .await
+        .unwrap();
+    store.sync_romm().await.unwrap();
+    store
 }
 
 #[tokio::test]
@@ -54,9 +81,9 @@ async fn one_file_folder_rom_keeps_its_real_file_name() {
                 // like it has an extension. 82: the file list request fails,
                 // so the download's `Content-Disposition` names the file.
                 "items": [
-                    rom_json(80, "Kart Racer"),
-                    rom_json(81, "Kart Racer v1.2"),
-                    rom_json(82, "Kart Racer World")
+                    rom_json(1, "snes", 80, "Kart Racer"),
+                    rom_json(1, "snes", 81, "Kart Racer v1.2"),
+                    rom_json(1, "snes", 82, "Kart Racer World")
                 ],
                 "total": 3,
                 "limit": 200,
@@ -64,23 +91,25 @@ async fn one_file_folder_rom_keeps_its_real_file_name() {
             })),
             "/api/roms/80" => Resp::json(json!({
                 "id": 80,
+                "fs_path": "roms/snes",
                 "fs_name": "Kart Racer",
                 "files": [{
                     "id": 800,
                     "rom_id": 80,
                     "file_name": "Kart Racer.sfc",
-                    "file_path": "snes/Kart Racer",
+                    "file_path": "roms/snes/Kart Racer",
                     "file_size_bytes": PAYLOAD.len() as u64
                 }]
             })),
             "/api/roms/81" => Resp::json(json!({
                 "id": 81,
+                "fs_path": "roms/snes",
                 "fs_name": "Kart Racer v1.2",
                 "files": [{
                     "id": 810,
                     "rom_id": 81,
                     "file_name": "Kart Racer v1.2.smc",
-                    "file_path": "snes/Kart Racer v1.2",
+                    "file_path": "roms/snes/Kart Racer v1.2",
                     "file_size_bytes": PAYLOAD.len() as u64
                 }]
             })),
@@ -111,28 +140,7 @@ async fn one_file_folder_rom_keeps_its_real_file_name() {
         }
     });
 
-    let settings = Arc::new(RwLock::new(AppSettings {
-        romm: true,
-        romm_download_folder: roms_root.display().to_string(),
-        ..Default::default()
-    }));
-    let store = EmulationStore::with_dirs(
-        EventBus::new(),
-        Arc::new(move || Arc::new(settings.read().clone())),
-        dir.join("config"),
-        dir.join("cache"),
-    );
-    store.init().await.unwrap();
-    store
-        .connect_romm(RommConnectInput {
-            server_url: server.base(),
-            api_token: TOKEN.into(),
-            pinned_cert_sha256: None,
-            allow_insecure_remote: false,
-        })
-        .await
-        .unwrap();
-    store.sync_romm().await.unwrap();
+    let store = connected_store(&dir, &roms_root, &server).await;
 
     for (app, file) in [
         ("romm:80", "snes/Kart Racer.sfc"),
@@ -171,20 +179,37 @@ fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
     cursor.into_inner()
 }
 
-/// A folder ROM with more than its game file (here a `soundtrack/`
-/// subfolder) is served as a ZIP, so it must land in its own folder with the
-/// game file as the launch target, whether or not `GET /api/roms/{id}` works.
+/// One file of a folder ROM as RomM 5.5 lists it: `file_path` is the folder
+/// holding the file, from the library root, without the file's name.
+fn file_json(id: u64, dir: &str, name: &str, body: &[u8]) -> serde_json::Value {
+    json!({
+        "id": id,
+        "file_name": name,
+        "file_path": dir,
+        "full_path": format!("{dir}/{name}"),
+        "file_size_bytes": body.len() as u64
+    })
+}
+
+/// Folder ROMs holding more than one file, shaped like real RomM 5.5 answers:
+/// each lands in its own folder with its subfolders intact and launches the
+/// game itself, from the file list or, when that request fails, from the ZIP.
 #[tokio::test]
-async fn folder_rom_with_extra_files_installs_into_its_own_folder() {
-    let dir = crate::tests::test_dir("romm-folder-rom-extra-files");
+async fn folder_rom_with_several_files_installs_into_its_own_folder() {
+    const WBFS: &[u8] = b"WBFS_GAME_BYTES";
+    let dir = crate::tests::test_dir("romm-folder-rom-several-files");
     let roms_root = dir.join("roms");
     std::fs::create_dir_all(&roms_root).unwrap();
-    let served_zip = zip_bytes(&[
-        ("soundtrack/01 Title.mp3", b"MP3"),
-        ("Boxing Zero.sfc", PAYLOAD),
-        ("Boxing Zero.m3u", b"Boxing Zero.sfc\n"),
+    let kart_zip = zip_bytes(&[
+        ("screenshots/Art.webp", b"WEBP"),
+        ("Kart Zip.nup", PAYLOAD),
+        ("Kart Zip.m3u", b"Kart Zip.nup"),
     ]);
-    let served_zip_srv = served_zip.clone();
+    let boxing_zip = zip_bytes(&[
+        ("soundtrack/01. Title.mp3", b"MP3"),
+        ("Boxing Zip.wbfs", WBFS),
+        ("Boxing Zip.m3u", b"Boxing Zip.wbfs"),
+    ]);
 
     let server = TestServer::start(move |req| {
         if req.header("authorization") != Some(&format!("Bearer {TOKEN}")) {
@@ -196,97 +221,163 @@ async fn folder_rom_with_extra_files_installs_into_its_own_folder() {
             headers: vec![("Content-Type".into(), "application/octet-stream".into())],
             ..Default::default()
         };
+        let zip = |body: &[u8], name: &str| Resp {
+            status: 200,
+            body: body.to_vec(),
+            headers: vec![(
+                "Content-Disposition".into(),
+                format!("attachment; filename=\"{name}.zip\"; filename*=UTF-8''{name}.zip"),
+            )],
+            ..Default::default()
+        };
+        let list = |items: Vec<serde_json::Value>| {
+            Resp::json(json!({
+                "total": items.len(), "items": items, "limit": 200, "offset": 0
+            }))
+        };
+        let detail = |id: u64, fs_path: &str, name: &str, files: Vec<serde_json::Value>| {
+            Resp::json(json!({
+                "id": id, "fs_path": fs_path, "fs_name": name, "files": files
+            }))
+        };
         match req.path.as_str() {
             "/api/users/me" => Resp::json(json!({"id": 1, "username": "mac"})),
             "/api/platforms" => Resp::json(json!([
-                {"id": 1, "slug": "snes", "fs_slug": "snes", "name": "SNES", "rom_count": 2}
+                {"id": 1, "slug": "switch-2", "fs_slug": "switch-2", "name": "Nintendo Switch 2", "rom_count": 2},
+                {"id": 2, "slug": "wii", "fs_slug": "wii", "name": "Wii", "rom_count": 2},
+                {"id": 3, "slug": "psx", "fs_slug": "psx", "name": "PlayStation", "rom_count": 1}
             ])),
-            p if p.starts_with("/api/roms?platform_id=1") => Resp::json(json!({
-                "items": [
-                    rom_json(90, "Boxing Turbo"),
-                    rom_json(91, "Boxing Zero")
-                ],
-                "total": 2,
-                "limit": 200,
-                "offset": 0
-            })),
-            "/api/roms/90" => Resp::json(json!({
-                "id": 90,
-                "fs_name": "Boxing Turbo",
-                "files": [
-                    {"id": 900, "rom_id": 90, "file_name": "Boxing Turbo.sfc", "file_path": "Boxing Turbo.sfc", "file_size_bytes": PAYLOAD.len() as u64},
-                    {"id": 901, "rom_id": 90, "file_name": "01 Title.mp3", "file_path": "soundtrack/01 Title.mp3", "file_size_bytes": 3}
-                ]
-            })),
-            "/api/roms/900/files/content/Boxing%20Turbo.sfc" => octets(PAYLOAD),
-            "/api/roms/901/files/content/01%20Title.mp3" => octets(b"MP3"),
-            "/api/roms/91" => Resp::status(502),
-            "/api/roms/91/content/Boxing%20Zero" => Resp {
-                status: 200,
-                body: served_zip_srv.clone(),
-                headers: vec![
-                    ("Content-Type".into(), "application/zip".into()),
-                    (
-                        "Content-Disposition".into(),
-                        "attachment; filename=\"Boxing%20Zero.zip\"; \
-                         filename*=UTF-8''Boxing%20Zero.zip"
-                            .into(),
+            p if p.starts_with("/api/roms?platform_id=1") => list(vec![
+                rom_json(1, "switch-2", 90, "Kart World"),
+                rom_json(1, "switch-2", 91, "Kart Zip"),
+            ]),
+            p if p.starts_with("/api/roms?platform_id=2") => list(vec![
+                rom_json(2, "wii", 92, "Boxing!!"),
+                rom_json(2, "wii", 93, "Boxing Zip"),
+            ]),
+            p if p.starts_with("/api/roms?platform_id=3") => {
+                let mut rom = rom_json(3, "psx", 94, "Quest");
+                rom["has_nested_single_file"] = json!(false);
+                rom["has_multiple_files"] = json!(true);
+                list(vec![rom])
+            }
+            "/api/roms/90" => detail(
+                90,
+                "roms/switch-2",
+                "Kart World",
+                vec![
+                    file_json(
+                        900,
+                        "roms/switch-2/Kart World/screenshots",
+                        "Art.webp",
+                        b"WEBP",
                     ),
+                    file_json(901, "roms/switch-2/Kart World", "Kart World.nup", PAYLOAD),
                 ],
-                ..Default::default()
-            },
+            ),
+            "/api/roms/92" => detail(
+                92,
+                "roms/wii",
+                "Boxing!!",
+                vec![
+                    file_json(920, "roms/wii/Boxing!!/soundtrack", "01. Title.mp3", b"MP3"),
+                    file_json(
+                        921,
+                        "roms/wii/Boxing!!/soundtrack",
+                        "25. Fight.flac",
+                        b"FLAC",
+                    ),
+                    file_json(922, "roms/wii/Boxing!!", "Boxing!!.wbfs", WBFS),
+                ],
+            ),
+            "/api/roms/94" => detail(
+                94,
+                "roms/psx",
+                "Quest",
+                vec![
+                    file_json(940, "roms/psx/Quest", "Quest (Disc 1).chd", b"MComprHD1"),
+                    file_json(941, "roms/psx/Quest", "Quest (Disc 2).chd", b"MComprHD2"),
+                ],
+            ),
+            "/api/roms/91" | "/api/roms/93" => Resp::status(502),
+            "/api/roms/91/content/Kart%20Zip" => zip(&kart_zip, "Kart%20Zip"),
+            "/api/roms/93/content/Boxing%20Zip" => zip(&boxing_zip, "Boxing%20Zip"),
+            p if p.starts_with("/api/roms/900/files/") => octets(b"WEBP"),
+            p if p.starts_with("/api/roms/901/files/") => octets(PAYLOAD),
+            p if p.starts_with("/api/roms/920/files/") => octets(b"MP3"),
+            p if p.starts_with("/api/roms/921/files/") => octets(b"FLAC"),
+            p if p.starts_with("/api/roms/922/files/") => octets(WBFS),
+            p if p.starts_with("/api/roms/940/files/") => octets(b"MComprHD1"),
+            p if p.starts_with("/api/roms/941/files/") => octets(b"MComprHD2"),
             _ => Resp::status(404),
         }
     });
+    let store = connected_store(&dir, &roms_root, &server).await;
 
-    let settings = Arc::new(RwLock::new(AppSettings {
-        romm: true,
-        romm_download_folder: roms_root.display().to_string(),
-        ..Default::default()
-    }));
-    let store = EmulationStore::with_dirs(
-        EventBus::new(),
-        Arc::new(move || Arc::new(settings.read().clone())),
-        dir.join("config"),
-        dir.join("cache"),
-    );
-    store.init().await.unwrap();
-    store
-        .connect_romm(RommConnectInput {
-            server_url: server.base(),
-            api_token: TOKEN.into(),
-            pinned_cert_sha256: None,
-            allow_insecure_remote: false,
-        })
-        .await
-        .unwrap();
-    store.sync_romm().await.unwrap();
-
-    for (app, folder) in [("romm:90", "Boxing Turbo"), ("romm:91", "Boxing Zero")] {
+    let cases: [(&str, &str, &str, &[&str]); 5] = [
+        (
+            "romm:90",
+            "switch2/Kart World",
+            "Kart World.nup",
+            &["screenshots/Art.webp"],
+        ),
+        (
+            "romm:91",
+            "switch2/Kart Zip",
+            "Kart Zip.nup",
+            &["screenshots/Art.webp"],
+        ),
+        (
+            "romm:92",
+            "wii/Boxing!!",
+            "Boxing!!.wbfs",
+            &["soundtrack/01. Title.mp3", "soundtrack/25. Fight.flac"],
+        ),
+        (
+            "romm:93",
+            "wii/Boxing Zip",
+            "Boxing Zip.wbfs",
+            &["soundtrack/01. Title.mp3"],
+        ),
+        (
+            "romm:94",
+            "psx/Quest",
+            "*.m3u",
+            &["Quest (Disc 1).chd", "Quest (Disc 2).chd"],
+        ),
+    ];
+    let mut problems = Vec::new();
+    for (app, folder, launch, extras) in cases {
         let outcome = store
             .install(app, &InstallRequest::default(), OpContext::detached())
-            .await
-            .unwrap();
-        assert_eq!(outcome, Outcome::Done);
-        let owned = roms_root.join("snes").join(folder);
-        let game = owned.join(format!("{folder}.sfc"));
-        assert_eq!(std::fs::read(&game).unwrap(), PAYLOAD, "{app}");
-        assert_eq!(
-            std::fs::read(owned.join("soundtrack/01 Title.mp3")).unwrap(),
-            b"MP3"
-        );
-        let entries = store.romm.catalog.read().entries.clone();
-        let entry = entries.iter().find(|e| e.app_name == app).unwrap();
-        assert!(entry.path.starts_with(&owned), "{app}: {:?}", entry.path);
-        assert_ne!(entry.path, owned, "{app} must launch a file");
-        assert_eq!(
-            entry.romm.as_ref().and_then(|m| m.owned_dir.clone()),
-            Some(owned.clone())
-        );
+            .await;
+        if !matches!(outcome, Ok(Outcome::Done)) {
+            problems.push(format!("{app}: {outcome:?}"));
+            continue;
+        }
+        let owned = roms_root.join(folder);
+        let entry = store.entry(app).unwrap();
+        // Irori names the playlist of a multi-disc game itself.
+        let launches = if launch == "*.m3u" {
+            entry.discs.len() == 2 && entry.path.extension().is_some_and(|e| e == "m3u")
+        } else {
+            entry.path == owned.join(launch)
+        };
+        if !launches || !entry.path.is_file() {
+            problems.push(format!("{app} launches {:?}", entry.path));
+        }
+        for file in extras {
+            if !owned.join(file).is_file() {
+                problems.push(format!("{app} misses {file}"));
+            }
+        }
+        if entry.romm.unwrap().owned_dir != Some(owned) {
+            problems.push(format!("{app} has the wrong owned folder"));
+        }
     }
-    let leftovers: Vec<_> = std::fs::read_dir(roms_root.join("snes"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(leftovers.len(), 2, "no stray files: {leftovers:?}");
+    assert!(problems.is_empty(), "{problems:#?}");
+    for (system, count) in [("switch2", 2), ("wii", 2), ("psx", 1)] {
+        let left = std::fs::read_dir(roms_root.join(system)).unwrap().count();
+        assert_eq!(left, count, "no stray files in {system}");
+    }
 }

@@ -165,6 +165,9 @@ pub struct Rom {
     pub platform_slug: String,
     pub platform_display_name: Option<String>,
     pub name: Option<String>,
+    /// Folder holding this ROM, from the RomM library root (`roms/wii`).
+    #[serde(deserialize_with = "null_as_default")]
+    pub fs_path: String,
     #[serde(deserialize_with = "null_as_default")]
     pub fs_name: String,
     #[serde(deserialize_with = "null_as_default")]

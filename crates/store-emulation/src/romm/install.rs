@@ -373,14 +373,8 @@ async fn install_into_own_folder(
         tokio::fs::create_dir_all(&staging_dir)
             .await
             .with_context(|| format!("creating {}", staging_dir.display()))?;
-        let outcome = download_multi_files(
-            client,
-            &detail.files,
-            romm.remote_size_bytes,
-            &staging_dir,
-            ctx,
-        )
-        .await;
+        let outcome =
+            download_multi_files(client, &detail, romm.remote_size_bytes, &staging_dir, ctx).await;
         match outcome {
             Ok(true) => {}
             Ok(false) => return Ok(None),
@@ -548,14 +542,15 @@ async fn move_into_owned_dir(
 
 async fn download_multi_files(
     client: &Client,
-    files: &[RomFile],
+    rom: &Rom,
     fallback_total: u64,
     staging_dir: &Path,
     ctx: &OpContext,
 ) -> Result<bool> {
+    let files = rom.files.as_slice();
     let mut planned: Vec<(&RomFile, PathBuf)> = Vec::with_capacity(files.len());
     for file in files {
-        let rel = validate_rom_file_rel_path(file)?;
+        let rel = validate_rom_file_rel_path(rom, file)?;
         planned.push((file, rel));
     }
 

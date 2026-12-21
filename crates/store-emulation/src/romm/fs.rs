@@ -12,7 +12,7 @@ use irori_depot::archive::{
     self, ArchiveFormat, ExtractLimits, ExtractOptions, ExtractOutcome, SymlinkPolicy,
 };
 use irori_engines::systems;
-use irori_romm_api::RomFile;
+use irori_romm_api::{Rom, RomFile};
 
 use crate::{RomEntry, scan};
 
@@ -27,40 +27,47 @@ pub(crate) struct InstalledLayout {
     pub(crate) owned_dir: Option<PathBuf>,
 }
 
-pub(crate) fn validate_rom_file_rel_path(file: &RomFile) -> Result<PathBuf> {
-    let raw_path = file.file_path.trim();
-    let raw_name = file.file_name.trim();
-
-    let rel = if !raw_path.is_empty() {
-        let normalized = raw_path.replace('\\', "/");
-        let parsed = archive_guard::relative_entry_path(Path::new(&normalized))
-            .with_context(|| format!("unsafe path in RomM file list: {raw_path}"))?;
-        if raw_path.ends_with('/') || raw_path.ends_with('\\') {
-            if raw_name.is_empty() {
-                bail!("unsafe empty file name in RomM file list");
-            }
-            let name_rel =
-                archive_guard::relative_entry_path(Path::new(&raw_name.replace('\\', "/")))
-                    .with_context(|| format!("unsafe file name in RomM file list: {raw_name}"))?;
-            parsed.join(name_rel)
-        } else {
-            parsed
-        }
-    } else if !raw_name.is_empty() {
-        let normalized = raw_name.replace('\\', "/");
-        archive_guard::relative_entry_path(Path::new(&normalized))
-            .with_context(|| format!("unsafe file name in RomM file list: {raw_name}"))?
-    } else {
+/// Where `file` belongs inside the game's own folder.
+///
+/// RomM's `file_path` is the folder holding the file, counted from the library
+/// root (`roms/wii/Game/soundtrack`) and without the file's name. The part up
+/// to the ROM's own folder (`<fs_path>/<fs_name>`) is dropped. A `file_path`
+/// outside that folder is kept whole, and one that already ends in the file's
+/// name is taken as the full path.
+pub(crate) fn validate_rom_file_rel_path(rom: &Rom, file: &RomFile) -> Result<PathBuf> {
+    let dir = file.file_path.trim().replace('\\', "/");
+    let name = file.file_name.trim().replace('\\', "/");
+    if dir.is_empty() && name.is_empty() {
         bail!("RomM multi-file entry {} has an empty file name", file.id);
-    };
-
-    if !raw_name.is_empty() {
-        let normalized_name = raw_name.replace('\\', "/");
-        if archive_guard::relative_entry_path(Path::new(&normalized_name)).is_none() {
-            bail!("unsafe file name in RomM file list: {raw_name}");
-        }
     }
-    Ok(rel)
+    let checked = |raw: &str, what: &str| {
+        archive_guard::relative_entry_path(Path::new(raw))
+            .with_context(|| format!("unsafe {what} in RomM file list: {raw}"))
+    };
+    if name.is_empty() {
+        if dir.ends_with('/') {
+            bail!("unsafe empty file name in RomM file list");
+        }
+        return checked(&dir, "path");
+    }
+    let name = checked(&name, "file name")?;
+    if dir.is_empty() {
+        return Ok(name);
+    }
+    let dir = checked(&dir, "path")?;
+
+    let rom_dir = Path::new(rom.fs_path.trim()).join(rom.fs_name.trim());
+    if !rom.fs_path.trim().is_empty()
+        && !rom.fs_name.trim().is_empty()
+        && let Ok(inside) = dir.strip_prefix(&rom_dir)
+    {
+        return Ok(inside.join(name));
+    }
+    Ok(if dir.ends_with(&name) {
+        dir
+    } else {
+        dir.join(name)
+    })
 }
 
 pub(crate) fn extract_zip_into_staging(
@@ -179,6 +186,8 @@ pub(crate) fn detect_multi_file_layout(
         }
     };
 
+    let primary_path = only_playlist_file(&primary_path, &installed_files).unwrap_or(primary_path);
+
     Ok(InstalledLayout {
         primary_path,
         discs,
@@ -186,6 +195,22 @@ pub(crate) fn detect_multi_file_layout(
         installed_files,
         owned_dir: Some(owned_dir.to_path_buf()),
     })
+}
+
+/// The one file a `.m3u` lists. RomM adds a playlist to the ZIP of a game with
+/// a single file too, which emulators without playlist support cannot open.
+/// Only files that were installed count, so a playlist never points outside.
+fn only_playlist_file(primary: &Path, installed: &[PathBuf]) -> Option<PathBuf> {
+    if !primary
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("m3u"))
+    {
+        return None;
+    }
+    match scan::disc::playlist_entries(primary).as_slice() {
+        [only] => installed.iter().find(|file| *file == only).cloned(),
+        _ => None,
+    }
 }
 
 fn write_local_playlist(dir: &Path, label: &str, discs: &[PathBuf]) -> Option<PathBuf> {
