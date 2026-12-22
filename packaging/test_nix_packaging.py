@@ -30,21 +30,25 @@ NIX_PATH = {
 }
 # Every Linux system has these; setuid fusermount must come from the host.
 HOST_BASE = {"env", "fusermount", "fusermount3", "kill", "ps", "sh", "tar", "true"}
-# Optional tools Irori detects and offers or skips, or Irori itself.
+# Optional tools and compositor/DE CLIs Irori detects and offers or skips, or Irori itself.
 USER_INSTALLED = {
     "flatpak",
     "flatpak-spawn",
     "gamemoderun",
     "gamescope",
+    "hyprctl",
     "irori",
+    "kscreen-doctor",
     "mangohud",
     "snap",
     "steam",
     "sunshine",
+    "swaymsg",
     "unrar",
     "wine",
     "wineserver",
     "winetricks",
+    "wtype",
     "ytm-rs",
 }
 # Windows and macOS system programs.
