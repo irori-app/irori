@@ -712,6 +712,11 @@ impl SettingsForm {
 fn is_attached_inset(kind: FieldKind) -> bool {
     matches!(
         kind,
-        FieldKind::Panel(PanelKind::Igdb | PanelKind::LaunchBox | PanelKind::ArtworkBacklog)
+        FieldKind::Panel(
+            PanelKind::Igdb
+                | PanelKind::LaunchBox
+                | PanelKind::ArtworkBacklog
+                | PanelKind::Sunshine
+        )
     )
 }
