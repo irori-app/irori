@@ -93,8 +93,10 @@ pub struct MediaProbe {
 }
 
 type ProbeKey = (PathBuf, u64, i64);
+type DimCache = HashMap<ProbeKey, Option<(u32, u32)>>;
 static PROBE_CACHE: Lazy<RwLock<HashMap<ProbeKey, MediaProbe>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
+static DIM_CACHE: Lazy<RwLock<DimCache>> = Lazy::new(|| RwLock::new(HashMap::new()));
 
 fn has_valid_ext(path: &Path, video: bool) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
@@ -202,6 +204,7 @@ pub async fn probe(path: PathBuf) -> MediaProbe {
         }
         if is_video {
             has_audio = info.1;
+            cache_dimensions(&key, info.2);
         }
     }
     let result = MediaProbe {
@@ -226,7 +229,129 @@ fn file_input(path: &Path) -> OsString {
     s
 }
 
-async fn probe_with_ffmpeg(ff: &Ffmpeg, path: &Path) -> (Option<Duration>, bool) {
+async fn probe_key(path: &Path) -> Option<ProbeKey> {
+    let meta = tokio::fs::metadata(path).await.ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    Some((path.to_path_buf(), meta.len(), mtime))
+}
+
+fn cache_dimensions(key: &ProbeKey, dims: Option<(u32, u32)>) {
+    let mut cache = DIM_CACHE.write();
+    if cache.len() >= MAX_PROBE_CACHE {
+        cache.clear();
+    }
+    cache.insert(key.clone(), dims);
+}
+
+fn parse_ratio_pair(text: &str, tag: &str) -> Option<(u32, u32)> {
+    let rest = text.split(tag).nth(1)?.trim_start();
+    let token = rest
+        .split(|c: char| !c.is_ascii_digit() && c != ':')
+        .next()?;
+    let (a, b) = token.split_once(':')?;
+    let num: u32 = a.parse().ok()?;
+    let den: u32 = b.parse().ok()?;
+    (num > 0 && den > 0).then_some((num, den))
+}
+
+fn parse_wxh_token(seg: &str) -> Option<(u32, u32)> {
+    for tok in seg.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| c == ',' || c == '(' || c == ')');
+        if let Some((w, h)) = clean.split_once('x')
+            && !w.is_empty()
+            && !h.is_empty()
+            && w.bytes().all(|b| b.is_ascii_digit())
+            && h.bytes().all(|b| b.is_ascii_digit())
+            && let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>())
+            && (16..=16_384).contains(&w)
+            && (16..=16_384).contains(&h)
+        {
+            return Some((w, h));
+        }
+    }
+    None
+}
+
+fn is_quarter_turn(line: &str) -> bool {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.split("rotation of ").nth(1)
+        && let Some(num) = rest.split_whitespace().next()
+        && let Ok(deg) = num.parse::<f32>()
+    {
+        let a = deg.abs().round() as i32 % 360;
+        return a == 90 || a == 270;
+    }
+    if let Some(rest) = trimmed.strip_prefix("rotate")
+        && let Some(val) = rest.split(':').nth(1)
+        && let Ok(deg) = val.trim().parse::<i32>()
+    {
+        let a = deg.abs() % 360;
+        return a == 90 || a == 270;
+    }
+    false
+}
+
+/// Extract display `(width, height)` for the primary video stream from `ffmpeg -i` stderr.
+pub(crate) fn parse_video_dimensions(stderr: &str) -> Option<(u32, u32)> {
+    let lines: Vec<&str> = stderr.lines().collect();
+    for (ix, line) in lines.iter().enumerate() {
+        let Some((_, after)) = line.split_once("Video:") else {
+            continue;
+        };
+        if after.contains("(attached pic)") {
+            continue;
+        }
+        let Some((mut w, mut h)) = after.split(',').find_map(parse_wxh_token) else {
+            continue;
+        };
+        if let Some((sar_n, sar_d)) = parse_ratio_pair(after, "SAR ")
+            && sar_n != sar_d
+        {
+            w = ((u64::from(w) * u64::from(sar_n) + u64::from(sar_d) / 2) / u64::from(sar_d))
+                .max(16) as u32;
+        }
+        for follow in lines.iter().skip(ix + 1) {
+            let t = follow.trim_start();
+            if t.starts_with("Stream #") || t.starts_with("At least one output") {
+                break;
+            }
+            if is_quarter_turn(follow) {
+                std::mem::swap(&mut w, &mut h);
+                break;
+            }
+        }
+        return Some((w, h));
+    }
+    None
+}
+
+/// Target decode `(width, height)` fitted within the `max_width` 16:9 envelope,
+/// preserving `native` display aspect ratio without upscaling smaller clips.
+pub(crate) fn fit_frame_size(max_width: u32, native: Option<(u32, u32)>) -> (u32, u32) {
+    let (box_w, box_h) = frame_size(max_width);
+    let Some((nw, nh)) = native.filter(|&(w, h)| w >= 2 && h >= 2) else {
+        return (box_w, box_h);
+    };
+    let scale = (f64::from(box_w) / f64::from(nw))
+        .min(f64::from(box_h) / f64::from(nh))
+        .min(1.0);
+    let w = ((f64::from(nw) * scale).round() as u32).clamp(2, box_w) & !1;
+    let h = ((f64::from(nh) * scale).round() as u32).clamp(2, box_h) & !1;
+    (w.max(2), h.max(2))
+}
+
+async fn probe_with_ffmpeg(
+    ff: &Ffmpeg,
+    path: &Path,
+) -> (Option<Duration>, bool, Option<(u32, u32)>) {
     let args = [
         OsString::from("-hide_banner"),
         OsString::from("-nostdin"),
@@ -237,11 +362,26 @@ async fn probe_with_ffmpeg(ff: &Ffmpeg, path: &Path) -> (Option<Duration>, bool)
     ];
     let spec = ff.command(args);
     let Ok(out) = process::run(&spec, process::RunOptions::default()).await else {
-        return (None, false);
+        return (None, false, None);
     };
     let duration = posters::parse_length(&out.stderr);
     let has_audio = out.stderr.lines().any(|l| l.contains("Audio:"));
-    (duration, has_audio)
+    let dims = parse_video_dimensions(&out.stderr);
+    (duration, has_audio, dims)
+}
+
+async fn probe_video_dimensions(ff: &Ffmpeg, path: &Path) -> Option<(u32, u32)> {
+    let key = probe_key(path).await;
+    if let Some(k) = &key
+        && let Some(cached) = DIM_CACHE.read().get(k).copied()
+    {
+        return cached;
+    }
+    let (_, _, dims) = probe_with_ffmpeg(ff, path).await;
+    if let Some(k) = &key {
+        cache_dimensions(k, dims);
+    }
+    dims
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -255,6 +395,7 @@ pub(super) enum AudioTarget<'a> {
 pub(super) fn build_args(
     req: &LocalMediaRequest,
     size: Option<(u32, u32)>,
+    pad_to_size: bool,
     audio: Option<AudioTarget<'_>>,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
@@ -312,10 +453,14 @@ pub(super) fn build_args(
     }
 
     if let Some((w, h)) = size {
-        let vf = format!(
-            "scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bilinear,\
-             pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={FPS}"
-        );
+        let vf = if pad_to_size {
+            format!(
+                "scale={w}:{h}:force_original_aspect_ratio=decrease:flags=bilinear,\
+                 pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS}"
+            )
+        } else {
+            format!("scale={w}:{h}:flags=bilinear,setsar=1,fps={FPS}")
+        };
         args.extend(
             [
                 "-map", "0:v:0", "-vf", &vf, "-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1",
@@ -407,7 +552,12 @@ async fn run_loop(
     stop: CancellationToken,
     _gain: GainControl,
 ) {
-    let size = req.video_path.as_ref().map(|_| frame_size(req.width));
+    let (size, pad_to_size) = if let Some(video) = &req.video_path {
+        let native = probe_video_dimensions(&ffmpeg, video).await;
+        (Some(fit_frame_size(req.width, native)), native.is_none())
+    } else {
+        (None, false)
+    };
     loop {
         if stop.is_cancelled() {
             return;
@@ -442,7 +592,7 @@ async fn run_loop(
                 .ok();
             return;
         }
-        let args = build_args(&req, size, audio);
+        let args = build_args(&req, size, pad_to_size, audio);
         let mut child = match process::spawn_piped(&ffmpeg.command(args)) {
             Ok(c) => c,
             Err(e) => {
@@ -568,77 +718,4 @@ async fn run_loop(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_remote_urls_and_unknown_extensions() {
-        assert!(validate_local_path(Path::new("https://cdn/x.mp4"), true).is_err());
-        assert!(validate_local_path(Path::new("/tmp/x.exe"), true).is_err());
-        assert!(validate_local_path(Path::new("/tmp/x.mp4"), true).is_ok());
-        assert!(validate_local_path(Path::new("/tmp/song.flac"), false).is_ok());
-        assert!(validate_local_path(Path::new("/tmp/song.aac"), false).is_ok());
-    }
-
-    #[test]
-    fn omits_stream_loop_when_resuming_from_offset() {
-        let req = LocalMediaRequest {
-            video_path: None,
-            audio_path: Some("/tmp/wii.mp3".into()),
-            width: 0,
-            start: Duration::from_secs(42),
-            volume: Some(0.4),
-            loop_single: true,
-            fade_in_ms: 600,
-            prewarm_silence_ms: 0,
-        };
-        let args: Vec<String> = build_args(&req, None, Some(AudioTarget::Device("pulse")))
-            .into_iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert!(!args.contains(&"-stream_loop".into()));
-        assert!(args.contains(&"-ss".into()));
-        assert!(args.contains(&"-vn".into()));
-        assert!(args.iter().any(|a| a.contains("afade=t=in:st=0:d=0.600")));
-    }
-
-    #[test]
-    fn pairs_video_with_separate_theme_audio_ignoring_embedded() {
-        let req = LocalMediaRequest {
-            video_path: Some("/tmp/clip.mp4".into()),
-            audio_path: Some("/tmp/ost.ogg".into()),
-            width: 1280,
-            start: Duration::ZERO,
-            volume: Some(0.5),
-            loop_single: true,
-            fade_in_ms: 600,
-            prewarm_silence_ms: 0,
-        };
-        let args: Vec<String> =
-            build_args(&req, Some((1280, 720)), Some(AudioTarget::Device("pulse")))
-                .into_iter()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect();
-        assert!(args.contains(&"0:v:0".into()));
-        assert!(args.contains(&"1:a:0".into()));
-        assert!(!args.contains(&"0:a:0".into()));
-        assert!(args.contains(&"-stream_loop".into()));
-        assert!(args.contains(&"file:/tmp/clip.mp4".into()));
-        assert!(args.contains(&"file:/tmp/ost.ogg".into()));
-    }
-
-    #[tokio::test]
-    async fn lists_only_audio_files_sorted() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("b.mp3"), b"").unwrap();
-        std::fs::write(dir.path().join("A.FLAC"), b"").unwrap();
-        std::fs::write(dir.path().join("readme.txt"), b"").unwrap();
-        std::fs::write(dir.path().join("clip.mp4"), b"").unwrap();
-        let list = list_audio_folder(dir.path().to_path_buf()).await;
-        let names: Vec<String> = list
-            .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(names, ["A.FLAC", "b.mp3"]);
-    }
-}
+mod tests;

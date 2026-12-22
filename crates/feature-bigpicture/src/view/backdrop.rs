@@ -13,11 +13,13 @@
 //! it, and the tint ([`art_tint`]) is held to a middle lightness with no more
 //! saturation than the art's.
 
+use std::sync::Arc;
+
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Hsla, IntoElement, ObjectFit,
-    ParentElement as _, Styled as _, StyledImage as _, Window, div, linear_color_stop,
-    linear_gradient,
+    ParentElement as _, RenderImage, Styled as _, StyledImage as _, Window, div, linear_color_stop,
+    linear_gradient, px,
 };
 use irori_core::GameInfo;
 use irori_ui::components::{ArtImage, art_image_cover, art_img, strongest_legible_weight};
@@ -25,6 +27,7 @@ use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion, visible_size};
 
 use super::{BigPictureView, Colors, PageView, Tab};
+use crate::layout::HomeLayout;
 use crate::theme::Background;
 
 /// Width in physical pixels of the stand-in shown until the blurred copy is
@@ -196,6 +199,58 @@ impl BigPictureView {
         }
     }
 
+    fn render_preview_backdrop(
+        &self,
+        frame: Arc<RenderImage>,
+        c: Colors,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let vis = visible_size(window);
+        let video_aspect = super::ambient::frame_aspect(&frame);
+        let right_w = super::ambient::backdrop_preview_width(
+            f32::from(vis.width),
+            f32::from(vis.height),
+            video_aspect,
+        );
+        let media = match right_w {
+            Some(w) => full_layer().bg(c.background).child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .bottom_0()
+                    .w(px(w))
+                    .overflow_hidden()
+                    .child(cover_img(gpui_kit::img(frame)))
+                    .child(bg_grad(90., (1.0, 0.0), (0.0, 0.34), c)),
+            ),
+            None => full_layer()
+                .bg(c.background)
+                .child(cover_img(gpui_kit::img(frame))),
+        };
+        if self.tab == Tab::Home {
+            let wall = self.look.layout() == HomeLayout::Wall;
+            return media
+                .when(wall, |d| {
+                    d.child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
+                })
+                .when(irori_ui::theme::reduce_transparency(cx), |d| {
+                    d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
+                })
+                .child(bg_grad(180., (0.78, 0.), (0., 0.24), c))
+                .child(bg_grad(0., (0.95, 0.), (0., 0.44), c))
+                .child(bg_grad(90., (0.84, 0.), (0., 0.56), c))
+                .into_any_element();
+        }
+        media
+            .child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
+            .child(bg_grad(180., (0.55, 0.), (0., 0.22), c))
+            .child(bg_grad(180., (0., 0.3), (0.92, 1.), c))
+            .child(bg_grad(90., (0.85, 0.), (0., 0.6), c))
+            .into_any_element()
+    }
+
     pub(super) fn render_backdrop(
         &mut self,
         c: Colors,
@@ -260,11 +315,11 @@ impl BigPictureView {
             .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
             .into_any_element();
         }
-        if self.uses_backdrop_preview()
-            && let Some(game) = self.tab_game()
+        if let Some(game) = self.tab_game()
             && let Some(frame) = self.preview_frame_for(&game.id(), cx)
+            && self.backdrop_handles_frame(&frame)
         {
-            return veiled(base.child(cover_img(gpui_kit::img(frame)))).into_any_element();
+            return self.render_preview_backdrop(frame, c, window, cx);
         }
         let animate = !reduce_motion(cx) && self.hero_gen > 0;
         let stack = |prev: Option<Div>, current: Div| {

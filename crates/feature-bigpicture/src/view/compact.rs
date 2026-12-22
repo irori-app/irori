@@ -83,8 +83,9 @@ impl BigPictureView {
             .render_preview_box(
                 &game.id(),
                 side,
-                (side * 9.0 / 16.0).min(layout.list_h * 0.52),
+                layout.list_h * 0.52,
                 c.radius_lg,
+                c.foreground.opacity(0.16),
                 cx,
             )
             .unwrap_or_else(|| {

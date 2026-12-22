@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Context, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderImage,
-    SharedString, Styled as _, StyledImage as _, Window, div, img, rems,
+    AnyElement, App, Context, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels,
+    RenderImage, SharedString, Styled as _, StyledImage as _, Window, div, img, rems,
 };
 use irori_core::GameId;
 use irori_core::settings::AmbientMediaPrefs;
@@ -28,6 +28,55 @@ pub(crate) fn persist_ambient(cx: &App, f: impl FnOnce(&mut AmbientMediaPrefs) +
         b.settings.update_app(move |s| f(&mut s.ambient_media))
     })
     .detach();
+}
+
+/// Widescreen threshold: 16:10 (1.6) and wider qualify for full-bleed or
+/// right-anchored backdrop playback; 4:3, 3:2, 10:9, and vertical clips render
+/// inside a native-aspect floating card in `Cinema` and `Shelves`.
+const WIDESCREEN_ASPECT: f32 = 1.55;
+
+/// Aspect ratio (`width / height`) of a decoded preview frame, defaulting to 16:9.
+pub(super) fn frame_aspect(frame: &RenderImage) -> f32 {
+    let sz = frame.size(0);
+    let w = u32::from(sz.width) as f32;
+    let h = u32::from(sz.height) as f32;
+    if w > 0.0 && h > 0.0 {
+        w / h
+    } else {
+        16.0 / 9.0
+    }
+}
+
+pub(super) fn is_widescreen_frame(frame: &RenderImage) -> bool {
+    frame_aspect(frame) >= WIDESCREEN_ASPECT
+}
+
+/// Fit a `video_aspect` rectangle inside `(max_w, max_h)` without distortion.
+pub(super) fn fit_box(max_w: f32, max_h: f32, video_aspect: f32) -> (f32, f32) {
+    if max_w <= 0.0 || max_h <= 0.0 || video_aspect <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let w = max_w.min(max_h * video_aspect);
+    (w, w / video_aspect)
+}
+
+/// Width in logical pixels for a right-anchored full-height backdrop video when
+/// the screen is wider than the video (e.g. 21:9 playing 16:9). Returns `None`
+/// when full-bleed cover fits the viewport directly.
+pub(super) fn backdrop_preview_width(
+    screen_w: f32,
+    screen_h: f32,
+    video_aspect: f32,
+) -> Option<f32> {
+    if screen_w <= 0.0 || screen_h <= 0.0 || video_aspect <= 0.0 {
+        return None;
+    }
+    let screen_aspect = screen_w / screen_h;
+    if screen_aspect > video_aspect * 1.01 {
+        Some((screen_h * video_aspect).min(screen_w))
+    } else {
+        None
+    }
 }
 
 /// Whether `url` is a direct HTTPS video (never a YouTube page link).
@@ -57,17 +106,19 @@ impl BigPictureView {
         .detach();
     }
 
-    /// True when the active layout displays preview video in the full-bleed backdrop.
-    pub(super) fn uses_backdrop_preview(&self) -> bool {
-        if self.page.is_some() || matches!(self.look.theme().background, Background::Solid) {
+    /// True when the active layout and theme render `frame` in the full-bleed
+    /// or right-anchored backdrop rather than a floating card.
+    pub(super) fn backdrop_handles_frame(&self, frame: &RenderImage) -> bool {
+        if self.page.is_some() || !matches!(self.look.theme().background, Background::Art) {
             return false;
         }
         match self.tab {
             Tab::Library => true,
-            Tab::Home => matches!(
-                self.look.layout(),
-                HomeLayout::Shelves | HomeLayout::Wall | HomeLayout::Carousel
-            ),
+            Tab::Home => match self.look.layout() {
+                HomeLayout::Wall | HomeLayout::Carousel => true,
+                HomeLayout::Cinema | HomeLayout::Shelves => is_widescreen_frame(frame),
+                HomeLayout::Spotlight | HomeLayout::Compact => false,
+            },
         }
     }
 
@@ -134,8 +185,8 @@ impl BigPictureView {
         let id = game.id();
         let (local_video, local_audio) = ambient_media::resolve_preview_media(&id, cx);
         let prefs = models(cx).settings.read(cx).app.ambient_media.clone();
-        let allow_visual = !(self.uses_backdrop_preview_layout()
-            && matches!(self.look.theme().background, Background::Solid));
+        let allow_visual = !self.always_backdrop_layout()
+            || matches!(self.look.theme().background, Background::Art);
         let video_path = allow_visual.then_some(local_video).flatten();
         let metrics = self.metrics(window);
         let width_rem = match (self.tab, self.look.layout()) {
@@ -165,13 +216,10 @@ impl BigPictureView {
         ctrl.update(cx, |c, cx| c.arm_game_preview(target, cx));
     }
 
-    fn uses_backdrop_preview_layout(&self) -> bool {
+    fn always_backdrop_layout(&self) -> bool {
         match self.tab {
             Tab::Library => true,
-            Tab::Home => matches!(
-                self.look.layout(),
-                HomeLayout::Shelves | HomeLayout::Wall | HomeLayout::Carousel
-            ),
+            Tab::Home => matches!(self.look.layout(), HomeLayout::Wall | HomeLayout::Carousel),
         }
     }
 
@@ -253,27 +301,107 @@ impl BigPictureView {
             .frame_for(id, cx)
     }
 
-    /// Rounded `16:9` preview box for `Spotlight` and `Compact` layouts.
+    /// Native-aspect rounded preview card fitted inside `(max_w, max_h)` rems.
+    pub(super) fn preview_card_element(
+        frame: Arc<RenderImage>,
+        max_w: f32,
+        max_h: f32,
+        radius: Pixels,
+        border: Hsla,
+    ) -> AnyElement {
+        let (w, h) = fit_box(max_w, max_h, frame_aspect(&frame));
+        div()
+            .flex_shrink_0()
+            .w(rems(w))
+            .h(rems(h))
+            .rounded(radius)
+            .overflow_hidden()
+            .border_1()
+            .border_color(border)
+            .shadow_lg()
+            .child(img(frame).size_full().object_fit(ObjectFit::Contain))
+            .into_any_element()
+    }
+
+    /// Native-aspect rounded preview box for `Spotlight` and `Compact` layouts.
     pub(super) fn render_preview_box(
         &self,
         id: &GameId,
-        w_rem: f32,
-        h_rem: f32,
+        max_w: f32,
+        max_h: f32,
         radius: Pixels,
+        border: Hsla,
         cx: &App,
     ) -> Option<AnyElement> {
         let frame = self.preview_frame_for(id, cx)?;
-        Some(
-            div()
-                .flex_shrink_0()
-                .w(rems(w_rem))
-                .h(rems(h_rem))
-                .rounded(radius)
-                .overflow_hidden()
-                .shadow_lg()
-                .child(img(frame).size_full().object_fit(ObjectFit::Cover))
-                .into_any_element(),
-        )
+        Some(Self::preview_card_element(
+            frame, max_w, max_h, radius, border,
+        ))
+    }
+
+    /// Floating preview card for `Cinema` and `Shelves` when the current frame
+    /// is not handled by the backdrop (e.g. 4:3, 3:2, 10:9, or 3:4 retro clips).
+    pub(super) fn hybrid_preview_card(
+        &self,
+        id: &GameId,
+        max_w: f32,
+        max_h: f32,
+        radius: Pixels,
+        border: Hsla,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        let frame = self.preview_frame_for(id, cx)?;
+        if self.backdrop_handles_frame(&frame) {
+            return None;
+        }
+        Some(Self::preview_card_element(
+            frame, max_w, max_h, radius, border,
+        ))
+    }
+
+    /// Wrap the `Shelves` hero title block beside an optional hybrid preview card.
+    pub(super) fn shelves_hero_row(
+        &self,
+        game: Option<&irori_core::GameInfo>,
+        info: Option<gpui_kit::Div>,
+        c: super::Colors,
+        m: crate::layout::Metrics,
+        cx: &App,
+    ) -> gpui_kit::Div {
+        let card = game.and_then(|g| {
+            self.hybrid_preview_card(
+                &g.id(),
+                (m.width * 0.36).max(10.0),
+                (m.hero - 1.5).max(5.0),
+                c.radius_lg,
+                c.foreground.opacity(0.16),
+                cx,
+            )
+        });
+        use gpui_kit::component::{h_flex, v_flex};
+        use gpui_kit::prelude::FluentBuilder as _;
+        h_flex()
+            .w_full()
+            .h(rems(m.hero))
+            .flex_shrink_0()
+            .px(rems(m.gutter))
+            .pb_4()
+            .gap(rems(m.gutter))
+            .items_end()
+            .justify_between()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_end()
+                    .when_some(info, |d, el| d.child(el)),
+            )
+            .when_some(card, |d, el| d.child(el))
+    }
+
+    pub(super) fn has_hybrid_card(&self, game: Option<&irori_core::GameInfo>, cx: &App) -> bool {
+        game.and_then(|g| self.preview_frame_for(&g.id(), cx))
+            .is_some_and(|f| !self.backdrop_handles_frame(&f))
     }
 
     pub(super) fn clear_media_picker_target(
@@ -400,4 +528,42 @@ fn set_category_music(cat: irori_services::CategoryRef, val: Option<String>, cx:
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fits_all_video_ratios_inside_card_bounds() {
+        let (w16, h16) = fit_box(40.0, 20.0, 16.0 / 9.0);
+        assert!((w16 / h16 - 16.0 / 9.0).abs() < 0.001);
+        assert!(w16 <= 40.01 && h16 <= 20.01);
+
+        let (w43, h43) = fit_box(40.0, 20.0, 4.0 / 3.0);
+        assert!((w43 / h43 - 4.0 / 3.0).abs() < 0.001);
+        assert!((h43 - 20.0).abs() < 0.001);
+
+        let (w34, h34) = fit_box(40.0, 20.0, 3.0 / 4.0);
+        assert!((w34 - 15.0).abs() < 0.001);
+        assert!((h34 - 20.0).abs() < 0.001);
+
+        let (wn, hn) = fit_box(16.0, 20.0, 16.0 / 9.0);
+        assert!((wn - 16.0).abs() < 0.001);
+        assert!((hn - 9.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn right_anchors_backdrop_only_when_screen_is_wider_than_video() {
+        // 16:9 video on 16:9 screen -> full-bleed (None).
+        assert_eq!(backdrop_preview_width(1920.0, 1080.0, 16.0 / 9.0), None);
+        // 16:9 video on 16:10 Steam Deck -> full-bleed (None).
+        assert_eq!(backdrop_preview_width(1280.0, 800.0, 16.0 / 9.0), None);
+        // 16:9 video on 21:9 ultrawide -> right-anchored 1920px wide.
+        let uw = backdrop_preview_width(2560.0, 1080.0, 16.0 / 9.0).unwrap();
+        assert!((uw - 1920.0).abs() < 1.0);
+        // 4:3 retro video on 16:9 (Wall/Library) -> right-anchored 1440px wide.
+        let retro = backdrop_preview_width(1920.0, 1080.0, 4.0 / 3.0).unwrap();
+        assert!((retro - 1440.0).abs() < 1.0);
+    }
 }
