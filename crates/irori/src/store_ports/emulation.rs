@@ -10,8 +10,8 @@ use irori_emulation::EmulationStore;
 use irori_engines::cheevos;
 use irori_ui::store_ports::emulation::{
     EmulationPort, EmulatorSignIn, FolderScanSummary, LaunchBoxGame, LaunchBoxStatus, RomEntry,
-    RommConnectInput, RommError, RommPlatformConfig, RommStatusSnapshot, RommSyncReport,
-    ScummvmUpsertItem, ScummvmUpsertReport,
+    RommConnectInput, RommError, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot,
+    RommSyncReport, ScummvmUpsertItem, ScummvmUpsertReport,
 };
 
 struct EmulationPortImpl(Arc<EmulationStore>);
@@ -267,6 +267,18 @@ impl EmulationPort for EmulationPortImpl {
         from_romm_status(self.0.romm_status())
     }
 
+    fn romm_excluded_games(&self) -> Vec<RommExcludedGame> {
+        self.0
+            .romm_excluded_games()
+            .into_iter()
+            .map(|g| RommExcludedGame {
+                rom_id: g.rom_id,
+                title: g.title,
+                platform_name: g.platform_name,
+            })
+            .collect()
+    }
+
     fn reload_romm_visibility(&self) {
         self.0.reload_romm_visibility();
     }
@@ -301,6 +313,10 @@ impl EmulationPort for EmulationPortImpl {
 
     async fn restore_romm_excluded(&self) -> Result<usize> {
         self.0.restore_romm_excluded().await
+    }
+
+    async fn restore_romm_excluded_game(&self, rom_id: u64) -> Result<bool> {
+        self.0.restore_romm_excluded_game(rom_id).await
     }
 
     async fn update_romm_platforms(&self, platforms: Vec<RommPlatformConfig>) -> Result<()> {

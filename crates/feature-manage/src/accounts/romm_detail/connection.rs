@@ -20,6 +20,7 @@ use irori_ui::theme::UiColors;
 use crate::common::{card, info_tip};
 
 use super::super::widgets::{ToneAlertSpec, card_title, inner_row, tone_alert_box};
+use super::removed_games::open_removed_games_dialog;
 use super::{PendingTls, RommDetailPanel};
 
 fn romm_input_shell(
@@ -242,13 +243,13 @@ impl RommDetailPanel {
                 icon: Some(IconName::RotateCcw),
                 loading: self.restoring_excluded,
                 disabled: self.restoring_excluded,
-                on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
-                    this.restore_excluded(window, cx);
+                on_click: Some(Box::new(cx.listener(|_, _, window, cx| {
+                    open_removed_games_dialog(cx.entity().downgrade(), window, cx);
                 }))),
                 ..CapsuleBtn::outline(
-                    "romm-restore-excluded",
+                    "romm-removed-games",
                     t_args(
-                        "manage.romm.restore_excluded",
+                        "manage.romm.removed_games",
                         &[("count", &status.excluded_count.to_string())],
                     ),
                 )

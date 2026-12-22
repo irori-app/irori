@@ -12,8 +12,8 @@ use irori_engines::cheevos;
 use irori_sideload::SideloadStore;
 use irori_ui::store_ports::emulation::{
     EmulationPort, EmulatorSignIn, FolderScanSummary, LaunchBoxGame, LaunchBoxStatus, RomEntry,
-    RommConnectInput, RommPlatformConfig, RommStatusSnapshot, RommSyncReport, ScummvmUpsertItem,
-    ScummvmUpsertReport,
+    RommConnectInput, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot, RommSyncReport,
+    ScummvmUpsertItem, ScummvmUpsertReport,
 };
 use irori_ui::store_ports::sideload::{
     DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SideloadApp,
@@ -349,6 +349,10 @@ impl EmulationPort for TestEmulation {
         RommStatusSnapshot::default()
     }
 
+    fn romm_excluded_games(&self) -> Vec<RommExcludedGame> {
+        Vec::new()
+    }
+
     fn reload_romm_visibility(&self) {}
 
     async fn connect_romm(&self, _: RommConnectInput) -> Result<RommStatusSnapshot> {
@@ -365,6 +369,10 @@ impl EmulationPort for TestEmulation {
 
     async fn restore_romm_excluded(&self) -> Result<usize> {
         Ok(0)
+    }
+
+    async fn restore_romm_excluded_game(&self, _rom_id: u64) -> Result<bool> {
+        Ok(false)
     }
 
     async fn update_romm_platforms(&self, _: Vec<RommPlatformConfig>) -> Result<()> {

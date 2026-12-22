@@ -51,8 +51,8 @@ pub use irori_romm_api::RommError;
 pub use launchbox::LaunchBoxStatus;
 pub use names::{RomName, parse as parse_name};
 pub use romm::{
-    ROMM_APP_PREFIX, RommConnectInput, RommMeta, RommPlatformConfig, RommStatusSnapshot,
-    RommSyncReport, is_romm_app_name,
+    ROMM_APP_PREFIX, RommConnectInput, RommExcludedGame, RommMeta, RommPlatformConfig,
+    RommStatusSnapshot, RommSyncReport, is_romm_app_name,
 };
 pub use scan::{FolderScanSummary, RomEntry, UnrecognizedReason, dos_program};
 pub use scummvm::{ScummvmMeta, ScummvmUpsertItem, ScummvmUpsertReport};
