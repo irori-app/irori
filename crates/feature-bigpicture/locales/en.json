@@ -1081,5 +1081,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope sharpness",
   "bigpicture.overlay.drawer.gs_tearing": "Allow tearing",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope overlay integration",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Pause offline game on sleep"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Pause offline game on sleep",
+  "bigpicture.display.modes_button": "Resolution & Hz",
+  "bigpicture.display.modes_for": "Modes for {display}",
+  "bigpicture.display.modes_back": "Displays",
+  "bigpicture.display.modes_unsupported": "Resolution and refresh rate switching is not supported by this compositor or OS.",
+  "bigpicture.display.mode_confirm_title": "Keep this display mode?",
+  "bigpicture.display.mode_confirm_desc": "{display} switched to {mode}. Reverting automatically in {seconds}s unless confirmed.",
+  "bigpicture.display.mode_keep": "Keep changes",
+  "bigpicture.display.mode_revert": "Revert",
+  "bigpicture.display.mode_revert_countdown": "Revert ({seconds}s)",
+  "bigpicture.display.mode_kept": "Display mode saved",
+  "bigpicture.display.mode_reverted": "Display mode reverted",
+  "bigpicture.display.mode_auto_reverted": "Display mode reverted after timeout"
 }

@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Nitidez do Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Permitir tearing",
   "bigpicture.overlay.drawer.gs_integration": "Integração de overlay do Gamescope",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Pausar jogo offline ao suspender"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Pausar jogo offline ao suspender",
+  "bigpicture.display.modes_button": "Resolução e Hz",
+  "bigpicture.display.modes_for": "Modos para {display}",
+  "bigpicture.display.modes_back": "Ecrãs",
+  "bigpicture.display.modes_unsupported": "A alteração de resolução e taxa de atualização não é suportada neste compositor ou sistema.",
+  "bigpicture.display.mode_confirm_title": "Manter este modo de ecrã?",
+  "bigpicture.display.mode_confirm_desc": "{display} alterado para {mode}. A reverter automaticamente em {seconds}s se não confirmar.",
+  "bigpicture.display.mode_keep": "Manter alterações",
+  "bigpicture.display.mode_revert": "Reverter",
+  "bigpicture.display.mode_revert_countdown": "Reverter ({seconds}s)",
+  "bigpicture.display.mode_kept": "Modo de ecrã guardado",
+  "bigpicture.display.mode_reverted": "Modo de ecrã revertido",
+  "bigpicture.display.mode_auto_reverted": "Modo de ecrã revertido após o tempo limite"
 }

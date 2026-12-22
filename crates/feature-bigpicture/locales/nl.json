@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope-scherpte",
   "bigpicture.overlay.drawer.gs_tearing": "Tearing toestaan",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope-overlay-integratie",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Offline game pauzeren bij slaapstand"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Offline game pauzeren bij slaapstand",
+  "bigpicture.display.modes_button": "Resolutie & Hz",
+  "bigpicture.display.modes_for": "Modi voor {display}",
+  "bigpicture.display.modes_back": "Schermen",
+  "bigpicture.display.modes_unsupported": "Het wijzigen van resolutie en verversingssnelheid wordt niet ondersteund door deze compositor of dit besturingssysteem.",
+  "bigpicture.display.mode_confirm_title": "Deze weergavemodus behouden?",
+  "bigpicture.display.mode_confirm_desc": "{display} gewijzigd naar {mode}. Wordt zonder bevestiging automatisch teruggezet na {seconds}s.",
+  "bigpicture.display.mode_keep": "Wijzigingen behouden",
+  "bigpicture.display.mode_revert": "Terugzetten",
+  "bigpicture.display.mode_revert_countdown": "Terugzetten ({seconds}s)",
+  "bigpicture.display.mode_kept": "Weergavemodus opgeslagen",
+  "bigpicture.display.mode_reverted": "Weergavemodus teruggezet",
+  "bigpicture.display.mode_auto_reverted": "Weergavemodus automatisch teruggezet na time-out"
 }

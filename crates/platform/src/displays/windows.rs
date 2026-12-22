@@ -21,15 +21,16 @@ use windows_sys::Win32::Foundation::{
     ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    DEVMODEW, DISPLAY_DEVICE_PRIMARY_DEVICE, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS,
-    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR,
-    MONITORINFO, MONITORINFOEXW,
+    CDS_TEST, CDS_UPDATEREGISTRY, ChangeDisplaySettingsExW, DEVMODEW, DISP_CHANGE_SUCCESSFUL,
+    DISPLAY_DEVICE_PRIMARY_DEVICE, DISPLAY_DEVICEW, DM_DISPLAYFREQUENCY, DM_PELSHEIGHT,
+    DM_PELSWIDTH, ENUM_CURRENT_SETTINGS, EnumDisplayDevicesW, EnumDisplayMonitors,
+    EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MONITORINFOF_PRIMARY, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
 };
 
-use super::{Display, DisplayMode, DisplayReport, parse};
+use super::{Display, DisplayMode, DisplayModeApply, DisplayReport, parse};
 
 pub(super) async fn probe() -> DisplayReport {
     let displays = irori_core::task::spawn_blocking(read)
@@ -323,4 +324,81 @@ pub fn move_window_to_display(hwnd: usize, connector: Option<&str>) -> bool {
             SWP_NOZORDER | SWP_NOACTIVATE,
         ) != 0
     }
+}
+
+fn change_mode_sync(connector: &str, mode: DisplayMode, flags: u32) -> anyhow::Result<()> {
+    anyhow::ensure!(!connector.is_empty(), "empty Windows display device name");
+    let dev_w = wide_z(connector);
+    let mut dm = device_mode(&dev_w, ENUM_CURRENT_SETTINGS)
+        .ok_or_else(|| anyhow::anyhow!("Could not read current DEVMODEW for {connector}"))?;
+    dm.dmPelsWidth = mode.width;
+    dm.dmPelsHeight = mode.height;
+    dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+    if let Some(mhz) = mode.refresh_mhz {
+        let hz = (mhz + 500) / 1000;
+        if hz > 1 {
+            dm.dmDisplayFrequency = hz;
+            dm.dmFields |= DM_DISPLAYFREQUENCY;
+        }
+    }
+    // SAFETY: `dev_w` is NUL-terminated UTF-16 and `dm` has `dmSize == size_of::<DEVMODEW>()`.
+    let tested = unsafe {
+        ChangeDisplaySettingsExW(
+            dev_w.as_ptr(),
+            &dm,
+            std::ptr::null_mut(),
+            CDS_TEST,
+            std::ptr::null(),
+        )
+    };
+    anyhow::ensure!(
+        tested == DISP_CHANGE_SUCCESSFUL,
+        "Windows rejected display mode test ({tested})"
+    );
+    // SAFETY: `dev_w` is NUL-terminated UTF-16 and `dm` passed `CDS_TEST`.
+    let applied = unsafe {
+        ChangeDisplaySettingsExW(
+            dev_w.as_ptr(),
+            &dm,
+            std::ptr::null_mut(),
+            flags,
+            std::ptr::null(),
+        )
+    };
+    anyhow::ensure!(
+        applied == DISP_CHANGE_SUCCESSFUL,
+        "Windows failed to apply display mode ({applied})"
+    );
+    Ok(())
+}
+
+pub(super) async fn apply_mode(
+    connector: &str,
+    mode: DisplayMode,
+) -> anyhow::Result<DisplayModeApply> {
+    let conn = connector.to_owned();
+    irori_core::task::spawn_blocking(move || {
+        let previous = current_mode(&conn)
+            .ok_or_else(|| anyhow::anyhow!("Could not determine current mode for {conn}"))?;
+        // Preview without saving to the registry until the user confirms.
+        change_mode_sync(&conn, mode, 0)?;
+        Ok(DisplayModeApply {
+            connector: conn,
+            previous,
+            applied: mode,
+            persist_required: true,
+        })
+    })
+    .await?
+}
+
+pub(super) async fn confirm_mode(connector: &str, mode: DisplayMode) -> anyhow::Result<()> {
+    let conn = connector.to_owned();
+    irori_core::task::spawn_blocking(move || change_mode_sync(&conn, mode, CDS_UPDATEREGISTRY))
+        .await?
+}
+
+pub(super) async fn revert_mode(connector: &str, previous: DisplayMode) -> anyhow::Result<()> {
+    let conn = connector.to_owned();
+    irori_core::task::spawn_blocking(move || change_mode_sync(&conn, previous, 0)).await?
 }

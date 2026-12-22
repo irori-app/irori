@@ -122,6 +122,178 @@ impl OverlayDrawerView {
         .detach();
     }
 
+    pub(super) fn refresh_displays(&mut self, cx: &mut Context<Self>) {
+        let b = irori_ui::backend(cx);
+        let task = irori_ui::state::run_infallible(cx, async move { b.displays(false).await });
+        cx.spawn(async move |this, cx| {
+            if let Some(report) = task.await
+                && let Err(err) = this.update(cx, |this, cx| {
+                    this.displays = report.displays.clone();
+                    cx.notify();
+                })
+            {
+                tracing::debug!(?err, "overlay drawer closed before displays loaded");
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn display_modes_items(&self) -> Vec<DrawerItem> {
+        if self.mode_confirm.is_some() {
+            // Focus starts on index 0 (`RevertDisplayMode`) for safe auto-revert UX.
+            return vec![
+                DrawerItem::plain(DrawerRow::RevertDisplayMode),
+                DrawerItem::plain(DrawerRow::KeepDisplayMode),
+            ];
+        }
+        let Some(display) = self
+            .displays
+            .iter()
+            .find(|d| d.primary && d.enabled && !d.connector.is_empty())
+            .or_else(|| {
+                self.displays
+                    .iter()
+                    .find(|d| d.enabled && !d.connector.is_empty())
+            })
+        else {
+            return Vec::new();
+        };
+        crate::view::system_hub::display_modes::display_mode_choices(display)
+            .into_iter()
+            .map(|mode| {
+                DrawerItem::plain(DrawerRow::SelectDisplayMode {
+                    connector: display.connector.clone(),
+                    mode,
+                    active: display.current == Some(mode),
+                })
+            })
+            .collect()
+    }
+
+    fn apply_drawer_display_mode(
+        &mut self,
+        connector: String,
+        mode: irori_services::displays::DisplayMode,
+        cx: &mut Context<Self>,
+    ) {
+        let prev_hint = self
+            .displays
+            .iter()
+            .find(|d| d.connector == connector)
+            .and_then(|d| d.current);
+        let label = self
+            .displays
+            .iter()
+            .find(|d| d.connector == connector)
+            .map(|d| d.label())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| connector.clone());
+        let b = irori_ui::backend(cx);
+        let conn_task = connector.clone();
+        let task = irori_ui::state::run_infallible(cx, async move {
+            b.apply_display_mode(conn_task, mode, prev_hint).await
+        });
+        cx.spawn(async move |this, cx| {
+            if let Some(res) = task.await
+                && let Err(err) = this.update(cx, |this, cx| match res {
+                    Ok(applied) => {
+                        this.mode_confirm_gen = this.mode_confirm_gen.wrapping_add(1);
+                        let confirm_gen = this.mode_confirm_gen;
+                        this.mode_confirm = Some(
+                            crate::view::system_hub::display_modes::DisplayModeConfirm::new(
+                                applied.connector,
+                                label,
+                                applied.previous,
+                                applied.applied,
+                                confirm_gen,
+                            ),
+                        );
+                        this.stack.set_focused_row(0);
+                        this.mode_revert_task = Some(cx.spawn(async move |this, cx| {
+                            for _ in 0..crate::view::system_hub::display_modes::MODE_REVERT_SECONDS
+                            {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_secs(1))
+                                    .await;
+                                let mut stop = false;
+                                let res = this.update(cx, |this, cx| {
+                                    let matches = this
+                                        .mode_confirm
+                                        .as_ref()
+                                        .is_some_and(|c| c.generation == confirm_gen);
+                                    if !matches {
+                                        stop = true;
+                                        return;
+                                    }
+                                    let expired =
+                                        this.mode_confirm.as_mut().is_some_and(|c| c.tick());
+                                    if expired {
+                                        stop = true;
+                                        this.revert_drawer_display_mode(true, cx);
+                                    } else {
+                                        cx.notify();
+                                    }
+                                });
+                                if res.is_err() || stop {
+                                    break;
+                                }
+                            }
+                        }));
+                        cx.notify();
+                    }
+                    Err(err) => {
+                        tracing::warn!("drawer display mode switch failed: {err:#}");
+                        this.set_status(t("bigpicture.display.error"), true, cx);
+                    }
+                })
+            {
+                tracing::debug!(?err, "overlay drawer closed before mode switch finished");
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn confirm_drawer_display_mode(&mut self, cx: &mut Context<Self>) {
+        self.mode_revert_task = None;
+        let Some(confirm) = self.mode_confirm.take() else {
+            return;
+        };
+        let b = irori_ui::backend(cx);
+        irori_ui::state::enqueue(cx, async move {
+            if let Err(err) = b
+                .confirm_display_mode(confirm.connector, confirm.applied)
+                .await
+            {
+                tracing::warn!("confirming drawer display mode failed: {err:#}");
+            }
+        });
+        self.set_status(t("bigpicture.display.mode_kept"), false, cx);
+        self.refresh_displays(cx);
+    }
+
+    pub(super) fn revert_drawer_display_mode(&mut self, expired: bool, cx: &mut Context<Self>) {
+        self.mode_revert_task = None;
+        let Some(confirm) = self.mode_confirm.take() else {
+            return;
+        };
+        let b = irori_ui::backend(cx);
+        irori_ui::state::enqueue(cx, async move {
+            if let Err(err) = b
+                .revert_display_mode(confirm.connector, confirm.previous)
+                .await
+            {
+                tracing::warn!("reverting drawer display mode failed: {err:#}");
+            }
+        });
+        let key = if expired {
+            "bigpicture.display.mode_auto_reverted"
+        } else {
+            "bigpicture.display.mode_reverted"
+        };
+        self.set_status(t(key), false, cx);
+        self.refresh_displays(cx);
+    }
+
     pub(super) fn refresh_brightness(&mut self, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.brightness().await });
@@ -223,6 +395,35 @@ impl OverlayDrawerView {
             }
             DrawerRow::OpenBigPicture => {
                 (self.on_promote_bp)(PendingBpDest::QuickAccess, cx);
+                true
+            }
+            DrawerRow::DisplaySummary => {
+                if irori_ui::backend(cx).supports_display_mode_switch() {
+                    self.stack.push(DrawerPane::DisplayModes);
+                    self.scroll.scroll_to_item(0);
+                    self.refresh_displays(cx);
+                    cx.notify();
+                } else {
+                    self.set_status(t("bigpicture.display.modes_unsupported"), false, cx);
+                }
+                true
+            }
+            DrawerRow::SelectDisplayMode {
+                connector,
+                mode,
+                active,
+            } => {
+                if !active {
+                    self.apply_drawer_display_mode(connector.clone(), *mode, cx);
+                }
+                true
+            }
+            DrawerRow::KeepDisplayMode => {
+                self.confirm_drawer_display_mode(cx);
+                true
+            }
+            DrawerRow::RevertDisplayMode => {
+                self.revert_drawer_display_mode(false, cx);
                 true
             }
             DrawerRow::GlyphStyle

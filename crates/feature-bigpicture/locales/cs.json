@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Ostrost Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Povolit tearing",
   "bigpicture.overlay.drawer.gs_integration": "Integrace překrytí Gamescope",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Pozastavit offline hru při uspání"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Pozastavit offline hru při uspání",
+  "bigpicture.display.modes_button": "Rozlišení a Hz",
+  "bigpicture.display.modes_for": "Režimy pro {display}",
+  "bigpicture.display.modes_back": "Displeje",
+  "bigpicture.display.modes_unsupported": "Přepínání rozlišení a obnovovací frekvence není na tomto kompozitoru nebo systému podporováno.",
+  "bigpicture.display.mode_confirm_title": "Ponechat tento režim zobrazení?",
+  "bigpicture.display.mode_confirm_desc": "{display} přepnut na {mode}. Automatický návrat za {seconds}s bez potvrzení.",
+  "bigpicture.display.mode_keep": "Ponechat změny",
+  "bigpicture.display.mode_revert": "Vrátit zpět",
+  "bigpicture.display.mode_revert_countdown": "Vrátit zpět ({seconds}s)",
+  "bigpicture.display.mode_kept": "Režim zobrazení uložen",
+  "bigpicture.display.mode_reverted": "Režim zobrazení vrácen",
+  "bigpicture.display.mode_auto_reverted": "Režim zobrazení automaticky vrácen po vypršení času"
 }

@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Claritate Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Permite tearing",
   "bigpicture.overlay.drawer.gs_integration": "Integrare overlay Gamescope",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Pune pe pauză jocul offline la suspendare"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Pune pe pauză jocul offline la suspendare",
+  "bigpicture.display.modes_button": "Rezoluție și Hz",
+  "bigpicture.display.modes_for": "Moduri pentru {display}",
+  "bigpicture.display.modes_back": "Ecrane",
+  "bigpicture.display.modes_unsupported": "Schimbarea rezoluției și ratei de reîmprospătare nu este suportată pe acest compozitor sau sistem.",
+  "bigpicture.display.mode_confirm_title": "Păstrezi acest mod de afișare?",
+  "bigpicture.display.mode_confirm_desc": "{display} a trecut la {mode}. Se revine automat în {seconds}s fără confirmare.",
+  "bigpicture.display.mode_keep": "Păstrează modificările",
+  "bigpicture.display.mode_revert": "Revino",
+  "bigpicture.display.mode_revert_countdown": "Revino ({seconds}s)",
+  "bigpicture.display.mode_kept": "Mod de afișare salvat",
+  "bigpicture.display.mode_reverted": "Mod de afișare restaurat",
+  "bigpicture.display.mode_auto_reverted": "Mod de afișare restaurat după expirare"
 }

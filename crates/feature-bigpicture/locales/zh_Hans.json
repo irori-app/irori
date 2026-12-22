@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope 锐度",
   "bigpicture.overlay.drawer.gs_tearing": "允许画面撕裂",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope 叠加层集成",
-  "bigpicture.overlay.drawer.pause_on_sleep": "休眠时暂停离线游戏"
+  "bigpicture.overlay.drawer.pause_on_sleep": "休眠时暂停离线游戏",
+  "bigpicture.display.modes_button": "分辨率与刷新率",
+  "bigpicture.display.modes_for": "{display} 的显示模式",
+  "bigpicture.display.modes_back": "显示器",
+  "bigpicture.display.modes_unsupported": "当前合成器或操作系统不支持切换分辨率与刷新率。",
+  "bigpicture.display.mode_confirm_title": "保留此显示模式？",
+  "bigpicture.display.mode_confirm_desc": "{display} 已切换为 {mode}。若未确认，将在 {seconds} 秒后自动恢复。",
+  "bigpicture.display.mode_keep": "保留更改",
+  "bigpicture.display.mode_revert": "恢复原样",
+  "bigpicture.display.mode_revert_countdown": "恢复原样 ({seconds}秒)",
+  "bigpicture.display.mode_kept": "显示模式已保存",
+  "bigpicture.display.mode_reverted": "显示模式已恢复",
+  "bigpicture.display.mode_auto_reverted": "超时后已自动恢复显示模式"
 }

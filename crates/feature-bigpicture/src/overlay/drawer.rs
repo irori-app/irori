@@ -67,6 +67,8 @@ use irori_core::{Achievement, GameId, GameSettings};
 #[cfg(any(target_os = "linux", test))]
 use irori_services::audio::{AudioOutput, GameAudio};
 #[cfg(any(target_os = "linux", test))]
+use irori_services::displays::Display;
+#[cfg(any(target_os = "linux", test))]
 use irori_services::gamescope_atoms::GamescopeLiveState;
 #[cfg(any(target_os = "linux", test))]
 use irori_services::journal::JournalEntry;
@@ -420,6 +422,10 @@ pub struct OverlayDrawerView {
     pub(super) game_audio: GameAudio,
     pub(super) audio_outputs: Vec<AudioOutput>,
     pub(super) brightness: Option<u8>,
+    pub(super) displays: Vec<Display>,
+    pub(super) mode_confirm: Option<crate::view::system_hub::display_modes::DisplayModeConfirm>,
+    pub(super) mode_revert_task: Option<gpui_kit::Task<()>>,
+    pub(super) mode_confirm_gen: u64,
     pub(super) gamescope_live: GamescopeLiveState,
     pub(super) gamescope_integration: bool,
     pub(super) achievements: Vec<Achievement>,
@@ -539,6 +545,10 @@ impl OverlayDrawerView {
             game_audio: GameAudio::default(),
             audio_outputs: Vec::new(),
             brightness: None,
+            displays: Vec::new(),
+            mode_confirm: None,
+            mode_revert_task: None,
+            mode_confirm_gen: 0,
             gamescope_live: GamescopeLiveState::default(),
             gamescope_integration: false,
             achievements: Vec::new(),
@@ -553,6 +563,22 @@ impl OverlayDrawerView {
             on_promote_bp,
             _subscriptions: subs,
         };
+        cx.on_release(|this: &mut Self, cx| {
+            this.mode_revert_task = None;
+            if let Some(confirm) = this.mode_confirm.take() {
+                let b = irori_ui::backend(cx);
+                let b_task = b.clone();
+                b.spawn(async move {
+                    if let Err(err) = b_task
+                        .revert_display_mode(confirm.connector, confirm.previous)
+                        .await
+                    {
+                        tracing::warn!("reverted unconfirmed mode on drawer close failed: {err:#}");
+                    }
+                });
+            }
+        })
+        .detach();
         view.refresh_notes(cx);
         view.refresh_captures(cx);
         view.refresh_audio(cx);
@@ -619,6 +645,7 @@ impl OverlayDrawerView {
             self.refresh_gamescope_live(cx);
         } else if tab == DrawerTab::System {
             self.refresh_brightness(cx);
+            self.refresh_displays(cx);
             self.refresh_gamescope_integration(cx);
         }
         cx.notify();
@@ -627,6 +654,10 @@ impl OverlayDrawerView {
     pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
         if self.stack.current().is_keyboard() {
             self.close_keyboard(false, cx);
+            return;
+        }
+        if self.mode_confirm.is_some() {
+            self.revert_drawer_display_mode(false, cx);
             return;
         }
         if self.stack.pop() {
@@ -652,6 +683,7 @@ impl OverlayDrawerView {
             DrawerPane::Notes => self.notes_subpane_items(),
             DrawerPane::Captures => self.captures_subpane_items(),
             DrawerPane::AudioOutputs => self.audio_outputs_items(),
+            DrawerPane::DisplayModes => self.display_modes_items(),
             DrawerPane::Achievements | DrawerPane::Keyboard(_) => Vec::new(),
         }
     }

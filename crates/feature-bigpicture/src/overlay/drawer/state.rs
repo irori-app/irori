@@ -74,6 +74,7 @@ pub enum DrawerPane {
     Notes,
     Captures,
     AudioOutputs,
+    DisplayModes,
     Keyboard(OskPurpose),
 }
 
@@ -89,6 +90,7 @@ impl DrawerPane {
             Self::Notes => t("bigpicture.overlay.drawer.notes"),
             Self::Captures => t("bigpicture.overlay.drawer.captures"),
             Self::AudioOutputs => t("bigpicture.overlay.drawer.audio_outputs"),
+            Self::DisplayModes => t("bigpicture.display.modes_button"),
             Self::Keyboard(OskPurpose::QuickText) => t("bigpicture.overlay.drawer.keyboard"),
             Self::Keyboard(OskPurpose::NewNote) => t("bigpicture.overlay.drawer.new_note"),
         }
@@ -266,6 +268,13 @@ pub enum DrawerRow {
     OverlaySide,
     OverlayTrigger,
     DisplaySummary,
+    SelectDisplayMode {
+        connector: String,
+        mode: irori_services::displays::DisplayMode,
+        active: bool,
+    },
+    RevertDisplayMode,
+    KeepDisplayMode,
     OpenBigPicture,
 }
 

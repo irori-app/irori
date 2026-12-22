@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Різкість Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Дозволити розрив кадрів",
   "bigpicture.overlay.drawer.gs_integration": "Інтеграція оверлея Gamescope",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Призупиняти офлайн-гру під час сну"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Призупиняти офлайн-гру під час сну",
+  "bigpicture.display.modes_button": "Роздільна здатність і Гц",
+  "bigpicture.display.modes_for": "Режими для {display}",
+  "bigpicture.display.modes_back": "Екрани",
+  "bigpicture.display.modes_unsupported": "Зміна роздільної здатності та частоти оновлення не підтримується цим композитором або ОС.",
+  "bigpicture.display.mode_confirm_title": "Зберегти цей режим екрана?",
+  "bigpicture.display.mode_confirm_desc": "{display} перемкнено на {mode}. Автоповернення через {seconds} с без підтвердження.",
+  "bigpicture.display.mode_keep": "Зберегти зміни",
+  "bigpicture.display.mode_revert": "Повернути",
+  "bigpicture.display.mode_revert_countdown": "Повернути ({seconds} с)",
+  "bigpicture.display.mode_kept": "Режим екрана збережено",
+  "bigpicture.display.mode_reverted": "Режим екрана відновлено",
+  "bigpicture.display.mode_auto_reverted": "Режим екрана відновлено після завершення часу"
 }
