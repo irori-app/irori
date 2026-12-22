@@ -1560,5 +1560,6 @@
   "library.scrape.title": "Media downloaden",
   "library.scrape.tooltip": "Video's, artwork en spelinfo via ScreenScraper.",
   "library.scrape.username": "Gebruikersnaam",
-  "library.scrape.videos": "Video's"
+  "library.scrape.videos": "Video's",
+  "library.sideload.remote_path_hint": "Op andere computer: {path}"
 }

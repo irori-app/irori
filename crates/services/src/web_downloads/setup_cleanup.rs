@@ -2,7 +2,6 @@
 //! on Linux/macOS) and `fs_guard`-verified file cleanup / Trash helpers.
 
 use std::path::{Path, PathBuf};
-#[cfg(not(windows))]
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
@@ -10,9 +9,16 @@ use irori_core::AppSettings;
 use irori_core::process::CancellationToken;
 use irori_runtime::setup::{self, Setup};
 
-use super::model::{PostAction, WebDownload};
+use super::model::{PostAction, SideloadBridge, WebDownload};
 use super::post_process::{clean_game_title, register_candidate};
 use crate::Backend;
+
+impl Backend {
+    /// Inject the sideload scanning/registration bridge from the app crate.
+    pub fn set_sideload_bridge(&self, bridge: Arc<dyn SideloadBridge>) {
+        *self.sideload_bridge.write() = Some(bridge);
+    }
+}
 
 /// Pick a non-colliding directory path inside `parent` for `clean_name`.
 pub(crate) fn unique_child_dir(parent: &Path, clean_name: &str) -> PathBuf {

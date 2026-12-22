@@ -343,5 +343,77 @@ mod tests {
             let _ = window.draw(cx);
         })
         .unwrap();
+
+        // Artwork mode selector hides when playtime_only is on and renders remote
+        // sideloads (pending, added -> Open, and dismissed restore) cleanly.
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.set_mode(SyncMode::Folder, window, cx);
+                p.status.remote_sideloads = vec![
+                    irori_services::RemoteSideload {
+                        app_name: "sid1".into(),
+                        title: "Hollow Knight".into(),
+                        platform: irori_core::InstallPlatform::Windows,
+                        hint: Some("~/Games/HK/hollow_knight.exe".into()),
+                        device_id: "deck-1".into(),
+                        device_name: "Steam Deck".into(),
+                        device_os: "linux".into(),
+                        updated: "2026-12-20T12:00:00Z".into(),
+                        entry: Default::default(),
+                    },
+                    irori_services::RemoteSideload {
+                        app_name: "sid2".into(),
+                        title: "Celeste".into(),
+                        platform: irori_core::InstallPlatform::Linux,
+                        hint: Some("flatpak run org.example.Celeste".into()),
+                        device_id: "deck-1".into(),
+                        device_name: "Steam Deck".into(),
+                        device_os: "linux".into(),
+                        updated: "2026-12-20T12:00:00Z".into(),
+                        entry: Default::default(),
+                    },
+                ];
+                p.status.dismissed_sideload_count = 1;
+                p.added_sideloads = vec![(
+                    irori_services::RemoteSideload {
+                        app_name: "sid3".into(),
+                        title: "Balatro".into(),
+                        platform: irori_core::InstallPlatform::Windows,
+                        hint: Some("~/Games/Balatro/Balatro.exe".into()),
+                        device_id: "deck-1".into(),
+                        device_name: "Steam Deck".into(),
+                        device_os: "linux".into(),
+                        updated: "2026-12-20T12:00:00Z".into(),
+                        entry: Default::default(),
+                    },
+                    irori_core::GameId::new(irori_core::Runner::Sideload, "sid3"),
+                )];
+                cx.notify();
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("sync-artwork-0").is_some());
+        assert!(vcx.debug_bounds("sync-artwork-2").is_some());
+
+        // Enabling playtime_only hides the Artwork row.
+        vcx.update_window(handle, |_, window, cx| {
+            irori_ui::backend(cx)
+                .settings
+                .update_app(|s| s.sync.playtime_only = true);
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("sync-artwork-0").is_none());
+
+        vcx.update_window(handle, |_, _, cx| {
+            irori_ui::backend(cx).settings.update_app(|s| {
+                s.sync.playtime_only = false;
+                s.sync.mode = SyncMode::Off;
+            });
+        })
+        .unwrap();
     }
 }

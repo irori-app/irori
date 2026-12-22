@@ -1560,5 +1560,6 @@
   "library.scrape.title": "メディアをダウンロード",
   "library.scrape.tooltip": "ScreenScraper 経由で動画・アートワーク・ゲーム情報を取得します。",
   "library.scrape.username": "ユーザー名",
-  "library.scrape.videos": "動画"
+  "library.scrape.videos": "動画",
+  "library.sideload.remote_path_hint": "他のコンピューター: {path}"
 }

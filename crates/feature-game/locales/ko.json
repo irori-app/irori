@@ -1097,5 +1097,7 @@
   "game.mods.loot_align": "목록을 LOOT에 맞추기",
   "game.mods.loot_align_tip": "플러그인 순서에 맞춰 모드를 이동합니다. 같은 파일을 가진 모드 중 우선하는 모드가 바뀝니다.",
   "game.uninstall.flatpak_kept": "이 항목을 Irori에서만 제거합니다. Flatpak 앱과 데이터는 유지됩니다.",
-  "game.trailer.local_preview": "미리 보기 동영상"
+  "game.trailer.local_preview": "미리 보기 동영상",
+  "game.hero.program_unset": "아직 로컬 프로그램에 연결되지 않았습니다.",
+  "game.hero.synced_program_hint": "여기에 아직 연결되지 않았습니다. 다른 컴퓨터의 경로: {path}"
 }

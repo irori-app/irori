@@ -1560,5 +1560,6 @@
   "library.scrape.title": "Descarcă media",
   "library.scrape.tooltip": "Videoclipuri, grafică și informații despre jocuri prin ScreenScraper.",
   "library.scrape.username": "Nume de utilizator",
-  "library.scrape.videos": "Videoclipuri"
+  "library.scrape.videos": "Videoclipuri",
+  "library.sideload.remote_path_hint": "Pe celălalt computer: {path}"
 }

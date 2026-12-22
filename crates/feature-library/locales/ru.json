@@ -1560,5 +1560,6 @@
   "library.scrape.title": "Скачать медиа",
   "library.scrape.tooltip": "Видео, обложки и информация об играх через ScreenScraper.",
   "library.scrape.username": "Имя пользователя",
-  "library.scrape.videos": "Видео"
+  "library.scrape.videos": "Видео",
+  "library.sideload.remote_path_hint": "На другом компьютере: {path}"
 }

@@ -85,6 +85,32 @@ pub enum SyncMode {
     Rclone,
 }
 
+/// How custom and added-game artwork travels over Library Sync
+/// (`iroriSync.artwork`). Values a newer Irori writes read as
+/// [`SyncArtworkMode::LinksOnly`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncArtworkMode {
+    /// Never send or apply synced artwork.
+    Off,
+    /// Sync public `http(s)://` artwork URLs only; local files stay on this computer.
+    #[default]
+    LinksOnly,
+    /// Sync `http(s)://` URLs and copy local image files to sync storage.
+    LinksAndFiles,
+}
+
+impl<'de> Deserialize<'de> for SyncArtworkMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str().unwrap_or_default() {
+            "off" => SyncArtworkMode::Off,
+            "links_and_files" => SyncArtworkMode::LinksAndFiles,
+            _ => SyncArtworkMode::LinksOnly,
+        })
+    }
+}
+
 /// Library sync between computers.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -105,6 +131,9 @@ pub struct SyncPrefs {
     /// Exchange only playtime and sessions: this computer's favourites,
     /// categories and statuses stay here, and the others' don't change it.
     pub playtime_only: bool,
+    /// Whether custom and added-game artwork syncs: off, web links only, or
+    /// links plus local image files copied into sync storage.
+    pub artwork: SyncArtworkMode,
 }
 
 /// When a kind of cloud copy is sent.

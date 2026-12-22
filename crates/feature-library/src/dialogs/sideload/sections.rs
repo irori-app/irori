@@ -437,7 +437,11 @@ impl SideloadDialog {
             };
         }
         let has_cmd = self.is_native() && !text(&self.command, cx).is_empty();
-        if text(&self.executable, cx).is_empty() && !has_cmd && self.launch_link.is_none() {
+        if text(&self.executable, cx).is_empty()
+            && !has_cmd
+            && self.launch_link.is_none()
+            && !self.editing_unlinked_synced
+        {
             return (t("library.sideload.hint.enter_executable"), false);
         }
         if self.launch_link.is_none()
@@ -686,5 +690,35 @@ impl SideloadDialog {
             cx,
         );
         self.with_sandbox_card(launch_card, cx)
+    }
+
+    pub(super) fn wine_setup(&self, cx: &App) -> Option<super::WineSetup> {
+        (self.platform == SideloadPlatform::Windows)
+            .then(|| {
+                self.wine.as_ref().map(|w| {
+                    let mut setup = w.read(cx).setup(cx);
+                    if setup.prefix.is_empty()
+                        && let Some(created) = &self.created_prefix
+                    {
+                        setup.prefix = super::path_str(&created.prefix);
+                    }
+                    setup
+                })
+            })
+            .flatten()
+    }
+
+    pub(super) fn dialog_title(&self, cx: &App) -> SharedString {
+        if let Some(p) = &self.picker {
+            return p.read(cx).kind().title();
+        }
+        if self.s.fetcher.is_some() {
+            return t("library.meta_fetch.title");
+        }
+        if self.editing.is_some() {
+            t("library.sideload.title.edit")
+        } else {
+            t("library.sideload.title.add")
+        }
     }
 }

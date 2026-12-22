@@ -1097,5 +1097,7 @@
   "game.mods.loot_align": "リストを LOOT に合わせる",
   "game.mods.loot_align_tip": "プラグインの順序に合わせて MOD を並べ替えます。同じファイルを持つ MOD の優先が変わります。",
   "game.uninstall.flatpak_kept": "この項目を Irori からのみ削除します。Flatpak アプリとそのデータは保持されます。",
-  "game.trailer.local_preview": "プレビュー動画"
+  "game.trailer.local_preview": "プレビュー動画",
+  "game.hero.program_unset": "ローカルプログラムにまだ関連付けられていません。",
+  "game.hero.synced_program_hint": "ここではまだ関連付けられていません。他のコンピューターのパス: {path}"
 }

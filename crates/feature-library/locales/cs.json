@@ -1560,5 +1560,6 @@
   "library.scrape.title": "Stáhnout média",
   "library.scrape.tooltip": "Videa, grafika a informace o hrách přes ScreenScraper.",
   "library.scrape.username": "Uživatelské jméno",
-  "library.scrape.videos": "Videa"
+  "library.scrape.videos": "Videa",
+  "library.sideload.remote_path_hint": "Na jiném počítači: {path}"
 }

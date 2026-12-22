@@ -1097,5 +1097,7 @@
   "game.mods.loot_align": "依 LOOT 調整清單",
   "game.mods.loot_align_tip": "依外掛順序移動模組。這會改變兩個模組含相同檔案時由哪個生效。",
   "game.uninstall.flatpak_kept": "僅從 Irori 中移除此項目。Flatpak 應用程式及其資料會保留。",
-  "game.trailer.local_preview": "預覽影片"
+  "game.trailer.local_preview": "預覽影片",
+  "game.hero.program_unset": "尚未關聯本機程式。",
+  "game.hero.synced_program_hint": "尚未在此關聯。其他電腦上的路徑：{path}"
 }

@@ -1560,5 +1560,6 @@
   "library.scrape.title": "Télécharger les médias",
   "library.scrape.tooltip": "Vidéos, illustrations et infos des jeux via ScreenScraper.",
   "library.scrape.username": "Nom d'utilisateur",
-  "library.scrape.videos": "Vidéos"
+  "library.scrape.videos": "Vidéos",
+  "library.sideload.remote_path_hint": "Sur l’autre ordinateur : {path}"
 }
