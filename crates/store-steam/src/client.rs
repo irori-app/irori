@@ -130,8 +130,17 @@ impl Opener {
         url: &str,
         client_args: &[String],
     ) -> Result<()> {
-        let commands = link_commands(url, steam_program(steam_dir).await, client_args);
-        self.hand_over(commands).await.map(drop)
+        let steam = steam_program(steam_dir).await;
+        let has_steam = steam.is_some();
+        let commands = link_commands(url, steam, client_args);
+        self.hand_over(commands).await.map(drop).inspect_err(|_| {
+            if !has_steam {
+                tracing::warn!(
+                    steam_dir = %steam_dir.display(),
+                    "no Steam executable found for fallback after link handover failed"
+                );
+            }
+        })
     }
 
     /// What a test store was asked to open, in order.

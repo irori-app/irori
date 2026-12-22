@@ -600,7 +600,30 @@ async fn opens_detached_without_pipes_or_waiting() {
 async fn an_opener_that_refuses_is_an_error() {
     let refuses = CommandSpec::new("sh").args(["-c", "exit 4"]);
     let e = open_detached(&refuses).await.unwrap_err();
-    assert!(format!("{e:#}").contains('4'), "{e:#}");
+    let msg = format!("{e:#}");
+    assert!(msg.contains('4'), "{msg}");
+    assert!(!msg.ends_with(':'), "{msg}");
+
+    let refuses_with_stderr = CommandSpec::new("sh").args([
+        "-c",
+        "echo 'xdg-open: no method available for opening steam://install/407530' >&2; exit 4",
+    ]);
+    let e = open_detached(&refuses_with_stderr).await.unwrap_err();
+    let msg = format!("{e:#}");
+    assert!(msg.contains("exit status: 4"), "{msg}");
+    assert!(
+        msg.contains("no method available for opening steam://install/407530"),
+        "{msg}"
+    );
+
+    let noisy_stderr = CommandSpec::new("sh").args([
+        "-c",
+        "printf '%05000d\\nfinal failure detail\\n' 0 >&2; exit 4",
+    ]);
+    let e = open_detached(&noisy_stderr).await.unwrap_err();
+    let msg = format!("{e:#}");
+    assert!(msg.contains("final failure detail"), "{msg}");
+
     assert!(
         open_detached(&CommandSpec::new("/nonexistent/opener"))
             .await
@@ -611,6 +634,46 @@ async fn an_opener_that_refuses_is_an_error() {
     open_detached_within(&foreground, Duration::from_millis(200))
         .await
         .unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn an_opener_that_refuses_includes_stderr_on_windows() {
+    let refuses = CommandSpec::new("cmd.exe").args(["/d", "/c", "exit /b 4"]);
+    let msg = format!("{:#}", open_detached(&refuses).await.unwrap_err());
+    assert!(msg.contains('4'), "{msg}");
+    assert!(!msg.ends_with(':'), "{msg}");
+
+    let refuses_with_stderr = CommandSpec::new("cmd.exe").args([
+        "/d",
+        "/c",
+        "echo no handler registered for steam:// 1>&2 & exit /b 4",
+    ]);
+    let msg = format!(
+        "{:#}",
+        open_detached(&refuses_with_stderr).await.unwrap_err()
+    );
+    assert!(msg.contains('4'), "{msg}");
+    assert!(msg.contains("no handler registered for steam://"), "{msg}");
+}
+
+#[test]
+fn opener_stderr_reads_bounded_utf8_tail() {
+    use std::io::Write as _;
+    let mut capture = OpenerStderr::create().unwrap();
+    let padding = "x".repeat(OPEN_STDERR_LIMIT as usize + 128);
+    writeln!(capture.0, "{padding}").unwrap();
+    writeln!(capture.0, "final reason: missing handler").unwrap();
+    assert_eq!(
+        capture.read_summary().as_deref(),
+        Some("final reason: missing handler")
+    );
+
+    let mut long_line = OpenerStderr::create().unwrap();
+    write!(long_line.0, "{}", "é".repeat(OPEN_STDERR_MAX_CHARS + 50)).unwrap();
+    let summary = long_line.read_summary().unwrap();
+    assert!(summary.ends_with("..."), "{summary}");
+    assert_eq!(summary.chars().count(), OPEN_STDERR_MAX_CHARS + 3);
 }
 
 #[test]
