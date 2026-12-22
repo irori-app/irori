@@ -236,7 +236,7 @@ jobs:
       - id: deploy_1
         name: Deploy to GitHub Pages (attempt 1)
         continue-on-error: true
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
       - name: Wait before retrying GitHub Pages deploy (attempt 2)
         if: steps.deploy_1.outcome != 'success'
         run: sleep 30
@@ -244,14 +244,14 @@ jobs:
         name: Deploy to GitHub Pages (attempt 2)
         if: steps.deploy_1.outcome != 'success'
         continue-on-error: true
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
       - name: Wait before retrying GitHub Pages deploy (attempt 3)
         if: steps.deploy_1.outcome != 'success' && steps.deploy_2.outcome != 'success'
         run: sleep 60
       - id: deploy_3
         name: Deploy to GitHub Pages (attempt 3)
         if: steps.deploy_1.outcome != 'success' && steps.deploy_2.outcome != 'success'
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   aur:
     if: vars.PUBLISH_AUR == 'true'
