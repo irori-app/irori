@@ -152,15 +152,23 @@ impl BigPictureView {
                 }
             },
         );
-        div()
+        let hovered = self.hovered_cover.as_ref() == Some(&id);
+        let theater_dim = !focused && !hovered && self.theater_dim_active(cx);
+        let slot_el = div()
             .w(rems(width * scale + gap))
             .h(rems(width * ratio * scale + gap))
             .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
-            .child(lifted)
-            .into_any_element()
+            .child(lifted);
+        super::ambient::theater_fade(
+            slot_el,
+            theater_dim,
+            super::ambient::THEATER_TILE_OPACITY,
+            SharedString::from(format!("{id}-theater")),
+            cx,
+        )
     }
 
     /// A cover without its size: art (or the title on a stand-in), badges,

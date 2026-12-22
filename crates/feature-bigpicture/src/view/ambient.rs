@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels,
-    RenderImage, SharedString, Styled as _, StyledImage as _, Window, div, img, rems,
+    Animation, AnimationExt as _, AnyElement, App, Context, ElementId, Hsla, IntoElement,
+    ObjectFit, ParentElement as _, Pixels, RenderImage, SharedString, Styled, StyledImage as _,
+    Window, div, img, rems,
 };
 use irori_core::GameId;
 use irori_core::settings::AmbientMediaPrefs;
@@ -16,7 +17,7 @@ use irori_ui::components::physical_width;
 use irori_ui::models;
 
 use super::file_picker::FilePickerTarget;
-use super::{BigPictureView, Overlay, Tab};
+use super::{BigPictureView, HomeFocus, Overlay, Tab};
 use crate::layout::HomeLayout;
 use crate::model::RowKind;
 use crate::theme::Background;
@@ -34,6 +35,47 @@ pub(crate) fn persist_ambient(cx: &App, f: impl FnOnce(&mut AmbientMediaPrefs) +
 /// right-anchored backdrop playback; 4:3, 3:2, 10:9, and vertical clips render
 /// inside a native-aspect floating card in `Cinema` and `Shelves`.
 const WIDESCREEN_ASPECT: f32 = 1.55;
+
+/// Unfocused cover opacity while a backdrop preview video plays in Cinema or Shelves.
+pub(super) const THEATER_TILE_OPACITY: f32 = 0.30;
+
+/// Shelf heading and bottom hints opacity while a backdrop preview video plays.
+pub(super) const THEATER_CHROME_OPACITY: f32 = 0.50;
+
+pub(super) fn should_theater_dim(
+    tab: Tab,
+    layout: HomeLayout,
+    home_focus: HomeFocus,
+    has_blocking_ui: bool,
+    backdrop_video_active: bool,
+) -> bool {
+    backdrop_video_active
+        && !has_blocking_ui
+        && tab == Tab::Home
+        && home_focus == HomeFocus::Games
+        && matches!(layout, HomeLayout::Cinema | HomeLayout::Shelves)
+}
+
+pub(super) fn theater_fade<E: Styled + IntoElement + 'static>(
+    el: E,
+    dim: bool,
+    target: f32,
+    id: impl Into<ElementId>,
+    cx: &App,
+) -> AnyElement {
+    if !dim {
+        return el.into_any_element();
+    }
+    if irori_ui::style::reduce_motion(cx) {
+        return el.opacity(target).into_any_element();
+    }
+    el.with_animation(
+        id.into(),
+        Animation::new(irori_ui::motion::STANDARD * 2).with_easing(gpui_kit::ease_in_out),
+        move |el, t| el.opacity(1.0 - (1.0 - target) * t),
+    )
+    .into_any_element()
+}
 
 /// Aspect ratio (`width / height`) of a decoded preview frame, defaulting to 16:9.
 pub(super) fn frame_aspect(frame: &RenderImage) -> f32 {
@@ -399,6 +441,45 @@ impl BigPictureView {
             .when_some(card, |d, el| d.child(el))
     }
 
+    /// True when unfocused covers and secondary chrome in `Cinema` / `Shelves`
+    /// should gently dim while a widescreen backdrop preview video is playing.
+    pub(super) fn theater_dim_active(&self, cx: &App) -> bool {
+        let has_blocking_ui = self.page.is_some()
+            || self.overlay.is_some()
+            || self.picker.is_some()
+            || self.look.editor.is_some()
+            || self.home_search.searching
+            || self.home_search.osk.is_some()
+            || self.idle.showing
+            || self.welcome.is_some();
+        let backdrop_video = self
+            .tab_game()
+            .and_then(|g| self.preview_frame_for(&g.id(), cx))
+            .is_some_and(|f| self.backdrop_handles_frame(&f));
+        should_theater_dim(
+            self.tab,
+            self.look.layout(),
+            self.home_focus,
+            has_blocking_ui,
+            backdrop_video,
+        )
+    }
+
+    pub(super) fn theater_chrome<E: Styled + IntoElement + 'static>(
+        &self,
+        el: E,
+        id: impl Into<ElementId>,
+        cx: &App,
+    ) -> AnyElement {
+        theater_fade(
+            el,
+            self.theater_dim_active(cx),
+            THEATER_CHROME_OPACITY,
+            id,
+            cx,
+        )
+    }
+
     pub(super) fn has_hybrid_card(&self, game: Option<&irori_core::GameInfo>, cx: &App) -> bool {
         game.and_then(|g| self.preview_frame_for(&g.id(), cx))
             .is_some_and(|f| !self.backdrop_handles_frame(&f))
@@ -565,5 +646,72 @@ mod tests {
         // 4:3 retro video on 16:9 (Wall/Library) -> right-anchored 1440px wide.
         let retro = backdrop_preview_width(1920.0, 1080.0, 4.0 / 3.0).unwrap();
         assert!((retro - 1440.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn theater_dim_applies_only_to_cinema_and_shelves_backdrop_video() {
+        assert!(should_theater_dim(
+            Tab::Home,
+            HomeLayout::Cinema,
+            HomeFocus::Games,
+            false,
+            true
+        ));
+        assert!(should_theater_dim(
+            Tab::Home,
+            HomeLayout::Shelves,
+            HomeFocus::Games,
+            false,
+            true
+        ));
+        assert!(!should_theater_dim(
+            Tab::Home,
+            HomeLayout::Wall,
+            HomeFocus::Games,
+            false,
+            true
+        ));
+        assert!(!should_theater_dim(
+            Tab::Home,
+            HomeLayout::Compact,
+            HomeFocus::Games,
+            false,
+            true
+        ));
+        assert!(!should_theater_dim(
+            Tab::Home,
+            HomeLayout::Spotlight,
+            HomeFocus::Games,
+            false,
+            true
+        ));
+        assert!(!should_theater_dim(
+            Tab::Library,
+            HomeLayout::Cinema,
+            HomeFocus::Games,
+            false,
+            true
+        ));
+        assert!(!should_theater_dim(
+            Tab::Home,
+            HomeLayout::Cinema,
+            HomeFocus::ShelfBar,
+            false,
+            true
+        ));
+        assert!(!should_theater_dim(
+            Tab::Home,
+            HomeLayout::Cinema,
+            HomeFocus::Games,
+            true,
+            true
+        ));
+        assert!(!should_theater_dim(
+            Tab::Home,
+            HomeLayout::Cinema,
+            HomeFocus::Games,
+            false,
+            false
+        ));
     }
 }
