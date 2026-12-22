@@ -4,6 +4,7 @@
 
 use irori_core::Runner;
 use irori_ui::hooks::ImportSummary;
+use irori_ui::store_ports::launchers::XboxStatus;
 
 use super::launchers::{ImportState, Imports, Launcher};
 use super::store_is_signed_in;
@@ -16,6 +17,7 @@ use crate::accounts::StoreCard;
 pub(super) enum LocalSourceId {
     Launcher(Launcher),
     Steam,
+    XboxApp,
     Emulation,
 }
 
@@ -23,6 +25,7 @@ pub(super) enum LocalSourceId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OnboardingSourcesModel {
     pub(super) show_steam_local: bool,
+    pub(super) show_xbox_local: bool,
     pub(super) primary_local: LocalSourceId,
     /// Indices into `stores`, with `Runner::Steam` placed first so all 9 stores
     /// form a balanced 3x3 desktop grid (2 columns on narrow viewports).
@@ -32,7 +35,17 @@ pub(super) struct OnboardingSourcesModel {
 }
 
 impl OnboardingSourcesModel {
+    #[cfg(test)]
     pub(super) fn build(launchers: &Imports, stores: &[StoreCard]) -> Self {
+        Self::build_with_xbox(launchers, stores, None, false)
+    }
+
+    pub(super) fn build_with_xbox(
+        launchers: &Imports,
+        stores: &[StoreCard],
+        xbox_status: Option<XboxStatus>,
+        third_party_launchers: bool,
+    ) -> Self {
         let steam_card = stores
             .iter()
             .find(|s| s.runner == Runner::Steam && !s.disabled);
@@ -45,6 +58,10 @@ impl OnboardingSourcesModel {
             !signed_in && !loaded && (!card.steam_local || suggest)
         });
 
+        let show_xbox_local =
+            xbox_status.is_some_and(|x| x.supported && (x.games > 0 || x.app_installed));
+        let xbox_actionable = show_xbox_local && !third_party_launchers;
+
         let first_idle_launcher = launchers
             .entries
             .iter()
@@ -55,6 +72,8 @@ impl OnboardingSourcesModel {
             LocalSourceId::Launcher(l)
         } else if steam_actionable {
             LocalSourceId::Steam
+        } else if xbox_actionable {
+            LocalSourceId::XboxApp
         } else {
             LocalSourceId::Emulation
         };
@@ -78,6 +97,7 @@ impl OnboardingSourcesModel {
 
         Self {
             show_steam_local,
+            show_xbox_local,
             primary_local,
             store_indices,
             signed_in_stores,
@@ -209,7 +229,41 @@ mod tests {
         let stores = vec![steam];
         let model = OnboardingSourcesModel::build(&imports, &stores);
         assert!(model.show_steam_local);
+        assert!(!model.show_xbox_local);
         assert_eq!(model.primary_local, LocalSourceId::Emulation);
         assert_eq!(model.signed_in_stores, 0);
+    }
+
+    #[test]
+    fn windows_xbox_source_shows_and_advances_primary_highlight() {
+        let imports = Imports::new(&[]);
+        let stores = vec![card(Runner::Legendary, false, false)];
+        let status = XboxStatus {
+            supported: true,
+            app_installed: true,
+            games: 3,
+        };
+
+        let disabled =
+            OnboardingSourcesModel::build_with_xbox(&imports, &stores, Some(status), false);
+        assert!(disabled.show_xbox_local);
+        assert_eq!(disabled.primary_local, LocalSourceId::XboxApp);
+
+        let enabled =
+            OnboardingSourcesModel::build_with_xbox(&imports, &stores, Some(status), true);
+        assert!(enabled.show_xbox_local);
+        assert_eq!(enabled.primary_local, LocalSourceId::Emulation);
+
+        let unsupported = OnboardingSourcesModel::build_with_xbox(
+            &imports,
+            &stores,
+            Some(XboxStatus {
+                supported: false,
+                app_installed: false,
+                games: 0,
+            }),
+            false,
+        );
+        assert!(!unsupported.show_xbox_local);
     }
 }

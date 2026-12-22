@@ -76,7 +76,9 @@ impl AccountsView {
         let valid = match self.selected {
             Some(SourceSelection::Store(r)) => self.cards.iter().any(|c| c.runner == r),
             Some(SourceSelection::Importer(_) | SourceSelection::Romm) => true,
-            Some(SourceSelection::WineLauncher(_)) => self.launchers.is_some(),
+            Some(SourceSelection::WineLauncher(_) | SourceSelection::XboxApp) => {
+                self.launchers.is_some()
+            }
             None => false,
         };
         if valid {
@@ -110,7 +112,10 @@ impl AccountsView {
         self.hidden_open = false;
         if let Some(launchers) = &self.launchers {
             let focused = match selection {
-                SourceSelection::WineLauncher(kind) => Some(kind),
+                SourceSelection::WineLauncher(kind) => {
+                    Some(crate::launchers::LauncherFocus::Launcher(kind))
+                }
+                SourceSelection::XboxApp => Some(crate::launchers::LauncherFocus::XboxApp),
                 _ => None,
             };
             launchers.update(cx, |l, cx| l.set_focused(focused, cx));

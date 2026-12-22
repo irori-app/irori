@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "Videa, grafika a informace o hrách přes ScreenScraper.",
   "library.scrape.username": "Uživatelské jméno",
   "library.scrape.videos": "Videa",
-  "library.sideload.remote_path_hint": "Na jiném počítači: {path}"
+  "library.sideload.remote_path_hint": "Na jiném počítači: {path}",
+  "library.sideload.hint.choose_ms_store": "Pokračujte výběrem aplikace z Microsoft Store",
+  "library.sideload.ms_store.empty": "Nebyly nalezeny žádné aplikace z Microsoft Store.",
+  "library.sideload.ms_store.loading": "Načítání aplikací z Microsoft Store…",
+  "library.sideload.ms_store.no_match": "Hledání neodpovídá žádná nainstalovaná aplikace z Microsoft Store.",
+  "library.sideload.ms_store.search": "Hledat aplikace z Microsoft Store…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

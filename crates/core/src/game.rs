@@ -87,6 +87,10 @@ pub struct GameInfo {
     /// Flatpak application ID for sideloaded Flatpak apps (Linux only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flatpak_app_id: Option<String>,
+    /// Windows Application User Model ID (`<PackageFamilyName>!<AppId>`) for
+    /// sideloaded Microsoft Store / UWP / MSIX apps (Windows only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms_store_aumid: Option<String>,
     /// Latest store version, compared with the installed version for updates.
     pub version: Option<String>,
     pub dlcs: Vec<DlcInfo>,

@@ -30,26 +30,49 @@ pub(crate) fn shell_open(target: &str) -> CommandSpec {
         .arg(target)
 }
 
-/// Follows an Xbox game by the processes running from its package folder:
+/// Follows an Xbox game by the processes running from its package folder
+/// (with an optional executable-basename fallback for virtualized AppX paths):
 /// the shell starts it and hands it to Windows.
 struct XboxWatch {
     folder: String,
+    exe_name: Option<String>,
+    sys: parking_lot::Mutex<Option<sysinfo::System>>,
 }
 
 impl XboxWatch {
-    fn processes(&self) -> Option<sysinfo::System> {
+    fn new(folder: String, executable: Option<&str>) -> Self {
+        let exe_name = executable
+            .and_then(|raw| raw.rsplit(['\\', '/']).next())
+            .map(|name| name.trim().to_ascii_lowercase())
+            .filter(|name| !name.is_empty() && name != "gamelaunchhelper.exe");
+        Self {
+            folder,
+            exe_name,
+            sys: parking_lot::Mutex::new(None),
+        }
+    }
+
+    fn with_processes<R>(&self, f: impl FnOnce(&sysinfo::System) -> R) -> Option<R> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new()
-            .inspect_err(|e| tracing::warn!("listing launcher processes: {e}"))
-            .ok()?;
+        let mut guard = self.sys.lock();
+        let sys = match guard.as_mut() {
+            Some(sys) => sys,
+            None => match System::new() {
+                Ok(sys) => guard.insert(sys),
+                Err(e) => {
+                    tracing::warn!("listing launcher processes: {e}");
+                    return None;
+                }
+            },
+        };
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing()
-                .with_cmd(UpdateKind::Always)
-                .with_exe(UpdateKind::Always),
+                .with_cmd(UpdateKind::OnlyIfNotSet)
+                .with_exe(UpdateKind::OnlyIfNotSet),
         );
-        Some(sys)
+        Some(f(sys))
     }
 
     fn runs_here(&self, p: &sysinfo::Process) -> bool {
@@ -59,31 +82,46 @@ impl XboxWatch {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         let exe = process::resolve_process_exe(p.pid().as_u32(), p.exe());
-        process::runs_from(&self.folder, exe.as_deref(), &cmd)
+        if process::runs_from(&self.folder, exe.as_deref(), &cmd) {
+            return true;
+        }
+        let Some(want) = &self.exe_name else {
+            return false;
+        };
+        p.name()
+            .to_str()
+            .is_some_and(|n| n.eq_ignore_ascii_case(want))
+            || exe
+                .as_deref()
+                .and_then(|path| path.file_name())
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case(want))
     }
 }
 
 impl GameWatch for XboxWatch {
     fn running(&self) -> bool {
-        self.processes()
-            .is_some_and(|sys| sys.processes().values().any(|p| self.runs_here(p)))
+        self.with_processes(|sys| sys.processes().values().any(|p| self.runs_here(p)))
+            .unwrap_or(false)
     }
 
     fn stop(&self, force: bool) {
-        let Some(sys) = self.processes() else {
-            return;
-        };
-        for p in sys.processes().values() {
-            if self.runs_here(p) {
-                if force {
-                    p.kill();
-                } else {
-                    // Not supported on Windows; the forced stop that follows
-                    // ends the game there.
-                    let _ = p.kill_with(sysinfo::Signal::Term);
+        self.with_processes(|sys| {
+            for p in sys.processes().values() {
+                if self.runs_here(p) {
+                    if force {
+                        p.kill();
+                    } else if p.kill_with(sysinfo::Signal::Term).is_none() {
+                        // Not supported on Windows; the forced stop that follows
+                        // ends the game there.
+                        tracing::debug!(
+                            "SIGTERM unsupported for Xbox watched process {}",
+                            p.pid().as_u32()
+                        );
+                    }
                 }
             }
-        }
+        });
     }
 }
 
@@ -356,9 +394,10 @@ impl Store for LaunchersStore {
             return Ok(LaunchPlan {
                 command: shell_open(&game.launch_uri()),
                 track_wineserver: false,
-                watch: Some(Arc::new(XboxWatch {
-                    folder: game.install_dir.display().to_string(),
-                })),
+                watch: Some(Arc::new(XboxWatch::new(
+                    game.install_dir.display().to_string(),
+                    game.executable.as_deref(),
+                ))),
             });
         }
         let game = self

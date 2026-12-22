@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "ScreenScraper를 통한 동영상, 아트워크 및 게임 정보.",
   "library.scrape.username": "사용자 이름",
   "library.scrape.videos": "동영상",
-  "library.sideload.remote_path_hint": "다른 컴퓨터: {path}"
+  "library.sideload.remote_path_hint": "다른 컴퓨터: {path}",
+  "library.sideload.hint.choose_ms_store": "계속하려면 Microsoft Store 앱을 선택하세요",
+  "library.sideload.ms_store.empty": "Microsoft Store 앱을 찾을 수 없습니다.",
+  "library.sideload.ms_store.loading": "Microsoft Store 앱 불러오는 중…",
+  "library.sideload.ms_store.no_match": "검색과 일치하는 설치된 Microsoft Store 앱이 없습니다.",
+  "library.sideload.ms_store.search": "Microsoft Store 앱 검색…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "Bu kaydı yalnızca Irori'den kaldırır. Flatpak uygulaması ve verileri korunur.",
   "game.trailer.local_preview": "Önizleme videosu",
   "game.hero.program_unset": "Henüz yerel bir programa bağlanmadı.",
-  "game.hero.synced_program_hint": "Burada henüz bağlanmadı. Diğer bilgisayardaki yol: {path}"
+  "game.hero.synced_program_hint": "Burada henüz bağlanmadı. Diğer bilgisayardaki yol: {path}",
+  "game.uninstall.ms_store_kept": "Bu kaydı yalnızca Irori'den kaldırır. Microsoft Store uygulaması ve dosyaları korunur."
 }

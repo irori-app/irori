@@ -18,8 +18,9 @@ use irori_ui::models;
 
 use super::OnboardingView;
 use super::source_cards::{
-    EmulationCardIds, SteamCardIds, StoreChipIds, pack_grid_rows, render_emulation_card,
-    render_launcher_card, render_steam_local_card, render_store_chip, section_heading,
+    EmulationCardIds, SteamCardIds, StoreChipIds, XboxLocalCardIds, pack_grid_rows,
+    render_emulation_card, render_launcher_card, render_steam_local_card, render_store_chip,
+    render_xbox_local_card, section_heading,
 };
 use super::source_state::{
     LocalSourceId, OnboardingSourcesModel, local_grid_cols, store_grid_cols,
@@ -31,6 +32,11 @@ const STEAM_IDS: SteamCardIds = SteamCardIds {
     card: "onboarding-local-steam",
     connect: "onboarding-steam-connect",
     client: "onboarding-steam-client",
+};
+
+const XBOX_IDS: XboxLocalCardIds = XboxLocalCardIds {
+    card: "onboarding-local-xbox",
+    enable: "onboarding-xbox-enable",
 };
 
 const EMULATION_IDS: EmulationCardIds = EmulationCardIds {
@@ -104,7 +110,14 @@ impl OnboardingView {
             / f32::from(window.rem_size()).max(1.0);
         let local_cols = local_grid_cols(vis_w_rems);
         let store_cols = store_grid_cols(vis_w_rems);
-        let model = OnboardingSourcesModel::build(&self.launchers, &self.stores);
+        let xbox_status = crate::launchers::launchers_store(cx).map(|s| s.xbox_status());
+        let third_party_launchers = models(cx).settings.read(cx).app.third_party_launchers;
+        let model = OnboardingSourcesModel::build_with_xbox(
+            &self.launchers,
+            &self.stores,
+            xbox_status,
+            third_party_launchers,
+        );
 
         let mut local_cards: Vec<AnyElement> = self
             .launchers
@@ -139,6 +152,18 @@ impl OnboardingView {
                 reading_steam,
                 model.primary_local == LocalSourceId::Steam,
                 &STEAM_IDS,
+                cx,
+            ));
+        }
+
+        if model.show_xbox_local
+            && let Some(status) = xbox_status
+        {
+            local_cards.push(render_xbox_local_card(
+                status,
+                third_party_launchers,
+                model.primary_local == LocalSourceId::XboxApp,
+                &XBOX_IDS,
                 cx,
             ));
         }

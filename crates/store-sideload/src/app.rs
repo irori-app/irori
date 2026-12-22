@@ -113,6 +113,12 @@ pub struct SideloadApp {
     /// deletes app data on removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flatpak_id: Option<String>,
+    /// Windows Application User Model ID (`<PackageFamilyName>!<AppId>`) for
+    /// Microsoft Store / UWP / MSIX apps (Windows only). Launched through
+    /// `shell:AppsFolder\<aumid>`, keeps presence independent of versioned
+    /// `WindowsApps` folder renames, and never deletes app files on removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms_store_aumid: Option<String>,
     /// Optional session tracking override for games started through an
     /// intermediate launcher (for example Prism Launcher opening Minecraft).
     #[serde(default, skip_serializing_if = "SessionTrack::is_auto")]
@@ -131,7 +137,7 @@ impl SideloadApp {
     /// The file or folder whose presence makes the app installed: the
     /// install folder of an app another launcher starts, else the program.
     pub fn presence_path(&self) -> Option<&Path> {
-        if self.flatpak_id.is_some() {
+        if self.flatpak_id.is_some() || self.ms_store_aumid.is_some() {
             None
         } else if self.launch_link.is_some() {
             self.install_folder.as_deref()
@@ -182,7 +188,35 @@ impl SideloadApp {
         // Once an app is saved with a local target, any remote sync hint is obsolete.
         self.remote_path_hint = None;
         self.flatpak_id = non_empty(self.flatpak_id);
+        self.ms_store_aumid = non_empty(self.ms_store_aumid);
         self.track = normalize_track(self.track)?;
+        if let Some(aumid) = &self.ms_store_aumid {
+            if self.platform != SideloadPlatform::Windows
+                || self.launch_link.is_some()
+                || self.command.is_some()
+                || self.flatpak_id.is_some()
+            {
+                bail!("Microsoft Store apps are supported on Windows only");
+            }
+            if !irori_launchers_data::xbox::validate_aumid(aumid) {
+                bail!("\"{aumid}\" is not a valid Microsoft Store application ID");
+            }
+            self.install_folder = match self.install_folder {
+                Some(p) if !p.as_os_str().is_empty() => Some(absolute(&p, "install folder")?),
+                _ => None,
+            };
+            // Optional executable hint (relative filename or absolute path) used
+            // only as a fallback process name for playtime tracking.
+            self.executable = self
+                .executable
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(|p| expand_home(&p.to_string_lossy()));
+            self.launcher_args.clear();
+            self.browser_url = None;
+            self.custom_user_agent = None;
+            self.launch_fullscreen = false;
+            return Ok(self);
+        }
         if let Some(flatpak_id) = &self.flatpak_id {
             if self.platform != SideloadPlatform::Linux || self.launch_link.is_some() {
                 bail!("Flatpak apps are supported on Linux only");
@@ -292,6 +326,7 @@ impl SideloadApp {
         self.command = None;
         self.launch_link = None;
         self.flatpak_id = None;
+        self.ms_store_aumid = None;
         self.track = SessionTrack::Auto;
         self.launcher_args.clear();
         match self.platform {
@@ -464,6 +499,7 @@ impl StoredApp {
             custom_user_agent: app.custom_user_agent,
             launch_full_screen: app.launch_fullscreen,
             flatpak_app_id: app.flatpak_id,
+            ms_store_aumid: app.ms_store_aumid,
             ..Default::default()
         }
         .finalize();
@@ -536,6 +572,7 @@ impl StoredApp {
                 launch_link: extras.and_then(|e| e.launch_link.clone()),
                 command: extras.and_then(|e| e.command.clone()),
                 flatpak_id: game.flatpak_app_id.clone(),
+                ms_store_aumid: game.ms_store_aumid.clone(),
                 track: extras.map(|e| e.track.clone()).unwrap_or_default(),
                 remote_path_hint: install.and_then(|i| i.remote_path_hint.clone()),
             },

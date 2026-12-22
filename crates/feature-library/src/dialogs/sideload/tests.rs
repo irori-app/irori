@@ -1060,3 +1060,79 @@ fn sideload_dialog_allows_editing_unlinked_synced_game_without_executable(
     });
     let _ = window;
 }
+
+#[gpui_kit::test]
+fn sideload_ms_store_picker_populates_fields_hides_sandbox_and_collects_aumid(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_ui::store_ports::sideload::MsStoreApp;
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(960.), px(720.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, None, w, cx))
+            })
+        })
+        .unwrap();
+
+    let minecraft = MsStoreApp {
+        aumid: "Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into(),
+        family_name: "Microsoft.MinecraftUWP_8wekyb3d8bbwe".into(),
+        title: "Minecraft".into(),
+        publisher: Some("Mojang".into()),
+        version: Some("1.21.4401.0".into()),
+        install_dir: PathBuf::from("/windows/WindowsApps/Minecraft"),
+        executable: Some("Minecraft.Windows.exe".into()),
+        store_id: None,
+        icon_path: Some(PathBuf::from("/windows/WindowsApps/Minecraft/icon.png")),
+        square_art: Some(PathBuf::from("/windows/WindowsApps/Minecraft/tile.png")),
+        wide_art: None,
+        is_game: false,
+    };
+
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.enter_ms_store_mode(w, cx);
+            d.select_ms_store_app(minecraft.clone(), w, cx);
+            d.track_mode = super::track::TrackMode::Process;
+            d.track_process
+                .update(cx, |s, cx| s.set_value("Minecraft.Windows", w, cx));
+        });
+    })
+    .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert!(d.s.ms_store_mode);
+        assert!(!d.shows_sandbox_card());
+        let app = d.collect(cx);
+        assert_eq!(app.title, "Minecraft");
+        assert_eq!(app.platform, SideloadPlatform::Windows);
+        assert_eq!(
+            app.ms_store_aumid.as_deref(),
+            Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
+        );
+        assert_eq!(
+            app.install_folder,
+            Some(PathBuf::from("/windows/WindowsApps/Minecraft"))
+        );
+        assert_eq!(app.executable, Some(PathBuf::from("Minecraft.Windows.exe")));
+        assert!(app.launcher_args.is_empty());
+        assert!(app.flatpak_id.is_none());
+        assert_eq!(
+            app.track,
+            irori_ui::store_ports::sideload::SessionTrack::Process {
+                query: "Minecraft.Windows".into()
+            }
+        );
+    });
+}

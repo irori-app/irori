@@ -16,6 +16,7 @@ use gpui_kit::{
 use irori_core::Runner;
 use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::store_ports::launchers::{XBOX_APP, XboxStatus};
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
 
@@ -275,6 +276,87 @@ pub(super) fn render_launcher_card(
                         .gap_0p5()
                         .child(title_sm(name))
                         .child(div().text_xs().text_color(detail_color).child(detail_text)),
+                ),
+        )
+        .child(div().flex_shrink_0().child(right))
+        .into_any_element()
+}
+
+pub(super) struct XboxLocalCardIds {
+    pub(super) card: &'static str,
+    pub(super) enable: &'static str,
+}
+
+pub(super) fn render_xbox_local_card(
+    status: XboxStatus,
+    enabled: bool,
+    highlighted: bool,
+    ids: &XboxLocalCardIds,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    let tone = if enabled {
+        Some(c.success)
+    } else if highlighted {
+        Some(c.primary)
+    } else {
+        None
+    };
+    let detail = if status.games > 0 {
+        match status.games {
+            1 => t("manage.onboarding.sources.xbox_games_one"),
+            n => t_args(
+                "manage.onboarding.sources.xbox_games_other",
+                &[("count", &n.to_string())],
+            ),
+        }
+    } else {
+        t("manage.launchers.about.xbox")
+    };
+    let right: AnyElement = if enabled {
+        done_check_badge(cx).into_any_element()
+    } else {
+        let btn_id = ids.enable;
+        action_pill(
+            btn_id.into(),
+            t("manage.onboarding.sources.show_games"),
+            None,
+            highlighted,
+            cx,
+        )
+        .debug_selector(move || btn_id.into())
+        .on_click(|_, _, cx| {
+            crate::launchers::ensure_third_party_launchers_enabled(cx);
+            if let Some(store) = crate::launchers::launchers_store(cx) {
+                irori_ui::run(cx, async move { store.refresh(false).await }).detach();
+            }
+        })
+        .into_any_element()
+    };
+    let card_id = ids.card;
+    local_card_shell(enabled, highlighted, cx)
+        .id(card_id)
+        .debug_selector(move || card_id.into())
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2p5()
+                .items_center()
+                .child(icon_badge(
+                    store_icon(Runner::Xbox).small(),
+                    rems(2.5),
+                    tone,
+                    c.secondary,
+                    cx,
+                ))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(title_sm(XBOX_APP))
+                        .child(div().text_xs().text_color(c.muted).child(detail)),
                 ),
         )
         .child(div().flex_shrink_0().child(right))

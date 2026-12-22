@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "미디어 및 미리보기",
   "manage.setup.media.paused": "플레이 중 일시 중지됨",
   "manage.setup.media.progress": "미디어 다운로드 중 ({done}/{total})",
-  "manage.setup.media.stop": "중지"
+  "manage.setup.media.stop": "중지",
+  "manage.launchers.xbox.detected_hidden_one": "이 컴퓨터에서 설치된 게임 1개를 찾았습니다. 켜서 라이브러리에 표시하세요.",
+  "manage.launchers.xbox.detected_hidden_other": "이 컴퓨터에서 설치된 게임 {count}개를 찾았습니다. 켜서 라이브러리에 표시하세요.",
+  "manage.launchers.xbox.show_in_library": "라이브러리에 표시",
+  "manage.launchers.xbox.show_in_library_help": "Xbox 앱과 Microsoft Store에서 설치한 게임을 라이브러리에 표시합니다.",
+  "manage.onboarding.sources.show_games": "게임 표시",
+  "manage.onboarding.sources.xbox_games_one": "이 컴퓨터에서 게임 1개 발견",
+  "manage.onboarding.sources.xbox_games_other": "이 컴퓨터에서 게임 {count}개 발견"
 }

@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Медіа та попередні перегляди",
   "manage.setup.media.paused": "Пауза під час гри",
   "manage.setup.media.progress": "Завантаження медіа ({done}/{total})",
-  "manage.setup.media.stop": "Зупинити"
+  "manage.setup.media.stop": "Зупинити",
+  "manage.launchers.xbox.detected_hidden_one": "На цьому комп'ютері знайдено 1 встановлену гру. Увімкніть, щоб показати її в бібліотеці.",
+  "manage.launchers.xbox.detected_hidden_other": "На цьому комп'ютері знайдено {count} встановлених ігор. Увімкніть, щоб показати їх у бібліотеці.",
+  "manage.launchers.xbox.show_in_library": "Показувати в бібліотеці",
+  "manage.launchers.xbox.show_in_library_help": "Показувати в бібліотеці ігри, встановлені через застосунок Xbox і Microsoft Store.",
+  "manage.onboarding.sources.show_games": "Показати ігри",
+  "manage.onboarding.sources.xbox_games_one": "Знайдено 1 гру на цьому комп'ютері",
+  "manage.onboarding.sources.xbox_games_other": "Знайдено {count} ігор на цьому комп'ютері"
 }

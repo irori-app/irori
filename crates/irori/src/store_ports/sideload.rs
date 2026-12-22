@@ -7,8 +7,8 @@ use anyhow::Result;
 use irori_core::{GameId, GameInfo, Store as _};
 use irori_sideload::SideloadStore;
 use irori_ui::store_ports::sideload::{
-    DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SessionTrack,
-    SideloadApp, SideloadPlatform, SideloadPort,
+    DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, MsStoreApp, PrefixSnapshot,
+    SessionTrack, SideloadApp, SideloadPlatform, SideloadPort,
 };
 
 struct SideloadPortImpl(Arc<SideloadStore>);
@@ -71,6 +71,7 @@ fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
         launch_link: a.launch_link,
         command: a.command,
         flatpak_id: a.flatpak_id,
+        ms_store_aumid: a.ms_store_aumid,
         track: from_track(a.track),
         remote_path_hint: a.remote_path_hint,
     }
@@ -96,6 +97,7 @@ fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
         launch_link: a.launch_link,
         command: a.command,
         flatpak_id: a.flatpak_id,
+        ms_store_aumid: a.ms_store_aumid,
         track: to_track(a.track),
         remote_path_hint: a.remote_path_hint,
     }
@@ -236,6 +238,26 @@ impl SideloadPort for SideloadPortImpl {
             }
         }
     }
+
+    fn list_ms_store_apps(&self) -> Vec<MsStoreApp> {
+        irori_sideload::list_ms_store_apps()
+            .into_iter()
+            .map(|app| MsStoreApp {
+                aumid: app.aumid,
+                family_name: app.family_name,
+                title: app.title,
+                publisher: app.publisher,
+                version: app.version,
+                install_dir: app.install_dir,
+                executable: app.executable,
+                store_id: app.store_id,
+                icon_path: app.art.icon,
+                square_art: app.art.square,
+                wide_art: app.art.wide,
+                is_game: app.is_game,
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -273,6 +295,7 @@ mod tests {
             launch_link: Some("playnite://playnite/start/abc".into()),
             command: Some("./run.sh --fast".into()),
             flatpak_id: Some("org.prismlauncher.PrismLauncher".into()),
+            ms_store_aumid: Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into()),
             track: SessionTrack::Process {
                 query: "java".into(),
             },

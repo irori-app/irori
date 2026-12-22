@@ -84,6 +84,8 @@ pub struct SideloadApp {
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flatpak_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms_store_aumid: Option<String>,
     #[serde(default, skip_serializing_if = "SessionTrack::is_auto")]
     pub track: SessionTrack,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -126,6 +128,23 @@ pub struct FoundGame {
     pub icon: Option<PathBuf>,
     pub kind: FoundKind,
     pub others: Vec<(PathBuf, SideloadPlatform)>,
+}
+
+/// An installed Microsoft Store / UWP / MSIX app discovered on Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MsStoreApp {
+    pub aumid: String,
+    pub family_name: String,
+    pub title: String,
+    pub publisher: Option<String>,
+    pub version: Option<String>,
+    pub install_dir: PathBuf,
+    pub executable: Option<String>,
+    pub store_id: Option<String>,
+    pub icon_path: Option<PathBuf>,
+    pub square_art: Option<PathBuf>,
+    pub wide_art: Option<PathBuf>,
+    pub is_game: bool,
 }
 
 /// One candidate executable discovered after running a Windows installer.
@@ -189,4 +208,9 @@ pub trait SideloadPort: Send + Sync {
         extra_dir: Option<&Path>,
         before: &PrefixSnapshot,
     ) -> DetectionOutcome;
+
+    /// Installed Microsoft Store / UWP / MSIX apps on Windows (empty elsewhere).
+    fn list_ms_store_apps(&self) -> Vec<MsStoreApp> {
+        Vec::new()
+    }
 }

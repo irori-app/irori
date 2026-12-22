@@ -527,11 +527,28 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
         }
         .finalize(),
     );
+    let ms_store_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "ms-minecraft".into(),
+            title: "Minecraft".into(),
+            is_installed: true,
+            ms_store_aumid: Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into()),
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
 
     let fp_id = flatpak_game.id();
     let native_id = native_game.id();
     let web_id = web_game.id();
-    let games = vec![flatpak_game, native_game, web_game];
+    let ms_id = ms_store_game.id();
+    let games = vec![flatpak_game, native_game, web_game, ms_store_game];
     let backend = irori_services::Backend::start_for_tests(move |_, _| {
         vec![Arc::new(SideloadStub {
             games: games.clone(),
@@ -541,7 +558,8 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while (backend.game(&fp_id).is_none()
         || backend.game(&native_id).is_none()
-        || backend.game(&web_id).is_none())
+        || backend.game(&web_id).is_none()
+        || backend.game(&ms_id).is_none())
         && std::time::Instant::now() < deadline
     {
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -622,4 +640,13 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
         cx.read(|cx| web_form.read(cx).visible_fields().map(|f| f.path).collect());
     assert!(!web_vis.contains(&"iroriWorkingDir"));
     assert!(!web_vis.contains(&"iroriSessionTrackMode"));
+
+    // Microsoft Store sideload: shows track mode, hides targetExe, launcherArgs, and working dir.
+    let (_ms_win, ms_form) = open_launch(cx, ms_id);
+    let ms_vis: Vec<&'static str> =
+        cx.read(|cx| ms_form.read(cx).visible_fields().map(|f| f.path).collect());
+    assert!(ms_vis.contains(&"iroriSessionTrackMode"));
+    assert!(!ms_vis.contains(&"targetExe"));
+    assert!(!ms_vis.contains(&"launcherArgs"));
+    assert!(!ms_vis.contains(&"iroriWorkingDir"));
 }

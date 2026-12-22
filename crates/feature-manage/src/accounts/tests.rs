@@ -314,3 +314,56 @@ fn accounts_view_renders_romm_in_hidden_drawer_and_detail_panel(cx: &mut gpui_ki
     });
     vcx.run_until_parked();
 }
+
+#[gpui_kit::test]
+fn accounts_selecting_xbox_app_renders_xbox_detail_and_card(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_core::{AppSettings, EventBus};
+    use irori_launchers::LaunchersStore;
+    use std::sync::Arc;
+
+    crate::ui_tests::setup(cx);
+    let dir = tempfile::tempdir().expect("temp dir").keep();
+    let app = Arc::new(AppSettings::default());
+    let store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    cx.update(|cx| crate::install_launchers_store(crate::test_ports::launchers_port(store), cx));
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1280.), px(820.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            let launchers = cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx));
+            cx.new(|cx| AccountsView::new_embedded(launchers, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.select_xbox_app(cx);
+        });
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(
+        vcx.debug_bounds("launcher-detail-xbox").is_some(),
+        "selecting SourceSelection::XboxApp renders the Xbox app detail hero"
+    );
+    assert!(
+        vcx.debug_bounds("launcher-xbox-card").is_some(),
+        "selecting SourceSelection::XboxApp renders the Xbox app card"
+    );
+}

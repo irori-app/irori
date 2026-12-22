@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Media och förhandsvisningar",
   "manage.setup.media.paused": "Pausad medan du spelar",
   "manage.setup.media.progress": "Laddar ner media ({done}/{total})",
-  "manage.setup.media.stop": "Stoppa"
+  "manage.setup.media.stop": "Stoppa",
+  "manage.launchers.xbox.detected_hidden_one": "1 installerat spel hittades på den här datorn. Slå på för att visa det i biblioteket.",
+  "manage.launchers.xbox.detected_hidden_other": "{count} installerade spel hittades på den här datorn. Slå på för att visa dem i biblioteket.",
+  "manage.launchers.xbox.show_in_library": "Visa i biblioteket",
+  "manage.launchers.xbox.show_in_library_help": "Visa spel installerade via Xbox-appen och Microsoft Store i ditt bibliotek.",
+  "manage.onboarding.sources.show_games": "Visa spel",
+  "manage.onboarding.sources.xbox_games_one": "1 spel hittat på den här datorn",
+  "manage.onboarding.sources.xbox_games_other": "{count} spel hittade på den här datorn"
 }

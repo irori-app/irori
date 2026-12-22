@@ -29,7 +29,6 @@ fn games_count_pill(games: usize) -> Pill {
 impl LaunchersSection {
     /// The Xbox account's part of the card: sign in, who is signed in, or
     /// that Microsoft no longer accepts the sign-in.
-    #[cfg(not(target_os = "linux"))]
     pub(super) fn render_xbox_account(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let account = &self.xbox_account;
         if !account.available {
@@ -148,7 +147,6 @@ impl LaunchersSection {
     }
 
     /// The Xbox app's card: its games on Windows, a note elsewhere.
-    #[cfg(not(target_os = "linux"))]
     pub(super) fn render_xbox_card(
         &self,
         status: XboxStatus,

@@ -25,6 +25,7 @@ mod files;
 mod flatpak;
 mod heroic;
 mod launch;
+mod ms_store;
 pub mod scan;
 mod watch;
 
@@ -44,6 +45,9 @@ use parking_lot::{Mutex, RwLock};
 
 use app::{AppExtras, LIBRARY_VERSION, LibraryFile, StoredApp, generate_app_name};
 pub use app::{SessionTrack, SideloadApp, SideloadPlatform, reconcile_install_folder};
+pub use irori_launchers_data::xbox::{
+    StoreApp as MsStoreApp, scan_store_apps_windows as list_ms_store_apps,
+};
 
 /// How long availability checks wait for a slow or unresponsive filesystem
 /// (e.g. a disconnected network share) before reporting the app unavailable.
@@ -115,7 +119,10 @@ impl State {
                 let platform = install
                     .map(|i| i.platform)
                     .or_else(|| g.platforms.first().copied());
-                if platform == Some(InstallPlatform::Browser) || g.flatpak_app_id.is_some() {
+                if platform == Some(InstallPlatform::Browser)
+                    || g.flatpak_app_id.is_some()
+                    || g.ms_store_aumid.is_some()
+                {
                     return None;
                 }
                 let extras = self.extras.get(&g.app_name);
@@ -262,7 +269,9 @@ impl SideloadStore {
     /// Add an app and return its new library id (a short random id).
     pub async fn add_app(&self, app: SideloadApp) -> Result<GameId> {
         let app = app.normalized()?;
-        if let Some(exe) = &app.executable {
+        if app.ms_store_aumid.is_none()
+            && let Some(exe) = &app.executable
+        {
             ensure_file(exe).await?;
         }
         let _write = self.write_lock.lock().await;
@@ -291,7 +300,8 @@ impl SideloadStore {
             .iter_mut()
             .find(|a| a.app_name == app_name)
             .with_context(|| format!("{app_name} is not in the library"))?;
-        if let Some(exe) = &app.executable
+        if app.ms_store_aumid.is_none()
+            && let Some(exe) = &app.executable
             && !app::paths_equal_opt(entry.app.executable.as_deref(), Some(exe.as_path()))
         {
             ensure_file(exe).await?;
@@ -310,7 +320,7 @@ impl SideloadStore {
                 entry.app.executable.as_deref(),
                 app.executable.as_deref(),
                 entry.app.install_folder.as_deref(),
-                app.launch_link.is_some(),
+                app.launch_link.is_some() || app.ms_store_aumid.is_some(),
             );
         }
         if entry.prefix_name.is_none()
@@ -337,7 +347,7 @@ impl SideloadStore {
                 let prefix_check = old_prefix.clone();
                 irori_core::task::spawn_blocking(move || {
                     if root_check.is_dir() {
-                        has_wine_prefix(&prefix_check)
+                        files::has_wine_prefix(&prefix_check)
                     } else {
                         // Prefixes root is not mounted/accessible alongside the game:
                         // preserve the old prefix name instead of risking a split.
@@ -372,7 +382,8 @@ impl SideloadStore {
             Some(dir)
                 if delete_files
                     && apps[index].app.launch_link.is_none()
-                    && apps[index].app.flatpak_id.is_none() =>
+                    && apps[index].app.flatpak_id.is_none()
+                    && apps[index].app.ms_store_aumid.is_none() =>
             {
                 self.deletable_dir(&dir, &apps, app_name).await?
             }
@@ -684,6 +695,9 @@ async fn missing_programs(apps: &[StoredApp]) -> HashSet<String> {
             flatpaks.push((s.app_name.clone(), flatpak_id.clone()));
             continue;
         }
+        if s.app.ms_store_aumid.is_some() {
+            continue;
+        }
         let path = s.app.presence_path().map(Path::to_path_buf);
         if s.app.command.is_some() && path.is_none() {
             continue;
@@ -989,6 +1003,7 @@ impl Store for SideloadStore {
         if stored.app.platform == SideloadPlatform::Browser
             || stored.app.launch_link.is_some()
             || stored.app.flatpak_id.is_some()
+            || stored.app.ms_store_aumid.is_some()
         {
             return Ok(Vec::new());
         }
@@ -1109,6 +1124,9 @@ impl Store for SideloadStore {
                 .await
                 .unwrap_or(false);
         }
+        if stored.app.ms_store_aumid.is_some() {
+            return true;
+        }
         match (
             stored.app.platform,
             stored.app.presence_path().map(Path::to_path_buf),
@@ -1135,6 +1153,9 @@ impl Store for SideloadStore {
         let app = &stored.app;
         if app.platform == SideloadPlatform::Browser {
             return self.browser_plan(app).await;
+        }
+        if let Some(aumid) = &app.ms_store_aumid {
+            return ms_store::launch_app(aumid, app, &request.settings).await;
         }
         if let Some(link) = &app.launch_link {
             let folder = app
@@ -1216,14 +1237,6 @@ impl Store for SideloadStore {
         plan.watch = watch;
         Ok(plan)
     }
-}
-
-/// Whether `path` holds an initialized Wine or Proton prefix.
-fn has_wine_prefix(path: &Path) -> bool {
-    path.join("system.reg").is_file()
-        || path.join("pfx/system.reg").is_file()
-        || path.join("drive_c").is_dir()
-        || path.join("pfx/drive_c").is_dir()
 }
 
 #[cfg(test)]

@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Medya ve önizlemeler",
   "manage.setup.media.paused": "Oyun oynarken duraklatıldı",
   "manage.setup.media.progress": "Medya indiriliyor ({done}/{total})",
-  "manage.setup.media.stop": "Durdur"
+  "manage.setup.media.stop": "Durdur",
+  "manage.launchers.xbox.detected_hidden_one": "Bu bilgisayarda 1 kurulu oyun bulundu. Kitaplıkta göstermek için açın.",
+  "manage.launchers.xbox.detected_hidden_other": "Bu bilgisayarda {count} kurulu oyun bulundu. Kitaplıkta göstermek için açın.",
+  "manage.launchers.xbox.show_in_library": "Kitaplıkta göster",
+  "manage.launchers.xbox.show_in_library_help": "Xbox uygulaması ve Microsoft Store üzerinden kurulan oyunları kitaplığınızda listeler.",
+  "manage.onboarding.sources.show_games": "Oyunları göster",
+  "manage.onboarding.sources.xbox_games_one": "Bu bilgisayarda 1 oyun bulundu",
+  "manage.onboarding.sources.xbox_games_other": "Bu bilgisayarda {count} oyun bulundu"
 }

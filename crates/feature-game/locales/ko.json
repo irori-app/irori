@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "이 항목을 Irori에서만 제거합니다. Flatpak 앱과 데이터는 유지됩니다.",
   "game.trailer.local_preview": "미리 보기 동영상",
   "game.hero.program_unset": "아직 로컬 프로그램에 연결되지 않았습니다.",
-  "game.hero.synced_program_hint": "여기에 아직 연결되지 않았습니다. 다른 컴퓨터의 경로: {path}"
+  "game.hero.synced_program_hint": "여기에 아직 연결되지 않았습니다. 다른 컴퓨터의 경로: {path}",
+  "game.uninstall.ms_store_kept": "이 항목을 Irori에서만 제거합니다. Microsoft Store 앱과 파일은 유지됩니다."
 }

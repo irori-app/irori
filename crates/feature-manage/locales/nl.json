@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Media en voorvertoningen",
   "manage.setup.media.paused": "Gepauzeerd tijdens spelen",
   "manage.setup.media.progress": "Media downloaden ({done}/{total})",
-  "manage.setup.media.stop": "Stoppen"
+  "manage.setup.media.stop": "Stoppen",
+  "manage.launchers.xbox.detected_hidden_one": "1 geïnstalleerd spel gevonden op deze computer. Schakel in om het in je bibliotheek te tonen.",
+  "manage.launchers.xbox.detected_hidden_other": "{count} geïnstalleerde spellen gevonden op deze computer. Schakel in om ze in je bibliotheek te tonen.",
+  "manage.launchers.xbox.show_in_library": "Tonen in bibliotheek",
+  "manage.launchers.xbox.show_in_library_help": "Toon spellen die via de Xbox-app en Microsoft Store zijn geïnstalleerd in je bibliotheek.",
+  "manage.onboarding.sources.show_games": "Spellen tonen",
+  "manage.onboarding.sources.xbox_games_one": "1 spel gevonden op deze computer",
+  "manage.onboarding.sources.xbox_games_other": "{count} spellen gevonden op deze computer"
 }

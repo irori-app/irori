@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "媒體與預覽",
   "manage.setup.media.paused": "遊戲時已暫停",
   "manage.setup.media.progress": "正在下載媒體 ({done}/{total})",
-  "manage.setup.media.stop": "停止"
+  "manage.setup.media.stop": "停止",
+  "manage.launchers.xbox.detected_hidden_one": "在此電腦上偵測到 1 款已安裝的遊戲。開啟後即可在遊戲庫中顯示。",
+  "manage.launchers.xbox.detected_hidden_other": "在此電腦上偵測到 {count} 款已安裝的遊戲。開啟後即可在遊戲庫中顯示。",
+  "manage.launchers.xbox.show_in_library": "在遊戲庫中顯示",
+  "manage.launchers.xbox.show_in_library_help": "在遊戲庫中列出透過 Xbox 應用程式和 Microsoft Store 安裝的遊戲。",
+  "manage.onboarding.sources.show_games": "顯示遊戲",
+  "manage.onboarding.sources.xbox_games_one": "在此電腦上找到 1 款遊戲",
+  "manage.onboarding.sources.xbox_games_other": "在此電腦上找到 {count} 款遊戲"
 }

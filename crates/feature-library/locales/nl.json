@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "Video's, artwork en spelinfo via ScreenScraper.",
   "library.scrape.username": "Gebruikersnaam",
   "library.scrape.videos": "Video's",
-  "library.sideload.remote_path_hint": "Op andere computer: {path}"
+  "library.sideload.remote_path_hint": "Op andere computer: {path}",
+  "library.sideload.hint.choose_ms_store": "Kies een Microsoft Store-app om door te gaan",
+  "library.sideload.ms_store.empty": "Geen Microsoft Store-apps gevonden.",
+  "library.sideload.ms_store.loading": "Microsoft Store-apps laden…",
+  "library.sideload.ms_store.no_match": "Geen geïnstalleerde Microsoft Store-app komt overeen met je zoekopdracht.",
+  "library.sideload.ms_store.search": "Microsoft Store-apps zoeken…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

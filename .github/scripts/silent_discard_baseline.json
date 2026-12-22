@@ -461,7 +461,6 @@
   "crates/store-itch/src/setup.rs": 6,
   "crates/store-launchers/src/scan.rs": 2,
   "crates/store-launchers/src/setup.rs": 6,
-  "crates/store-launchers/src/store_impl.rs": 1,
   "crates/store-launchers/src/watch.rs": 1,
   "crates/store-recomp/src/byod.rs": 13,
   "crates/store-recomp/src/catalog.rs": 4,

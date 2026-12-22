@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "Videos, artwork and game info via ScreenScraper.",
   "library.scrape.username": "Username",
   "library.scrape.videos": "Videos",
-  "library.sideload.remote_path_hint": "On other computer: {path}"
+  "library.sideload.remote_path_hint": "On other computer: {path}",
+  "library.sideload.hint.choose_ms_store": "Choose a Microsoft Store app to continue",
+  "library.sideload.ms_store.empty": "No Microsoft Store apps found.",
+  "library.sideload.ms_store.loading": "Loading Microsoft Store apps…",
+  "library.sideload.ms_store.no_match": "No installed Microsoft Store app matches your search.",
+  "library.sideload.ms_store.search": "Search Microsoft Store apps…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

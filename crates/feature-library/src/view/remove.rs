@@ -102,7 +102,8 @@ pub(crate) async fn remove_games(
             remove_prefix: false,
             delete_files: delete_files
                 && game.runner() == Runner::Sideload
-                && game.flatpak_app_id.is_none(),
+                && game.flatpak_app_id.is_none()
+                && game.ms_store_aumid.is_none(),
             remove_settings: false,
             remove_user_data: false,
         };

@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "僅從 Irori 中移除此項目。Flatpak 應用程式及其資料會保留。",
   "game.trailer.local_preview": "預覽影片",
   "game.hero.program_unset": "尚未關聯本機程式。",
-  "game.hero.synced_program_hint": "尚未在此關聯。其他電腦上的路徑：{path}"
+  "game.hero.synced_program_hint": "尚未在此關聯。其他電腦上的路徑：{path}",
+  "game.uninstall.ms_store_kept": "僅從 Irori 中移除此項目。Microsoft Store 應用程式及其檔案會保留。"
 }

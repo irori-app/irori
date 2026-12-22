@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "Odstraní tuto položku pouze z Irori. Aplikace Flatpak a její data zůstanou zachována.",
   "game.trailer.local_preview": "Ukázkové video",
   "game.hero.program_unset": "Zatím není propojeno s místním programem.",
-  "game.hero.synced_program_hint": "Zde zatím není propojeno. Cesta na jiném počítači: {path}"
+  "game.hero.synced_program_hint": "Zde zatím není propojeno. Cesta na jiném počítači: {path}",
+  "game.uninstall.ms_store_kept": "Odstraní tuto položku pouze z Irori. Aplikace z Microsoft Store a její soubory zůstanou zachovány."
 }

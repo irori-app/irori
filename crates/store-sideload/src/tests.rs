@@ -764,7 +764,7 @@ async fn synced_app_keeps_id_hint_and_stays_uninstalled_until_located() {
             .is_err()
     );
 
-    // Non-browser synced entry strips any remote executable/command/link/flatpak and
+    // Non-browser synced entry strips any remote executable/command/link/flatpak/ms_store and
     // stays uninstalled with `remote_path_hint` preserved.
     let id = f
         .store
@@ -778,6 +778,7 @@ async fn synced_app_keeps_id_hint_and_stays_uninstalled_until_located() {
                 command: Some("flatpak run org.example.Game".into()),
                 launch_link: Some("playnite://playnite/start/1".into()),
                 flatpak_id: Some("org.example.Game".into()),
+                ms_store_aumid: Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into()),
                 track: SessionTrack::Process {
                     query: "game".into(),
                 },
@@ -794,6 +795,7 @@ async fn synced_app_keeps_id_hint_and_stays_uninstalled_until_located() {
     let game = f.store.game("abc123XYZ").unwrap();
     assert!(!game.is_installed);
     assert_eq!(game.flatpak_app_id, None);
+    assert_eq!(game.ms_store_aumid, None);
     assert_eq!(
         game.art_cover.as_deref(),
         Some("https://cdn.example/cover.png")
@@ -810,6 +812,7 @@ async fn synced_app_keeps_id_hint_and_stays_uninstalled_until_located() {
     // Editing metadata while still unlinked succeeds and keeps the hint.
     let mut edited = f.store.app("abc123XYZ").unwrap();
     assert_eq!(edited.flatpak_id, None);
+    assert_eq!(edited.ms_store_aumid, None);
     assert_eq!(edited.track, SessionTrack::Auto);
     edited.title = "Hollow Knight: Voidheart".into();
     f.store.edit_synced_app("abc123XYZ", edited).await.unwrap();
@@ -876,4 +879,53 @@ async fn synced_app_keeps_id_hint_and_stays_uninstalled_until_located() {
         web.browser_url.as_deref(),
         Some("https://play.geforcenow.com/")
     );
+}
+
+#[tokio::test]
+async fn ms_store_apps_stay_installed_never_delete_files_and_build_auto_watch() {
+    let f = fixture();
+    let pkg_dir = f.root.join("WindowsApps/Minecraft");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    let marker = pkg_dir.join("Minecraft.Windows.exe");
+    std::fs::write(&marker, b"bin").unwrap();
+
+    let id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Minecraft for Windows".into(),
+            platform: SideloadPlatform::Windows,
+            ms_store_aumid: Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App".into()),
+            install_folder: Some(pkg_dir.clone()),
+            executable: Some(PathBuf::from("Minecraft.Windows.exe")),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let info = f.store.game(&id.app_name).unwrap();
+    assert!(info.is_installed);
+    assert_eq!(
+        info.ms_store_aumid.as_deref(),
+        Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
+    );
+    assert!(f.store.is_available(&id.app_name).await);
+
+    // Auto-watch resolves folder first, then falls back to non-helper exe name.
+    assert!(ms_store::auto_watch(Some(&pkg_dir), None).is_some());
+    assert!(ms_store::auto_watch(None, Some(Path::new("Minecraft.Windows.exe"))).is_some());
+    assert!(ms_store::auto_watch(None, Some(Path::new("gamelaunchhelper.exe"))).is_none());
+
+    if !cfg!(windows) {
+        assert!(
+            f.store
+                .launch(&id.app_name, &request(), OpContext::detached())
+                .await
+                .is_err()
+        );
+    }
+
+    // Removing with `delete_files: true` must never delete Microsoft Store files.
+    f.store.remove_app(&id.app_name, true).await.unwrap();
+    assert!(marker.is_file(), "Microsoft Store files must stay on disk");
+    assert!(f.store.game(&id.app_name).is_none());
 }

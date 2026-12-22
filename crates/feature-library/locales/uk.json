@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "Відео, ілюстрації та інформація про ігри через ScreenScraper.",
   "library.scrape.username": "Ім'я користувача",
   "library.scrape.videos": "Відео",
-  "library.sideload.remote_path_hint": "На іншому комп’ютері: {path}"
+  "library.sideload.remote_path_hint": "На іншому комп’ютері: {path}",
+  "library.sideload.hint.choose_ms_store": "Виберіть застосунок Microsoft Store, щоб продовжити",
+  "library.sideload.ms_store.empty": "Застосунків Microsoft Store не знайдено.",
+  "library.sideload.ms_store.loading": "Завантаження застосунків Microsoft Store…",
+  "library.sideload.ms_store.no_match": "Жоден встановлений застосунок Microsoft Store не відповідає запиту.",
+  "library.sideload.ms_store.search": "Пошук застосунків Microsoft Store…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

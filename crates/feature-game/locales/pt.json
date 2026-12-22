@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "Remove apenas da biblioteca do Irori. A aplicação Flatpak e os respetivos dados são mantidos.",
   "game.trailer.local_preview": "Vídeo de prévia",
   "game.hero.program_unset": "Ainda não associado a um programa local.",
-  "game.hero.synced_program_hint": "Ainda não associado aqui. Caminho no outro computador: {path}"
+  "game.hero.synced_program_hint": "Ainda não associado aqui. Caminho no outro computador: {path}",
+  "game.uninstall.ms_store_kept": "Remove apenas da biblioteca do Irori. A aplicação da Microsoft Store e os respetivos ficheiros são mantidos."
 }

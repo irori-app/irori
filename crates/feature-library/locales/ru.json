@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "Видео, обложки и информация об играх через ScreenScraper.",
   "library.scrape.username": "Имя пользователя",
   "library.scrape.videos": "Видео",
-  "library.sideload.remote_path_hint": "На другом компьютере: {path}"
+  "library.sideload.remote_path_hint": "На другом компьютере: {path}",
+  "library.sideload.hint.choose_ms_store": "Выберите приложение Microsoft Store, чтобы продолжить",
+  "library.sideload.ms_store.empty": "Приложения Microsoft Store не найдены.",
+  "library.sideload.ms_store.loading": "Загрузка приложений Microsoft Store…",
+  "library.sideload.ms_store.no_match": "Нет установленных приложений Microsoft Store по вашему запросу.",
+  "library.sideload.ms_store.search": "Поиск приложений Microsoft Store…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }
