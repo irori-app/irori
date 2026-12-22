@@ -1472,5 +1472,6 @@
   "library.bulk.art.stopped_one": "Zastaveno · Obrázky přidány k 1 z {total} zkontrolovaných.",
   "library.bulk.art.stopped_other": "Zastaveno · Obrázky přidány k {filled} z {total} zkontrolovaných.",
   "library.sideload.match_toggle_tip": "Zobrazit nebo upravit načtené údaje",
-  "library.folder.download_launchbox": "Stáhnout grafiku a popisy z LaunchBox (~110 MB) pro obaly, loga a kazety"
+  "library.folder.download_launchbox": "Stáhnout grafiku a popisy z LaunchBox (~110 MB) pro obaly, loga a kazety",
+  "library.sideload.remote_path_hint": "Na jiném počítači: {path}"
 }

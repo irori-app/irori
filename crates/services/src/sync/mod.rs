@@ -16,8 +16,10 @@
 //! The state between syncs is `state/sync.json`; the WebDAV login is kept
 //! with `irori_secrets`.
 
+pub mod art;
 pub mod copies;
 pub mod merge;
+pub mod sideload;
 pub use irori_sync::{rclone, target};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,13 +29,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Event, Notice, NoticeLevel, Paths, SyncMode, json_store, util};
+use irori_core::{Event, Notice, NoticeLevel, Paths, SyncArtworkMode, SyncMode, json_store, util};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::{Backend, UserData, sessions};
+use art::SyncedArtSlots;
 pub use merge::{ConflictField, Millis};
 use merge::{Local, Registers, Shared};
+pub use sideload::{LocalSideloadApp, RemoteSideload, SideloadSyncBridge, SyncedSideloadCreate};
+use sideload::{SyncedSideload, collect_remote_sideloads, prepare_outgoing_sideloads};
 use target::Target;
 pub use target::WebDavLogin;
 
@@ -122,6 +127,11 @@ pub struct SyncStatus {
     pub last_success: Option<String>,
     /// Newest first.
     pub conflicts: Vec<SyncConflict>,
+    /// Sideloaded games seen on other computers that are not here (excluding
+    /// ones the user dismissed on this computer).
+    pub remote_sideloads: Vec<RemoteSideload>,
+    /// How many remote sideloaded games are currently dismissed on this computer.
+    pub dismissed_sideload_count: usize,
     pub running: bool,
 }
 
@@ -137,6 +147,13 @@ struct SyncState {
     last: Option<SyncReport>,
     last_success: Option<String>,
     conflicts: Vec<SyncConflict>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    remote_sideloads: Vec<RemoteSideload>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    dismissed_sideloads: BTreeSet<String>,
+    /// Target key -> local art filenames (`<sha256>.<ext>`) already uploaded.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    uploaded_art: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A device's file in the sync folder.
@@ -148,6 +165,20 @@ struct DeviceFile {
     device: SyncDevice,
     #[serde(flatten)]
     shared: Shared,
+    /// Sideloaded apps on this device: identity, artwork refs, and path hints.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sideloads: Vec<SyncedSideload>,
+}
+
+/// Pre-fetched inputs for [`Backend::merge_and_apply`].
+struct MergeInputs {
+    remotes: Vec<DeviceFile>,
+    artwork: SyncArtworkMode,
+    local_art_files: Option<BTreeMap<String, Option<SyncedArtSlots>>>,
+    outgoing_sideloads: Vec<SyncedSideload>,
+    remote_sideloads: Vec<RemoteSideload>,
+    target_key: String,
+    uploaded: BTreeSet<String>,
 }
 
 fn state_file() -> PathBuf {
@@ -246,8 +277,21 @@ impl SyncService {
 impl Backend {
     /// How sync stands, for the settings page.
     pub fn sync_status(&self) -> SyncStatus {
+        let local_ids = self.local_sideload_ids();
         let state = self.sync.state.lock();
         let name = self.settings.app().sync.device_name.trim().to_string();
+        let mut remote_sideloads = Vec::new();
+        let mut dismissed_sideload_count = 0;
+        for item in &state.remote_sideloads {
+            if local_ids.contains(&item.app_name) {
+                continue;
+            }
+            if state.dismissed_sideloads.contains(&item.app_name) {
+                dismissed_sideload_count += 1;
+            } else {
+                remote_sideloads.push(item.clone());
+            }
+        }
         SyncStatus {
             device_id: state.device_id.clone(),
             device_name: if name.is_empty() {
@@ -258,6 +302,8 @@ impl Backend {
             last: state.last.clone(),
             last_success: state.last_success.clone(),
             conflicts: state.conflicts.clone(),
+            remote_sideloads,
+            dismissed_sideload_count,
             running: self.sync.busy.load(Ordering::Relaxed),
         }
     }
@@ -388,11 +434,24 @@ impl Backend {
                 return false;
             }
         }
+        let prefs = self.settings.app().sync.clone();
+        let artwork = if prefs.playtime_only {
+            SyncArtworkMode::Off
+        } else {
+            prefs.artwork
+        };
         let mut state = self.sync.state.lock();
         let dating = merge::Dating::for_now(state.synced, now_millis(), state.clock);
         let device = state.device_id.clone();
         let known = state.known_playtime.clone();
-        let changed = merge::record(&mut state.registers, &data, &known, &device, dating);
+        let changed = merge::record_with_artwork(
+            &mut state.registers,
+            &data,
+            &known,
+            &device,
+            dating,
+            artwork,
+        );
         if changed > 0 {
             state.clock = state.clock.max(state.registers.newest());
             self.sync.save(&state);
@@ -491,14 +550,91 @@ impl Backend {
             remotes.push(file);
         }
 
+        // Prepare outgoing artwork files & sideloads (async I/O off the lock).
+        let prefs = self.settings.app().sync.clone();
+        let artwork = if prefs.playtime_only {
+            SyncArtworkMode::Off
+        } else {
+            prefs.artwork
+        };
+        let target_key = target.key();
+        let (mut uploaded, existing_art_files) = {
+            let state = self.sync.state.lock();
+            (
+                state
+                    .uploaded_art
+                    .get(&target_key)
+                    .cloned()
+                    .unwrap_or_default(),
+                state.registers.art_files.clone(),
+            )
+        };
+        let local_art_files = if artwork == SyncArtworkMode::LinksAndFiles {
+            let overrides = self.userdata.snapshot().overrides.clone();
+            Some(
+                art::prepare_outgoing_override_art_files(
+                    &overrides,
+                    &existing_art_files,
+                    &me,
+                    &target,
+                    &mut uploaded,
+                )
+                .await,
+            )
+        } else {
+            None
+        };
+        let local_apps = self.local_sideload_apps();
+        let local_ids: BTreeSet<String> = local_apps.iter().map(|a| a.app_name.clone()).collect();
+        let outgoing_sideloads =
+            prepare_outgoing_sideloads(local_apps, artwork, &me, &target, &mut uploaded).await;
+        let remote_sideloads = collect_remote_sideloads(
+            remotes
+                .iter()
+                .filter(|f| f.device.id != me)
+                .map(|f| (&f.device, f.sideloads.as_slice())),
+            &local_ids,
+        );
+
         // Merge and apply, with the session history and playtime held still.
         let b = self.clone();
+        let inputs = MergeInputs {
+            remotes,
+            artwork,
+            local_art_files,
+            outgoing_sideloads,
+            remote_sideloads,
+            target_key,
+            uploaded,
+        };
         let (merged, bytes) = self
-            .spawn_blocking(move || b.merge_and_apply(&remotes))
+            .spawn_blocking(move || b.merge_and_apply(inputs))
             .await??;
-        report.changed = merged.changed;
+
+        let mut art_changed = 0;
+        if artwork == SyncArtworkMode::LinksAndFiles && !merged.registers.art_files.is_empty() {
+            let materialized =
+                art::materialize_override_art_files(&merged.registers.art_files, &target).await;
+            let b = self.clone();
+            art_changed = self
+                .spawn_blocking(move || {
+                    let mut applied = 0;
+                    b.userdata.update_if(None, |d| {
+                        applied =
+                            art::apply_materialized_override_art(&mut d.overrides, &materialized);
+                        applied > 0
+                    });
+                    if applied > 0 {
+                        *b.sync.noted.lock() = Some(b.userdata.snapshot());
+                    }
+                    applied
+                })
+                .await?;
+        }
+
+        report.changed = merged.changed + art_changed;
         report.sessions_added = merged.sessions_added;
-        if merged.changed > 0 {
+        if report.changed > 0 {
             self.rebuild_library();
         }
         target.write(&own, bytes).await?;
@@ -507,7 +643,16 @@ impl Backend {
 
     /// Merge `remotes` into this device's data and state; returns the merge
     /// and this device's new file.
-    fn merge_and_apply(&self, remotes: &[DeviceFile]) -> Result<(merge::Merged, Vec<u8>)> {
+    fn merge_and_apply(&self, inputs: MergeInputs) -> Result<(merge::Merged, Vec<u8>)> {
+        let MergeInputs {
+            remotes,
+            artwork,
+            local_art_files,
+            outgoing_sideloads,
+            remote_sideloads,
+            target_key,
+            uploaded,
+        } = inputs;
         let _playtime = self.sync.playtime_guard();
         let local_sessions = sessions::read_all();
         let names: BTreeMap<String, String> = remotes
@@ -524,7 +669,7 @@ impl Backend {
         let mut state = self.sync.state.lock();
         let mut result = None;
         self.userdata.update_if(None, |d| {
-            let merged = merge::merge(
+            let merged = merge::merge_with_artwork(
                 Local {
                     device: &state.device_id,
                     data: d,
@@ -536,6 +681,8 @@ impl Backend {
                     synced: state.synced,
                 },
                 &shared,
+                artwork,
+                local_art_files.as_ref(),
             );
             let apply = merged.changed > 0;
             if apply {
@@ -553,6 +700,12 @@ impl Backend {
         state.known_playtime = merged.data.playtime.keys().cloned().collect();
         state.clock = merged.clock;
         state.synced = Some(merged.clock);
+        state.remote_sideloads = remote_sideloads;
+        if uploaded.is_empty() {
+            state.uploaded_art.remove(&target_key);
+        } else {
+            state.uploaded_art.insert(target_key, uploaded);
+        }
         for c in merged.conflicts.iter().rev() {
             state.conflicts.insert(
                 0,
@@ -570,6 +723,10 @@ impl Backend {
         *self.sync.noted.lock() = Some(self.userdata.snapshot());
 
         let name = self.settings.app().sync.device_name.trim().to_string();
+        let mut out_registers = merged.registers.clone();
+        if artwork != SyncArtworkMode::LinksAndFiles {
+            out_registers.art_files.clear();
+        }
         let file = DeviceFile {
             format: FORMAT.into(),
             version: VERSION,
@@ -585,11 +742,12 @@ impl Backend {
                 updated: util::now_rfc3339(),
             },
             shared: scope.filter(&Shared {
-                registers: merged.registers.clone(),
+                registers: out_registers,
                 playtime: merged.playtime.clone(),
                 sessions: merged.sessions.clone(),
                 status_history: merged.data.status_history.clone(),
             }),
+            sideloads: outgoing_sideloads,
         };
         let bytes = serde_json::to_vec(&file)?;
         Ok((merged, bytes))

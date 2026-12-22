@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use irori_core::SyncArtworkMode;
 use irori_core::game::{GameLink, GameOverrides};
 
 use crate::journal::LeftOff;
@@ -46,7 +47,19 @@ pub(super) fn values<K: Ord + Clone, T: Clone + Default + PartialEq>(
 }
 
 impl View {
-    pub(super) fn of(d: &UserData) -> Self {
+    pub(super) fn of_with_artwork(
+        d: &UserData,
+        artwork: SyncArtworkMode,
+        prev_overrides: Option<&Lww<String, Option<GameOverrides>>>,
+    ) -> Self {
+        let overrides = match artwork {
+            SyncArtworkMode::Off => overrides_without_local_art(&d.overrides, prev_overrides),
+            SyncArtworkMode::LinksOnly | SyncArtworkMode::LinksAndFiles => d
+                .overrides
+                .iter()
+                .filter_map(|(k, o)| Some((k.clone(), Some(shared_overrides(o)?))))
+                .collect(),
+        };
         Self {
             favourites: on(&d.favourites),
             hidden: on(&d.hidden),
@@ -67,11 +80,7 @@ impl View {
                 .iter()
                 .map(|(name, games)| (name.clone(), on(games)))
                 .collect(),
-            overrides: d
-                .overrides
-                .iter()
-                .filter_map(|(k, o)| Some((k.clone(), Some(shared_overrides(o)?))))
-                .collect(),
+            overrides,
             backlog_goals: d
                 .backlog_goals
                 .iter()
@@ -194,7 +203,25 @@ impl View {
 
     /// Put these values into `d`, whose values were `before`. Consumes `self`
     /// to move owned maps/values directly into `d`. Returns how many changed.
-    pub(super) fn apply(mut self, d: &mut UserData, before: &View) -> usize {
+    pub(super) fn apply(
+        mut self,
+        d: &mut UserData,
+        before: &View,
+        artwork: SyncArtworkMode,
+    ) -> usize {
+        if artwork == SyncArtworkMode::Off {
+            // Strip remote art from the comparison so art-only changes from
+            // other devices are not counted as applied when artwork sync is Off.
+            for val in self.overrides.values_mut() {
+                if let Some(o) = val {
+                    clear_art_fields(o);
+                    if o.is_empty() {
+                        *val = None;
+                    }
+                }
+            }
+            self.overrides.retain(|_, v| v.is_some());
+        }
         let changed = self.differences(before);
         d.favourites = self.favourites.into_keys().collect();
         d.hidden = self.hidden.into_keys().collect();
@@ -226,7 +253,12 @@ impl View {
         for key in keys {
             let local = local_overrides.remove(&key).unwrap_or_default();
             let shared = self.overrides.remove(&key).flatten();
-            let mut o = with_local_art(shared.unwrap_or_default(), &local);
+            let mut o = match artwork {
+                SyncArtworkMode::Off => keep_all_local_art(shared.unwrap_or_default(), &local),
+                SyncArtworkMode::LinksOnly | SyncArtworkMode::LinksAndFiles => {
+                    with_local_art(shared.unwrap_or_default(), &local)
+                }
+            };
             o.links = self.links.remove(&key).flatten().unwrap_or_default();
             if !o.is_empty() {
                 overrides.insert(key, o);
@@ -329,6 +361,83 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         publisher: shared.publisher,
         genres: shared.genres,
     }
+}
+
+/// `shared`, keeping every artwork slot from `local` untouched (used when
+/// `SyncArtworkMode::Off`).
+fn keep_all_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides {
+    GameOverrides {
+        title: shared.title,
+        art_cover: local.art_cover.clone(),
+        art_square: local.art_square.clone(),
+        art_wide: local.art_wide.clone(),
+        art_background: local.art_background.clone(),
+        art_logo: local.art_logo.clone(),
+        art_media: local.art_media.clone(),
+        art_icon: local.art_icon.clone(),
+        cleared_art: local.cleared_art.clone(),
+        game_modes: shared.game_modes,
+        copy_of: shared.copy_of,
+        default_copy: shared.default_copy,
+        links: Vec::new(),
+        developer: shared.developer,
+        publisher: shared.publisher,
+        genres: shared.genres,
+    }
+}
+
+fn clear_art_fields(o: &mut GameOverrides) {
+    o.art_cover = None;
+    o.art_square = None;
+    o.art_wide = None;
+    o.art_background = None;
+    o.art_logo = None;
+    o.art_media = None;
+    o.art_icon = None;
+    o.cleared_art.clear();
+}
+
+/// Build the overrides view when `SyncArtworkMode::Off`: carry local non-art
+/// fields while preserving any art already stored in `prev_overrides` so a
+/// device with artwork sync off never publishes local art or deletes another
+/// computer's art.
+fn overrides_without_local_art(
+    local: &BTreeMap<String, GameOverrides>,
+    prev_overrides: Option<&Lww<String, Option<GameOverrides>>>,
+) -> BTreeMap<String, Option<GameOverrides>> {
+    let mut keys: BTreeSet<&String> = local.keys().collect();
+    if let Some(prev) = prev_overrides {
+        keys.extend(prev.keys());
+    }
+    let mut out = BTreeMap::new();
+    for key in keys {
+        let prev = prev_overrides
+            .and_then(|p| p.get(key))
+            .and_then(|r| r.value.as_ref());
+        let loc = local.get(key);
+        let merged = GameOverrides {
+            title: loc.and_then(|o| o.title.clone()),
+            art_cover: prev.and_then(|o| o.art_cover.clone()),
+            art_square: prev.and_then(|o| o.art_square.clone()),
+            art_wide: prev.and_then(|o| o.art_wide.clone()),
+            art_background: prev.and_then(|o| o.art_background.clone()),
+            art_logo: prev.and_then(|o| o.art_logo.clone()),
+            art_media: prev.and_then(|o| o.art_media.clone()),
+            art_icon: prev.and_then(|o| o.art_icon.clone()),
+            cleared_art: prev.map(|o| o.cleared_art.clone()).unwrap_or_default(),
+            game_modes: loc.and_then(|o| o.game_modes.clone()),
+            copy_of: loc.and_then(|o| o.copy_of.clone()),
+            default_copy: loc.map(|o| o.default_copy).unwrap_or_default(),
+            links: Vec::new(),
+            developer: loc.and_then(|o| o.developer.clone()),
+            publisher: loc.and_then(|o| o.publisher.clone()),
+            genres: loc.and_then(|o| o.genres.clone()),
+        };
+        if !merged.is_empty() {
+            out.insert(key.clone(), Some(merged));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

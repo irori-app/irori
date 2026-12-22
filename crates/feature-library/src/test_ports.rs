@@ -63,6 +63,7 @@ fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
         genres: a.genres,
         launch_link: a.launch_link,
         command: a.command,
+        remote_path_hint: a.remote_path_hint,
     }
 }
 
@@ -85,6 +86,7 @@ fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
         genres: a.genres,
         launch_link: a.launch_link,
         command: a.command,
+        remote_path_hint: a.remote_path_hint,
     }
 }
 
@@ -134,12 +136,20 @@ impl SideloadPort for TestSideload {
         to_app(app.clone()).normalized().map(|_| ())
     }
 
+    fn validate_synced_app(&self, app: &SideloadApp) -> Result<()> {
+        to_app(app.clone()).normalized_synced().map(|_| ())
+    }
+
     async fn add_app(&self, app: SideloadApp) -> Result<GameId> {
         self.0.add_app(to_app(app)).await
     }
 
     async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
         self.0.edit_app(app_name, to_app(app)).await
+    }
+
+    async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
+        self.0.edit_synced_app(app_name, to_app(app)).await
     }
 
     async fn remove_app(&self, app_name: &str, delete_files: bool) -> Result<()> {

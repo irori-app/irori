@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "LaunchBox 다운로드 (~110 MB)",
   "game.play_with.install": "설치",
   "game.play_with.install_failed": "에뮬레이터를 설치할 수 없습니다",
-  "game.play_with.portable": "포터블"
+  "game.play_with.portable": "포터블",
+  "game.hero.program_unset": "아직 로컬 프로그램에 연결되지 않았습니다.",
+  "game.hero.synced_program_hint": "여기에 아직 연결되지 않았습니다. 다른 컴퓨터의 경로: {path}"
 }

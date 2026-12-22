@@ -192,6 +192,55 @@ impl SideloadStore {
         self.stored(app_name).map(|s| s.app)
     }
 
+    /// All sideloaded apps with their library ids, for Library Sync publishing.
+    pub fn all_apps(&self) -> Vec<(String, SideloadApp)> {
+        self.state
+            .read()
+            .all_stored()
+            .into_iter()
+            .map(|s| (s.app_name, s.app))
+            .collect()
+    }
+
+    /// Add an app synced from another computer, preserving its `app_name` id.
+    /// Non-browser entries are stored without a local executable so they stay
+    /// marked as not installed until the user locates the local program.
+    pub async fn add_synced_app(&self, app_name: String, app: SideloadApp) -> Result<GameId> {
+        if !app::is_valid_synced_id(&app_name) {
+            bail!("Invalid synced game id");
+        }
+        let app = app.normalized_synced()?;
+        let _write = self.write_lock.lock().await;
+        let mut apps = self.state.read().all_stored();
+        if apps.iter().any(|a| a.app_name == app_name) {
+            return Ok(GameId::new(Runner::Sideload, app_name));
+        }
+        apps.push(StoredApp {
+            app_name: app_name.clone(),
+            prefix_name: None,
+            app,
+        });
+        self.commit(apps).await?;
+        Ok(GameId::new(Runner::Sideload, app_name))
+    }
+
+    /// Update metadata/artwork of an unlinked synced app without requiring a
+    /// local executable yet.
+    pub async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
+        let app = app.normalized_synced()?;
+        let _write = self.write_lock.lock().await;
+        let mut apps = self.state.read().all_stored();
+        let entry = apps
+            .iter_mut()
+            .find(|a| a.app_name == app_name)
+            .with_context(|| format!("{app_name} is not in the library"))?;
+        if entry.app.platform != SideloadPlatform::Browser && entry.app.presence_path().is_some() {
+            bail!("This app already has a local program");
+        }
+        entry.app = app;
+        self.commit(apps).await
+    }
+
     /// Add an app and return its new library id (a short random id).
     pub async fn add_app(&self, app: SideloadApp) -> Result<GameId> {
         let app = app.normalized()?;

@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "Stáhnout LaunchBox (~110 MB)",
   "game.play_with.install": "Nainstalovat",
   "game.play_with.install_failed": "Emulátor se nepodařilo nainstalovat",
-  "game.play_with.portable": "Přenosný"
+  "game.play_with.portable": "Přenosný",
+  "game.hero.program_unset": "Zatím není propojeno s místním programem.",
+  "game.hero.synced_program_hint": "Zde zatím není propojeno. Cesta na jiném počítači: {path}"
 }

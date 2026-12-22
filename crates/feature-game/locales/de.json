@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "LaunchBox herunterladen (~110 MB)",
   "game.play_with.install": "Installieren",
   "game.play_with.install_failed": "Emulator konnte nicht installiert werden",
-  "game.play_with.portable": "Portabel"
+  "game.play_with.portable": "Portabel",
+  "game.hero.program_unset": "Noch mit keinem lokalen Programm verknüpft.",
+  "game.hero.synced_program_hint": "Hier noch nicht verknüpft. Pfad auf dem anderen Computer: {path}"
 }

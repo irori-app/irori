@@ -546,14 +546,74 @@ impl irori_services::SideloadBridge for SideloadBridgeImpl {
     }
 }
 
+struct SideloadSyncBridgeImpl {
+    store: Arc<irori_sideload::SideloadStore>,
+}
+
+#[irori_core::async_trait]
+impl irori_services::SideloadSyncBridge for SideloadSyncBridgeImpl {
+    fn list_apps(&self) -> Vec<irori_services::LocalSideloadApp> {
+        self.store
+            .all_apps()
+            .into_iter()
+            .map(|(app_name, app)| irori_services::LocalSideloadApp {
+                app_name,
+                title: app.title,
+                platform: app.platform.install_platform(),
+                executable: app.executable,
+                install_folder: app.install_folder,
+                command: app.command,
+                browser_url: app.browser_url,
+                custom_user_agent: app.custom_user_agent,
+                launch_fullscreen: app.launch_fullscreen,
+                cover_art: app.cover_art,
+                background_art: app.background_art,
+                icon_art: app.icon_art,
+                description: app.description,
+                developer: app.developer,
+                release_date: app.release_date,
+                genres: app.genres,
+                remote_path_hint: app.remote_path_hint,
+            })
+            .collect()
+    }
+
+    async fn add_synced_app(
+        &self,
+        entry: irori_services::SyncedSideloadCreate,
+    ) -> anyhow::Result<irori_core::GameId> {
+        let platform = irori_sideload::SideloadPlatform::from_install_platform(entry.platform)
+            .unwrap_or_default();
+        let app = irori_sideload::SideloadApp {
+            title: entry.title,
+            platform,
+            browser_url: entry.browser_url,
+            custom_user_agent: entry.custom_user_agent,
+            launch_fullscreen: entry.launch_fullscreen,
+            cover_art: entry.cover_art,
+            background_art: entry.background_art,
+            icon_art: entry.icon_art,
+            description: entry.description,
+            developer: entry.developer,
+            release_date: entry.release_date,
+            genres: entry.genres,
+            remote_path_hint: entry.remote_path_hint,
+            ..Default::default()
+        };
+        self.store.add_synced_app(entry.app_name, app).await
+    }
+}
+
 /// Wire the sideload bridge into `backend` so completed web downloads can scan
-/// extracted folders and auto-register games in the Library.
+/// extracted folders and auto-register games in the Library, and Library Sync
+/// can publish and recreate sideloaded entries across computers.
 pub fn install_sideload_bridge(backend: &irori_services::Backend) {
     if let Some(store) = SIDELOAD.get().cloned() {
         backend.set_sideload_bridge(Arc::new(SideloadBridgeImpl {
-            store,
+            store: store.clone(),
             settings: SETTINGS.get().cloned(),
         }));
+        backend.set_sideload_sync_bridge(Arc::new(SideloadSyncBridgeImpl { store }));
     }
     #[cfg(feature = "store-emulation")]
     if let Some(emu) = EMULATION.get() {

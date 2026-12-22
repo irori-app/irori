@@ -642,3 +642,128 @@ async fn editing_executable_directory_reconciles_stale_install_folder() {
         Some(custom_root)
     );
 }
+
+#[tokio::test]
+async fn synced_app_keeps_id_hint_and_stays_uninstalled_until_located() {
+    let f = fixture();
+
+    // Reject unsafe ids.
+    assert!(
+        f.store
+            .add_synced_app(
+                "../evil".into(),
+                SideloadApp {
+                    title: "Bad".into(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err()
+    );
+
+    // Non-browser synced entry strips any remote executable/command/link and
+    // stays uninstalled with `remote_path_hint` preserved.
+    let id = f
+        .store
+        .add_synced_app(
+            "abc123XYZ".into(),
+            SideloadApp {
+                title: "Hollow Knight".into(),
+                platform: SideloadPlatform::Windows,
+                executable: Some(PathBuf::from("/remote/game.exe")),
+                install_folder: Some(PathBuf::from("/remote")),
+                command: Some("flatpak run org.example.Game".into()),
+                launch_link: Some("playnite://playnite/start/1".into()),
+                launcher_args: "--evil".into(),
+                cover_art: Some("https://cdn.example/cover.png".into()),
+                remote_path_hint: Some("~/Games/HollowKnight/hollow_knight.exe".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(id, GameId::new(Runner::Sideload, "abc123XYZ"));
+
+    let game = f.store.game("abc123XYZ").unwrap();
+    assert!(!game.is_installed);
+    assert_eq!(
+        game.art_cover.as_deref(),
+        Some("https://cdn.example/cover.png")
+    );
+    let install = game.install.as_ref().unwrap();
+    assert!(install.executable.is_empty());
+    assert!(install.install_path.is_empty());
+    assert_eq!(
+        install.remote_path_hint.as_deref(),
+        Some("~/Games/HollowKnight/hollow_knight.exe")
+    );
+    assert!(!f.store.is_available("abc123XYZ").await);
+
+    // Editing metadata while still unlinked succeeds and keeps the hint.
+    let mut edited = f.store.app("abc123XYZ").unwrap();
+    edited.title = "Hollow Knight: Voidheart".into();
+    f.store.edit_synced_app("abc123XYZ", edited).await.unwrap();
+    let updated = f.store.game("abc123XYZ").unwrap();
+    assert_eq!(updated.title, "Hollow Knight: Voidheart");
+    assert!(!updated.is_installed);
+    assert_eq!(
+        updated
+            .install
+            .as_ref()
+            .unwrap()
+            .remote_path_hint
+            .as_deref(),
+        Some("~/Games/HollowKnight/hollow_knight.exe")
+    );
+
+    // Locating the local executable installs the game and clears the hint.
+    let local_exe = f.root.join("hk/hollow_knight.exe");
+    touch(&local_exe);
+    f.store
+        .import("abc123XYZ", &local_exe, InstallPlatform::Windows)
+        .await
+        .unwrap();
+    let linked = f.store.game("abc123XYZ").unwrap();
+    assert!(linked.is_installed);
+    assert_eq!(
+        linked.install.as_ref().unwrap().executable,
+        local_exe.to_string_lossy()
+    );
+    assert_eq!(linked.install.as_ref().unwrap().remote_path_hint, None);
+    assert!(f.store.is_available("abc123XYZ").await);
+
+    // Browser synced entry validates URL and rejects non-http schemes.
+    assert!(
+        f.store
+            .add_synced_app(
+                "badweb".into(),
+                SideloadApp {
+                    title: "Bad Web".into(),
+                    platform: SideloadPlatform::Browser,
+                    browser_url: Some("file:///etc/passwd".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err()
+    );
+    let web_id = f
+        .store
+        .add_synced_app(
+            "goodweb1".into(),
+            SideloadApp {
+                title: "GeForce NOW".into(),
+                platform: SideloadPlatform::Browser,
+                browser_url: Some("play.geforcenow.com".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let web = f.store.game(&web_id.app_name).unwrap();
+    assert!(web.is_installed);
+    assert_eq!(
+        web.browser_url.as_deref(),
+        Some("https://play.geforcenow.com/")
+    );
+}

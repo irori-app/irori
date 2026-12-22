@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "Descarcă LaunchBox (~110 MB)",
   "game.play_with.install": "Instalează",
   "game.play_with.install_failed": "Nu s-a putut instala emulatorul",
-  "game.play_with.portable": "Portabil"
+  "game.play_with.portable": "Portabil",
+  "game.hero.program_unset": "Nu este asociat încă cu un program local.",
+  "game.hero.synced_program_hint": "Nu este asociat încă aici. Calea de pe celălalt computer: {path}"
 }

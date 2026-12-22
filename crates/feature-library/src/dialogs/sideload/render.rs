@@ -100,6 +100,79 @@ impl SideloadDialog {
         }
     }
 
+    fn render_executable_field(
+        &self,
+        windows: bool,
+        active_fg: Hsla,
+        c: UiColors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let busy = self.installer.is_busy();
+        let exec_header = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .font_medium()
+                    .text_color(c.fg)
+                    .child(t("library.sideload.field.executable")),
+            )
+            .when(windows, |row| {
+                row.child(
+                    Button::new("run-installer")
+                        .xsmall()
+                        .outline()
+                        .rounded_full()
+                        .text_color(active_fg)
+                        .icon(IconName::PackageOpen)
+                        .label(t("library.sideload.need_installer"))
+                        .tooltip(t("library.sideload.run_installer_tooltip"))
+                        .loading(busy)
+                        .disabled(busy)
+                        .on_click(cx.listener(|t, _, w, cx| t.run_installer(w, cx))),
+                )
+            });
+        let hint = self
+            .remote_path_hint
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .filter(|_| text(&self.executable, cx).is_empty())
+            .map(str::to_string);
+        let mono = cx.theme().mono_font_family.clone();
+        v_flex()
+            .w_full()
+            .gap_1p5()
+            .child(exec_header)
+            .child(self.path_row("browse-executable", |d| &d.executable, false, window, cx))
+            .when_some(hint, |col, remote| {
+                let tip = SharedString::from(remote.clone());
+                col.child(
+                    h_flex()
+                        .id("sideload-remote-path-hint")
+                        .w_full()
+                        .min_w_0()
+                        .gap_1p5()
+                        .items_center()
+                        .text_xs()
+                        .font_family(mono)
+                        .text_color(c.muted)
+                        .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
+                        .child(Icon::new(IconName::Info).xsmall().flex_shrink_0())
+                        .child(div().min_w_0().truncate().child(t_args(
+                            "library.sideload.remote_path_hint",
+                            &[("path", &remote)],
+                        ))),
+                )
+            })
+    }
+
     fn render_platform_selector(&self, can_emulate: bool, cx: &mut Context<Self>) -> AnyElement {
         let (c, chart_5, emulated, platform) = (
             UiColors::of(cx),
@@ -292,41 +365,7 @@ impl Render for SideloadDialog {
                     )
                 });
         } else if !browser {
-            let busy = self.installer.is_busy();
-            let exec_header = h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .font_medium()
-                        .text_color(c.fg)
-                        .child(t("library.sideload.field.executable")),
-                )
-                .when(windows, |row| {
-                    row.child(
-                        Button::new("run-installer")
-                            .xsmall()
-                            .outline()
-                            .rounded_full()
-                            .text_color(active_fg)
-                            .icon(IconName::PackageOpen)
-                            .label(t("library.sideload.need_installer"))
-                            .tooltip(t("library.sideload.run_installer_tooltip"))
-                            .loading(busy)
-                            .disabled(busy)
-                            .on_click(cx.listener(|t, _, w, cx| t.run_installer(w, cx))),
-                    )
-                });
-            let exec_block = v_flex()
-                .w_full()
-                .gap_1p5()
-                .child(exec_header)
-                .child(self.path_row("browse-executable", |d| &d.executable, false, window, cx));
+            let exec_block = self.render_executable_field(windows, active_fg, c, window, cx);
             form = form
                 .child(field().label_indent(false).child(exec_block))
                 .when_some(installer_panel, |f, panel| {

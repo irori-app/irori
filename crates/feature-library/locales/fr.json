@@ -1472,5 +1472,6 @@
   "library.bulk.art.stopped_one": "Arrêté · Illustrations ajoutées à 1 sur {total} vérifiés.",
   "library.bulk.art.stopped_other": "Arrêté · Illustrations ajoutées à {filled} sur {total} vérifiés.",
   "library.sideload.match_toggle_tip": "Voir ou modifier les détails remplis",
-  "library.folder.download_launchbox": "Télécharger les visuels et détails LaunchBox (~110 Mo) pour jaquettes, logos et cartouches"
+  "library.folder.download_launchbox": "Télécharger les visuels et détails LaunchBox (~110 Mo) pour jaquettes, logos et cartouches",
+  "library.sideload.remote_path_hint": "Sur l’autre ordinateur : {path}"
 }

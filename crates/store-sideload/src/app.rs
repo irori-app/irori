@@ -90,6 +90,10 @@ pub struct SideloadApp {
     /// folder. A game started this way may have no executable: then its
     /// install folder is what makes it installed.
     pub command: Option<String>,
+    /// Path or command the app had on another computer over Library Sync,
+    /// shown as a hint until a local program is chosen here. Never executed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_path_hint: Option<String>,
 }
 
 /// Schemes [`SideloadApp::launch_link`] may use: launchers that start a game
@@ -146,6 +150,8 @@ impl SideloadApp {
         self.launcher_args = self.launcher_args.replace('\0', "").trim().to_string();
         self.launch_link = non_empty(self.launch_link);
         self.command = non_empty(self.command);
+        // Once an app is saved with a local target, any remote sync hint is obsolete.
+        self.remote_path_hint = None;
         if let Some(command) = &self.command {
             if !matches!(
                 self.platform,
@@ -210,6 +216,47 @@ impl SideloadApp {
                     Some(p) if !p.as_os_str().is_empty() => Some(absolute(&p, "install folder")?),
                     _ => None,
                 };
+                self.browser_url = None;
+                self.custom_user_agent = None;
+                self.launch_fullscreen = false;
+            }
+        }
+        Ok(self)
+    }
+
+    /// Trim and validate an entry created from another computer over Library
+    /// Sync. Non-browser apps never carry a remote executable, install folder,
+    /// command, or launch link: they stay unlinked until the user points them
+    /// at a local program on this computer.
+    pub fn normalized_synced(mut self) -> Result<Self> {
+        self.title = self.title.trim().to_string();
+        if self.title.is_empty() {
+            bail!("Enter a title for the app");
+        }
+        self.cover_art = non_empty(self.cover_art);
+        self.background_art = non_empty(self.background_art);
+        self.icon_art = non_empty(self.icon_art);
+        self.description = non_empty(self.description);
+        self.developer = non_empty(self.developer);
+        self.release_date = non_empty(self.release_date);
+        self.genres = (self.genres.into_iter())
+            .filter_map(|g| non_empty(Some(g)))
+            .collect();
+        self.remote_path_hint = non_empty(self.remote_path_hint);
+        self.executable = None;
+        self.install_folder = None;
+        self.command = None;
+        self.launch_link = None;
+        self.launcher_args.clear();
+        match self.platform {
+            SideloadPlatform::Browser => {
+                let url =
+                    non_empty(self.browser_url).context("Enter the address of the web app")?;
+                self.browser_url = Some(normalize_url(&url)?);
+                self.custom_user_agent = non_empty(self.custom_user_agent);
+                self.remote_path_hint = None;
+            }
+            SideloadPlatform::Windows | SideloadPlatform::Linux | SideloadPlatform::Mac => {
                 self.browser_url = None;
                 self.custom_user_agent = None;
                 self.launch_fullscreen = false;
@@ -355,6 +402,7 @@ impl StoredApp {
                 install_path,
                 executable,
                 platform,
+                remote_path_hint: app.remote_path_hint,
                 ..Default::default()
             }),
             installable: false,
@@ -437,6 +485,7 @@ impl StoredApp {
                 genres: game.genres.clone(),
                 launch_link: extras.and_then(|e| e.launch_link.clone()),
                 command: extras.and_then(|e| e.command.clone()),
+                remote_path_hint: install.and_then(|i| i.remote_path_hint.clone()),
             },
         }
     }
@@ -474,6 +523,15 @@ pub(crate) fn normalize_url(input: &str) -> Result<String> {
         .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
         .with_context(|| format!("\"{input}\" is not a valid web address"))?;
     Ok(url.to_string())
+}
+
+/// Whether `id` is a safe sideload app identifier accepted from Library Sync.
+pub(crate) fn is_valid_synced_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 /// Short random library id: a v4 UUID in 22-character flickr base58 (the

@@ -1472,5 +1472,6 @@
   "library.bulk.art.stopped_one": "Durduruldu · Kontrol edilen {total} oyundan 1 tanesine görsel eklendi.",
   "library.bulk.art.stopped_other": "Durduruldu · Kontrol edilen {total} oyundan {filled} tanesine görsel eklendi.",
   "library.sideload.match_toggle_tip": "Alınan ayrıntıları görüntüle veya düzenle",
-  "library.folder.download_launchbox": "Kapaklar, logolar ve kartuşlar için LaunchBox görsel ve detaylarını indir (~110 MB)"
+  "library.folder.download_launchbox": "Kapaklar, logolar ve kartuşlar için LaunchBox görsel ve detaylarını indir (~110 MB)",
+  "library.sideload.remote_path_hint": "Diğer bilgisayarda: {path}"
 }

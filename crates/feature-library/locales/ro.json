@@ -1472,5 +1472,6 @@
   "library.bulk.art.stopped_one": "Oprit · Ilustrații adăugate la 1 din {total} verificate.",
   "library.bulk.art.stopped_other": "Oprit · Ilustrații adăugate la {filled} din {total} verificate.",
   "library.sideload.match_toggle_tip": "Vezi sau editează detaliile completate",
-  "library.folder.download_launchbox": "Descarcă imagini și detalii LaunchBox (~110 MB) pentru coperte, sigle și cartușe"
+  "library.folder.download_launchbox": "Descarcă imagini și detalii LaunchBox (~110 MB) pentru coperte, sigle și cartușe",
+  "library.sideload.remote_path_hint": "Pe celălalt computer: {path}"
 }

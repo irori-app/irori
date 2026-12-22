@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "Ladda ner LaunchBox (~110 MB)",
   "game.play_with.install": "Installera",
   "game.play_with.install_failed": "Kunde inte installera emulatorn",
-  "game.play_with.portable": "Portabel"
+  "game.play_with.portable": "Portabel",
+  "game.hero.program_unset": "Inte kopplat till ett lokalt program ännu.",
+  "game.hero.synced_program_hint": "Inte kopplat här ännu. Sökväg på annan dator: {path}"
 }

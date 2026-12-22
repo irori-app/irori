@@ -131,6 +131,27 @@ impl SideloadState {
     }
 }
 
+fn is_unlinked_synced(editing: bool, app: &SideloadApp) -> bool {
+    editing
+        && app.platform != SideloadPlatform::Browser
+        && app.executable.is_none()
+        && app.command.is_none()
+        && app.launch_link.is_none()
+}
+
+fn has_more_fields(editing: bool, app: &SideloadApp, env: &str) -> bool {
+    editing
+        && (!app.launcher_args.is_empty()
+            || !env.is_empty()
+            || app.command.is_some()
+            || app.install_folder.is_some()
+            || app.custom_user_agent.is_some()
+            || app.description.as_deref().is_some_and(|d| !d.is_empty())
+            || app.developer.is_some()
+            || app.release_date.is_some()
+            || app.genres.iter().any(|g| !g.trim().is_empty()))
+}
+
 pub struct SideloadDialog {
     editing: Option<String>,
     title: Entity<InputState>,
@@ -160,6 +181,8 @@ pub struct SideloadDialog {
     rom_system_select: Entity<sections::RomSystemSelect>,
     fullscreen: bool,
     launch_link: Option<String>,
+    remote_path_hint: Option<String>,
+    editing_unlinked_synced: bool,
     installer: InstallerState,
     error: Option<SharedString>,
     wine: Option<Entity<WineChoice>>,
@@ -329,19 +352,10 @@ impl SideloadDialog {
         });
 
         let wine = init_wine_choice(editing.as_deref(), &existing, window, cx);
-        let more = editing.is_some()
-            && (!existing.launcher_args.is_empty()
-                || !initial_env.is_empty()
-                || existing.command.is_some()
-                || existing.install_folder.is_some()
-                || existing.custom_user_agent.is_some()
-                || existing
-                    .description
-                    .as_deref()
-                    .is_some_and(|d| !d.is_empty())
-                || existing.developer.is_some()
-                || existing.release_date.is_some()
-                || existing.genres.iter().any(|g| !g.trim().is_empty()));
+        let (editing_unlinked_synced, more) = (
+            is_unlinked_synced(editing.is_some(), &existing),
+            has_more_fields(editing.is_some(), &existing, &initial_env),
+        );
 
         let rom_system_select = cx.new(|cx| {
             SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
@@ -375,7 +389,9 @@ impl SideloadDialog {
             platform: initial_platform,
             rom_system_select,
             fullscreen: existing.launch_fullscreen,
+            editing_unlinked_synced,
             launch_link: existing.launch_link,
+            remote_path_hint: existing.remote_path_hint,
             installer: InstallerState::Idle,
             error: None,
             wine,
@@ -556,7 +572,12 @@ impl SideloadDialog {
                 .is_native()
                 .then(|| optional_text(&self.command, cx))
                 .flatten(),
+            remote_path_hint: self.remote_path_hint.clone(),
         }
+    }
+
+    pub(super) fn saving_unlinked_synced(&self, app: &SideloadApp) -> bool {
+        is_unlinked_synced(self.editing_unlinked_synced, app)
     }
 
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -570,7 +591,13 @@ impl SideloadDialog {
         let Some(store) = crate::sideload_store(cx) else {
             return self.set_error(t("library.sideload.error.unavailable"), cx);
         };
-        if let Err(e) = store.validate_app(&app) {
+        let unlinked_synced = self.saving_unlinked_synced(&app);
+        let check = if unlinked_synced {
+            store.validate_synced_app(&app)
+        } else {
+            store.validate_app(&app)
+        };
+        if let Err(e) = check {
             return self.set_error(format!("{e:#}").into(), cx);
         }
         let env_vars = if app.platform == SideloadPlatform::Browser {
@@ -611,6 +638,10 @@ impl SideloadDialog {
         let task = irori_ui::run(cx, async move {
             let added = matches!(mode, SaveMode::Add | SaveMode::Finish(_));
             let id = match mode {
+                SaveMode::Edit(name) if unlinked_synced => {
+                    store.edit_synced_app(&name, app).await?;
+                    GameId::new(Runner::Sideload, name.as_str())
+                }
                 SaveMode::Edit(name) | SaveMode::Finish(name) => {
                     store.edit_app(&name, app).await?;
                     GameId::new(Runner::Sideload, name.as_str())

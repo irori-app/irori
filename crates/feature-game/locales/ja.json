@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "LaunchBoxをダウンロード（約110 MB）",
   "game.play_with.install": "インストール",
   "game.play_with.install_failed": "エミュレーターをインストールできませんでした",
-  "game.play_with.portable": "ポータブル"
+  "game.play_with.portable": "ポータブル",
+  "game.hero.program_unset": "ローカルプログラムにまだ関連付けられていません。",
+  "game.hero.synced_program_hint": "ここではまだ関連付けられていません。他のコンピューターのパス: {path}"
 }

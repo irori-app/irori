@@ -1546,5 +1546,6 @@
   "library.bulk.art.stopped_none": "Stopped · No artwork added.",
   "library.bulk.art.stopped_one": "Stopped · Artwork added to 1 of {total} checked.",
   "library.bulk.art.stopped_other": "Stopped · Artwork added to {filled} of {total} checked.",
-  "library.sideload.match_toggle_tip": "View or edit fetched details"
+  "library.sideload.match_toggle_tip": "View or edit fetched details",
+  "library.sideload.remote_path_hint": "On other computer: {path}"
 }

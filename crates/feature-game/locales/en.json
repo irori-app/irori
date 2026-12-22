@@ -1143,5 +1143,7 @@
   "game.info.download_launchbox": "Download LaunchBox (~110 MB)",
   "game.play_with.install": "Install",
   "game.play_with.install_failed": "Couldn’t install emulator",
-  "game.play_with.portable": "Portable"
+  "game.play_with.portable": "Portable",
+  "game.hero.program_unset": "Not linked to a local program yet.",
+  "game.hero.synced_program_hint": "Not linked here yet. Path on other computer: {path}"
 }

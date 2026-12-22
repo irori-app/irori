@@ -370,6 +370,10 @@ pub struct InstalledInfo {
     /// Configured ScummVM target or game id for ScummVM entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scummvm_target: Option<String>,
+    /// Path or command reported by another computer over Library Sync, shown
+    /// as a hint until a local program is chosen. Never executed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_path_hint: Option<String>,
 }
 
 /// A DLC entry of a base game.

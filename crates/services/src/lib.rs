@@ -228,7 +228,10 @@ pub use store_facts::{DetailsReport, FetchedApply, ScoreFetchProgress, ScoreFetc
 pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };
-pub use sync::{RcloneInfo, SyncConflict, SyncDevice, SyncReport, SyncStatus, WebDavLogin};
+pub use sync::{
+    LocalSideloadApp, RcloneInfo, RemoteSideload, SideloadSyncBridge, SyncConflict, SyncDevice,
+    SyncReport, SyncStatus, SyncedSideloadCreate, WebDavLogin,
+};
 pub use updates::*;
 pub use userdata::{BulkSnapshot, UserData, UserDataService};
 pub use userdata_collections::CollectionMergeSummary;
@@ -312,6 +315,7 @@ pub struct Inner {
     web_extract_slots: Arc<tokio::sync::Semaphore>,
     aria2: Arc<web_downloads::aria2::Aria2Supervisor>,
     sideload_bridge: RwLock<Option<Arc<dyn web_downloads::SideloadBridge>>>,
+    sideload_sync_bridge: RwLock<Option<Arc<dyn sync::SideloadSyncBridge>>>,
     running: Mutex<BTreeMap<irori_core::GameId, games::RunningGame>>,
     /// Per-prefix async locks so concurrent preparations never race on the
     /// same Wine prefix / wineserver.
@@ -525,6 +529,7 @@ impl Backend {
             web_extract_slots: Arc::new(tokio::sync::Semaphore::new(1)),
             aria2: web_downloads::aria2::Aria2Supervisor::new(),
             sideload_bridge: RwLock::new(None),
+            sideload_sync_bridge: RwLock::new(None),
             running: Mutex::new(BTreeMap::new()),
             prefix_locks: Mutex::new(std::collections::HashMap::new()),
             mangohud_sync: mangohud::LiveSyncCoordinator::default(),
@@ -732,6 +737,11 @@ impl Backend {
     /// Inject the sideload scanning/registration bridge from the app crate.
     pub fn set_sideload_bridge(&self, bridge: Arc<dyn web_downloads::SideloadBridge>) {
         *self.sideload_bridge.write() = Some(bridge);
+    }
+
+    /// Inject the sideload Library Sync bridge from the app crate.
+    pub fn set_sideload_sync_bridge(&self, bridge: Arc<dyn sync::SideloadSyncBridge>) {
+        *self.sideload_sync_bridge.write() = Some(bridge);
     }
 
     /// Shared dynamic bandwidth limiter used across store, file, and direct web downloads.

@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "LaunchBox downloaden (~110 MB)",
   "game.play_with.install": "Installeren",
   "game.play_with.install_failed": "Kan emulator niet installeren",
-  "game.play_with.portable": "Portable"
+  "game.play_with.portable": "Portable",
+  "game.hero.program_unset": "Nog niet gekoppeld aan een lokaal programma.",
+  "game.hero.synced_program_hint": "Hier nog niet gekoppeld. Pad op andere computer: {path}"
 }

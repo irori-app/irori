@@ -841,3 +841,79 @@ fn live_auto_match_applies_and_clear_preserves_manual_edits(cx: &mut gpui_kit::T
         "Ação rápid…"
     );
 }
+
+#[gpui_kit::test]
+fn sideload_dialog_allows_editing_unlinked_synced_game_without_executable(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_sideload::{SideloadApp, SideloadPlatform, SideloadStore};
+
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+        }
+    }
+
+    let backend = crate::ui_tests::start(cx);
+    let root =
+        std::env::temp_dir().join(format!("irori-sideload-synced-test-{}", std::process::id()));
+    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let tmp = TempDirGuard(root);
+    let settings = backend.settings.clone();
+    let store = SideloadStore::with_config_dir(
+        backend.bus.clone(),
+        std::sync::Arc::new(move || settings.app()),
+        tmp.0.join("sideload"),
+    );
+    let id = backend
+        .runtime()
+        .block_on(store.add_synced_app(
+            "synced123".into(),
+            SideloadApp {
+                title: "Synced Game".into(),
+                platform: SideloadPlatform::Windows,
+                remote_path_hint: Some("~/Games/Synced/game.exe".into()),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    cx.update(|cx| crate::install_sideload_store(crate::test_ports::sideload_port(store), cx));
+
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(Some(id.app_name.to_string()), None, w, cx))
+            })
+        })
+        .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert!(d.editing_unlinked_synced);
+        assert_eq!(
+            d.remote_path_hint.as_deref(),
+            Some("~/Games/Synced/game.exe")
+        );
+        let (_, ready) = d.readiness_hint(cx);
+        assert!(
+            ready,
+            "unlinked synced entry should allow saving metadata edits"
+        );
+        let collected = d.collect(cx);
+        assert!(d.saving_unlinked_synced(&collected));
+        assert_eq!(
+            collected.remote_path_hint.as_deref(),
+            Some("~/Games/Synced/game.exe")
+        );
+    });
+    let _ = window;
+}

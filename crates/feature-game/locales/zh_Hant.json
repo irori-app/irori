@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "下載 LaunchBox（約 110 MB）",
   "game.play_with.install": "安裝",
   "game.play_with.install_failed": "無法安裝模擬器",
-  "game.play_with.portable": "可攜版"
+  "game.play_with.portable": "可攜版",
+  "game.hero.program_unset": "尚未關聯本機程式。",
+  "game.hero.synced_program_hint": "尚未在此關聯。其他電腦上的路徑：{path}"
 }

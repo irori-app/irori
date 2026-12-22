@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "LaunchBox indir (~110 MB)",
   "game.play_with.install": "Yükle",
   "game.play_with.install_failed": "Emülatör yüklenemedi",
-  "game.play_with.portable": "Taşınabilir"
+  "game.play_with.portable": "Taşınabilir",
+  "game.hero.program_unset": "Henüz yerel bir programa bağlanmadı.",
+  "game.hero.synced_program_hint": "Burada henüz bağlanmadı. Diğer bilgisayardaki yol: {path}"
 }

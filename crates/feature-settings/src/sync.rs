@@ -5,6 +5,7 @@
 mod connection;
 mod copies;
 mod devices;
+mod sideloads;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,7 +23,9 @@ use irori_core::{CopyMode, GameId, Runner, SyncMode};
 use irori_services::backup_schedule::local_time;
 use irori_services::sync::ConflictField;
 use irori_services::sync::copies::{CopyKind, CopySize};
-use irori_services::{RcloneInfo, SyncConflict, SyncDevice, SyncStatus, WebDavLogin};
+use irori_services::{
+    RcloneInfo, RemoteSideload, SyncConflict, SyncDevice, SyncStatus, WebDavLogin,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::save_backups::LudusaviPanel;
 use irori_ui::{backend, models};
@@ -74,6 +77,12 @@ pub struct SyncPanel {
     /// How much each kind of cloud copy holds, once measured.
     pub(super) sizes: Option<Vec<CopySize>>,
     pub(super) measuring: bool,
+    /// Remote sideload currently being added to this computer.
+    pub(super) adding_sideload: Option<String>,
+    /// Batch-adding every remote sideload.
+    pub(super) adding_all_sideloads: bool,
+    /// Sideloads added during this visit, shown with an `Open` action.
+    pub(super) added_sideloads: Vec<(RemoteSideload, GameId)>,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -83,7 +92,13 @@ impl EventEmitter<SyncPanelEvent> for SyncPanel {}
 impl SyncPanel {
     /// Whether any cloud sync, scan, restore, or size-measurement task is running.
     pub(crate) fn has_active_work(&self) -> bool {
-        self.busy || self.sending || self.finding || self.bringing.is_some() || self.measuring
+        self.busy
+            || self.sending
+            || self.finding
+            || self.bringing.is_some()
+            || self.measuring
+            || self.adding_sideload.is_some()
+            || self.adding_all_sideloads
     }
 
     pub fn new(
@@ -166,6 +181,9 @@ impl SyncPanel {
             bringing: None,
             sizes: None,
             measuring: false,
+            adding_sideload: None,
+            adding_all_sideloads: false,
+            added_sideloads: Vec::new(),
             language: LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
@@ -347,8 +365,18 @@ impl SyncPanel {
             .iter()
             .filter_map(|c| {
                 let (runner, app) = c.subject.split_once(':')?;
-                let id = GameId::new(Runner::from_id(runner)?, app);
-                Some((c.subject.clone(), b.game(&id)?.title.clone()))
+                let runner = Runner::from_id(runner)?;
+                let id = GameId::new(runner, app);
+                let title = b.game(&id).map(|g| g.title.clone()).or_else(|| {
+                    (runner == Runner::Sideload).then(|| {
+                        self.status
+                            .remote_sideloads
+                            .iter()
+                            .find(|r| r.app_name == app)
+                            .map(|r| r.title.clone())
+                    })?
+                })?;
+                Some((c.subject.clone(), title))
             })
             .collect();
         cx.notify();
@@ -756,11 +784,14 @@ impl Render for SyncPanel {
             )
             .child(self.render_connection_card(&prefs, busy, cx))
             .when(mode != SyncMode::Off, |col| {
-                col.child(self.render_copies_section(cx))
-                    .child(self.render_devices_section(cx))
-                    .when(has_conflicts, |col| {
-                        col.child(self.render_conflicts_section(cx))
-                    })
+                col.when_some(self.render_sideloads_section(cx), |col, section| {
+                    col.child(section)
+                })
+                .child(self.render_copies_section(cx))
+                .child(self.render_devices_section(cx))
+                .when(has_conflicts, |col| {
+                    col.child(self.render_conflicts_section(cx))
+                })
             })
     }
 }

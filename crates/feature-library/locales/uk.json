@@ -1472,5 +1472,6 @@
   "library.bulk.art.stopped_one": "Зупинено · Обкладинки додано для 1 із {total} перевірених.",
   "library.bulk.art.stopped_other": "Зупинено · Обкладинки додано для {filled} із {total} перевірених.",
   "library.sideload.match_toggle_tip": "Переглянути або змінити заповнені дані",
-  "library.folder.download_launchbox": "Завантажити арти та описи LaunchBox (~110 МБ) для обкладинок, логотипів і картриджів"
+  "library.folder.download_launchbox": "Завантажити арти та описи LaunchBox (~110 МБ) для обкладинок, логотипів і картриджів",
+  "library.sideload.remote_path_hint": "На іншому комп’ютері: {path}"
 }

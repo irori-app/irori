@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "Transferir LaunchBox (~110 MB)",
   "game.play_with.install": "Instalar",
   "game.play_with.install_failed": "Não foi possível instalar o emulador",
-  "game.play_with.portable": "Portátil"
+  "game.play_with.portable": "Portátil",
+  "game.hero.program_unset": "Ainda não associado a um programa local.",
+  "game.hero.synced_program_hint": "Ainda não associado aqui. Caminho no outro computador: {path}"
 }

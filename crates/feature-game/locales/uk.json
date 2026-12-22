@@ -1087,5 +1087,7 @@
   "game.info.download_launchbox": "Завантажити LaunchBox (~110 МБ)",
   "game.play_with.install": "Встановити",
   "game.play_with.install_failed": "Не вдалося встановити емулятор",
-  "game.play_with.portable": "Портативний"
+  "game.play_with.portable": "Портативний",
+  "game.hero.program_unset": "Ще не прив’язано до локальної програми.",
+  "game.hero.synced_program_hint": "Тут ще не прив’язано. Шлях на іншому комп’ютері: {path}"
 }

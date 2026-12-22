@@ -62,6 +62,8 @@ pub struct SideloadApp {
     pub genres: Vec<String>,
     pub launch_link: Option<String>,
     pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_path_hint: Option<String>,
 }
 
 impl SideloadApp {
@@ -136,8 +138,10 @@ pub trait SideloadPort: Send + Sync {
     fn app(&self, app_name: &str) -> Option<SideloadApp>;
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>>;
     fn validate_app(&self, app: &SideloadApp) -> Result<()>;
+    fn validate_synced_app(&self, app: &SideloadApp) -> Result<()>;
     async fn add_app(&self, app: SideloadApp) -> Result<GameId>;
     async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()>;
+    async fn edit_synced_app(&self, app_name: &str, app: SideloadApp) -> Result<()>;
     async fn remove_app(&self, app_name: &str, delete_files: bool) -> Result<()>;
 
     fn reconcile_install_folder(

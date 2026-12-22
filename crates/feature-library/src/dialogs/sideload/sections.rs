@@ -421,7 +421,11 @@ impl SideloadDialog {
         let has_cmd = self.is_native()
             && !text(&self.command, cx).is_empty()
             && !text(&self.install_folder, cx).is_empty();
-        if text(&self.executable, cx).is_empty() && !has_cmd && self.launch_link.is_none() {
+        if text(&self.executable, cx).is_empty()
+            && !has_cmd
+            && self.launch_link.is_none()
+            && !self.editing_unlinked_synced
+        {
             return (t("library.sideload.hint.enter_executable"), false);
         }
         (t("library.sideload.hint.ready"), true)
