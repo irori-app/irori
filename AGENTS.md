@@ -56,7 +56,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    `crates/irori/src/stores.rs`.
 5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
    zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
-   `crates/feature-{library,stats,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
+   `crates/feature-{library,stats,game,manage,settings,hud,graphics-tuning,controller,bigpicture}`, shell `crates/irori` (`irori`), and
    helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay strictly
    independent and have zero `crates/store-*` or protocol deps (enforced at zero by
    `check_architecture.py` via `.github/scripts/feature_store_deps_baseline.json`); store-specific

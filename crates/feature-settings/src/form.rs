@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::input::{InputState, TextareaState};
-use gpui_kit::component::select::{SelectItem, SelectState};
+use gpui_kit::component::select::SelectState;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::{
     AnyView, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
@@ -41,12 +41,12 @@ use irori_core::settings::{GameSettings, WineInstallation};
 use irori_core::{GameId, Runner};
 use irori_runtime::discovery::WineSource;
 use irori_runtime::graphics::HostGraphics;
+use irori_ui::hooks::{ControllerTestHandle, OptiscalerHandle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 use serde_json::Value;
 
 use crate::i18n::LanguageStamp;
-use crate::optiscaler::OptiscalerPanel;
 use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec, Scope};
 use crate::widgets::muted;
 
@@ -77,32 +77,7 @@ enum FormFilter {
 }
 
 /// Select item: a stable key and a label.
-#[derive(Debug, Clone)]
-pub(crate) struct ChoiceItem {
-    key: SharedString,
-    label: SharedString,
-}
-
-impl ChoiceItem {
-    pub(crate) fn new(key: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
-        Self {
-            key: key.into(),
-            label: label.into(),
-        }
-    }
-}
-
-impl SelectItem for ChoiceItem {
-    type Value = SharedString;
-
-    fn title(&self) -> SharedString {
-        self.label.clone()
-    }
-
-    fn value(&self) -> &SharedString {
-        &self.key
-    }
-}
+pub(crate) use irori_ui::settings_widgets::ChoiceItem;
 
 type ChoiceState = Entity<SelectState<Vec<ChoiceItem>>>;
 
@@ -231,12 +206,12 @@ pub struct SettingsForm {
     /// Whether the artwork backlog row has missing games or active fill state to show.
     artwork_backlog_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
-    optiscaler_panel: Option<Entity<OptiscalerPanel>>,
+    optiscaler_panel: Option<OptiscalerHandle>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
     steam_launch_panel: Option<Entity<crate::steam_launch::SteamLaunchPanel>>,
     /// Dedicated live controller tester panel on `Controller -> Test`, so 60Hz
     /// telemetry and raw button capture run only while that sub-tab is visible.
-    controller_test_panel: Option<Entity<crate::controller_map::ButtonMapPanel>>,
+    controller_test_panel: Option<ControllerTestHandle>,
     /// Per-game Ludusavi backups panel when built for `FormTarget::Game`.
     save_backups_panel: Option<Entity<irori_ui::save_backups::SaveBackupsPanel>>,
     /// Game target: the game is installed as this system's own build.
@@ -451,7 +426,7 @@ impl SettingsForm {
         self.visible_fields().next()
     }
 
-    pub(crate) fn optiscaler_panel(&self) -> Option<Entity<OptiscalerPanel>> {
+    pub(crate) fn optiscaler_panel(&self) -> Option<OptiscalerHandle> {
         self.optiscaler_panel.clone()
     }
 
@@ -476,7 +451,7 @@ impl SettingsForm {
             &self.filter,
             FormFilter::Sections(sections) if sections.contains(&FieldSection::Controller)
         ) && self.subtab == Some("test");
-        panel.update(cx, |p, cx| p.set_telemetry_active(visible, cx));
+        (panel.set_telemetry_active)(visible, cx);
     }
 
     /// Show only these sections (in this order).

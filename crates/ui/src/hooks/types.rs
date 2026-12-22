@@ -9,6 +9,11 @@ use gpui_kit::{AnyView, App, Window};
 use irori_core::{GameId, Runner};
 use irori_services::LaunchParams;
 
+use super::tuning::{
+    ActivatableViewHandle, ButtonMapMode, ControllerTestHandle, FrameGenHandle, HudPanelHandle,
+    HudPanelScope, OpenFpsCapCb, OptiscalerHandle, RenodxHandle, ReshadeHandle, VkBasaltHandle,
+    WindowCallback,
+};
 use crate::BackendTask;
 
 /// What a Heroic import brought over, for the confirmation message.
@@ -189,3 +194,25 @@ pub(super) type OpenLibraryWithStatusFn = Arc<dyn Fn(irori_services::EffectiveSt
 pub(super) type AddEmulatedGameFn = Arc<dyn Fn(String, &mut Window, &mut App)>;
 pub(super) type RommConfiguredFn = Arc<dyn Fn(&App) -> bool>;
 pub(super) type SyncRommFn = Arc<dyn Fn(&mut App) -> BackendTask<Result<RommSyncSummary>>>;
+pub(super) type HudPanelFn =
+    Arc<dyn Fn(HudPanelScope, bool, Option<OpenFpsCapCb>, &mut Window, &mut App) -> HudPanelHandle>;
+pub(super) type ButtonMapPanelFn = Arc<dyn Fn(ButtonMapMode, &mut Window, &mut App) -> AnyView>;
+pub(super) type ControllerTestPanelFn = Arc<dyn Fn(&mut Window, &mut App) -> ControllerTestHandle>;
+pub(super) type ReplayPanelFn = Arc<dyn Fn(Option<GameId>, &mut Window, &mut App) -> AnyView>;
+pub(super) type OptiscalerPanelFn = Arc<dyn Fn(GameId, &mut Window, &mut App) -> OptiscalerHandle>;
+pub(super) type ReshadePanelFn =
+    Arc<dyn Fn(GameId, WindowCallback, &mut Window, &mut App) -> ReshadeHandle>;
+pub(super) type RenodxPanelFn =
+    Arc<dyn Fn(GameId, WindowCallback, WindowCallback, &mut Window, &mut App) -> RenodxHandle>;
+pub(super) type FrameGenPanelFn = Arc<
+    dyn Fn(
+        GameId,
+        Option<OptiscalerHandle>,
+        WindowCallback,
+        &mut Window,
+        &mut App,
+    ) -> FrameGenHandle,
+>;
+pub(super) type VkBasaltPanelFn = Arc<dyn Fn(GameId, &mut Window, &mut App) -> VkBasaltHandle>;
+pub(super) type ActivatablePanelFn =
+    Arc<dyn Fn(GameId, &mut Window, &mut App) -> ActivatableViewHandle>;

@@ -12,10 +12,12 @@ pub mod page;
 pub mod pill;
 pub mod section_card;
 pub mod setting_row;
+pub mod settings_widgets;
 pub mod status_card;
 
 pub use action_button::{
-    CapsuleBtn, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn, tonal_secondary_btn,
+    CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
+    tonal_secondary_btn,
 };
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use dialog_helpers::{

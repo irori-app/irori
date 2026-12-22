@@ -9,6 +9,7 @@ mod imports;
 mod media;
 #[cfg(test)]
 mod tests;
+pub mod tuning;
 mod types;
 mod views;
 
@@ -24,6 +25,13 @@ pub use imports::{
     import_steam_collections, lutris_detected, romm_configured, steam_launch_state, sync_romm,
 };
 pub use media::{download_media_for_game, open_scrape_dialog};
+pub use tuning::{
+    ActivatableViewHandle, ButtonMapMode, ControllerTestHandle, FrameGenDot, FrameGenHandle,
+    HudPanelHandle, HudPanelScope, OpenFpsCapCb, OptiLane, OptiscalerHandle, RenodxHandle,
+    ReshadeHandle, VkBasaltHandle, button_map_panel, controller_test_panel, controllers_panel,
+    drop_frame_gen_cached_logos, frame_gen_panel, hex_patches_panel, hud_panel, mods_quick_panel,
+    optiscaler_panel, renodx_panel, replay_panel, reshade_panel, vkbasalt_panel,
+};
 pub use types::{
     CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,
     NexusWindowEvent, RommSyncSummary, SteamCollectionsImportSummary, SteamLaunchState,
@@ -37,11 +45,12 @@ pub use views::{
 };
 
 use types::{
-    AddEmulatedGameFn, ApplySteamLaunchFn, BeforeLaunchFn, EmulatedLibraryFn, GameFn, GamePanelFn,
-    GameSettingsFn, GameViewFn, GamesFn, ImportFn, LutrisFn, OpenFn, OpenLibraryWithStatusFn,
-    OpenNexusWindowFn, PathFn, ResolveLaunchErrorFn, RommConfiguredFn, SectionViewFn,
-    SteamCollectionsImportFn, SteamLaunchStateFn, StorePageFn, SyncRommFn, UnlocksFn, ViewFn,
-    ViewTabFn,
+    ActivatablePanelFn, AddEmulatedGameFn, ApplySteamLaunchFn, BeforeLaunchFn, ButtonMapPanelFn,
+    ControllerTestPanelFn, EmulatedLibraryFn, FrameGenPanelFn, GameFn, GamePanelFn, GameSettingsFn,
+    GameViewFn, GamesFn, HudPanelFn, ImportFn, LutrisFn, OpenFn, OpenLibraryWithStatusFn,
+    OpenNexusWindowFn, OptiscalerPanelFn, PathFn, RenodxPanelFn, ReplayPanelFn, ReshadePanelFn,
+    ResolveLaunchErrorFn, RommConfiguredFn, SectionViewFn, SteamCollectionsImportFn,
+    SteamLaunchStateFn, StorePageFn, SyncRommFn, UnlocksFn, ViewFn, ViewTabFn, VkBasaltPanelFn,
 };
 
 #[derive(Clone, Default)]
@@ -137,6 +146,21 @@ pub struct Hooks {
     /// Import Steam favourites and manual collections from Steam's local data
     /// or client library into Irori.
     pub import_steam_collections: Option<SteamCollectionsImportFn>,
+    /// Phase 2 tuning satellite panel factories (`feature-hud`,
+    /// `feature-graphics-tuning`, `feature-controller`).
+    pub hud_panel: Option<HudPanelFn>,
+    pub controllers_panel: Option<ViewFn>,
+    pub button_map_panel: Option<ButtonMapPanelFn>,
+    pub controller_test_panel: Option<ControllerTestPanelFn>,
+    pub replay_panel: Option<ReplayPanelFn>,
+    pub optiscaler_panel: Option<OptiscalerPanelFn>,
+    pub reshade_panel: Option<ReshadePanelFn>,
+    pub renodx_panel: Option<RenodxPanelFn>,
+    pub frame_gen_panel: Option<FrameGenPanelFn>,
+    pub vkbasalt_panel: Option<VkBasaltPanelFn>,
+    pub hex_patches_panel: Option<ActivatablePanelFn>,
+    pub mods_quick_panel: Option<ActivatablePanelFn>,
+    pub drop_frame_gen_cached_logos: Option<OpenFn>,
 }
 
 impl Global for Hooks {}

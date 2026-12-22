@@ -14,14 +14,14 @@ use irori_core::settings::{
     HoldButton, OverlayChordAction, OverlayPrefs, OverlayToggleTrigger, VolumeChordMode,
 };
 use irori_ui::UiColors;
+use irori_ui::appearance::hex;
 use irori_ui::components::{Pill, PillTone};
+use irori_ui::controller_ui::overlay_shortcuts::chord_action_label;
+use irori_ui::controller_ui::{guide_label, layout_family_name, render_text_keycap};
 use irori_ui::gamepad::drawing::{self, Colours, Part, Shape};
 use irori_ui::gamepad::{ControllerKind, PadButton};
 use irori_ui::i18n::t;
 
-use crate::appearance::hex;
-use crate::controller_map::overlay_shortcuts::chord_action_label;
-use crate::controller_map::{guide_label, layout_family_name, render_text_keycap};
 use crate::widgets::group_panel;
 
 use super::{OverlayPanel, shows_replay_shortcut_row};

@@ -238,21 +238,21 @@ impl BigPictureView {
     ) -> (SharedString, RowControl) {
         let p = &snap.hud_profile;
         if let Some(spec) = find_hud_metric_row(row) {
-            return ((spec.label)(), RowControl::Toggle((spec.get)(p)));
+            return (spec.label(), RowControl::Toggle((spec.get)(p)));
         }
         if let Some(spec) = find_bool_row(row) {
-            return ((spec.label)(), RowControl::Toggle((spec.get)(snap)));
+            return (spec.label(), RowControl::Toggle(spec.get(snap)));
         }
         if let Some(spec) = find_percent_row(row) {
-            let v = (spec.get)(snap);
+            let v = spec.get(snap);
             let span = f32::from(100u8.saturating_sub(spec.min).max(1));
             return (
-                (spec.label)(),
+                spec.label(),
                 pct_stepper(u32::from(v), f32::from(v.saturating_sub(spec.min)) / span),
             );
         }
         if let Some(spec) = find_str_choice_by_row(row) {
-            return ((spec.label)(), stepper((spec.format)((spec.get)(snap))));
+            return (spec.label(), stepper((spec.format)(spec.get(snap))));
         }
 
         let st = self.perf_studio.as_ref();

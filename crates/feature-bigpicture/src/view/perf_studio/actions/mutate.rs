@@ -54,37 +54,9 @@ impl BigPictureView {
         limiter: irori_core::RtssLimiterOptions,
         cx: &mut Context<Self>,
     ) {
-        let scope_game = self
-            .perf_studio
-            .as_ref()
-            .and_then(|s| s.scope.game_id().cloned());
-        let b = irori_ui::backend(cx);
-        match scope_game {
-            None => {
-                b.settings.update_app(|app| {
-                    app.game.rtss_frame_pacing = limiter.pacing;
-                    app.game.rtss_max_precision = limiter.max_precision;
-                });
-                b.set_rtss_limiter_live(None, limiter);
-            }
-            Some(id) => {
-                if let Some(st) = self.perf_studio.as_mut() {
-                    let gs = st.game_settings.get_or_insert_with(|| b.settings.game(&id));
-                    gs.rtss_frame_pacing = limiter.pacing;
-                    gs.rtss_max_precision = limiter.max_precision;
-                }
-                if let Ok(val) = serde_json::to_value(limiter.pacing) {
-                    b.settings
-                        .set_game_value(&id, "iroriRtssFramePacing", Some(val));
-                }
-                b.settings.set_game_value(
-                    &id,
-                    "iroriRtssMaxPrecision",
-                    Some(serde_json::Value::Bool(limiter.max_precision)),
-                );
-                b.set_rtss_limiter_live(Some(id), limiter);
-            }
-        }
+        self.with_perf_scope(false, |scope, gs| {
+            irori_ui::perf::set_rtss_limiter(scope, gs, limiter, cx);
+        });
         cx.notify();
     }
 

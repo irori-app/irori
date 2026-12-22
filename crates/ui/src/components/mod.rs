@@ -25,7 +25,8 @@ pub use irori_ui_kit::components::{
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
 pub use action_button::{
-    CapsuleBtn, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn, tonal_secondary_btn,
+    CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
+    tonal_secondary_btn,
 };
 pub use backdrop::{
     ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,

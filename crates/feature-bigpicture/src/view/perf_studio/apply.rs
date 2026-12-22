@@ -119,7 +119,7 @@ impl BigPictureView {
             return;
         }
         if let Some(spec) = find_percent_row(&row) {
-            let cur = (spec.get)(&self.perf_snapshot(cx));
+            let cur = spec.get(&self.perf_snapshot(cx));
             let next = if spec.min == 25 {
                 step_flow_scale(cur, step)
             } else {
@@ -131,7 +131,7 @@ impl BigPictureView {
         }
         if let Some(spec) = find_str_choice_by_row(&row) {
             let snap = self.perf_snapshot(cx);
-            let next = step_str_slice(spec.options, (spec.get)(&snap), step);
+            let next = step_str_slice(spec.options, spec.get(&snap), step);
             let set = spec.set;
             if spec.sync_opti {
                 self.mutate_optiscaler_game(move |g| set(g, next), cx);

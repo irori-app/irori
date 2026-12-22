@@ -335,3 +335,38 @@ pub fn mutate_game_perf(
         optiscaler_sync_task: None,
     }
 }
+
+/// Update the Windows RTSS frame limiter (frame pacing + precision) for either
+/// global defaults or a single game and apply it live.
+pub fn set_rtss_limiter(
+    scope: &PerfScope,
+    game_cache: &mut Option<GameSettings>,
+    limiter: irori_core::RtssLimiterOptions,
+    cx: &App,
+) {
+    let b = backend(cx);
+    match scope.game_id().cloned() {
+        None => {
+            b.settings.update_app(|app| {
+                app.game.rtss_frame_pacing = limiter.pacing;
+                app.game.rtss_max_precision = limiter.max_precision;
+            });
+            b.set_rtss_limiter_live(None, limiter);
+        }
+        Some(id) => {
+            let gs = game_cache.get_or_insert_with(|| b.settings.game(&id));
+            gs.rtss_frame_pacing = limiter.pacing;
+            gs.rtss_max_precision = limiter.max_precision;
+            if let Ok(val) = serde_json::to_value(limiter.pacing) {
+                b.settings
+                    .set_game_value(&id, "iroriRtssFramePacing", Some(val));
+            }
+            b.settings.set_game_value(
+                &id,
+                "iroriRtssMaxPrecision",
+                Some(serde_json::Value::Bool(limiter.max_precision)),
+            );
+            b.set_rtss_limiter_live(Some(id), limiter);
+        }
+    }
+}

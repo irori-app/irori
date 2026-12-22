@@ -271,13 +271,7 @@ fn main() -> Result<()> {
         irori_ui::art::set_burst_drain_hook(|cx| {
             cx.defer(crate::tray_hide::schedule_art_burst_reclaim);
         });
-        irori_bigpicture::init(cx);
-        irori_library::init(cx);
-        #[cfg(feature = "feature-stats")]
-        irori_stats::init();
-        irori_manage::init(cx);
-        irori_settings::init(cx);
-        irori_game::init(cx);
+        init_features(cx);
         irori_game::install_hooks(stores::game_hooks(), cx);
         install_feature_store_handles(cx);
         actions::bind_keys(cx);
@@ -419,6 +413,22 @@ fn start_background_services(backend: &Backend) {
     if let Some(steam) = stores::STEAM.get() {
         steam_collections::start_auto_sync(backend.clone(), steam.clone());
     }
+}
+
+fn init_features(cx: &mut gpui_kit::App) {
+    irori_bigpicture::init(cx);
+    irori_library::init(cx);
+    #[cfg(feature = "feature-stats")]
+    irori_stats::init();
+    irori_manage::init(cx);
+    irori_settings::init(cx);
+    #[cfg(feature = "feature-hud")]
+    irori_hud::init(cx);
+    #[cfg(feature = "feature-graphics-tuning")]
+    irori_graphics_tuning::init(cx);
+    #[cfg(feature = "feature-controller")]
+    irori_controller::init(cx);
+    irori_game::init(cx);
 }
 
 fn install_feature_store_handles(cx: &mut gpui_kit::App) {

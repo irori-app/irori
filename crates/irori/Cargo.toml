@@ -13,6 +13,9 @@ path = "src/main.rs"
 
 [features]
 default = [
+    "feature-controller",
+    "feature-graphics-tuning",
+    "feature-hud",
     "feature-stats",
     "mimalloc",
     "store-amazon",
@@ -28,6 +31,9 @@ default = [
     "store-xbox",
     "store-zoom",
 ]
+feature-controller = ["dep:irori-controller"]
+feature-graphics-tuning = ["dep:irori-graphics-tuning"]
+feature-hud = ["dep:irori-hud"]
 feature-stats = ["dep:irori-stats"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 store-amazon = ["dep:irori-amazon"]
@@ -69,6 +75,9 @@ irori-recomp = { workspace = true, optional = true }
 irori-psn = { workspace = true, optional = true }
 irori-manage.workspace = true
 irori-settings.workspace = true
+irori-hud = { workspace = true, optional = true }
+irori-graphics-tuning = { workspace = true, optional = true }
+irori-controller = { workspace = true, optional = true }
 irori-bigpicture.workspace = true
 irori-library.workspace = true
 irori-stats = { workspace = true, optional = true }

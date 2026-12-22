@@ -120,6 +120,31 @@ fn section_ids_and_subtab_routes_round_trip() {
 }
 
 #[test]
+fn optiscaler_and_replay_route_ids_open_dedicated_sections() {
+    assert_eq!(
+        GameSection::parse_route("optiscaler"),
+        Some((GameSection::OptiScaler, None))
+    );
+    assert_eq!(
+        GameSection::parse_route("anr"),
+        Some((GameSection::OptiScaler, None))
+    );
+    assert_eq!(
+        GameSection::parse_route("apex"),
+        Some((GameSection::OptiScaler, None))
+    );
+    assert_eq!(
+        GameSection::parse_route("frame-gen"),
+        Some((GameSection::FrameGen, None))
+    );
+    assert_eq!(GameSection::from_id("replay"), Some(GameSection::Replay));
+    assert_eq!(
+        GameSection::from_id("hud"),
+        Some(GameSection::PerformanceHud)
+    );
+}
+
+#[test]
 fn sidebar_groups_cover_every_section_except_changed_once() {
     let mut seen = std::collections::HashSet::new();
     for group in sidebar::GAME_SIDEBAR_GROUPS {

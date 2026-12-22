@@ -65,6 +65,9 @@ irori-library = { path = "crates/feature-library" }
 irori-stats = { path = "crates/feature-stats" }
 irori-game = { path = "crates/feature-game" }
 irori-settings = { path = "crates/feature-settings" }
+irori-hud = { path = "crates/feature-hud" }
+irori-graphics-tuning = { path = "crates/feature-graphics-tuning" }
+irori-controller = { path = "crates/feature-controller" }
 irori-manage = { path = "crates/feature-manage" }
 irori-bigpicture = { path = "crates/feature-bigpicture" }
 irori-scripts = { path = "crates/scripts" }

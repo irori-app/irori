@@ -1,8 +1,11 @@
 //! Lazy sub-panel initialization, lightweight navigation memory, and
 //! active-work detection for [`SettingsView`].
 
+use std::rc::Rc;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
+use irori_ui::hooks::{HudPanelHandle, HudPanelScope, hud_panel};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
@@ -10,7 +13,6 @@ use crate::about_system::AboutSystemPanel;
 use crate::appearance::AppearancePreview;
 use crate::backup::BackupPanel;
 use crate::form::{FormTarget, SettingsForm};
-use crate::hud::{HudPanel, HudPanelScope};
 use crate::i18n::LanguageStamp;
 use crate::logs::LogsHubView;
 use crate::storage::StoragePanel;
@@ -143,10 +145,7 @@ impl SettingsView {
             .as_ref()
             .is_some_and(|b| b.read(cx).has_active_work(cx))
             || self.storage.as_ref().is_some_and(|s| s.read(cx).cleaning())
-            || self
-                .hud
-                .as_ref()
-                .is_some_and(|h| h.read(cx).has_active_work(cx))
+            || self.hud.as_ref().is_some_and(|h| (h.has_active_work)(cx))
             || irori_ui::wine_installs::has_running(cx)
     }
 
@@ -178,22 +177,25 @@ impl SettingsView {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<HudPanel> {
+    ) -> Option<HudPanelHandle> {
         if let Some(hud) = &self.hud {
-            return hud.clone();
+            return Some(hud.clone());
         }
-        let hud = cx.new(|cx| {
-            HudPanel::new(HudPanelScope::Global, None, window, cx).with_pinned_preview(true)
-        });
-        self._subscriptions.push(cx.subscribe_in(
-            &hud,
-            window,
-            |this, _, _: &crate::hud::panel::OpenFpsCap, window, cx| {
+        let weak = cx.entity().downgrade();
+        let on_open_fps_cap = Rc::new(move |window: &mut Window, cx: &mut App| {
+            drop(weak.update(cx, |this, cx| {
                 this.open_field("enableDXVKFpsLimit", window, cx);
-            },
-        ));
+            }));
+        });
+        let hud = hud_panel(
+            HudPanelScope::Global,
+            true,
+            Some(on_open_fps_cap),
+            window,
+            cx,
+        )?;
         self.hud = Some(hud.clone());
-        hud
+        Some(hud)
     }
 
     pub(super) fn ensure_log(

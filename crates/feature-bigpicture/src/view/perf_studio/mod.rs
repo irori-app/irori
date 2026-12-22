@@ -20,18 +20,18 @@ use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
 use irori_services::steam_launch_compose::SteamGameLaunchExtras;
 use irori_services::vkbasalt::{ShaderPackId, VkBasaltStatus};
 use irori_ui::i18n::t;
-#[cfg(test)]
-pub(crate) use irori_ui::perf::perf_domain::PERF_FPS_CAPS as STUDIO_FPS_CAPS;
 pub(crate) use irori_ui::perf::perf_domain::{
-    AFMF_MIN_FPS, AFMF_MODES, AFMF_SEARCH, FrameGenMethod, GAMESCOPE_RESOLUTIONS,
-    GAMESCOPE_SCALERS, GAMESCOPE_WINDOWS, HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS,
-    HUD_PRESETS_ALL as STUDIO_HUD_PRESETS, LSFG_MULTIPLIERS, MAKO_SCALERS, MAKO_TARGET_FPS,
-    OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, OPTI_FG_INPUTS, OPTI_FG_OUTPUTS,
-    OPTI_LATENCY_FLEX_SLOTS, OPTI_LOW_LATENCY, OPTI_PROXY_DLLS, OPTI_SPOOF_STATES, OptiFsr4Mode,
+    AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
+    HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS, HUD_PRESETS_ALL as STUDIO_HUD_PRESETS,
+    LSFG_MULTIPLIERS, MAKO_TARGET_FPS, OPTI_LATENCY_FLEX_SLOTS, OPTI_SPOOF_STATES, OptiFsr4Mode,
     active_opti_fsr4, apply_opti_fsr4, fps_cap_options, step_bg_alpha, step_flow_scale,
     step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
     step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
     step_perf_fps_limit as step_studio_fps_limit, step_slice, step_str_slice, step_vsync,
+};
+#[cfg(test)]
+pub(crate) use irori_ui::perf::perf_domain::{
+    OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, PERF_FPS_CAPS as STUDIO_FPS_CAPS,
 };
 pub(crate) use irori_ui::perf::{PerfConflict, PerfScope, detect_conflicts};
 

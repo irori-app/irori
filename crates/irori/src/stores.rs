@@ -407,6 +407,41 @@ pub fn hooks() -> Hooks {
                 }
             })
         })),
+        ..tuning_hooks()
+    }
+}
+
+fn tuning_hooks() -> Hooks {
+    Hooks {
+        #[cfg(feature = "feature-hud")]
+        hud_panel: Some(Arc::new(irori_hud::hud_panel_handle)),
+        #[cfg(feature = "feature-controller")]
+        controllers_panel: Some(Arc::new(irori_controller::controllers_panel_view)),
+        #[cfg(feature = "feature-controller")]
+        button_map_panel: Some(Arc::new(irori_controller::button_map_panel_view)),
+        #[cfg(feature = "feature-controller")]
+        controller_test_panel: Some(Arc::new(irori_controller::controller_test_panel_handle)),
+        #[cfg(feature = "feature-controller")]
+        replay_panel: Some(Arc::new(irori_controller::replay_panel_view)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        optiscaler_panel: Some(Arc::new(irori_graphics_tuning::optiscaler_panel_handle)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        reshade_panel: Some(Arc::new(irori_graphics_tuning::reshade_panel_handle)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        renodx_panel: Some(Arc::new(irori_graphics_tuning::renodx_panel_handle)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        frame_gen_panel: Some(Arc::new(irori_graphics_tuning::frame_gen_panel_handle)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        vkbasalt_panel: Some(Arc::new(irori_graphics_tuning::vkbasalt_panel_handle)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        hex_patches_panel: Some(Arc::new(irori_graphics_tuning::hex_patches_panel_handle)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        mods_quick_panel: Some(Arc::new(irori_graphics_tuning::mods_quick_panel_handle)),
+        #[cfg(feature = "feature-graphics-tuning")]
+        drop_frame_gen_cached_logos: Some(Arc::new(
+            irori_graphics_tuning::drop_frame_gen_cached_logos,
+        )),
+        ..Hooks::default()
     }
 }
 

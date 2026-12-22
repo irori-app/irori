@@ -5164,6 +5164,7 @@ dependencies = [
  "image",
  "irori-amazon",
  "irori-bigpicture",
+ "irori-controller",
  "irori-core",
  "irori-emulation",
  "irori-engines",
@@ -5172,6 +5173,8 @@ dependencies = [
  "irori-game",
  "irori-gamejolt",
  "irori-gog",
+ "irori-graphics-tuning",
+ "irori-hud",
  "irori-itch",
  "irori-launchers",
  "irori-library",
@@ -5313,6 +5316,22 @@ dependencies = [
  "which 8.0.7",
  "windows-sys 0.61.2",
  "zstd",
+]
+
+[[package]]
+name = "irori-controller"
+version = "1.6.8"
+dependencies = [
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5696,6 +5715,41 @@ dependencies = [
  "reqwest",
  "tokio",
  "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "irori-graphics-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-reshade",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-hud"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
  "tracing",
 ]
 
@@ -6281,7 +6335,6 @@ dependencies = [
  "irori-core",
  "irori-emulation",
  "irori-extras",
- "irori-reshade",
  "irori-runtime",
  "irori-services",
  "irori-steam",

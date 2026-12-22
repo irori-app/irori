@@ -112,7 +112,7 @@ impl GameSettingsView {
     }
 
     fn supports_frame_gen(&self, cx: &Context<Self>) -> bool {
-        self.frame_gen.is_some() && self.linux_graphics(cx)
+        cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
     fn steam_aurelia_launch(&self, cx: &Context<Self>) -> bool {
@@ -186,7 +186,7 @@ impl GameSettingsView {
     }
 
     pub(super) fn supports_vkbasalt(&self, cx: &Context<Self>) -> bool {
-        self.vkbasalt.is_some() && self.linux_graphics(cx)
+        cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
     pub(super) fn active_subtabs(&self, cx: &Context<Self>) -> Vec<SubTab> {

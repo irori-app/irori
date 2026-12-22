@@ -92,7 +92,7 @@ impl PerfChoiceRow {
 
     pub(crate) fn title(self) -> SharedString {
         if let Some(spec) = find_str_choice(self) {
-            return (spec.label)();
+            return spec.label();
         }
         let key = match self {
             Self::FpsLimit => "bigpicture.perf.fps_limit",
@@ -121,7 +121,7 @@ impl PerfChoiceRow {
 
     pub(crate) fn current_index(self, snap: &PerfSnapshot) -> usize {
         if let Some(spec) = find_str_choice(self) {
-            return str_slice_index(spec.options, (spec.get)(snap));
+            return str_slice_index(spec.options, spec.get(snap));
         }
         let (hud, lsfg, gs, opti) = (
             &snap.hud_profile,

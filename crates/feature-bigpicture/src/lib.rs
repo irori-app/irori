@@ -222,6 +222,10 @@ mod catalog_tests {
             &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
             &mut files,
         );
+        rust_sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/src/perf_domain"),
+            &mut files,
+        );
         let mut used = BTreeSet::new();
         let mut mentioned = BTreeSet::new();
         for file in files {

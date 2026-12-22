@@ -63,7 +63,10 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-stats` | `irori-stats` | Optional Activity hub (`StatsView`), playtime analytics, backlog goals, memories, and Year in Review (`YearReviewView`) |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
 | `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
-| `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Split Studio MangoHud (`hud/panel.rs`), OptiScaler/ReShade, Controller Hub (`controller_map.rs`), Storage, Logs |
+| `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Overlay shortcuts (`overlay.rs`), Storage, Logs, Backup, Steam Launch Options |
+| `crates/feature-hud` | `irori-hud` | Optional (`feature-hud`, default-on): Split Studio Performance HUD panel (`hud/panel.rs`) for MangoHud, Metal HUD, and RTSS |
+| `crates/feature-graphics-tuning` | `irori-graphics-tuning` | Optional (`feature-graphics-tuning`, default-on): per-game OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels |
+| `crates/feature-controller` | `irori-controller` | Optional (`feature-controller`, default-on): Controller Hub (`controller_map.rs`, `controllers.rs`), live calibration tester, and Instant Replay settings (`replay.rs`) |
 | `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), window-level controller input routing (`gamepad/`), and in-game layer-shell/popup overlay (`overlay/`) |
 | `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), `store_ports/` wiring, optional `store-*` Cargo features (`store-sideload` always on), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
@@ -167,6 +170,9 @@ flowchart TD
         FeatManage["irori-manage (crates/feature-manage)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
         FeatSettings["irori-settings (crates/feature-settings)"]
+        FeatHud["irori-hud (crates/feature-hud)"]
+        FeatGfxTuning["irori-graphics-tuning (crates/feature-graphics-tuning)"]
+        FeatController["irori-controller (crates/feature-controller)"]
         AppBin["irori (crates/irori)"]
         SignInBin["irori-sign-in (crates/sign-in)"]
         SessionBin["irori-session (crates/session)"]
@@ -228,22 +234,35 @@ flowchart TD
     Ui -- "models + focus_zones + hooks" --> FeatManage
     Ui -- "models + focus_zones + hooks" --> FeatBp
     Ui -- "models + focus_zones + hooks" --> FeatSettings
+    Ui -- "models + focus_zones + hooks" --> FeatHud
+    Ui -- "models + focus_zones + hooks" --> FeatGfxTuning
+    Ui -- "models + focus_zones + hooks" --> FeatController
     Core --> FeatLib
     Core --> FeatStats
     Core --> FeatGame
     Core --> FeatManage
     Core --> FeatBp
     Core --> FeatSettings
+    Core --> FeatHud
+    Core --> FeatGfxTuning
+    Core --> FeatController
     Services --> FeatLib
     Services --> FeatStats
     Services --> FeatGame
     Services --> FeatManage
     Services --> FeatBp
     Services --> FeatSettings
+    Services --> FeatHud
+    Services --> FeatGfxTuning
+    Services --> FeatController
     Domain --> FeatLib
     Domain --> FeatGame
     Domain --> FeatManage
     Domain --> FeatSettings
+    Runtime --> FeatHud
+    Runtime --> FeatGfxTuning
+    Reshade --> FeatGfxTuning
+    Runtime --> FeatController
     Engines --> FeatStats
     Engines --> FeatBp
 
@@ -259,6 +278,9 @@ flowchart TD
     FeatManage --> AppBin
     FeatBp --> AppBin
     FeatSettings --> AppBin
+    FeatHud --> AppBin
+    FeatGfxTuning --> AppBin
+    FeatController --> AppBin
     StoreAdapters --> AppBin
     BackendFacade --> AppBin
     SignInBin -- "linked on macOS/Windows; separate process on Linux" --> AppBin
