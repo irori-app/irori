@@ -462,9 +462,13 @@ impl BigPictureView {
             .flex_shrink_0()
             .gap(rems(RAIL_GAP))
             .child(
-                div()
-                    .px(rems(m.gutter))
-                    .child(self.shelf_switcher(row, false, c, cx)),
+                self.theater_chrome(
+                    div()
+                        .px(rems(m.gutter))
+                        .child(self.shelf_switcher(row, false, c, cx)),
+                    "bp-cinema-switcher-theater",
+                    cx,
+                ),
             )
             .when(!self.rows.is_empty(), |d| {
                 d.child(
@@ -505,16 +509,20 @@ impl BigPictureView {
             .w_full()
             .h(rems(height))
             .child(
-                Self::shelf_heading(
-                    kind.icon(&user),
-                    kind.colour(&user, cx),
-                    kind.title(),
-                    count,
-                    is_row,
-                    c,
-                )
-                .h(rems(SHELF_HEADING))
-                .px(rems(m.gutter)),
+                self.theater_chrome(
+                    Self::shelf_heading(
+                        kind.icon(&user),
+                        kind.colour(&user, cx),
+                        kind.title(),
+                        count,
+                        is_row,
+                        c,
+                    )
+                    .h(rems(SHELF_HEADING))
+                    .px(rems(m.gutter)),
+                    SharedString::from(format!("bp-shelf-head-theater-{}", kind.id())),
+                    cx,
+                ),
             )
             .child(self.render_strip_covers(row_ix, focused, tile, shape, c, m, window, cx))
             .into_any_element()
