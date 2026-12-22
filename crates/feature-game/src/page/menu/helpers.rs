@@ -71,10 +71,40 @@ pub(super) fn store_managed_install(
         && manages_installs
 }
 
-pub(super) fn can_prepare_windows_install(id: &GameId, game: &GameInfo) -> bool {
-    id.runner.manages_installs()
-        && id.runner != Runner::Emulation
-        && game.browser_url.is_none()
+/// Whether `game` supports checking and preparing a Wine/Proton prefix.
+pub(super) fn can_prepare_prefix(
+    id: &GameId,
+    game: &GameInfo,
+    host: irori_core::HostPlatform,
+) -> bool {
+    game.browser_url.is_none() && offers_wine_submenu(id.runner, game.installed_platform(), host)
+}
+
+/// Whether `game` supports running first-launch preparation (`ops::prepare_game`):
+/// Wine/Proton prefix setup on non-Windows hosts, or native store prerequisites
+/// (`Epic`, `GOG`, `Amazon`) on Windows.
+pub(super) fn can_prepare_install(
+    id: &GameId,
+    game: &GameInfo,
+    host: irori_core::HostPlatform,
+) -> bool {
+    if !id.runner.manages_installs() || id.runner == Runner::Emulation || game.browser_url.is_some()
+    {
+        return false;
+    }
+    let build = game
+        .installed_platform()
+        .unwrap_or(InstallPlatform::Windows);
+    host.needs_wine(build) || (build == InstallPlatform::Windows && id.runner.has_store_prepare())
+}
+
+/// Whether `game` supports scanning and running bundled Windows redistributables
+/// (`itch.io`, `Game Jolt`, `ZOOM Platform`, sideloaded) in a prefix or natively on Windows.
+pub(super) fn can_install_bundled_prerequisites(id: &GameId, game: &GameInfo) -> bool {
+    matches!(
+        id.runner,
+        Runner::Itch | Runner::GameJolt | Runner::Zoom | Runner::Sideload
+    ) && game.browser_url.is_none()
         && game
             .installed_platform()
             .is_none_or(|p| p == InstallPlatform::Windows)

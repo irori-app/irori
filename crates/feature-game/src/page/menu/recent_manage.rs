@@ -73,7 +73,10 @@ pub(super) fn build_manage_submenu(
                 sub = sub.item(helpers::verify_client_item(id, !flags.idle));
             }
         }
-        if !flags.viewer && flags.idle && helpers::can_prepare_windows_install(id, game) {
+        if !flags.viewer
+            && flags.idle
+            && helpers::can_prepare_prefix(id, game, irori_core::HostPlatform::current())
+        {
             let (i, info) = (Arc::clone(id), cx.theme().info);
             sub = sub.item(
                 PopupMenuItem::element(move |_, cx| {

@@ -96,7 +96,8 @@ fn append_manage_submenu(
 ) -> PopupMenu {
     let (f, r) = (ctx.flags, ctx.id.runner);
     let busy = !f.idle;
-    let can_prep = helpers::can_prepare_windows_install(&ctx.id, &ctx.game);
+    let host = irori_core::HostPlatform::current();
+    let can_prep = helpers::can_prepare_install(&ctx.id, &ctx.game, host);
     let prep_key = if needs_prepare {
         "game.menu.prepare_first_launch"
     } else {
@@ -108,11 +109,7 @@ fn append_manage_submenu(
         ops::prepare_game(id, w, cx).detach()
     });
     items.push_owned(
-        can_prep
-            && matches!(
-                r,
-                Runner::Itch | Runner::GameJolt | Runner::Zoom | Runner::Sideload
-            ),
+        helpers::can_install_bundled_prerequisites(&ctx.id, &ctx.game),
         "game.menu.bundled_prerequisites",
         IconName::Package,
         crate::prepare_sheet::open_bundled_redists_sheet,

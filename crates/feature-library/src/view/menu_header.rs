@@ -11,7 +11,7 @@ use gpui_kit::{
     StyledImage as _, div, px, rems,
 };
 use irori_core::settings::CoverShape;
-use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
+use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, Runner};
 use irori_services::PlayStatus;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{ArtImage, GameCover, art_image};
@@ -175,17 +175,26 @@ fn render_header_inner(
         .into_any_element()
 }
 
-/// Whether `game` supports running first-launch / prefix setup from `Manage >`.
+/// Whether `game` supports checking and preparing a Wine/Proton prefix from `Manage >`.
 pub(super) fn can_prepare_prefix(game: &GameInfo, state: &GameState) -> bool {
+    can_prepare_prefix_on(game, state, HostPlatform::current())
+}
+
+pub(super) fn can_prepare_prefix_on(
+    game: &GameInfo,
+    state: &GameState,
+    host: HostPlatform,
+) -> bool {
     state.installed
         && !state.viewer_mode
         && !state.browser
         && !state.is_busy()
         && game.runner().manages_installs()
         && game.runner() != Runner::Emulation
-        && game
-            .installed_platform()
-            .is_none_or(|p| p == InstallPlatform::Windows)
+        && host.needs_wine(
+            game.installed_platform()
+                .unwrap_or(InstallPlatform::Windows),
+        )
 }
 
 /// Menu row triggering `irori_ui::hooks::prepare_game` for Wine/Proton prefixes.

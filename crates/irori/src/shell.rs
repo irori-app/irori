@@ -24,7 +24,7 @@ use keyring_notice::is_logins_locked;
 pub(crate) use notices::with_dismiss_action;
 use notices::{PowerCountdownNote, build_notice_toast, last_crash_notification};
 #[cfg(test)]
-use notices::{has_wine_rollback_shortcut, is_power_countdown};
+use notices::{has_wine_rollback_shortcut, is_power_countdown, offers_installed_prepare_shortcut};
 #[cfg(test)]
 use render::bind_mouse_navigation;
 
