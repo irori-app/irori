@@ -2286,8 +2286,6 @@
   "settings.overlay.open_with_press_option": "Appuyer sur {button}",
   "settings.overlay.open_with_tip": "Choisissez le bouton de la manette qui ouvre Big Picture depuis le mode Bureau. Maintenir Start est le choix par défaut pour laisser le bouton Guide libre pour Steam.",
   "settings.overlay.shortcuts_title": "Raccourcis en jeu",
-  "settings.overlay.switch_game_bp": "Basculer entre le jeu et Big Picture",
-  "settings.overlay.switch_game_bp_desc": "Revient à Big Picture pendant qu'un jeu tourne ou reprend le jeu.",
   "settings.overlay.trigger_hold": "Maintenir",
   "settings.overlay.trigger_press": "Appuyer",
   "settings.page.about": "À propos",
@@ -3345,5 +3343,11 @@
   "settings.art.media_use_launchbox": "Utiliser LaunchBox",
   "settings.art.media_apply": "Appliquer",
   "settings.art.media_needs_alpha": "Nécessite un fond transparent.",
-  "settings.art.media_not_cutout": "Choisissez une image PNG ou WebP transparente."
+  "settings.art.media_not_cutout": "Choisissez une image PNG ou WebP transparente.",
+  "settings.overlay.ingame_trigger": "Déclencheur de l'overlay en jeu",
+  "settings.overlay.trigger_desc_guide": "Appuyez brièvement sur {guide} en jeu pour ouvrir l'overlay en direct (ou basculer vers Big Picture si LayerShell est indisponible).",
+  "settings.overlay.trigger_desc_select_start": "Appuyez sur {select} + {start} en jeu pour ouvrir l'overlay en direct ou basculer vers Big Picture.",
+  "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode réserve {guide}. Utilisez {select} + {start} en jeu.",
+  "settings.overlay.trigger_option_guide": "{guide} (appui court)",
+  "settings.overlay.trigger_option_select_start": "{select} + {start}"
 }

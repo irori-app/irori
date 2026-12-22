@@ -21,17 +21,18 @@ use irori_core::overlay_support::{Os, Support};
 use irori_core::settings::{OverlayChordAction, OverlayPrefs};
 use irori_services::ShortcutState;
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{CapsuleBtn, Pill, SectionCard, label_with_tooltip};
+use irori_ui::components::{CapsuleBtn, SectionCard, label_with_tooltip};
 use irori_ui::gamepad::bindings::ButtonMap;
 use irori_ui::gamepad::drawing::{Colours, Shape};
-use irori_ui::gamepad::{self, ControllerKind, PadButton};
+use irori_ui::gamepad::{self, ControllerKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
 use irori_ui::{UiColors, backend, models};
 
 use crate::controller_map::CONTROLLER_MAX_WIDTH_REM;
 use crate::controller_map::overlay_shortcuts::{
-    chord_action_label, open_big_picture_description, render_open_big_picture_dropdown,
+    chord_action_label, open_big_picture_description, overlay_trigger_description,
+    render_open_big_picture_dropdown, render_overlay_trigger_dropdown,
     render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
     render_volume_indicator_toggle, render_volume_step_pills,
 };
@@ -419,12 +420,14 @@ impl OverlayPanel {
     fn render_big_picture_card(
         &mut self,
         os: Os,
-        hold_button: irori_core::settings::HoldButton,
+        app: &irori_core::AppSettings,
         shown: ControllerKind,
         widths: (Rems, Rems),
         c: UiColors,
         cx: &mut Context<Self>,
     ) -> SectionCard {
+        let hold_button = app.ui.big_picture_hold_button;
+        let overlay = &app.overlay;
         let with_desc = |title: AnyElement, desc: SharedString| {
             v_flex()
                 .min_w_0()
@@ -444,15 +447,8 @@ impl OverlayPanel {
             ),
             open_big_picture_description(hold_button, shown),
         );
-        let switch_ctrl = Pill::neutral(
-            format!(
-                "{} + {}",
-                shown.button_label(PadButton::Select),
-                shown.button_label(PadButton::Start)
-            )
-            .into(),
-        )
-        .into_any_element();
+        let in_steam = irori_core::platform::in_steam_game_mode();
+        let switch_ctrl = render_overlay_trigger_dropdown(overlay, shown, in_steam, cx);
         let switch_kb = switch_keyboard_label(os)
             .map(|l| render_text_keycap(l, cx))
             .unwrap_or_else(|| muted_dash(c));
@@ -476,8 +472,8 @@ impl OverlayPanel {
                     widths,
                     (
                         with_desc(
-                            row_label(t("settings.overlay.switch_game_bp"), c),
-                            t("settings.overlay.switch_game_bp_desc"),
+                            row_label(t("settings.overlay.ingame_trigger"), c),
+                            overlay_trigger_description(overlay, shown, in_steam),
                         ),
                         switch_ctrl,
                         switch_kb,
@@ -514,8 +510,7 @@ impl OverlayPanel {
             (rems(10.5), rems(9.5))
         };
         let c = UiColors::of(cx);
-        let big_picture_card =
-            self.render_big_picture_card(os, app.ui.big_picture_hold_button, shown, widths, c, cx);
+        let big_picture_card = self.render_big_picture_card(os, &app, shown, widths, c, cx);
 
         // Card 2: IN-GAME SHORTCUTS
         let linux_setup_btn = shows_linux_shortcut_setup(os, &self.shortcut).then(|| {

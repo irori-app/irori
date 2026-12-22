@@ -2286,8 +2286,6 @@
   "settings.overlay.open_with_press_option": "Premi {button}",
   "settings.overlay.open_with_tip": "Scegli quale pulsante del controller apre Big Picture dalla modalità desktop. Tenere premuto Start è il valore predefinito per lasciare Guide libero per Steam.",
   "settings.overlay.shortcuts_title": "Scorciatoie in gioco",
-  "settings.overlay.switch_game_bp": "Passa tra gioco e Big Picture",
-  "settings.overlay.switch_game_bp_desc": "Torna a Big Picture mentre un gioco è in esecuzione o riprendi il gioco.",
   "settings.overlay.trigger_hold": "Tieni",
   "settings.overlay.trigger_press": "Premi",
   "settings.page.about": "Informazioni",
@@ -3345,5 +3343,11 @@
   "settings.art.media_use_launchbox": "Usa LaunchBox",
   "settings.art.media_apply": "Applica",
   "settings.art.media_needs_alpha": "Richiede uno sfondo trasparente.",
-  "settings.art.media_not_cutout": "Scegli un’immagine PNG o WebP trasparente."
+  "settings.art.media_not_cutout": "Scegli un’immagine PNG o WebP trasparente.",
+  "settings.overlay.ingame_trigger": "In-game overlay trigger",
+  "settings.overlay.trigger_desc_guide": "Short-press {guide} while playing to open the live in-game overlay drawer (or switch to Big Picture where LayerShell is unavailable).",
+  "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
+  "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
+  "settings.overlay.trigger_option_guide": "{guide} (short press)",
+  "settings.overlay.trigger_option_select_start": "{select} + {start}"
 }

@@ -22,6 +22,10 @@
     expect(unsafe_code, reason = "Linux evdev ioctl, pipe2, and poll FFI")
 )]
 
+mod router;
+
+pub use router::{ExternalGrabOwner, InGameInputRouter, InputLease, InputOwner};
+
 use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedSender;

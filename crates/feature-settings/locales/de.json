@@ -2286,8 +2286,6 @@
   "settings.overlay.open_with_press_option": "{button} drücken",
   "settings.overlay.open_with_tip": "Wähle, welche Controller-Taste Big Picture im Desktop-Modus öffnet. Start gedrückt halten ist Standard, damit die Guide-Taste für Steam frei bleibt.",
   "settings.overlay.shortcuts_title": "In-Game-Kurzbefehle",
-  "settings.overlay.switch_game_bp": "Zwischen Spiel und Big Picture wechseln",
-  "settings.overlay.switch_game_bp_desc": "Kehrt während eines laufenden Spiels zu Big Picture zurück oder setzt das Spiel fort.",
   "settings.overlay.trigger_hold": "Halten",
   "settings.overlay.trigger_press": "Drücken",
   "settings.page.about": "Über",
@@ -3345,5 +3343,11 @@
   "settings.art.media_use_launchbox": "LaunchBox verwenden",
   "settings.art.media_apply": "Übernehmen",
   "settings.art.media_needs_alpha": "Benötigt einen transparenten Hintergrund.",
-  "settings.art.media_not_cutout": "Wähle ein transparentes PNG- oder WebP-Bild."
+  "settings.art.media_not_cutout": "Wähle ein transparentes PNG- oder WebP-Bild.",
+  "settings.overlay.ingame_trigger": "In-Game-Overlay-Auslöser",
+  "settings.overlay.trigger_desc_guide": "Drücke {guide} kurz im Spiel, um das Live-Overlay zu öffnen (oder zu Big Picture zu wechseln, wenn LayerShell nicht verfügbar ist).",
+  "settings.overlay.trigger_desc_select_start": "Drücke {select} + {start} im Spiel, um das Live-Overlay zu öffnen oder zu Big Picture zu wechseln.",
+  "settings.overlay.trigger_desc_steam_mode": "Der Steam-Spielmodus reserviert {guide}. Verwende {select} + {start} im Spiel.",
+  "settings.overlay.trigger_option_guide": "{guide} (kurz drücken)",
+  "settings.overlay.trigger_option_select_start": "{select} + {start}"
 }

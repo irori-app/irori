@@ -1,11 +1,12 @@
-//! Passive in-game HUD toasts (achievement unlocks and volume indicator),
-//! silent in-game shortcuts (screenshots, clips, mark moment, volume), and
-//! switching directly between a running game and Irori Big Picture.
-//!
-//! Interactive in-game navigation lives exclusively in Big Picture itself
-//! (toggled via `Select + Start` while a game is running), avoiding compositor
-//! focus conflicts with fullscreen games and the Steam Overlay.
+//! In-game overlay subsystem:
+//! - Interactive Linux Wayland `wlr-layer-shell` Quick Access drawer ([`drawer`])
+//!   with `KeyboardInteractivity::None` by default and single-owner `EVIOCGRAB`
+//!   isolation via `InGameInputRouter`.
+//! - Passive in-game HUD toasts (achievement unlocks and volume indicator),
+//!   silent in-game shortcuts (screenshots, clips, mark moment, volume), and
+//!   fallback switching to Big Picture on GNOME Wayland, X11, Windows, and macOS.
 
+pub(crate) mod drawer;
 #[cfg(any(target_os = "macos", windows))]
 mod hotkey;
 pub(crate) mod level;
@@ -29,6 +30,17 @@ use model::Toasts;
 
 type ShowIrori = Rc<dyn Fn(&mut App)>;
 
+/// Destination tab/view when promoting from the in-game overlay drawer to full
+/// Big Picture.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PendingBpDest {
+    QuickAccess,
+    Home,
+    Library,
+    Mods,
+}
+
 #[derive(Default)]
 struct OverlayState {
     show_irori: Option<ShowIrori>,
@@ -42,6 +54,8 @@ struct OverlayState {
     /// Set when the in-game OSK chord or Quick Access asks Big Picture to open
     /// the Compose & Send modal (`Overlay::GameOsk`).
     pending_compose_osk: bool,
+    #[cfg(any(target_os = "linux", test))]
+    pending_bp_dest: Option<PendingBpDest>,
 }
 
 impl Global for OverlayState {}
@@ -122,6 +136,32 @@ pub(crate) fn request_compose_osk(cx: &mut App) {
 pub(crate) fn take_pending_compose_osk(cx: &mut App) -> bool {
     cx.has_global::<OverlayState>()
         && std::mem::take(&mut cx.global_mut::<OverlayState>().pending_compose_osk)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn take_pending_bp_dest(cx: &mut App) -> Option<PendingBpDest> {
+    cx.has_global::<OverlayState>()
+        .then(|| cx.global_mut::<OverlayState>().pending_bp_dest.take())
+        .flatten()
+}
+
+/// Toggle the interactive Linux LayerShell overlay drawer over `game`, falling
+/// back to full Big Picture on compositors/platforms without `wlr-layer-shell`
+/// (GNOME Wayland, X11, Windows, macOS).
+pub(crate) fn toggle_in_game_overlay(game: GameId, cx: &mut App) {
+    if drawer::toggle_or_try_open(game.clone(), cx) {
+        return;
+    }
+    switch_to_big_picture_from_game(game, cx);
+}
+
+/// Promote cleanly from the in-game overlay drawer to full Big Picture at `dest`
+/// (applying background game minimize/mute/FPS-cap rules only when leaving the
+/// overlay for full Big Picture).
+#[cfg(target_os = "linux")]
+pub(crate) fn promote_to_big_picture(game: GameId, dest: PendingBpDest, cx: &mut App) {
+    state(cx).pending_bp_dest = Some(dest);
+    switch_to_big_picture_from_game(game, cx);
 }
 
 /// Switch from a running game straight to Big Picture: minimize/mute/cap the

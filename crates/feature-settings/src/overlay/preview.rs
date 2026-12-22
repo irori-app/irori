@@ -10,7 +10,9 @@ use gpui_kit::{
     Styled as _, div, img, rems,
 };
 use irori_core::overlay_support::Os;
-use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeChordMode};
+use irori_core::settings::{
+    HoldButton, OverlayChordAction, OverlayPrefs, OverlayToggleTrigger, VolumeChordMode,
+};
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::gamepad::drawing::{self, Colours, Part, Shape};
@@ -87,7 +89,12 @@ fn parts_for_row(row: HoveredShortcutRow, hold: HoldButton, overlay: &OverlayPre
             HoldButton::Off => {}
         },
         HoveredShortcutRow::Switch => {
-            push_buttons(&mut parts, &[PadButton::Select, PadButton::Start])
+            match overlay.effective_toggle_trigger(irori_core::platform::in_steam_game_mode()) {
+                OverlayToggleTrigger::Guide => push_buttons(&mut parts, &[PadButton::Guide]),
+                OverlayToggleTrigger::SelectStart => {
+                    push_buttons(&mut parts, &[PadButton::Select, PadButton::Start])
+                }
+            }
         }
         HoveredShortcutRow::Screenshot => chord(OverlayChordAction::Screenshot),
         HoveredShortcutRow::Moment => chord(OverlayChordAction::Moment),
@@ -164,15 +171,20 @@ fn hovered_caption(
             };
             (combo, t("settings.overlay.open_with"))
         }
-        HoveredShortcutRow::Switch => (
-            format!(
-                "{} + {}",
-                shown.button_label(PadButton::Select),
-                shown.button_label(PadButton::Start)
-            )
-            .into(),
-            t("settings.overlay.switch_game_bp"),
-        ),
+        HoveredShortcutRow::Switch => {
+            let combo: SharedString = match overlay
+                .effective_toggle_trigger(irori_core::platform::in_steam_game_mode())
+            {
+                OverlayToggleTrigger::Guide => guide.into(),
+                OverlayToggleTrigger::SelectStart => format!(
+                    "{} + {}",
+                    shown.button_label(PadButton::Select),
+                    shown.button_label(PadButton::Start)
+                )
+                .into(),
+            };
+            (combo, t("settings.overlay.ingame_trigger"))
+        }
         HoveredShortcutRow::Volume => {
             let combo: SharedString = match overlay.volume_chord_mode() {
                 Some(VolumeChordMode::DPadVertical) => format!("{guide} + ↑ / ↓").into(),
@@ -227,6 +239,26 @@ fn placed_box(left: f32, top: f32, w: f32, h: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
+}
+
+fn row_for_preview_part(
+    part: Part,
+    hold: HoldButton,
+    overlay: &OverlayPrefs,
+    include_replay: bool,
+) -> Option<HoveredShortcutRow> {
+    if part == Part::Button(PadButton::Guide) {
+        if overlay.effective_toggle_trigger(irori_core::platform::in_steam_game_mode())
+            == OverlayToggleTrigger::Guide
+        {
+            return Some(HoveredShortcutRow::Switch);
+        }
+        return (hold == HoldButton::Guide).then_some(HoveredShortcutRow::OpenWith);
+    }
+    ROW_PRIORITY.into_iter().find(|&row| {
+        (row != HoveredShortcutRow::Replay || include_replay)
+            && parts_for_row(row, hold, overlay).contains(&part)
+    })
 }
 
 impl OverlayPanel {
@@ -293,15 +325,7 @@ impl OverlayPanel {
             .unwrap_or_default();
         let has_focus = self.hovered_row.is_some();
 
-        let row_for_part = |part: Part| -> Option<HoveredShortcutRow> {
-            if part == Part::Button(PadButton::Guide) {
-                return (hold == HoldButton::Guide).then_some(HoveredShortcutRow::OpenWith);
-            }
-            ROW_PRIORITY.into_iter().find(|&row| {
-                (row != HoveredShortcutRow::Replay || include_replay)
-                    && parts_for_row(row, hold, overlay).contains(&part)
-            })
-        };
+        let row_for_part = |part: Part| row_for_preview_part(part, hold, overlay, include_replay);
 
         let mut markers: Vec<AnyElement> = Vec::with_capacity(lit_parts.len() * 3);
         for (idx, &part) in lit_parts.iter().enumerate() {

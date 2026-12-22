@@ -157,6 +157,7 @@ struct GamepadGlobal {
     model: Entity<GamepadModel>,
     shared: Arc<SharedConfig>,
     tx: UnboundedSender<Message>,
+    router: Arc<InGameInputRouter>,
     dispatcher: Option<InputDispatcher>,
 }
 
@@ -175,10 +176,12 @@ pub fn install_global(
     dispatcher: Option<InputDispatcher>,
     cx: &mut App,
 ) {
+    let router = InGameInputRouter::new(Arc::clone(&shared), tx.clone());
     cx.set_global(GamepadGlobal {
         model,
         shared,
         tx,
+        router,
         dispatcher,
     });
 }
@@ -196,6 +199,12 @@ pub fn shared_config(cx: &App) -> Option<Arc<SharedConfig>> {
 /// Reader message sender (used by the Linux evdev grab thread while the overlay is open).
 pub fn message_sender(cx: &App) -> Option<UnboundedSender<Message>> {
     cx.try_global::<GamepadGlobal>().map(|g| g.tx.clone())
+}
+
+/// Shared single-owner in-game input router (`EVIOCGRAB` coordinator).
+pub fn input_router(cx: &App) -> Option<Arc<InGameInputRouter>> {
+    cx.try_global::<GamepadGlobal>()
+        .map(|g| Arc::clone(&g.router))
 }
 
 /// Enable live 60Hz stick, trigger, button, and polling-rate telemetry until

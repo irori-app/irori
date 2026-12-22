@@ -2286,8 +2286,6 @@
   "settings.overlay.open_with_press_option": "Premir {button}",
   "settings.overlay.open_with_tip": "Escolha o botão do comando que abre o Big Picture no modo Ambiente de trabalho. Manter Start premido é a predefinição para deixar o botão Guide livre para o Steam.",
   "settings.overlay.shortcuts_title": "Atalhos no jogo",
-  "settings.overlay.switch_game_bp": "Alternar entre o jogo e o Big Picture",
-  "settings.overlay.switch_game_bp_desc": "Regressa ao Big Picture enquanto um jogo corre ou retoma o jogo.",
   "settings.overlay.trigger_hold": "Manter",
   "settings.overlay.trigger_press": "Premir",
   "settings.page.about": "Acerca de",
@@ -3345,5 +3343,11 @@
   "settings.art.media_use_launchbox": "Usar LaunchBox",
   "settings.art.media_apply": "Aplicar",
   "settings.art.media_needs_alpha": "Precisa de fundo transparente.",
-  "settings.art.media_not_cutout": "Escolha uma imagem PNG ou WebP transparente."
+  "settings.art.media_not_cutout": "Escolha uma imagem PNG ou WebP transparente.",
+  "settings.overlay.ingame_trigger": "Gatilho do overlay em jogo",
+  "settings.overlay.trigger_desc_guide": "Toque curto em {guide} durante o jogo para abrir o overlay ao vivo (ou alternar ao Big Picture onde LayerShell não estiver disponível).",
+  "settings.overlay.trigger_desc_select_start": "Pressione {select} + {start} durante o jogo para abrir o overlay ao vivo ou alternar ao Big Picture.",
+  "settings.overlay.trigger_desc_steam_mode": "O Modo Jogo do Steam reserva {guide}. Use {select} + {start} durante o jogo.",
+  "settings.overlay.trigger_option_guide": "{guide} (toque curto)",
+  "settings.overlay.trigger_option_select_start": "{select} + {start}"
 }
