@@ -240,7 +240,7 @@ fn detect_install_plan_uncached() -> Option<MangoHudInstallPlan> {
         false,
         os_release.as_deref(),
         pacman_conf.as_deref(),
-        |name| Path::new("/usr/bin").join(name).is_file(),
+        crate::app_update::has_system_binary,
         has_terminal,
     )
 }
@@ -522,6 +522,18 @@ version=24.08-extra
                 Some("ID=steamos\nID_LIKE=arch\n"),
                 None,
                 |_| true,
+                true,
+            )
+            .is_none()
+        );
+        assert!(
+            build_install_plan(
+                false,
+                None,
+                false,
+                Some("NAME=Gentoo\nID=gentoo\n"),
+                None,
+                |b| b == "apt",
                 true,
             )
             .is_none()
