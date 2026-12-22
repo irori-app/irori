@@ -21,7 +21,8 @@ use super::log::{append_log, run_script, write_log_header};
 use super::sandbox_spawn::{SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
-    launch_steam_runtime, launch_step, propagate_env_remove,
+    launch_steam_runtime, launch_step, propagate_env_remove, restore_controllers,
+    start_virtual_xbox_pad,
 };
 
 impl Backend {
@@ -415,10 +416,11 @@ impl Backend {
                 .abandon_launch(id, &store, &game.title, &log_file, mods)
                 .await);
         }
-        // Start RTSS synchronously before spawning the game on Windows so the
-        // hook is registered before the game initializes Direct3D/Vulkan.
+        // Start RTSS (Windows) and optional Linux `/dev/uinput` virtual Xbox 360 pad
+        // before spawning so Direct3D/Vulkan/input enumeration see them at startup.
         self.prepare_rtss_for_launch(id, &game.title, &app, &settings, sandbox.is_some())
             .await;
+        let virtual_xbox_pad = start_virtual_xbox_pad(self.isolated, &app.controller, &settings);
         let SpawnedGame {
             pid,
             mut child,
@@ -597,7 +599,7 @@ impl Backend {
             if let Ok(Some(awake)) = awake.await {
                 awake.release().await;
             }
-            crate::sc_controller::ScControllerSession::restore_opt(sc_controller).await;
+            restore_controllers(sc_controller, virtual_xbox_pad).await;
             if discord_active.load(std::sync::atomic::Ordering::Relaxed) {
                 b.presence.ended(&id);
             }

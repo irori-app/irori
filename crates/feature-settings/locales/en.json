@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Username",
   "settings.storage.clear": "Clear",
   "settings.storage.downloaded_media": "Downloaded media",
-  "settings.storage.downloaded_media_confirm": "This frees {size}. Videos and artwork downloaded from ScreenScraper will be removed. Files you chose manually are never deleted."
+  "settings.storage.downloaded_media_confirm": "This frees {size}. Videos and artwork downloaded from ScreenScraper will be removed. Files you chose manually are never deleted.",
+  "settings.controller_map.games.virtual_pad_denied": "Cannot write to /dev/uinput. Install steam-devices or game-devices-udev, or add your user to the input group and sign back in.",
+  "settings.controller_map.games.virtual_pad_help": "Create a virtual Xbox 360 controller on /dev/uinput while games run so non-SDL games receive your button remaps and cleanly pause input when the overlay opens.",
+  "settings.controller_map.games.virtual_pad_label": "Virtual Xbox 360 controller (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput was not found. Load the uinput kernel module (modprobe uinput) to use the virtual Xbox 360 controller.",
+  "settings.controller_map.games.virtual_pad_ready": "Ready",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Setup needed",
+  "settings.field.virtual_xbox_pad.follow_off": "Follow global (Off)",
+  "settings.field.virtual_xbox_pad.follow_on": "Follow global (On)",
+  "settings.field.virtual_xbox_pad.help": "Expose a native Linux /dev/uinput Xbox 360 virtual controller with this game's active button remaps while it runs.",
+  "settings.field.virtual_xbox_pad.label": "Virtual Xbox 360 controller"
 }

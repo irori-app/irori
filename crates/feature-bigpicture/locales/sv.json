@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Temamusik",
   "bigpicture.media.title": "Förhandsvisningar och musik",
   "bigpicture.media.use_folder_one": "Använd den här mappen ({count} spår)",
-  "bigpicture.media.use_folder_other": "Använd den här mappen ({count} spår)"
+  "bigpicture.media.use_folder_other": "Använd den här mappen ({count} spår)",
+  "bigpicture.options.virtual_xbox_pad": "Virtuell Xbox 360-handkontroll",
+  "bigpicture.options.virtual_xbox_pad_desc": "Exponerar en inbyggd virtuell Linux /dev/uinput Xbox 360-handkontroll med spelets aktiva knappmappning medan det kors.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Folj global (Av)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Folj global (Pa)",
+  "bigpicture.quick.virtual_xbox_pad": "Virtuell Xbox 360-handkontroll",
+  "bigpicture.quick.virtual_xbox_pad_denied": "Kan inte skriva till /dev/uinput. Installera steam-devices eller game-devices-udev, eller lagg till din anvandare i gruppen input och logga in igen.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput hittades inte. Ladda karnmodulen uinput (modprobe uinput) for att anvanda den virtuella Xbox 360-handkontrollen."
 }

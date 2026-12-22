@@ -578,7 +578,8 @@ impl SettingsForm {
             CustomKind::NetworkMode
             | CustomKind::TrayIcon
             | CustomKind::ControllerProfile
-            | CustomKind::ScControllerProfile => {}
+            | CustomKind::ScControllerProfile
+            | CustomKind::VirtualXboxPad => {}
         }
     }
 

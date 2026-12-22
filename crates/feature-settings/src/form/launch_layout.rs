@@ -42,6 +42,7 @@ fn is_handled_launch_field(spec: &FieldSpec) -> bool {
             | "language"
             | "iroriControllerProfile"
             | "iroriScControllerProfile"
+            | "iroriVirtualXboxPad"
             | "steamRuntime"
             | "iroriRosetta"
             | "panel.howItStarts"
@@ -316,6 +317,12 @@ impl SettingsForm {
                     .sc_controller_profile
                     .as_deref()
                     .is_some_and(|s| !s.trim().is_empty()))
+        {
+            rows.push(self.render_field(spec, true, window, cx));
+        }
+
+        if cfg!(target_os = "linux")
+            && let Some(spec) = find("iroriVirtualXboxPad")
         {
             rows.push(self.render_field(spec, true, window, cx));
         }

@@ -123,6 +123,8 @@ pub(crate) struct SystemHubState {
     pub game_osk: OskState,
     /// Periodic refresh handle active ONLY while Bluetooth discovery is running.
     pub bt_scan_task: Option<Task<()>>,
+    /// Cached Linux `/dev/uinput` accessibility status (probed on demand).
+    pub uinput_status: Option<irori_ui::gamepad::UinputStatus>,
 }
 
 impl SystemHubState {
@@ -145,6 +147,7 @@ impl BigPictureView {
     /// Refresh open desktop windows off the UI thread (called when opening Quick Access).
     pub(crate) fn refresh_open_windows(&mut self, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
+        self.system_hub.uinput_status = Some(b.uinput_status());
         let task = irori_ui::run(cx, async move { Ok(b.list_open_windows().await) });
         cx.spawn(async move |this, cx| {
             if let Ok(list) = task.await

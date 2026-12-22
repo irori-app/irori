@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Tema musical",
   "bigpicture.media.title": "Vistas previas y música",
   "bigpicture.media.use_folder_one": "Usar esta carpeta ({count} pista)",
-  "bigpicture.media.use_folder_other": "Usar esta carpeta ({count} pistas)"
+  "bigpicture.media.use_folder_other": "Usar esta carpeta ({count} pistas)",
+  "bigpicture.options.virtual_xbox_pad": "Mando virtual Xbox 360",
+  "bigpicture.options.virtual_xbox_pad_desc": "Expone un mando virtual Xbox 360 nativo en /dev/uinput en Linux con los remapeos activos de este juego mientras se ejecuta.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Seguir global (Desactivado)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Seguir global (Activado)",
+  "bigpicture.quick.virtual_xbox_pad": "Mando virtual Xbox 360",
+  "bigpicture.quick.virtual_xbox_pad_denied": "No se puede escribir en /dev/uinput. Instala steam-devices o game-devices-udev, o anade tu usuario al grupo input y vuelve a iniciar sesion.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "No se encontro /dev/uinput. Carga el modulo del kernel uinput (modprobe uinput) para usar el mando virtual Xbox 360."
 }

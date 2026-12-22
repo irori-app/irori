@@ -87,6 +87,10 @@ impl BigPictureView {
                 "bigpicture.options.controller_preset_title",
                 "bigpicture.options.controller_preset_subtitle",
             ),
+            PickerKind::VirtualXboxPad { .. } => hdr(
+                "bigpicture.options.virtual_xbox_pad",
+                "bigpicture.options.virtual_xbox_pad_desc",
+            ),
             PickerKind::ScControllerProfile { .. } => hdr(
                 "bigpicture.options.sc_controller_profile",
                 "bigpicture.options.sc_controller_profile_desc",

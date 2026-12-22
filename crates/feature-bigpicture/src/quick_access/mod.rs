@@ -101,6 +101,7 @@ pub(crate) enum QuickRow {
     HidePointer,
     GameRemapEnabled,
     GameRemapProfile,
+    VirtualXboxPad,
     DisconnectController(String, String),
     ResumeGame(GameId),
     StopGame(GameId),

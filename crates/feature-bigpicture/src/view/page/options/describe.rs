@@ -185,6 +185,41 @@ impl BigPictureView {
                 None,
                 ACT,
             ),
+            OptionItem::VirtualXboxPad => {
+                let global_on = irori_ui::models(cx)
+                    .settings
+                    .read(cx)
+                    .app
+                    .controller
+                    .virtual_xbox_pad;
+                let label = match gs.virtual_xbox_pad {
+                    None if global_on => t("bigpicture.options.virtual_xbox_pad_follow_on"),
+                    None => t("bigpicture.options.virtual_xbox_pad_follow_off"),
+                    Some(true) => t("bigpicture.toggle.on"),
+                    Some(false) => t("bigpicture.toggle.off"),
+                };
+                let status = self
+                    .system_hub
+                    .uinput_status
+                    .clone()
+                    .unwrap_or_else(|| irori_ui::backend(cx).uinput_status());
+                let sub = match status {
+                    irori_ui::gamepad::UinputStatus::MissingDevice => {
+                        t("bigpicture.quick.virtual_xbox_pad_missing")
+                    }
+                    irori_ui::gamepad::UinputStatus::PermissionDenied { .. } => {
+                        t("bigpicture.quick.virtual_xbox_pad_denied")
+                    }
+                    _ => t("bigpicture.options.virtual_xbox_pad_desc"),
+                };
+                row(
+                    IconName::Gamepad2,
+                    t("bigpicture.options.virtual_xbox_pad"),
+                    Some(sub),
+                    None,
+                    pick(label),
+                )
+            }
             OptionItem::ScControllerProfile => {
                 let label = gs
                     .sc_controller_profile
@@ -486,6 +521,7 @@ impl BigPictureView {
             ),
             OptionItem::ControllerProfile
             | OptionItem::ControllerCreatePreset
+            | OptionItem::VirtualXboxPad
             | OptionItem::ScControllerProfile => self
                 .describe_controller_option(item, &gs, cx)
                 .unwrap_or_else(|| {

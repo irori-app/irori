@@ -63,6 +63,7 @@ pub(crate) enum OptionItem {
     // Controller
     ControllerProfile,
     ControllerCreatePreset,
+    VirtualXboxPad,
     ScControllerProfile,
     // Performance (reuses perf_studio rows for PerfScope::Game)
     Perf(PerfRow),
@@ -452,6 +453,9 @@ impl BigPictureView {
                     OptionItem::ControllerProfile,
                     OptionItem::ControllerCreatePreset,
                 ];
+                if cfg!(target_os = "linux") {
+                    out.push(OptionItem::VirtualXboxPad);
+                }
                 if self
                     .page
                     .as_ref()

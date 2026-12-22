@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Musique thème",
   "bigpicture.media.title": "Aperçus et musique",
   "bigpicture.media.use_folder_one": "Utiliser ce dossier ({count} piste)",
-  "bigpicture.media.use_folder_other": "Utiliser ce dossier ({count} pistes)"
+  "bigpicture.media.use_folder_other": "Utiliser ce dossier ({count} pistes)",
+  "bigpicture.options.virtual_xbox_pad": "Manette virtuelle Xbox 360",
+  "bigpicture.options.virtual_xbox_pad_desc": "Expose une manette virtuelle Xbox 360 Linux native sur /dev/uinput avec les remappages actifs de ce jeu pendant son execution.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Suivre le reglage global (Desactive)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Suivre le reglage global (Active)",
+  "bigpicture.quick.virtual_xbox_pad": "Manette virtuelle Xbox 360",
+  "bigpicture.quick.virtual_xbox_pad_denied": "Impossible d'ecrire dans /dev/uinput. Installez steam-devices ou game-devices-udev, ou ajoutez votre utilisateur au groupe input puis reconnectez-vous.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput est introuvable. Chargez le module noyau uinput (modprobe uinput) pour utiliser la manette virtuelle Xbox 360."
 }

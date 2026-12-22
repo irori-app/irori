@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Nazwa użytkownika",
   "settings.storage.clear": "Wyczyść",
   "settings.storage.downloaded_media": "Pobrane media",
-  "settings.storage.downloaded_media_confirm": "Zwolni to {size}. Wideo i grafiki pobrane ze ScreenScraper zostaną usunięte. Pliki wybrane ręcznie nigdy nie są usuwane."
+  "settings.storage.downloaded_media_confirm": "Zwolni to {size}. Wideo i grafiki pobrane ze ScreenScraper zostaną usunięte. Pliki wybrane ręcznie nigdy nie są usuwane.",
+  "settings.controller_map.games.virtual_pad_denied": "Brak uprawnien zapisu do /dev/uinput. Zainstaluj steam-devices lub game-devices-udev, albo dodaj uzytkownika do grupy input i zaloguj sie ponownie.",
+  "settings.controller_map.games.virtual_pad_help": "Tworzy wirtualny kontroler Xbox 360 w /dev/uinput na czas gry, aby gry spoza SDL otrzymywaly Twoje mapowania i wstrzymywaly wejscie po otwarciu nakladki.",
+  "settings.controller_map.games.virtual_pad_label": "Wirtualny kontroler Xbox 360 (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "Nie znaleziono /dev/uinput. Zaladuj modul jadra uinput (modprobe uinput), aby uzywac wirtualnego kontrolera Xbox 360.",
+  "settings.controller_map.games.virtual_pad_ready": "Gotowe",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Wymagana konfiguracja",
+  "settings.field.virtual_xbox_pad.follow_off": "Zgodnie z globalnym (Wyl.)",
+  "settings.field.virtual_xbox_pad.follow_on": "Zgodnie z globalnym (Wl.)",
+  "settings.field.virtual_xbox_pad.help": "Udostepnia natywny wirtualny kontroler Xbox 360 Linux /dev/uinput z aktywnym mapowaniem przyciskow tej gry podczas jej dzialania.",
+  "settings.field.virtual_xbox_pad.label": "Wirtualny kontroler Xbox 360"
 }

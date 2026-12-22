@@ -105,6 +105,15 @@ impl ButtonMapPanel {
         }
     }
 
+    pub(super) fn set_virtual_xbox_pad(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let mut next = Self::prefs(cx);
+        if next.virtual_xbox_pad != enabled {
+            next.virtual_xbox_pad = enabled;
+            Self::save(next, cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn select_game_profile(
         &mut self,
         profile_id: Option<String>,

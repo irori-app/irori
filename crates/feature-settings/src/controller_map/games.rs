@@ -27,7 +27,7 @@ use irori_services::steam_launch_compose::{
     SteamLaunchFeature, SteamLaunchScope, compose_steam_launch_for_settings,
 };
 use irori_ui::components::{CapsuleBtnVariant, StoreLogo};
-use irori_ui::gamepad::ControllerInfo;
+use irori_ui::gamepad::{ControllerInfo, UinputStatus};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::surface::surface_inset;
@@ -367,6 +367,86 @@ impl ButtonMapPanel {
             )
             .children(editor)
             .into_any_element()
+    }
+
+    pub(super) fn render_virtual_pad_card(
+        &self,
+        prefs: &ControllerPrefs,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let c = UiColors::of(cx);
+        let enabled = prefs.virtual_xbox_pad;
+        let diagnostic = match &self.uinput_status {
+            UinputStatus::Available | UinputStatus::Unsupported => None,
+            UinputStatus::MissingDevice => {
+                Some(t("settings.controller_map.games.virtual_pad_missing"))
+            }
+            UinputStatus::PermissionDenied { .. } => {
+                Some(t("settings.controller_map.games.virtual_pad_denied"))
+            }
+        };
+        let status_badge = match &self.uinput_status {
+            UinputStatus::Available => Some(neutral_pill_tag(
+                t("settings.controller_map.games.virtual_pad_ready"),
+                cx,
+            )),
+            UinputStatus::MissingDevice | UinputStatus::PermissionDenied { .. } => {
+                Some(neutral_pill_tag(
+                    t("settings.controller_map.games.virtual_pad_setup_needed"),
+                    cx,
+                ))
+            }
+            UinputStatus::Unsupported => None,
+        };
+        let diag_banner = diagnostic.map(|msg| {
+            div()
+                .id("controller-virtual-pad-uinput-diag")
+                .debug_selector(|| "controller-virtual-pad-uinput-diag".into())
+                .w_full()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().warning.opacity(0.45))
+                .bg(cx.theme().warning.opacity(0.08))
+                .px_2p5()
+                .py_2()
+                .child(txt_xs(msg, c.fg))
+        });
+
+        Some(
+            panel_card(cx)
+                .gap_2()
+                .p_3()
+                .child(
+                    row_between()
+                        .gap_3()
+                        .flex_wrap()
+                        .child(
+                            wrap_row()
+                                .gap_2p5()
+                                .child(
+                                    Switch::new("controller-virtual-xbox-pad")
+                                        .checked(enabled)
+                                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                            this.set_virtual_xbox_pad(*on, cx);
+                                        })),
+                                )
+                                .child(label_with_tooltip(
+                                    t("settings.controller_map.games.virtual_pad_label"),
+                                    Some((
+                                        SharedString::new_static("ctrl-virtual-pad-hint"),
+                                        t("settings.controller_map.games.virtual_pad_help"),
+                                    )),
+                                    c.muted,
+                                )),
+                        )
+                        .children(status_badge),
+                )
+                .children(diag_banner)
+                .into_any_element(),
+        )
     }
 
     pub(super) fn render_steam_launch_card(

@@ -357,6 +357,32 @@ impl BigPictureView {
                 .into_iter()
                 .map(|preset| opt_sub(preset_label(preset), Some(preset_desc(preset)), false))
                 .collect(),
+            PickerKind::VirtualXboxPad { id } => {
+                let gs = self.effective_game_settings(id, cx);
+                let global_on = irori_ui::models(cx)
+                    .settings
+                    .read(cx)
+                    .app
+                    .controller
+                    .virtual_xbox_pad;
+                let follow_label = if global_on {
+                    t("bigpicture.options.virtual_xbox_pad_follow_on")
+                } else {
+                    t("bigpicture.options.virtual_xbox_pad_follow_off")
+                };
+                vec![
+                    opt_sub(
+                        follow_label,
+                        Some(t("bigpicture.options.virtual_xbox_pad_desc")),
+                        gs.virtual_xbox_pad.is_none(),
+                    ),
+                    opt(t("bigpicture.toggle.on"), gs.virtual_xbox_pad == Some(true)),
+                    opt(
+                        t("bigpicture.toggle.off"),
+                        gs.virtual_xbox_pad == Some(false),
+                    ),
+                ]
+            }
             PickerKind::ScControllerProfile { id } => {
                 let gs = self.effective_game_settings(id, cx);
                 let cur = gs
@@ -456,6 +482,7 @@ impl BigPictureView {
             ),
             PickerKind::GameControllerProfile { .. }
             | PickerKind::ControllerPreset { .. }
+            | PickerKind::VirtualXboxPad { .. }
             | PickerKind::ScControllerProfile { .. } => {
                 self.controller_picker_options(kind, cx).unwrap_or_default()
             }

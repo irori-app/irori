@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Motyw muzyczny",
   "bigpicture.media.title": "Podglądy i muzyka",
   "bigpicture.media.use_folder_one": "Użyj tego folderu ({count} utwór)",
-  "bigpicture.media.use_folder_other": "Użyj tego folderu ({count} utworów)"
+  "bigpicture.media.use_folder_other": "Użyj tego folderu ({count} utworów)",
+  "bigpicture.options.virtual_xbox_pad": "Wirtualny kontroler Xbox 360",
+  "bigpicture.options.virtual_xbox_pad_desc": "Udostepnia natywny wirtualny kontroler Xbox 360 Linux /dev/uinput z aktywnym mapowaniem przyciskow tej gry podczas jej dzialania.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Zgodnie z globalnym (Wyl.)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Zgodnie z globalnym (Wl.)",
+  "bigpicture.quick.virtual_xbox_pad": "Wirtualny kontroler Xbox 360",
+  "bigpicture.quick.virtual_xbox_pad_denied": "Brak uprawnien zapisu do /dev/uinput. Zainstaluj steam-devices lub game-devices-udev, albo dodaj uzytkownika do grupy input i zaloguj sie ponownie.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "Nie znaleziono /dev/uinput. Zaladuj modul jadra uinput (modprobe uinput), aby uzywac wirtualnego kontrolera Xbox 360."
 }

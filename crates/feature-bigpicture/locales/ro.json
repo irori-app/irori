@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Muzică tematică",
   "bigpicture.media.title": "Previzualizări și muzică",
   "bigpicture.media.use_folder_one": "Folosește acest dosar ({count} piesă)",
-  "bigpicture.media.use_folder_other": "Folosește acest dosar ({count} piese)"
+  "bigpicture.media.use_folder_other": "Folosește acest dosar ({count} piese)",
+  "bigpicture.options.virtual_xbox_pad": "Controler virtual Xbox 360",
+  "bigpicture.options.virtual_xbox_pad_desc": "Expune un controler virtual Xbox 360 nativ pe /dev/uinput in Linux cu maparile active ale acestui joc in timp ce ruleaza.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Urmeaza global (Oprit)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Urmeaza global (Pornit)",
+  "bigpicture.quick.virtual_xbox_pad": "Controler virtual Xbox 360",
+  "bigpicture.quick.virtual_xbox_pad_denied": "Nu se poate scrie in /dev/uinput. Instaleaza steam-devices sau game-devices-udev, ori adauga utilizatorul in grupul input si reconecteaza-te.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput nu a fost gasit. Incarca modulul kernel uinput (modprobe uinput) pentru a folosi controlerul virtual Xbox 360."
 }

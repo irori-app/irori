@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "主題音樂",
   "bigpicture.media.title": "預覽與音樂",
   "bigpicture.media.use_folder_one": "使用此資料夾 ({count} 首曲目)",
-  "bigpicture.media.use_folder_other": "使用此資料夾 ({count} 首曲目)"
+  "bigpicture.media.use_folder_other": "使用此資料夾 ({count} 首曲目)",
+  "bigpicture.options.virtual_xbox_pad": "虛擬 Xbox 360 控制器",
+  "bigpicture.options.virtual_xbox_pad_desc": "在遊戲執行期間透過 Linux 原生 /dev/uinput 提供套用此遊戲按鍵重映射的虛擬 Xbox 360 控制器。",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "跟隨全域 (關閉)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "跟隨全域 (開啟)",
+  "bigpicture.quick.virtual_xbox_pad": "虛擬 Xbox 360 控制器",
+  "bigpicture.quick.virtual_xbox_pad_denied": "無法寫入 /dev/uinput。請安裝 steam-devices 或 game-devices-udev，或將使用者加入 input 群組後重新登入。",
+  "bigpicture.quick.virtual_xbox_pad_missing": "找不到 /dev/uinput。請載入 uinput 核心模組 (modprobe uinput) 以使用虛擬 Xbox 360 控制器。"
 }

@@ -117,6 +117,9 @@ impl ControllerKind {
     }
 }
 
+/// Name advertised by Irori's Linux `/dev/uinput` virtual Xbox 360 controller.
+pub const VIRTUAL_XBOX_PAD_NAME: &str = "Irori Virtual Xbox 360 Pad";
+
 /// Devices that report as gamepads but must never drive the UI.
 pub fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) -> bool {
     // Logitech G29 racing wheel.
@@ -124,7 +127,7 @@ pub fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) 
         return true;
     }
     let name = name.to_ascii_lowercase();
-    name.contains("motion sensors") || name.contains("touchpad")
+    name.contains("motion sensors") || name.contains("touchpad") || name.contains("irori virtual")
 }
 
 /// Virtual mirror device created by Steam Input (`28de:11ff`, "Steam Virtual

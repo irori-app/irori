@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Titelmusik",
   "bigpicture.media.title": "Vorschauen & Musik",
   "bigpicture.media.use_folder_one": "Diesen Ordner verwenden ({count} Titel)",
-  "bigpicture.media.use_folder_other": "Diesen Ordner verwenden ({count} Titel)"
+  "bigpicture.media.use_folder_other": "Diesen Ordner verwenden ({count} Titel)",
+  "bigpicture.options.virtual_xbox_pad": "Virtueller Xbox-360-Controller",
+  "bigpicture.options.virtual_xbox_pad_desc": "Stellt waehrend des Spiels einen nativen virtuellen Linux-/dev/uinput-Xbox-360-Controller mit den aktiven Tastenbelegungen dieses Spiels bereit.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Global folgen (Aus)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Global folgen (Ein)",
+  "bigpicture.quick.virtual_xbox_pad": "Virtueller Xbox-360-Controller",
+  "bigpicture.quick.virtual_xbox_pad_denied": "Kein Schreibzugriff auf /dev/uinput. Installiere steam-devices oder game-devices-udev, oder fuege deinen Benutzer zur Gruppe input hinzu und melde dich neu an.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput wurde nicht gefunden. Lade das Kernelmodul uinput (modprobe uinput), um den virtuellen Xbox-360-Controller zu verwenden."
 }

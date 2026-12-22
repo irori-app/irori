@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "ユーザー名",
   "settings.storage.clear": "クリア",
   "settings.storage.downloaded_media": "ダウンロード済みメディア",
-  "settings.storage.downloaded_media_confirm": "{size} の空き容量が確保されます。ScreenScraper からダウンロードした動画とアートワークは削除されます。手動で選んだファイルは削除されません。"
+  "settings.storage.downloaded_media_confirm": "{size} の空き容量が確保されます。ScreenScraper からダウンロードした動画とアートワークは削除されます。手動で選んだファイルは削除されません。",
+  "settings.controller_map.games.virtual_pad_denied": "/dev/uinput への書き込み権限がありません。steam-devices または game-devices-udev をインストールするか、ユーザーを input グループに追加して再ログインしてください。",
+  "settings.controller_map.games.virtual_pad_help": "ゲーム実行中に /dev/uinput 上で仮想 Xbox 360 コントローラーを作成し、非 SDL ゲームにもボタン割り当てを適用し、オーバーレイ表示中に入力を一時停止します。",
+  "settings.controller_map.games.virtual_pad_label": "仮想 Xbox 360 コントローラー (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput が見つかりません。仮想 Xbox 360 コントローラーを使用するには uinput カーネルモジュールを読み込んでください (modprobe uinput)。",
+  "settings.controller_map.games.virtual_pad_ready": "準備完了",
+  "settings.controller_map.games.virtual_pad_setup_needed": "設定が必要",
+  "settings.field.virtual_xbox_pad.follow_off": "グローバル設定に従う (オフ)",
+  "settings.field.virtual_xbox_pad.follow_on": "グローバル設定に従う (オン)",
+  "settings.field.virtual_xbox_pad.help": "ゲームの実行中、このゲームの有効なボタン割り当てを適用したネイティブ Linux /dev/uinput 仮想 Xbox 360 コントローラーを提供します。",
+  "settings.field.virtual_xbox_pad.label": "仮想 Xbox 360 コントローラー"
 }

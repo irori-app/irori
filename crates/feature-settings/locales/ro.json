@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Nume de utilizator",
   "settings.storage.clear": "Golește",
   "settings.storage.downloaded_media": "Media descărcate",
-  "settings.storage.downloaded_media_confirm": "Aceasta eliberează {size}. Videoclipurile și imaginile descărcate de pe ScreenScraper vor fi eliminate. Fișierele alese manual nu sunt șterse niciodată."
+  "settings.storage.downloaded_media_confirm": "Aceasta eliberează {size}. Videoclipurile și imaginile descărcate de pe ScreenScraper vor fi eliminate. Fișierele alese manual nu sunt șterse niciodată.",
+  "settings.controller_map.games.virtual_pad_denied": "Nu se poate scrie in /dev/uinput. Instaleaza steam-devices sau game-devices-udev, ori adauga utilizatorul in grupul input si reconecteaza-te.",
+  "settings.controller_map.games.virtual_pad_help": "Creeaza un controler virtual Xbox 360 pe /dev/uinput in timpul jocului, astfel incat jocurile non-SDL sa primeasca maparile si sa intrerupa intrarea cand se deschide overlay-ul.",
+  "settings.controller_map.games.virtual_pad_label": "Controler virtual Xbox 360 (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput nu a fost gasit. Incarca modulul kernel uinput (modprobe uinput) pentru a folosi controlerul virtual Xbox 360.",
+  "settings.controller_map.games.virtual_pad_ready": "Pregatit",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Necesita configurare",
+  "settings.field.virtual_xbox_pad.follow_off": "Urmeaza global (Oprit)",
+  "settings.field.virtual_xbox_pad.follow_on": "Urmeaza global (Pornit)",
+  "settings.field.virtual_xbox_pad.help": "Expune un controler virtual Xbox 360 nativ pe /dev/uinput in Linux cu maparile active ale acestui joc in timp ce ruleaza.",
+  "settings.field.virtual_xbox_pad.label": "Controler virtual Xbox 360"
 }

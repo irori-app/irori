@@ -216,6 +216,24 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "profile",
     ]),
     lnch_only(
+        "iroriVirtualXboxPad",
+        "settings.field.virtual_xbox_pad.label",
+        G_CMD,
+        Custom(CustomKind::VirtualXboxPad),
+    )
+    .needs(&[super::types::Need::Linux])
+    .tooltip("settings.field.virtual_xbox_pad.help")
+    .keywords(&[
+        "uinput",
+        "virtual",
+        "xbox",
+        "360",
+        "xinput",
+        "controller",
+        "gamepad",
+        "remap",
+    ]),
+    lnch_only(
         "iroriSteamAppId",
         "settings.field.steam_app_id.label",
         "settings.group.achievements",

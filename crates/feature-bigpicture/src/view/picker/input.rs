@@ -181,6 +181,14 @@ impl BigPictureView {
                     self.create_and_assign_controller_preset(id, preset, cx);
                 }
             }
+            PickerKind::VirtualXboxPad { id } => {
+                let next = match ix {
+                    1 => Some(true),
+                    2 => Some(false),
+                    _ => None,
+                };
+                self.mutate_page_game_settings(id, move |gs| gs.virtual_xbox_pad = next, cx);
+            }
             PickerKind::ScControllerProfile { id } => {
                 let next = ix.checked_sub(1).and_then(|i| {
                     self.page

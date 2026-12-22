@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "테마 음악",
   "bigpicture.media.title": "미리 보기 및 음악",
   "bigpicture.media.use_folder_one": "이 폴더 사용 ({count}곡)",
-  "bigpicture.media.use_folder_other": "이 폴더 사용 ({count}곡)"
+  "bigpicture.media.use_folder_other": "이 폴더 사용 ({count}곡)",
+  "bigpicture.options.virtual_xbox_pad": "가상 Xbox 360 컨트롤러",
+  "bigpicture.options.virtual_xbox_pad_desc": "게임이 실행되는 동안 이 게임의 활성 버튼 재매핑이 적용된 기본 Linux /dev/uinput 가상 Xbox 360 컨트롤러를 제공합니다.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "전역 설정 따름 (꺼짐)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "전역 설정 따름 (켜짐)",
+  "bigpicture.quick.virtual_xbox_pad": "가상 Xbox 360 컨트롤러",
+  "bigpicture.quick.virtual_xbox_pad_denied": "/dev/uinput에 쓸 수 없습니다. steam-devices 또는 game-devices-udev를 설치하거나 사용자를 input 그룹에 추가한 뒤 다시 로그인하세요.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput을 찾을 수 없습니다. 가상 Xbox 360 컨트롤러를 사용하려면 uinput 커널 모듈을 로드하세요 (modprobe uinput)."
 }

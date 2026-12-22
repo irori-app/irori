@@ -6115,6 +6115,7 @@ dependencies = [
  "irori-engines",
  "irori-extras",
  "irori-file-achievements",
+ "irori-gamepad",
  "irori-ludusavi",
  "irori-mods",
  "irori-platform",

@@ -187,6 +187,9 @@ impl BigPictureView {
             .flatten();
         let controller_cards = (self.quick_tab == QuickTab::Controllers)
             .then(|| self.render_quick_controller_cards(c, cx));
+        let uinput_banner = (self.quick_tab == QuickTab::Controllers)
+            .then(|| self.render_quick_uinput_banner(c, cx))
+            .flatten();
 
         let (row_els, pinned_footer) = self.render_grouped_quick_rows(rows, ix, c, cx);
 
@@ -220,6 +223,7 @@ impl BigPictureView {
             })
             .when_some(media_card, |d, card| d.child(card))
             .when_some(controller_cards, |d, cards| d.child(cards))
+            .when_some(uinput_banner, |d, banner| d.child(banner))
             .child(
                 v_flex()
                     .id("bp-qa-rows")
@@ -244,6 +248,47 @@ impl BigPictureView {
                 move |el, t| el.right(rems(inset - (width + inset) * (1.0 - t))),
             )
             .into_any_element()
+    }
+
+    fn render_quick_uinput_banner(&self, c: Colors, cx: &Context<Self>) -> Option<AnyElement> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let status = self
+            .system_hub
+            .uinput_status
+            .clone()
+            .unwrap_or_else(|| irori_ui::backend(cx).uinput_status());
+        let key = match status {
+            irori_ui::gamepad::UinputStatus::MissingDevice => {
+                "bigpicture.quick.virtual_xbox_pad_missing"
+            }
+            irori_ui::gamepad::UinputStatus::PermissionDenied { .. } => {
+                "bigpicture.quick.virtual_xbox_pad_denied"
+            }
+            _ => return None,
+        };
+        Some(
+            bp_h_box(0.65, c.yellow.opacity(0.14), c.yellow.opacity(0.45))
+                .id("bp-qa-uinput-diag")
+                .px_2p5()
+                .py_2()
+                .gap_2()
+                .child(
+                    Icon::new(IconName::TriangleAlert)
+                        .xsmall()
+                        .text_color(c.yellow),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(c.foreground)
+                        .child(t(key)),
+                )
+                .into_any_element(),
+        )
     }
 
     fn render_quick_header(&self, c: Colors, cx: &Context<Self>) -> AnyElement {

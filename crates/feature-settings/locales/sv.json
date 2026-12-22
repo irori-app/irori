@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Användarnamn",
   "settings.storage.clear": "Rensa",
   "settings.storage.downloaded_media": "Nedladdad media",
-  "settings.storage.downloaded_media_confirm": "Detta frigör {size}. Videor och bilder som laddats ner från ScreenScraper tas bort. Filer du valt manuellt raderas aldrig."
+  "settings.storage.downloaded_media_confirm": "Detta frigör {size}. Videor och bilder som laddats ner från ScreenScraper tas bort. Filer du valt manuellt raderas aldrig.",
+  "settings.controller_map.games.virtual_pad_denied": "Kan inte skriva till /dev/uinput. Installera steam-devices eller game-devices-udev, eller lagg till din anvandare i gruppen input och logga in igen.",
+  "settings.controller_map.games.virtual_pad_help": "Skapar en virtuell Xbox 360-handkontroll pa /dev/uinput medan spel kors sa icke-SDL-spel far din knappmappning och pausar inmatning nar overlegget oppnas.",
+  "settings.controller_map.games.virtual_pad_label": "Virtuell Xbox 360-handkontroll (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput hittades inte. Ladda karnmodulen uinput (modprobe uinput) for att anvanda den virtuella Xbox 360-handkontrollen.",
+  "settings.controller_map.games.virtual_pad_ready": "Redo",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Konfiguration kravs",
+  "settings.field.virtual_xbox_pad.follow_off": "Folj global (Av)",
+  "settings.field.virtual_xbox_pad.follow_on": "Folj global (Pa)",
+  "settings.field.virtual_xbox_pad.help": "Exponerar en inbyggd virtuell Linux /dev/uinput Xbox 360-handkontroll med spelets aktiva knappmappning medan det kors.",
+  "settings.field.virtual_xbox_pad.label": "Virtuell Xbox 360-handkontroll"
 }

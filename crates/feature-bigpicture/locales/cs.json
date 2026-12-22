@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Ústřední hudba",
   "bigpicture.media.title": "Ukázky a hudba",
   "bigpicture.media.use_folder_one": "Použít tuto složku ({count} skladba)",
-  "bigpicture.media.use_folder_other": "Použít tuto složku ({count} skladeb)"
+  "bigpicture.media.use_folder_other": "Použít tuto složku ({count} skladeb)",
+  "bigpicture.options.virtual_xbox_pad": "Virtualni ovladac Xbox 360",
+  "bigpicture.options.virtual_xbox_pad_desc": "Vystavi nativni linuxovy virtualni ovladac Xbox 360 pres /dev/uinput s aktivnim premapovanim tlacitek teto hry behem jejiho behu.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Dle globalniho (Vypnuto)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Dle globalniho (Zapnuto)",
+  "bigpicture.quick.virtual_xbox_pad": "Virtualni ovladac Xbox 360",
+  "bigpicture.quick.virtual_xbox_pad_denied": "Nelze zapisovat do /dev/uinput. Nainstaluj steam-devices nebo game-devices-udev, nebo pridej uzivatele do skupiny input a znovu se prihlas.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput nebylo nalezeno. Nacti modul jadra uinput (modprobe uinput) pro pouziti virtualniho ovladace Xbox 360."
 }

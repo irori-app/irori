@@ -4704,13 +4704,14 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
         let items = view
             .read(cx)
             .options_items(&alpha, state, super::OptionsTab::Controller, cx);
-        assert_eq!(
-            items,
-            vec![
-                super::page::options::OptionItem::ControllerProfile,
-                super::page::options::OptionItem::ControllerCreatePreset,
-            ]
-        );
+        let mut expected = vec![
+            super::page::options::OptionItem::ControllerProfile,
+            super::page::options::OptionItem::ControllerCreatePreset,
+        ];
+        if cfg!(target_os = "linux") {
+            expected.push(super::page::options::OptionItem::VirtualXboxPad);
+        }
+        assert_eq!(items, expected);
     });
 
     // Select "Off for this game" via PickerKind::GameControllerProfile (index 1).
@@ -4807,7 +4808,32 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
     cx.read(|cx| {
         let rows = view.read(cx).quick_rows(cx);
         assert!(rows.contains(&crate::quick_access::QuickRow::GameRemapProfile));
+        assert_eq!(
+            rows.contains(&crate::quick_access::QuickRow::VirtualXboxPad),
+            cfg!(target_os = "linux")
+        );
     });
+    if cfg!(target_os = "linux") {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.apply_picker_selection(
+                    super::picker::PickerKind::VirtualXboxPad {
+                        id: alpha_id.clone(),
+                    },
+                    1,
+                    window,
+                    cx,
+                );
+            });
+        })
+        .unwrap();
+        wait_for(cx, |cx| {
+            view.read(cx)
+                .effective_game_settings(&alpha_id, cx)
+                .virtual_xbox_pad
+                == Some(true)
+        });
+    }
     draw(cx);
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |v, cx| {

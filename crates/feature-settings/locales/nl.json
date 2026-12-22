@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Gebruikersnaam",
   "settings.storage.clear": "Wissen",
   "settings.storage.downloaded_media": "Gedownloade media",
-  "settings.storage.downloaded_media_confirm": "Dit maakt {size} vrij. Video's en illustraties van ScreenScraper worden verwijderd. Handmatig gekozen bestanden worden nooit verwijderd."
+  "settings.storage.downloaded_media_confirm": "Dit maakt {size} vrij. Video's en illustraties van ScreenScraper worden verwijderd. Handmatig gekozen bestanden worden nooit verwijderd.",
+  "settings.controller_map.games.virtual_pad_denied": "Geen schrijftoegang tot /dev/uinput. Installeer steam-devices of game-devices-udev, of voeg je gebruiker toe aan de groep input en meld je opnieuw aan.",
+  "settings.controller_map.games.virtual_pad_help": "Maakt een virtuele Xbox 360-controller op /dev/uinput aan tijdens het spelen zodat niet-SDL-spellen je toewijzingen ontvangen en invoer pauzeren wanneer de overlay opent.",
+  "settings.controller_map.games.virtual_pad_label": "Virtuele Xbox 360-controller (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput is niet gevonden. Laad de uinput-kernelmodule (modprobe uinput) om de virtuele Xbox 360-controller te gebruiken.",
+  "settings.controller_map.games.virtual_pad_ready": "Gereed",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Instelling nodig",
+  "settings.field.virtual_xbox_pad.follow_off": "Globaal volgen (Uit)",
+  "settings.field.virtual_xbox_pad.follow_on": "Globaal volgen (Aan)",
+  "settings.field.virtual_xbox_pad.help": "Biedt een native Linux /dev/uinput virtuele Xbox 360-controller aan met de actieve knoptoewijzingen van dit spel terwijl het draait.",
+  "settings.field.virtual_xbox_pad.label": "Virtuele Xbox 360-controller"
 }

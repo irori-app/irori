@@ -177,6 +177,7 @@ pub fn install_global(
     cx: &mut App,
 ) {
     let router = InGameInputRouter::new(Arc::clone(&shared), tx.clone());
+    irori_gamepad::set_input_router(Arc::clone(&router));
     cx.set_global(GamepadGlobal {
         model,
         shared,

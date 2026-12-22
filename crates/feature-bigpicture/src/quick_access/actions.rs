@@ -233,6 +233,9 @@ impl BigPictureView {
                     if show_profile {
                         rows.push(QuickRow::GameRemapProfile);
                     }
+                    if cfg!(target_os = "linux") {
+                        rows.push(QuickRow::VirtualXboxPad);
+                    }
                 }
                 if irori_services::bluetooth::DISCONNECTS
                     && let Some(pads) = gamepad::model(cx)
@@ -324,6 +327,7 @@ impl BigPictureView {
             }
             QuickRow::HidePointer
             | QuickRow::GameRemapEnabled
+            | QuickRow::VirtualXboxPad
             | QuickRow::AmbientScope
             | QuickRow::AmbientPreviews
             | QuickRow::AmbientDelay
@@ -511,7 +515,8 @@ impl BigPictureView {
             | QuickRow::ConfirmButton
             | QuickRow::HidePointer
             | QuickRow::GameRemapEnabled
-            | QuickRow::GameRemapProfile => self.update_app_settings(
+            | QuickRow::GameRemapProfile
+            | QuickRow::VirtualXboxPad => self.update_app_settings(
                 move |app| match row {
                     QuickRow::Menu(MenuItem::Sounds(cur)) => {
                         app.big_picture.sounds = step_sounds(cur, step);
@@ -546,6 +551,9 @@ impl BigPictureView {
                             &app.controller.game_profiles,
                             step,
                         );
+                    }
+                    QuickRow::VirtualXboxPad => {
+                        app.controller.virtual_xbox_pad = !app.controller.virtual_xbox_pad;
                     }
                     _ => {}
                 },

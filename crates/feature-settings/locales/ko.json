@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "사용자 이름",
   "settings.storage.clear": "지우기",
   "settings.storage.downloaded_media": "다운로드된 미디어",
-  "settings.storage.downloaded_media_confirm": "{size}의 공간이 확보됩니다. ScreenScraper에서 다운로드한 동영상과 아트워크가 제거됩니다. 직접 선택한 파일은 삭제되지 않습니다."
+  "settings.storage.downloaded_media_confirm": "{size}의 공간이 확보됩니다. ScreenScraper에서 다운로드한 동영상과 아트워크가 제거됩니다. 직접 선택한 파일은 삭제되지 않습니다.",
+  "settings.controller_map.games.virtual_pad_denied": "/dev/uinput에 쓸 수 없습니다. steam-devices 또는 game-devices-udev를 설치하거나 사용자를 input 그룹에 추가한 뒤 다시 로그인하세요.",
+  "settings.controller_map.games.virtual_pad_help": "게임 실행 중 /dev/uinput에 가상 Xbox 360 컨트롤러를 생성하여 비-SDL 게임도 버튼 재매핑을 받고 오버레이가 열리면 입력을 깔끔하게 일시 중지합니다.",
+  "settings.controller_map.games.virtual_pad_label": "가상 Xbox 360 컨트롤러 (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput을 찾을 수 없습니다. 가상 Xbox 360 컨트롤러를 사용하려면 uinput 커널 모듈을 로드하세요 (modprobe uinput).",
+  "settings.controller_map.games.virtual_pad_ready": "준비됨",
+  "settings.controller_map.games.virtual_pad_setup_needed": "설정 필요",
+  "settings.field.virtual_xbox_pad.follow_off": "전역 설정 따름 (꺼짐)",
+  "settings.field.virtual_xbox_pad.follow_on": "전역 설정 따름 (켜짐)",
+  "settings.field.virtual_xbox_pad.help": "게임이 실행되는 동안 이 게임의 활성 버튼 재매핑이 적용된 기본 Linux /dev/uinput 가상 Xbox 360 컨트롤러를 제공합니다.",
+  "settings.field.virtual_xbox_pad.label": "가상 Xbox 360 컨트롤러"
 }
