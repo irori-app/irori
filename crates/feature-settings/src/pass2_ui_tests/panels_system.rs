@@ -350,8 +350,6 @@ fn sunshine_panel_renders_cleanly_at_desktop_and_narrow_viewports(cx: &mut TestA
     for (w, h) in [(1280., 800.), (960., 600.)] {
         let (handle, panel) = open_at(w, h, cx, SunshinePanel::new);
         let mut vcx = VisualTestContext::from_window(handle, cx);
-        // Let the initial async `refresh()` settle before injecting the synthetic Flatpak status.
-        draw_twice(&mut vcx);
         vcx.update(|_, cx| {
             panel.update(cx, |p, cx| {
                 p.set_status_for_test(flatpak_status.clone(), cx);

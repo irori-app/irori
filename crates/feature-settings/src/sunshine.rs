@@ -10,7 +10,7 @@ use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    SharedString, Styled as _, Subscription, Task, Window, div,
 };
 use irori_services::{StreamHost, SunshineLogin, SunshineReport, SunshineStatus};
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
@@ -37,6 +37,7 @@ pub(crate) struct SunshinePanel {
     password: Entity<InputState>,
     status: Option<SunshineStatus>,
     busy: bool,
+    refresh_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -50,6 +51,9 @@ fn open_url_btn(id: &'static str, label: SharedString, url: String) -> CapsuleBt
 impl SunshinePanel {
     #[cfg(test)]
     pub(crate) fn set_status_for_test(&mut self, status: SunshineStatus, cx: &mut Context<Self>) {
+        // Cancel any in-flight `refresh()` so the async tokio probe cannot
+        // overwrite the synthetic test status on a later frame.
+        self.refresh_task = None;
         self.status = Some(status);
         cx.notify();
     }
@@ -85,6 +89,7 @@ impl SunshinePanel {
             password,
             status: None,
             busy: false,
+            refresh_task: None,
         };
         this.refresh(cx);
         this
@@ -93,14 +98,14 @@ impl SunshinePanel {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.sunshine_status().await });
-        cx.spawn(async move |this, cx| {
+        self.refresh_task = Some(cx.spawn(async move |this, cx| {
             let status = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.status = status;
+                this.refresh_task = None;
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn save_login(&mut self, w: &mut Window, cx: &mut Context<Self>) {
