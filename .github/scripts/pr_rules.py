@@ -92,7 +92,173 @@ LOCALE_CODES = (
     "zh_Hans",
     "zh_Hant",
 )
+NON_LATIN_LOCALES = frozenset({"ru", "uk", "ja", "ko", "zh_Hans", "zh_Hant"})
 PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
+_URL_RE = re.compile(r"https?://\S+")
+_ENV_ASSIGN_RE = re.compile(r"\b[A-Z][A-Z0-9_]+=\S+")
+_CODE_LITERAL_RE = re.compile(r"(?:\^.*\$|~/|\\\.|<[a-z-]+>|\b\w+\.(?:ini|json|zip|exe|dll|sh|cfg|toml|yaml)\b)")
+_ASCII_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+_I18N_INVARIANT_WORDS = frozenset(
+    {
+        "irori",
+        "steam",
+        "deck",
+        "workshop",
+        "gog",
+        "galaxy",
+        "epic",
+        "games",
+        "amazon",
+        "prime",
+        "gaming",
+        "itch",
+        "xbox",
+        "playstation",
+        "game",
+        "pass",
+        "lutris",
+        "heroic",
+        "bottles",
+        "playnite",
+        "launchbox",
+        "emudeck",
+        "retrodeck",
+        "retroarch",
+        "retroachievements",
+        "romm",
+        "jolt",
+        "nexus",
+        "mods",
+        "proton",
+        "protondb",
+        "wine",
+        "gptk",
+        "umu",
+        "dxvk",
+        "vkd3d",
+        "vulkan",
+        "opengl",
+        "directx",
+        "direct3d",
+        "metal",
+        "gamescope",
+        "mangohud",
+        "optiscaler",
+        "optifg",
+        "optipatcher",
+        "reshade",
+        "renodx",
+        "rtss",
+        "rivatuner",
+        "statistics",
+        "server",
+        "ludusavi",
+        "sunshine",
+        "aurelia",
+        "flatpak",
+        "appimage",
+        "wayland",
+        "xwayland",
+        "dlss",
+        "fsr",
+        "xess",
+        "hdr",
+        "vrr",
+        "fps",
+        "gpu",
+        "cpu",
+        "ram",
+        "vram",
+        "bios",
+        "rom",
+        "roms",
+        "iso",
+        "sha",
+        "big",
+        "picture",
+        "vkbasalt",
+        "winetricks",
+        "crossover",
+        "gamemode",
+        "ntsync",
+        "esync",
+        "fsync",
+        "msync",
+        "sdl",
+        "xinput",
+        "directinput",
+        "api",
+        "url",
+        "http",
+        "https",
+        "osk",
+        "nvidia",
+        "amd",
+        "intel",
+        "apple",
+        "linux",
+        "windows",
+        "macos",
+        "steamos",
+        "lcd",
+        "oled",
+        "anr",
+        "fg",
+        "mlfg",
+        "rdna",
+        "anti",
+        "lag",
+        "reflex",
+        "smooth",
+        "motion",
+        "apex",
+        "neural",
+        "rendering",
+        "discord",
+        "rich",
+        "presence",
+        "runtime",
+        "performance",
+        "hud",
+        "pcgamingwiki",
+        "areweanticheatyet",
+        "igdb",
+        "steamgriddb",
+        "howlongtobeat",
+        "fakenvapi",
+        "nvapi",
+        "lsfg",
+        "afmf",
+        "rsr",
+        "nis",
+        "smaa",
+        "fxaa",
+        "cas",
+        "dls",
+        "wi",
+        "fi",
+        "ctrl",
+        "shift",
+        "alt",
+        "tab",
+        "esc",
+        "enter",
+        "min",
+        "sec",
+        "ms",
+        "hz",
+        "gib",
+        "mib",
+        "gb",
+        "mb",
+        "kb",
+        "tb",
+        "via",
+        "frame",
+        "gen",
+        "low",
+    }
+)
 GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 HTTP_TIMEOUT_SECS = 30
 
@@ -522,6 +688,19 @@ def _placeholders(text: str) -> set[str]:
     return set(PLACEHOLDER_RE.findall(text))
 
 
+def _is_untranslated_english_prose(text: str, key: str = "") -> bool:
+    """Return True when ``text`` contains >= 3 non-brand English words (unlikely invariant in non-Latin locales)."""
+    if _CODE_LITERAL_RE.search(text):
+        return False
+    if key.endswith("placeholder") and "," in text:
+        return False
+    cleaned = _URL_RE.sub("", _ENV_ASSIGN_RE.sub("", PLACEHOLDER_RE.sub("", text)))
+    if cleaned.count(" ") < 2:
+        return False
+    non_brand = [w for w in _ASCII_WORD_RE.findall(cleaned) if w.lower() not in _I18N_INVARIANT_WORDS]
+    return len(non_brand) >= 3
+
+
 def _parse_locale_json(raw: bytes | str) -> tuple[dict[str, object] | None, str | None]:
     """Parse a flat UTF-8 locale catalog, rejecting invalid UTF-8, non-objects, and duplicate keys."""
     if isinstance(raw, bytes):
@@ -631,6 +810,24 @@ def check_i18n_catalog_parity(
                 f"{crate_locales_dir}/{code}.json has mismatched '{{placeholder}}' tokens vs en.json "
                 f"for key(s): {sample}."
             )
+
+        if code in NON_LATIN_LOCALES:
+            copied_english = [
+                k
+                for k in touched_keys
+                if isinstance(cat.get(k), str)
+                and isinstance(head_en.get(k), str)
+                and cat[k] == head_en[k]
+                and _is_untranslated_english_prose(str(head_en[k]), k)
+            ]
+            if copied_english:
+                sample = ", ".join(copied_english[:5])
+                if len(copied_english) > 5:
+                    sample += f" (+{len(copied_english) - 5} more)"
+                problems.append(
+                    f"{crate_locales_dir}/{code}.json copies English prose verbatim for touched "
+                    f"key(s): {sample}. Translate them into {code} instead of leaving English stubs."
+                )
 
     return problems
 
