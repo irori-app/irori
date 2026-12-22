@@ -125,11 +125,13 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
         );
     } else if n.title_key == Some("shell.notice.installed")
         && let Some(game_id) = n.game.clone()
-        && game_id.runner.manages_installs()
-        && game_id.runner != irori_core::Runner::Emulation
-        && irori_ui::backend(cx)
-            .game(&game_id)
-            .is_some_and(|g| g.installed_platform() == Some(irori_core::InstallPlatform::Windows))
+        && irori_ui::backend(cx).game(&game_id).is_some_and(|g| {
+            offers_installed_prepare_shortcut(
+                game_id.runner,
+                g.installed_platform(),
+                irori_core::HostPlatform::current(),
+            )
+        })
     {
         note = with_dismiss_action(
             note.id::<irori_game::ops::GamePrepareNotice>(),
@@ -173,4 +175,18 @@ pub(super) fn has_wine_rollback_shortcut(n: &irori_core::Notice) -> bool {
         && n.args
             .iter()
             .any(|(k, v)| *k == irori_services::COMPONENT_ROLLBACK_ARG && !v.is_empty())
+}
+
+/// Whether the post-install toast for `runner` / `platform` on `host` should
+/// offer the `Prepare` shortcut (Wine prefix setup on non-Windows hosts, or
+/// native store prerequisites on Windows).
+pub(super) fn offers_installed_prepare_shortcut(
+    runner: irori_core::Runner,
+    platform: Option<irori_core::InstallPlatform>,
+    host: irori_core::HostPlatform,
+) -> bool {
+    runner.manages_installs()
+        && runner != irori_core::Runner::Emulation
+        && platform == Some(irori_core::InstallPlatform::Windows)
+        && (host.needs_wine(irori_core::InstallPlatform::Windows) || runner.has_store_prepare())
 }
