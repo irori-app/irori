@@ -28,6 +28,7 @@ pub(crate) enum SourceSelection {
     Store(Runner),
     Importer(ExternalLauncher),
     WineLauncher(irori_ui::store_ports::launchers::LauncherKind),
+    XboxApp,
     Romm,
 }
 

@@ -312,6 +312,77 @@ impl AccountsView {
         .into_any_element()
     }
 
+    pub(super) fn render_xbox_app_rail_row(
+        &self,
+        status: irori_ui::store_ports::launchers::XboxStatus,
+        account: &irori_ui::store_ports::launchers::XboxAccountStatus,
+        third_party_enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_selected = self.selected == Some(SourceSelection::XboxApp);
+        let c = UiColors::of(cx);
+        let active = (third_party_enabled && (status.games > 0 || status.app_installed))
+            || account.gamertag.is_some();
+        let dot = if account.expired.is_some() {
+            Some(c.warning)
+        } else if active {
+            Some(c.success)
+        } else {
+            None
+        };
+        let count = (third_party_enabled && status.games > 0).then_some(status.games);
+        rail_row(
+            RailRowProps {
+                id: "launcher-rail-xbox".into(),
+                icon: store_icon(Runner::Xbox),
+                halo_tone: (active || is_selected).then_some(c.success),
+                label: irori_ui::store_ports::launchers::XBOX_APP.into(),
+                selected: is_selected,
+                active,
+                muted_label: !active && !status.app_installed,
+                leading: None,
+                dot,
+                count,
+                trailing: None,
+                on_click: Box::new(cx.listener(|this, _, _, cx| {
+                    this.select_source(SourceSelection::XboxApp, cx);
+                })),
+            },
+            cx,
+        )
+        .into_any_element()
+    }
+
+    pub(super) fn render_launchers_rail_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let wine_statuses: Vec<irori_ui::store_ports::launchers::LauncherStatus> = self
+            .launchers
+            .as_ref()
+            .map(|l| l.read(cx).statuses().to_vec())
+            .unwrap_or_default();
+        let mut rows: Vec<AnyElement> = wine_statuses
+            .iter()
+            .map(|s| self.render_wine_launcher_rail_row(s, cx))
+            .collect();
+        if !cfg!(target_os = "linux")
+            && let Some((status, account, third_party_enabled)) =
+                self.launchers.as_ref().and_then(|launchers| {
+                    let third_party_enabled =
+                        models(cx).settings.read(cx).app.third_party_launchers;
+                    let section = launchers.read(cx);
+                    section.xbox_status().map(|status| {
+                        (
+                            status,
+                            section.xbox_account_status().clone(),
+                            third_party_enabled,
+                        )
+                    })
+                })
+        {
+            rows.push(self.render_xbox_app_rail_row(status, &account, third_party_enabled, cx));
+        }
+        rows
+    }
+
     pub(super) fn render_hidden_rail_popover(
         &self,
         inactive_cards: &[StoreCard],

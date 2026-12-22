@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "Rimuove questa voce solo da Irori. L'app Flatpak e i suoi dati vengono mantenuti.",
   "game.trailer.local_preview": "Video di anteprima",
   "game.hero.program_unset": "Non ancora collegato a un programma locale.",
-  "game.hero.synced_program_hint": "Non ancora collegato qui. Percorso sull’altro computer: {path}"
+  "game.hero.synced_program_hint": "Non ancora collegato qui. Percorso sull’altro computer: {path}",
+  "game.uninstall.ms_store_kept": "Rimuove questa voce solo da Irori. L'app di Microsoft Store e i suoi file vengono mantenuti."
 }

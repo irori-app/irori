@@ -56,6 +56,7 @@ mod helpers;
 mod installer;
 mod media;
 mod metadata;
+mod ms_store;
 mod openers;
 mod paths;
 mod prefix;
@@ -87,6 +88,8 @@ struct SideloadState {
     emulated: bool,
     flatpak_mode: bool,
     flatpak: flatpak::FlatpakPickerState,
+    ms_store_mode: bool,
+    ms_store: ms_store::MsStorePickerState,
     rom_auto_switched: Option<SharedString>,
     bios: HashMap<String, SystemBios>,
     engine_statuses: Vec<EngineStatus>,
@@ -137,17 +140,11 @@ impl SideloadState {
             pending_logo: user_ov.and_then(|o| o.art_logo.clone()),
             ..Default::default()
         };
-        if let Some(app_id) = &existing.flatpak_id {
-            s.flatpak_mode = true;
-            s.flatpak.selected = Some(irori_core::flatpak::InstalledFlatpak {
-                app_id: app_id.clone(),
-                name: existing.title.clone(),
-                version: String::new(),
-                origin: String::new(),
-                icon_path: existing.icon_art.as_deref().map(PathBuf::from),
-                is_game: true,
-            });
-            s.flatpak.choosing = false;
+        if let Some(stub) = flatpak::selected_from_existing(existing) {
+            (s.flatpak_mode, s.flatpak.selected, s.flatpak.choosing) = (true, Some(stub), false);
+        }
+        if let Some(stub) = ms_store::selected_from_existing(existing) {
+            (s.ms_store_mode, s.ms_store.selected, s.ms_store.choosing) = (true, Some(stub), false);
         }
         s
     }
@@ -162,6 +159,7 @@ pub struct SideloadDialog {
     had_env_override: bool,
     command: Entity<InputState>,
     flatpak_search: Entity<InputState>,
+    ms_store_search: Entity<InputState>,
     working_dir: Entity<InputState>,
     track_mode: track::TrackMode,
     track_process: Entity<InputState>,
@@ -288,6 +286,7 @@ impl SideloadDialog {
             cx,
         );
         let flatpak_search = inp(t("library.sideload.flatpak.search"), None, cx);
+        let ms_store_search = inp(t("library.sideload.ms_store.search"), None, cx);
         let working_dir = inp(
             flatpak::working_dir_placeholder(existing.flatpak_id.as_deref()),
             Some(loaded.working_dir.clone()),
@@ -365,6 +364,7 @@ impl SideloadDialog {
             had_env_override: loaded.had_env,
             command,
             flatpak_search,
+            ms_store_search,
             working_dir,
             track_mode: loaded.track_mode,
             track_process,
@@ -474,6 +474,7 @@ impl SideloadDialog {
             &self.arguments,
             &self.command,
             &self.flatpak_search,
+            &self.ms_store_search,
             &self.track_process,
             &self.track_folder,
             &self.install_folder,
@@ -535,7 +536,7 @@ impl SideloadDialog {
         } else {
             self.collect_track(cx)
         };
-        SideloadApp {
+        let mut app = SideloadApp {
             title: text(&self.title, cx),
             executable: if self.s.flatpak_mode {
                 None
@@ -566,26 +567,25 @@ impl SideloadDialog {
                 .split(',')
                 .map(str::to_string)
                 .collect(),
-            launch_link: if self.s.flatpak_mode {
-                None
-            } else {
-                self.launch_link.clone()
-            },
-            command: if self.s.flatpak_mode {
-                None
-            } else {
-                self.is_native()
-                    .then(|| optional_text(&self.command, cx))
-                    .flatten()
-            },
+            launch_link: (!self.s.flatpak_mode)
+                .then(|| self.launch_link.clone())
+                .flatten(),
+            command: (!self.s.flatpak_mode && self.is_native())
+                .then(|| optional_text(&self.command, cx))
+                .flatten(),
             flatpak_id,
+            ms_store_aumid: None,
             track,
-            remote_path_hint: if self.s.flatpak_mode {
+            remote_path_hint: if self.s.flatpak_mode || self.s.ms_store_mode {
                 None
             } else {
                 self.remote_path_hint.clone()
             },
+        };
+        if self.s.ms_store_mode {
+            ms_store::apply_selected(&mut app, self.s.ms_store.selected.as_ref());
         }
+        app
     }
 
     pub(super) fn saving_unlinked_synced(&self, app: &SideloadApp) -> bool {
@@ -601,6 +601,9 @@ impl SideloadDialog {
         }
         if self.s.flatpak_mode && self.s.flatpak.selected.is_none() {
             return self.set_error(t("library.sideload.hint.choose_flatpak"), cx);
+        }
+        if self.s.ms_store_mode && self.s.ms_store.selected.is_none() {
+            return self.set_error(t("library.sideload.hint.choose_ms_store"), cx);
         }
         let app = self.collect(cx);
         let Some(store) = crate::sideload_store(cx) else {
@@ -640,12 +643,13 @@ impl SideloadDialog {
             ),
             self.wine_setup(cx),
         );
-        let (had_env, sb, had_sb, platform, flatpak_mode, replaces) = (
+        let (had_env, sb, had_sb, platform, flatpak_mode, ms_store_mode, replaces) = (
             self.had_env_override,
             self.sandbox,
             self.had_sandbox_override,
             self.platform,
             self.s.flatpak_mode,
+            self.s.ms_store_mode,
             self.s.replaces.clone(),
         );
         let saved_track = app.track.clone();
@@ -692,7 +696,7 @@ impl SideloadDialog {
             let store_default = b.settings.app().store_sandbox_for(Runner::Sideload);
             if let Some(plan) = sandbox::plan_sideload_sandbox_override(
                 platform,
-                flatpak_mode,
+                flatpak_mode || ms_store_mode,
                 sb,
                 store_default,
                 had_sb,

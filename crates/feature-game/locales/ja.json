@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "この項目を Irori からのみ削除します。Flatpak アプリとそのデータは保持されます。",
   "game.trailer.local_preview": "プレビュー動画",
   "game.hero.program_unset": "ローカルプログラムにまだ関連付けられていません。",
-  "game.hero.synced_program_hint": "ここではまだ関連付けられていません。他のコンピューターのパス: {path}"
+  "game.hero.synced_program_hint": "ここではまだ関連付けられていません。他のコンピューターのパス: {path}",
+  "game.uninstall.ms_store_kept": "この項目を Irori からのみ削除します。Microsoft Store アプリとそのファイルは保持されます。"
 }

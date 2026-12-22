@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "Elimină această intrare doar din Irori. Aplicația Flatpak și datele ei sunt păstrate.",
   "game.trailer.local_preview": "Video de previzualizare",
   "game.hero.program_unset": "Nu este asociat încă cu un program local.",
-  "game.hero.synced_program_hint": "Nu este asociat încă aici. Calea de pe celălalt computer: {path}"
+  "game.hero.synced_program_hint": "Nu este asociat încă aici. Calea de pe celălalt computer: {path}",
+  "game.uninstall.ms_store_kept": "Elimină această intrare doar din Irori. Aplicația Microsoft Store și fișierele ei sunt păstrate."
 }

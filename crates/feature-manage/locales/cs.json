@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Média a náhledy",
   "manage.setup.media.paused": "Pozastaveno při hraní",
   "manage.setup.media.progress": "Stahování médií ({done}/{total})",
-  "manage.setup.media.stop": "Zastavit"
+  "manage.setup.media.stop": "Zastavit",
+  "manage.launchers.xbox.detected_hidden_one": "Na tomto počítači byla nalezena 1 nainstalovaná hra. Zapněte pro zobrazení v knihovně.",
+  "manage.launchers.xbox.detected_hidden_other": "Na tomto počítači bylo nalezeno {count} nainstalovaných her. Zapněte pro zobrazení v knihovně.",
+  "manage.launchers.xbox.show_in_library": "Zobrazit v knihovně",
+  "manage.launchers.xbox.show_in_library_help": "Zobrazovat hry nainstalované přes aplikaci Xbox a Microsoft Store v knihovně.",
+  "manage.onboarding.sources.show_games": "Zobrazit hry",
+  "manage.onboarding.sources.xbox_games_one": "Na tomto počítači nalezena 1 hra",
+  "manage.onboarding.sources.xbox_games_other": "Na tomto počítači nalezeno {count} her"
 }

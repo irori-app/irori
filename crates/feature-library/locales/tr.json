@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "ScreenScraper üzerinden videolar, görseller ve oyun bilgileri.",
   "library.scrape.username": "Kullanıcı adı",
   "library.scrape.videos": "Videolar",
-  "library.sideload.remote_path_hint": "Diğer bilgisayarda: {path}"
+  "library.sideload.remote_path_hint": "Diğer bilgisayarda: {path}",
+  "library.sideload.hint.choose_ms_store": "Devam etmek için bir Microsoft Store uygulaması seçin",
+  "library.sideload.ms_store.empty": "Microsoft Store uygulaması bulunamadı.",
+  "library.sideload.ms_store.loading": "Microsoft Store uygulamaları yükleniyor…",
+  "library.sideload.ms_store.no_match": "Aramanızla eşleşen kurulu bir Microsoft Store uygulaması yok.",
+  "library.sideload.ms_store.search": "Microsoft Store uygulamalarında ara…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

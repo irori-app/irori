@@ -1155,5 +1155,6 @@
   "game.uninstall.flatpak_kept": "Entfernt diesen Eintrag nur aus Irori. Die Flatpak-App und ihre Daten bleiben erhalten.",
   "game.trailer.local_preview": "Vorschauvideo",
   "game.hero.program_unset": "Noch mit keinem lokalen Programm verknüpft.",
-  "game.hero.synced_program_hint": "Hier noch nicht verknüpft. Pfad auf dem anderen Computer: {path}"
+  "game.hero.synced_program_hint": "Hier noch nicht verknüpft. Pfad auf dem anderen Computer: {path}",
+  "game.uninstall.ms_store_kept": "Entfernt diesen Eintrag nur aus Irori. Die Microsoft Store-App und ihre Dateien bleiben erhalten."
 }

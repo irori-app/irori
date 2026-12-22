@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Media și previzualizări",
   "manage.setup.media.paused": "În pauză în timpul jocului",
   "manage.setup.media.progress": "Se descarcă media ({done}/{total})",
-  "manage.setup.media.stop": "Oprește"
+  "manage.setup.media.stop": "Oprește",
+  "manage.launchers.xbox.detected_hidden_one": "A fost găsit 1 joc instalat pe acest computer. Activează pentru a-l afișa în bibliotecă.",
+  "manage.launchers.xbox.detected_hidden_other": "Au fost găsite {count} jocuri instalate pe acest computer. Activează pentru a le afișa în bibliotecă.",
+  "manage.launchers.xbox.show_in_library": "Afișează în bibliotecă",
+  "manage.launchers.xbox.show_in_library_help": "Listează în bibliotecă jocurile instalate prin aplicația Xbox și Microsoft Store.",
+  "manage.onboarding.sources.show_games": "Afișează jocuri",
+  "manage.onboarding.sources.xbox_games_one": "1 joc găsit pe acest computer",
+  "manage.onboarding.sources.xbox_games_other": "{count} jocuri găsite pe acest computer"
 }

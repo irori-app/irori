@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "Videor, bilder och spelinfo via ScreenScraper.",
   "library.scrape.username": "Användarnamn",
   "library.scrape.videos": "Videor",
-  "library.sideload.remote_path_hint": "På annan dator: {path}"
+  "library.sideload.remote_path_hint": "På annan dator: {path}",
+  "library.sideload.hint.choose_ms_store": "Välj en Microsoft Store-app för att fortsätta",
+  "library.sideload.ms_store.empty": "Inga Microsoft Store-appar hittades.",
+  "library.sideload.ms_store.loading": "Läser in Microsoft Store-appar…",
+  "library.sideload.ms_store.no_match": "Ingen installerad Microsoft Store-app matchar din sökning.",
+  "library.sideload.ms_store.search": "Sök Microsoft Store-appar…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

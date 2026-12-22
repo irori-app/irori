@@ -174,17 +174,20 @@ impl SideloadDialog {
     }
 
     fn render_platform_selector(&self, can_emulate: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (c, chart_5, emulated, flatpak_mode, platform) = (
+        let (c, chart_5, emulated, flatpak_mode, ms_store_mode, platform) = (
             UiColors::of(cx),
             cx.theme().chart_5,
             self.s.emulated,
             self.s.flatpak_mode,
+            self.s.ms_store_mode,
             self.platform,
         );
         let can_flatpak = cfg!(target_os = "linux")
             && (self.editing.is_none() || flatpak_mode)
             && self.s.replaces.is_none();
-        let mut pills: Vec<AnyElement> = Vec::with_capacity(PLATFORMS.len() + 2);
+        let can_ms_store = (ms_store_mode || (cfg!(windows) && self.editing.is_none()))
+            && self.s.replaces.is_none();
+        let mut pills: Vec<AnyElement> = Vec::with_capacity(PLATFORMS.len() + 3);
         for (ix, &p) in PLATFORMS.iter().enumerate() {
             let tint = match p {
                 SideloadPlatform::Windows => c.info,
@@ -198,11 +201,16 @@ impl SideloadDialog {
                     icon: platform_icon(p),
                     tint,
                     label: platform_label(p),
-                    selected: !emulated && !flatpak_mode && platform == p,
+                    selected: !emulated && !flatpak_mode && !ms_store_mode && platform == p,
                 },
                 move |this, w, cx| {
-                    if this.s.emulated || this.s.flatpak_mode || this.platform != p {
+                    if this.s.emulated
+                        || this.s.flatpak_mode
+                        || this.s.ms_store_mode
+                        || this.platform != p
+                    {
                         this.leave_flatpak_mode(p, w, cx);
+                        this.leave_ms_store_mode();
                         (
                             this.s.emulated,
                             this.s.rom_auto_switched,
@@ -214,6 +222,20 @@ impl SideloadDialog {
                 },
                 cx,
             ));
+            if p == SideloadPlatform::Windows && can_ms_store {
+                pills.push(platform_pill(
+                    PlatformPill {
+                        id: SharedString::new_static("platform-ms-store"),
+                        debug_id: Some("platform-ms-store"),
+                        icon: IconName::Store,
+                        tint: c.primary,
+                        label: t("library.sideload.platform.ms_store"),
+                        selected: !emulated && ms_store_mode,
+                    },
+                    |this, w, cx| this.enter_ms_store_mode(w, cx),
+                    cx,
+                ));
+            }
             if p == SideloadPlatform::Linux && can_flatpak {
                 pills.push(platform_pill(
                     PlatformPill {
@@ -242,6 +264,7 @@ impl SideloadDialog {
                 |this, w, cx| {
                     if !this.s.emulated {
                         this.leave_flatpak_mode(this.platform, w, cx);
+                        this.leave_ms_store_mode();
                         (this.s.emulated, this.s.rom_auto_switched, this.error) =
                             (true, None, None);
                         this.schedule_rom_detection(w, cx);
@@ -263,6 +286,83 @@ impl SideloadDialog {
             .children(emu)
             .into_any_element()
     }
+
+    fn append_emulated_fields(
+        &self,
+        form: gpui_kit::component::form::Form,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::component::form::Form {
+        let selected_sys = self
+            .selected_rom_system(cx)
+            .and_then(|id| irori_engines::systems::get(&id));
+        let sys_hint = self.selected_sys_hint(selected_sys, cx);
+        let raw_exec = text(&self.executable, cx);
+        let emu_warn = (!raw_exec.is_empty())
+            .then(|| {
+                let path = PathBuf::from(&raw_exec);
+                super::rom_systems::detect_emulator_executable(
+                    &path,
+                    selected_sys.map(|s| s.id.as_str()),
+                )
+                .map(|m| self.render_emulator_exe_warning(m, path, cx))
+            })
+            .flatten();
+        let bios_row = selected_sys
+            .filter(|s| !s.bios.files.is_empty())
+            .map(|s| self.render_bios_row(s, cx));
+        let file_btn = outline_btn(
+            "browse-rom-file",
+            t("library.sideload.browse_file"),
+            cx.listener(|t, _, w, cx| t.browse(|d| &d.executable, false, w, cx)),
+        )
+        .with_icon(IconName::File)
+        .with_tip(t("library.sideload.rom_file_hint"));
+        let folder_btn = outline_btn(
+            "browse-rom-folder",
+            t("library.sideload.browse_folder"),
+            cx.listener(|t, _, w, cx| t.browse_rom_folder(w, cx)),
+        )
+        .with_icon(IconName::FolderOpen);
+        let rom_row = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(cap_input(&self.executable, window, cx)),
+            )
+            .child(file_btn)
+            .child(folder_btn);
+        let sys_block = field_block(
+            t("library.sideload.field.system"),
+            Some(("sideload-system-hint", sys_hint)),
+            Select::new(&self.rom_system_select)
+                .placeholder(t("library.sideload.system_placeholder"))
+                .into_any_element(),
+            cx,
+        )
+        .w_full();
+        form.child(
+            field()
+                .label(t("library.sideload.field.rom_file"))
+                .child(rom_row),
+        )
+        .when_some(emu_warn, |f, card| {
+            f.child(field().label_indent(false).child(card))
+        })
+        .child(field().label_indent(false).child(sys_block))
+        .when_some(bios_row, |f, row| {
+            f.child(
+                field()
+                    .label(t("library.sideload.field.bios"))
+                    .description(t("library.sideload.bios.hint"))
+                    .child(row),
+            )
+        })
+    }
 }
 
 impl Render for SideloadDialog {
@@ -275,11 +375,14 @@ impl Render for SideloadDialog {
         }
         let emulated = self.s.emulated;
         let flatpak = !emulated && self.s.flatpak_mode;
+        let ms_store = !emulated && !flatpak && self.s.ms_store_mode;
         let can_emulate = self.editing.is_none()
             && self.s.replaces.is_none()
             && crate::emulation_store(cx).is_some();
-        let browser = !emulated && !flatpak && self.platform == SideloadPlatform::Browser;
-        let windows = !emulated && !flatpak && self.platform == SideloadPlatform::Windows;
+        let browser =
+            !emulated && !flatpak && !ms_store && self.platform == SideloadPlatform::Browser;
+        let windows =
+            !emulated && !flatpak && !ms_store && self.platform == SideloadPlatform::Windows;
         let (c, active_fg) = (UiColors::of(cx), active_accent(cx));
         let hints = self.render_hints(cx);
         let installer_panel = windows.then(|| self.render_installer_state(cx)).flatten();
@@ -309,78 +412,12 @@ impl Render for SideloadDialog {
             );
 
         if emulated {
-            let selected_sys = self
-                .selected_rom_system(cx)
-                .and_then(|id| irori_engines::systems::get(&id));
-            let sys_hint = self.selected_sys_hint(selected_sys, cx);
-            let raw_exec = text(&self.executable, cx);
-            let emu_warn = (!raw_exec.is_empty())
-                .then(|| {
-                    let path = PathBuf::from(&raw_exec);
-                    super::rom_systems::detect_emulator_executable(
-                        &path,
-                        selected_sys.map(|s| s.id.as_str()),
-                    )
-                    .map(|m| self.render_emulator_exe_warning(m, path, cx))
-                })
-                .flatten();
-            let bios_row = selected_sys
-                .filter(|s| !s.bios.files.is_empty())
-                .map(|s| self.render_bios_row(s, cx));
-            let file_btn = outline_btn(
-                "browse-rom-file",
-                t("library.sideload.browse_file"),
-                cx.listener(|t, _, w, cx| t.browse(|d| &d.executable, false, w, cx)),
-            )
-            .with_icon(IconName::File)
-            .with_tip(t("library.sideload.rom_file_hint"));
-            let folder_btn = outline_btn(
-                "browse-rom-folder",
-                t("library.sideload.browse_folder"),
-                cx.listener(|t, _, w, cx| t.browse_rom_folder(w, cx)),
-            )
-            .with_icon(IconName::FolderOpen);
-            let rom_row = h_flex()
-                .w_full()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(cap_input(&self.executable, window, cx)),
-                )
-                .child(file_btn)
-                .child(folder_btn);
-            let sys_block = field_block(
-                t("library.sideload.field.system"),
-                Some(("sideload-system-hint", sys_hint)),
-                Select::new(&self.rom_system_select)
-                    .placeholder(t("library.sideload.system_placeholder"))
-                    .into_any_element(),
-                cx,
-            )
-            .w_full();
-            form = form
-                .child(
-                    field()
-                        .label(t("library.sideload.field.rom_file"))
-                        .child(rom_row),
-                )
-                .when_some(emu_warn, |f, card| {
-                    f.child(field().label_indent(false).child(card))
-                })
-                .child(field().label_indent(false).child(sys_block))
-                .when_some(bios_row, |f, row| {
-                    f.child(
-                        field()
-                            .label(t("library.sideload.field.bios"))
-                            .description(t("library.sideload.bios.hint"))
-                            .child(row),
-                    )
-                });
+            form = self.append_emulated_fields(form, window, cx);
         } else if flatpak {
             let picker = self.render_flatpak_section(window, cx);
+            form = form.child(field().label_indent(false).child(picker));
+        } else if ms_store {
+            let picker = self.render_ms_store_section(window, cx);
             form = form.child(field().label_indent(false).child(picker));
         } else if !browser {
             let exec_block = self.render_executable_field(windows, active_fg, c, window, cx);

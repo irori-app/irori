@@ -62,6 +62,20 @@ pub(super) struct FlatpakPickerState {
     pub(super) _load_task: Option<Task<()>>,
 }
 
+pub(super) fn selected_from_existing(
+    existing: &irori_ui::store_ports::sideload::SideloadApp,
+) -> Option<InstalledFlatpak> {
+    let app_id = existing.flatpak_id.as_ref()?;
+    Some(InstalledFlatpak {
+        app_id: app_id.clone(),
+        name: existing.title.clone(),
+        version: String::new(),
+        origin: String::new(),
+        icon_path: existing.icon_art.as_deref().map(std::path::PathBuf::from),
+        is_game: true,
+    })
+}
+
 /// Filter installed Flatpaks case-insensitively by display name, app ID, or origin.
 pub(super) fn filter_apps<'a>(
     apps: &'a [InstalledFlatpak],
@@ -139,6 +153,7 @@ fn app_icon_thumb(app: &InstalledFlatpak, window: &Window, cx: &mut gpui_kit::Ap
 impl SideloadDialog {
     pub(super) fn enter_flatpak_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.s.flatpak_mode {
+            self.leave_ms_store_mode();
             self.s.flatpak_mode = true;
             self.s.emulated = false;
             self.s.rom_auto_switched = None;

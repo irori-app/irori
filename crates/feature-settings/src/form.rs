@@ -287,6 +287,10 @@ impl SettingsForm {
         let is_flatpak_game = target_game
             .as_ref()
             .is_some_and(|g| g.flatpak_app_id.is_some());
+        let is_ms_store_game = target_game
+            .as_ref()
+            .is_some_and(|g| g.ms_store_aumid.is_some());
+        let is_packaged_sideload = is_flatpak_game || is_ms_store_game;
         let is_trackable_sideload = matches!(&target, FormTarget::Game(id) if id.runner == Runner::Sideload)
             && target_game.as_ref().is_none_or(|g| g.browser_url.is_none());
         let fields: Vec<&'static FieldSpec> = registry::FIELDS
@@ -299,8 +303,10 @@ impl SettingsForm {
                     f.applies_to_game(true)
                         && ((!f.path.starts_with("iroriSandbox.")
                             && f.path != "panel.windows-sandbox")
-                            || (!is_flatpak_game && irori_runtime::sandbox::applies_to(id.runner)))
-                        && (!is_flatpak_game || f.path != "targetExe")
+                            || (!is_packaged_sideload
+                                && irori_runtime::sandbox::applies_to(id.runner)))
+                        && (!is_packaged_sideload || f.path != "targetExe")
+                        && (!is_ms_store_game || f.path != "launcherArgs")
                         && (f.path != "iroriWorkingDir" || is_flatpak_game)
                         && (!matches!(
                             f.path,

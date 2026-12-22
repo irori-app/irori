@@ -194,7 +194,7 @@ impl Backend {
         app: &irori_core::AppSettings,
         sandbox_override: Option<irori_core::SandboxSettings>,
     ) -> irori_core::SandboxSettings {
-        if game.flatpak_app_id.is_some() {
+        if game.flatpak_app_id.is_some() || game.ms_store_aumid.is_some() {
             return irori_core::SandboxSettings::default();
         }
         launch_sandbox(

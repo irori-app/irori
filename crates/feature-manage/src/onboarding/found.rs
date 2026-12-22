@@ -27,8 +27,9 @@ use irori_ui::{Route, models, navigate};
 use super::launchers::{self, Imports, Launcher};
 use super::outline_pill;
 use super::source_cards::{
-    EmulationCardIds, SteamCardIds, StoreChipIds, pack_grid_rows, render_emulation_card,
-    render_launcher_card, render_steam_local_card, render_store_chip, section_heading,
+    EmulationCardIds, SteamCardIds, StoreChipIds, XboxLocalCardIds, pack_grid_rows,
+    render_emulation_card, render_launcher_card, render_steam_local_card, render_store_chip,
+    render_xbox_local_card, section_heading,
 };
 use super::source_state::{
     LocalSourceId, OnboardingSourcesModel, local_grid_cols, store_grid_cols,
@@ -46,6 +47,11 @@ const FOUND_STEAM_IDS: SteamCardIds = SteamCardIds {
     card: "found-steam",
     connect: "found-steam-connect",
     client: "found-steam-client",
+};
+
+const FOUND_XBOX_IDS: XboxLocalCardIds = XboxLocalCardIds {
+    card: "found-xbox",
+    enable: "found-xbox-enable",
 };
 
 const FOUND_EMULATION_IDS: EmulationCardIds = EmulationCardIds {
@@ -189,7 +195,7 @@ impl FoundSourcesView {
 
     fn render_pc_launchers(&self, cx: &App) -> AnyElement {
         let c = UiColors::of(cx);
-        let buttons: Vec<AnyElement> = irori_ui::store_ports::launchers::LauncherKind::ALL
+        let mut buttons: Vec<AnyElement> = irori_ui::store_ports::launchers::LauncherKind::ALL
             .into_iter()
             .map(|kind| {
                 let icon = StoreLogo::of_launcher(kind.id())
@@ -207,6 +213,21 @@ impl FoundSourcesView {
                     .into_any_element()
             })
             .collect();
+        if !cfg!(target_os = "linux") && crate::launchers::launchers_store(cx).is_some() {
+            buttons.push(
+                outline_pill(
+                    "found-launcher-xbox",
+                    irori_ui::store_ports::launchers::XBOX_APP.into(),
+                )
+                .debug_selector(|| "found-launcher-xbox".into())
+                .icon(crate::accounts::store_icon(Runner::Xbox))
+                .on_click(|_, _, cx| {
+                    crate::stores::request_store_xbox_app(cx);
+                    navigate(Route::Stores, cx);
+                })
+                .into_any_element(),
+            );
+        }
         h_flex()
             .id("found-pc-launchers")
             .debug_selector(|| "found-pc-launchers".into())
@@ -241,7 +262,14 @@ impl Render for FoundSourcesView {
         let local_cols = local_grid_cols(avail_w_rems);
         let store_cols = store_grid_cols(avail_w_rems);
 
-        let model = OnboardingSourcesModel::build(&self.launchers, &self.stores);
+        let xbox_status = crate::launchers::launchers_store(cx).map(|s| s.xbox_status());
+        let third_party_launchers = models(cx).settings.read(cx).app.third_party_launchers;
+        let model = OnboardingSourcesModel::build_with_xbox(
+            &self.launchers,
+            &self.stores,
+            xbox_status,
+            third_party_launchers,
+        );
 
         let mut local_cards: Vec<AnyElement> = self
             .launchers
@@ -278,6 +306,18 @@ impl Render for FoundSourcesView {
                 reading_steam,
                 model.primary_local == LocalSourceId::Steam,
                 &FOUND_STEAM_IDS,
+                cx,
+            ));
+        }
+
+        if model.show_xbox_local
+            && let Some(status) = xbox_status
+        {
+            local_cards.push(render_xbox_local_card(
+                status,
+                third_party_launchers,
+                model.primary_local == LocalSourceId::XboxApp,
+                &FOUND_XBOX_IDS,
                 cx,
             ));
         }

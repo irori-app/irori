@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Медиа и превью",
   "manage.setup.media.paused": "Пауза во время игры",
   "manage.setup.media.progress": "Загрузка медиа ({done}/{total})",
-  "manage.setup.media.stop": "Остановить"
+  "manage.setup.media.stop": "Остановить",
+  "manage.launchers.xbox.detected_hidden_one": "На этом компьютере найдена 1 установленная игра. Включите, чтобы показать её в библиотеке.",
+  "manage.launchers.xbox.detected_hidden_other": "На этом компьютере найдено {count} установленных игр. Включите, чтобы показать их в библиотеке.",
+  "manage.launchers.xbox.show_in_library": "Показывать в библиотеке",
+  "manage.launchers.xbox.show_in_library_help": "Отображать в библиотеке игры, установленные через приложение Xbox и Microsoft Store.",
+  "manage.onboarding.sources.show_games": "Показать игры",
+  "manage.onboarding.sources.xbox_games_one": "Найдена 1 игра на этом компьютере",
+  "manage.onboarding.sources.xbox_games_other": "Найдено {count} игр на этом компьютере"
 }

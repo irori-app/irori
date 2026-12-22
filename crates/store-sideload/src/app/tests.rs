@@ -314,6 +314,52 @@ fn normalizes_flatpak_apps_and_session_tracking() {
 }
 
 #[test]
+fn normalizes_ms_store_apps_and_roundtrips_through_game_info() {
+    let dir = absolute("/games/Minecraft");
+    let app = SideloadApp {
+        title: " Minecraft ".into(),
+        platform: SideloadPlatform::Windows,
+        ms_store_aumid: Some(" Microsoft.MinecraftUWP_8wekyb3d8bbwe!App ".into()),
+        install_folder: Some(dir.into()),
+        executable: Some(PathBuf::from("Minecraft.Windows.exe")),
+        launcher_args: "--ignored".into(),
+        track: SessionTrack::Process {
+            query: "Minecraft.Windows".into(),
+        },
+        ..Default::default()
+    }
+    .normalized()
+    .unwrap();
+    assert_eq!(
+        app.ms_store_aumid.as_deref(),
+        Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
+    );
+    assert!(app.launcher_args.is_empty());
+    assert!(app.presence_path().is_none());
+
+    let stored = StoredApp {
+        app_name: "ms-mc".into(),
+        prefix_name: None,
+        app: app.clone(),
+    };
+    let (info, extras) = stored.clone().into_game_info_and_extras(true);
+    assert_eq!(
+        info.ms_store_aumid.as_deref(),
+        Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")
+    );
+    let back = StoredApp::from_game_info(&info, extras.as_ref());
+    assert_eq!(back, stored);
+
+    let mut invalid_aumid = app.clone();
+    invalid_aumid.ms_store_aumid = Some("bad aumid!App".into());
+    assert!(invalid_aumid.normalized().is_err());
+
+    let mut wrong_platform = app;
+    wrong_platform.platform = SideloadPlatform::Linux;
+    assert!(wrong_platform.normalized().is_err());
+}
+
+#[test]
 fn stored_app_roundtrips_through_game_info_and_extras() {
     let cases = vec![
         StoredApp {

@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "メディアとプレビュー",
   "manage.setup.media.paused": "プレイ中は一時停止",
   "manage.setup.media.progress": "メディアをダウンロード中 ({done}/{total})",
-  "manage.setup.media.stop": "停止"
+  "manage.setup.media.stop": "停止",
+  "manage.launchers.xbox.detected_hidden_one": "このコンピューターに 1 本のインストール済みゲームが見つかりました。オンにしてライブラリに表示します。",
+  "manage.launchers.xbox.detected_hidden_other": "このコンピューターに {count} 本のインストール済みゲームが見つかりました。オンにしてライブラリに表示します。",
+  "manage.launchers.xbox.show_in_library": "ライブラリに表示",
+  "manage.launchers.xbox.show_in_library_help": "Xbox アプリおよび Microsoft Store でインストールしたゲームをライブラリに表示します。",
+  "manage.onboarding.sources.show_games": "ゲームを表示",
+  "manage.onboarding.sources.xbox_games_one": "このコンピューターで 1 本のゲームを検出",
+  "manage.onboarding.sources.xbox_games_other": "このコンピューターで {count} 本のゲームを検出"
 }

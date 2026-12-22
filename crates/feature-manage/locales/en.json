@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Media & previews",
   "manage.setup.media.paused": "Paused while playing",
   "manage.setup.media.progress": "Downloading media ({done}/{total})",
-  "manage.setup.media.stop": "Stop"
+  "manage.setup.media.stop": "Stop",
+  "manage.launchers.xbox.detected_hidden_one": "1 installed game found on this computer. Turn on to show it in your library.",
+  "manage.launchers.xbox.detected_hidden_other": "{count} installed games found on this computer. Turn on to show them in your library.",
+  "manage.launchers.xbox.show_in_library": "Show in library",
+  "manage.launchers.xbox.show_in_library_help": "List games installed by the Xbox app and Microsoft Store in your library.",
+  "manage.onboarding.sources.show_games": "Show games",
+  "manage.onboarding.sources.xbox_games_one": "1 game found on this computer",
+  "manage.onboarding.sources.xbox_games_other": "{count} games found on this computer"
 }

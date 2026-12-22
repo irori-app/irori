@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Multimedia i podglądy",
   "manage.setup.media.paused": "Wstrzymano podczas gry",
   "manage.setup.media.progress": "Pobieranie multimediów ({done}/{total})",
-  "manage.setup.media.stop": "Zatrzymaj"
+  "manage.setup.media.stop": "Zatrzymaj",
+  "manage.launchers.xbox.detected_hidden_one": "Znaleziono 1 zainstalowaną grę na tym komputerze. Włącz, aby pokazać ją w bibliotece.",
+  "manage.launchers.xbox.detected_hidden_other": "Znaleziono {count} zainstalowanych gier na tym komputerze. Włącz, aby pokazać je w bibliotece.",
+  "manage.launchers.xbox.show_in_library": "Pokaż w bibliotece",
+  "manage.launchers.xbox.show_in_library_help": "Wyświetlaj w bibliotece gry zainstalowane przez aplikację Xbox i Microsoft Store.",
+  "manage.onboarding.sources.show_games": "Pokaż gry",
+  "manage.onboarding.sources.xbox_games_one": "Znaleziono 1 grę na tym komputerze",
+  "manage.onboarding.sources.xbox_games_other": "Znaleziono {count} gier na tym komputerze"
 }

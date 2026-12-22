@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "Videoclipuri, grafică și informații despre jocuri prin ScreenScraper.",
   "library.scrape.username": "Nume de utilizator",
   "library.scrape.videos": "Videoclipuri",
-  "library.sideload.remote_path_hint": "Pe celălalt computer: {path}"
+  "library.sideload.remote_path_hint": "Pe celălalt computer: {path}",
+  "library.sideload.hint.choose_ms_store": "Alege o aplicație Microsoft Store pentru a continua",
+  "library.sideload.ms_store.empty": "Nu s-au găsit aplicații Microsoft Store.",
+  "library.sideload.ms_store.loading": "Se încarcă aplicațiile Microsoft Store…",
+  "library.sideload.ms_store.no_match": "Nicio aplicație Microsoft Store instalată nu corespunde căutării.",
+  "library.sideload.ms_store.search": "Caută aplicații Microsoft Store…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }

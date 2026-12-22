@@ -80,6 +80,7 @@ fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
         launch_link: a.launch_link,
         command: a.command,
         flatpak_id: a.flatpak_id,
+        ms_store_aumid: a.ms_store_aumid,
         track: from_track(a.track),
         remote_path_hint: a.remote_path_hint,
     }
@@ -105,6 +106,7 @@ fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
         launch_link: a.launch_link,
         command: a.command,
         flatpak_id: a.flatpak_id,
+        ms_store_aumid: a.ms_store_aumid,
         track: to_track(a.track),
         remote_path_hint: a.remote_path_hint,
     }

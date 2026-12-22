@@ -395,6 +395,8 @@ impl SideloadDialog {
             cnt(&[&self.user_agent]) + usize::from(self.fullscreen)
         } else if self.s.flatpak_mode {
             cnt(&[&self.arguments, &self.env_vars, &self.working_dir]) + track_active
+        } else if self.s.ms_store_mode {
+            track_active
         } else {
             cnt(&[&self.arguments, &self.env_vars, &self.install_folder])
                 + usize::from(self.is_native() && !text(&self.command, cx).is_empty())
@@ -417,6 +419,18 @@ impl SideloadDialog {
         if self.s.flatpak_mode {
             if self.s.flatpak.selected.is_none() {
                 return (t("library.sideload.hint.choose_flatpak"), false);
+            }
+            if text(&self.title, cx).is_empty() {
+                return (t("library.sideload.hint.enter_title"), false);
+            }
+            if let Some(err) = self.track_readiness_error(cx) {
+                return (err, false);
+            }
+            return (t("library.sideload.hint.ready"), true);
+        }
+        if self.s.ms_store_mode {
+            if self.s.ms_store.selected.is_none() {
+                return (t("library.sideload.hint.choose_ms_store"), false);
             }
             if text(&self.title, cx).is_empty() {
                 return (t("library.sideload.hint.enter_title"), false);
@@ -590,6 +604,12 @@ impl SideloadDialog {
                         Input::new(&self.user_agent),
                     ))
                     .child(field().label_indent(false).child(fs));
+            } else if self.s.ms_store_mode {
+                form = form.child(form_field(
+                    t("library.sideload.field.track"),
+                    None,
+                    self.render_track_control(window, cx),
+                ));
             } else {
                 let env_ctrl = div()
                     .id("sideload-env-vars")

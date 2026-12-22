@@ -109,6 +109,19 @@ pub(crate) fn assemble(
     }
 }
 
+fn ms_store_preview(aumid: &str) -> HowItStarts {
+    HowItStarts {
+        command: vec![
+            "rundll32.exe".into(),
+            "shell32.dll,ShellExec_RunDLL".into(),
+            format!("shell:AppsFolder\\{aumid}"),
+        ],
+        without_wine: true,
+        handed_over: true,
+        ..Default::default()
+    }
+}
+
 fn flatpak_preview_command(
     flatpak_id: &str,
     working_dir: &str,
@@ -155,6 +168,9 @@ impl Backend {
                 handed_over: true,
                 ..Default::default()
             });
+        }
+        if let Some(aumid) = game.ms_store_aumid.as_deref() {
+            return Ok(ms_store_preview(aumid));
         }
         let platform = game
             .installed_platform()
@@ -317,6 +333,21 @@ mod tests {
                 "--cwd=/tmp/builder-cwd",
                 "org.flatpak.Builder",
                 "--version",
+            ]
+        );
+    }
+
+    #[test]
+    fn ms_store_preview_formats_shell_apps_folder_uri() {
+        let how = ms_store_preview("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App");
+        assert!(how.without_wine);
+        assert!(how.handed_over);
+        assert_eq!(
+            how.command,
+            vec![
+                "rundll32.exe",
+                "shell32.dll,ShellExec_RunDLL",
+                r"shell:AppsFolder\Microsoft.MinecraftUWP_8wekyb3d8bbwe!App",
             ]
         );
     }

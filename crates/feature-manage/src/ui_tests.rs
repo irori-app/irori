@@ -2070,7 +2070,9 @@ fn launcher_detail_shows_editable_prefix_with_browse_and_reset(cx: &mut TestAppC
             cx.new(|cx| {
                 let mut section = crate::launchers::LaunchersSection::new(window, cx);
                 section.set_focused(
-                    Some(irori_ui::store_ports::launchers::LauncherKind::BattleNet),
+                    Some(crate::launchers::LauncherFocus::Launcher(
+                        irori_ui::store_ports::launchers::LauncherKind::BattleNet,
+                    )),
                     cx,
                 );
                 section

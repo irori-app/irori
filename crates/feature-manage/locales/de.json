@@ -2079,5 +2079,12 @@
   "manage.setup.media.heading": "Medien & Vorschauen",
   "manage.setup.media.paused": "Beim Spielen pausiert",
   "manage.setup.media.progress": "Medien werden geladen ({done}/{total})",
-  "manage.setup.media.stop": "Stoppen"
+  "manage.setup.media.stop": "Stoppen",
+  "manage.launchers.xbox.detected_hidden_one": "1 installiertes Spiel auf diesem Computer gefunden. Aktivieren, um es anzuzeigen.",
+  "manage.launchers.xbox.detected_hidden_other": "{count} installierte Spiele auf diesem Computer gefunden. Aktivieren, um sie anzuzeigen.",
+  "manage.launchers.xbox.show_in_library": "In Bibliothek anzeigen",
+  "manage.launchers.xbox.show_in_library_help": "Spiele aus der Xbox-App und dem Microsoft Store in deiner Bibliothek auflisten.",
+  "manage.onboarding.sources.show_games": "Spiele anzeigen",
+  "manage.onboarding.sources.xbox_games_one": "1 Spiel auf diesem Computer gefunden",
+  "manage.onboarding.sources.xbox_games_other": "{count} Spiele auf diesem Computer gefunden"
 }

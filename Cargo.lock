@@ -6306,6 +6306,7 @@ dependencies = [
  "async-trait",
  "dirs 6.0.0",
  "irori-core",
+ "irori-launchers-data",
  "parking_lot",
  "serde",
  "serde_json",

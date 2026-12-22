@@ -1635,5 +1635,11 @@
   "library.scrape.tooltip": "透過 ScreenScraper 取得影片、美術與遊戲資訊。",
   "library.scrape.username": "使用者名稱",
   "library.scrape.videos": "影片",
-  "library.sideload.remote_path_hint": "其他電腦：{path}"
+  "library.sideload.remote_path_hint": "其他電腦：{path}",
+  "library.sideload.hint.choose_ms_store": "選擇一個 Microsoft Store 應用程式以繼續",
+  "library.sideload.ms_store.empty": "找不到 Microsoft Store 應用程式。",
+  "library.sideload.ms_store.loading": "正在載入 Microsoft Store 應用程式…",
+  "library.sideload.ms_store.no_match": "沒有符合搜尋條件的已安裝 Microsoft Store 應用程式。",
+  "library.sideload.ms_store.search": "搜尋 Microsoft Store 應用程式…",
+  "library.sideload.platform.ms_store": "Microsoft Store"
 }
