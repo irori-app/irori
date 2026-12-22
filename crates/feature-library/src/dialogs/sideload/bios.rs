@@ -377,7 +377,7 @@ impl SideloadDialog {
                     .push(w, cx);
                     cx.notify();
                 }
-                Err(e) => crate::notify_error(
+                Err(e) => irori_ui::toast::notify_error(
                     t_args(
                         "library.sideload.emulator_exe_register_failed",
                         &[("engine", &engine_name)],

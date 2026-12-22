@@ -205,7 +205,7 @@ impl InstallSheet {
                 this.submitting = false;
                 match result {
                     Ok(()) => w.close_dialog(cx),
-                    Err(e) => notify_error(w, cx, t("game.install.start_failed"), &e),
+                    Err(e) => notify_error(t("game.install.start_failed"), &e, w, cx),
                 }
                 cx.notify();
             });

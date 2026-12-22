@@ -16,7 +16,7 @@ use irori_ui::components::{PillTone, SectionTitle, pill_div};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, panel};
 use irori_ui::surface::{hairline_strong, surface_inset};
-use irori_ui::{Route, backend, navigate, play_status};
+use irori_ui::{backend, play_status};
 
 use super::backlog::{Backlog, Mark, Verdict};
 use super::hero::{
@@ -390,18 +390,7 @@ fn verdict_style(verdict: Verdict, cx: &App) -> (IconName, &'static str, Hsla) {
 }
 
 fn show_in_library(status: EffectiveStatus, cx: &mut App) {
-    if let Some(filters) = crate::filters_panel::active_filters(cx) {
-        filters.update(cx, |m, cx| {
-            m.update(
-                |f| {
-                    f.clear_all();
-                    f.statuses = [status].into();
-                },
-                cx,
-            )
-        });
-    }
-    navigate(Route::Library, cx);
+    irori_ui::hooks::open_library_with_status(status, cx);
 }
 
 fn year_fraction(day: NaiveDate) -> f32 {

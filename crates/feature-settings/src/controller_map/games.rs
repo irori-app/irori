@@ -34,8 +34,7 @@ use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 
 use crate::widgets::{
-    CAPSULE_RADIUS, capsule_input_shell, label_with_tooltip, neutral_pill_tag, plain_tooltip,
-    semantic_pill_tag,
+    CAPSULE_RADIUS, capsule_input_shell, label_with_tooltip, neutral_pill_tag, semantic_pill_tag,
 };
 
 use super::{
@@ -130,7 +129,7 @@ impl ButtonMapPanel {
             return div()
                 .id("controller-profile-scope-pill")
                 .debug_selector(|| "controller-profile-scope-pill".into())
-                .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
                 .child(neutral_pill_tag(
                     t("settings.controller_map.games.scope_global_pill"),
                     cx,
@@ -191,7 +190,7 @@ impl ButtonMapPanel {
             let tip = t("settings.controller_map.games.windows_sdl_note");
             div()
                 .id("ctrl-games-windows-sdl")
-                .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
                 .child(neutral_pill_tag(
                     t("settings.controller_map.games.windows_sdl_badge"),
                     cx,
@@ -661,7 +660,7 @@ impl ButtonMapPanel {
             .font_family(mono)
             .text_color(c.fg)
             .truncate()
-            .tooltip(move |w, cx| plain_tooltip(full_tip.clone(), w, cx))
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(full_tip.clone(), w, cx))
             .child(snippet);
 
         let how_to = btn_ic(

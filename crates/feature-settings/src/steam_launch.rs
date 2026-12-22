@@ -34,7 +34,7 @@ use crate::steam_launch_bar::{
     compose_for_ui_with_extras, feature_badge_label, flush_sidecars, save_to_steam_with_callback,
 };
 use crate::user_actions::make_input;
-use crate::widgets::{capsule_input_shell, muted, plain_tooltip};
+use crate::widgets::{capsule_input_shell, muted};
 
 #[derive(Debug, Clone)]
 pub(crate) struct SteamLaunchSaved(pub(crate) Option<String>);
@@ -271,7 +271,7 @@ impl Render for SteamLaunchPanel {
                                         .id("steam-launch-brand")
                                         .flex_shrink_0()
                                         .tooltip(move |w, cx| {
-                                            plain_tooltip(help_tip.clone(), w, cx)
+                                            irori_ui::tooltip::plain(help_tip.clone(), w, cx)
                                         })
                                         .child(StoreLogo::Steam.icon().small().text_color(c.muted)),
                                 )

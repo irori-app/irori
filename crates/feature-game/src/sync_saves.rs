@@ -55,7 +55,7 @@ pub fn sync_saves_now(id: &GameId, window: &mut Window, cx: &mut App) {
                     );
                     open_cloud_saves_sheet(id.clone(), window, cx);
                 }
-                Err(e) => notify_error(window, cx, t("game.saves.sync_failed"), &e),
+                Err(e) => notify_error(t("game.saves.sync_failed"), &e, window, cx),
             });
         })
         .detach();

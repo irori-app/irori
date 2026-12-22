@@ -16,8 +16,9 @@ use irori_ui::UiColors;
 use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::tooltip::plain;
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel, plain_tooltip};
+use crate::widgets::{CAPSULE_RADIUS, group_panel};
 
 use super::{BusyOp, HexPatchesPanel, has_restorable_backup};
 
@@ -171,7 +172,7 @@ impl HexPatchesPanel {
                                                 ))
                                                 .flex_shrink_0()
                                                 .tooltip(move |window, cx| {
-                                                    plain_tooltip(sha_tip.clone(), window, cx)
+                                                    plain(sha_tip.clone(), window, cx)
                                                 })
                                                 .child(
                                                     Icon::new(if is_ext {

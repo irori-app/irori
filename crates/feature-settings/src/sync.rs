@@ -31,7 +31,7 @@ use irori_ui::save_backups::LudusaviPanel;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
-use crate::widgets::{ConfirmDialogSpec, info_tip_icon, open_confirm_dialog};
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 /// Events emitted from [`SyncPanel`] to its parent [`crate::backup::BackupPanel`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -726,7 +726,7 @@ pub(super) fn section_header(
                 .gap_1()
                 .items_center()
                 .child(irori_ui::style::caption(title, cx))
-                .child(info_tip_icon(tip_id, tip, cx)),
+                .child(irori_ui::tooltip::info_tip(tip_id, tip, cx)),
         )
         .child(action)
 }
@@ -777,7 +777,7 @@ impl Render for SyncPanel {
                     .gap_1()
                     .items_center()
                     .child(irori_ui::style::caption(t("settings.sync.title"), cx))
-                    .child(info_tip_icon(
+                    .child(irori_ui::tooltip::info_tip(
                         "sync-overview-desc",
                         t("settings.sync.description"),
                         cx,

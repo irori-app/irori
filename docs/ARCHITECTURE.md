@@ -57,9 +57,10 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` adapter (`Runner::Psn`: NPSSO sign-in, played games, playtime, play counts) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
 | `crates/services` | `irori-services` | `#![forbid(unsafe_code)]` `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, delegating OS FFI to `irori-platform`/`irori-rtss`/`irori-windows-sandbox` |
-| `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (12 controls/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
-| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, and domain components (re-exports `irori-ui-kit`) |
-| `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, stats, Year in Review, sideload and Lutris dialogs |
+| `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, `format`, `toast`, and domain components (re-exports `irori-ui-kit`) |
+| `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, sideload and Lutris dialogs |
+| `crates/feature-stats` | `irori-stats` | Optional Activity hub (`StatsView`), playtime analytics, backlog goals, memories, and Year in Review (`YearReviewView`) |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
 | `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
 | `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Split Studio MangoHud (`hud/panel.rs`), OptiScaler/ReShade, Controller Hub (`controller_map.rs`), Storage, Logs |
@@ -161,6 +162,7 @@ flowchart TD
         UiKit["irori-ui-kit (crates/ui-kit)"]
         Ui["irori-ui (crates/ui)"]
         FeatLib["irori-library (crates/feature-library)"]
+        FeatStats["irori-stats (crates/feature-stats)"]
         FeatGame["irori-game (crates/feature-game)"]
         FeatManage["irori-manage (crates/feature-manage)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
@@ -221,16 +223,19 @@ flowchart TD
     Gamepad --> Ui
 
     Ui -- "models + focus_zones + hooks" --> FeatLib
+    Ui -- "models + focus_zones + hooks" --> FeatStats
     Ui -- "models + focus_zones + hooks" --> FeatGame
     Ui -- "models + focus_zones + hooks" --> FeatManage
     Ui -- "models + focus_zones + hooks" --> FeatBp
     Ui -- "models + focus_zones + hooks" --> FeatSettings
     Core --> FeatLib
+    Core --> FeatStats
     Core --> FeatGame
     Core --> FeatManage
     Core --> FeatBp
     Core --> FeatSettings
     Services --> FeatLib
+    Services --> FeatStats
     Services --> FeatGame
     Services --> FeatManage
     Services --> FeatBp
@@ -239,6 +244,7 @@ flowchart TD
     Domain --> FeatGame
     Domain --> FeatManage
     Domain --> FeatSettings
+    Engines --> FeatStats
     Engines --> FeatBp
 
     Core --> AppBin
@@ -248,6 +254,7 @@ flowchart TD
     Extras --> AppBin
     Ui --> AppBin
     FeatLib --> AppBin
+    FeatStats --> AppBin
     FeatGame --> AppBin
     FeatManage --> AppBin
     FeatBp --> AppBin

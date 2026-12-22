@@ -581,7 +581,12 @@ impl EditGameDialog {
                     Ok(png) => png.to_string_lossy().into_owned(),
                     Err(e) => {
                         this.update_in(cx, |_, window, cx| {
-                            crate::notify_error(t("library.edit.select_image"), &e, window, cx);
+                            irori_ui::toast::notify_error(
+                                t("library.edit.select_image"),
+                                &e,
+                                window,
+                                cx,
+                            );
                         })
                         .ok();
                         return;

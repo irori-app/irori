@@ -5184,6 +5184,7 @@ dependencies = [
  "irori-settings",
  "irori-sideload",
  "irori-sign-in",
+ "irori-stats",
  "irori-steam",
  "irori-ui",
  "irori-xbox",
@@ -5782,7 +5783,6 @@ name = "irori-library"
 version = "1.6.8"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
  "futures",
@@ -5799,7 +5799,6 @@ dependencies = [
  "irori-ui",
  "parking_lot",
  "regex",
- "resvg 0.46.0",
  "serde",
  "serde_json",
  "tracing",
@@ -6333,6 +6332,24 @@ dependencies = [
  "webkit2gtk",
  "winresource",
  "wry",
+]
+
+[[package]]
+name = "irori-stats"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-engines",
+ "irori-services",
+ "irori-ui",
+ "parking_lot",
+ "resvg 0.46.0",
 ]
 
 [[package]]

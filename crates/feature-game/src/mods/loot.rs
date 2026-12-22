@@ -69,11 +69,11 @@ impl ModsPanel {
                 this.sorting = false;
                 match result {
                     Ok(count) => notify_success(
+                        t_args("game.mods.loot_sorted", &[("count", &count.to_string())]),
                         w,
                         cx,
-                        t_args("game.mods.loot_sorted", &[("count", &count.to_string())]),
                     ),
-                    Err(e) => notify_error(w, cx, t("game.mods.change_failed"), &e),
+                    Err(e) => notify_error(t("game.mods.change_failed"), &e, w, cx),
                 }
                 this.reload(w, cx);
             })

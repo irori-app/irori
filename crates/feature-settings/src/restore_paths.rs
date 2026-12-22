@@ -17,7 +17,7 @@ use irori_ui::theme::UiColors;
 
 use crate::backup::BackupPanel;
 use crate::launch_programs::CapsuleBtnExt as _;
-use crate::widgets::{muted, plain_tooltip};
+use crate::widgets::muted;
 
 fn compact_path(path: &str) -> String {
     let parts: Vec<&str> = path
@@ -155,7 +155,7 @@ fn moved_row(
                 .truncate()
                 .text_xs()
                 .text_color(c.muted)
-                .tooltip(move |w, cx| plain_tooltip(full.clone(), w, cx))
+                .tooltip(move |w, cx| irori_ui::tooltip::plain(full.clone(), w, cx))
                 .child(short),
         )
         .when_some(user, |this, ix| {
@@ -250,7 +250,7 @@ fn missing_row(
                 .id(("restore-missing-path", ix))
                 .flex_1()
                 .min_w_0()
-                .tooltip(move |w, cx| plain_tooltip(full.clone(), w, cx))
+                .tooltip(move |w, cx| irori_ui::tooltip::plain(full.clone(), w, cx))
                 .child(div().text_sm().truncate().child(path_label(check)))
                 .child(div().text_xs().truncate().text_color(c.muted).child(short)),
         )

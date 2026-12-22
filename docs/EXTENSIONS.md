@@ -161,7 +161,7 @@ Permission enforcement rules:
 
 ### 3.3 Extension Points on Decoupled Boundaries
 
-Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
+Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
 
 #### Data Hooks
 

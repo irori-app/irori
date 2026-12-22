@@ -9,9 +9,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, rems, transparent_black,
+    AnyElement, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    rems, transparent_black,
 };
 use irori_ui::components::{
     ConfirmModalSpec, DisclosureRow, PairedSettingRow, PillTone, SettingRow, open_confirm_modal,
@@ -52,11 +52,6 @@ pub(crate) struct RowState {
     pub stacked: bool,
 }
 
-/// Wrapped plain-language tooltip built lazily on hover.
-pub(crate) fn plain_tooltip(text: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
-    irori_ui::tooltip::plain(text, window, cx)
-}
-
 /// Wrapped label with an optional focusable `(i)` tooltip cluster shared by
 /// `field_row`, `paired_field_row`, and custom settings cards.
 pub(crate) fn label_with_tooltip(
@@ -90,16 +85,10 @@ pub(crate) fn label_with_tooltip(
         .min_w_0()
         .gap_1()
         .items_center()
-        .tooltip(move |window, cx| plain_tooltip(hover_tip.clone(), window, cx))
+        .tooltip(move |window, cx| irori_ui::tooltip::plain(hover_tip.clone(), window, cx))
         .child(div().min_w_0().text_sm().font_medium().child(label))
         .child(icon)
         .into_any_element()
-}
-
-/// Standalone focusable `(i)` info icon button with wrapped `plain_tooltip`,
-/// for pairing with uppercase section captions.
-pub(crate) fn info_tip_icon(key: &'static str, tip: SharedString, cx: &App) -> AnyElement {
-    irori_ui::tooltip::info_tip(key, tip, cx)
 }
 
 /// Translucent semantic capsule pill tag (no stark solid fill).
@@ -389,7 +378,7 @@ fn render_nav_button(
             .flex_none()
             .flex()
             .items_center()
-            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .child(Icon::new(IconName::Check).xsmall().text_color(success))
             .into_any_element(),
         NavStatus::WarningIcon(tip) => div()
@@ -397,7 +386,7 @@ fn render_nav_button(
             .flex_none()
             .flex()
             .items_center()
-            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .child(
                 Icon::new(IconName::TriangleAlert)
                     .xsmall()
@@ -648,7 +637,7 @@ fn render_capsule_choice_gated(
                 })
                 .child(opt.label)
                 .when_some(opt.tooltip, |d, tip| {
-                    d.tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                    d.tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
                 })
                 .when(!item_disabled, |d| {
                     d.on_click(move |event, window, cx| on_click(event, window, cx))

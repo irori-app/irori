@@ -273,6 +273,8 @@ fn main() -> Result<()> {
         });
         irori_bigpicture::init(cx);
         irori_library::init(cx);
+        #[cfg(feature = "feature-stats")]
+        irori_stats::init();
         irori_manage::init(cx);
         irori_settings::init(cx);
         irori_game::init(cx);

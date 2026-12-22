@@ -11,9 +11,12 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from check_architecture import (  # noqa: E402
     ALLOCATOR_REL,
+    CRATE_LOC_BASELINE_REL,
+    CRATE_LOC_CEILING,
     FEATURE_STORE_DEPS_BASELINE_REL,
     LARGE_FN_BASELINE_REL,
     LINT_SUPPRESSIONS_BASELINE_REL,
+    SERVICES_API_BASELINE_REL,
     SILENT_DISCARD_BASELINE_REL,
     VIEW_IO_BASELINE_REL,
     check_repo,
@@ -671,6 +674,107 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertEqual(
                 (root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8"),
                 "{invalid json",
+            )
+
+    def test_enforces_crate_loc_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "runtime", "irori-runtime")
+            _write(
+                root / CRATE_LOC_BASELINE_REL,
+                json.dumps({"crates/core": CRATE_LOC_CEILING + 20}, indent=2) + "\n",
+            )
+            _write(
+                root / "crates/core/src/lib.rs",
+                "//! Core.\n" + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 10)),
+            )
+            # Test files must not count towards prod crate LOC.
+            _write(
+                root / "crates/runtime/src/tests.rs",
+                "fn t() {}\n" * (CRATE_LOC_CEILING + 50),
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Growing grandfathered crate and pushing a new crate over ceiling both fail.
+            _write(
+                root / "crates/core/src/lib.rs",
+                "//! Core.\n" + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 25)),
+            )
+            _write(
+                root / "crates/runtime/src/lib.rs",
+                "//! Runtime.\n" + ("pub const Y: usize = 1;\n" * (CRATE_LOC_CEILING + 5)),
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/core: production crate grew to", joined)
+            self.assertIn(f"crates/runtime: production crate is {CRATE_LOC_CEILING + 6} lines (limit {CRATE_LOC_CEILING})", joined)
+
+            # Tighten must not raise core or add runtime, and must drop core once <= ceiling.
+            self.assertEqual(tighten_baselines(root), {})
+            _write(root / "crates/runtime/src/lib.rs", "//! Runtime.\n")
+            _write(
+                root / "crates/core/src/lib.rs",
+                "//! Core.\n" + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 5)),
+            )
+            self.assertEqual(tighten_baselines(root), {CRATE_LOC_BASELINE_REL: 1})
+            self.assertEqual(
+                json.loads((root / CRATE_LOC_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/core": CRATE_LOC_CEILING + 6},
+            )
+
+            _write(root / "crates/core/src/lib.rs", "//! Core.\n")
+            joined = "\n".join(check_repo(root))
+            self.assertIn(f"`crates/core` is now <= {CRATE_LOC_CEILING} lines", joined)
+            self.assertEqual(tighten_baselines(root), {CRATE_LOC_BASELINE_REL: 1})
+            self.assertEqual(
+                json.loads((root / CRATE_LOC_BASELINE_REL).read_text(encoding="utf-8")),
+                {},
+            )
+
+    def test_enforces_services_api_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "services", "irori-services")
+            _write(
+                root / SERVICES_API_BASELINE_REL,
+                json.dumps({"crates/services": 2}, indent=2) + "\n",
+            )
+            _write(
+                root / "crates/services/src/lib.rs",
+                "//! Services.\n"
+                "pub fn one() {}\n"
+                "pub async fn two() {}\n"
+                "pub(crate) fn internal() {}\n"
+                "// pub fn commented_out() {}\n"
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    pub fn test_helper() {}\n"
+                "}\n",
+            )
+            _write(
+                root / "crates/services/src/extra_tests.rs",
+                "pub fn from_test_file() {}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Adding a third pub fn fails.
+            _write(
+                root / "crates/services/src/extra.rs",
+                "pub fn three() {}\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/services: 3 production `pub fn` items exceeds baseline 2", joined)
+            self.assertEqual(tighten_baselines(root), {})
+
+            # Dropping to 1 tightens downward.
+            (root / "crates/services/src/extra.rs").unlink()
+            _write(root / "crates/services/src/lib.rs", "//! Services.\npub fn one() {}\n")
+            self.assertEqual(tighten_baselines(root), {SERVICES_API_BASELINE_REL: 1})
+            self.assertEqual(
+                json.loads((root / SERVICES_API_BASELINE_REL).read_text(encoding="utf-8")),
+                {"crates/services": 1},
             )
 
 

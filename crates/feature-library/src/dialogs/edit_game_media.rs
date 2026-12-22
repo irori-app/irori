@@ -82,7 +82,12 @@ impl EditGameDialog {
             this.update_in(cx, |this, window, cx| {
                 this.installing_ffmpeg = false;
                 if let Err(e) = res {
-                    crate::notify_error(t("library.media.ffmpeg_download"), &e, window, cx);
+                    irori_ui::toast::notify_error(
+                        t("library.media.ffmpeg_download"),
+                        &e,
+                        window,
+                        cx,
+                    );
                 } else {
                     let b = backend(cx);
                     let st_task =

@@ -198,7 +198,7 @@ impl WorkshopPanel {
                                 &[("name", title.as_str())],
                             )
                         };
-                        notify_success(w, cx, msg);
+                        notify_success(msg, w, cx);
                     }
                     Err(e) => {
                         let msg = if subscribe {
@@ -206,7 +206,7 @@ impl WorkshopPanel {
                         } else {
                             t("game.mods.workshop.unsubscribe_failed")
                         };
-                        notify_error(w, cx, msg, &e);
+                        notify_error(msg, &e, w, cx);
                     }
                 }
                 cx.notify();

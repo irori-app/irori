@@ -25,7 +25,6 @@ use irori_ui::i18n::{t, t_args};
 
 use crate::widgets::{
     CAPSULE_RADIUS, capsule_choice, capsule_input_shell, group_panel, label_with_tooltip,
-    plain_tooltip,
 };
 
 use super::render_hero::seg_opt;
@@ -432,7 +431,7 @@ impl ModsQuickPanel {
                             .when(!can_drag, |d| d.opacity(0.4))
                             .when(r.filtered, |d| {
                                 let tip = t("settings.mods_quick.clear_filter_to_reorder");
-                                d.tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                                d.tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
                             })
                             .child(
                                 Icon::new(IconName::GripVertical)
@@ -567,7 +566,7 @@ fn conflict_badge_for(entry: &StoreModEntry, view: &ModsView, cx: &App) -> Optio
                 cx,
             )
             .id(id)
-            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .into_any_element(),
         );
     }
@@ -617,7 +616,7 @@ fn conflict_badge_for(entry: &StoreModEntry, view: &ModsView, cx: &App) -> Optio
     Some(
         pill_div(label, tone, None, false, cx)
             .id(id)
-            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .into_any_element(),
     )
 }

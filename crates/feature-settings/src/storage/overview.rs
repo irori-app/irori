@@ -16,10 +16,10 @@ use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleTab, CapsuleTabs, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, caption, legible, visible_size};
+use irori_ui::tooltip::plain;
 use irori_ui::{Route, models, navigate};
 
 use crate::treemap;
-use crate::widgets::plain_tooltip;
 
 use super::model::*;
 use super::rows::{tile_frame, tile_label, wrap_tile};
@@ -232,7 +232,7 @@ impl StoragePanel {
                                     .text_xs()
                                     .font_medium()
                                     .text_color(primary_fg)
-                                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                                    .tooltip(move |w, cx| plain(tip.clone(), w, cx))
                                     .child(t_args(
                                         "settings.storage.holding_clean_action",
                                         &[("size", &format_bytes(clean_bytes))],
@@ -462,7 +462,7 @@ impl StoragePanel {
                     ))
                     .keyboard_focusable(cx)
                     .cursor_pointer()
-                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                    .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
                     .when_some(art, |d, img| {
                         d.child(
                             img.absolute()
@@ -496,7 +496,7 @@ impl StoragePanel {
                     .border_color(c.hairline)
                     .keyboard_focusable(cx)
                     .cursor_pointer()
-                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                    .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
                     .flex()
                     .flex_col()
                     .items_center()

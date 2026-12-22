@@ -24,8 +24,7 @@ use irori_ui::theme::UiColors;
 
 use super::GameSettingsView;
 use crate::widgets::{
-    CAPSULE_RADIUS, RowState, field_row, group_header, group_panel, muted, plain_tooltip,
-    semantic_pill_tag,
+    CAPSULE_RADIUS, RowState, field_row, group_header, group_panel, muted, semantic_pill_tag,
 };
 
 struct PrefixTileSpec {
@@ -384,7 +383,7 @@ impl GameSettingsView {
                         }))
                 })
                 .when(disabled, |el| el.opacity(0.5))
-                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
                 .child(icon_el)
                 .child(
                     div()

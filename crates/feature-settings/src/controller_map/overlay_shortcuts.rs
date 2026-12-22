@@ -18,7 +18,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 
-use crate::widgets::{CAPSULE_RADIUS, info_tip_icon, neutral_pill_tag};
+use crate::widgets::{CAPSULE_RADIUS, neutral_pill_tag};
 
 use super::{
     capsule_dropdown, card_box, guide_label, menu_choice, render_button_badge, render_text_keycap,
@@ -242,7 +242,7 @@ pub(crate) fn render_volume_indicator_toggle(enabled: bool, cx: &App) -> AnyElem
             t("settings.field.overlay_level_notice.label"),
             UiColors::of(cx).muted,
         ))
-        .child(info_tip_icon(
+        .child(irori_ui::tooltip::info_tip(
             "overlay-vol-osd",
             t("settings.field.overlay_level_notice.help"),
             cx,

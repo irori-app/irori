@@ -19,7 +19,7 @@ use irori_ui::theme::UiColors;
 
 use crate::hud::steam_guide::open_steam_launch_guide_dialog;
 use crate::steam_launch_bar::{compose_for_ui, feature_badge_label, flush_sidecars, save_to_steam};
-use crate::widgets::{muted, plain_tooltip};
+use crate::widgets::muted;
 
 use super::{HudPanel, HudPanelScope};
 
@@ -66,7 +66,7 @@ impl HudPanel {
             cx,
         )
         .id("hud-steam-global-scope")
-        .tooltip(move |w, cx| plain_tooltip(global_note.clone(), w, cx));
+        .tooltip(move |w, cx| irori_ui::tooltip::plain(global_note.clone(), w, cx));
 
         let (snippet_copy, comp_copy) = (snippet.clone(), comp.clone());
         let copy_btn = CapsuleBtn {

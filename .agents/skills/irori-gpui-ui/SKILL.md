@@ -5,7 +5,7 @@ description: GPUI layout, theming, responsive viewports, focus navigation, tacti
 
 # Irori GPUI UI and Localization
 
-Read `crates/ui/src/{state,style,surface,theme,i18n,models,hooks}.rs` and `crates/ui-kit/src/{style,surface,focus_zones,motion,tooltip}.rs`, and verify `gpui-kit = "0.8.0"` signatures in `~/.cargo/registry/src/index.crates.io-*/{gpui-kit-0.8.0,gpui-component-0.8.0,gpui-base-0.8.0,gpui-pre-0.3.9}` before calling any component, trait, or style method. Never invent `gpui-kit` APIs.
+Read `crates/ui/src/{state,style,surface,theme,i18n,models}.rs`, `crates/ui/src/hooks/mod.rs`, and `crates/ui-kit/src/{style,surface,focus_zones,motion,tooltip}.rs`, and verify `gpui-kit = "0.8.0"` signatures in `~/.cargo/registry/src/index.crates.io-*/{gpui-kit-0.8.0,gpui-component-0.8.0,gpui-base-0.8.0,gpui-pre-0.3.9}` before calling any component, trait, or style method. Never invent `gpui-kit` APIs.
 
 ## Theming, Units, and Reusable Primitives
 

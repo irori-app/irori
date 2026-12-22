@@ -23,7 +23,7 @@ use irori_ui::{UiColors, backend};
 
 use crate::widgets::{
     CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row,
-    group_panel, label_with_tooltip, muted, plain_tooltip,
+    group_panel, label_with_tooltip, muted,
 };
 
 use super::{SyncPanel, counted};
@@ -654,7 +654,11 @@ impl SyncPanel {
                                         pill_div(found, PillTone::Success, None, false, cx)
                                             .id("rclone-status-pill")
                                             .tooltip(move |window, cx| {
-                                                plain_tooltip(program.clone(), window, cx)
+                                                irori_ui::tooltip::plain(
+                                                    program.clone(),
+                                                    window,
+                                                    cx,
+                                                )
                                             }),
                                     ),
                             )

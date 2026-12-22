@@ -342,7 +342,7 @@ fn render_rar_hint(command: Option<&'static str>, cx: &App) -> AnyElement {
             .icon(IconName::Copy)
             .on_click(move |_, w, cx| {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(cmd.to_string()));
-                notify_success(w, cx, t("game.mods.command_copied"));
+                notify_success(t("game.mods.command_copied"), w, cx);
             });
         h_flex()
             .gap_2()

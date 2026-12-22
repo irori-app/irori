@@ -47,6 +47,9 @@ FEATURE_STORE_DEPS_BASELINE_REL = ".github/scripts/feature_store_deps_baseline.j
 LARGE_FN_BASELINE_REL = ".github/scripts/large_fn_baseline.json"
 LARGE_FN_CEILING = 200
 SILENT_DISCARD_BASELINE_REL = ".github/scripts/silent_discard_baseline.json"
+CRATE_LOC_BASELINE_REL = ".github/scripts/crate_loc_baseline.json"
+CRATE_LOC_CEILING = 25_000
+SERVICES_API_BASELINE_REL = ".github/scripts/services_api_baseline.json"
 ALLOCATOR_REL = "crates/irori/src/allocator.rs"
 
 LAYER_1_ZERO = frozenset({"crates/core", "crates/secrets"})
@@ -752,6 +755,7 @@ def check_lint_suppression_ratchet(
 
 FN_DECL_RE = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 SILENT_DISCARD_RE = re.compile(r"\blet\s+_\s*=")
+SERVICES_PUB_FN_RE = re.compile(r"^\s*pub\s+(?:async\s+)?fn\s+", re.M)
 MIMALLOC_VERSION_RE = re.compile(r"`libmimalloc-sys`\s+([0-9]+\.[0-9]+\.[0-9]+)")
 
 
@@ -1054,6 +1058,119 @@ def check_silent_discard_ratchet(
             )
 
 
+def _collect_crate_loc(
+    root: Path, excluded: set[str], ceiling: int = CRATE_LOC_CEILING
+) -> dict[str, int]:
+    """Return ``rel_crate -> prod_loc`` for active crates exceeding ``ceiling``."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return {}
+    observed: dict[str, int] = {}
+    for child in sorted(crates_dir.iterdir()):
+        rel_crate = f"crates/{child.name}"
+        src_dir = child / "src"
+        if rel_crate in excluded or not src_dir.is_dir():
+            continue
+        total = 0
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if _is_test_path(rel):
+                continue
+            try:
+                total += len(rs_file.read_text(encoding="utf-8", errors="replace").splitlines())
+            except OSError:
+                continue
+        if total > ceiling:
+            observed[rel_crate] = total
+    return observed
+
+
+def check_crate_loc_ratchet(
+    root: Path, excluded: set[str], problems: list[str]
+) -> None:
+    """Block new crates over ``CRATE_LOC_CEILING`` production lines and growth of grandfathered ones."""
+    baseline_path = root / CRATE_LOC_BASELINE_REL
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        try:
+            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"{CRATE_LOC_BASELINE_REL}: failed to parse JSON ({exc})")
+            return
+        if isinstance(raw, dict):
+            baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_crate_loc(root, excluded)
+    for rel_crate, lines in sorted(observed.items()):
+        limit = baseline.get(rel_crate)
+        if limit is None:
+            problems.append(
+                f"{rel_crate}: production crate is {lines} lines (limit {CRATE_LOC_CEILING}); split into smaller crates"
+            )
+        elif lines > limit:
+            problems.append(
+                f"{rel_crate}: production crate grew to {lines} lines (baseline {limit} in {CRATE_LOC_BASELINE_REL})"
+            )
+
+    for rel_crate, limit in sorted(baseline.items()):
+        if not (root / rel_crate / "src").is_dir():
+            problems.append(
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline"
+            )
+        elif rel_crate not in observed:
+            problems.append(
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` is now <= {CRATE_LOC_CEILING} lines (baseline {limit}); remove it from the baseline"
+            )
+
+
+def _collect_services_api(root: Path) -> dict[str, int]:
+    """Count production ``pub (async )?fn`` items in ``crates/services/src/``."""
+    src_dir = root / "crates" / "services" / "src"
+    if not src_dir.is_dir():
+        return {}
+    total = 0
+    for rs_file in sorted(src_dir.rglob("*.rs")):
+        rel = rs_file.relative_to(root).as_posix()
+        if _is_test_path(rel):
+            continue
+        prod = _prod_source(rs_file)
+        total += len(SERVICES_PUB_FN_RE.findall(prod))
+    return {"crates/services": total} if total > 0 else {}
+
+
+def check_services_api_ratchet(root: Path, problems: list[str]) -> None:
+    """Ratchet the public function surface of ``crates/services/src/`` downward."""
+    baseline_path = root / SERVICES_API_BASELINE_REL
+    if not baseline_path.is_file():
+        return
+    try:
+        raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"{SERVICES_API_BASELINE_REL}: failed to parse JSON ({exc})")
+        return
+    if not isinstance(raw, dict):
+        return
+    baseline = {str(k): int(v) for k, v in raw.items()}
+
+    observed = _collect_services_api(root)
+    for rel_crate, count in sorted(observed.items()):
+        limit = baseline.get(rel_crate, 0)
+        if count > limit:
+            problems.append(
+                f"{rel_crate}: {count} production `pub fn` items exceeds baseline {limit} in {SERVICES_API_BASELINE_REL}; extract or keep helpers crate-private"
+            )
+
+    for rel_crate, limit in sorted(baseline.items()):
+        if not (root / rel_crate / "src").is_dir():
+            problems.append(
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline"
+            )
+        elif observed.get(rel_crate, 0) == 0:
+            problems.append(
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` now has 0 production `pub fn` items (baseline {limit}); remove it from the baseline"
+            )
+
+
 def check_mimalloc_abi_version(root: Path, problems: list[str]) -> None:
     """Ensure ``Cargo.lock``'s ``libmimalloc-sys`` matches the version audited in ``allocator.rs``."""
     alloc_path = root / ALLOCATOR_REL
@@ -1115,6 +1232,8 @@ def check_repo(root: Path) -> list[str]:
     check_feature_store_deps_ratchet(pkgs, deps_map, root, problems)
     check_large_fn_ratchet(root, excluded, problems)
     check_silent_discard_ratchet(root, excluded, problems)
+    check_crate_loc_ratchet(root, excluded, problems)
+    check_services_api_ratchet(root, problems)
     check_mimalloc_abi_version(root, problems)
     return problems
 
@@ -1190,6 +1309,8 @@ def tighten_baselines(root: Path) -> dict[str, int]:
         (LINT_SUPPRESSIONS_BASELINE_REL, _collect_lint_suppressions(root, excluded)),
         (LARGE_FN_BASELINE_REL, _collect_large_fns(root, excluded)),
         (SILENT_DISCARD_BASELINE_REL, _collect_silent_discards(root, excluded)),
+        (CRATE_LOC_BASELINE_REL, _collect_crate_loc(root, excluded)),
+        (SERVICES_API_BASELINE_REL, _collect_services_api(root)),
     )
     for rel, observed in int_ratchets:
         changed = _tighten_int_baseline(root / rel, observed)
@@ -1217,9 +1338,10 @@ def main(argv: list[str]) -> int:
         "--update-baselines",
         action="store_true",
         help=(
-            "Tighten the five check_architecture.py ratchet baselines downward "
-            "(view_io, lint_suppressions, feature_store_deps, large_fn, silent_discard; "
-            "never raises limits, never adds new keys, and does not touch large_rs_baseline.json)."
+            "Tighten the seven check_architecture.py ratchet baselines downward "
+            "(view_io, lint_suppressions, feature_store_deps, large_fn, silent_discard, "
+            "crate_loc, services_api; never raises limits, never adds new keys, and does not "
+            "touch large_rs_baseline.json)."
         ),
     )
     args = parser.parse_args(argv)

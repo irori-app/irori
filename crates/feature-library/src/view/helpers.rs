@@ -229,7 +229,9 @@ pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
                     };
                     window.push_notification(Notification::success(msg), cx);
                 }
-                Err(e) => crate::notify_error(t("library.romm.sync_failed"), &e, window, cx),
+                Err(e) => {
+                    irori_ui::toast::notify_error(t("library.romm.sync_failed"), &e, window, cx)
+                }
             });
         })
         .detach();

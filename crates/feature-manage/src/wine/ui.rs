@@ -31,12 +31,12 @@ use irori_ui::theme::UiColors;
 use irori_ui::wine_installs::OpLive;
 
 use super::WineManagerView;
-#[cfg(test)]
-use crate::common::grid_columns;
 use crate::common::{
     GridSpec, capsule_input, responsive_grid, segmented_pill, segmented_track, tonal_pill_surface,
 };
 use crate::format;
+#[cfg(test)]
+use irori_ui::components::grid_columns;
 
 const CAPSULE_GAP_REM: f32 = 0.5;
 const DEFAULT_CAPSULE_COLUMNS: u16 = 2;

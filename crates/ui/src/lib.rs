@@ -24,6 +24,7 @@ mod engine_problem;
 pub mod exe_picker;
 pub mod file_picker;
 pub mod fix;
+pub mod format;
 pub mod game_log;
 pub mod game_mode;
 pub mod game_window;

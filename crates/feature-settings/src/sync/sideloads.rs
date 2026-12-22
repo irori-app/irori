@@ -21,7 +21,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
 use irori_ui::{Route, UiColors, backend, navigate};
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel, plain_tooltip};
+use crate::widgets::{CAPSULE_RADIUS, group_panel};
 
 use super::{SyncPanel, counted, section_header};
 
@@ -343,7 +343,7 @@ fn render_sideload_row(
                 .text_xs()
                 .font_family(mono.clone())
                 .text_color(c.muted)
-                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
                 .child(hint.clone()),
         );
     }

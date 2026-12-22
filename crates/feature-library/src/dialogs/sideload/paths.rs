@@ -131,7 +131,12 @@ impl SideloadDialog {
                     Ok(png) => path_str(&png),
                     Err(e) => {
                         let _ = this.update_in(cx, |_, w, cx| {
-                            crate::notify_error(t("library.sideload.picker.select"), &e, w, cx);
+                            irori_ui::toast::notify_error(
+                                t("library.sideload.picker.select"),
+                                &e,
+                                w,
+                                cx,
+                            );
                         });
                         return;
                     }

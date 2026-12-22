@@ -497,13 +497,13 @@ impl CloudSavesPanel {
                             this.set_rows(blank, window, cx);
                         }
                         notify_error(
-                            window,
-                            cx,
                             t("game.saves.not_found_title"),
                             &anyhow::anyhow!(t("game.saves.not_found_hint")),
+                            window,
+                            cx,
                         )
                     }
-                    Err(e) => notify_error(window, cx, t("game.saves.detect_failed"), &e),
+                    Err(e) => notify_error(t("game.saves.detect_failed"), &e, window, cx),
                 }
                 cx.notify();
             });
@@ -641,7 +641,7 @@ impl CloudSavesPanel {
                             out.to_string().into()
                         });
                     }
-                    Err(e) => notify_error(window, cx, t("game.saves.sync_failed"), &e),
+                    Err(e) => notify_error(t("game.saves.sync_failed"), &e, window, cx),
                 }
                 cx.notify();
             });

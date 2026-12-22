@@ -18,7 +18,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, max_h_scroll};
 use irori_ui::surface::surface_inset;
 
-use crate::widgets::{CAPSULE_RADIUS, plain_tooltip};
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::{CustomMode, HexPatchesPanel, OffsetPreviewState, ScanState};
 
@@ -64,27 +64,30 @@ impl HexPatchesPanel {
     ) -> Option<AnyElement> {
         let c = UiColors::of(cx);
         match self.custom_mode {
-            CustomMode::FindReplace => match &self.custom_scan {
-                ScanState::Idle => None,
-                ScanState::Scanning => Some(status_note(t("settings.hex.scan.scanning"), c.muted)),
-                ScanState::Failed(err) => Some(status_note(err.clone(), c.danger)),
-                ScanState::Ready(scan) if scan.total_matches == 0 => {
-                    Some(status_note(t("settings.hex.scan.none"), c.muted))
-                }
-                ScanState::Ready(scan) => {
-                    let truncated = scan.total_matches > scan.matches.len();
-                    let rows = scan.matches.iter().enumerate().map(|(ix, m)| {
-                        let off = m.offset;
-                        render_match_row(
-                            m,
-                            rep_pat,
-                            ix > 0,
-                            Some(self.selected_offsets.contains(&off)),
-                            cx.listener(move |this, _, _, cx| this.toggle_offset(off, cx)),
-                            cx,
-                        )
-                    });
-                    Some(
+            CustomMode::FindReplace => {
+                match &self.custom_scan {
+                    ScanState::Idle => None,
+                    ScanState::Scanning => {
+                        Some(status_note(t("settings.hex.scan.scanning"), c.muted))
+                    }
+                    ScanState::Failed(err) => Some(status_note(err.clone(), c.danger)),
+                    ScanState::Ready(scan) if scan.total_matches == 0 => {
+                        Some(status_note(t("settings.hex.scan.none"), c.muted))
+                    }
+                    ScanState::Ready(scan) => {
+                        let truncated = scan.total_matches > scan.matches.len();
+                        let rows = scan.matches.iter().enumerate().map(|(ix, m)| {
+                            let off = m.offset;
+                            render_match_row(
+                                m,
+                                rep_pat,
+                                ix > 0,
+                                Some(self.selected_offsets.contains(&off)),
+                                cx.listener(move |this, _, _, cx| this.toggle_offset(off, cx)),
+                                cx,
+                            )
+                        });
+                        Some(
                         v_flex()
                             .w_full()
                             .gap_2()
@@ -135,7 +138,7 @@ impl HexPatchesPanel {
                                                         .id("hex-scan-truncated-pill")
                                                         .flex_shrink_0()
                                                         .tooltip(move |window, cx| {
-                                                            plain_tooltip(tip.clone(), window, cx)
+                                                            irori_ui::tooltip::plain(tip.clone(), window, cx)
                                                         })
                                                         .child(Pill::tonal(
                                                             t_args(
@@ -197,8 +200,9 @@ impl HexPatchesPanel {
                             ))
                             .into_any_element(),
                     )
+                    }
                 }
-            },
+            }
             CustomMode::AtOffset => match &self.offset_preview {
                 OffsetPreviewState::Idle => None,
                 OffsetPreviewState::Loading => {

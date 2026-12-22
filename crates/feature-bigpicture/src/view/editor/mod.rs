@@ -6,8 +6,7 @@
 
 use anyhow::Result;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, Context, InteractiveElement as _, IntoElement,
@@ -245,11 +244,13 @@ fn update_ui_prefs(cx: &App, f: impl FnOnce(&mut irori_core::settings::UiPrefs) 
 }
 
 fn notify_error(window: &mut Window, title: SharedString, e: &anyhow::Error, cx: &mut App) {
-    let text = match e.downcast_ref::<ThemeError>() {
-        Some(theme) => theme.message().to_string(),
-        None => format!("{e:#}"),
-    };
-    window.push_notification(Notification::error(text).title(title), cx);
+    if let Some(theme) = e.downcast_ref::<ThemeError>() {
+        irori_ui::toast::Toast::error(theme.message().to_string())
+            .title(title)
+            .push(window, cx);
+        return;
+    }
+    irori_ui::toast::notify_error(title, e, window, cx);
 }
 
 impl BigPictureView {

@@ -27,9 +27,7 @@ use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
 
-use crate::widgets::{
-    CAPSULE_RADIUS, group_panel, neutral_pill_tag, plain_tooltip, semantic_pill_tag,
-};
+use crate::widgets::{CAPSULE_RADIUS, group_panel, neutral_pill_tag, semantic_pill_tag};
 
 use super::ArtworkPanel;
 use super::media_io::{
@@ -400,7 +398,9 @@ impl ArtworkPanel {
                         row.child(
                             div()
                                 .id(bid)
-                                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                                .tooltip(move |window, cx| {
+                                    irori_ui::tooltip::plain(tip.clone(), window, cx)
+                                })
                                 .child(pill),
                         )
                     })
@@ -568,7 +568,7 @@ impl ArtworkPanel {
             .hover(move |st| st.border_color(ring))
             .focus(move |st| st.border_color(ring))
             .keyboard_focusable(cx)
-            .tooltip(move |window, cx| plain_tooltip(well_tip.clone(), window, cx))
+            .tooltip(move |window, cx| irori_ui::tooltip::plain(well_tip.clone(), window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.choose_media_file(kind, window, cx);
             }))

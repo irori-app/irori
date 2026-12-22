@@ -22,7 +22,6 @@ use irori_ui::surface::icon_halo;
 
 use crate::widgets::{
     CAPSULE_RADIUS, SegmentedOption, capsule_choice, capsule_input_shell, group_panel,
-    plain_tooltip,
 };
 
 use super::ModsQuickPanel;
@@ -101,7 +100,7 @@ impl ModsQuickPanel {
             let tip = t("settings.mods_quick.conflicts_tip");
             pill_div(label, PillTone::Warning, None, false, cx)
                 .id("mq-hero-conflicts")
-                .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
         });
 
         let subtitle: SharedString = if let Some(busy_label) = &self.installing {

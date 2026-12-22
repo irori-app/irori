@@ -220,7 +220,9 @@ impl LibraryView {
                     };
                     window.push_notification(note, cx);
                 }
-                Err(e) => crate::notify_error(t("library.bulk.details.refresh"), &e, window, cx),
+                Err(e) => {
+                    irori_ui::toast::notify_error(t("library.bulk.details.refresh"), &e, window, cx)
+                }
             });
         })
         .detach();
@@ -257,9 +259,12 @@ impl LibraryView {
                     };
                     window.push_notification(note, cx);
                 }
-                Err(e) => {
-                    crate::notify_error(t("library.bulk.details.link_failed"), &e, window, cx)
-                }
+                Err(e) => irori_ui::toast::notify_error(
+                    t("library.bulk.details.link_failed"),
+                    &e,
+                    window,
+                    cx,
+                ),
             });
         })
         .detach();

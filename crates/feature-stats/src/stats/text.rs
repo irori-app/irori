@@ -47,12 +47,12 @@ const WEEKDAYS_SHORT: [&str; 7] = [
 ];
 
 pub fn duration(seconds: u64) -> SharedString {
-    crate::i18n::playtime(seconds / 60).into()
+    irori_ui::format::playtime(seconds / 60).into()
 }
 
 pub fn hours(minutes: u64) -> SharedString {
     if minutes < 60 {
-        return crate::i18n::playtime(minutes).into();
+        return irori_ui::format::playtime(minutes).into();
     }
     t_args(
         "library.playtime.hours",
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn names_periods_and_counts() {
-        crate::i18n::register();
+        crate::init();
         let day = NaiveDate::from_ymd_opt(2026, 10, 26).unwrap();
         assert_eq!(
             period(&Period::containing(Span::Month, day, None)),
