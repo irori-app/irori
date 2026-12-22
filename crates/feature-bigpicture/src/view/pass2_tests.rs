@@ -845,6 +845,15 @@ fn picker_cycling_and_empty_or_missing_item_edge_cases(cx: &mut TestAppContext) 
 fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     let (_dir, _power, handle, view) = open_at_size(cx, 1920.0, 1080.0, vec![]);
 
+    let seeded_items = || {
+        vec![
+            sample_store_card("ts:1", "Better HUD", false, false),
+            sample_store_card("nexus:2", "HD Textures", true, false),
+            sample_store_card("ts:3", "Quick Loot", false, true),
+            ModCardEntry::Workshop(Box::new(sample_workshop_card(44, "Shaders Pack", false))),
+        ]
+    };
+
     // Open Mod Hub on 1920x1080 (non-compact -> 2 columns) with deterministic offline state
     // (no network requests spawned).
     view.update(cx, |v, cx| {
@@ -865,12 +874,7 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
             tab: ModSourceTab::All,
             page: 1,
             has_more: true,
-            items: vec![
-                sample_store_card("ts:1", "Better HUD", false, false),
-                sample_store_card("nexus:2", "HD Textures", true, false),
-                sample_store_card("ts:3", "Quick Loot", false, true),
-                ModCardEntry::Workshop(Box::new(sample_workshop_card(44, "Shaders Pack", false))),
-            ],
+            items: seeded_items(),
             installed_items: vec![
                 sample_local_installed_mod("local_1", "Installed Tweaks"),
                 InstalledModEntry::Workshop(Box::new(sample_workshop_card(
@@ -922,12 +926,15 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
         assert!(ms.osk_for_games);
     });
     cx.dispatch_action(handle, gamepad::Back);
-    // Cancel the async reload triggered by close_osk so seeded offline items stay deterministic.
+    // Cancel the async reload triggered by close_osk and restore seeded offline items
+    // in case the reload task already finished during dispatch_action.
     view.update(cx, |v, _| {
         if let Some(ms) = v.mod_store.as_mut() {
             ms._task = None;
             ms._debounce_task = None;
             ms.loading = false;
+            ms.items = seeded_items();
+            ms.has_more = true;
         }
     });
     cx.read(|cx| {
@@ -953,6 +960,8 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
             ms._task = None;
             ms._debounce_task = None;
             ms.loading = false;
+            ms.items = seeded_items();
+            ms.has_more = true;
         }
     });
 
