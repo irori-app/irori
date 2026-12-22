@@ -347,16 +347,20 @@ fn axis_range(fd: &OwnedFd, axis: u16) -> Option<(i32, i32)> {
     (res == 0 && info.maximum > info.minimum).then_some((info.minimum, info.maximum))
 }
 
+pub(super) struct GameDeviceState {
+    pub kind: ControllerKind,
+    pub pad: RawPad,
+    pub mapper: VirtualPadMapper,
+    pub select_start: SelectStartChord,
+    pub diverted_keys: BTreeSet<u16>,
+    pub swallow_releases: BTreeSet<u16>,
+    pub guide_held: bool,
+    pub chord_fired: bool,
+}
+
 struct PhysicalDevice {
     fd: OwnedFd,
-    kind: ControllerKind,
-    pad: RawPad,
-    mapper: VirtualPadMapper,
-    select_start: SelectStartChord,
-    diverted_keys: BTreeSet<u16>,
-    swallow_releases: BTreeSet<u16>,
-    guide_held: bool,
-    chord_fired: bool,
+    state: GameDeviceState,
 }
 
 fn build_physical_devices(
@@ -381,14 +385,16 @@ fn build_physical_devices(
             }
             Some(PhysicalDevice {
                 fd,
-                kind: dev.kind,
-                pad,
-                mapper,
-                select_start: SelectStartChord::default(),
-                diverted_keys: BTreeSet::new(),
-                swallow_releases: BTreeSet::new(),
-                guide_held: false,
-                chord_fired: false,
+                state: GameDeviceState {
+                    kind: dev.kind,
+                    pad,
+                    mapper,
+                    select_start: SelectStartChord::default(),
+                    diverted_keys: BTreeSet::new(),
+                    swallow_releases: BTreeSet::new(),
+                    guide_held: false,
+                    chord_fired: false,
+                },
             })
         })
         .collect()
@@ -461,7 +467,7 @@ fn send_msg(tx: &UnboundedSender<Message>, msg: Message) {
 
 fn handle_diverted_event(
     ix: usize,
-    device: &mut PhysicalDevice,
+    state: &mut GameDeviceState,
     ev: &libc::input_event,
     repeater: &mut Repeater,
     guide: &mut GuideTap,
@@ -469,26 +475,26 @@ fn handle_diverted_event(
 ) {
     if ev.type_ == EV_KEY {
         if ev.value == 1 {
-            device.diverted_keys.insert(ev.code);
+            state.diverted_keys.insert(ev.code);
         } else if ev.value == 0 {
-            device.diverted_keys.remove(&ev.code);
+            state.diverted_keys.remove(&ev.code);
         }
     }
-    let transitions = device.pad.event(ev.type_, ev.code, ev.value);
+    let transitions = state.pad.event(ev.type_, ev.code, ev.value);
     if ev.type_ == EV_KEY
         && (ev.value == 0 || ev.value == 1)
         && let Some(btn @ (PadButton::Select | PadButton::Start)) =
-            device.pad.resolve_button(ev.code)
+            state.pad.resolve_button(ev.code)
     {
-        match device.select_start.update(btn, ev.value == 1) {
+        match state.select_start.update(btn, ev.value == 1) {
             SelectStartEvent::Triggered => send_msg(tx, Message::BackStart),
             SelectStartEvent::SingleTap(tap_btn) => {
-                if let Some(input) = crate::bindings::input(tap_btn, device.kind) {
+                if let Some(input) = crate::bindings::input(tap_btn, state.kind) {
                     send_msg(
                         tx,
                         Message::Input {
                             input,
-                            kind: device.kind,
+                            kind: state.kind,
                         },
                     );
                 }
@@ -506,7 +512,7 @@ fn handle_diverted_event(
                         tx,
                         Message::Input {
                             input: GamepadInput::Guide,
-                            kind: device.kind,
+                            kind: state.kind,
                         },
                     );
                 }
@@ -516,7 +522,7 @@ fn handle_diverted_event(
                     tx,
                     Message::Input {
                         input: repeater.press(input, Instant::now()),
-                        kind: device.kind,
+                        kind: state.kind,
                     },
                 );
             }
@@ -525,7 +531,7 @@ fn handle_diverted_event(
                 tx,
                 Message::Input {
                     input,
-                    kind: device.kind,
+                    kind: state.kind,
                 },
             ),
             (_, false) => {}
@@ -533,75 +539,96 @@ fn handle_diverted_event(
     }
 }
 
+impl GameDeviceState {
+    pub(super) fn process_game_event(
+        &mut self,
+        ix: usize,
+        ev: VirtualEvent,
+        guide: &mut GuideTap,
+        shared: &SharedConfig,
+        tx: &UnboundedSender<Message>,
+    ) -> Vec<VirtualEvent> {
+        if ev.kind == EV_KEY && ev.value == 0 && self.swallow_releases.remove(&ev.code) {
+            return Vec::new();
+        }
+        // Keep overlay-open triggers (`Select+Start`, `Guide` tap, `Guide` chords)
+        // responsive even while the virtual pad owns EVIOCGRAB.
+        if ev.kind == EV_KEY
+            && (ev.value == 0 || ev.value == 1)
+            && let Some(btn) = self.pad.resolve_button(ev.code)
+        {
+            match btn {
+                PadButton::Select | PadButton::Start => {
+                    match self.select_start.update(btn, ev.value == 1) {
+                        SelectStartEvent::Triggered => {
+                            // Release whichever partner button (`Select` or `Start`) was
+                            // already pressed before the chord completed so the game never
+                            // sees a stuck button if overlay diversion does not activate.
+                            // `SelectStartChord` itself returns `SwallowRelease` for both
+                            // releases, so we must NOT insert into `swallow_releases`
+                            // (which would bypass `select_start.update(..., false)`).
+                            let release = self
+                                .mapper
+                                .release_physical_buttons(&[PadButton::Select, PadButton::Start]);
+                            send_msg(tx, Message::BackStart);
+                            return release;
+                        }
+                        SelectStartEvent::SwallowRelease => return Vec::new(),
+                        SelectStartEvent::None | SelectStartEvent::SingleTap(_) => {}
+                    }
+                }
+                PadButton::Guide => {
+                    if ev.value == 1 {
+                        self.guide_held = true;
+                        self.chord_fired = false;
+                        guide.press(ix, Instant::now());
+                    } else {
+                        self.guide_held = false;
+                        let fired = std::mem::take(&mut self.chord_fired);
+                        if guide.release(ix, Instant::now()) && !fired {
+                            send_msg(
+                                tx,
+                                Message::Input {
+                                    input: GamepadInput::Guide,
+                                    kind: self.kind,
+                                },
+                            );
+                        }
+                    }
+                    // Consume Guide so Irori's overlay/chord trigger never leaks BTN_MODE to the game.
+                    return Vec::new();
+                }
+                other if self.guide_held && ev.value == 1 => {
+                    if let Some(chord) = Chord::of(other, shared.chords()) {
+                        self.chord_fired = true;
+                        self.swallow_releases.insert(ev.code);
+                        send_msg(tx, Message::Chord(chord));
+                        return Vec::new();
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.mapper.map_event(ev.kind, ev.code, ev.value)
+    }
+}
+
 fn handle_game_event(
     ix: usize,
-    device: &mut PhysicalDevice,
+    state: &mut GameDeviceState,
     ev: &libc::input_event,
     guide: &mut GuideTap,
     shared: &SharedConfig,
     tx: &UnboundedSender<Message>,
     virtual_pad: &VirtualXboxPad,
 ) {
-    if ev.type_ == EV_KEY && ev.value == 0 && device.swallow_releases.remove(&ev.code) {
-        return;
-    }
-    // Keep overlay-open triggers (`Select+Start`, `Guide` tap, `Guide` chords)
-    // responsive even while the virtual pad owns EVIOCGRAB.
-    if ev.type_ == EV_KEY
-        && (ev.value == 0 || ev.value == 1)
-        && let Some(btn) = device.pad.resolve_button(ev.code)
-    {
-        match btn {
-            PadButton::Select | PadButton::Start => {
-                if matches!(
-                    device.select_start.update(btn, ev.value == 1),
-                    SelectStartEvent::Triggered
-                ) {
-                    // Release whichever partner button (`Select` or `Start`) was
-                    // already pressed before the chord completed so the game never
-                    // sees a stuck button if overlay diversion does not activate.
-                    let release = device
-                        .mapper
-                        .release_physical_buttons(&[PadButton::Select, PadButton::Start]);
-                    virtual_pad.emit(&release);
-                    device.swallow_releases.insert(ev.code);
-                    send_msg(tx, Message::BackStart);
-                    return;
-                }
-            }
-            PadButton::Guide => {
-                if ev.value == 1 {
-                    device.guide_held = true;
-                    device.chord_fired = false;
-                    guide.press(ix, Instant::now());
-                } else {
-                    device.guide_held = false;
-                    let fired = std::mem::take(&mut device.chord_fired);
-                    if guide.release(ix, Instant::now()) && !fired {
-                        send_msg(
-                            tx,
-                            Message::Input {
-                                input: GamepadInput::Guide,
-                                kind: device.kind,
-                            },
-                        );
-                    }
-                }
-                // Consume Guide so Irori's overlay/chord trigger never leaks BTN_MODE to the game.
-                return;
-            }
-            other if device.guide_held && ev.value == 1 => {
-                if let Some(chord) = Chord::of(other, shared.chords()) {
-                    device.chord_fired = true;
-                    device.swallow_releases.insert(ev.code);
-                    send_msg(tx, Message::Chord(chord));
-                    return;
-                }
-            }
-            _ => {}
-        }
-    }
-    let mapped = device.mapper.map_event(ev.type_, ev.code, ev.value);
+    let mapped = state.process_game_event(
+        ix,
+        VirtualEvent::new(ev.type_, ev.code, ev.value),
+        guide,
+        shared,
+        tx,
+    );
     virtual_pad.emit(&mapped);
 }
 
@@ -676,14 +703,17 @@ fn run_loop(ctx: LoopCtx) {
                 guide = GuideTap::default();
                 if diverted {
                     for dev in &mut held {
-                        let neutral = dev.mapper.neutralize_events();
+                        let neutral = dev.state.mapper.neutralize_events();
                         virtual_pad.emit(&neutral);
-                        dev.diverted_keys.clear();
+                        dev.state.diverted_keys.clear();
+                        dev.state.guide_held = false;
+                        dev.state.chord_fired = false;
                     }
                 } else {
                     for dev in &mut held {
-                        dev.swallow_releases
-                            .extend(std::mem::take(&mut dev.diverted_keys));
+                        dev.state
+                            .swallow_releases
+                            .extend(std::mem::take(&mut dev.state.diverted_keys));
                     }
                 }
             }
@@ -713,27 +743,42 @@ fn run_loop(ctx: LoopCtx) {
             let count = read as usize / std::mem::size_of::<libc::input_event>();
             for ev in &events[..count] {
                 if diverted {
-                    handle_diverted_event(dev_idx, device, ev, &mut repeater, &mut guide, &tx);
+                    handle_diverted_event(
+                        dev_idx,
+                        &mut device.state,
+                        ev,
+                        &mut repeater,
+                        &mut guide,
+                        &tx,
+                    );
                 } else {
-                    handle_game_event(dev_idx, device, ev, &mut guide, &shared, &tx, &virtual_pad);
+                    handle_game_event(
+                        dev_idx,
+                        &mut device.state,
+                        ev,
+                        &mut guide,
+                        &shared,
+                        &tx,
+                        &virtual_pad,
+                    );
                 }
             }
         }
         for ix in gone.into_iter().rev() {
             let mut dev = held.remove(ix);
-            let neutral = dev.mapper.neutralize_events();
+            let neutral = dev.state.mapper.neutralize_events();
             virtual_pad.emit(&neutral);
         }
         if held.is_empty() {
             break;
         }
         if diverted && let Some(input) = repeater.poll(Instant::now()) {
-            let kind = held.first().map(|h| h.kind).unwrap_or_default();
+            let kind = held.first().map(|h| h.state.kind).unwrap_or_default();
             send_msg(&tx, Message::Input { input, kind });
         }
     }
     for dev in &mut held {
-        let neutral = dev.mapper.neutralize_events();
+        let neutral = dev.state.mapper.neutralize_events();
         virtual_pad.emit(&neutral);
         // SAFETY: `EVIOCGRAB` with 0 releases the grab on this open evdev fd.
         unsafe {

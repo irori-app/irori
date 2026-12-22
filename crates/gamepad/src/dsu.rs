@@ -270,6 +270,7 @@ mod linux_loop {
                 break;
             }
             let now = Instant::now();
+            let mut imus_reconciled = false;
             if fds[1].revents != 0 {
                 loop {
                     match socket.recv_from(&mut udp_buf) {
@@ -293,6 +294,7 @@ mod linux_loop {
                             );
                             if !subs.is_empty() && (newly_active || should_reprobe) {
                                 reconcile_open_imus(&mut open_imus, &cached_descs);
+                                imus_reconciled = true;
                             }
                         }
                         Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -306,6 +308,11 @@ mod linux_loop {
             if !subs.prune_expired(now) {
                 // Zero active subscribers: close all IMU descriptors so idle CPU stays 0%.
                 open_imus.clear();
+                continue;
+            }
+            if imus_reconciled {
+                // `open_imus` was mutated after `fds` was constructed for this `poll()` call;
+                // skip stale pre-reconcile indices and rebuild `fds` on the next iteration.
                 continue;
             }
             let elapsed_us = started.elapsed().as_micros() as u64;

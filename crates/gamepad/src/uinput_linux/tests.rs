@@ -213,3 +213,107 @@ fn router_diversion_pauses_virtual_pad_and_neutralizes_across_drawer_and_osk() {
     assert!(!owner.diverted.load(Ordering::SeqCst));
     router.unregister_external_owner();
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn select_start_chord_resets_cleanly_and_never_leaves_start_swallowed() {
+    use std::collections::BTreeSet;
+
+    use crate::evdev::RawPad;
+    use crate::input::{GuideTap, SelectStartChord};
+    use crate::reader::Message;
+
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let shared = SharedConfig::new(
+        false,
+        300,
+        50,
+        Chords::default(),
+        Arc::new(std::sync::atomic::AtomicU8::new(0)),
+    );
+    let mut guide = GuideTap::default();
+    let mut state = kernel::GameDeviceState {
+        kind: ControllerKind::Xbox,
+        pad: RawPad::new(ControllerKind::Xbox),
+        mapper: VirtualPadMapper::new(ControllerKind::Xbox, HashMap::new(), HashMap::new()),
+        select_start: SelectStartChord::default(),
+        diverted_keys: BTreeSet::new(),
+        swallow_releases: BTreeSet::new(),
+        guide_held: false,
+        chord_fired: false,
+    };
+
+    let key = |code: u16, value: i32| VirtualEvent::new(EV_KEY, code, value);
+
+    // First Select + Start chord: Select down forwards to virtual pad, then Start down
+    // triggers BackStart and releases Select without leaking Start or arming swallow_releases.
+    assert_eq!(
+        state.process_game_event(0, key(BTN_SELECT, 1), &mut guide, &shared, &tx),
+        vec![key(BTN_SELECT, 1)]
+    );
+    assert_eq!(
+        state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, &tx),
+        vec![key(BTN_SELECT, 0), VirtualEvent::syn()]
+    );
+    assert!(matches!(rx.try_recv(), Ok(Message::BackStart)));
+    assert!(
+        !state.swallow_releases.contains(&BTN_START),
+        "BTN_START must not be left in swallow_releases"
+    );
+
+    // Releasing Start then Select is cleanly swallowed and resets SelectStartChord.
+    assert!(
+        state
+            .process_game_event(0, key(BTN_START, 0), &mut guide, &shared, &tx)
+            .is_empty()
+    );
+    assert!(
+        state
+            .process_game_event(0, key(BTN_SELECT, 0), &mut guide, &shared, &tx)
+            .is_empty()
+    );
+
+    // Subsequent standalone Start press + release must forward both press and release cleanly.
+    assert_eq!(
+        state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, &tx),
+        vec![key(BTN_START, 1)]
+    );
+    assert_eq!(
+        state.process_game_event(0, key(BTN_START, 0), &mut guide, &shared, &tx),
+        vec![key(BTN_START, 0)]
+    );
+
+    // Second Select + Start chord must trigger again cleanly.
+    let _ = state.process_game_event(0, key(BTN_SELECT, 1), &mut guide, &shared, &tx);
+    let _ = state.process_game_event(0, key(BTN_START, 1), &mut guide, &shared, &tx);
+    assert!(matches!(rx.try_recv(), Ok(Message::BackStart)));
+    assert!(
+        state
+            .process_game_event(0, key(BTN_START, 0), &mut guide, &shared, &tx)
+            .is_empty()
+    );
+    assert!(
+        state
+            .process_game_event(0, key(BTN_SELECT, 0), &mut guide, &shared, &tx)
+            .is_empty()
+    );
+
+    // Guide press + release never leaks BTN_MODE to the game and emits a Guide tap.
+    assert!(
+        state
+            .process_game_event(0, key(BTN_MODE, 1), &mut guide, &shared, &tx)
+            .is_empty()
+    );
+    assert!(
+        state
+            .process_game_event(0, key(BTN_MODE, 0), &mut guide, &shared, &tx)
+            .is_empty()
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Input {
+            input: crate::GamepadInput::Guide,
+            ..
+        })
+    ));
+}
