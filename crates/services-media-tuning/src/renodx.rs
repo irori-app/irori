@@ -272,7 +272,9 @@ mod tests {
     use irori_reshade::{Api, FileRecord, Machine, ModSource};
 
     use super::*;
+    #[cfg(unix)]
     use crate::MediaTuningServiceExt as _;
+    #[cfg(unix)]
     use irori_services::Backend;
 
     fn build(sha: &str) -> String {

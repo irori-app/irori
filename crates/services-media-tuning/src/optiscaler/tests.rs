@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use irori_reshade::{Api, Machine, ProxyDll};
 
 use super::*;
+#[cfg(unix)]
 use crate::MediaTuningServiceExt as _;
+#[cfg(unix)]
 use irori_services::Backend;
 
 fn optiscaler_manifest(config: OptiscalerConfig, overrides: &[&str]) -> Manifest {

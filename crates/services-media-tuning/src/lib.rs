@@ -17,7 +17,7 @@ pub mod replay;
 pub mod reshade;
 pub mod rtss;
 pub mod sunshine;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 pub mod vkbasalt_packs;
 
