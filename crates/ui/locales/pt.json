@@ -791,5 +791,15 @@
   "ui.settings_transfer.key.steam_overlay": "Sobreposição do Steam",
   "ui.settings_transfer.key.instant_replay": "Repetição instantânea",
   "ui.engine.bios_drop_hint": "Largue ficheiros ou pasta de BIOS aqui",
-  "ui.engine.portable_linked": "{engine} associado · atualizações portáteis ativas"
+  "ui.engine.portable_linked": "{engine} associado · atualizações portáteis ativas",
+  "ui.backups.another_computer": "outro computador",
+  "ui.backups.downloading": "A transferir…",
+  "ui.backups.newer_remote": "Gravação mais recente em {device} · {when}",
+  "ui.backups.restore_busy_running": "Feche o jogo antes de restaurar as gravações.",
+  "ui.backups.restore_moved_user_folder": "Estas gravações vieram de outra pasta de utilizador ({from}). Serão colocadas em {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "Estas gravações vieram do Windows. Serão colocadas no prefixo Wine deste jogo, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Estas gravações vieram de um prefixo Wine em Linux/macOS. Serão colocadas na sua pasta de utilizador do Windows.",
+  "ui.backups.restore_offline_uncached": "Ligue-se à internet para transferir esta cópia de segurança do armazenamento de sincronização.",
+  "ui.backups.restore_remote_files_one": "Substitui as gravações atuais pela cópia de {when} de {device} ({count} ficheiro, {size}).",
+  "ui.backups.restore_remote_files_other": "Substitui as gravações atuais pela cópia de {when} de {device} ({count} ficheiros, {size})."
 }

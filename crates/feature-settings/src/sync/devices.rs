@@ -33,6 +33,7 @@ impl SyncPanel {
         let mut out = Vec::new();
         let sources = [
             (self.devices.as_deref().unwrap_or(&[]), true),
+            (self.status.cloud_save_devices.as_slice(), true),
             (
                 self.status
                     .last
@@ -396,8 +397,9 @@ mod tests {
         .unwrap();
         assert!(vcx.debug_bounds("sync-artwork-0").is_some());
         assert!(vcx.debug_bounds("sync-artwork-2").is_some());
+        assert!(vcx.debug_bounds("sync-game-settings").is_some());
 
-        // Enabling playtime_only hides the Artwork row.
+        // Enabling playtime_only hides both Artwork and Per-game settings rows.
         vcx.update_window(handle, |_, window, cx| {
             irori_ui::backend(cx)
                 .settings
@@ -407,6 +409,20 @@ mod tests {
         })
         .unwrap();
         assert!(vcx.debug_bounds("sync-artwork-0").is_none());
+        assert!(vcx.debug_bounds("sync-game-settings").is_none());
+
+        // GameSetting conflict formats in plain language without raw JSON keys.
+        let conflict_line = vcx.read(|cx| {
+            panel.read(cx).conflict_text(&irori_services::SyncConflict {
+                field: irori_services::sync::ConflictField::GameSetting,
+                subject: "gog:hades".into(),
+                category: None,
+                device: "Steam Deck".into(),
+                at: "2026-12-20T12:00:00Z".into(),
+            })
+        });
+        assert!(conflict_line.contains("Steam Deck"));
+        assert!(!conflict_line.contains("enviromentOptions"));
 
         vcx.update_window(handle, |_, _, cx| {
             irori_ui::backend(cx).settings.update_app(|s| {

@@ -691,6 +691,7 @@ impl SyncPanel {
             ConflictField::Goal => "settings.sync.conflict.goal",
             ConflictField::Playtime => "settings.sync.conflict.playtime",
             ConflictField::Journal => "settings.sync.conflict.journal",
+            ConflictField::GameSetting => "settings.sync.conflict.game_setting",
         };
         t_args(
             key,

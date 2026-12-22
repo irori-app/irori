@@ -5,7 +5,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -19,6 +18,7 @@ use irori_core::{GameId, InstallPlatform};
 use irori_services::RemoteSideload;
 use irori_ui::components::{Pill, PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 use irori_ui::{Route, UiColors, backend, navigate};
 
 use crate::widgets::{CAPSULE_RADIUS, group_panel, plain_tooltip};
@@ -270,13 +270,7 @@ impl SyncPanel {
                     .child(t("settings.sync.sideloads.all_hidden")),
             )
         } else if total_rows > 12 {
-            group_panel(cx).child(
-                div()
-                    .id("sync-sideloads-scroll")
-                    .max_h(rems(26.0))
-                    .overflow_y_scrollbar()
-                    .child(rows_col),
-            )
+            group_panel(cx).child(max_h_scroll("sync-sideloads-scroll", rems(26.0), rows_col))
         } else {
             group_panel(cx).child(rows_col)
         };

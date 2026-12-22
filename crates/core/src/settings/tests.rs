@@ -1577,3 +1577,81 @@ fn sync_artwork_mode_defaults_round_trips_and_tolerates_unknown_values() {
     .unwrap();
     assert_eq!(json["artwork"], "links_and_files");
 }
+
+#[test]
+fn sync_game_settings_pref_defaults_true_and_round_trips() {
+    assert!(SyncPrefs::default().game_settings);
+    let legacy: SyncPrefs = serde_json::from_str(r#"{"mode":"folder"}"#).unwrap();
+    assert!(legacy.game_settings);
+
+    let disabled: SyncPrefs = serde_json::from_str(r#"{"gameSettings":false}"#).unwrap();
+    assert!(!disabled.game_settings);
+    let json = serde_json::to_value(&disabled).unwrap();
+    assert_eq!(json["gameSettings"], Value::Bool(false));
+}
+
+#[test]
+fn every_game_setting_key_is_classified_for_sync_without_overlap() {
+    use std::collections::BTreeSet;
+
+    let syncable: BTreeSet<&str> = SYNCABLE_GAME_SETTING_KEYS.iter().copied().collect();
+    let local_only: BTreeSet<&str> = LOCAL_ONLY_GAME_SETTING_KEYS.iter().copied().collect();
+    assert_eq!(
+        syncable.len(),
+        SYNCABLE_GAME_SETTING_KEYS.len(),
+        "duplicate key in SYNCABLE_GAME_SETTING_KEYS"
+    );
+    assert_eq!(
+        local_only.len(),
+        LOCAL_ONLY_GAME_SETTING_KEYS.len(),
+        "duplicate key in LOCAL_ONLY_GAME_SETTING_KEYS"
+    );
+    let overlap: Vec<&str> = syncable.intersection(&local_only).copied().collect();
+    assert!(
+        overlap.is_empty(),
+        "overlap between syncable and local-only: {overlap:?}"
+    );
+
+    let serialized = serde_json::to_value(GameSettings::default()).unwrap();
+    let obj = serialized.as_object().unwrap();
+    let unclassified: Vec<&str> = obj
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !syncable.contains(k) && !local_only.contains(k))
+        .collect();
+    assert!(
+        unclassified.is_empty(),
+        "unclassified GameSettings keys (add to SYNCABLE_GAME_SETTING_KEYS or LOCAL_ONLY_GAME_SETTING_KEYS): {unclassified:?}"
+    );
+}
+
+#[test]
+fn sanitize_syncable_game_setting_drops_local_keys_and_host_path_env_vars() {
+    assert!(sanitize_syncable_game_setting("winePrefix", &serde_json::json!("/pfx")).is_none());
+    assert!(
+        sanitize_syncable_game_setting("beforeLaunchScriptPath", &serde_json::json!("/a.sh"))
+            .is_none()
+    );
+    assert_eq!(
+        sanitize_syncable_game_setting("launcherArgs", &serde_json::json!("-dx11")),
+        Some(serde_json::json!("-dx11"))
+    );
+    let envs = serde_json::json!([
+        {"key": "PROTON_ENABLE_NVAPI", "value": "1"},
+        {"key": "SDL_GAMECONTROLLERCONFIG_FILE", "value": "/home/alice/pad.txt"},
+        {"key": "CUSTOM_DIR", "value": "C:\\Games\\Mod"},
+        {"key": "HOME_TOOL", "value": "~/bin/tool"},
+        {"key": "OLD_VAR", "iroriRemoved": true}
+    ]);
+    assert_eq!(
+        sanitize_syncable_game_setting("enviromentOptions", &envs),
+        Some(serde_json::json!([
+            {"key": "PROTON_ENABLE_NVAPI", "value": "1"},
+            {"key": "OLD_VAR", "iroriRemoved": true}
+        ]))
+    );
+    let only_paths = serde_json::json!([
+        {"key": "LOCAL_ONLY", "value": "/tmp/file"}
+    ]);
+    assert!(sanitize_syncable_game_setting("enviromentOptions", &only_paths).is_none());
+}

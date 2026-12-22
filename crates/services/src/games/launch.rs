@@ -744,6 +744,8 @@ impl Backend {
         // cloud now holds too.
         if settings.ludusavi_auto_backup {
             self.back_up_after_session(&id, &title).await;
+            let (b, id) = (self.clone(), id.clone());
+            irori_core::task::spawn(async move { b.upload_game_saves_after_backup(&id).await });
         }
         // After the saves synced, which may live among the mods' files.
         if mods {

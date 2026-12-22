@@ -791,5 +791,15 @@
   "ui.settings_transfer.key.steam_overlay": "Překrytí Steam",
   "ui.settings_transfer.key.instant_replay": "Okamžité přehrání",
   "ui.engine.bios_drop_hint": "Přetáhněte soubory nebo složku BIOS sem",
-  "ui.engine.portable_linked": "{engine} připojen · přenosné aktualizace zapnuty"
+  "ui.engine.portable_linked": "{engine} připojen · přenosné aktualizace zapnuty",
+  "ui.backups.another_computer": "jiného počítače",
+  "ui.backups.downloading": "Stahování…",
+  "ui.backups.newer_remote": "Novější uložení na {device} · {when}",
+  "ui.backups.restore_busy_running": "Před obnovením uložených pozic hru zavřete.",
+  "ui.backups.restore_moved_user_folder": "Tato uložení pocházejí z jiné uživatelské složky ({from}). Budou umístěna do {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "Tato uložení pocházejí z Windows. Budou umístěna do Wine prefixu této hry, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Tato uložení pocházejí z Linux/macOS Wine prefixu. Budou umístěna do vaší uživatelské složky Windows.",
+  "ui.backups.restore_offline_uncached": "Pro stažení této zálohy ze synchronizačního úložiště přejděte online.",
+  "ui.backups.restore_remote_files_one": "Nahradí aktuální uložení zálohou z {when} ze zařízení {device} ({count} soubor, {size}).",
+  "ui.backups.restore_remote_files_other": "Nahradí aktuální uložení zálohou z {when} ze zařízení {device} ({count} souborů, {size})."
 }

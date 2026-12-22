@@ -112,7 +112,7 @@ impl<'de> Deserialize<'de> for SyncArtworkMode {
 }
 
 /// Library sync between computers.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SyncPrefs {
     pub mode: SyncMode,
@@ -134,6 +134,27 @@ pub struct SyncPrefs {
     /// Whether custom and added-game artwork syncs: off, web links only, or
     /// links plus local image files copied into sync storage.
     pub artwork: SyncArtworkMode,
+    /// Sync portable per-game settings (launch options, catalog matches,
+    /// emulation options, runtime tweaks) while keeping local paths, scripts,
+    /// Wine builds, and GPU choices on each computer.
+    pub game_settings: bool,
+}
+
+impl Default for SyncPrefs {
+    fn default() -> Self {
+        Self {
+            mode: SyncMode::Off,
+            folder: String::new(),
+            webdav_url: String::new(),
+            device_name: String::new(),
+            rclone_remote: String::new(),
+            rclone_path: String::new(),
+            copies: CopyPrefs::default(),
+            playtime_only: false,
+            artwork: SyncArtworkMode::LinksOnly,
+            game_settings: true,
+        }
+    }
 }
 
 /// When a kind of cloud copy is sent.

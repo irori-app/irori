@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam overlay",
   "ui.settings_transfer.key.instant_replay": "Instant replay",
   "ui.engine.bios_drop_hint": "Drop BIOS files or folder here",
-  "ui.engine.portable_linked": "{engine} linked · portable updates on"
+  "ui.engine.portable_linked": "{engine} linked · portable updates on",
+  "ui.backups.another_computer": "another computer",
+  "ui.backups.downloading": "Downloading…",
+  "ui.backups.newer_remote": "Newer save on {device} · {when}",
+  "ui.backups.restore_busy_running": "Close the game before restoring saves.",
+  "ui.backups.restore_moved_user_folder": "These saves came from another user folder ({from}). They go into {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "These saves came from Windows. They go into this game’s Wine prefix, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "These saves came from a Linux/macOS Wine prefix. They go into your Windows user folder.",
+  "ui.backups.restore_offline_uncached": "Go online to download this backup from sync storage.",
+  "ui.backups.restore_remote_files_one": "Replaces current saves with the {when} backup from {device} ({count} file, {size}).",
+  "ui.backups.restore_remote_files_other": "Replaces current saves with the {when} backup from {device} ({count} files, {size})."
 }

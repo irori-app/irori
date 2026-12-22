@@ -4,9 +4,186 @@
 //! Kept in `irori-core` so backend services, Desktop UI, and Big Picture share
 //! one source of truth without depending on `irori-settings`.
 
-use serde_json::Map;
+use serde_json::{Map, Value};
 
 use super::GameSettingsOverrides;
+
+/// Explicit allowlist of portable `GameSettings` JSON keys that may sync across
+/// devices. Machine-local paths, scripts, wrappers, companion executables,
+/// Wine binary paths, GPU addresses, and display-specific settings are excluded
+/// by design so sync never breaks another OS or injects executable commands.
+pub const SYNCABLE_GAME_SETTING_KEYS: &[&str] = &[
+    // Catalog and save-matching IDs.
+    "iroriLudusaviTitle",
+    "iroriHltbId",
+    "iroriIgdbId",
+    "iroriVndbId",
+    "iroriGameDbId",
+    "iroriLaunchBoxId",
+    "iroriLutrisSlug",
+    "iroriSteamAppId",
+    "iroriUmuId",
+    "iroriRaGameId",
+    // Portable launch, language, and save-sync preferences.
+    "launcherArgs",
+    "language",
+    "offlineMode",
+    "ignoreGameUpdates",
+    "autoSyncSaves",
+    "iroriLudusaviAutoBackup",
+    "iroriLudusaviInterval",
+    "iroriDiscordPresence",
+    "iroriInSunshine",
+    "iroriSteamOverlay",
+    "iroriControllerProfile",
+    "iroriPrefixProfile",
+    "iroriSandbox",
+    "iroriNoWine",
+    "iroriAureliaSteamMode",
+    "iroriGogLaunchMode",
+    "steamRuntime",
+    "verboseLogs",
+    "enableQuickSavesMenu",
+    // Portable environment variables (path-bearing values filtered separately).
+    "enviromentOptions",
+    // Portable runtime, DLL, upscaling, HUD, and frame-limiter toggles.
+    "iroriDllOverrides",
+    "iroriAutoProxyDlls",
+    "autoInstallDxvk",
+    "autoInstallVkd3d",
+    "autoInstallDxvkNvapi",
+    "battlEyeRuntime",
+    "eacRuntime",
+    "enableEsync",
+    "enableFsync",
+    "iroriNtsync",
+    "enableMsync",
+    "enableWineWayland",
+    "enableHDR",
+    "enableWoW64",
+    "iroriProtonPreferSdl",
+    "enableFSR",
+    "maxSharpness",
+    "disableUMU",
+    "preferSystemLibs",
+    "useGameMode",
+    "advertiseAvxForRosetta",
+    "iroriDescriptorHeap",
+    "iroriShaderCacheSize",
+    "iroriDlssUpgrade",
+    "iroriDlssIndicator",
+    "iroriFsr4Upgrade",
+    "iroriFsr4Rdna3Upgrade",
+    "iroriXessUpgrade",
+    "iroriAmdAntiLag",
+    "iroriMesaGlthread",
+    "iroriNvidiaReflex",
+    "iroriSmoothMotion",
+    "iroriSmoothMotionGraphicsQueue",
+    "iroriRetinaMode",
+    "iroriRosetta",
+    "iroriMetalFxDlss",
+    "iroriUseDxmt",
+    "iroriDxmtVersion",
+    "iroriDxvkVersion",
+    "iroriVkd3dVersion",
+    "enableDXVKFpsLimit",
+    "DXVKFpsCap",
+    "iroriFpsLimiter",
+    "iroriFpsLimitMethod",
+    "iroriRtssFramePacing",
+    "iroriRtssMaxPrecision",
+    "iroriVsync",
+    "showFps",
+    "showMangohud",
+    "iroriMangohudHidden",
+    "iroriGameHud",
+    "iroriOptiscaler",
+    "iroriVkBasalt",
+    "iroriLsfg",
+    "iroriAfmf",
+    // Emulation core and per-game core options.
+    "iroriEngine",
+    "iroriEngineOptions",
+    "iroriEngineOwnSettings",
+    "iroriExoUseNativeScript",
+];
+
+/// Machine-local `GameSettings` JSON keys that must stay on the device that
+/// set them (paths, scripts, executables, GPU addresses, display dimensions).
+pub const LOCAL_ONLY_GAME_SETTING_KEYS: &[&str] = &[
+    "gamescope",
+    "lastUsedLaunchOption",
+    "nvidiaPrime",
+    "targetExe",
+    "wineCrossoverBottle",
+    "winePrefix",
+    "wineVersion",
+    "wrapperOptions",
+    "savesPath",
+    "iroriSavesPathFound",
+    "gogSaves",
+    "beforeLaunchScriptPath",
+    "iroriBeforeLaunchScriptAlongside",
+    "afterLaunchScriptPath",
+    "iroriEngineVersion",
+    "iroriGpu",
+    "iroriWindowsGpu",
+    "iroriHideGpu",
+    "iroriLutrisScript",
+    "iroriLaunchPrograms",
+    "iroriActions",
+    "iroriReplay",
+    "iroriScControllerProfile",
+];
+
+/// Whether `key` is in the portable cross-device sync allowlist.
+pub fn is_syncable_game_setting_key(key: &str) -> bool {
+    SYNCABLE_GAME_SETTING_KEYS.contains(&key)
+}
+
+/// Whether `value` looks like an absolute or home-relative filesystem path
+/// (`/...`, `~/...`, `C:\...`, `C:/...`, `\\server\...`).
+fn looks_like_host_path(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.starts_with('/') || trimmed.starts_with("~/") || trimmed.starts_with("\\\\") {
+        return true;
+    }
+    let bytes = trimmed.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+}
+
+/// Sanitize a single per-game setting override for cross-device sync. Returns
+/// `None` when the key is local-only or when every entry in a filtered list
+/// (such as `enviromentOptions`) contains a host-specific filesystem path.
+pub fn sanitize_syncable_game_setting(key: &str, value: &Value) -> Option<Value> {
+    if !is_syncable_game_setting_key(key) {
+        return None;
+    }
+    if key == "enviromentOptions" {
+        let items = value.as_array()?;
+        let filtered: Vec<Value> = items
+            .iter()
+            .filter(|entry| {
+                let Some(obj) = entry.as_object() else {
+                    return false;
+                };
+                if obj.get("iroriRemoved").and_then(Value::as_bool) == Some(true) {
+                    return true;
+                }
+                obj.get("value")
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| !looks_like_host_path(v))
+            })
+            .cloned()
+            .collect();
+        return (!filtered.is_empty()).then_some(Value::Array(filtered));
+    }
+    Some(value.clone())
+}
 
 /// Applicability policy for a `GameSettings` JSON key during transfer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
