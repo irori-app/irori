@@ -253,6 +253,29 @@ mod plan_tests {
     }
 
     #[test]
+    fn a_smaller_second_file_of_a_mod_is_an_addition_to_it() -> anyhow::Result<()> {
+        let file = |file_id, size_bytes| RevisionMod {
+            mod_id: 10,
+            file_id,
+            size_bytes,
+            ..RevisionMod::default()
+        };
+        let revision = Revision {
+            mods: vec![file(100, 20), file(101, 5000)],
+            ..Revision::default()
+        };
+        let m = parse(
+            br#"{ "info": { "domainName": "skyrimspecialedition" }, "mods": [
+              { "name": "Patch", "source": { "type": "nexus", "modId": 10, "fileId": 100 } },
+              { "name": "Main", "source": { "type": "nexus", "modId": 10, "fileId": 101 } } ] }"#,
+        )?;
+        let p = plan(&revision, &m);
+        let addons: Vec<_> = p.mods.iter().map(|m| (m.name.as_str(), m.addon)).collect();
+        assert_eq!(addons, [("Patch", true), ("Main", false)]);
+        Ok(())
+    }
+
+    #[test]
     fn rules_order_mods_within_a_phase() -> anyhow::Result<()> {
         // Delta must come before Alpha; Gamma after Delta: Delta, Alpha, Gamma.
         let rules = r#"

@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::component::VirtualListScrollHandle;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, Pixels, Render, Size, Subscription, Task,
@@ -67,6 +68,9 @@ struct CollectionsDialog {
     /// Row sizes of the long list on show, and for how many rows.
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: usize,
+    /// The running install's list, and the mod it last scrolled to.
+    run_scroll: VirtualListScrollHandle,
+    followed: Option<usize>,
     handler_set: bool,
     _subscriptions: Vec<Subscription>,
     _ticker: Option<Task<()>>,
@@ -112,6 +116,8 @@ impl CollectionsDialog {
             stage: Stage::Browse,
             sizes: Rc::new(Vec::new()),
             sized_for: usize::MAX,
+            run_scroll: VirtualListScrollHandle::new(),
+            followed: None,
             handler_set: false,
             _subscriptions: subscriptions,
             _ticker: None,

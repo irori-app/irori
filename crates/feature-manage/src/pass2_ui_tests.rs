@@ -1039,6 +1039,7 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
             version: Some("4.5.1".into()),
             author: Some("Zehs".into()),
             summary: Some("Core library".into()),
+            addon: false,
             enabled: true,
             source: StoreModSource::Thunderstore {
                 community: "repo".into(),
@@ -1056,6 +1057,7 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
             version: Some("1.2.0".into()),
             author: Some("Team".into()),
             summary: None,
+            addon: false,
             enabled: true,
             source: StoreModSource::Archive {
                 file_name: "betterhud.zip".into(),

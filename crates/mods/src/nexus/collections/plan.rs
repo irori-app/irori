@@ -38,6 +38,9 @@ pub struct PlanMod {
     pub author: String,
     /// The file's name on Nexus Mods, when the revision lists it.
     pub file_name: String,
+    /// Another file of a mod the collection also installs a bigger one of,
+    /// such as a patch.
+    pub addon: bool,
     pub size_bytes: u64,
     pub optional: bool,
     /// Mods of a lower phase install (and deploy) first.
@@ -84,12 +87,13 @@ impl Plan {
 /// The plan for `manifest`, with the revision's mod list for names and sizes.
 pub fn plan(revision: &Revision, manifest: &Manifest) -> Plan {
     let listed: HashMap<u64, &RevisionMod> = revision.mods.iter().map(|m| (m.file_id, m)).collect();
-    let mods: Vec<PlanMod> = manifest
+    let mut mods: Vec<PlanMod> = manifest
         .mods
         .iter()
         .enumerate()
         .map(|(index, m)| plan_mod(index, m, &listed, &manifest.info.domain_name))
         .collect();
+    mark_addons(&mut mods);
     let order = load_order(&mods, manifest);
     let by_index: HashMap<usize, PlanMod> = mods.into_iter().map(|m| (m.index, m)).collect();
     let info = &manifest.info;
@@ -125,6 +129,39 @@ pub fn plan(revision: &Revision, manifest: &Manifest) -> Plan {
             .map(|p| p.name.clone())
             .collect(),
         game_versions: manifest.info.game_versions.clone(),
+    }
+}
+
+/// Where one Nexus mod comes in several files, the biggest is the mod itself
+/// and the others are its additions.
+fn mark_addons(mods: &mut [PlanMod]) {
+    let mut main: HashMap<(String, u64), (u64, u64)> = HashMap::new();
+    for m in mods.iter() {
+        if let Origin::Nexus {
+            domain,
+            mod_id,
+            file_id,
+        } = &m.origin
+        {
+            let best = main
+                .entry((domain.clone(), *mod_id))
+                .or_insert((m.size_bytes, *file_id));
+            if m.size_bytes > best.0 {
+                *best = (m.size_bytes, *file_id);
+            }
+        }
+    }
+    for m in mods {
+        if let Origin::Nexus {
+            domain,
+            mod_id,
+            file_id,
+        } = &m.origin
+        {
+            m.addon = main
+                .get(&(domain.clone(), *mod_id))
+                .is_some_and(|(_, main_file)| main_file != file_id);
+        }
     }
 }
 
@@ -185,6 +222,7 @@ fn plan_mod(
             .or_else(|| on_nexus.map(|l| l.author.clone()))
             .unwrap_or_default(),
         file_name: on_nexus.map(|l| l.file_name.clone()).unwrap_or_default(),
+        addon: false,
         size_bytes: on_nexus
             .map(|l| l.size_bytes)
             .or(src.file_size)

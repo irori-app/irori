@@ -307,7 +307,10 @@ impl Backend {
             let (state, source) = match outcome {
                 Ok(Some((state, source))) => (state, Some(source)),
                 Ok(None) => (ItemState::Skipped, None),
-                Err(e) => (ItemState::Failed(format!("{e:#}")), None),
+                Err(e) => {
+                    tracing::warn!("collection mod “{}” failed: {e:#}", m.name);
+                    (ItemState::Failed(format!("{e:#}")), None)
+                }
             };
             match &state {
                 ItemState::Done => report.installed += 1,
@@ -346,7 +349,7 @@ impl Backend {
                     mod_id: *mod_id,
                     file_id: *file_id,
                 };
-                if self.is_installed(id, &source).await? {
+                if self.is_installed(id, &source, m.addon).await? {
                     return Ok(Some((ItemState::Present, source)));
                 }
                 let link = if premium {
@@ -372,7 +375,12 @@ impl Backend {
                     link
                 };
                 run.set(pos, ItemState::Downloading);
-                self.install_nexus_with(id, link, progress, preset)
+                let title = match m.file_name.as_str() {
+                    "" => m.name.as_str(),
+                    file => file,
+                };
+                let addon = m.addon.then_some(title);
+                self.install_nexus_with(id, link, progress, preset, addon)
                     .await
                     .map(|o| (o, source))
             }
@@ -459,7 +467,7 @@ impl Backend {
                     super::PENDING.lock().remove(&token);
                     return Ok(None);
                 }
-                if !self.is_installed(id, &source).await? {
+                if !self.is_installed(id, &source, m.addon).await? {
                     bail!("the installer was closed without installing");
                 }
                 Ok(Some((ItemState::Done, source)))
@@ -469,13 +477,18 @@ impl Backend {
 
     /// Whether the game has this mod, in any file version: a collection pins
     /// old versions, and replacing the newer one the user chose would break
-    /// their other profiles.
-    async fn is_installed(&self, id: &GameId, source: &ModSource) -> Result<bool> {
+    /// their other profiles. An additional file (`addon`) must be that very
+    /// file.
+    async fn is_installed(&self, id: &GameId, source: &ModSource, addon: bool) -> Result<bool> {
         let lib = ModLibrary::for_game(id);
         let source = source.clone();
         self.spawn_blocking(move || {
             let list = lib.load()?;
-            Ok(list.mods.iter().any(|m| same_mod(&m.source, &source)))
+            Ok(if addon {
+                list.mods.iter().any(|m| m.source == source)
+            } else {
+                list.find_source(&source).is_some()
+            })
         })
         .await?
     }
@@ -494,7 +507,11 @@ impl Backend {
             let before: Vec<String> = list.mods.iter().map(|m| m.id.clone()).collect();
             let ids: Vec<String> = sources
                 .iter()
-                .filter_map(|s| list.mods.iter().find(|m| m.source == *s))
+                // A newer version the user has takes the pinned one's place.
+                .filter_map(|s| {
+                    let exact = list.mods.iter().find(|m| m.source == *s);
+                    exact.or_else(|| list.find_source(s))
+                })
                 .map(|m| m.id.clone())
                 .collect();
             list.reorder(&ids);
@@ -522,11 +539,6 @@ fn game_version(dir: &Path) -> Option<String> {
         })
         .max_by_key(|e| e.metadata().map(|m| m.len()).unwrap_or(0))?;
     irori_mods::pe_version::file_version(&exe.path())
-}
-
-/// The same file, or the same Nexus mod in another file version.
-fn same_mod(installed: &ModSource, wanted: &ModSource) -> bool {
-    installed == wanted || installed.key().is_some_and(|k| Some(k) == wanted.key())
 }
 
 fn entry_of(m: &PlanMod, source: ModSource) -> irori_mods::ModEntry {

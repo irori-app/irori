@@ -747,6 +747,7 @@ impl Backend {
                 mod_id,
                 file_id: file.id,
             },
+            addon: false,
             enabled: true,
             installed_at: String::new(),
             size: 0,

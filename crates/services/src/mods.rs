@@ -622,7 +622,7 @@ impl Backend {
         let lib2 = lib.clone();
         self.spawn_blocking(move || -> Result<()> {
             let mut list = lib2.load()?;
-            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
+            let replaces = list.replaced_by(&entry).map(|m| m.id.clone());
             let existing = enabled_mod_paths(&lib2, &list, replaces.as_deref());
             let root = layout::content_root_with_mods(&unpacked, &game_dir, &existing);
             let prefix = layout::target_prefix_with_mods(&root, &game_dir, &existing);
@@ -667,7 +667,7 @@ impl Backend {
                 bail!("the choices install no files");
             }
             let mut list = lib.load()?;
-            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
+            let replaces = list.replaced_by(&entry).map(|m| m.id.clone());
             let existing = enabled_mod_paths(&lib, &list, replaces.as_deref());
             let prefix = fomod_target_prefix(&built, &game_dir, &existing);
             layout::import(&built, &tree, &game_dir, |rel| {
@@ -972,7 +972,8 @@ impl Backend {
         link: NxmLink,
         progress: ModProgress,
     ) -> Result<InstallOutcome> {
-        self.install_nexus_with(id, link, progress, None).await
+        self.install_nexus_with(id, link, progress, None, None)
+            .await
     }
 
     /// [`Backend::install_nexus`] for a collection's mod: its FOMOD installer
@@ -983,6 +984,7 @@ impl Backend {
         link: NxmLink,
         progress: ModProgress,
         preset: Option<&nexus::collections::manifest::Choices>,
+        addon: Option<&str>,
     ) -> Result<InstallOutcome> {
         self.mod_game_idle(id)?;
         crate::nexus_download_watch::cancel_watch(&link.domain, link.mod_id);
@@ -1025,6 +1027,9 @@ impl Backend {
         );
         entry.author = (!info.author.is_empty()).then(|| info.author.clone());
         entry.summary = (!info.summary.is_empty()).then(|| info.summary.clone());
+        if let Some(name) = addon {
+            (entry.name, entry.addon) = (name.to_string(), true);
+        }
         self.install_from_file_with(id, &archive, entry, Some(staging), preset)
             .await
     }
@@ -1493,6 +1498,7 @@ pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource
         author: None,
         summary: None,
         source,
+        addon: false,
         enabled: true,
         installed_at: String::new(),
         size: 0,

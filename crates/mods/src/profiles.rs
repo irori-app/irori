@@ -248,10 +248,12 @@ pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile>
     let mut order = Vec::new();
     let mut enabled = Vec::new();
     for item in &doc.mods {
-        let matched = list.mods.iter().find(|m| {
-            m.id == item.id
-                || (item.source_key.is_some() && m.source.key() == item.source_key)
-                || m.name.eq_ignore_ascii_case(&item.name)
+        // The id first: a mod and its additional files share a source key.
+        let matched = list.mods.iter().find(|m| m.id == item.id).or_else(|| {
+            list.mods.iter().find(|m| {
+                (item.source_key.is_some() && m.source.key() == item.source_key)
+                    || m.name.eq_ignore_ascii_case(&item.name)
+            })
         });
         if let Some(m) = matched {
             order.push(m.id.clone());
@@ -294,6 +296,7 @@ mod tests {
                 namespace: "Author".into(),
                 name: name.into(),
             },
+            addon: false,
             enabled,
             installed_at: String::new(),
             size: 0,

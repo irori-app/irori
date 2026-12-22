@@ -7,7 +7,7 @@ use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex, v_vi
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Styled as _, Window, div, rems,
+    ScrollStrategy, Styled as _, Window, div, rems,
 };
 use irori_services::{CollectionItem, CollectionRun};
 use irori_ui::backend;
@@ -44,6 +44,7 @@ impl CollectionsDialog {
             report: None,
         });
         self.sized_for = usize::MAX;
+        self.followed = None;
         self.start_ticker(window, cx);
         let (b, game) = (backend(cx), self.game.clone());
         let task = irori_ui::run(cx, async move {
@@ -103,12 +104,20 @@ impl CollectionsDialog {
                 .into_any_element(),
         });
         self.size_rows(total, ROW_REMS, window);
+        // Keep the mod being worked on (and its buttons) in view, but only
+        // when it changes, so the user can still scroll.
+        let active = active_row(&run.items());
+        if let Some(pos) = active.filter(|p| self.followed != Some(*p)) {
+            self.followed = Some(pos);
+            self.run_scroll.scroll_to_item(pos, ScrollStrategy::Center);
+        }
         let list = v_virtual_list(
             cx.entity(),
             "coll-run",
             self.sizes.clone(),
             move |this, range, _, cx| this.render_run_rows(range, cx),
         )
+        .track_scroll(&self.run_scroll)
         .size_full();
         v_flex()
             .gap_3()
@@ -293,6 +302,20 @@ impl CollectionsDialog {
     }
 }
 
+/// The mod the run is busy with or waits for the user on.
+fn active_row(items: &[CollectionItem]) -> Option<usize> {
+    items.iter().position(|i| {
+        matches!(
+            i,
+            CollectionItem::Downloading
+                | CollectionItem::Installing
+                | CollectionItem::NeedsLink { .. }
+                | CollectionItem::NeedsFile { .. }
+                | CollectionItem::NeedsChoice(_)
+        )
+    })
+}
+
 fn state_label(state: &CollectionItem) -> (gpui_kit::SharedString, PillTone) {
     let (key, tone) = match state {
         CollectionItem::Waiting => ("game.mods.coll_state_waiting", PillTone::Neutral),
@@ -344,4 +367,20 @@ fn spawn_finish(
         .ok();
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_follows_a_waiting_mod_below_the_visible_rows() {
+        let mut items = vec![CollectionItem::Done; VISIBLE_ROWS + 2];
+        items.push(CollectionItem::NeedsLink {
+            page: String::new(),
+        });
+        items.push(CollectionItem::Waiting);
+        assert_eq!(active_row(&items), Some(VISIBLE_ROWS + 2));
+        assert_eq!(active_row(&[CollectionItem::Done]), None);
+    }
 }
