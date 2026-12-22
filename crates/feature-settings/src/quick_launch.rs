@@ -8,8 +8,8 @@ use gpui_kit::{
     AnyElement, ClipboardItem, Context, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div,
 };
-use irori_services::QuickLaunchShortcut;
-use irori_services::replay::bindings::{Binding, Program, QUICK_LAUNCH_FLAG};
+use irori_services_media_tuning::replay::bindings::{Binding, Program, QUICK_LAUNCH_FLAG};
+use irori_services_media_tuning::{MediaTuningServiceExt as _, QuickLaunchShortcut};
 use irori_ui::components::{CapsuleBtn, Pill};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

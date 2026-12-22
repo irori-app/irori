@@ -9,7 +9,7 @@ use irori_core::{
     AfmfSettings, GameHudMode, GameId, LsfgSettings, MangoHudProfile, OptiscalerDefaults,
     VkBasaltSettings,
 };
-use irori_services::vkbasalt::SHADER_PACKS;
+use irori_services_media_tuning::{MediaTuningServiceExt as _, SHADER_PACKS};
 use irori_ui::i18n::t;
 use irori_ui::models;
 pub(crate) use irori_ui::perf::PerfSnapshot;
@@ -253,7 +253,7 @@ impl BigPictureView {
         let snap = self.perf_snapshot(cx);
         let fg = &st.frame_gen_status;
         let is_proton_windows = cfg!(target_os = "linux") && !game.is_linux_native;
-        let can_optiscaler = irori_services::supports_reshade(game);
+        let can_optiscaler = irori_services_media_tuning::supports_reshade(game);
         let opti_installed = st.optiscaler_installed == Some(true);
         let mut rows = Vec::new();
 

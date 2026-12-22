@@ -8,7 +8,7 @@ use gpui_kit::{App, Window};
 use irori_core::sort_key;
 use irori_extras::discounts::{self, CatalogProduct, DealStore, DealsRegion, FreeStore};
 use irori_extras::wiki::ProtonDbTier;
-use irori_services::deals_wishlist::{WishlistEntry, wishlist_matches_product};
+use irori_services_discover::deals_wishlist::{WishlistEntry, wishlist_matches_product};
 
 use super::{DealSort, DealsScopeTab};
 

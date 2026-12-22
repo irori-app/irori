@@ -2,14 +2,55 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::{GameId, Notice, NoticeLevel};
+use chrono::NaiveDateTime;
+use irori_core::{GameId, Notice, NoticeLevel, ReplaySettings};
 pub use irori_platform::capture::*;
 
 use crate::Backend;
 
+/// Where clips go: the chosen folder, else `Videos/Irori`.
+pub fn clips_root(settings: &ReplaySettings) -> PathBuf {
+    let chosen = settings.folder.trim();
+    if !chosen.is_empty() {
+        return irori_core::paths::expand_home(chosen);
+    }
+    let home = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
+    dirs::video_dir()
+        .unwrap_or_else(|| home.join("Videos"))
+        .join("Irori")
+}
+
+/// The folder of one game's clips.
+pub fn game_folder(root: &Path, title: &str) -> PathBuf {
+    root.join(irori_core::paths::sanitize(title.trim()))
+}
+
+/// The file name of a clip of `title` saved at local time `at`, which the
+/// album reads the time back from.
+pub fn clip_name(title: &str, at: NaiveDateTime, ext: &str) -> String {
+    let title = irori_core::paths::sanitize(title.trim());
+    format!("{title} {}.{ext}", at.format("%Y-%m-%d %H-%M-%S"))
+}
+
+/// `name` in `dir`, numbered when a file of that name is already there.
+pub fn free_path(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    for n in 2u64.. {
+        let candidate = dir.join(format!("{stem} ({n}).{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    first
+}
+
 /// The name Irori gives a screenshot of `title` taken at `at`.
-pub fn screenshot_name(title: &str, at: chrono::NaiveDateTime) -> String {
-    crate::replay::clip_name(title, at, "png")
+pub fn screenshot_name(title: &str, at: NaiveDateTime) -> String {
+    clip_name(title, at, "png")
 }
 
 /// A moment marked in game: the journal note waiting for words and the
@@ -46,7 +87,7 @@ impl Backend {
     /// and `at`.
     async fn capture_now(title: &str, at: chrono::NaiveDateTime) -> anyhow::Result<PathBuf> {
         let dir = crate::screenshots::save_folder();
-        let target = crate::replay::free_path(&dir, &screenshot_name(title, at));
+        let target = free_path(&dir, &screenshot_name(title, at));
         irori_platform::capture::capture(&target).await
     }
 

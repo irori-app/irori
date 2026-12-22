@@ -139,7 +139,7 @@ fn is_asi_override(name: &str) -> bool {
     name.trim().to_ascii_lowercase().ends_with(".asi")
 }
 
-pub(super) fn normalize_dll_name(name: &str) -> Option<String> {
+pub fn normalize_dll_name(name: &str) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() || is_asi_override(trimmed) {
         return None;

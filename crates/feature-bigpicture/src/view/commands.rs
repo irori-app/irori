@@ -1,6 +1,7 @@
 //! What Big Picture asks the backend to do: game commands, favourites and
 //! hidden games, and the quick menu's entries. Failures become notifications.
 
+use irori_services_mods::ModsServiceExt as _;
 mod menu;
 
 use std::sync::Arc;

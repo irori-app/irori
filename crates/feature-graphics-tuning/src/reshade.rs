@@ -2,6 +2,7 @@
 //! and `ReShade.ini` config. Removing ReShade removes RenoDX too. Steam games
 //! under Proton also keep `WINEDLLOVERRIDES` in step.
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod key_capture;
 mod packs_card;
 mod render;
@@ -20,7 +21,7 @@ use irori_core::GameId;
 #[cfg(test)]
 use irori_reshade::Manifest;
 use irori_reshade::{GraphicsMod, ReshadeConfigPatch, ReshadeError, ReshadeKey};
-use irori_services::{ReshadeStatus, reshade_needs_steam_overrides};
+use irori_services_media_tuning::{ReshadeStatus, reshade_needs_steam_overrides};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 

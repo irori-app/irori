@@ -1,6 +1,7 @@
 //! Session cache, background loading, global search, lazy ProtonDB/BYOK
 //! enrichment, and unified Steam/GOG/Local wishlist & price alert mutations.
 
+use irori_services_discover::DiscoverServiceExt as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use irori_extras::discounts::{
     PriceHistoryPoint,
 };
 use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier};
-use irori_services::deals_wishlist::{
+use irori_services_discover::deals_wishlist::{
     PriceAlert, WishlistEntry, WishlistSource, wishlist_key_for_product, wishlist_matches_product,
 };
 use irori_ui::components::CapsuleBtnVariant;

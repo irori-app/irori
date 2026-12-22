@@ -11,7 +11,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
 };
-use irori_services::hex_patch::{HexBackupState, HexGameStatus, HexPatchMode, HexPatchRecord};
+use irori_services_media_tuning::hex_patch::{
+    HexBackupState, HexGameStatus, HexPatchMode, HexPatchRecord,
+};
 use irori_ui::UiColors;
 use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};

@@ -121,7 +121,7 @@ impl BigPictureView {
             ),
             PickerKind::OptiscalerOverwrite { file, kind } => {
                 let key = match kind {
-                    irori_services::ExistingDllKind::Optiscaler => {
+                    irori_services_media_tuning::ExistingDllKind::Optiscaler => {
                         "bigpicture.perf.opti_overwrite_optiscaler"
                     }
                     _ => "bigpicture.perf.opti_overwrite_other",

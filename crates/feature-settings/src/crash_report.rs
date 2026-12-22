@@ -38,7 +38,7 @@ pub(crate) fn format_crash_timestamp(ts: u64) -> Option<String> {
     }
     let rfc = irori_core::util::rfc3339_from_unix(i64::try_from(ts).ok()?)?;
     let day = irori_ui::dates::localized_day(&rfc);
-    let local = irori_services::backup_schedule::local_time(&rfc);
+    let local = irori_services_backups::backup_schedule::local_time(&rfc);
     Some(match local.get(11..16) {
         Some(hhmm) => format!("{day}, {hhmm}"),
         None => day,

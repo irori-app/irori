@@ -189,8 +189,9 @@ impl Backend {
         // What the launch adds for ReShade, mods, and controller remaps, read the same way.
         let mut env: std::collections::BTreeMap<String, String> = preview.env.into_iter().collect();
         if !preview.runner.is_empty() {
-            self.reshade_launch_env(id, &mut env).await;
-            self.mods_launch_env(id, &game, &mut env).await;
+            for hook in self.extensions.launch_hooks() {
+                hook.apply_wine_env(self, id, &game, &mut env).await;
+            }
         }
         if let Some(sdl_cfg) = app
             .controller

@@ -162,7 +162,7 @@ impl Backend {
     /// `MANGOHUD_CONFIG` keeps MangoHud from reading a file).
     pub async fn mangohud(&self, id: &GameId) -> Option<MangoState> {
         if cfg!(target_os = "windows")
-            && let Some(state) = self.rtss.session_state(id)
+            && let Some(state) = self.rtss_session_state_hook(id)
         {
             return Some(state);
         }
@@ -183,13 +183,10 @@ impl Backend {
     /// Change MangoHud's state in the running session of `id`; returns it
     /// as the file then says.
     pub async fn set_mangohud(&self, id: &GameId, state: MangoState) -> Result<MangoState> {
-        if cfg!(target_os = "windows") && self.rtss.session_state(id).is_some() {
-            let rtss = self.rtss.clone();
-            let id_owned = id.clone();
-            return self
-                .spawn_blocking(move || rtss.set_session_state(&id_owned, state))
-                .await
-                .context("RTSS settings couldn't be changed")?;
+        if cfg!(target_os = "windows")
+            && let Some(result) = self.rtss_set_session_state_hook(id, state).await
+        {
+            return result;
         }
         let id_owned = id.clone();
         let steam_fallback = self.steam_managed_mangohud_path(id);
@@ -414,13 +411,8 @@ impl Backend {
     ) -> Result<()> {
         if cfg!(target_os = "windows") {
             let app = self.settings.app();
-            let rtss = self.rtss.clone();
-            self.spawn_blocking(move || {
-                rtss.sync_global_live(&app, fps_limit_update, no_display_update);
-            })
-            .await
-            .context("synchronizing global RTSS HUD settings")?;
-            self.ensure_rtss_started_mid_game().await;
+            self.rtss_sync_global_live_hook(&app, fps_limit_update, no_display_update)
+                .await?;
             if !self.isolated {
                 return Ok(());
             }
@@ -451,15 +443,8 @@ impl Backend {
                 Some(new_limit) if self.defer_fps_limit_while_minimized(id, new_limit) => None,
                 other => other,
             };
-            let rtss = self.rtss.clone();
-            let target_id = id.clone();
-            let prof = profile.clone();
-            self.spawn_blocking(move || {
-                rtss.sync_game_live(&target_id, &prof, effective_fps, no_display_update);
-            })
-            .await
-            .context("synchronizing per-game RTSS HUD settings")?;
-            self.ensure_rtss_started_mid_game().await;
+            self.rtss_sync_game_live_hook(id, profile, effective_fps, no_display_update)
+                .await?;
             if !self.isolated {
                 return Ok(());
             }

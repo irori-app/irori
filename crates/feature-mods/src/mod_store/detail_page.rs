@@ -1,5 +1,6 @@
 //! Dedicated inline Mod Detail page inside `Stores > Mods`.
 
+use irori_services_mods::ModsServiceExt as _;
 mod body;
 mod header;
 mod sidebar;
@@ -10,7 +11,8 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_services::{ModProgress, ModStoreAction, ModStoreCard, ModStoreDetail, ModVersionEntry};
+use irori_services_mods::{ModProgress, ModVersionEntry};
+use irori_services_mods::{ModStoreAction, ModStoreCard, ModStoreDetail};
 use irori_ui::i18n::{t, t_args};
 
 use crate::common::{segmented_pill, segmented_track};

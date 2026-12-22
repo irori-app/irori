@@ -300,6 +300,7 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
     let dirs = [
         manifest.join("src"),
         manifest.join("../irori/src"),
+        manifest.join("../feature-backups-ui/src"),
         manifest.join("../feature-library/src"),
         manifest.join("../feature-game/src"),
         manifest.join("../feature-settings/src"),

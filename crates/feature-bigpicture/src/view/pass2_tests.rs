@@ -28,12 +28,12 @@ use irori_core::{
     LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
     async_trait,
 };
-use irori_services::mod_store::{
+use irori_services::now_playing::{MediaPlayerInfo, NowPlayingState};
+use irori_services::{Backend, Permission, PlayStatus, PowerAction, PowerSystem};
+use irori_services_mods::mod_store::{
     ModStoreAction, ModStoreCard, StoreModEntry, StoreModProviderKind, StoreModSource,
 };
-use irori_services::now_playing::{MediaPlayerInfo, NowPlayingState};
-use irori_services::workshop::WorkshopCard;
-use irori_services::{Backend, Permission, PlayStatus, PowerAction, PowerSystem};
+use irori_services_mods::workshop::WorkshopCard;
 use irori_ui::i18n::t;
 use irori_ui::models;
 

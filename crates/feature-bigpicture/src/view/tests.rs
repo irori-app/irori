@@ -1367,7 +1367,8 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
     use irori_core::settings::{ThemePreference, UiPrefs};
-    use irori_services::{GameAchievements, GameNewsResult, NewsKind, SteamNewsItem, Unlock};
+    use irori_services::{GameAchievements, Unlock};
+    use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
 
     let (handle, view) = open(cx);
     let draw = |cx: &mut TestAppContext| {
@@ -2850,9 +2851,9 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
 #[gpui_kit::test]
 fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestAppContext) {
     use irori_core::ExtraInfo;
-    use irori_services::{
-        BackupItem, GameBackups, GameNewsResult, NewsKind, PlayStatus, SteamNewsItem,
-    };
+    use irori_services::PlayStatus;
+    use irori_services_backups::{BackupItem, GameBackups};
+    use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
 
     let (handle, view) = open(cx);
     let draw = |cx: &mut TestAppContext| {
@@ -3522,7 +3523,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
 
         // Clicking an already-installed ShaderPack opens Reinstall / Uninstall action picker
         // defaulting to Reinstall (0) so Uninstall requires an explicit Down step.
-        let std_pack = irori_services::vkbasalt::ShaderPackId::StandardEffects;
+        let std_pack = irori_services_media_tuning::vkbasalt_packs::ShaderPackId::StandardEffects;
         view.update(cx, |v, cx| {
             if let Some(st) = v.perf_studio.as_mut() {
                 st.vkbasalt_status.installed_packs = vec![std_pack];
@@ -3976,12 +3977,13 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         v.set_options_tab(super::OptionsTab::DisplayScaling, cx);
         if let Some(st) = v.perf_studio.as_mut() {
             st.optiscaler_installed = Some(false);
-            st.optiscaler_unmanaged = Some(irori_services::ExistingDllKind::Optiscaler);
+            st.optiscaler_unmanaged =
+                Some(irori_services_media_tuning::ExistingDllKind::Optiscaler);
         }
         cx.notify();
     });
 
-    if irori_services::supports_reshade(&win_game) {
+    if irori_services_media_tuning::supports_reshade(&win_game) {
         let rows = cx.read(|cx| {
             view.read(cx)
                 .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
@@ -4022,7 +4024,7 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
                 picker.kind,
                 super::picker::PickerKind::OptiscalerOverwrite {
                     file: "dxgi.dll".to_string(),
-                    kind: irori_services::ExistingDllKind::Optiscaler,
+                    kind: irori_services_media_tuning::ExistingDllKind::Optiscaler,
                 }
             );
             assert_eq!(picker.ix, 0, "Cancel must be selected by default");

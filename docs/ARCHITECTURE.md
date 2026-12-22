@@ -56,16 +56,21 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` adapter (`Runner::Recomp`: cached catalog, SHA-256 GitHub release installs, non-destructive BYOD linking) |
 | `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` adapter (`Runner::Psn`: NPSSO sign-in, played games, playtime, play counts) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
-| `crates/services` | `irori-services` | `#![forbid(unsafe_code)]` `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, delegating OS FFI to `irori-platform`/`irori-rtss`/`irori-windows-sandbox` |
+| `crates/services` | `irori-services` | `#![forbid(unsafe_code)]` `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, media/trailers, web downloads, `art_cache`, and `extensions` hook host delegating OS FFI to `irori-platform`/`irori-windows-sandbox` |
+| `crates/services-backups` | `irori-services-backups` | `#![forbid(unsafe_code)]` optional (`services-backups`, default-on) `BackupsServiceExt` satellite: library backup/restore/export, Ludusavi save backups, save snapshots, prefix backup/restore, and cross-device Library Sync |
+| `crates/services-mods` | `irori-services-mods` | `#![forbid(unsafe_code)]` optional (`services-mods`, default-on; `loot` feature) `ModsServiceExt` satellite: per-game mod deployment, FOMOD, Thunderstore/Nexus/GameBanana mod store, and Steam Workshop |
+| `crates/services-discover` | `irori-services-discover` | `#![forbid(unsafe_code)]` optional (`services-discover`, default-on) `DiscoverServiceExt` satellite: ITAD wishlist/deal alerts, Steam news, and upcoming release feeds |
+| `crates/services-media-tuning` | `irori-services-media-tuning` | `#![forbid(unsafe_code)]` optional (`services-media-tuning`, default-on) `MediaTuningServiceExt` satellite: OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, RTSS HUD/limiter, Sunshine/Apollo sync, and replay capture |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
-| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n`, `format`, `toast`, and domain components (re-exports `irori-ui-kit`) |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, and domain components (re-exports `irori-ui-kit`) |
+| `crates/feature-backups-ui` | `irori-backups-ui` | Save-backup panels (`SaveBackupsPanel`, `LudusaviPanel`), saves submenu, and Wine/Proton prefix backup/restore/snapshot dialogs wired through `irori_ui::hooks::BackupsHooks` |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, sideload and Lutris dialogs |
 | `crates/feature-stats` | `irori-stats` | Optional Activity hub (`StatsView`), playtime analytics, backlog goals, memories, and Year in Review (`YearReviewView`) |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
 | `crates/feature-manage` | `irori-manage` | Stores & Accounts hub (`stores.rs`), connected accounts, sign-in helper flows, third-party Windows launchers, Steam client library, and Xbox offline play |
 | `crates/feature-downloads` | `irori-downloads` | Unified Downloads queue (`downloads/`), header indicator pill/panel/badge, add-download dialog, and post-download power actions |
 | `crates/feature-onboarding` | `irori-onboarding` | First-run welcome flow (`onboarding/`), Getting started checklist modal/badge, and empty-library found sources |
-| `crates/feature-mods` | `irori-feature-mods` | Optional (`feature-mods`, default-on, enables `irori-services/loot`): PC Mod Store browse/detail/installs (`mod_store/`) and Nexus Mods companion window |
+| `crates/feature-mods` | `irori-feature-mods` | Optional (`feature-mods`, default-on, enables `services-mods` + `irori-services-mods/loot`): PC Mod Store browse/detail/installs (`mod_store/`), FOMOD installer dialog (`fomod_dialog.rs`), and Nexus Mods companion window |
 | `crates/feature-discover` | `irori-discover` | Optional (`feature-discover`, default-on): Deals (`deals/`), News & release calendar (`news/`), and Steam/Xbox Friends dialogs (`friends/`) |
 | `crates/feature-emulators` | `irori-emulators` | Optional (`feature-emulators`, default-on): Emulators manager (`emulators/`), native PC Recompilations tab (`recomps/`), and ScummVM importer (`scummvm_import/`) |
 | `crates/feature-wine` | `irori-wine` | Optional (`feature-wine`, default-on): Wine, Proton, and prefix manager screen (`wine/`) |
@@ -163,13 +168,18 @@ flowchart TD
         StoreSideload["irori-sideload (crates/store-sideload)"]
     end
 
-    subgraph BackendFacade["4b. Backend facade"]
+    subgraph BackendFacade["4b. Backend facade and service satellites"]
         Services["irori-services (crates/services)"]
+        SvcBackups["irori-services-backups (crates/services-backups)"]
+        SvcMods["irori-services-mods (crates/services-mods)"]
+        SvcDiscover["irori-services-discover (crates/services-discover)"]
+        SvcMediaTuning["irori-services-media-tuning (crates/services-media-tuning)"]
     end
 
     subgraph UiAndBinaries["5. Shared UI, feature crates, and binaries"]
         UiKit["irori-ui-kit (crates/ui-kit)"]
         Ui["irori-ui (crates/ui)"]
+        FeatBackupsUi["irori-backups-ui (crates/feature-backups-ui)"]
         FeatLib["irori-library (crates/feature-library)"]
         FeatStats["irori-stats (crates/feature-stats)"]
         FeatGame["irori-game (crates/feature-game)"]
@@ -232,6 +242,10 @@ flowchart TD
     Domain --> BackendFacade
     StoreAdapters -. "DynStore / MultiAccountStore via stores.rs" .-> BackendFacade
 
+    Services --> SvcBackups
+    Services --> SvcMods
+    Services --> SvcDiscover
+    Services --> SvcMediaTuning
     UiKit --> Ui
     Services --> Ui
     Core --> Ui
@@ -240,6 +254,27 @@ flowchart TD
     Extras --> Ui
     Gamepad --> Ui
 
+    Ui -- "models + focus_zones + hooks" --> FeatBackupsUi
+    Core --> FeatBackupsUi
+    SvcBackups --> FeatBackupsUi
+    Runtime --> FeatBackupsUi
+    SvcBackups --> FeatBp
+    SvcBackups --> FeatGame
+    SvcBackups --> FeatOnboarding
+    SvcBackups --> FeatSettings
+    SvcDiscover --> FeatBp
+    SvcDiscover --> FeatDiscover
+    SvcDiscover --> FeatGame
+    SvcMediaTuning --> FeatBp
+    SvcMediaTuning --> FeatController
+    SvcMediaTuning --> FeatGfxTuning
+    SvcMediaTuning --> FeatHud
+    SvcMediaTuning --> FeatSettings
+    SvcMods --> FeatBp
+    SvcMods --> FeatMods
+    SvcMods --> FeatGame
+    SvcMods --> FeatGfxTuning
+    SvcMods --> FeatSettings
     Ui -- "models + focus_zones + hooks" --> FeatLib
     Ui -- "models + focus_zones + hooks" --> FeatStats
     Ui -- "models + focus_zones + hooks" --> FeatGame
@@ -308,6 +343,7 @@ flowchart TD
     Engines --> AppBin
     Extras --> AppBin
     Ui --> AppBin
+    FeatBackupsUi --> AppBin
     FeatLib --> AppBin
     FeatStats --> AppBin
     FeatGame --> AppBin

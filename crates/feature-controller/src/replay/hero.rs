@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
 };
 use irori_core::settings::ReplaySettings;
-use irori_services::{Recorder, ReplayInfo};
+use irori_services_media_tuning::{Recorder, ReplayInfo};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
@@ -31,7 +31,7 @@ impl ReplayPanel {
         let c = UiColors::of(cx);
         let installed = matches!(self.recorder, Some(Some(_)));
         let is_live = recording.is_some() && settings.enabled;
-        let mib = irori_services::replay::buffer_mib(settings);
+        let mib = irori_services_media_tuning::replay::buffer_mib(settings);
         let high_ram = settings.storage != "disk" && mib >= 1024;
         let overrides = self.override_count(settings, defaults, cx);
         let global_enabled_changed = self.game.is_none()
@@ -306,7 +306,7 @@ impl ReplayPanel {
                     Some(version) => format!("gpu-screen-recorder {version}").into(),
                     None => t("settings.replay.found"),
                 };
-                let folder = irori_services::replay::clips_root(settings);
+                let folder = irori_services_media_tuning::replay::clips_root(settings);
                 let mut open_btn =
                     CapsuleBtn::outline("replay-open-clips", t("settings.replay.open_folder"));
                 open_btn.size = Size::XSmall;

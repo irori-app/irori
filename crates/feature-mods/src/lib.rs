@@ -7,6 +7,7 @@ use gpui_kit::{App, AppContext as _, Window};
 use irori_core::GameId;
 use irori_ui::hooks::ModStoreTabHandle;
 
+pub mod fomod_dialog;
 mod i18n;
 mod mod_store;
 #[cfg(test)]
@@ -14,6 +15,7 @@ mod ui_tests;
 
 pub(crate) use irori_ui::manage_common as common;
 
+pub use fomod_dialog::{open_fomod_dialog, open_fomod_dialog_any};
 pub use mod_store::open_nexus_companion;
 
 /// Register `manage.` translations for the PC Mod Store.

@@ -1,5 +1,6 @@
 //! Selected-game Hero Banner and Missing Loader Banner for `Stores > Mods`.
 
+use irori_services_mods::ModsServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -14,7 +15,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_core::GameInfo;
-use irori_services::{ModStoreCard, format_compact_count};
+use irori_services_mods::ModStoreCard;
+use irori_services_mods::format_compact_count;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -407,7 +409,7 @@ impl ModStoreSection {
     pub(crate) fn seed_catalog_for_test(
         &mut self,
         game: Arc<GameInfo>,
-        page: irori_services::ModStoreSearchPage,
+        page: irori_services_mods::ModStoreSearchPage,
         cx: &mut Context<Self>,
     ) {
         let id = game.id();
@@ -427,7 +429,7 @@ impl ModStoreSection {
     pub(crate) fn seed_installed_for_test(
         &mut self,
         game: Arc<GameInfo>,
-        view: irori_services::ModsView,
+        view: irori_services_mods::ModsView,
         cx: &mut Context<Self>,
     ) {
         let id = game.id();
@@ -480,7 +482,7 @@ impl ModStoreSection {
     #[cfg(test)]
     pub(crate) fn set_nexus_user_for_test(
         &mut self,
-        user: Option<irori_services::StoreNexusUser>,
+        user: Option<irori_services_mods::StoreNexusUser>,
         cx: &mut Context<Self>,
     ) {
         self.nexus_user = user;

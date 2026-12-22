@@ -580,6 +580,51 @@ impl Backend {
         })
     }
 
+    /// Synchronously resolve a game's Steam app ID from its own runner,
+    /// existing SteamLink, or a sibling copy in the library.
+    pub fn resolved_steam_app_id(&self, game: &GameInfo) -> Option<(u32, bool)> {
+        if game.runner() == Runner::Emulation {
+            return None;
+        }
+        let link = self.steam_link(game);
+        if let Some(id) = link.app_id() {
+            return Some((id, game.runner() != Runner::Steam));
+        }
+        if matches!(link, SteamLink::NoneChosen) {
+            return None;
+        }
+        let lib = self.library();
+        for copy_id in lib.copies_of(&game.id()) {
+            let Some(copy) = lib.get(copy_id) else {
+                continue;
+            };
+            if let Some(id) = self.steam_link(copy).app_id() {
+                return Some((id, game.runner() != Runner::Steam));
+            }
+        }
+        None
+    }
+
+    /// Map every owned library game's resolved Steam app ID to its [`GameId`].
+    /// Intended for background threads (`spawn_blocking`) so views never read
+    /// per-game settings or scan the whole library on the UI thread.
+    pub fn owned_steam_app_ids(&self) -> HashMap<u32, GameId> {
+        let lib = self.library();
+        let mut map = HashMap::with_capacity(lib.games.len());
+        for game in &lib.games {
+            if game.runner() == Runner::Steam {
+                if let Ok(app_id) = game.app_name.parse::<u32>()
+                    && app_id > 0
+                {
+                    map.entry(app_id).or_insert_with(|| game.id());
+                }
+            } else if let Some((app_id, _)) = self.resolved_steam_app_id(game) {
+                map.entry(app_id).or_insert_with(|| game.id());
+            }
+        }
+        map
+    }
+
     /// Follow a change of `id`'s settings (the settings form edits the
     /// choice too).
     pub(crate) fn follow_steam_link_setting(&self, id: &GameId) {

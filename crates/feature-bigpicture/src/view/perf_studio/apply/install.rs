@@ -7,7 +7,9 @@ use gpui_kit::{Context, SharedString};
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
 use irori_services::frame_gen::FrameGenInstallKind;
-use irori_services::vkbasalt::ShaderPackId;
+use irori_services_media_tuning::{
+    MediaTuningServiceExt as _, OptiscalerInstallParams, ShaderPackId, optiscaler_dll_taken_name,
+};
 use irori_ui::i18n::{t, t_args};
 
 use super::super::PerfStudioState;
@@ -15,6 +17,19 @@ use crate::view::BigPictureView;
 
 fn set_err_toast(st: &mut PerfStudioState, err: anyhow::Error) {
     st.set_toast(SharedString::from(format!("{err:#}")), true);
+}
+
+fn finish_version_toast(st: &mut PerfStudioState, name: &str, res: anyhow::Result<String>) {
+    match res {
+        Ok(ver) => st.set_toast(
+            t_args(
+                "bigpicture.perf.installed_ok",
+                &[("name", name), ("ver", &ver)],
+            ),
+            false,
+        ),
+        Err(err) => set_err_toast(st, err),
+    }
 }
 
 impl BigPictureView {
@@ -30,21 +45,11 @@ impl BigPictureView {
                         irori_core::install::ignore_progress(),
                     )
                     .await;
-                let status = b.rtss_status();
-                (res, status)
+                (res, b.rtss_status())
             },
             |_, st, (res, status), _| {
                 st.rtss_status = status;
-                match res {
-                    Ok(ver) => st.set_toast(
-                        t_args(
-                            "bigpicture.perf.installed_ok",
-                            &[("name", "RTSS"), ("ver", ver.as_str())],
-                        ),
-                        false,
-                    ),
-                    Err(err) => set_err_toast(st, err),
-                }
+                finish_version_toast(st, "RTSS", res);
             },
             cx,
         );
@@ -101,16 +106,7 @@ impl BigPictureView {
             move |_, st, (res, fg_status), _| {
                 st.busy_fg = None;
                 st.frame_gen_status = fg_status;
-                match res {
-                    Ok(tag) => st.set_toast(
-                        t_args(
-                            "bigpicture.perf.installed_ok",
-                            &[("name", label), ("ver", tag.as_str())],
-                        ),
-                        false,
-                    ),
-                    Err(err) => set_err_toast(st, err),
-                }
+                finish_version_toast(st, label, res);
             },
             cx,
         );
@@ -118,15 +114,16 @@ impl BigPictureView {
 
     fn run_shader_pack_op(&mut self, pack: ShaderPackId, installing: bool, cx: &mut Context<Self>) {
         let name = pack.spec().name;
-        let busy_key = if installing {
-            "bigpicture.perf.installing"
+        let (busy_key, done_key) = if installing {
+            (
+                "bigpicture.perf.installing",
+                "bigpicture.perf.pack_installed",
+            )
         } else {
-            "bigpicture.perf.uninstalling"
-        };
-        let done_key = if installing {
-            "bigpicture.perf.pack_installed"
-        } else {
-            "bigpicture.perf.pack_uninstalled"
+            (
+                "bigpicture.perf.uninstalling",
+                "bigpicture.perf.pack_uninstalled",
+            )
         };
         let b = irori_ui::backend(cx);
         self.spawn_perf_install(
@@ -175,18 +172,17 @@ impl BigPictureView {
         apply: impl FnOnce(&mut BigPictureView, &mut PerfStudioState, T, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self
+        let Some(st) = self
             .perf_studio
             .as_ref()
             .filter(|st| st.busy_label.is_none() && !st.opti_busy)
-            .and_then(|st| st.scope.game_id().cloned())
         else {
             return;
         };
-        let clear_busy_label = busy_label.is_some();
-        let Some(st) = self.perf_studio.as_ref() else {
+        let Some(id) = st.scope.game_id().cloned() else {
             return;
         };
+        let clear_busy_label = busy_label.is_some();
         let work = make_work(id.clone(), st, cx);
         let task = irori_ui::backend(cx).spawn(work);
         if let Some(st) = self.perf_studio.as_mut() {
@@ -239,10 +235,8 @@ impl BigPictureView {
                         let gs = b.settings.game(&id);
                         (gs.optiscaler, gs.fsr4_upgrade)
                     });
-                let params = irori_services::OptiscalerInstallParams::from_defaults(
-                    &opti_defaults.0,
-                    overwrite_proxy,
-                );
+                let params =
+                    OptiscalerInstallParams::from_defaults(&opti_defaults.0, overwrite_proxy);
                 async move {
                     let res = b
                         .install_optiscaler(
@@ -265,7 +259,7 @@ impl BigPictureView {
                             Ok(manifest)
                         }
                         Err(err) if !overwrite_proxy => {
-                            if let Some(file) = irori_services::optiscaler_dll_taken_name(&err) {
+                            if let Some(file) = optiscaler_dll_taken_name(&err) {
                                 let kind = b.inspect_optiscaler_conflict(&id, &file, None).await;
                                 return Err((err, Some((file, kind))));
                             }
@@ -285,13 +279,7 @@ impl BigPictureView {
                         .as_ref()
                         .is_some_and(|c| c.enable_anr_fg);
                     st.optiscaler_unmanaged = None;
-                    st.set_toast(
-                        t_args(
-                            "bigpicture.perf.installed_ok",
-                            &[("name", "OptiScaler"), ("ver", manifest.version.as_str())],
-                        ),
-                        false,
-                    );
+                    finish_version_toast(st, "OptiScaler", Ok(manifest.version));
                 }
                 Err((_, Some((file, kind)))) => {
                     st.optiscaler_unmanaged = Some(kind);
@@ -316,14 +304,12 @@ impl BigPictureView {
             move |_, st, res, _| match res {
                 Ok(()) => {
                     st.optiscaler_enabled = Some(enable);
-                    st.set_toast(
-                        t(if enable {
-                            "bigpicture.perf.opti_enabled_msg"
-                        } else {
-                            "bigpicture.perf.opti_disabled_msg"
-                        }),
-                        false,
-                    );
+                    let key = if enable {
+                        "bigpicture.perf.opti_enabled_msg"
+                    } else {
+                        "bigpicture.perf.opti_disabled_msg"
+                    };
+                    st.set_toast(t(key), false);
                 }
                 Err(err) => set_err_toast(st, err),
             },
@@ -343,19 +329,14 @@ impl BigPictureView {
             },
             |_, st, res, _| match res {
                 Ok(report) => {
-                    st.optiscaler_installed = Some(false);
-                    st.optiscaler_enabled = Some(false);
-                    st.optiscaler_anr_fg = false;
-                    st.set_toast(
-                        t_args(
-                            "bigpicture.perf.pack_uninstalled",
-                            &[
-                                ("name", "OptiScaler"),
-                                ("count", &report.removed.to_string()),
-                            ],
-                        ),
-                        false,
-                    );
+                    (
+                        st.optiscaler_installed,
+                        st.optiscaler_enabled,
+                        st.optiscaler_anr_fg,
+                    ) = (Some(false), Some(false), false);
+                    let n = report.removed.to_string();
+                    let args = [("name", "OptiScaler"), ("count", n.as_str())];
+                    st.set_toast(t_args("bigpicture.perf.pack_uninstalled", &args), false);
                 }
                 Err(err) => set_err_toast(st, err),
             },

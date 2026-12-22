@@ -16,7 +16,7 @@ use gpui_kit::{
     Window, div, rems,
 };
 use irori_mods::{FileConflict, ModEntry};
-use irori_services::ModsView;
+use irori_services_mods::ModsView;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{surface, surface_box};
 use irori_ui::theme::UiColors;

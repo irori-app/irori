@@ -18,7 +18,7 @@ use irori_core::{
 use irori_extras::discounts::{
     CatalogPrice, CatalogProduct, DealBundle, DealStore, FreeGame, FreeStore, Money,
 };
-use irori_services::{
+use irori_services_discover::{
     ArticleContent, FeedArticle, GameNewsEntry, NewsKind, ReleasesSnapshot, SteamNewsItem,
     StoreReleaseItem,
 };
@@ -543,7 +543,7 @@ fn deals_free_claim_and_store_deals_open_default_browser(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut TestAppContext) {
     use chrono::{Datelike as _, Duration, Utc};
-    use irori_services::{
+    use irori_services_discover::{
         FeedArticle, GameNewsEntry, NewsFeedSnapshot, NewsKind, ReleasesSnapshot, SteamNewsItem,
         StoreReleaseItem,
     };

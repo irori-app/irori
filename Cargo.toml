@@ -58,6 +58,10 @@ irori-itch = { path = "crates/store-itch" }
 irori-gamejolt = { path = "crates/store-gamejolt" }
 irori-launchers-data = { path = "crates/launchers" }
 irori-services = { path = "crates/services" }
+irori-services-mods = { path = "crates/services-mods", default-features = false }
+irori-services-discover = { path = "crates/services-discover" }
+irori-services-backups = { path = "crates/services-backups" }
+irori-services-media-tuning = { path = "crates/services-media-tuning" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
@@ -75,6 +79,7 @@ irori-feature-mods = { path = "crates/feature-mods" }
 irori-discover = { path = "crates/feature-discover" }
 irori-emulators = { path = "crates/feature-emulators" }
 irori-wine = { path = "crates/feature-wine" }
+irori-backups-ui = { path = "crates/feature-backups-ui" }
 irori-bigpicture = { path = "crates/feature-bigpicture" }
 irori-scripts = { path = "crates/scripts" }
 irori-mods = { path = "crates/mods", default-features = false }

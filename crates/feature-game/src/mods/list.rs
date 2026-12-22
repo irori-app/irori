@@ -19,7 +19,7 @@ use gpui_kit::{
     div, rems,
 };
 use irori_mods::ModEntry;
-use irori_services::ModsView;
+use irori_services_mods::ModsView;
 use irori_ui::components::{DraggedItem, Pill, PillTone, art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::danger_menu_item;

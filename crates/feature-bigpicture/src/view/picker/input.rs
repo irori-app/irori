@@ -6,6 +6,7 @@ use gpui_kit::{Context, Window};
 use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset};
 use irori_core::{GameId, HudVsync};
 use irori_services::PlayStatus;
+use irori_services_backups::BackupsServiceExt as _;
 use irori_ui::i18n::{t, t_args};
 
 use super::super::perf_studio::fps_cap_options;

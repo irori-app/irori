@@ -25,10 +25,12 @@ use gpui_kit::{
     SharedString, Styled as _, Subscription, Task, Window,
 };
 use irori_core::BackupPrefs;
-use irori_services::backup::LibraryPrefixesEstimate;
-use irori_services::{Backup, BackupEntry, BackupParts, ExportFormat};
+use irori_services_backups::backup::LibraryPrefixesEstimate;
+use irori_services_backups::{
+    Backup, BackupEntry, BackupParts, BackupsServiceExt as _, ExportFormat,
+};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::save_backups::LudusaviPanel;
+use irori_ui::save_backups::{LudusaviPanelHandle, ludusavi_panel};
 use irori_ui::{backend, models};
 
 use io::{clear_choice, load, report, run_backend, start_dir, today};
@@ -56,7 +58,7 @@ pub(super) const MAX_SNAPSHOTS: u32 = 50;
 pub struct BackupPanel {
     pub(super) tab: BackupTab,
     /// Status-only Ludusavi detector shared between Game saves, tabs, and Sync.
-    pub(super) ludusavi: Entity<LudusaviPanel>,
+    pub(super) ludusavi: LudusaviPanelHandle,
     ludusavi_sub: Subscription,
     /// Game saves tab controls.
     pub(super) ludusavi_path: Entity<InputState>,
@@ -108,7 +110,7 @@ pub struct BackupPanel {
 impl BackupPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let app = backend(cx).settings.app();
-        let ludusavi = cx.new(|cx| LudusaviPanel::new(window, cx).status_only(true));
+        let ludusavi = ludusavi_panel(true, window, cx);
         let sync = cx.new(|cx| SyncPanel::new(ludusavi.clone(), window, cx));
 
         let ludusavi_full_limit =
@@ -127,9 +129,9 @@ impl BackupPanel {
                 .default_value(app.ludusavi_backup_path.clone())
         });
 
-        let ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+        let ludusavi_sub = ludusavi.notify_on_change(cx);
         let settings = models(cx).settings.clone();
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe_in(&settings, window, |this, _, window, cx| {
                 this.sync_saves_controls(window, cx);
                 this.list(cx);
@@ -163,25 +165,18 @@ impl BackupPanel {
                     }
                 },
             ),
-            cx.subscribe_in(
-                &ludusavi_path,
-                window,
-                |this, _, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                        this.commit_ludusavi_paths(cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &ludusavi_backup_path,
-                window,
-                |this, _, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                        this.commit_ludusavi_paths(cx);
-                    }
-                },
-            ),
         ];
+        for input in [&ludusavi_path, &ludusavi_backup_path] {
+            subscriptions.push(cx.subscribe_in(
+                input,
+                window,
+                |this, _, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                        this.commit_ludusavi_paths(cx);
+                    }
+                },
+            ));
+        }
 
         let mut this = Self {
             tab: BackupTab::Saves,
@@ -248,8 +243,8 @@ impl BackupPanel {
 
     /// Re-probe Ludusavi and keep `SyncPanel` referencing the fresh detector.
     pub(super) fn refresh_ludusavi(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ludusavi = cx.new(|cx| LudusaviPanel::new(window, cx).status_only(true));
-        self.ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+        let ludusavi = ludusavi_panel(true, window, cx);
+        self.ludusavi_sub = ludusavi.notify_on_change(cx);
         self.ludusavi = ludusavi.clone();
         self.sync
             .update(cx, |sync, cx| sync.set_ludusavi(ludusavi, cx));
@@ -643,7 +638,7 @@ impl BackupPanel {
             let summary = if parts.any() {
                 b.restore_backup_with(&backup, parts, &remaps).await?
             } else {
-                irori_services::RestoreSummary::default()
+                irori_services_backups::RestoreSummary::default()
             };
             let prefixes_started = if restore_prefixes {
                 b.start_restore_bundle_prefixes(path.clone(), backup, remaps)

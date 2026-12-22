@@ -1,6 +1,7 @@
 //! Row construction, live MangoHud reload, enhancer actions, and media commands
 //! for the Right Quick Access drawer.
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::collections::HashSet;
 
 use gpui_kit::{App, Context, Window};

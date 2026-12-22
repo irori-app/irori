@@ -3,7 +3,6 @@
 
 use gpui_kit::{App, Window};
 use irori_ui::Route;
-use irori_ui::i18n::t;
 
 use super::{PaletteTarget, viewer};
 
@@ -116,7 +115,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::Optiscaler(id) => irori_game::ops::open_settings(&id, "optiscaler", cx),
         P::UserAction(id, index) => irori_ui::user_actions::run(id, index, window, cx),
         P::EditActions(id) => irori_ui::user_actions::edit(&id, cx),
-        P::SaveClip => irori_ui::backend(cx).save_clip(),
+        P::SaveClip => crate::save_clip(&irori_ui::backend(cx)),
         P::Downloads(command) => irori_downloads::run_download_command(command, window, cx),
         P::InterfaceSize(step) => irori_ui::theme::change_interface_size(step, cx),
         P::Feedback(way) => irori_settings::feedback::open(way, window, cx).detach(),
@@ -179,30 +178,32 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             show_library_after(cx, |cx| irori_library::set_library_layout(layout, cx))
         }
         P::LibraryLook => window.defer(cx, |_, cx| irori_library::open_look(cx)),
-        P::BackUp => {
-            let b = irori_ui::backend(cx);
-            let task = irori_ui::run(cx, async move { b.back_up_now().await.map(|_| ()) });
-            report(
-                task,
-                "shell.palette.backed_up",
-                "shell.notice.backup_failed",
-                window,
-                cx,
-            );
-        }
-        P::Sync => {
-            let b = irori_ui::backend(cx);
-            let task = irori_ui::run(cx, async move { b.sync_now().await.map(|_| ()) });
-            report(
-                task,
-                "shell.palette.synced",
-                "shell.notice.sync_failed",
-                window,
-                cx,
-            );
-        }
+        P::BackUp => run_backup_or_sync(false, window, cx),
+        P::Sync => run_backup_or_sync(true, window, cx),
     }
 }
+
+#[cfg(feature = "services-backups")]
+fn run_backup_or_sync(is_sync: bool, window: &mut Window, cx: &mut App) {
+    use irori_services_backups::BackupsServiceExt as _;
+    let b = irori_ui::backend(cx);
+    let (done, failed) = if is_sync {
+        ("shell.palette.synced", "shell.notice.sync_failed")
+    } else {
+        ("shell.palette.backed_up", "shell.notice.backup_failed")
+    };
+    let task = irori_ui::run(cx, async move {
+        if is_sync {
+            b.sync_now().await.map(|_| ())
+        } else {
+            b.back_up_now().await.map(|_| ())
+        }
+    });
+    report(task, done, failed, window, cx);
+}
+
+#[cfg(not(feature = "services-backups"))]
+fn run_backup_or_sync(_is_sync: bool, _window: &mut Window, _cx: &mut App) {}
 
 fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
     f(cx);
@@ -210,6 +211,7 @@ fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
 }
 
 /// Tell how a command run in the background went.
+#[cfg(feature = "services-backups")]
 fn report(
     task: irori_ui::BackendTask<anyhow::Result<()>>,
     done: &'static str,
@@ -217,6 +219,7 @@ fn report(
     window: &mut Window,
     cx: &mut App,
 ) {
+    use irori_ui::i18n::t;
     window
         .spawn(cx, async move |cx| {
             let result = task.await;

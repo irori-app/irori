@@ -4,7 +4,8 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{App, AppContext as _, Context, Hsla, ScrollHandle, SharedString, Window};
 use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset};
 use irori_core::{GameId, GameSettings, HudVsync, WineInstallation, WineKind};
-use irori_services::{BackupItem, PlayStatus};
+use irori_services::PlayStatus;
+use irori_services_backups::BackupItem;
 use irori_ui::i18n::{t, t_args};
 
 use super::super::page::header::status_color;

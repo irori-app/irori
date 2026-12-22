@@ -12,7 +12,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, div,
 };
-use irori_services::{ModDependencyRef, ModStoreAction, ModStoreCard, StoreModProviderKind};
+use irori_services_mods::{ModDependencyRef, ModStoreAction, ModStoreCard, StoreModProviderKind};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

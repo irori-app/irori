@@ -4,6 +4,7 @@
 //! responsive 4-column daily release grids with library cross-check and real
 //! Steam demo buttons.
 
+use irori_services_discover::DiscoverServiceExt as _;
 mod cards;
 mod model;
 
@@ -60,7 +61,7 @@ thread_local! {
 fn cached_week_highlights(
     key: HighlightsCacheKey,
     days: &[self::model::CachedCalendarDay],
-    combined: &[irori_services::StoreReleaseItem],
+    combined: &[irori_services_discover::StoreReleaseItem],
 ) -> Vec<(NaiveDate, usize)> {
     HIGHLIGHTS_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();

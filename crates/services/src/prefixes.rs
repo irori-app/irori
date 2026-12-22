@@ -70,6 +70,19 @@ struct Sources {
     launchers: Vec<PathBuf>,
 }
 
+/// The folder containing `drive_c` inside a Wine/Proton prefix: `<prefix>`
+/// itself for Wine/CrossOver/umu, or `<prefix>/pfx` for direct Proton. `None`
+/// until the prefix has been created.
+pub fn wine_prefix_root(prefix: &Path) -> Option<PathBuf> {
+    let has_drive = |dir: &Path| dir.join("drive_c").is_dir();
+    if has_drive(prefix) {
+        Some(prefix.to_path_buf())
+    } else {
+        let pfx = prefix.join("pfx");
+        has_drive(&pfx).then_some(pfx)
+    }
+}
+
 /// The folder Irori makes prefixes in: `defaultWinePrefixDir`, else
 /// `Prefixes` in the install folder.
 fn prefix_root(app: &AppSettings) -> PathBuf {
@@ -202,6 +215,15 @@ impl Backend {
         })
         .await
         .unwrap_or_default()
+    }
+
+    /// The Wine and Proton builds on this computer; none in tests, which
+    /// never look at the user's folders.
+    pub async fn wine_builds(&self) -> Vec<irori_runtime::DiscoveredWine> {
+        if self.isolated {
+            return Vec::new();
+        }
+        irori_runtime::discovery::discover(&self.settings.app()).await
     }
 
     /// Every Wine prefix on this computer with the installed games that use

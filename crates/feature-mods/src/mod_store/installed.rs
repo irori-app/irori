@@ -2,6 +2,7 @@
 //! installer, load-order controls, per-file conflict exclusion, per-mod Config
 //! Editor shortcut, update checks, and dependency-checked removal with Undo.
 
+use irori_services_mods::ModsServiceExt as _;
 mod drag;
 mod row;
 #[cfg(test)]
@@ -17,7 +18,8 @@ use gpui_kit::{
     AnyElement, ClipboardItem, Context, ExternalPaths, InteractiveElement as _, IntoElement as _,
     ParentElement as _, PathPromptOptions, Styled as _, Window, div, rems,
 };
-use irori_services::{InstallOutcome, ModConfigFileSummary};
+use irori_services_mods::InstallOutcome;
+use irori_services_mods::ModConfigFileSummary;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{surface, surface_box};

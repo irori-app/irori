@@ -11,7 +11,8 @@ use gpui_kit::{
 };
 use irori_core::Paths;
 use irori_core::controller_prefs::{ConfirmButton, GlyphStyle};
-use irori_services::{Backend, ShortcutState};
+use irori_services::Backend;
+use irori_services_media_tuning::ShortcutState;
 use irori_ui::gamepad::{self, ControllerInfo, ControllerKind, LivePadSnapshot, PadButton};
 
 use crate::controller_map::{ButtonMapPanel, wizard};
@@ -245,7 +246,7 @@ fn controller_map_calibration_wizard_opens_renders_and_closes_on_escape(cx: &mut
 
 #[gpui_kit::test]
 fn the_replay_panel_shows_each_way_to_get_the_shortcuts(cx: &mut TestAppContext) {
-    use irori_services::replay::bindings::{Binding, Compositor, Program};
+    use irori_services_media_tuning::replay::bindings::{Binding, Compositor, Program};
 
     let _guard = crate::lock_test_settings();
     let (handle, panel) = open_at(1024., 768., cx, |window, cx| {

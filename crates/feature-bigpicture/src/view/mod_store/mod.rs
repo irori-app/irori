@@ -25,7 +25,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window};
 use irori_core::{AureliaUnavailable, GameId, GameInfo, Runner};
-use irori_services::mod_store::{StoreModProviderKind, StoreModSort};
+use irori_services_mods::{ModsServiceExt as _, StoreModProviderKind, StoreModSort};
 use irori_ui::i18n::t_args;
 use irori_ui::models;
 

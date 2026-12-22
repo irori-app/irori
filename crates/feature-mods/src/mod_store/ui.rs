@@ -9,7 +9,9 @@ use gpui_kit::{
     AnyElement, App, Div, ElementId, Hsla, Img, IntoElement as _, ObjectFit, ParentElement as _,
     Rems, SharedString, Styled as _, StyledImage as _, Window, div, rems,
 };
-use irori_services::{ModStoreCard, ModsView, RemovedModUndo, format_compact_count};
+use irori_services_mods::ModStoreCard;
+use irori_services_mods::ModsServiceExt as _;
+use irori_services_mods::{ModsView, RemovedModUndo, format_compact_count};
 use irori_ui::components::{PillTone, pill_div, status_banner as ui_status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{icon_halo, surface_box};
@@ -48,7 +50,7 @@ pub(super) fn install_outcome_summary(names: &[String], fallback: &str) -> Share
 pub(super) fn sync_card_installed(card: &mut ModStoreCard, view: Option<&ModsView>) {
     if matches!(
         card.action,
-        irori_services::ModStoreAction::SteamWorkshopSubscribe { .. }
+        irori_services_mods::ModStoreAction::SteamWorkshopSubscribe { .. }
     ) {
         return;
     }

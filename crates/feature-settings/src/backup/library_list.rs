@@ -11,8 +11,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use irori_core::util::format_bytes;
-use irori_services::backup_schedule::local_time;
-use irori_services::{BackupKind, ExportFormat};
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::{BackupKind, ExportFormat};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, SectionCard, inline_empty_state};
 use irori_ui::i18n::{t, t_args};

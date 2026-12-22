@@ -10,7 +10,7 @@ use irori_core::controller_prefs::{
 };
 use irori_core::{GameId, GameSettings, InstallPlatform};
 use irori_services::PlayStatus;
-use irori_services::vkbasalt::ShaderPackId;
+use irori_services_media_tuning::vkbasalt_packs::ShaderPackId;
 use irori_ui::i18n::{t, t_args};
 
 use super::Overlay;
@@ -305,7 +305,7 @@ pub(crate) enum PickerKind {
     OptiscalerAction,
     OptiscalerOverwrite {
         file: String,
-        kind: irori_services::ExistingDllKind,
+        kind: irori_services_media_tuning::ExistingDllKind,
     },
     SteamApplyConfirm {
         exit_after: bool,

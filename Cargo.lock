@@ -5163,6 +5163,7 @@ dependencies = [
  "gpui-pre-linux",
  "image",
  "irori-amazon",
+ "irori-backups-ui",
  "irori-bigpicture",
  "irori-controller",
  "irori-core",
@@ -5189,6 +5190,10 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-settings",
  "irori-sideload",
  "irori-sign-in",
@@ -5296,6 +5301,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-backups-ui"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "gpui-kit",
+ "irori-core",
+ "irori-runtime",
+ "irori-services-backups",
+ "irori-ui",
+ "open",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "irori-bigpicture"
 version = "1.6.8"
 dependencies = [
@@ -5309,6 +5332,10 @@ dependencies = [
  "irori-core",
  "irori-engines",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-ui",
  "once_cell",
  "parking_lot",
@@ -5333,6 +5360,7 @@ dependencies = [
  "irori-core",
  "irori-runtime",
  "irori-services",
+ "irori-services-media-tuning",
  "irori-ui",
  "serde_json",
  "tempfile",
@@ -5417,6 +5445,7 @@ dependencies = [
  "irori-launchers",
  "irori-runtime",
  "irori-services",
+ "irori-services-discover",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
@@ -5625,6 +5654,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-services",
+ "irori-services-mods",
  "irori-ui",
  "serde_json",
  "tempfile",
@@ -5662,6 +5692,9 @@ dependencies = [
  "irori-mods",
  "irori-runtime",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-mods",
  "irori-sideload",
  "irori-ui",
  "nix 0.32.0",
@@ -5809,6 +5842,8 @@ dependencies = [
  "irori-reshade",
  "irori-runtime",
  "irori-services",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-ui",
  "serde_json",
  "tempfile",
@@ -5826,6 +5861,7 @@ dependencies = [
  "irori-core",
  "irori-runtime",
  "irori-services",
+ "irori-services-media-tuning",
  "irori-ui",
  "serde_json",
  "tempfile",
@@ -6086,6 +6122,7 @@ dependencies = [
  "irori-core",
  "irori-extras",
  "irori-services",
+ "irori-services-backups",
  "irori-ui",
  "serde",
  "serde_json",
@@ -6366,7 +6403,6 @@ name = "irori-services"
 version = "1.6.8"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "chrono",
  "criterion",
  "dirs 6.0.0",
@@ -6383,17 +6419,12 @@ dependencies = [
  "irori-extras",
  "irori-file-achievements",
  "irori-gamepad",
- "irori-ludusavi",
  "irori-mods",
  "irori-platform",
- "irori-reshade",
- "irori-rtss",
  "irori-runtime",
  "irori-scripts",
  "irori-secrets",
  "irori-steam-api",
- "irori-sunshine",
- "irori-sync",
  "irori-troubleshoot",
  "irori-web-downloads",
  "irori-windows-sandbox",
@@ -6416,6 +6447,111 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-services-backups"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "hex",
+ "image",
+ "irori-core",
+ "irori-ludusavi",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "irori-sync",
+ "once_cell",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zip",
+]
+
+[[package]]
+name = "irori-services-discover"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "irori-core",
+ "irori-depot",
+ "irori-extras",
+ "irori-secrets",
+ "irori-services",
+ "irori-steam-api",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-services-media-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "hex",
+ "image",
+ "irori-core",
+ "irori-depot",
+ "irori-extras",
+ "irori-platform",
+ "irori-reshade",
+ "irori-rtss",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "irori-sunshine",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+ "which 8.0.7",
+]
+
+[[package]]
+name = "irori-services-mods"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "futures",
+ "irori-core",
+ "irori-extras",
+ "irori-mods",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+]
+
+[[package]]
 name = "irori-session"
 version = "1.6.8"
 
@@ -6432,6 +6568,9 @@ dependencies = [
  "irori-extras",
  "irori-runtime",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
@@ -6600,7 +6739,6 @@ dependencies = [
  "futures",
  "gpui-kit",
  "gpui-pre",
- "hex",
  "image",
  "irori-core",
  "irori-engines",

@@ -11,7 +11,7 @@ use gpui_kit::{
     Window, div, rems,
 };
 use irori_reshade::{Manifest, ReshadeConfig, ReshadeConfigPatch, reshade_ini};
-use irori_services::ReshadeStatus;
+use irori_services_media_tuning::ReshadeStatus;
 use irori_ui::UiColors;
 use irori_ui::components::{
     CapsuleBtn, HeroStatusCard, Pill, PillTone, RowClickFn, SettingRow, divided_stack,

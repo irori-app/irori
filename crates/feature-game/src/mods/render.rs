@@ -17,7 +17,7 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, IntoElement, ParentElement, Styled, Window, div,
 };
 use irori_mods::DeployMethod;
-use irori_services::{ModsView, ScriptExtender};
+use irori_services_mods::{ModsView, ScriptExtender};
 use irori_ui::components::{CAPSULE_RADIUS, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{surface, surface_box, surface_inset};

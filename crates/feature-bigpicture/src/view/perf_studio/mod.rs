@@ -18,7 +18,7 @@ use gpui_kit::{ScrollHandle, SharedString, Task};
 use irori_core::{AfmfSettings, GameId, GameSettings, HudPreset, LsfgSettings};
 use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
 use irori_services::steam_launch_compose::SteamGameLaunchExtras;
-use irori_services::vkbasalt::{ShaderPackId, VkBasaltStatus};
+use irori_services_media_tuning::vkbasalt_packs::{ShaderPackId, VkBasaltStatus};
 use irori_ui::i18n::t;
 pub(crate) use irori_ui::perf::perf_domain::{
     AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
@@ -268,7 +268,7 @@ pub(crate) struct PerfStudioState {
     /// Whether the installed OptiScaler manifest enables Apex Neural Rendering FG.
     pub(crate) optiscaler_anr_fg: bool,
     /// Unmanaged/manual OptiScaler detected on disk without an Irori manifest.
-    pub(crate) optiscaler_unmanaged: Option<irori_services::ExistingDllKind>,
+    pub(crate) optiscaler_unmanaged: Option<irori_services_media_tuning::ExistingDllKind>,
     /// True while installing, toggling, or removing OptiScaler for the scoped game.
     pub(crate) opti_busy: bool,
     /// Cached real per-game Steam Launch Options extras (DLL overrides, OptiScaler env, GPU).
@@ -285,7 +285,7 @@ pub(crate) struct PerfStudioState {
     pub(crate) scroll: ScrollHandle,
     pub(crate) vkbasalt_status: VkBasaltStatus,
     pub(crate) frame_gen_status: FrameGenToolStatus,
-    pub(crate) rtss_status: irori_services::rtss::RtssStatusSnapshot,
+    pub(crate) rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot,
     pub(crate) has_nvidia_gpu: bool,
     /// Whether Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer manifest exists on this Linux host.
     pub(crate) mesa_anti_lag_available: bool,
@@ -329,7 +329,7 @@ impl PerfStudioState {
             scroll: ScrollHandle::new(),
             vkbasalt_status: VkBasaltStatus::default(),
             frame_gen_status: FrameGenToolStatus::default(),
-            rtss_status: irori_services::rtss::RtssStatusSnapshot {
+            rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot {
                 installed: cfg!(test),
                 ..Default::default()
             },

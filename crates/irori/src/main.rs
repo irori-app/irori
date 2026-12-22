@@ -15,6 +15,7 @@ mod crash;
 mod crash_toast;
 #[cfg(all(test, target_os = "linux"))]
 mod dbus_tests;
+#[cfg(feature = "services-discover")]
 mod deals_alerts;
 mod export;
 mod external_launch;
@@ -150,6 +151,38 @@ fn isolate_appimage_portable_xdg() {
             }
         }
     }
+}
+
+/// Register the enabled service satellite crates on `backend`.
+pub(crate) fn register_service_satellites(_backend: &Backend) {
+    #[cfg(feature = "services-backups")]
+    irori_services_backups::register(_backend);
+    #[cfg(feature = "services-mods")]
+    irori_services_mods::register(_backend);
+    #[cfg(feature = "services-discover")]
+    irori_services_discover::register(_backend);
+    #[cfg(feature = "services-media-tuning")]
+    irori_services_media_tuning::register(_backend);
+}
+
+#[cfg(feature = "services-media-tuning")]
+pub(crate) fn save_clip(backend: &Backend) {
+    use irori_services_media_tuning::MediaTuningServiceExt as _;
+    backend.save_clip();
+}
+
+#[cfg(not(feature = "services-media-tuning"))]
+pub(crate) fn save_clip(_backend: &Backend) {}
+
+#[cfg(feature = "services-media-tuning")]
+pub(crate) fn active_replay_title(backend: &Backend) -> Option<String> {
+    use irori_services_media_tuning::MediaTuningServiceExt as _;
+    backend.replay().map(|r| r.title)
+}
+
+#[cfg(not(feature = "services-media-tuning"))]
+pub(crate) fn active_replay_title(_backend: &Backend) -> Option<String> {
+    None
 }
 
 fn main() -> Result<()> {
@@ -408,6 +441,7 @@ fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<Sh
 
 fn start_background_services(backend: &Backend) {
     launcher_sync::start(backend.clone());
+    #[cfg(feature = "services-discover")]
     deals_alerts::start(backend.clone());
     #[cfg(feature = "store-steam")]
     if let Some(steam) = stores::STEAM.get() {
@@ -638,7 +672,7 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         quick_launch::toggle(cx);
     }
     if cli.save_clip {
-        irori_ui::backend(cx).save_clip();
+        save_clip(&irori_ui::backend(cx));
     }
     if cli.screenshot {
         let backend = irori_ui::backend(cx);
@@ -732,7 +766,7 @@ fn listen(
                 ShellCommand::Quit => cx.quit(),
                 ShellCommand::Launch(id) => launch_from_outside(id, &app, cx),
                 ShellCommand::BigPicture => open_route(&app, Route::BigPicture, cx),
-                ShellCommand::SaveClip => irori_ui::backend(cx).save_clip(),
+                ShellCommand::SaveClip => save_clip(&irori_ui::backend(cx)),
                 ShellCommand::QuickLaunch => quick_launch::toggle(cx),
                 ShellCommand::Wait(args, waiter, activation_token) => {
                     with_activation_token(activation_token, || {

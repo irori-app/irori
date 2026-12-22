@@ -1,6 +1,7 @@
 //! RenoDX HDR mods for one game: pick from RenoDX's list or choose a file,
 //! install, toggle, update, and remove.
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod render;
 
 use gpui_kit::assets::IconName;
@@ -12,7 +13,7 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_reshade::GraphicsMod;
-use irori_services::{RenodxChoice, RenodxStatus};
+use irori_services_media_tuning::{RenodxChoice, RenodxStatus};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 

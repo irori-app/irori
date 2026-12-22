@@ -51,12 +51,13 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
    never depend on `crates/store-*` or UI crates.
 4. Store adapters and backend facade: `crates/store-*` implement `irori_core::Store`;
-   `crates/services` (`irori-services`) has zero compile-time `crates/store-*` deps
+   `crates/services` (`irori-services`) and its optional extension satellites
+   `crates/services-{backups,mods,discover,media-tuning}` have zero compile-time `crates/store-*` deps
    (`DynStore = Arc<dyn Store>`). `MultiAccountStore` wrapping lives only in
    `crates/irori/src/stores.rs`.
 5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
    zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
-   `crates/feature-{library,stats,game,manage,downloads,onboarding,mods,discover,emulators,wine,settings,hud,graphics-tuning,controller,bigpicture}`, shell `crates/irori` (`irori`), and
+   `crates/feature-{backups-ui,library,stats,game,manage,downloads,onboarding,mods,discover,emulators,wine,settings,hud,graphics-tuning,controller,bigpicture}`, shell `crates/irori` (`irori`), and
    helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay strictly
    independent and have zero `crates/store-*` or protocol deps (enforced at zero by
    `check_architecture.py` via `.github/scripts/feature_store_deps_baseline.json`); store-specific
@@ -71,7 +72,7 @@ Always-on rules:
   `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`,
   `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`,
   `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
-  to the 9 OS FFI crates (`crates/{core,feature-bigpicture,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/services` enforces `#![forbid(unsafe_code)]`.
+  to the 9 OS FFI crates (`crates/{core,feature-bigpicture,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/services` and `crates/services-*` enforce `#![forbid(unsafe_code)]`.
 - Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked `[i]`, and raw UTF-8 byte slicing
   (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
   `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.

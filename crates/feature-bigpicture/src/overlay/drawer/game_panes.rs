@@ -9,6 +9,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_services::journal::JournalEntry;
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 use irori_ui::i18n::{t, t_args};
 
 use super::OverlayDrawerView;

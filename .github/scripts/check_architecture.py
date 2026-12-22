@@ -90,7 +90,13 @@ LAYER_3_DOMAIN = frozenset({
     "crates/web-downloads",
     "crates/windows-sandbox",
 })
-LAYER_4_SERVICES = frozenset({"crates/services"})
+LAYER_4_SERVICES = frozenset({
+    "crates/services",
+    "crates/services-backups",
+    "crates/services-discover",
+    "crates/services-media-tuning",
+    "crates/services-mods",
+})
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
 LAYER_5_UI = frozenset({"crates/ui"})
 LAYER_5_STANDALONE = frozenset({"crates/session", "crates/sign-in"})
@@ -198,6 +204,7 @@ def check_five_layer_dag(
     feature_rels = {r for r in pkgs if r.startswith("crates/feature-")}
     store_pkgs = {pkgs[r] for r in store_rels}
     domain_pkgs = {pkgs[r] for r in pkgs if r in LAYER_3_DOMAIN}
+    services_pkgs = {pkgs[r] for r in pkgs if r in LAYER_4_SERVICES}
     ui_pkgs = {
         pkgs[r]
         for r in pkgs
@@ -233,13 +240,13 @@ def check_five_layer_dag(
                     f"{rel}/Cargo.toml: depot may only depend on irori-core (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_2_PROTOCOL:
-            bad = wd & ({"irori-core", "irori-services"} | domain_pkgs | store_pkgs | ui_pkgs)
+            bad = wd & ({"irori-core"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: protocol crate must not depend on core/domain/store/services/UI (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_3_DOMAIN:
-            bad = wd & ({"irori-services"} | store_pkgs | ui_pkgs)
+            bad = wd & (services_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: domain crate must not depend on store/services/UI (found: {', '.join(sorted(bad))})"

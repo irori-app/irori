@@ -1,5 +1,6 @@
 //! In-app Nexus Mods companion window backed by `irori-sign-in --store`.
 
+use irori_services_mods::ModsServiceExt as _;
 use std::future::Future;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -12,7 +13,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, AsyncWindowContext, Global, WeakEntity, Window};
 use irori_core::GameId;
 use irori_core::paths::Paths;
-use irori_services::{ModProgress, StoreInstallOutcome};
+use irori_services_mods::{ModProgress, StoreInstallOutcome};
 use irori_ui::hooks::{
     NexusEventCallback, NexusModJob, NexusWindowEvent, WebViewPointerCmd, WebViewPointerSink,
 };
@@ -36,6 +37,21 @@ pub(super) struct PendingNexusJob {
     pub version: Option<String>,
     pub author: Option<String>,
     pub summary: Option<String>,
+}
+
+impl PendingNexusJob {
+    fn into_archive_import(self, archive: PathBuf) -> irori_services_mods::NexusArchiveImport {
+        irori_services_mods::NexusArchiveImport {
+            game_id: self.game_id,
+            archive,
+            domain: self.domain,
+            mod_id: self.mod_id,
+            mod_name: self.mod_name,
+            version: self.version,
+            author: self.author,
+            summary: self.summary,
+        }
+    }
 }
 
 /// Live download progress reported by the in-app Nexus window.
@@ -316,16 +332,7 @@ fn open_window_inner(
                         run_install_and_handle(
                             async move {
                                 b_inst
-                                    .install_nexus_downloaded_archive(
-                                        &job.game_id,
-                                        path,
-                                        job.domain,
-                                        job.mod_id,
-                                        job.mod_name,
-                                        job.version,
-                                        job.author,
-                                        job.summary,
-                                    )
+                                    .install_nexus_downloaded_archive(job.into_archive_import(path))
                                     .await
                             },
                             &job_name,

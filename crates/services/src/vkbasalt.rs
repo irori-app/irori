@@ -1,17 +1,13 @@
-//! Linux `vkBasalt` post-processing layer detection, `vkBasalt.conf` generation,
-//! curated ReShade shader-pack installation, and per-game local proxy DLL discovery.
+//! Linux `vkBasalt` post-processing layer detection and `vkBasalt.conf`
+//! generation. Curated ReShade shader-pack installation and per-game local
+//! proxy DLL discovery live in `irori-services-media-tuning`.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
+use anyhow::Result;
 use irori_core::{GameId, Paths, VkBasaltSettings};
-use irori_reshade::GraphicsMod;
-use irori_reshade::shader_packs;
-pub use irori_reshade::shader_packs::{SHADER_PACKS, ShaderPackId, ShaderPackSpec};
 use irori_runtime::env::HostEnv;
 use irori_runtime::graphics::implicit_layer_dirs;
 
@@ -25,18 +21,9 @@ pub struct VkBasaltAvailability {
     pub manifest: Option<PathBuf>,
 }
 
-/// Snapshot shown by the Linux `vkBasalt` post-processing panel.
-#[derive(Debug, Clone, Default)]
-pub struct VkBasaltStatus {
-    pub availability: VkBasaltAvailability,
-    pub shaders_dir: PathBuf,
-    pub installed_packs: Vec<ShaderPackId>,
-    pub fx_effects: Vec<String>,
-}
-
 /// Probe Vulkan implicit layer directories (plus MAKO Renderer's bundled
 /// vkBasalt manifest) for `vkBasalt`. Blocking; call off UI thread.
-pub(crate) fn detect_vkbasalt() -> VkBasaltAvailability {
+pub fn detect_vkbasalt() -> VkBasaltAvailability {
     if !cfg!(target_os = "linux") {
         return VkBasaltAvailability::default();
     }
@@ -86,12 +73,49 @@ fn detect_vkbasalt_in(host: &HostEnv, home: &Path) -> VkBasaltAvailability {
     VkBasaltAvailability::default()
 }
 
+/// List `.fx` shader files inside `<reshade_shaders_dir>/Shaders`.
+fn list_fx_effects(reshade_shaders_dir: &Path) -> BTreeMap<String, PathBuf> {
+    const MAX_PACK_FILES: usize = 2000;
+    let shaders_root = reshade_shaders_dir.join("Shaders");
+    if !shaders_root.is_dir() {
+        return BTreeMap::new();
+    }
+    let mut found = BTreeMap::new();
+    let mut stack = vec![shaders_root];
+    let mut visited = 0usize;
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            visited += 1;
+            if visited > MAX_PACK_FILES {
+                break;
+            }
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_dir() {
+                stack.push(path);
+            } else if ft.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("fx"))
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            {
+                found.entry(stem.to_string()).or_insert(path);
+            }
+        }
+    }
+    found
+}
+
 /// Render a `vkBasalt.conf` file from `settings` and the `.fx` shaders present
 /// inside `shaders_root`.
 pub(crate) fn render_vkbasalt_conf(settings: &VkBasaltSettings, shaders_root: &Path) -> String {
-    let available_fx: BTreeMap<String, PathBuf> = shader_packs::list_fx_effects(shaders_root)
-        .into_iter()
-        .collect();
+    let available_fx: BTreeMap<String, PathBuf> = list_fx_effects(shaders_root);
 
     let mut active_chain: Vec<String> = Vec::new();
     let mut fx_bindings: Vec<(String, PathBuf)> = Vec::new();
@@ -184,27 +208,6 @@ pub(crate) fn vkbasalt_scope_name(id: Option<&GameId>) -> String {
 }
 
 impl Backend {
-    /// Inspect Linux `vkBasalt` layer availability and installed shared shaders.
-    pub async fn vkbasalt_status(&self) -> VkBasaltStatus {
-        let shaders_dir = Paths::get().vkbasalt_shaders_dir();
-        irori_core::task::spawn_blocking(move || {
-            let availability = detect_vkbasalt();
-            let installed_packs = shader_packs::installed_packs(&shaders_dir);
-            let fx_effects = shader_packs::list_fx_effects(&shaders_dir)
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect();
-            VkBasaltStatus {
-                availability,
-                shaders_dir,
-                installed_packs,
-                fx_effects,
-            }
-        })
-        .await
-        .unwrap_or_default()
-    }
-
     /// Persist the generated `vkBasalt.conf` file for a game or global defaults.
     pub async fn sync_vkbasalt_config(
         &self,
@@ -217,94 +220,6 @@ impl Backend {
             write_vkbasalt_conf_for_paths(&paths, &scope, &settings)
         })
         .await?
-    }
-
-    /// Download and install a curated ReShade shader pack into Irori's shared
-    /// `vkBasalt` shader library.
-    pub async fn install_vkbasalt_shader_pack(
-        &self,
-        pack: ShaderPackId,
-        progress: ProgressSink,
-        cancel: CancellationToken,
-    ) -> Result<usize> {
-        let dest = Paths::get().vkbasalt_shaders_dir();
-        shader_packs::install_pack(pack, &dest, &progress, &cancel).await
-    }
-
-    /// Remove a curated ReShade shader pack from Irori's shared `vkBasalt`
-    /// shader library, preserving shared files used by other installed packs.
-    pub async fn uninstall_vkbasalt_shader_pack(&self, pack: ShaderPackId) -> Result<usize> {
-        let dest = Paths::get().vkbasalt_shaders_dir();
-        irori_core::task::spawn_blocking(move || shader_packs::uninstall_pack(pack, &dest)).await?
-    }
-
-    /// List installed ReShade shader packs inside a game's ReShade install directory.
-    pub async fn reshade_shader_packs(&self, id: &GameId) -> Result<(PathBuf, Vec<ShaderPackId>)> {
-        let manifest = crate::reshade::load(GraphicsMod::Reshade, id).await?;
-        let Some(m) = manifest else {
-            bail!("ReShade is not installed for this game");
-        };
-        let shaders_dir = m.dir.join("reshade-shaders");
-        let dir_clone = shaders_dir.clone();
-        let installed =
-            irori_core::task::spawn_blocking(move || shader_packs::installed_packs(&dir_clone))
-                .await
-                .unwrap_or_default();
-        Ok((shaders_dir, installed))
-    }
-
-    /// Install or reinstall a curated shader pack directly into a game's ReShade
-    /// `reshade-shaders/` folder.
-    pub async fn install_reshade_shader_pack(
-        &self,
-        id: &GameId,
-        pack: ShaderPackId,
-        progress: ProgressSink,
-        cancel: CancellationToken,
-    ) -> Result<usize> {
-        let manifest = crate::reshade::load(GraphicsMod::Reshade, id).await?;
-        let Some(m) = manifest else {
-            bail!("ReShade is not installed for this game");
-        };
-        let dest = m.dir.join("reshade-shaders");
-        shader_packs::install_pack(pack, &dest, &progress, &cancel).await
-    }
-
-    /// Remove a curated shader pack from a game's ReShade `reshade-shaders/`
-    /// folder, preserving shared files still used by other installed packs.
-    pub async fn uninstall_reshade_shader_pack(
-        &self,
-        id: &GameId,
-        pack: ShaderPackId,
-    ) -> Result<usize> {
-        let manifest = crate::reshade::load(GraphicsMod::Reshade, id).await?;
-        let Some(m) = manifest else {
-            bail!("ReShade is not installed for this game");
-        };
-        let dest = m.dir.join("reshade-shaders");
-        irori_core::task::spawn_blocking(move || shader_packs::uninstall_pack(pack, &dest)).await?
-    }
-
-    /// Detect local proxy/hook DLLs in a game's install/executable folder,
-    /// excluding DLLs already managed by ReShade or OptiScaler.
-    pub async fn detect_game_proxy_dlls(&self, id: &GameId) -> Result<Vec<String>> {
-        let game = self.installed_game(id)?;
-        let Some(root) = game.install_path() else {
-            return Ok(Vec::new());
-        };
-        let exe = self.configured_exe(id, &game);
-        let mut managed = Vec::new();
-        for kind in [GraphicsMod::Reshade, GraphicsMod::Optiscaler] {
-            if let Ok(Some(m)) = crate::reshade::load(kind, id).await {
-                managed.push(m.dll);
-                managed.extend(m.overrides);
-            }
-        }
-        irori_core::task::spawn_blocking(move || {
-            irori_runtime::proxy_dlls::detect_local_proxy_dlls(&root, exe.as_deref(), &managed)
-        })
-        .await
-        .map_err(Into::into)
     }
 }
 

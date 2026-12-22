@@ -94,8 +94,11 @@ impl SettingsForm {
             .save_backups_panel
             .as_ref()
             .map(|p| {
-                let r = p.read(cx);
-                (r.is_missing(), r.has_history(), r.backup_count())
+                (
+                    (p.is_missing)(cx),
+                    (p.has_history)(cx),
+                    (p.backup_count)(cx),
+                )
             })
             .unwrap_or((false, false, 0));
 
@@ -210,7 +213,7 @@ impl SettingsForm {
         if find("panel.save-backups").is_some()
             && let Some(panel) = &self.save_backups_panel
         {
-            let summary = panel.read(cx).render_summary(panel.clone(), cx);
+            let summary = (panel.render_summary)(cx);
             rows.push(
                 div()
                     .id("row-panel.save-backups")
@@ -242,7 +245,7 @@ impl SettingsForm {
             }
             if include_embedded_history
                 && let Some(panel) = &self.save_backups_panel
-                && let Some(hist) = panel.read(cx).render_history(panel.clone(), true, cx)
+                && let Some(hist) = (panel.render_history)(true, cx)
             {
                 rows.push(hist);
             }
@@ -264,7 +267,7 @@ impl SettingsForm {
         cx: &Context<Self>,
     ) -> Option<Div> {
         let panel = self.save_backups_panel.as_ref()?;
-        let history = panel.read(cx).render_history(panel.clone(), false, cx)?;
+        let history = (panel.render_history)(false, cx)?;
         let badge = (backup_count > 0).then(|| SharedString::from(backup_count.to_string()));
         Some(saves_card(
             t("settings.group.backups"),

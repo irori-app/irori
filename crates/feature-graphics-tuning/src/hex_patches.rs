@@ -2,6 +2,7 @@
 //! on-demand aspect ratio encoder, anti-cheat confirmation, and SHA-256
 //! verified 1-click restore / post-update re-apply.
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod actions;
 mod render;
 mod render_aspect;
@@ -21,7 +22,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, PathPromptOptions, SharedString, Subscription, Window,
 };
 use irori_core::GameId;
-use irori_services::hex_patch::{
+use irori_services_media_tuning::hex_patch::{
     AspectBase, HexBackupState, HexCandidateBinary, HexFileStatus, HexGameStatus, HexMatch,
     HexScanResult, parse_hex_pattern, parse_offset,
 };

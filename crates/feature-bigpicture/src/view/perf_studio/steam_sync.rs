@@ -6,6 +6,9 @@ use irori_core::{GameId, Runner};
 use irori_services::steam_launch_compose::{
     SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope,
 };
+use irori_services_media_tuning::{
+    ExistingDllKind, MediaTuningServiceExt as _, OptiscalerInstallParams,
+};
 use irori_ui::i18n::t;
 use irori_ui::models;
 pub(crate) use irori_ui::perf::steam::{SteamProbeCache, SteamSyncStatus};
@@ -22,6 +25,11 @@ pub(crate) fn compose_steam_for_game(
     irori_ui::perf::compose_steam_for_game(id, game_override, extras, has_mangohud_bin(), cx)
 }
 
+fn clear_steam_status(st: &mut super::PerfStudioState, status: SteamSyncStatus) {
+    st.steam_probe = None;
+    st.steam_sync = status;
+}
+
 impl BigPictureView {
     /// Probe Steam `localconfig.vdf`, real `SteamGameLaunchExtras`, and local
     /// OptiScaler install/enabled state for the Studio's current scope without
@@ -36,15 +44,14 @@ impl BigPictureView {
         st._opti_probe_task = None;
 
         let Some(id) = scope_id else {
-            st.optiscaler_installed = None;
-            st.optiscaler_enabled = None;
-            st.optiscaler_version = None;
-            st.optiscaler_anr_fg = false;
-            st.optiscaler_unmanaged = None;
+            (st.optiscaler_installed, st.optiscaler_enabled) = (None, None);
+            (
+                st.optiscaler_version,
+                st.optiscaler_unmanaged,
+                st.optiscaler_anr_fg,
+            ) = (None, None, false);
             st.steam_extras = Default::default();
-            st.steam_probe = None;
-            st.steam_sync = SteamSyncStatus::NotSteam;
-            return;
+            return clear_steam_status(st, SteamSyncStatus::NotSteam);
         };
 
         let b = irori_ui::backend(cx);
@@ -53,8 +60,7 @@ impl BigPictureView {
             .as_ref()
             .map(|g| g.optiscaler.clone())
             .unwrap_or_else(|| b.settings.game(&id).optiscaler);
-        let opti_params =
-            irori_services::OptiscalerInstallParams::from_defaults(&opti_defaults, false);
+        let opti_params = OptiscalerInstallParams::from_defaults(&opti_defaults, false);
         let opti_channel = opti_params.config.channel;
         let opti_proxy = opti_params.config.proxy_dll.file_name().to_string();
         let (opti_id, b_opti) = (id.clone(), b.clone());
@@ -70,15 +76,10 @@ impl BigPictureView {
             let unmanaged = if managed {
                 None
             } else {
-                match b_opti
+                let kind = b_opti
                     .inspect_optiscaler_conflict(&opti_id, &opti_proxy, None)
-                    .await
-                {
-                    irori_services::ExistingDllKind::Optiscaler => {
-                        Some(irori_services::ExistingDllKind::Optiscaler)
-                    }
-                    _ => None,
-                }
+                    .await;
+                (kind == ExistingDllKind::Optiscaler).then_some(kind)
             };
             let extras = b_opti.load_steam_launch_extras(&opti_id).await;
             (local, unmanaged, extras)
@@ -112,21 +113,18 @@ impl BigPictureView {
         }));
 
         if id.runner != Runner::Steam {
-            st.steam_probe = None;
-            st.steam_sync = SteamSyncStatus::NotSteam;
-            return;
+            return clear_steam_status(st, SteamSyncStatus::NotSteam);
         }
         let app = models(cx).settings.read(cx).app.clone();
         if app.steam_use_aurelia && app.steam_aurelia_launch {
-            st.steam_probe = None;
-            st.steam_sync = SteamSyncStatus::AureliaDirect;
-            return;
+            return clear_steam_status(st, SteamSyncStatus::AureliaDirect);
         }
         let Some(probe_task) = irori_ui::hooks::steam_launch_state(id.app_name.to_string(), cx)
         else {
-            st.steam_probe = None;
-            st.steam_sync = SteamSyncStatus::Unavailable(t("bigpicture.perf.steam_unavailable"));
-            return;
+            return clear_steam_status(
+                st,
+                SteamSyncStatus::Unavailable(t("bigpicture.perf.steam_unavailable")),
+            );
         };
         st.steam_sync = SteamSyncStatus::Loading;
         st._steam_probe_task = Some(cx.spawn(async move |this, cx| {

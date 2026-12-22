@@ -179,7 +179,7 @@ impl SettingsForm {
                 self.native = is_native(game.as_deref());
                 self.supports_optiscaler = game
                     .as_deref()
-                    .is_some_and(irori_services::supports_reshade);
+                    .is_some_and(irori_services_media_tuning::supports_reshade);
                 self.steam_aurelia_launch = app.steam_use_aurelia && app.steam_aurelia_launch;
                 self.supports_cloud_saves = super::control_helpers::game_supports_cloud_saves(
                     id.runner,

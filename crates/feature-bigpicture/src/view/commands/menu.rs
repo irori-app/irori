@@ -1,5 +1,8 @@
 //! Quick menu items, RomM sync, and asynchronous Game Page extras loader.
 
+use irori_services_backups::BackupsServiceExt as _;
+use irori_services_discover::DiscoverServiceExt as _;
+use irori_services_mods::ModsServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;

@@ -213,7 +213,7 @@ pub struct SettingsForm {
     /// telemetry and raw button capture run only while that sub-tab is visible.
     controller_test_panel: Option<ControllerTestHandle>,
     /// Per-game Ludusavi backups panel when built for `FormTarget::Game`.
-    save_backups_panel: Option<Entity<irori_ui::save_backups::SaveBackupsPanel>>,
+    save_backups_panel: Option<irori_ui::save_backups::SaveBackupsPanelHandle>,
     /// Game target: the game is installed as this system's own build.
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
@@ -402,7 +402,7 @@ impl SettingsForm {
                     let native = is_native(game.as_deref());
                     let supports_optiscaler = game
                         .as_deref()
-                        .is_some_and(irori_services::supports_reshade);
+                        .is_some_and(irori_services_media_tuning::supports_reshade);
                     let install_path = game.as_deref().and_then(|g| g.install_path());
                     if this.fields.iter().any(|f| f.path == "targetExe")
                         && install_path != this.exe_scan_install_path

@@ -258,7 +258,7 @@ impl Render for VkBasaltPanel {
         if !missing && settings.enabled {
             let native_only = !backend(cx)
                 .game(&self.id)
-                .is_some_and(|g| irori_services::supports_reshade(&g));
+                .is_some_and(|g| irori_services_media_tuning::supports_reshade(&g));
             let vw = f32::from(irori_ui::style::visible_size(window).width)
                 / f32::from(window.rem_size());
             let builtins = self.render_builtins_section(&settings, highlight_changed, cx);

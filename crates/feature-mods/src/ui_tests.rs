@@ -9,10 +9,11 @@ use gpui_kit::{
     WindowBounds, WindowOptions, div, px, size,
 };
 use irori_core::{GameInfo, Runner};
-use irori_services::{
-    ModStoreAction, ModStoreCard, ModStoreSearchPage, ModsView, StoreModEntry,
-    StoreModProviderKind, StoreModSource, StoreNexusUser,
+use irori_services_mods::{
+    ModStoreAction, ModStoreCard, StoreModEntry, StoreModProviderKind, StoreModSource,
+    StoreNexusUser,
 };
+use irori_services_mods::{ModStoreSearchPage, ModsView};
 
 use std::sync::{Arc, Once, RwLock};
 
@@ -135,7 +136,7 @@ fn press_escape(vcx: &mut VisualTestContext) {
 
 #[gpui_kit::test]
 fn mod_detail_header_renders_selected_game_banner_backdrop(cx: &mut TestAppContext) {
-    use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind};
+    use irori_services_mods::{ModStoreAction, ModStoreCard, StoreModProviderKind};
 
     setup(cx);
     let tmp = tempfile::tempdir().expect("temp dir");

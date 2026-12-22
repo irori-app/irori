@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 
 use gpui_kit::SharedString;
-use irori_services::mod_store::{
+use irori_services_mods::mod_store::{
     ModStoreAction, ModStoreCard, StoreModEntry, StoreModProviderKind, StoreModSort, StoreModSource,
 };
-use irori_services::workshop::WorkshopCard;
+use irori_services_mods::workshop::WorkshopCard;
 use irori_ui::i18n::t;
 
 use crate::view::mod_store_detail::{format_bytes, format_count};

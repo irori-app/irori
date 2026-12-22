@@ -6,7 +6,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_core::{GameId, Runner};
-use irori_services::{CopySourceGame, PrefixRestoreRequest};
+use irori_services::CopySourceGame;
+use irori_services_backups::{BackupsServiceExt as _, PrefixRestoreRequest};
 use irori_ui::i18n::{t, t_args};
 
 use super::{TransferSheetState, default_transfer_dir};

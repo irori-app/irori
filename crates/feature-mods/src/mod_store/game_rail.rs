@@ -1,5 +1,6 @@
 //! Left Game Rail and Row 1 hub controls for `Stores > Mods`.
 
+use irori_services_mods::ModsServiceExt as _;
 use std::rc::Rc;
 use std::sync::Arc;
 

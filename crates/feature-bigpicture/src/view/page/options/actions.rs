@@ -1,5 +1,6 @@
 //! Option item activation and Ludusavi backup/install actions for `PageView::Options`.
 
+use irori_services_backups::BackupsServiceExt as _;
 use std::future::Future;
 use std::sync::Arc;
 

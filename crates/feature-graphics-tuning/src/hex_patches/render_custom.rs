@@ -14,7 +14,7 @@ use gpui_kit::{
     ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, div,
     rems,
 };
-use irori_services::hex_patch::{parse_hex_pattern, parse_offset};
+use irori_services_media_tuning::hex_patch::{parse_hex_pattern, parse_offset};
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};

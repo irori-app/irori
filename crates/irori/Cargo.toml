@@ -22,6 +22,10 @@ default = [
     "feature-stats",
     "feature-wine",
     "mimalloc",
+    "services-backups",
+    "services-discover",
+    "services-media-tuning",
+    "services-mods",
     "store-amazon",
     "store-emulation",
     "store-epic",
@@ -35,15 +39,19 @@ default = [
     "store-xbox",
     "store-zoom",
 ]
-feature-controller = ["dep:irori-controller"]
-feature-discover = ["dep:irori-discover"]
+feature-controller = ["dep:irori-controller", "services-media-tuning"]
+feature-discover = ["dep:irori-discover", "services-discover"]
 feature-emulators = ["dep:irori-emulators"]
-feature-graphics-tuning = ["dep:irori-graphics-tuning"]
-feature-hud = ["dep:irori-hud"]
-feature-mods = ["dep:irori-feature-mods", "irori-services/loot"]
+feature-graphics-tuning = ["dep:irori-graphics-tuning", "services-media-tuning"]
+feature-hud = ["dep:irori-hud", "services-media-tuning"]
+feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot"]
 feature-stats = ["dep:irori-stats"]
 feature-wine = ["dep:irori-wine"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
+services-backups = ["dep:irori-services-backups"]
+services-discover = ["dep:irori-services-discover"]
+services-media-tuning = ["dep:irori-services-media-tuning"]
+services-mods = ["dep:irori-services-mods"]
 store-amazon = ["dep:irori-amazon"]
 store-emulation = ["dep:irori-emulation"]
 store-epic = ["dep:irori-epic"]
@@ -64,6 +72,10 @@ dirs.workspace = true
 irori-core.workspace = true
 irori-secrets.workspace = true
 irori-services.workspace = true
+irori-services-backups = { workspace = true, optional = true }
+irori-services-discover = { workspace = true, optional = true }
+irori-services-media-tuning = { workspace = true, optional = true }
+irori-services-mods = { workspace = true, optional = true }
 irori-ui.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true
@@ -88,6 +100,7 @@ irori-feature-mods = { workspace = true, optional = true }
 irori-discover = { workspace = true, optional = true }
 irori-emulators = { workspace = true, optional = true }
 irori-wine = { workspace = true, optional = true }
+irori-backups-ui.workspace = true
 irori-settings.workspace = true
 irori-hud = { workspace = true, optional = true }
 irori-graphics-tuning = { workspace = true, optional = true }

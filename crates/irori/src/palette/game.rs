@@ -117,7 +117,10 @@ pub(super) fn rows(
     let mut add = |label, kw_key, icon, target| {
         push(arg_cmd(label, ("title", title), kw_key, icon), target);
     };
-    let reshade = irori_services::supports_reshade(game);
+    #[cfg(feature = "services-media-tuning")]
+    let reshade = irori_services_media_tuning::supports_reshade(game);
+    #[cfg(not(feature = "services-media-tuning"))]
+    let reshade = false;
     let steam_shortcut = game.runner() != Runner::Steam && (game.is_installed || game.installable);
     if game.is_installed && game.runner().manages_installs() {
         add(

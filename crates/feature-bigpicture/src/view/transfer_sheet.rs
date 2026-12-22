@@ -10,9 +10,9 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_core::GameId;
-use irori_services::{
-    Backend, CopySourceGame, GameSettingsExport, GameSettingsImportPlan, PrefixBackupInspection,
-    PrefixBackupRequest, PrefixRestorePlan,
+use irori_services::{Backend, CopySourceGame, GameSettingsExport, GameSettingsImportPlan};
+use irori_services_backups::{
+    BackupsServiceExt as _, PrefixBackupInspection, PrefixBackupRequest, PrefixRestorePlan,
 };
 use irori_ui::i18n::{t, t_args};
 

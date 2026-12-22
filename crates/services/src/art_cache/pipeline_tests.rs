@@ -1,0 +1,158 @@
+//! Offline unit tests for `art_cache` async disk/decode pipelines, `.ico`
+//! support, `from_disk` caching flags, ambient cache hits, and notification fit.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::ambient::{
+    AmbientBlur, dominant_color, read_ambient, resolve_ambient, tonal_range, write_ambient,
+};
+use super::encode::resize;
+use super::notify::fit_for_notification;
+use super::paths::{ambient_paths, bucket, forget_files, physical_thumb_path, thumb_path};
+use super::pipeline::{resolve_physical, resolve_thumb};
+
+async fn no_download_expected() -> anyhow::Result<()> {
+    anyhow::bail!("unexpected network download in offline test")
+}
+
+#[tokio::test]
+async fn resolve_thumb_marks_fresh_vs_cached_from_disk_and_decodes_ico() {
+    crate::tests::isolate_paths();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let ico_path = dir.path().join("game-icon.ico");
+    let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([40, 140, 220, 255]));
+    img.save_with_format(&ico_path, image::ImageFormat::Ico)
+        .expect("write ico");
+
+    let url = ico_path.to_string_lossy().into_owned();
+    let width = bucket(160);
+    let first = resolve_thumb(&url, width, true, no_download_expected)
+        .await
+        .expect("first resolve decodes .ico");
+    assert!(
+        !first.from_disk,
+        "freshly decoded thumb must have from_disk = false"
+    );
+    assert!(first.path.is_file());
+
+    let second = resolve_thumb(&url, width, true, no_download_expected)
+        .await
+        .expect("second resolve hits disk cache");
+    assert!(second.from_disk, "cached thumb must have from_disk = true");
+    assert_eq!(second.path, first.path);
+
+    // Forgetting deletes cached thumbnail files cleanly.
+    forget_files(std::slice::from_ref(&url));
+    assert!(!thumb_path(&url, width, true).exists());
+}
+
+#[tokio::test]
+async fn resolve_ambient_uses_disk_cache_before_decode() {
+    crate::tests::isolate_paths();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = dir.path().join("hero-ambient.jpg");
+    image::RgbImage::from_pixel(640, 360, image::Rgb([210, 70, 35]))
+        .save_with_format(&src, image::ImageFormat::Jpeg)
+        .expect("write jpeg");
+
+    let url = src.to_string_lossy().into_owned();
+    let first = resolve_ambient(&url, AmbientBlur::Standard, no_download_expected)
+        .await
+        .expect("produce ambient");
+    assert!(first.backdrop.is_file());
+
+    // Remove the source file: a second call must succeed from the disk ambient cache alone.
+    std::fs::remove_file(&src).expect("remove source");
+    let calls = AtomicUsize::new(0);
+    let second = resolve_ambient(&url, AmbientBlur::Standard, || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        async { anyhow::Result::<()>::Err(anyhow::anyhow!("should not download")) }
+    })
+    .await
+    .expect("read cached ambient");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(second, first);
+
+    let (img_p, rgb_p) = ambient_paths(&url, AmbientBlur::Standard);
+    assert_eq!(read_ambient(&img_p, &rgb_p), Some(first));
+}
+
+#[tokio::test]
+async fn resolve_physical_returns_from_disk_true_on_cache_hit() {
+    crate::tests::isolate_paths();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = dir.path().join("cartridge.png");
+    let mut img = image::RgbaImage::from_pixel(200, 200, image::Rgba([0, 0, 0, 0]));
+    for y in 40..160 {
+        for x in 40..160 {
+            img.put_pixel(x, y, image::Rgba([180, 50, 50, 255]));
+        }
+    }
+    img.save_with_format(&src, image::ImageFormat::Png)
+        .expect("write png");
+
+    let url = src.to_string_lossy().into_owned();
+    let width = bucket(240);
+    let first = resolve_physical(&url, width, no_download_expected)
+        .await
+        .expect("produce physical cutout");
+    assert!(!first.from_disk);
+    assert_eq!(first.path, physical_thumb_path(&url, width));
+
+    std::fs::remove_file(&src).expect("remove source");
+    let second = resolve_physical(&url, width, no_download_expected)
+        .await
+        .expect("cached physical cutout");
+    assert!(second.from_disk);
+    assert_eq!(second.path, first.path);
+}
+
+#[test]
+fn notification_art_is_fitted_once_in_a_square() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let thumb = dir.path().join("0123456789abcdef01234567-160.jpg");
+    image::RgbImage::from_pixel(160, 240, image::Rgb([200, 80, 40]))
+        .save(&thumb)
+        .expect("write thumb");
+
+    let fitted = fit_for_notification(&thumb, 96).expect("fitted");
+    assert_eq!(
+        fitted.file_name().and_then(|n| n.to_str()),
+        Some("0123456789abcdef01234567-160-notify96.png")
+    );
+    let img = image::open(&fitted).expect("decode").to_rgba8();
+    assert_eq!(img.dimensions(), (96, 96));
+    assert_eq!(img.get_pixel(0, 48)[3], 0);
+    assert_eq!(img.get_pixel(48, 48)[3], 255);
+    assert_eq!(img.get_pixel(17, 48)[3], 255);
+    assert_eq!(img.get_pixel(15, 48)[3], 0);
+
+    std::fs::remove_file(&thumb).expect("remove thumb");
+    assert_eq!(fit_for_notification(&thumb, 96).ok(), Some(fitted));
+}
+
+#[test]
+fn dominant_color_and_tonal_range_and_write_ambient_work_offline() {
+    let img = image::RgbImage::from_fn(8, 8, |x, y| match (x, y) {
+        (0, 0) => image::Rgb([250, 250, 240]),
+        (7, 7) => image::Rgb([5, 10, 0]),
+        _ => image::Rgb([220, 90, 40]),
+    });
+    let dom = dominant_color(&img);
+    assert!(dom[0] > dom[1] && dom[0] > dom[2]);
+    let (dark, light) = tonal_range(&img);
+    assert_eq!(dark, [5, 10, 0]);
+    assert_eq!(light, [250, 250, 240]);
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = dir.path().join("src.png");
+    let out_img = dir.path().join("amb.jpg");
+    let out_rgb = dir.path().join("amb.rgb");
+    img.save(&src).expect("save src");
+    let amb = write_ambient(&src, AmbientBlur::Soft, &out_img, &out_rgb).expect("write ambient");
+    assert_eq!(read_ambient(&out_img, &out_rgb), Some(amb));
+
+    let resized = dir.path().join("r.jpg");
+    resize(&src, 160, false, &resized).expect("resize");
+    assert!(resized.is_file());
+}

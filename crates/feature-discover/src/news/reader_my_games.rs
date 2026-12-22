@@ -16,6 +16,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, relative, rems,
 };
 use irori_core::{GameId, GameInfo, UpdateRequest};
+use irori_services_discover::DiscoverServiceExt as _;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::prepare_steam_news_cached;
@@ -114,7 +115,7 @@ impl NewsSection {
 
         let prep = prepare_steam_news_cached(&entry.item.contents);
         let date = format_date(entry.item.date, now_ts);
-        let badge = irori_services::classify_news_badge(
+        let badge = irori_services_discover::classify_news_badge(
             entry.item.kind,
             &entry.item.title,
             &entry.item.tags,

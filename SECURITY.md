@@ -111,7 +111,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 69 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services` enforces `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 74 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services` and its four `irori-services-*` satellites enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -129,6 +129,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/engines` (`crates/engines/src/lib.rs`)
 - `crates/epic` (`crates/epic/src/lib.rs`)
 - `crates/extras` (`crates/extras/src/lib.rs`)
+- `crates/feature-backups-ui` (`crates/feature-backups-ui/src/lib.rs`)
 - `crates/feature-controller` (`crates/feature-controller/src/lib.rs`)
 - `crates/feature-discover` (`crates/feature-discover/src/lib.rs`)
 - `crates/feature-downloads` (`crates/feature-downloads/src/lib.rs`)
@@ -162,6 +163,10 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
 - `crates/services` (`crates/services/src/lib.rs`)
+- `crates/services-backups` (`crates/services-backups/src/lib.rs`)
+- `crates/services-discover` (`crates/services-discover/src/lib.rs`)
+- `crates/services-media-tuning` (`crates/services-media-tuning/src/lib.rs`)
+- `crates/services-mods` (`crates/services-mods/src/lib.rs`)
 - `crates/session` (`crates/session/src/main.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)

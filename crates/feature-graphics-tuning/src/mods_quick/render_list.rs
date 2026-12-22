@@ -18,7 +18,8 @@ use gpui_kit::{
     IntoElement, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledImage as _, Window, div, rems,
 };
-use irori_services::{ModsView, StoreModEntry};
+use irori_services_mods::ModsView;
+use irori_services_mods::StoreModEntry;
 use irori_ui::UiColors;
 use irori_ui::components::{DraggedItem, Pill, PillTone, art_img_path, physical_width, pill_div};
 use irori_ui::i18n::{t, t_args};

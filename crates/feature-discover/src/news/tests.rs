@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use irori_core::{GameId, Runner};
-use irori_services::{
+use irori_services_discover::{
     FeedArticle, GameNewsEntry, NewsKind, NewsState, ReleasesSnapshot, SteamNewsItem,
     StoreReleaseItem,
 };
@@ -674,7 +674,7 @@ fn press_reader_mouse_back_and_forward_navigate_article_before_shell(
         MouseButton, NavigationDirection, ParentElement as _, Render, Styled as _,
         VisualTestContext, Window, div, point, px, size,
     };
-    use irori_services::ArticleContent;
+    use irori_services_discover::ArticleContent;
 
     use super::{NewsSection, NewsSubTab};
 

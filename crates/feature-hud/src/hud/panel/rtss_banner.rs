@@ -1,6 +1,7 @@
 //! Windows RTSS actionable-only top banner, hardware adapter conversion,
 //! and asynchronous install/update/remove operations for [`HudPanel`].
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
@@ -22,9 +23,9 @@ use irori_core::github_releases::CheckKind;
 use irori_core::process::CancellationToken;
 use irori_core::{HudBackend, RtssSettings, RtssSource};
 use irori_runtime::hud::hardware_linux::{DetectedGpu, LinuxHudEnv};
-use irori_services::rtss::RtssStatusSnapshot;
-use irori_services::rtss::hardware_windows::WindowsHudEnv;
-use irori_services::rtss::installer::RtssInstallStage;
+use irori_services_media_tuning::rtss::RtssStatusSnapshot;
+use irori_services_media_tuning::rtss::hardware_windows::WindowsHudEnv;
+use irori_services_media_tuning::rtss::installer::RtssInstallStage;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_color;

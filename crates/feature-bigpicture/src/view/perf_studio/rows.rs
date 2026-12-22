@@ -209,7 +209,7 @@ impl BigPictureView {
         let enabled = st.is_some_and(|s| s.optiscaler_enabled == Some(true));
         let version = st.and_then(|s| s.optiscaler_version.clone());
         let manual = st.is_some_and(|s| {
-            s.optiscaler_unmanaged == Some(irori_services::ExistingDllKind::Optiscaler)
+            s.optiscaler_unmanaged == Some(irori_services_media_tuning::ExistingDllKind::Optiscaler)
         });
         let label = if installed {
             if enabled {

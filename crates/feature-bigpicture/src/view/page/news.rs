@@ -12,7 +12,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameInfo;
-use irori_services::{GameNewsResult, NewsKind, SteamNewsItem};
+use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 

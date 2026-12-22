@@ -9,7 +9,8 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::util::format_bytes;
-use irori_services::{CopySourceGame, PrefixBackupOptions};
+use irori_services::CopySourceGame;
+use irori_services_backups::PrefixBackupOptions;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::settings_transfer::{format_setting_value, setting_key_label};
 

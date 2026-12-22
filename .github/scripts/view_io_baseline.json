@@ -18,8 +18,6 @@
   "crates/feature-settings/src/logs/sources.rs": 1,
   "crates/feature-stats/src/stats/year_card.rs": 1,
   "crates/ui/src/appearance.rs": 2,
-  "crates/ui/src/art.rs": 6,
-  "crates/ui/src/art/notify.rs": 2,
   "crates/ui/src/cosmic.rs": 2,
   "crates/ui/src/game_log/io.rs": 1,
   "crates/ui/src/kde.rs": 2,

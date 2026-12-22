@@ -1,6 +1,7 @@
 //! Catalog toolbar, category chips, skeleton grid, and virtualized Grid/List
 //! views for `Stores > Mods`.
 
+use irori_services_mods::ModsServiceExt as _;
 mod card;
 pub(super) use card::is_loader_card;
 
@@ -14,9 +15,9 @@ use gpui_kit::{
     rems, uniform_list,
 };
 use irori_core::{GameId, Runner};
-use irori_services::{
-    ModProgress, ModStoreAction, ModStoreCard, StoreInstallOutcome, StoreModProviderKind,
-    StoreModSort, StoreModSource,
+use irori_services_mods::{ModProgress, StoreInstallOutcome};
+use irori_services_mods::{
+    ModStoreAction, ModStoreCard, StoreModProviderKind, StoreModSort, StoreModSource,
 };
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, StoreLogo};
 use irori_ui::i18n::t;

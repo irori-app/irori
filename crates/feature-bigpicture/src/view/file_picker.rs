@@ -567,10 +567,10 @@ impl BigPictureView {
                 self.transfer_sheet = None;
                 self.overlay = None;
                 self.run_bp_start_prefix_backup(
-                    irori_services::PrefixBackupRequest {
+                    irori_services_backups::PrefixBackupRequest {
                         prefix,
                         dest_archive: chosen,
-                        options: irori_services::PrefixBackupOptions {
+                        options: irori_services_backups::PrefixBackupOptions {
                             skip_install_dirs,
                             skip_caches,
                             ..Default::default()

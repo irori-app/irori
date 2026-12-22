@@ -8,9 +8,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use irori_core::{GameId, Runner};
-use irori_services::{
-    Backend, ModStoreAction, ModStoreCard, ModStoreSearchPage, StoreModProviderKind, StoreModSort,
-};
+use irori_services::Backend;
+use irori_services_mods::ModStoreSearchPage;
+use irori_services_mods::ModsServiceExt as _;
+use irori_services_mods::{ModStoreAction, ModStoreCard, StoreModProviderKind, StoreModSort};
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface;

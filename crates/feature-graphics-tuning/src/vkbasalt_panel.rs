@@ -3,6 +3,7 @@
 //! ordered pipeline chips, virtualized `.fx` list, and collapsible shared
 //! ReShade shader packs.
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod render;
 mod render_fx;
 
@@ -17,7 +18,7 @@ use gpui_kit::{
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, VkBasaltSettings};
 use irori_reshade::shader_packs::ShaderPackId;
-use irori_services::vkbasalt::VkBasaltStatus;
+use irori_services_media_tuning::vkbasalt_packs::VkBasaltStatus;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 

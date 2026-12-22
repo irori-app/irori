@@ -42,6 +42,7 @@
 //! Picture unless a game is running ([`ConnectWatch`] tells new controllers
 //! from those a system hid while Irori was in the background).
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod hint;
 mod labels;
 pub(crate) mod pointer;

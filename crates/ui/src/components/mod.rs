@@ -53,7 +53,7 @@ pub use dialog_helpers::{
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
 pub use fomod::{
-    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog,
+    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog_any,
 };
 pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,

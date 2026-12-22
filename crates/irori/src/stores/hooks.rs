@@ -7,11 +7,11 @@ use irori_ui::hooks::Hooks;
 #[cfg(feature = "store-emulation")]
 use irori_ui::hooks::RommSyncSummary;
 
-#[cfg(feature = "store-steam")]
-use super::steam_store;
 #[cfg(feature = "store-emulation")]
 use super::{EMULATION, SETTINGS};
-use super::{SIDELOAD, apply_steam_launch_hook, import_from_heroic};
+use super::{SIDELOAD, import_from_heroic};
+#[cfg(feature = "store-steam")]
+use super::{apply_steam_launch_hook, steam_store};
 
 pub fn hooks() -> Hooks {
     let viewer_guard = |f: fn(irori_core::GameId, &mut gpui_kit::Window, &mut App)| {
@@ -98,37 +98,25 @@ pub fn hooks() -> Hooks {
         open_emulated_library: Some(Arc::new(irori_library::open_emulated)),
         open_library_with_status: Some(Arc::new(irori_library::open_with_status)),
         open_add_emulated_game: Some(Arc::new(irori_library::open_add_emulated_game_dialog)),
+        #[cfg(feature = "store-emulation")]
         romm_configured: Some(Arc::new(|_| {
-            #[cfg(feature = "store-emulation")]
-            {
-                SETTINGS.get().is_some_and(|s| s().romm)
-                    && EMULATION.get().is_some_and(|e| e.romm_is_connected())
-            }
-            #[cfg(not(feature = "store-emulation"))]
-            {
-                false
-            }
+            SETTINGS.get().is_some_and(|s| s().romm)
+                && EMULATION.get().is_some_and(|e| e.romm_is_connected())
         })),
+        #[cfg(feature = "store-emulation")]
         sync_romm: Some(Arc::new(|cx| {
             irori_ui::run(cx, async move {
-                #[cfg(feature = "store-emulation")]
-                {
-                    let store = EMULATION
-                        .get()
-                        .cloned()
-                        .ok_or_else(|| anyhow::anyhow!("Emulation store is not available"))?;
-                    let r = store.sync_romm().await?;
-                    Ok(RommSyncSummary {
-                        platforms: r.platforms,
-                        games: r.games,
-                        added: r.added,
-                        removed: r.removed,
-                    })
-                }
-                #[cfg(not(feature = "store-emulation"))]
-                {
-                    Err(anyhow::anyhow!("Emulation store is not compiled"))
-                }
+                let store = EMULATION
+                    .get()
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("Emulation store is not available"))?;
+                let r = store.sync_romm().await?;
+                Ok(RommSyncSummary {
+                    platforms: r.platforms,
+                    games: r.games,
+                    added: r.added,
+                    removed: r.removed,
+                })
             })
         })),
         downloads_view: Some(Arc::new(|w, cx| {
@@ -143,43 +131,30 @@ pub fn hooks() -> Hooks {
         stats_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_stats::StatsView::new(w, cx)).into()
         })),
-        #[cfg(not(feature = "feature-stats"))]
-        stats_view: None,
         global_settings_view: Some(Arc::new(|section, w, cx| {
             let section: gpui_kit::SharedString = section.to_string().into();
             cx.new(|cx| irori_settings::SettingsView::new_with_memory(section, None, w, cx))
                 .into()
         })),
-        steam_launch_state: Some(Arc::new(|_app_id, cx| {
+        #[cfg(feature = "store-steam")]
+        steam_launch_state: Some(Arc::new(|app_id, cx| {
             irori_ui::run(cx, async move {
-                #[cfg(feature = "store-steam")]
-                {
-                    let st = steam_store()?.launch_options(&_app_id).await?;
-                    Ok(irori_ui::hooks::SteamLaunchState {
-                        line: st.line,
-                        steam_running: st.steam_running,
-                        can_close_steam: st.can_close_steam,
-                    })
-                }
-                #[cfg(not(feature = "store-steam"))]
-                {
-                    Err(anyhow::anyhow!("Steam is not compiled"))
-                }
+                let st = steam_store()?.launch_options(&app_id).await?;
+                Ok(irori_ui::hooks::SteamLaunchState {
+                    line: st.line,
+                    steam_running: st.steam_running,
+                    can_close_steam: st.can_close_steam,
+                })
             })
         })),
+        #[cfg(feature = "store-steam")]
         apply_steam_launch: Some(Arc::new(apply_steam_launch_hook)),
+        #[cfg(feature = "store-steam")]
         import_steam_collections: Some(Arc::new(|cx| {
-            let _backend = irori_ui::backend(cx);
+            let backend = irori_ui::backend(cx);
             irori_ui::run(cx, async move {
-                #[cfg(feature = "store-steam")]
-                {
-                    let steam = steam_store()?;
-                    crate::steam_collections::import(&_backend, &steam, false).await
-                }
-                #[cfg(not(feature = "store-steam"))]
-                {
-                    Err(anyhow::anyhow!("Steam is not compiled"))
-                }
+                let steam = steam_store()?;
+                crate::steam_collections::import(&backend, &steam, false).await
             })
         })),
         ..tuning_hooks()
@@ -267,6 +242,9 @@ fn manage_hooks() -> Hooks {
         request_stores_tab: Some(Arc::new(irori_manage::request_stores_tab)),
         open_steam_library_dialog: Some(Arc::new(irori_manage::open_steam_library_dialog)),
         open_login_dialog: Some(Arc::new(irori_manage::open_login_dialog)),
+        backups: irori_backups_ui::hooks(),
+        #[cfg(feature = "feature-mods")]
+        open_fomod_dialog: Some(Arc::new(irori_feature_mods::open_fomod_dialog_any)),
         ..Hooks::default()
     }
 }

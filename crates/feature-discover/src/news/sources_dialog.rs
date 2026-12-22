@@ -11,7 +11,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, Window, div, rems,
 };
-use irori_services::{CustomFeed, PRESET_FEEDS, validate_feed_url};
+use irori_services_discover::{CustomFeed, PRESET_FEEDS, validate_feed_url};
 use irori_ui::components::{
     CapsuleBtnVariant, ModalBodyFn, ModalFooterFn, ModalShellSpec, close_modal_button,
     modal_footer, open_modal_shell,

@@ -13,7 +13,10 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{GameId, Runner};
-use irori_services::mod_store::{ModStoreAction, ModStoreCard, StoreInstallOutcome};
+use irori_services_mods::{
+    ModsServiceExt as _,
+    mod_store::{ModStoreAction, ModStoreCard, StoreInstallOutcome},
+};
 use irori_ui::components::art_img;
 use irori_ui::hooks::{NexusModJob, NexusWindowEvent};
 use irori_ui::i18n::{t, t_args};
@@ -309,7 +312,7 @@ impl BigPictureView {
                     Ok(InstallResult::Done)
                 }
                 ModCardEntry::Store(card) => {
-                    let progress = irori_services::mods::ModProgress::default();
+                    let progress = irori_services_mods::mods::ModProgress::default();
                     match b.install_store_mod_card(&game_id, &card, progress).await? {
                         StoreInstallOutcome::WaitingForNxm { url, .. } => {
                             Ok(InstallResult::OpenNexus(url))

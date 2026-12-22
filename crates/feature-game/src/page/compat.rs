@@ -14,6 +14,8 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_extras::pc_check::Verdict;
+use irori_services_mods::ModsServiceExt as _;
+use irori_services_mods::workshop::SteamVacFallback;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -391,12 +393,10 @@ impl GamePage {
         if let Some(reason) = backend(cx).steam_aurelia_vac_fallback(&self.id, extra_has_vac) {
             let fg = ink_fg(c.warning, cx);
             let tip = match reason {
-                irori_services::workshop::SteamVacFallback::Vac => {
-                    t("game.hero.aurelia_vac_fallback_tip")
-                }
-                irori_services::workshop::SteamVacFallback::AntiCheat(products) => t_args(
+                SteamVacFallback::Vac => t("game.hero.aurelia_vac_fallback_tip"),
+                SteamVacFallback::AntiCheat(p) => t_args(
                     "game.hero.aurelia_anticheat_fallback_tip",
-                    &[("products", &products.join(", "))],
+                    &[("products", &p.join(", "))],
                 ),
             };
             out.push(self.build_badge(

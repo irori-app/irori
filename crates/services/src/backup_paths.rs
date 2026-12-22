@@ -11,8 +11,42 @@
 //! left out, so the defaults apply instead of a path that can't exist here.
 //! Everything here is pure; the restore pass in `backup.rs` checks the disk.
 
+use std::path::Path;
+
+use irori_core::{GameId, Runner, WineInstallation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+/// Newest full-library backup layout supported by this version.
+pub const BACKUP_VERSION: u32 = 1;
+
+/// The game a `GameId::key()` names.
+pub fn game_id(key: &str) -> Option<GameId> {
+    let (runner, app) = key.split_once(':')?;
+    Some(GameId::new(Runner::from_id(runner)?, app))
+}
+
+/// If `map` names a Wine build whose binary isn't at its path here, replace it
+/// with an installed build of the same name and kind. Returns the matched build
+/// name when replaced.
+pub fn replace_missing_build_in_map(
+    map: &mut Map<String, Value>,
+    builds: &[irori_runtime::DiscoveredWine],
+) -> Option<String> {
+    let current = map
+        .get("wineVersion")
+        .and_then(|v| serde_json::from_value::<WineInstallation>(v.clone()).ok())
+        .filter(|w| w.is_set())?;
+    if Path::new(&current.bin).exists() {
+        return None;
+    }
+    let found = builds
+        .iter()
+        .find(|b| b.installation.name == current.name && b.installation.kind == current.kind)?;
+    let value = serde_json::to_value(&found.installation).ok()?;
+    map.insert("wineVersion".into(), value);
+    Some(found.installation.name.clone())
+}
 
 /// Where the computer that made a backup kept things.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,6 +281,16 @@ pub fn drop_foreign(map: &mut Map<String, Value>, game: bool, windows: bool) -> 
         }
     }
     dropped
+}
+
+/// Whether RFC 3339 time `a` is after `b`; unreadable times are never later.
+pub fn later(a: &str, b: &str) -> bool {
+    let parse = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
+    match (parse(a), parse(b)) {
+        (Some(a), Some(b)) => a > b,
+        (Some(_), None) => true,
+        _ => false,
+    }
 }
 
 #[cfg(test)]

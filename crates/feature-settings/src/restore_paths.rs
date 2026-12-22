@@ -9,7 +9,8 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, rems,
 };
-use irori_services::{PathCheck, PathKind, Remap};
+use irori_services::Remap;
+use irori_services_backups::{PathCheck, PathKind};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
@@ -215,7 +216,7 @@ fn missing_row(
                             && let Some(found) = paths.into_iter().next()
                         {
                             let _ = weak.update(cx, |this, cx| {
-                                let remap = irori_services::remap_from_located(
+                                let remap = irori_services_backups::remap_from_located(
                                     &original,
                                     &found.to_string_lossy(),
                                 );
@@ -269,7 +270,9 @@ fn path_label(check: &PathCheck) -> SharedString {
     t_args(key, &[("title", &check.title)])
 }
 
-pub(crate) fn restored_details(summary: &irori_services::RestoreSummary) -> Option<SharedString> {
+pub(crate) fn restored_details(
+    summary: &irori_services_backups::RestoreSummary,
+) -> Option<SharedString> {
     let mut parts = Vec::new();
     let count = |n: usize, one: &str, other: &str| {
         t_args(

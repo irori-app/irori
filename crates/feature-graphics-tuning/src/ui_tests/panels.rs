@@ -12,11 +12,11 @@ use irori_core::{GameId, Runner};
 use irori_reshade::optiscaler::{FgOutput, OptiscalerConfig};
 use irori_reshade::renodx::{Catalog, DOWNLOADS_URL};
 use irori_reshade::{Api, Detection, GraphicsMod, Machine, Manifest};
-use irori_services::hex_patch::{
+use irori_services_media_tuning::hex_patch::{
     HexBackupState, HexCandidateBinary, HexFileEntry, HexFileStatus, HexGameStatus, HexPatchMode,
     HexPatchRecord,
 };
-use irori_services::{OptiscalerStatus, RenodxMatchKind, RenodxStatus, ReshadeStatus};
+use irori_services_media_tuning::{OptiscalerStatus, RenodxMatchKind, RenodxStatus, ReshadeStatus};
 
 use super::{assert_bounds_in_viewport, draw_twice, open_at, open_at_with_win_game};
 use crate::frame_gen::FrameGenPanel;

@@ -3,6 +3,7 @@
 //! source-diverse side cards), passive word-boundary library pills, clean
 //! `Latest stories` 4-column grid, and native Reader Mode with `Prev`/`Next` + `Esc`.
 
+use irori_services_discover::DiscoverServiceExt as _;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -17,7 +18,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, list, point, px, rems,
 };
 use irori_core::GameId;
-use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
+use irori_services_discover::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
