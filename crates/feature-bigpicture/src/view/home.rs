@@ -384,23 +384,18 @@ impl BigPictureView {
     ) -> impl IntoElement {
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
+        let has_card = self.has_hybrid_card(game.as_deref(), cx);
         let style = InfoStyle {
             title: if m.compact { 2.25 } else { 3.5 },
             logo: if m.compact { 0.0 } else { LOGO_H },
             lines: if m.compact { 0 } else { 2 },
             centered: false,
-            max_w: m.width * 0.7,
+            max_w: m.width * if has_card { 0.54 } else { 0.7 },
         };
-        let block = v_flex()
-            .w_full()
-            .h(rems(m.hero))
-            .flex_shrink_0()
-            .px(rems(m.gutter))
-            .justify_end()
-            .pb_4()
-            .when_some(game, |d, game| {
-                d.child(self.game_info(&game, style, c, window, cx))
-            });
+        let info = game
+            .as_ref()
+            .map(|g| self.game_info(g, style, c, window, cx));
+        let block = self.shelves_hero_row(game.as_deref(), info, c, m, cx);
         rise_in(
             SharedString::from(format!("bp-hero-text-{key}")),
             block,

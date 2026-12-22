@@ -63,9 +63,14 @@ impl BigPictureView {
             self.game_info(game, style, c, window, cx)
         });
         let preview = game.as_ref().and_then(|g| {
-            let w = m.width * 0.38;
-            let h = (w * 9.0 / 16.0).min(hero_h * 0.88);
-            self.render_preview_box(&g.id(), w, h, c.radius_lg, cx)
+            self.render_preview_box(
+                &g.id(),
+                m.width * 0.38,
+                hero_h * 0.88,
+                c.radius_lg,
+                c.foreground.opacity(0.16),
+                cx,
+            )
         });
         let right = preview.or_else(|| feature.map(|f| f.into_any_element()));
         let hero = h_flex()
