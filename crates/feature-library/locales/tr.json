@@ -1560,5 +1560,6 @@
   "library.scrape.title": "Medya indir",
   "library.scrape.tooltip": "ScreenScraper üzerinden videolar, görseller ve oyun bilgileri.",
   "library.scrape.username": "Kullanıcı adı",
-  "library.scrape.videos": "Videolar"
+  "library.scrape.videos": "Videolar",
+  "library.sideload.remote_path_hint": "Diğer bilgisayarda: {path}"
 }

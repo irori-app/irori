@@ -72,8 +72,8 @@ pub(crate) use helpers::InstallerRun;
 pub(crate) use helpers::parse_env_vars;
 use helpers::{
     ArtUrlTarget, InstallerState, PendingLinks, active_accent, apply_pending_links,
-    effective_sideload_art, env_placeholder, game_overrides, path_str, platform_icon,
-    platform_label, sync_saved_sideload_overrides,
+    effective_sideload_art, env_placeholder, game_overrides, is_unlinked_synced, path_str,
+    platform_icon, platform_label, sync_saved_sideload_overrides,
 };
 pub use helpers::{SaveMode, save_mode};
 pub(crate) use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
@@ -187,6 +187,8 @@ pub struct SideloadDialog {
     rom_system_select: Entity<sections::RomSystemSelect>,
     fullscreen: bool,
     launch_link: Option<String>,
+    remote_path_hint: Option<String>,
+    editing_unlinked_synced: bool,
     installer: InstallerState,
     error: Option<SharedString>,
     wine: Option<Entity<WineChoice>>,
@@ -334,6 +336,7 @@ impl SideloadDialog {
         });
 
         let wine = init_wine_choice(editing.as_deref(), &existing, window, cx);
+        let editing_unlinked_synced = is_unlinked_synced(editing.is_some(), &existing);
         let more = track::should_expand_more(
             editing.is_some(),
             &existing,
@@ -386,7 +389,9 @@ impl SideloadDialog {
             platform: initial_platform,
             rom_system_select,
             fullscreen: existing.launch_fullscreen,
+            editing_unlinked_synced,
             launch_link: existing.launch_link,
+            remote_path_hint: existing.remote_path_hint,
             installer: InstallerState::Idle,
             error: None,
             wine,
@@ -518,36 +523,6 @@ impl SideloadDialog {
         }
     }
 
-    pub(super) fn wine_setup(&self, cx: &App) -> Option<WineSetup> {
-        (self.platform == SideloadPlatform::Windows)
-            .then(|| {
-                self.wine.as_ref().map(|w| {
-                    let mut setup = w.read(cx).setup(cx);
-                    if setup.prefix.is_empty()
-                        && let Some(created) = &self.created_prefix
-                    {
-                        setup.prefix = path_str(&created.prefix);
-                    }
-                    setup
-                })
-            })
-            .flatten()
-    }
-
-    pub(super) fn dialog_title(&self, cx: &App) -> SharedString {
-        if let Some(p) = &self.picker {
-            return p.read(cx).kind().title();
-        }
-        if self.s.fetcher.is_some() {
-            return t("library.meta_fetch.title");
-        }
-        if self.editing.is_some() {
-            t("library.sideload.title.edit")
-        } else {
-            t("library.sideload.title.add")
-        }
-    }
-
     pub(crate) fn collect(&self, cx: &App) -> SideloadApp {
         let path = |input: &Entity<InputState>| optional_text(input, cx).map(PathBuf::from);
         let flatpak_id = self
@@ -605,7 +580,16 @@ impl SideloadDialog {
             },
             flatpak_id,
             track,
+            remote_path_hint: if self.s.flatpak_mode {
+                None
+            } else {
+                self.remote_path_hint.clone()
+            },
         }
+    }
+
+    pub(super) fn saving_unlinked_synced(&self, app: &SideloadApp) -> bool {
+        is_unlinked_synced(self.editing_unlinked_synced, app)
     }
 
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -622,7 +606,13 @@ impl SideloadDialog {
         let Some(store) = crate::sideload_store(cx) else {
             return self.set_error(t("library.sideload.error.unavailable"), cx);
         };
-        if let Err(e) = store.validate_app(&app) {
+        let unlinked_synced = self.saving_unlinked_synced(&app);
+        let check = if unlinked_synced {
+            store.validate_synced_app(&app)
+        } else {
+            store.validate_app(&app)
+        };
+        if let Err(e) = check {
             return self.set_error(format!("{e:#}").into(), cx);
         }
         let env_vars = if app.platform == SideloadPlatform::Browser {
@@ -672,6 +662,10 @@ impl SideloadDialog {
             app.track = irori_ui::store_ports::sideload::SessionTrack::Auto;
             let added = matches!(mode, SaveMode::Add | SaveMode::Finish(_));
             let id = match mode {
+                SaveMode::Edit(name) if unlinked_synced => {
+                    store.edit_synced_app(&name, app).await?;
+                    GameId::new(Runner::Sideload, name.as_str())
+                }
                 SaveMode::Edit(name) | SaveMode::Finish(name) => {
                     store.edit_app(&name, app).await?;
                     GameId::new(Runner::Sideload, name.as_str())

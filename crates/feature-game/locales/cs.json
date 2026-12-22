@@ -1097,5 +1097,7 @@
   "game.mods.loot_align": "Přizpůsobit seznam LOOT",
   "game.mods.loot_align_tip": "Přesune módy podle pořadí pluginů. Změní se, který mód vyhraje u stejných souborů.",
   "game.uninstall.flatpak_kept": "Odstraní tuto položku pouze z Irori. Aplikace Flatpak a její data zůstanou zachována.",
-  "game.trailer.local_preview": "Ukázkové video"
+  "game.trailer.local_preview": "Ukázkové video",
+  "game.hero.program_unset": "Zatím není propojeno s místním programem.",
+  "game.hero.synced_program_hint": "Zde zatím není propojeno. Cesta na jiném počítači: {path}"
 }

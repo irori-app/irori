@@ -1560,5 +1560,6 @@
   "library.scrape.title": "Ladda ner media",
   "library.scrape.tooltip": "Videor, bilder och spelinfo via ScreenScraper.",
   "library.scrape.username": "Användarnamn",
-  "library.scrape.videos": "Videor"
+  "library.scrape.videos": "Videor",
+  "library.sideload.remote_path_hint": "På annan dator: {path}"
 }

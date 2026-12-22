@@ -1560,5 +1560,6 @@
   "library.scrape.title": "下载媒体",
   "library.scrape.tooltip": "通过 ScreenScraper 获取视频、封面和游戏信息。",
   "library.scrape.username": "用户名",
-  "library.scrape.videos": "视频"
+  "library.scrape.videos": "视频",
+  "library.sideload.remote_path_hint": "其他电脑：{path}"
 }

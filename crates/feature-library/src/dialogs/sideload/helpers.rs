@@ -309,3 +309,12 @@ pub(super) fn sync_saved_sideload_overrides(
     changed |= overrides.art_icon.take().is_some();
     changed
 }
+
+pub(super) fn is_unlinked_synced(editing: bool, app: &SideloadApp) -> bool {
+    editing
+        && app.platform != SideloadPlatform::Browser
+        && app.executable.is_none()
+        && app.command.is_none()
+        && app.launch_link.is_none()
+        && app.flatpak_id.is_none()
+}

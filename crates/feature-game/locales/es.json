@@ -1097,5 +1097,7 @@
   "game.mods.loot_align": "Ajustar lista a LOOT",
   "game.mods.loot_align_tip": "Mueve los mods según el orden de los plugins. Cambia qué mod gana si dos aportan el mismo archivo.",
   "game.uninstall.flatpak_kept": "Elimina esta entrada solo de Irori. La app Flatpak y sus datos se conservan.",
-  "game.trailer.local_preview": "Vídeo de vista previa"
+  "game.trailer.local_preview": "Vídeo de vista previa",
+  "game.hero.program_unset": "Aún no vinculado a un programa local.",
+  "game.hero.synced_program_hint": "Aún no vinculado aquí. Ruta en el otro equipo: {path}"
 }

@@ -1634,5 +1634,6 @@
   "library.scrape.title": "Download media",
   "library.scrape.tooltip": "Videos, artwork and game info via ScreenScraper.",
   "library.scrape.username": "Username",
-  "library.scrape.videos": "Videos"
+  "library.scrape.videos": "Videos",
+  "library.sideload.remote_path_hint": "On other computer: {path}"
 }

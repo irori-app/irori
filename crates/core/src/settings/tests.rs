@@ -1584,3 +1584,27 @@ fn overlay_toggle_trigger_defaults_round_trips_and_respects_steam_game_mode() {
         OverlayToggleTrigger::SelectStart
     );
 }
+
+#[test]
+fn sync_artwork_mode_defaults_round_trips_and_tolerates_unknown_values() {
+    assert_eq!(SyncPrefs::default().artwork, SyncArtworkMode::LinksOnly);
+    let legacy: SyncPrefs = serde_json::from_str(r#"{"mode":"folder"}"#).unwrap();
+    assert_eq!(legacy.artwork, SyncArtworkMode::LinksOnly);
+
+    for (raw, want) in [
+        ("off", SyncArtworkMode::Off),
+        ("links_only", SyncArtworkMode::LinksOnly),
+        ("links_and_files", SyncArtworkMode::LinksAndFiles),
+        ("future_mode", SyncArtworkMode::LinksOnly),
+    ] {
+        let parsed: SyncPrefs = serde_json::from_str(&format!(r#"{{"artwork":"{raw}"}}"#)).unwrap();
+        assert_eq!(parsed.artwork, want, "{raw}");
+    }
+
+    let json = serde_json::to_value(SyncPrefs {
+        artwork: SyncArtworkMode::LinksAndFiles,
+        ..SyncPrefs::default()
+    })
+    .unwrap();
+    assert_eq!(json["artwork"], "links_and_files");
+}

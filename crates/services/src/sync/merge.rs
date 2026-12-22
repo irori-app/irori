@@ -57,8 +57,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use irori_core::SyncArtworkMode;
 use irori_core::game::{GameLink, GameOverrides};
 use serde::{Deserialize, Serialize};
+
+use super::art::SyncedArtSlots;
 
 use crate::journal::{JournalEntry, LeftOff};
 use crate::play_status::PlayStatusRecord;
@@ -121,6 +124,9 @@ pub struct Registers {
     /// Games muted in the unified News feed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub news_muted: Lww<String, bool>,
+    /// Synced local-file artwork overrides, by game key (`LinksAndFiles` only).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub art_files: Lww<String, Option<SyncedArtSlots>>,
 }
 
 /// A journal note with the game and day it belongs to.
@@ -166,6 +172,7 @@ impl Registers {
             max(&self.field_rules),
             max(&self.news_followed),
             max(&self.news_muted),
+            max(&self.art_files),
         ]
         .into_iter()
         .max()
@@ -336,7 +343,27 @@ pub fn record(
     me: &str,
     dating: Dating,
 ) -> usize {
-    let view = View::of(data);
+    record_with_artwork(
+        regs,
+        data,
+        known_playtime,
+        me,
+        dating,
+        SyncArtworkMode::LinksOnly,
+    )
+}
+
+/// [`record`] respecting `artwork`: when `Off`, local artwork edits are not
+/// written into `regs.overrides`.
+pub fn record_with_artwork(
+    regs: &mut Registers,
+    data: &UserData,
+    known_playtime: &BTreeSet<String>,
+    me: &str,
+    dating: Dating,
+    artwork: SyncArtworkMode,
+) -> usize {
+    let view = View::of_with_artwork(data, artwork, Some(&regs.overrides));
     record_with_view(regs, data, &view, known_playtime, me, dating)
 }
 
@@ -419,10 +446,20 @@ fn record_with_view(
 
 /// Merge this device's data with what other devices published.
 pub fn merge(local: Local<'_>, remotes: &[&Shared]) -> Merged {
+    merge_with_artwork(local, remotes, SyncArtworkMode::LinksOnly, None)
+}
+
+/// [`merge`] respecting `artwork` and optional local-file art slots (`LinksAndFiles`).
+pub fn merge_with_artwork(
+    local: Local<'_>,
+    remotes: &[&Shared],
+    artwork: SyncArtworkMode,
+    local_art_files: Option<&BTreeMap<String, Option<SyncedArtSlots>>>,
+) -> Merged {
     let me = local.device;
     let dating = Dating::for_now(local.synced, local.now, local.clock);
     let mut regs = local.registers.clone();
-    let before = View::of(local.data);
+    let before = View::of_with_artwork(local.data, artwork, Some(&regs.overrides));
     record_with_view(
         &mut regs,
         local.data,
@@ -431,6 +468,9 @@ pub fn merge(local: Local<'_>, remotes: &[&Shared]) -> Merged {
         me,
         dating,
     );
+    if let Some(files) = local_art_files {
+        note(&mut regs.art_files, files, me, |_| dating.at(None));
+    }
 
     // Keep the newest of every register. A change of ours replaced by
     // another device's that never saw it is a conflict.
@@ -474,6 +514,9 @@ pub fn merge(local: Local<'_>, remotes: &[&Shared]) -> Merged {
     take_all!(field_rules, ConflictField::Custom);
     take_all!(news_followed, ConflictField::Custom);
     take_all!(news_muted, ConflictField::Custom);
+    if artwork == SyncArtworkMode::LinksAndFiles {
+        take_all!(art_files, ConflictField::Custom);
+    }
     for remote in remotes {
         take(
             &mut regs.smart_categories,
@@ -542,7 +585,7 @@ pub fn merge(local: Local<'_>, remotes: &[&Shared]) -> Merged {
 
     // The merged values, applied to this device's data.
     let mut data = local.data.clone();
-    let changed = View::from_registers(&regs).apply(&mut data, &before);
+    let changed = View::from_registers(&regs).apply(&mut data, &before, artwork);
     let playtime_changed = differing(&playtime, &local.data.playtime);
     data.playtime = playtime;
     let history_added: usize = remotes
@@ -564,12 +607,13 @@ pub fn merge(local: Local<'_>, remotes: &[&Shared]) -> Merged {
         .max()
         .unwrap_or(0);
     let known = data.playtime.keys().cloned().collect();
-    record(
+    record_with_artwork(
         &mut regs,
         &data,
         &known,
         me,
         Dating::At(local.now.max(seen + 1)),
+        artwork,
     );
 
     let clock = regs.newest().max(seen);
