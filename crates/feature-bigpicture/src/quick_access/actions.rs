@@ -236,6 +236,8 @@ impl BigPictureView {
                     if cfg!(target_os = "linux") {
                         rows.push(QuickRow::VirtualXboxPad);
                     }
+                    rows.push(QuickRow::DsuServer);
+                    rows.push(QuickRow::ConfigureDsuEmulators);
                 }
                 if irori_services::bluetooth::DISCONNECTS
                     && let Some(pads) = gamepad::model(cx)
@@ -328,6 +330,7 @@ impl BigPictureView {
             QuickRow::HidePointer
             | QuickRow::GameRemapEnabled
             | QuickRow::VirtualXboxPad
+            | QuickRow::DsuServer
             | QuickRow::AmbientScope
             | QuickRow::AmbientPreviews
             | QuickRow::AmbientDelay
@@ -372,6 +375,7 @@ impl BigPictureView {
                     cx,
                 );
             }
+            QuickRow::ConfigureDsuEmulators => self.configure_dsu_emulators(window, cx),
             QuickRow::DisconnectController(addr, _) => {
                 let b = irori_ui::backend(cx);
                 irori_ui::run(cx, async move { b.disconnect_bluetooth(&addr).await }).detach();
@@ -516,7 +520,8 @@ impl BigPictureView {
             | QuickRow::HidePointer
             | QuickRow::GameRemapEnabled
             | QuickRow::GameRemapProfile
-            | QuickRow::VirtualXboxPad => self.update_app_settings(
+            | QuickRow::VirtualXboxPad
+            | QuickRow::DsuServer => self.update_app_settings(
                 move |app| match row {
                     QuickRow::Menu(MenuItem::Sounds(cur)) => {
                         app.big_picture.sounds = step_sounds(cur, step);
@@ -554,6 +559,9 @@ impl BigPictureView {
                     }
                     QuickRow::VirtualXboxPad => {
                         app.controller.virtual_xbox_pad = !app.controller.virtual_xbox_pad;
+                    }
+                    QuickRow::DsuServer => {
+                        app.controller.dsu_server_enabled = !app.controller.dsu_server_enabled;
                     }
                     _ => {}
                 },

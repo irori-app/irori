@@ -3458,5 +3458,13 @@
   "settings.field.virtual_xbox_pad.follow_off": "グローバル設定に従う (オフ)",
   "settings.field.virtual_xbox_pad.follow_on": "グローバル設定に従う (オン)",
   "settings.field.virtual_xbox_pad.help": "ゲームの実行中、このゲームの有効なボタン割り当てを適用したネイティブ Linux /dev/uinput 仮想 Xbox 360 コントローラーを提供します。",
-  "settings.field.virtual_xbox_pad.label": "仮想 Xbox 360 コントローラー"
+  "settings.field.virtual_xbox_pad.label": "仮想 Xbox 360 コントローラー",
+  "settings.controller_map.games.dsu_label": "モーションサーバー (DSU / Cemuhook)",
+  "settings.controller_map.games.dsu_help": "127.0.0.1 でローカル UDP モーションサーバーを実行し、対応エミュレーター (Dolphin、Cemu、Azahar、PCSX2、RPCS3) にジャイロと加速度データを送信します。",
+  "settings.controller_map.games.dsu_status_active": "127.0.0.1:{port} ({slots} IMU)",
+  "settings.controller_map.games.dsu_status_off": "オフ (ポート {port})",
+  "settings.controller_map.games.dsu_status_error": "ポート {port} は使用不可",
+  "settings.controller_map.games.dsu_configure_btn": "エミュレーターのモーションを設定",
+  "settings.controller_map.games.dsu_configure_done": "DSU モーションを設定しました: {emulators}",
+  "settings.controller_map.games.dsu_configure_none": "対応エミュレーター (Dolphin、Cemu、Azahar、PCSX2、RPCS3) がインストールされていません。"
 }

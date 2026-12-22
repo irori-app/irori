@@ -733,9 +733,7 @@ impl Render for ButtonMapPanel {
             render_controller_strip(&controllers, spec, Some(notify_refresh(cx)), cx)
         });
         let games_toolbar = is_games.then(|| self.render_games_toolbar(&prefs, &pad, cx));
-        let virtual_pad_card = is_games
-            .then(|| self.render_virtual_pad_card(&prefs, cx))
-            .flatten();
+        let games_extras = self.render_games_extras(is_games, &prefs, cx);
         let steam_card = (is_games
             && prefs.profile_has_remaps(
                 prefs.active_game_profile_id(),
@@ -762,7 +760,7 @@ impl Render for ButtonMapPanel {
             })
             .children(games_strip)
             .children(games_toolbar)
-            .children(virtual_pad_card)
+            .children(games_extras)
             .children(steam_card)
             .child(hero_stage)
             .into_any_element()

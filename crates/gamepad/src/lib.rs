@@ -7,6 +7,7 @@
 
 pub mod bindings;
 pub mod drawing;
+pub mod dsu;
 #[cfg(any(target_os = "linux", test))]
 pub mod evdev;
 pub mod grab;
@@ -23,6 +24,7 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 
+pub use dsu::{DsuServer, DsuStatus};
 pub use grab::{ExternalGrabOwner, InGameInputRouter, InputLease, InputOwner};
 pub use input::{
     BackStart, Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput,

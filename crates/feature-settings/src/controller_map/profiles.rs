@@ -114,6 +114,43 @@ impl ButtonMapPanel {
         }
     }
 
+    pub(super) fn set_dsu_server_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let mut next = Self::prefs(cx);
+        if next.dsu_server_enabled != enabled {
+            next.dsu_server_enabled = enabled;
+            Self::save(next, cx);
+            backend(cx).sync_dsu_server();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn configure_dsu_emulators(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx).clone();
+        let task =
+            irori_ui::state::run_infallible(
+                cx,
+                async move { b.configure_emulators_for_dsu().await },
+            );
+        cx.spawn_in(window, async move |_, cx| {
+            let updated = task.await.unwrap_or_default();
+            if let Err(err) = cx.update(|window, cx| {
+                let msg = if updated.is_empty() {
+                    t("settings.controller_map.games.dsu_configure_none")
+                } else {
+                    let list = updated.join(", ");
+                    t_args(
+                        "settings.controller_map.games.dsu_configure_done",
+                        &[("emulators", list.as_str())],
+                    )
+                };
+                window.push_notification(Notification::info(msg), cx);
+            }) {
+                tracing::debug!(?err, "settings window closed before DSU notice");
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn select_game_profile(
         &mut self,
         profile_id: Option<String>,

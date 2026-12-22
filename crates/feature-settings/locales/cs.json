@@ -3458,5 +3458,13 @@
   "settings.field.virtual_xbox_pad.follow_off": "Dle globalniho (Vypnuto)",
   "settings.field.virtual_xbox_pad.follow_on": "Dle globalniho (Zapnuto)",
   "settings.field.virtual_xbox_pad.help": "Vystavi nativni linuxovy virtualni ovladac Xbox 360 pres /dev/uinput s aktivnim premapovanim tlacitek teto hry behem jejiho behu.",
-  "settings.field.virtual_xbox_pad.label": "Virtualni ovladac Xbox 360"
+  "settings.field.virtual_xbox_pad.label": "Virtualni ovladac Xbox 360",
+  "settings.controller_map.games.dsu_label": "Pohybovy server (DSU / Cemuhook)",
+  "settings.controller_map.games.dsu_help": "Spusti lokalni UDP pohybovy server na 127.0.0.1 pro prenos gyroskopu a akcelerometru do emulatoru (Dolphin, Cemu, Azahar, PCSX2, RPCS3).",
+  "settings.controller_map.games.dsu_status_active": "127.0.0.1:{port} ({slots} IMU)",
+  "settings.controller_map.games.dsu_status_off": "Vypnuto (port {port})",
+  "settings.controller_map.games.dsu_status_error": "Port {port} neni dostupny",
+  "settings.controller_map.games.dsu_configure_btn": "Nastavit emulatory pro pohyb",
+  "settings.controller_map.games.dsu_configure_done": "DSU pohyb nastaven pro: {emulators}",
+  "settings.controller_map.games.dsu_configure_none": "Nejsou nainstalovany zadne podporovane emulatory (Dolphin, Cemu, Azahar, PCSX2, RPCS3)."
 }

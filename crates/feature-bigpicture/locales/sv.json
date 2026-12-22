@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Folj global (Pa)",
   "bigpicture.quick.virtual_xbox_pad": "Virtuell Xbox 360-handkontroll",
   "bigpicture.quick.virtual_xbox_pad_denied": "Kan inte skriva till /dev/uinput. Installera steam-devices eller game-devices-udev, eller lagg till din anvandare i gruppen input och logga in igen.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput hittades inte. Ladda karnmodulen uinput (modprobe uinput) for att anvanda den virtuella Xbox 360-handkontrollen."
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput hittades inte. Ladda karnmodulen uinput (modprobe uinput) for att anvanda den virtuella Xbox 360-handkontrollen.",
+  "bigpicture.quick.dsu_server": "Rorelseserver (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Rorelseserver (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Konfigurera emulatorer for rorelse",
+  "bigpicture.quick.dsu_configure_done": "Konfigurerade DSU-rorelse for: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Inga stodda emulatorer (Dolphin, Cemu, Azahar, PCSX2, RPCS3) ar installerade."
 }

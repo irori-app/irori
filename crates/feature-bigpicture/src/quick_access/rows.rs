@@ -280,6 +280,48 @@ impl BigPictureView {
         }
     }
 
+    fn dsu_quick_row_spec(
+        &self,
+        row: &QuickRow,
+        settings: &irori_core::AppSettings,
+        cx: &App,
+    ) -> RowSpec {
+        match row {
+            QuickRow::VirtualXboxPad => toggle(
+                "bp-qa-virtual-xbox-pad",
+                IconName::Gamepad2,
+                "bigpicture.quick.virtual_xbox_pad",
+                settings.controller.virtual_xbox_pad,
+            ),
+            QuickRow::DsuServer => {
+                let st = irori_ui::backend(cx).dsu_status();
+                let label = if st.running {
+                    t_args(
+                        "bigpicture.quick.dsu_server_active",
+                        &[
+                            ("port", &st.port.to_string()),
+                            ("slots", &st.imu_slots.to_string()),
+                        ],
+                    )
+                } else {
+                    t("bigpicture.quick.dsu_server")
+                };
+                spec(
+                    "bp-qa-dsu-server",
+                    IconName::Gamepad2,
+                    label,
+                    QuickAccessory::Toggle(settings.controller.dsu_server_enabled),
+                )
+            }
+            _ => spec(
+                "bp-qa-dsu-configure",
+                IconName::SlidersHorizontal,
+                t("bigpicture.quick.dsu_configure_emulators"),
+                QuickAccessory::None,
+            ),
+        }
+    }
+
     pub(super) fn quick_row_spec(&self, row: &QuickRow, cx: &App) -> RowSpec {
         use IconName as I;
         use QuickAccessory as A;
@@ -525,12 +567,9 @@ impl BigPictureView {
                 "bigpicture.quick.remap_profile",
                 self.quick_remap_profile_value(&settings.controller, cx),
             ),
-            QuickRow::VirtualXboxPad => toggle(
-                "bp-qa-virtual-xbox-pad",
-                I::Gamepad2,
-                "bigpicture.quick.virtual_xbox_pad",
-                settings.controller.virtual_xbox_pad,
-            ),
+            QuickRow::VirtualXboxPad | QuickRow::DsuServer | QuickRow::ConfigureDsuEmulators => {
+                self.dsu_quick_row_spec(row, settings, cx)
+            }
             QuickRow::DisconnectController(addr, name) => danger_spec(
                 format!("bp-qa-bt-off-{addr}"),
                 I::BluetoothOff,

@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "グローバル設定に従う (オン)",
   "bigpicture.quick.virtual_xbox_pad": "仮想 Xbox 360 コントローラー",
   "bigpicture.quick.virtual_xbox_pad_denied": "/dev/uinput への書き込み権限がありません。steam-devices または game-devices-udev をインストールするか、ユーザーを input グループに追加して再ログインしてください。",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput が見つかりません。仮想 Xbox 360 コントローラーを使用するには uinput カーネルモジュールを読み込んでください (modprobe uinput)。"
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput が見つかりません。仮想 Xbox 360 コントローラーを使用するには uinput カーネルモジュールを読み込んでください (modprobe uinput)。",
+  "bigpicture.quick.dsu_server": "モーションサーバー (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "モーションサーバー (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "エミュレーターのモーションを設定",
+  "bigpicture.quick.dsu_configure_done": "DSU モーションを設定しました: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "対応エミュレーター (Dolphin、Cemu、Azahar、PCSX2、RPCS3) がインストールされていません。"
 }

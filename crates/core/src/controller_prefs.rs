@@ -79,8 +79,25 @@ impl GameRemapPreset {
     }
 }
 
+/// Default loopback UDP port for the built-in Cemuhook DSU motion server.
+pub const DEFAULT_DSU_PORT: u16 = 26760;
+/// Minimum allowed unprivileged port for the DSU motion server.
+pub const MIN_DSU_PORT: u16 = 1024;
+
+/// Validate a configured DSU UDP port (`1024..=65535`), falling back to [`DEFAULT_DSU_PORT`].
+pub const fn clamp_dsu_port(port: u16) -> u16 {
+    if port < MIN_DSU_PORT {
+        DEFAULT_DSU_PORT
+    } else {
+        port
+    }
+}
+
 fn default_true() -> bool {
     true
+}
+fn default_dsu_port() -> u16 {
+    DEFAULT_DSU_PORT
 }
 
 /// A named in-game button remapping profile (e.g., "Nintendo A/B", "Souls",
@@ -130,33 +147,30 @@ pub struct ControllerPrefs {
     /// `prev_page`, `next_page`, or `none`). Buttons not listed keep their own
     /// job; entries a newer Irori writes stay here unread.
     pub buttons: BTreeMap<String, String>,
-    /// Per-controller physical-to-logical button remaps (`calibrations`): maps
-    /// a controller profile key (`"vvvv:pppp"` or `"name:<lowercase>"`) to a
-    /// map from physical button id to logical button id. Applied inside Irori
-    /// and exported to games via `SDL_GAMECONTROLLERCONFIG` as the built-in
-    /// Default profile.
+    /// Per-controller physical-to-logical button remaps (`calibrations`), keyed by profile key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub calibrations: BTreeMap<String, BTreeMap<String, String>>,
-    /// Saved SDL GUID and base mapping per controller profile key so
-    /// `SDL_GAMECONTROLLERCONFIG` can be built deterministically on launch.
+    /// Saved SDL GUID and base mapping per controller profile key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sdl_profiles: BTreeMap<String, SdlControllerProfile>,
-    /// Whether in-game button remapping (`SDL_GAMECONTROLLERCONFIG`) is active
-    /// globally for launched games. Turning this off pauses injection without
-    /// deleting saved remaps or profiles.
+    /// Whether in-game button remapping (`SDL_GAMECONTROLLERCONFIG`) is active globally.
     #[serde(default = "default_true")]
     pub game_remap_enabled: bool,
-    /// Active global game remap profile id (`None` or `"default"` uses the
-    /// built-in Default profile; otherwise matches a [`GameRemapProfile::id`]).
+    /// Active global game remap profile id (`None` or `"default"` uses built-in Default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_game_profile: Option<String>,
     /// User-created named in-game remap profiles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_profiles: Vec<GameRemapProfile>,
-    /// Expose a native Linux `/dev/uinput` virtual Xbox 360 controller while
-    /// games run, applying the active game button remap profile (opt-in, Linux).
+    /// Expose a Linux `/dev/uinput` virtual Xbox 360 controller while games run (opt-in).
     #[serde(default)]
     pub virtual_xbox_pad: bool,
+    /// Enable the loopback-only Cemuhook DSU UDP motion server (`127.0.0.1:<dsuPort>`, opt-in).
+    #[serde(default)]
+    pub dsu_server_enabled: bool,
+    /// Loopback UDP port for the DSU motion server (`1024..=65535`, default `26760`).
+    #[serde(default = "default_dsu_port")]
+    pub dsu_port: u16,
 }
 
 impl Default for ControllerPrefs {
@@ -172,6 +186,8 @@ impl Default for ControllerPrefs {
             active_game_profile: None,
             game_profiles: Vec::new(),
             virtual_xbox_pad: false,
+            dsu_server_enabled: false,
+            dsu_port: DEFAULT_DSU_PORT,
         }
     }
 }
@@ -586,6 +602,11 @@ impl ControllerPrefs {
     /// honouring an optional per-game override over the global preference.
     pub fn effective_virtual_xbox_pad(&self, game_override: Option<bool>) -> bool {
         game_override.unwrap_or(self.virtual_xbox_pad)
+    }
+
+    /// Validated loopback UDP port (`1024..=65535`) for the DSU motion server.
+    pub fn effective_dsu_port(&self) -> u16 {
+        clamp_dsu_port(self.dsu_port)
     }
 
     /// Resolve the active physical-to-logical button remap table (keyed by

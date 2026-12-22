@@ -34,6 +34,7 @@ mod download_power;
 mod download_space;
 mod downloads;
 pub mod drives;
+pub mod dsu;
 pub mod duplicates;
 pub mod engine_health;
 mod engines;
@@ -358,6 +359,8 @@ pub struct Inner {
     now_playing: Arc<now_playing::NowPlayingService>,
     /// The replay buffer of the session it records, and its shortcut.
     replay: replay::ReplayState,
+    /// Built-in loopback-only Cemuhook DSU UDP motion server.
+    dsu: dsu::DsuService,
     /// Stores whose saved login was refused, with the store's reason.
     expired_logins: RwLock<BTreeMap<Runner, String>>,
     /// Already notified this session that Aurelia needs a Steam login during
@@ -552,6 +555,7 @@ impl Backend {
             presence: discord::Presence::default(),
             now_playing: Arc::new(now_playing::NowPlayingService::default()),
             replay: replay::ReplayState::default(),
+            dsu: dsu::DsuService::default(),
             expired_logins: RwLock::new(BTreeMap::new()),
             aurelia_auth_notified: AtomicBool::new(false),
             updates_checked: AtomicBool::new(false),
@@ -609,6 +613,7 @@ impl Backend {
         if interactive && !isolated {
             backend.start_now_playing_watcher();
             backend.start_sleep_watcher();
+            backend.sync_dsu_server();
         }
         Ok(backend)
     }
@@ -1443,24 +1448,12 @@ impl Backend {
         irori_runtime::umu::clear_cache();
     }
 
-    /// Discover whether an external Linux SC Controller daemon is running and
-    /// list its `.sccprofile` profiles. Always returns empty in isolated test
-    /// backends and on non-Linux hosts.
+    /// Discover external Linux SC Controller daemon and `.sccprofile` profiles.
     pub fn sc_controller_status(&self) -> sc_controller::ScControllerStatus {
         if self.isolated {
             return sc_controller::ScControllerStatus::default();
         }
         sc_controller::detect()
-    }
-
-    /// Probe whether Linux `/dev/uinput` is accessible for virtual Xbox 360
-    /// controller creation. Always returns `Unsupported` in isolated tests and
-    /// on non-Linux hosts.
-    pub fn uinput_status(&self) -> irori_gamepad::UinputStatus {
-        if self.isolated {
-            return irori_gamepad::UinputStatus::Unsupported;
-        }
-        irori_gamepad::check_uinput_access()
     }
 
     /// Sync SDL controller remap profile files to disk (skipped in isolated test backends).

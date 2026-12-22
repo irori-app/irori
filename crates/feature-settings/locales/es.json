@@ -3458,5 +3458,13 @@
   "settings.field.virtual_xbox_pad.follow_off": "Seguir global (Desactivado)",
   "settings.field.virtual_xbox_pad.follow_on": "Seguir global (Activado)",
   "settings.field.virtual_xbox_pad.help": "Expone un mando virtual Xbox 360 nativo en /dev/uinput en Linux con los remapeos activos de este juego mientras se ejecuta.",
-  "settings.field.virtual_xbox_pad.label": "Mando virtual Xbox 360"
+  "settings.field.virtual_xbox_pad.label": "Mando virtual Xbox 360",
+  "settings.controller_map.games.dsu_label": "Servidor de movimiento (DSU / Cemuhook)",
+  "settings.controller_map.games.dsu_help": "Ejecuta un servidor UDP local en 127.0.0.1 para que los emuladores (Dolphin, Cemu, Azahar, PCSX2, RPCS3) reciban giroscopio y acelerometro de mandos compatibles.",
+  "settings.controller_map.games.dsu_status_active": "127.0.0.1:{port} ({slots} IMU)",
+  "settings.controller_map.games.dsu_status_off": "Desactivado (puerto {port})",
+  "settings.controller_map.games.dsu_status_error": "Puerto {port} no disponible",
+  "settings.controller_map.games.dsu_configure_btn": "Configurar emuladores para movimiento",
+  "settings.controller_map.games.dsu_configure_done": "Movimiento DSU configurado para: {emulators}",
+  "settings.controller_map.games.dsu_configure_none": "No hay emuladores compatibles instalados (Dolphin, Cemu, Azahar, PCSX2, RPCS3)."
 }

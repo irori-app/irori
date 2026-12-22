@@ -444,6 +444,31 @@ impl BigPictureView {
             }
         }));
     }
+
+    /// Run one-click non-destructive DSU motion configuration across installed
+    /// emulators and report which ones were updated via a toast notification.
+    pub(crate) fn configure_dsu_emulators(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = irori_ui::backend(cx);
+        let task = irori_ui::run(cx, async move { Ok(b.configure_emulators_for_dsu().await) });
+        cx.spawn_in(window, async move |_, cx| {
+            let updated = task.await.unwrap_or_default();
+            if let Err(err) = cx.update(|window, cx| {
+                let msg = if updated.is_empty() {
+                    t("bigpicture.quick.dsu_configure_none")
+                } else {
+                    let list = updated.join(", ");
+                    t_args(
+                        "bigpicture.quick.dsu_configure_done",
+                        &[("emulators", list.as_str())],
+                    )
+                };
+                window.push_notification(Notification::info(msg), cx);
+            }) {
+                tracing::debug!(?err, "Big Picture window closed before DSU notice");
+            }
+        })
+        .detach();
+    }
 }
 
 #[cfg(test)]

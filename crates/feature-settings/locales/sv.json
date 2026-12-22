@@ -3458,5 +3458,13 @@
   "settings.field.virtual_xbox_pad.follow_off": "Folj global (Av)",
   "settings.field.virtual_xbox_pad.follow_on": "Folj global (Pa)",
   "settings.field.virtual_xbox_pad.help": "Exponerar en inbyggd virtuell Linux /dev/uinput Xbox 360-handkontroll med spelets aktiva knappmappning medan det kors.",
-  "settings.field.virtual_xbox_pad.label": "Virtuell Xbox 360-handkontroll"
+  "settings.field.virtual_xbox_pad.label": "Virtuell Xbox 360-handkontroll",
+  "settings.controller_map.games.dsu_label": "Rorelseserver (DSU / Cemuhook)",
+  "settings.controller_map.games.dsu_help": "Kor en lokal UDP-rorelseserver pa 127.0.0.1 sa emulatorer (Dolphin, Cemu, Azahar, PCSX2, RPCS3) far gyro- och accelerometerdata.",
+  "settings.controller_map.games.dsu_status_active": "127.0.0.1:{port} ({slots} IMU)",
+  "settings.controller_map.games.dsu_status_off": "Av (port {port})",
+  "settings.controller_map.games.dsu_status_error": "Port {port} ar inte tillganglig",
+  "settings.controller_map.games.dsu_configure_btn": "Konfigurera emulatorer for rorelse",
+  "settings.controller_map.games.dsu_configure_done": "Konfigurerade DSU-rorelse for: {emulators}",
+  "settings.controller_map.games.dsu_configure_none": "Inga stodda emulatorer (Dolphin, Cemu, Azahar, PCSX2, RPCS3) ar installerade."
 }

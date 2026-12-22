@@ -292,6 +292,26 @@ fn presets_seed_remaps_and_count_non_identity_entries() {
     assert!(!ctrl.effective_virtual_xbox_pad(Some(false)));
     let json = serde_json::to_value(&ctrl).unwrap();
     assert_eq!(json["virtualXboxPad"], true);
+    assert_eq!(json["dsuServerEnabled"], false);
+    assert_eq!(json["dsuPort"], DEFAULT_DSU_PORT);
     let roundtrip: ControllerPrefs = serde_json::from_value(json).unwrap();
     assert!(roundtrip.virtual_xbox_pad);
+    assert!(!roundtrip.dsu_server_enabled);
+    assert_eq!(roundtrip.dsu_port, DEFAULT_DSU_PORT);
+
+    // DSU port validation clamps privileged ports (< 1024) back to default.
+    assert_eq!(clamp_dsu_port(0), DEFAULT_DSU_PORT);
+    assert_eq!(clamp_dsu_port(80), DEFAULT_DSU_PORT);
+    assert_eq!(clamp_dsu_port(1023), DEFAULT_DSU_PORT);
+    assert_eq!(clamp_dsu_port(1024), 1024);
+    assert_eq!(clamp_dsu_port(26761), 26761);
+    assert_eq!(clamp_dsu_port(65535), 65535);
+    let mut dsu_ctrl = ControllerPrefs {
+        dsu_server_enabled: true,
+        dsu_port: 500,
+        ..Default::default()
+    };
+    assert_eq!(dsu_ctrl.effective_dsu_port(), DEFAULT_DSU_PORT);
+    dsu_ctrl.dsu_port = 26765;
+    assert_eq!(dsu_ctrl.effective_dsu_port(), 26765);
 }

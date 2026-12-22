@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Dle globalniho (Zapnuto)",
   "bigpicture.quick.virtual_xbox_pad": "Virtualni ovladac Xbox 360",
   "bigpicture.quick.virtual_xbox_pad_denied": "Nelze zapisovat do /dev/uinput. Nainstaluj steam-devices nebo game-devices-udev, nebo pridej uzivatele do skupiny input a znovu se prihlas.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput nebylo nalezeno. Nacti modul jadra uinput (modprobe uinput) pro pouziti virtualniho ovladace Xbox 360."
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput nebylo nalezeno. Nacti modul jadra uinput (modprobe uinput) pro pouziti virtualniho ovladace Xbox 360.",
+  "bigpicture.quick.dsu_server": "Pohybovy server (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Pohybovy server (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Nastavit emulatory pro pohyb",
+  "bigpicture.quick.dsu_configure_done": "DSU pohyb nastaven pro: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Nejsou nainstalovany zadne podporovane emulatory (Dolphin, Cemu, Azahar, PCSX2, RPCS3)."
 }

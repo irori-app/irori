@@ -3458,5 +3458,13 @@
   "settings.field.virtual_xbox_pad.follow_off": "Geneli izle (Kapali)",
   "settings.field.virtual_xbox_pad.follow_on": "Geneli izle (Acik)",
   "settings.field.virtual_xbox_pad.help": "Oyun calisirken bu oyunun etkin tus atamalariyla yerel bir Linux /dev/uinput Xbox 360 sanal kumandasi sunar.",
-  "settings.field.virtual_xbox_pad.label": "Sanal Xbox 360 oyun kumandasi"
+  "settings.field.virtual_xbox_pad.label": "Sanal Xbox 360 oyun kumandasi",
+  "settings.controller_map.games.dsu_label": "Hareket sunucusu (DSU / Cemuhook)",
+  "settings.controller_map.games.dsu_help": "Emulatörlerin (Dolphin, Cemu, Azahar, PCSX2, RPCS3) uyumlu kumandalardan jiroskop ve ivmeolcer verisi almasi icin 127.0.0.1 uzerinde yerel UDP sunucusu calistirir.",
+  "settings.controller_map.games.dsu_status_active": "127.0.0.1:{port} ({slots} IMU)",
+  "settings.controller_map.games.dsu_status_off": "Kapali (port {port})",
+  "settings.controller_map.games.dsu_status_error": "Port {port} kullanilamiyor",
+  "settings.controller_map.games.dsu_configure_btn": "Emulatorleri hareket icin yapilandir",
+  "settings.controller_map.games.dsu_configure_done": "DSU hareketi yapilandirildi: {emulators}",
+  "settings.controller_map.games.dsu_configure_none": "Desteklenen emulator (Dolphin, Cemu, Azahar, PCSX2, RPCS3) kurulu degil."
 }

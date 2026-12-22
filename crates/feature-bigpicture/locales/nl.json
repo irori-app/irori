@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Globaal volgen (Aan)",
   "bigpicture.quick.virtual_xbox_pad": "Virtuele Xbox 360-controller",
   "bigpicture.quick.virtual_xbox_pad_denied": "Geen schrijftoegang tot /dev/uinput. Installeer steam-devices of game-devices-udev, of voeg je gebruiker toe aan de groep input en meld je opnieuw aan.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput is niet gevonden. Laad de uinput-kernelmodule (modprobe uinput) om de virtuele Xbox 360-controller te gebruiken."
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput is niet gevonden. Laad de uinput-kernelmodule (modprobe uinput) om de virtuele Xbox 360-controller te gebruiken.",
+  "bigpicture.quick.dsu_server": "Bewegingsserver (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Bewegingsserver (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Emulators configureren voor beweging",
+  "bigpicture.quick.dsu_configure_done": "DSU-beweging geconfigureerd voor: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Geen ondersteunde emulators (Dolphin, Cemu, Azahar, PCSX2, RPCS3) geinstalleerd."
 }

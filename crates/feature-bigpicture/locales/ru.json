@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Как глобально (Вкл)",
   "bigpicture.quick.virtual_xbox_pad": "Виртуальный геймпад Xbox 360",
   "bigpicture.quick.virtual_xbox_pad_denied": "Нет прав записи в /dev/uinput. Установите steam-devices или game-devices-udev, либо добавьте пользователя в группу input и перезайдите в систему.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "Устройство /dev/uinput не найдено. Загрузите модуль ядра uinput (modprobe uinput), чтобы использовать виртуальный геймпад Xbox 360."
+  "bigpicture.quick.virtual_xbox_pad_missing": "Устройство /dev/uinput не найдено. Загрузите модуль ядра uinput (modprobe uinput), чтобы использовать виртуальный геймпад Xbox 360.",
+  "bigpicture.quick.dsu_server": "Сервер движения (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Сервер движения (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Настроить эмуляторы для гироскопа",
+  "bigpicture.quick.dsu_configure_done": "DSU настроен для: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Поддерживаемые эмуляторы (Dolphin, Cemu, Azahar, PCSX2, RPCS3) не установлены."
 }
