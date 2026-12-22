@@ -185,6 +185,30 @@ pub(crate) fn launch_sandbox(
     }
 }
 
+impl Backend {
+    pub(super) fn effective_launch_sandbox(
+        &self,
+        id: &GameId,
+        game: &irori_core::GameInfo,
+        settings: &irori_core::GameSettings,
+        app: &irori_core::AppSettings,
+        sandbox_override: Option<irori_core::SandboxSettings>,
+    ) -> irori_core::SandboxSettings {
+        if game.flatpak_app_id.is_some() {
+            return irori_core::SandboxSettings::default();
+        }
+        launch_sandbox(
+            id.runner,
+            Self::target_platform(game),
+            self.settings.overrides(id).is_overridden("iroriSandbox"),
+            settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            sandbox_override,
+        )
+    }
+}
+
 /// The Steam Linux Runtime a launch uses. A game's own choice stands; the
 /// game defaults' reaches every native build except the ROM library's, whose
 /// emulators are this computer's programs (often Flatpaks or AppImages) and

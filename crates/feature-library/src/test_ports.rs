@@ -16,8 +16,8 @@ use irori_ui::store_ports::emulation::{
     ScummvmUpsertItem, ScummvmUpsertReport,
 };
 use irori_ui::store_ports::sideload::{
-    DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SideloadApp,
-    SideloadPlatform, SideloadPort,
+    DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SessionTrack,
+    SideloadApp, SideloadPlatform, SideloadPort,
 };
 
 struct TestSideload(Arc<SideloadStore>);
@@ -44,6 +44,22 @@ fn to_platform(p: SideloadPlatform) -> irori_sideload::SideloadPlatform {
     }
 }
 
+fn from_track(t: irori_sideload::SessionTrack) -> SessionTrack {
+    match t {
+        irori_sideload::SessionTrack::Auto => SessionTrack::Auto,
+        irori_sideload::SessionTrack::Process { query } => SessionTrack::Process { query },
+        irori_sideload::SessionTrack::Folder { folder } => SessionTrack::Folder { folder },
+    }
+}
+
+fn to_track(t: SessionTrack) -> irori_sideload::SessionTrack {
+    match t {
+        SessionTrack::Auto => irori_sideload::SessionTrack::Auto,
+        SessionTrack::Process { query } => irori_sideload::SessionTrack::Process { query },
+        SessionTrack::Folder { folder } => irori_sideload::SessionTrack::Folder { folder },
+    }
+}
+
 fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
     SideloadApp {
         title: a.title,
@@ -63,6 +79,8 @@ fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
         genres: a.genres,
         launch_link: a.launch_link,
         command: a.command,
+        flatpak_id: a.flatpak_id,
+        track: from_track(a.track),
     }
 }
 
@@ -85,6 +103,8 @@ fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
         genres: a.genres,
         launch_link: a.launch_link,
         command: a.command,
+        flatpak_id: a.flatpak_id,
+        track: to_track(a.track),
     }
 }
 
@@ -128,6 +148,10 @@ impl SideloadPort for TestSideload {
 
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
         self.0.game(app_name)
+    }
+
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        self.0.games()
     }
 
     fn validate_app(&self, app: &SideloadApp) -> Result<()> {

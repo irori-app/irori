@@ -101,48 +101,61 @@ impl SideloadDialog {
     }
 
     fn render_platform_selector(&self, can_emulate: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (c, chart_5, emulated, platform) = (
+        let (c, chart_5, emulated, flatpak_mode, platform) = (
             UiColors::of(cx),
             cx.theme().chart_5,
             self.s.emulated,
+            self.s.flatpak_mode,
             self.platform,
         );
-        let pills: Vec<AnyElement> = PLATFORMS
-            .iter()
-            .enumerate()
-            .map(|(ix, &p)| {
-                let tint = match p {
-                    SideloadPlatform::Windows => c.info,
-                    SideloadPlatform::Linux | SideloadPlatform::Mac => c.warning,
-                    SideloadPlatform::Browser => c.success,
-                };
-                platform_pill(
+        let can_flatpak = cfg!(target_os = "linux")
+            && (self.editing.is_none() || flatpak_mode)
+            && self.s.replaces.is_none();
+        let mut pills: Vec<AnyElement> = Vec::with_capacity(PLATFORMS.len() + 2);
+        for (ix, &p) in PLATFORMS.iter().enumerate() {
+            let tint = match p {
+                SideloadPlatform::Windows => c.info,
+                SideloadPlatform::Linux | SideloadPlatform::Mac => c.warning,
+                SideloadPlatform::Browser => c.success,
+            };
+            pills.push(platform_pill(
+                PlatformPill {
+                    id: format!("platform-{ix}").into(),
+                    debug_id: None,
+                    icon: platform_icon(p),
+                    tint,
+                    label: platform_label(p),
+                    selected: !emulated && !flatpak_mode && platform == p,
+                },
+                move |this, w, cx| {
+                    if this.s.emulated || this.s.flatpak_mode || this.platform != p {
+                        this.leave_flatpak_mode(p, w, cx);
+                        (
+                            this.s.emulated,
+                            this.s.rom_auto_switched,
+                            this.platform,
+                            this.error,
+                        ) = (false, None, p, None);
+                        cx.notify();
+                    }
+                },
+                cx,
+            ));
+            if p == SideloadPlatform::Linux && can_flatpak {
+                pills.push(platform_pill(
                     PlatformPill {
-                        id: format!("platform-{ix}").into(),
-                        debug_id: None,
-                        icon: platform_icon(p),
-                        tint,
-                        label: platform_label(p),
-                        selected: !emulated && platform == p,
+                        id: SharedString::new_static("platform-flatpak"),
+                        debug_id: Some("platform-flatpak"),
+                        icon: IconName::Package,
+                        tint: c.primary,
+                        label: t("library.sideload.platform.flatpak"),
+                        selected: !emulated && flatpak_mode,
                     },
-                    move |this, w, cx| {
-                        if this.s.emulated || this.platform != p {
-                            (
-                                this.s.emulated,
-                                this.s.rom_auto_switched,
-                                this.platform,
-                                this.error,
-                            ) = (false, None, p, None);
-                            let ph = env_placeholder(p);
-                            this.env_vars
-                                .update(cx, |s, cx| s.set_placeholder(ph, w, cx));
-                            cx.notify();
-                        }
-                    },
+                    |this, w, cx| this.enter_flatpak_mode(w, cx),
                     cx,
-                )
-            })
-            .collect();
+                ));
+            }
+        }
         let emu = can_emulate.then(|| {
             platform_pill(
                 PlatformPill {
@@ -155,6 +168,7 @@ impl SideloadDialog {
                 },
                 |this, w, cx| {
                     if !this.s.emulated {
+                        this.leave_flatpak_mode(this.platform, w, cx);
                         (this.s.emulated, this.s.rom_auto_switched, this.error) =
                             (true, None, None);
                         this.schedule_rom_detection(w, cx);
@@ -187,11 +201,12 @@ impl Render for SideloadDialog {
             return v_flex().id("sideload-meta-fetcher").child(fetcher.clone());
         }
         let emulated = self.s.emulated;
+        let flatpak = !emulated && self.s.flatpak_mode;
         let can_emulate = self.editing.is_none()
             && self.s.replaces.is_none()
             && crate::emulation_store(cx).is_some();
-        let browser = !emulated && self.platform == SideloadPlatform::Browser;
-        let windows = !emulated && self.platform == SideloadPlatform::Windows;
+        let browser = !emulated && !flatpak && self.platform == SideloadPlatform::Browser;
+        let windows = !emulated && !flatpak && self.platform == SideloadPlatform::Windows;
         let (c, active_fg) = (UiColors::of(cx), active_accent(cx));
         let hints = self.render_hints(cx);
         let installer_panel = windows.then(|| self.render_installer_state(cx)).flatten();
@@ -291,6 +306,9 @@ impl Render for SideloadDialog {
                             .child(row),
                     )
                 });
+        } else if flatpak {
+            let picker = self.render_flatpak_section(window, cx);
+            form = form.child(field().label_indent(false).child(picker));
         } else if !browser {
             let busy = self.installer.is_busy();
             let exec_header = h_flex()

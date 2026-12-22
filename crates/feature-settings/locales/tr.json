@@ -3355,5 +3355,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Çalışma klasörü",
+  "settings.field.working_dir.tip": "Flatpak uygulamasının başlayacağı klasör (--cwd). Uygulama veri klasörü veya ev klasörü için boş bırakın.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Oyunu izle",
+  "settings.field.session_track_mode.tip": "Irori'nin oyunun kapandığını nasıl algılayacağı ve oyun süresini nasıl ölçeceği. Uygulama başka bir başlatıcı açıyorsa İşlem veya Klasör seçin.",
+  "settings.option.session_track.auto": "Otomatik",
+  "settings.option.session_track.process": "İşlem",
+  "settings.option.session_track.folder": "Klasör",
+  "settings.field.session_track_process.label": "İşlem adı",
+  "settings.field.session_track_process.tip": "Çalışan oyunun komut satırında eşleştirilecek metin (en az 3 karakter).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Oyun klasörü",
+  "settings.field.session_track_folder.tip": "Başlatılan oyunun çalıştırılabilir dosyalarının bulunduğu klasör.",
+  "settings.field.session_track_folder.placeholder": "Oyun dosyalarını içeren klasör",
+  "settings.validate.track_process_short": "Bir işlem eşleştirmek için en az 3 karakter girin."
 }

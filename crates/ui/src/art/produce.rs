@@ -10,6 +10,9 @@ use super::{
     try_passthrough,
 };
 
+/// Maximum local `.svg` icon size allowed for direct vector passthrough (512 KiB).
+pub(super) const MAX_LOCAL_SVG_BYTES: u64 = 512 * 1024;
+
 pub(super) enum LocalThumbSource {
     BiggerThumb(PathBuf),
     Orig(PathBuf),
@@ -124,6 +127,19 @@ pub(super) async fn produce(
     job_id: u64,
 ) -> Result<PathBuf> {
     if let Some(p) = local_path(url) {
+        if irori_core::util::is_svg_path(&p) {
+            let check = p.clone();
+            anyhow::ensure!(
+                irori_core::task::spawn_blocking(move || {
+                    irori_core::util::validate_local_svg(&check, MAX_LOCAL_SVG_BYTES)
+                })
+                .await?,
+                "invalid or oversized local svg: {}",
+                p.display()
+            );
+            scheduler.complete_without_download(job_id);
+            return Ok(p);
+        }
         let source = if irori_services::screenshots::is_video(&p) {
             irori_services::media::posters::poster(&p).await?
         } else {

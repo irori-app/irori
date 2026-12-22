@@ -134,6 +134,18 @@ impl SettingsForm {
                     {
                         return false;
                     }
+                    if f.path == "iroriSessionTrackProcess"
+                        && get_path(&self.snapshot, "iroriSessionTrackMode").and_then(Value::as_str)
+                            != Some("process")
+                    {
+                        return false;
+                    }
+                    if f.path == "iroriSessionTrackFolder"
+                        && get_path(&self.snapshot, "iroriSessionTrackMode").and_then(Value::as_str)
+                            != Some("folder")
+                    {
+                        return false;
+                    }
                     !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
                 }
                 FormFilter::Query(q) => self.matches_search_query(f, q),

@@ -40,6 +40,26 @@ impl SideloadPlatform {
     }
 }
 
+/// How a sideloaded app's running session is tracked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum SessionTrack {
+    #[default]
+    Auto,
+    Process {
+        query: String,
+    },
+    Folder {
+        folder: PathBuf,
+    },
+}
+
+impl SessionTrack {
+    pub fn is_auto(&self) -> bool {
+        matches!(self, Self::Auto)
+    }
+}
+
 /// An app added manually by the user.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -62,6 +82,10 @@ pub struct SideloadApp {
     pub genres: Vec<String>,
     pub launch_link: Option<String>,
     pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flatpak_id: Option<String>,
+    #[serde(default, skip_serializing_if = "SessionTrack::is_auto")]
+    pub track: SessionTrack,
 }
 
 impl SideloadApp {
@@ -135,6 +159,7 @@ pub enum DetectionOutcome {
 pub trait SideloadPort: Send + Sync {
     fn app(&self, app_name: &str) -> Option<SideloadApp>;
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>>;
+    fn games(&self) -> Vec<Arc<GameInfo>>;
     fn validate_app(&self, app: &SideloadApp) -> Result<()>;
     async fn add_app(&self, app: SideloadApp) -> Result<GameId>;
     async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()>;

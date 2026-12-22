@@ -280,6 +280,15 @@ impl EventEmitter<JumpToField> for SettingsForm {}
 impl SettingsForm {
     /// Create a form for `target`, showing every section that applies to it.
     pub fn new(target: FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let target_game = match &target {
+            FormTarget::Game(id) => backend(cx).game(id),
+            _ => None,
+        };
+        let is_flatpak_game = target_game
+            .as_ref()
+            .is_some_and(|g| g.flatpak_app_id.is_some());
+        let is_trackable_sideload = matches!(&target, FormTarget::Game(id) if id.runner == Runner::Sideload)
+            && target_game.as_ref().is_none_or(|g| g.browser_url.is_none());
         let fields: Vec<&'static FieldSpec> = registry::FIELDS
             .iter()
             .filter(|f| f.supported_on_host())
@@ -290,7 +299,15 @@ impl SettingsForm {
                     f.applies_to_game(true)
                         && ((!f.path.starts_with("iroriSandbox.")
                             && f.path != "panel.windows-sandbox")
-                            || irori_runtime::sandbox::applies_to(id.runner))
+                            || (!is_flatpak_game && irori_runtime::sandbox::applies_to(id.runner)))
+                        && (!is_flatpak_game || f.path != "targetExe")
+                        && (f.path != "iroriWorkingDir" || is_flatpak_game)
+                        && (!matches!(
+                            f.path,
+                            "iroriSessionTrackMode"
+                                | "iroriSessionTrackProcess"
+                                | "iroriSessionTrackFolder"
+                        ) || is_trackable_sideload)
                         && (f.path != irori_services::file_achievements::APP_ID_KEY
                             || irori_services::file_achievements::applies_to(id.runner))
                         && (f.path != "iroriAureliaSteamMode" || id.runner == Runner::Steam)

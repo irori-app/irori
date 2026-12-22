@@ -1110,3 +1110,49 @@ fn lru_image_cache_coalesces_burst_decode_notifications(cx: &mut gpui_kit::TestA
         paths.len()
     );
 }
+
+#[test]
+fn produce_and_produce_cover_pass_through_valid_local_svg_and_reject_invalid() {
+    let tmp = tempfile::tempdir().unwrap();
+    let valid_svg = tmp.path().join("org.flatpak.Builder.svg");
+    std::fs::write(
+        &valid_svg,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32"/></svg>"#,
+    )
+    .unwrap();
+    let invalid_svg = tmp.path().join("broken.svg");
+    std::fs::write(&invalid_svg, b"definitely not svg").unwrap();
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let sched = ArtScheduler::new(2);
+        let valid_url = valid_svg.to_string_lossy().to_string();
+        let thumb = tmp.path().join("thumb.png");
+        let produced = produce::produce(&valid_url, 160, true, thumb.clone(), sched.clone(), 1)
+            .await
+            .expect("valid local svg should pass through");
+        assert_eq!(produced, valid_svg);
+        assert!(!thumb.exists(), "local svg must not be rasterized to disk");
+
+        let covered = cover::produce_cover(&valid_url, 160, 160, true, sched.clone(), 2)
+            .await
+            .expect("valid local svg should pass through cover pipeline");
+        assert_eq!(covered.path, valid_svg);
+        assert_eq!(covered.aspect, Some(1.0));
+
+        let invalid_url = invalid_svg.to_string_lossy().to_string();
+        assert!(
+            produce::produce(&invalid_url, 160, true, thumb, sched.clone(), 3)
+                .await
+                .is_err()
+        );
+        assert!(
+            cover::produce_cover(&invalid_url, 160, 160, true, sched, 4)
+                .await
+                .is_err()
+        );
+    });
+}

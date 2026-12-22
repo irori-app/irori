@@ -13,7 +13,10 @@ use crate::game::{CloudSaveLocation, LaunchOption, SavesPathFound};
 
 #[cfg(doc)]
 use super::GameSettingsOverrides;
-use super::{DEFAULT_SHADER_CACHE_GIB, FpsLimiter, de_false_or_string, ser_false_or_string};
+use super::{
+    AureliaSteamMode, DEFAULT_SHADER_CACHE_GIB, FpsLimiter, GogLaunchMode, SessionTrackMode,
+    de_false_or_string, ser_false_or_string,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -148,39 +151,6 @@ impl GamescopeSettings {
     pub fn sets_window(&self) -> bool {
         self.enabled == Some(true) || self.enable_upscaling
     }
-}
-
-/// How Irori launches a GOG game on Windows (`iroriGogLaunchMode`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum GogLaunchMode {
-    /// Follow the global GOG setting (`gog_launch_via_galaxy`) when GOG Galaxy
-    /// owns the install; otherwise launch directly.
-    #[default]
-    Auto,
-    /// Always launch the game's executable directly with Irori's built-in
-    /// Galaxy service.
-    Direct,
-    /// Hand the launch over to `GalaxyClient.exe` when GOG Galaxy is installed.
-    Galaxy,
-}
-
-/// Steam integration mode used when Irori launches a Steam game through the
-/// optional external Aurelia backend (`iroriAureliaSteamMode`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AureliaSteamMode {
-    /// Follow Aurelia's recommended default launch target.
-    #[default]
-    Auto,
-    /// Bridge to the host Steam client (`--steam-mode host` for Windows builds,
-    /// `--steam` for native builds).
-    Host,
-    /// Run standalone without a Steam client (`--steam-mode none` for Windows
-    /// builds, plain launch for native builds).
-    None,
-    /// Run through Aurelia's in-Wine Steam client (`--steam-mode wine`).
-    Wine,
 }
 
 /// Settings that apply to launching a game. Global defaults and per-game
@@ -558,6 +528,22 @@ pub struct GameSettings {
     /// game, bypassing ROM hash lookup. Per game only. Irori-only.
     #[serde(rename = "iroriRaGameId", default)]
     pub ra_game_id: Option<u64>,
+    /// Optional working directory (`--cwd`) for sideloaded Flatpak launches.
+    /// Empty uses `~/.var/app/<app-id>` when present, else `$HOME`. Irori-only.
+    #[serde(rename = "iroriWorkingDir", default)]
+    pub working_dir: String,
+    /// How Irori tracks a sideloaded game's running session (`auto`, `process`,
+    /// or `folder`). Per game only. Irori-only.
+    #[serde(rename = "iroriSessionTrackMode", default)]
+    pub session_track_mode: SessionTrackMode,
+    /// Process command-line substring watched when `iroriSessionTrackMode` is
+    /// `process`. Per game only. Irori-only.
+    #[serde(rename = "iroriSessionTrackProcess", default)]
+    pub session_track_process: String,
+    /// Folder whose child executables are watched when `iroriSessionTrackMode`
+    /// is `folder`. Per game only. Irori-only.
+    #[serde(rename = "iroriSessionTrackFolder", default)]
+    pub session_track_folder: String,
 }
 
 fn default_prefix_profile() -> String {
@@ -795,6 +781,10 @@ impl Default for GameSettings {
             aurelia_steam_mode: AureliaSteamMode::Auto,
             gog_launch_mode: GogLaunchMode::Auto,
             ra_game_id: None,
+            working_dir: String::new(),
+            session_track_mode: SessionTrackMode::Auto,
+            session_track_process: String::new(),
+            session_track_folder: String::new(),
         }
     }
 }

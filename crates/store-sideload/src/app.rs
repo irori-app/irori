@@ -44,6 +44,25 @@ impl SideloadPlatform {
     }
 }
 
+/// How Irori follows a running sideloaded game session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum SessionTrack {
+    /// Follow the launched process group (default).
+    #[default]
+    Auto,
+    /// Follow any running process whose name or command line contains `query`.
+    Process { query: String },
+    /// Follow processes running from `folder`.
+    Folder { folder: PathBuf },
+}
+
+impl SessionTrack {
+    pub fn is_auto(&self) -> bool {
+        matches!(self, Self::Auto)
+    }
+}
+
 /// An app the user added manually, as entered in the add/edit dialog.
 ///
 /// Art fields accept a URL (`https://…`, `file://…`) or a local path; local
@@ -87,9 +106,17 @@ pub struct SideloadApp {
     /// A command line that starts a Linux or macOS game in place of
     /// `executable` (`flatpak run org.example.Game`, `./start.sh --hd`),
     /// split by this system's rules and run without a shell in the install
-    /// folder. A game started this way may have no executable: then its
-    /// install folder is what makes it installed.
+    /// folder (or `$HOME` when no folder is set).
     pub command: Option<String>,
+    /// Flatpak application ID (Linux only, e.g. `org.prismlauncher.PrismLauncher`).
+    /// Needs no executable or install folder, ignores `targetExe`, and never
+    /// deletes app data on removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flatpak_id: Option<String>,
+    /// Optional session tracking override for games started through an
+    /// intermediate launcher (for example Prism Launcher opening Minecraft).
+    #[serde(default, skip_serializing_if = "SessionTrack::is_auto")]
+    pub track: SessionTrack,
 }
 
 /// Schemes [`SideloadApp::launch_link`] may use: launchers that start a game
@@ -100,7 +127,9 @@ impl SideloadApp {
     /// The file or folder whose presence makes the app installed: the
     /// install folder of an app another launcher starts, else the program.
     pub fn presence_path(&self) -> Option<&Path> {
-        if self.launch_link.is_some() {
+        if self.flatpak_id.is_some() {
+            None
+        } else if self.launch_link.is_some() {
             self.install_folder.as_deref()
         } else if self.command.is_some() {
             self.executable
@@ -146,6 +175,23 @@ impl SideloadApp {
         self.launcher_args = self.launcher_args.replace('\0', "").trim().to_string();
         self.launch_link = non_empty(self.launch_link);
         self.command = non_empty(self.command);
+        self.flatpak_id = non_empty(self.flatpak_id);
+        self.track = normalize_track(self.track)?;
+        if let Some(flatpak_id) = &self.flatpak_id {
+            if self.platform != SideloadPlatform::Linux || self.launch_link.is_some() {
+                bail!("Flatpak apps are supported on Linux only");
+            }
+            if !irori_core::flatpak::is_valid_app_id(flatpak_id) {
+                bail!("\"{flatpak_id}\" is not a valid Flatpak application ID");
+            }
+            self.executable = None;
+            self.install_folder = None;
+            self.command = None;
+            self.browser_url = None;
+            self.custom_user_agent = None;
+            self.launch_fullscreen = false;
+            return Ok(self);
+        }
         if let Some(command) = &self.command {
             if !matches!(
                 self.platform,
@@ -163,9 +209,6 @@ impl SideloadApp {
                 Some(p) if !p.as_os_str().is_empty() => Some(absolute(&p, "executable")?),
                 _ => None,
             };
-            if self.executable.is_none() && self.install_folder.is_none() {
-                bail!("Choose the folder the command runs in");
-            }
             self.browser_url = None;
             self.custom_user_agent = None;
             self.launch_fullscreen = false;
@@ -199,6 +242,7 @@ impl SideloadApp {
                 self.custom_user_agent = non_empty(self.custom_user_agent);
                 self.executable = None;
                 self.install_folder = None;
+                self.track = SessionTrack::Auto;
             }
             SideloadPlatform::Windows | SideloadPlatform::Linux | SideloadPlatform::Mac => {
                 let exe = self
@@ -251,6 +295,7 @@ pub(crate) struct AppExtras {
     pub launcher_args: String,
     pub launch_link: Option<String>,
     pub command: Option<String>,
+    pub track: SessionTrack,
     /// Original `cover_art` only when `art_from_url` does not recover it identically.
     pub cover_art_raw: Option<String>,
     /// Original `background_art` only when `art_from_url` does not recover it identically.
@@ -266,6 +311,7 @@ impl AppExtras {
             && self.launcher_args.is_empty()
             && self.launch_link.is_none()
             && self.command.is_none()
+            && self.track.is_auto()
             && self.cover_art_raw.is_none()
             && self.background_art_raw.is_none()
             && self.icon_art_raw.is_none()
@@ -367,6 +413,7 @@ impl StoredApp {
             browser_url: app.browser_url,
             custom_user_agent: app.custom_user_agent,
             launch_full_screen: app.launch_fullscreen,
+            flatpak_app_id: app.flatpak_id,
             ..Default::default()
         }
         .finalize();
@@ -376,6 +423,7 @@ impl StoredApp {
             launcher_args: app.launcher_args,
             launch_link: app.launch_link,
             command: app.command,
+            track: app.track,
             cover_art_raw,
             background_art_raw,
             icon_art_raw,
@@ -437,6 +485,8 @@ impl StoredApp {
                 genres: game.genres.clone(),
                 launch_link: extras.and_then(|e| e.launch_link.clone()),
                 command: extras.and_then(|e| e.command.clone()),
+                flatpak_id: game.flatpak_app_id.clone(),
+                track: extras.map(|e| e.track.clone()).unwrap_or_default(),
             },
         }
     }
@@ -657,6 +707,30 @@ pub fn reconcile_install_folder(
         return Some(rerooted);
     }
     if keep_explicit { new_dir } else { None }
+}
+
+fn normalize_track(track: SessionTrack) -> Result<SessionTrack> {
+    match track {
+        SessionTrack::Auto => Ok(SessionTrack::Auto),
+        SessionTrack::Process { query } => {
+            let trimmed = query.replace('\0', "").trim().to_string();
+            if trimmed.chars().count() < crate::watch::MIN_PROCESS_QUERY_LEN {
+                bail!(
+                    "Enter at least {} characters to match a process",
+                    crate::watch::MIN_PROCESS_QUERY_LEN
+                );
+            }
+            Ok(SessionTrack::Process { query: trimmed })
+        }
+        SessionTrack::Folder { folder } => {
+            if folder.as_os_str().is_empty() {
+                bail!("Choose the folder to watch for game processes");
+            }
+            Ok(SessionTrack::Folder {
+                folder: absolute(&folder, "watched folder")?,
+            })
+        }
+    }
 }
 
 fn non_empty(value: Option<String>) -> Option<String> {

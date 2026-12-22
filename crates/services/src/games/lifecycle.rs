@@ -76,17 +76,16 @@ impl Backend {
         if let Some(job) = &sandbox_job {
             job.terminate();
         }
-        if elevated {
+        if let Some(watch) = &watch {
+            let w = watch.clone();
+            let _ = irori_core::task::spawn_blocking(move || w.stop(false)).await;
+        } else if elevated {
             stop_elevated_game(pid, handoff.clone()).await;
         } else {
             if let Some(pid) = pid.filter(|&p| p != 0) {
                 process::kill_group(pid, false);
             }
             stop_handoff(handoff.clone(), false).await;
-        }
-        if let Some(watch) = &watch {
-            let w = watch.clone();
-            let _ = irori_core::task::spawn_blocking(move || w.stop(false)).await;
         }
         if let Some((wine, prefix)) = wine_prefix {
             let _ = irori_runtime::kill_wine_prefix(&wine, &prefix).await;
@@ -100,17 +99,16 @@ impl Backend {
             let app = self.settings.app();
             let _ = irori_runtime::kill_game_prefix(&app, &self.settings.game(id), &game).await;
         }
-        if !elevated && let Some(pid) = pid.filter(|&p| p != 0) {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if self.is_running(id) {
-                process::kill_group(pid, true);
-                stop_handoff(handoff, true).await;
-            }
-        }
         if let Some(watch) = watch {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             if self.is_running(id) {
                 let _ = irori_core::task::spawn_blocking(move || watch.stop(true)).await;
+            }
+        } else if !elevated && let Some(pid) = pid.filter(|&p| p != 0) {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            if self.is_running(id) {
+                process::kill_group(pid, true);
+                stop_handoff(handoff, true).await;
             }
         }
         Ok(())

@@ -34,12 +34,13 @@ pub(super) fn initial_sideload_sandbox(
 
 pub(super) fn plan_sideload_sandbox_override(
     platform: SideloadPlatform,
+    flatpak_mode: bool,
     chosen: SandboxSettings,
     store_default: SandboxSettings,
     had_override: bool,
     applies: bool,
 ) -> Option<Option<SandboxSettings>> {
-    if platform == SideloadPlatform::Browser || !applies {
+    if platform == SideloadPlatform::Browser || flatpak_mode || !applies {
         return had_override.then_some(None);
     }
     if chosen != store_default {
@@ -54,6 +55,7 @@ pub(super) fn plan_sideload_sandbox_override(
 impl SideloadDialog {
     pub(super) fn shows_sandbox_card(&self) -> bool {
         self.platform != SideloadPlatform::Browser
+            && !self.s.flatpak_mode
             && irori_runtime::sandbox::applies_to(Runner::Sideload)
     }
 

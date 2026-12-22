@@ -31,14 +31,7 @@ pub fn is_available() -> bool {
 }
 
 /// Validate a Flatpak application ID before passing it to `flatpak`.
-pub fn is_valid_app_id(app_id: &str) -> bool {
-    !app_id.is_empty()
-        && !app_id.starts_with('-')
-        && app_id.contains('.')
-        && app_id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-}
+pub use irori_core::flatpak::is_valid_app_id;
 
 /// Arguments for ensuring the user-level `flathub` remote exists.
 pub fn remote_add_args() -> [&'static str; 5] {

@@ -125,7 +125,8 @@ fn open_with(
         _observe: cx.observe(&view, |_, _, cx| cx.notify()),
         dialog: view.clone(),
     });
-    let (width, focus) = (clamped_modal_width(52., window), Cell::new(true));
+    let base_rem = if cfg!(target_os = "linux") { 56. } else { 52. };
+    let (width, focus) = (clamped_modal_width(base_rem, window), Cell::new(true));
     window.open_dialog(cx, move |dialog, window, cx| {
         if focus.replace(false) {
             let input = view.read(cx).title.clone();

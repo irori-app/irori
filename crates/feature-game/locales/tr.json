@@ -1095,5 +1095,6 @@
   "game.mods.plugin_one": "Eklenti no. {n}",
   "game.mods.plugin_range": "Eklentiler no. {first}-{last}",
   "game.mods.loot_align": "Listeyi LOOT'a uydur",
-  "game.mods.loot_align_tip": "Modları eklenti sırasına göre taşır. Aynı dosyada hangi modun kazandığını değiştirir."
+  "game.mods.loot_align_tip": "Modları eklenti sırasına göre taşır. Aynı dosyada hangi modun kazandığını değiştirir.",
+  "game.uninstall.flatpak_kept": "Bu kaydı yalnızca Irori'den kaldırır. Flatpak uygulaması ve verileri korunur."
 }

@@ -642,3 +642,106 @@ async fn editing_executable_directory_reconciles_stale_install_folder() {
         Some(custom_root)
     );
 }
+
+#[tokio::test]
+async fn flatpak_apps_launch_ignoring_target_exe_attach_watch_and_never_delete_files() {
+    let f = fixture();
+    f.store.init().await.unwrap();
+    let id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Prism Launcher".into(),
+            platform: SideloadPlatform::Linux,
+            flatpak_id: Some("org.prismlauncher.PrismLauncher".into()),
+            launcher_args: "--launch Survival".into(),
+            track: SessionTrack::Process {
+                query: "java".into(),
+            },
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let game = f.store.game(&id.app_name).unwrap();
+    assert_eq!(
+        game.flatpak_app_id.as_deref(),
+        Some("org.prismlauncher.PrismLauncher")
+    );
+    assert!(
+        f.store
+            .executable_candidates(&id.app_name)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    if cfg!(target_os = "linux") && !irori_core::host::is_flatpak() {
+        let mut req = request();
+        req.settings.target_exe = "/bin/false".into();
+        req.environment.env.insert("MANGOHUD".into(), "1".into());
+        let plan = f
+            .store
+            .launch(&id.app_name, &req, OpContext::detached())
+            .await
+            .unwrap();
+        assert_eq!(plan.command.program, PathBuf::from("flatpak"));
+        let args: Vec<String> = plan
+            .command
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let app_idx = args
+            .iter()
+            .position(|a| a == "org.prismlauncher.PrismLauncher")
+            .unwrap();
+        assert!(args[..app_idx].iter().any(|a| a == "--env=MANGOHUD=1"));
+        assert_eq!(args[app_idx + 1], "--launch");
+        assert_eq!(args[app_idx + 2], "Survival");
+        assert!(plan.watch.is_some());
+    }
+
+    // Even with delete_files = true, removal only forgets the library entry.
+    f.store
+        .uninstall(
+            &id.app_name,
+            RemoveArgs {
+                delete_files: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(f.store.game(&id.app_name).is_none());
+}
+
+#[tokio::test]
+async fn command_only_app_without_folder_is_installed_and_launches() {
+    let f = fixture();
+    f.store.init().await.unwrap();
+    let id = f
+        .store
+        .add_app(SideloadApp {
+            title: "Custom Command".into(),
+            platform: if cfg!(target_os = "macos") {
+                SideloadPlatform::Mac
+            } else {
+                SideloadPlatform::Linux
+            },
+            command: Some("env FOO=1".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(f.store.game(&id.app_name).unwrap().is_installed);
+    assert!(f.store.is_available(&id.app_name).await);
+    if cfg!(unix) {
+        let plan = f
+            .store
+            .launch(&id.app_name, &request(), OpContext::detached())
+            .await
+            .unwrap();
+        assert_eq!(plan.command.program, PathBuf::from("env"));
+        assert_eq!(plan.command.args, vec![OsString::from("FOO=1")]);
+    }
+}

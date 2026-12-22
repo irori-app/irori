@@ -3355,5 +3355,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Рабочая папка",
+  "settings.field.working_dir.tip": "Папка запуска приложения Flatpak (--cwd). Оставьте пустой, чтобы использовать папку данных приложения или домашнюю папку.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Отслеживание игры",
+  "settings.field.session_track_mode.tip": "Как Irori определяет завершение игры и считает время. Выберите Процесс или Папку, если приложение открывает другой лаунчер.",
+  "settings.option.session_track.auto": "Авто",
+  "settings.option.session_track.process": "Процесс",
+  "settings.option.session_track.folder": "Папка",
+  "settings.field.session_track_process.label": "Имя процесса",
+  "settings.field.session_track_process.tip": "Подстрока в командной строке запущенной игры (минимум 3 символа).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Папка игры",
+  "settings.field.session_track_folder.tip": "Папка с исполняемыми файлами запущенной игры.",
+  "settings.field.session_track_folder.placeholder": "Папка с файлами игры",
+  "settings.validate.track_process_short": "Введите не менее 3 символов для поиска процесса."
 }

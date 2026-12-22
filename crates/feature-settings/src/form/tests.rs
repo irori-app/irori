@@ -356,3 +356,270 @@ fn target_exe_picker_starts_in_game_dir_and_quick_menu_tracks_alternatives(
         "1-click executable menu must stay hidden when only store default exists"
     );
 }
+
+#[gpui_kit::test]
+fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::path::Path;
+    use std::sync::{Arc, OnceLock};
+
+    use gpui_kit::{AppContext as _, WindowOptions};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+    };
+    use serde_json::Value;
+
+    use super::{FormTarget, SettingsForm};
+    use crate::registry::FieldSection;
+
+    struct SideloadStub {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for SideloadStub {
+        fn runner(&self) -> Runner {
+            Runner::Sideload
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    fn init_paths() {
+        static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
+        ROOT.get_or_init(|| {
+            let root = tempfile::tempdir().expect("temp dir").keep();
+            Paths::init(Paths::under(&root));
+            root
+        });
+    }
+
+    cx.executor().allow_parking();
+    init_paths();
+
+    let flatpak_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "fp-prism".into(),
+            title: "Prism Launcher".into(),
+            is_installed: true,
+            is_linux_native: true,
+            flatpak_app_id: Some("org.prismlauncher.PrismLauncher".into()),
+            platforms: vec![InstallPlatform::Linux],
+            install: Some(InstalledInfo {
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let native_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "native-game".into(),
+            title: "Native Game".into(),
+            is_installed: true,
+            is_linux_native: true,
+            platforms: vec![InstallPlatform::Linux],
+            install: Some(InstalledInfo {
+                install_path: "/games/native".into(),
+                executable: "game".into(),
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let web_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "web-game".into(),
+            title: "Web Game".into(),
+            is_installed: true,
+            browser_url: Some("https://example.com".into()),
+            platforms: vec![InstallPlatform::Browser],
+            install: Some(InstalledInfo {
+                platform: InstallPlatform::Browser,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    let fp_id = flatpak_game.id();
+    let native_id = native_game.id();
+    let web_id = web_game.id();
+    let games = vec![flatpak_game, native_game, web_game];
+    let backend = irori_services::Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(SideloadStub {
+            games: games.clone(),
+        }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while (backend.game(&fp_id).is_none()
+        || backend.game(&native_id).is_none()
+        || backend.game(&web_id).is_none())
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+
+    let open_launch = |cx: &mut gpui_kit::TestAppContext, id: irori_core::GameId| {
+        cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+                cx.new(|cx| {
+                    let mut form = SettingsForm::new(FormTarget::Game(id), window, cx);
+                    form.set_sections(vec![FieldSection::Launch], cx);
+                    form
+                })
+            })
+            .expect("open window")
+        })
+    };
+
+    // Flatpak: shows working dir & track mode, hides targetExe and dependent process/folder initially.
+    let (fp_win, fp_form) = open_launch(cx, fp_id.clone());
+    let fp_visible = |cx: &mut gpui_kit::TestAppContext| -> Vec<&'static str> {
+        cx.read(|cx| fp_form.read(cx).visible_fields().map(|f| f.path).collect())
+    };
+    let initial = fp_visible(cx);
+    assert!(initial.contains(&"iroriWorkingDir"));
+    assert!(initial.contains(&"iroriSessionTrackMode"));
+    assert!(!initial.contains(&"targetExe"));
+    assert!(!initial.contains(&"iroriSessionTrackProcess"));
+    assert!(!initial.contains(&"iroriSessionTrackFolder"));
+
+    // Switching mode to process reveals only iroriSessionTrackProcess; folder reveals only folder.
+    cx.update_window(fp_win, |_, window, cx| {
+        fp_form.update(cx, |f, cx| {
+            f.write_for_test(
+                "iroriSessionTrackMode",
+                Value::String("process".into()),
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    let proc_vis = fp_visible(cx);
+    assert!(proc_vis.contains(&"iroriSessionTrackProcess"));
+    assert!(!proc_vis.contains(&"iroriSessionTrackFolder"));
+
+    cx.update_window(fp_win, |_, window, cx| {
+        fp_form.update(cx, |f, cx| {
+            f.write_for_test(
+                "iroriSessionTrackMode",
+                Value::String("folder".into()),
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    let folder_vis = fp_visible(cx);
+    assert!(!folder_vis.contains(&"iroriSessionTrackProcess"));
+    assert!(folder_vis.contains(&"iroriSessionTrackFolder"));
+
+    // Native non-Flatpak sideload: shows track mode and targetExe, hides iroriWorkingDir.
+    let (_nat_win, nat_form) = open_launch(cx, native_id);
+    let nat_vis: Vec<&'static str> =
+        cx.read(|cx| nat_form.read(cx).visible_fields().map(|f| f.path).collect());
+    assert!(!nat_vis.contains(&"iroriWorkingDir"));
+    assert!(nat_vis.contains(&"iroriSessionTrackMode"));
+    assert!(nat_vis.contains(&"targetExe"));
+
+    // Web app: hides both iroriWorkingDir and iroriSessionTrackMode.
+    let (_web_win, web_form) = open_launch(cx, web_id);
+    let web_vis: Vec<&'static str> =
+        cx.read(|cx| web_form.read(cx).visible_fields().map(|f| f.path).collect());
+    assert!(!web_vis.contains(&"iroriWorkingDir"));
+    assert!(!web_vis.contains(&"iroriSessionTrackMode"));
+}

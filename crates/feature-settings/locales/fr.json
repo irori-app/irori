@@ -3355,5 +3355,20 @@
   "settings.overlay.trigger_desc_select_start": "Appuyez sur {select} + {start} en jeu pour ouvrir l'overlay en direct ou basculer vers Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode réserve {guide}. Utilisez {select} + {start} en jeu.",
   "settings.overlay.trigger_option_guide": "{guide} (appui court)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Répertoire de travail",
+  "settings.field.working_dir.tip": "Dossier de démarrage de l'application Flatpak (--cwd). Laissez vide pour utiliser son dossier de données ou votre dossier personnel.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Suivre le jeu",
+  "settings.field.session_track_mode.tip": "Comment Irori détecte la fermeture du jeu et mesure le temps de jeu. Utilisez Processus ou Dossier si cette application ouvre un autre lanceur.",
+  "settings.option.session_track.auto": "Auto",
+  "settings.option.session_track.process": "Processus",
+  "settings.option.session_track.folder": "Dossier",
+  "settings.field.session_track_process.label": "Nom du processus",
+  "settings.field.session_track_process.tip": "Texte recherché dans la ligne de commande du jeu en cours (au moins 3 caractères).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Dossier du jeu",
+  "settings.field.session_track_folder.tip": "Dossier contenant les exécutables du jeu lancé.",
+  "settings.field.session_track_folder.placeholder": "Dossier contenant les fichiers du jeu",
+  "settings.validate.track_process_short": "Saisissez au moins 3 caractères pour identifier un processus."
 }

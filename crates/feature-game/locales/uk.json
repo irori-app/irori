@@ -1095,5 +1095,6 @@
   "game.mods.plugin_one": "Плагін № {n}",
   "game.mods.plugin_range": "Плагіни № {first}-{last}",
   "game.mods.loot_align": "Вирівняти список за LOOT",
-  "game.mods.loot_align_tip": "Переміщує моди за порядком плагінів. Змінюється, який мод перемагає за однакових файлів."
+  "game.mods.loot_align_tip": "Переміщує моди за порядком плагінів. Змінюється, який мод перемагає за однакових файлів.",
+  "game.uninstall.flatpak_kept": "Видаляє цей запис лише з Irori. Застосунок Flatpak та його дані зберігаються."
 }

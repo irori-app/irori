@@ -515,6 +515,8 @@ impl SideloadDialog {
                 .and_then(|id| irori_engines::systems::get(&id))
                 .map(|s| SharedString::from(s.short.clone()))
                 .unwrap_or_else(|| t("library.sideload.platform.emulator"))
+        } else if self.s.flatpak_mode {
+            t("library.sideload.platform.flatpak")
         } else {
             platform_label(self.platform)
         };

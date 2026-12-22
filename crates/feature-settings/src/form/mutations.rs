@@ -12,7 +12,8 @@ use crate::registry::{self, CustomKind, FieldKind, TextKind};
 use crate::value::{
     env_text, get_path, override_key, parse_env_text, plan_game_write, remove_row,
     split_assignment, text_to_value, upsert_row, validate_discord_client_id, validate_dll_override,
-    validate_env_key, validate_launcher_args, value_to_text, with_path,
+    validate_env_key, validate_launcher_args, validate_session_track_process, value_to_text,
+    with_path,
 };
 
 use super::controls::slider_json;
@@ -282,6 +283,9 @@ impl SettingsForm {
             }
             if path == "discordClientId" {
                 validate_discord_client_id(s)?;
+            }
+            if path == "iroriSessionTrackProcess" {
+                validate_session_track_process(s)?;
             }
             Ok(v)
         });

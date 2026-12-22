@@ -1095,5 +1095,6 @@
   "game.mods.plugin_one": "플러그인 #{n}",
   "game.mods.plugin_range": "플러그인 #{first}-{last}",
   "game.mods.loot_align": "목록을 LOOT에 맞추기",
-  "game.mods.loot_align_tip": "플러그인 순서에 맞춰 모드를 이동합니다. 같은 파일을 가진 모드 중 우선하는 모드가 바뀝니다."
+  "game.mods.loot_align_tip": "플러그인 순서에 맞춰 모드를 이동합니다. 같은 파일을 가진 모드 중 우선하는 모드가 바뀝니다.",
+  "game.uninstall.flatpak_kept": "이 항목을 Irori에서만 제거합니다. Flatpak 앱과 데이터는 유지됩니다."
 }

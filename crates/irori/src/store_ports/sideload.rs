@@ -7,8 +7,8 @@ use anyhow::Result;
 use irori_core::{GameId, GameInfo, Store as _};
 use irori_sideload::SideloadStore;
 use irori_ui::store_ports::sideload::{
-    DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SideloadApp,
-    SideloadPlatform, SideloadPort,
+    DetectionOutcome, FoundGame, FoundKind, InstalledCandidate, PrefixSnapshot, SessionTrack,
+    SideloadApp, SideloadPlatform, SideloadPort,
 };
 
 struct SideloadPortImpl(Arc<SideloadStore>);
@@ -35,6 +35,22 @@ fn to_platform(p: SideloadPlatform) -> irori_sideload::SideloadPlatform {
     }
 }
 
+fn from_track(t: irori_sideload::SessionTrack) -> SessionTrack {
+    match t {
+        irori_sideload::SessionTrack::Auto => SessionTrack::Auto,
+        irori_sideload::SessionTrack::Process { query } => SessionTrack::Process { query },
+        irori_sideload::SessionTrack::Folder { folder } => SessionTrack::Folder { folder },
+    }
+}
+
+fn to_track(t: SessionTrack) -> irori_sideload::SessionTrack {
+    match t {
+        SessionTrack::Auto => irori_sideload::SessionTrack::Auto,
+        SessionTrack::Process { query } => irori_sideload::SessionTrack::Process { query },
+        SessionTrack::Folder { folder } => irori_sideload::SessionTrack::Folder { folder },
+    }
+}
+
 fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
     SideloadApp {
         title: a.title,
@@ -54,6 +70,8 @@ fn from_app(a: irori_sideload::SideloadApp) -> SideloadApp {
         genres: a.genres,
         launch_link: a.launch_link,
         command: a.command,
+        flatpak_id: a.flatpak_id,
+        track: from_track(a.track),
     }
 }
 
@@ -76,6 +94,8 @@ fn to_app(a: SideloadApp) -> irori_sideload::SideloadApp {
         genres: a.genres,
         launch_link: a.launch_link,
         command: a.command,
+        flatpak_id: a.flatpak_id,
+        track: to_track(a.track),
     }
 }
 
@@ -119,6 +139,10 @@ impl SideloadPort for SideloadPortImpl {
 
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
         self.0.game(app_name)
+    }
+
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        self.0.games()
     }
 
     fn validate_app(&self, app: &SideloadApp) -> Result<()> {
@@ -238,6 +262,10 @@ mod tests {
             genres: vec!["Action".into(), "RPG".into()],
             launch_link: Some("playnite://playnite/start/abc".into()),
             command: Some("./run.sh --fast".into()),
+            flatpak_id: Some("org.prismlauncher.PrismLauncher".into()),
+            track: SessionTrack::Process {
+                query: "java".into(),
+            },
         };
         assert_eq!(from_app(to_app(app.clone())), app);
     }

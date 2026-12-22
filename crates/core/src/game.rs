@@ -84,6 +84,9 @@ pub struct GameInfo {
     pub browser_url: Option<String>,
     pub custom_user_agent: Option<String>,
     pub launch_full_screen: bool,
+    /// Flatpak application ID for sideloaded Flatpak apps (Linux only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flatpak_app_id: Option<String>,
     /// Latest store version, compared with the installed version for updates.
     pub version: Option<String>,
     pub dlcs: Vec<DlcInfo>,

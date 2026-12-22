@@ -1095,5 +1095,6 @@
   "game.mods.plugin_one": "Plugin n° {n}",
   "game.mods.plugin_range": "Plugins n° {first}-{last}",
   "game.mods.loot_align": "Aligner la liste sur LOOT",
-  "game.mods.loot_align_tip": "Déplace les mods selon l'ordre des plugins. Cela change quel mod l'emporte pour un même fichier."
+  "game.mods.loot_align_tip": "Déplace les mods selon l'ordre des plugins. Cela change quel mod l'emporte pour un même fichier.",
+  "game.uninstall.flatpak_kept": "Supprime cette entrée d'Irori uniquement. L'application Flatpak et ses données sont conservées."
 }

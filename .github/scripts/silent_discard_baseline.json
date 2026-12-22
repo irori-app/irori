@@ -469,7 +469,6 @@
   "crates/store-recomp/src/install.rs": 7,
   "crates/store-recomp/src/launch.rs": 1,
   "crates/store-recomp/src/offline.rs": 2,
-  "crates/store-sideload/src/launch.rs": 1,
   "crates/store-sideload/src/lib.rs": 1,
   "crates/store-steam/src/aurelia/ops.rs": 4,
   "crates/store-steam/src/bottle/ops.rs": 1,

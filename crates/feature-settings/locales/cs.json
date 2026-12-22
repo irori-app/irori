@@ -3355,5 +3355,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Pracovní složka",
+  "settings.field.working_dir.tip": "Složka, ve které se aplikace Flatpak spustí (--cwd). Nechte prázdné pro složku dat aplikace nebo domovskou složku.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Sledovat hru",
+  "settings.field.session_track_mode.tip": "Jak Irori pozná ukončení hry a měří odehraný čas. Použijte Proces nebo Složku, pokud aplikace otevírá jiný spouštěč.",
+  "settings.option.session_track.auto": "Automaticky",
+  "settings.option.session_track.process": "Proces",
+  "settings.option.session_track.folder": "Složka",
+  "settings.field.session_track_process.label": "Název procesu",
+  "settings.field.session_track_process.tip": "Část příkazového řádku běžící hry (alespoň 3 znaky).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Složka hry",
+  "settings.field.session_track_folder.tip": "Složka se spustitelnými soubory hry.",
+  "settings.field.session_track_folder.placeholder": "Složka se soubory hry",
+  "settings.validate.track_process_short": "Zadejte alespoň 3 znaky pro rozpoznání procesu."
 }

@@ -3355,5 +3355,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "工作目录",
+  "settings.field.working_dir.tip": "Flatpak 应用启动时所在的文件夹 (--cwd)。留空则使用应用数据目录或主目录。",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "跟踪游戏",
+  "settings.field.session_track_mode.tip": "Irori 检测游戏退出并统计游戏时长的方式。如果此应用会打开另一个启动器，请选择进程或文件夹。",
+  "settings.option.session_track.auto": "自动",
+  "settings.option.session_track.process": "进程",
+  "settings.option.session_track.folder": "文件夹",
+  "settings.field.session_track_process.label": "进程名称",
+  "settings.field.session_track_process.tip": "用于匹配运行中游戏命令行的子串 (至少 3 个字符)。",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "游戏文件夹",
+  "settings.field.session_track_folder.tip": "启动的游戏可执行文件所在的文件夹。",
+  "settings.field.session_track_folder.placeholder": "包含游戏文件的文件夹",
+  "settings.validate.track_process_short": "请至少输入 3 个字符以匹配进程。"
 }

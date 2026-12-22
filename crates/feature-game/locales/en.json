@@ -1151,5 +1151,6 @@
   "game.mods.plugin_one": "Plugin #{n}",
   "game.mods.plugin_range": "Plugins #{first}-{last}",
   "game.mods.loot_align": "Match list to LOOT",
-  "game.mods.loot_align_tip": "Move the mods so they follow the plugin order. This changes which mod wins when two provide the same file."
+  "game.mods.loot_align_tip": "Move the mods so they follow the plugin order. This changes which mod wins when two provide the same file.",
+  "game.uninstall.flatpak_kept": "Removes this entry from Irori only. The Flatpak app and its data are kept."
 }

@@ -3355,5 +3355,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "工作目錄",
+  "settings.field.working_dir.tip": "Flatpak 應用程式啟動時所在的資料夾 (--cwd)。留空則使用應用程式資料目錄或個人目錄。",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "追蹤遊戲",
+  "settings.field.session_track_mode.tip": "Irori 偵測遊戲結束並記錄遊玩時間的方式。如果此應用程式會開啟另一個啟動器，請選擇程序或資料夾。",
+  "settings.option.session_track.auto": "自動",
+  "settings.option.session_track.process": "程序",
+  "settings.option.session_track.folder": "資料夾",
+  "settings.field.session_track_process.label": "程序名稱",
+  "settings.field.session_track_process.tip": "用來比對執行中遊戲命令列的子字串 (至少 3 個字元)。",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "遊戲資料夾",
+  "settings.field.session_track_folder.tip": "啟動的遊戲執行檔所在的資料夾。",
+  "settings.field.session_track_folder.placeholder": "包含遊戲檔案的資料夾",
+  "settings.validate.track_process_short": "請至少輸入 3 個字元以比對程序。"
 }

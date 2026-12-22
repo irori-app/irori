@@ -194,6 +194,24 @@ pub(crate) async fn produce_cover(
     scheduler: ArtScheduler,
     job_id: u64,
 ) -> Result<CoverProduced> {
+    if let Some(local) = local_path(url).filter(|p| irori_core::util::is_svg_path(p)) {
+        let check = local.clone();
+        anyhow::ensure!(
+            irori_core::task::spawn_blocking(move || {
+                irori_core::util::validate_local_svg(&check, super::produce::MAX_LOCAL_SVG_BYTES)
+            })
+            .await?,
+            "invalid or oversized local svg: {}",
+            local.display()
+        );
+        scheduler.complete_without_download(job_id);
+        return Ok(CoverProduced {
+            path: local,
+            width: bucket(box_w),
+            aspect: Some(1.0),
+            from_disk: true,
+        });
+    }
     let probe_url = url.to_string();
     let probe = irori_core::task::spawn_blocking(move || {
         probe_disk_cover(&probe_url, box_w, box_h, keep_alpha)
