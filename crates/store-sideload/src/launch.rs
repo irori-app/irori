@@ -350,9 +350,11 @@ struct FolderWatch {
 }
 
 impl FolderWatch {
-    fn processes(&self) -> sysinfo::System {
+    fn processes(&self) -> Option<sysinfo::System> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new();
+        let mut sys = System::new()
+            .inspect_err(|e| tracing::warn!("listing sideloaded game processes: {e}"))
+            .ok()?;
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -360,7 +362,7 @@ impl FolderWatch {
                 .with_cmd(UpdateKind::Always)
                 .with_exe(UpdateKind::Always),
         );
-        sys
+        Some(sys)
     }
 
     fn runs_here(&self, p: &sysinfo::Process) -> bool {
@@ -377,13 +379,14 @@ impl FolderWatch {
 impl GameWatch for FolderWatch {
     fn running(&self) -> bool {
         self.processes()
-            .processes()
-            .values()
-            .any(|p| self.runs_here(p))
+            .is_some_and(|sys| sys.processes().values().any(|p| self.runs_here(p)))
     }
 
     fn stop(&self, force: bool) {
-        for p in self.processes().processes().values() {
+        let Some(sys) = self.processes() else {
+            return;
+        };
+        for p in sys.processes().values() {
             if self.runs_here(p) {
                 if force {
                     p.kill();
@@ -397,8 +400,10 @@ impl GameWatch for FolderWatch {
     }
 
     fn live_pids(&self) -> Vec<u32> {
-        self.processes()
-            .processes()
+        let Some(sys) = self.processes() else {
+            return Vec::new();
+        };
+        sys.processes()
             .values()
             .filter(|p| self.runs_here(p))
             .map(|p| p.pid().as_u32())

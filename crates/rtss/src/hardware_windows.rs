@@ -157,13 +157,19 @@ fn pick_gpu<'a>(
 }
 
 fn detect_cpu_info() -> (String, HardwareVendor) {
-    let mut sys = sysinfo::System::new();
-    sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
-    let brand = sys
-        .cpus()
-        .first()
-        .map(|c| c.brand().trim().to_string())
-        .unwrap_or_default();
+    let brand = match sysinfo::System::new() {
+        Ok(mut sys) => {
+            sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+            sys.cpus()
+                .first()
+                .map(|c| c.brand().trim().to_string())
+                .unwrap_or_default()
+        }
+        Err(e) => {
+            tracing::warn!("reading CPU info for Windows HUD: {e}");
+            String::new()
+        }
+    };
     let lower = brand.to_ascii_lowercase();
     let vendor = if lower.contains("amd") || lower.contains("ryzen") {
         HardwareVendor::Amd

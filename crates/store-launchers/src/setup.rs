@@ -772,7 +772,11 @@ fn resolve_with_existing_ancestor(path: &Path) -> Result<PathBuf> {
 pub(crate) fn stop_processes_in(folder: &Path) {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let folder = folder.to_string_lossy();
-    let mut sys = System::new();
+    let Ok(mut sys) =
+        System::new().inspect_err(|e| tracing::warn!("listing processes to stop in {folder}: {e}"))
+    else {
+        return;
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,

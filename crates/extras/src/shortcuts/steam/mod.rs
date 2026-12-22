@@ -123,13 +123,23 @@ pub async fn is_running(steam: &Path) -> bool {
     if std::env::var("XDG_CURRENT_DESKTOP").as_deref() == Ok("gamescope") {
         return true;
     }
-    let system = irori_core::task::spawn_blocking(|| {
+    let system = match irori_core::task::spawn_blocking(|| {
         sysinfo::System::new_with_specifics(
             sysinfo::RefreshKind::nothing().with_processes(sysinfo::ProcessRefreshKind::nothing()),
         )
     })
     .await
-    .unwrap_or_default();
+    {
+        Ok(Ok(system)) => system,
+        Ok(Err(e)) => {
+            tracing::warn!("reading process list to check Steam: {e}");
+            return false;
+        }
+        Err(e) => {
+            tracing::warn!("joining Steam process check task: {e}");
+            return false;
+        }
+    };
     for pid_file in [steam.join("../steam.pid"), steam.join("steam.pid")] {
         let Ok(text) = tokio::fs::read_to_string(&pid_file).await else {
             continue;

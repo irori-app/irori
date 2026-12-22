@@ -157,7 +157,9 @@ impl SteamGameWatch {
             allow_direct_narrowing,
             &known,
             |subset| {
-                let mut sys = System::new();
+                let mut sys = System::new()
+                    .inspect_err(|e| tracing::warn!("listing local Steam processes: {e}"))
+                    .ok()?;
                 match subset {
                     Some(ids) => {
                         let pids: Vec<Pid> = ids.iter().map(|&id| Pid::from_u32(id)).collect();
@@ -171,9 +173,12 @@ impl SteamGameWatch {
                         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
                     }
                 }
-                sys
+                Some(sys)
             },
-            |sys, direct| self.matching(sys, direct),
+            |sys, direct| {
+                sys.as_ref()
+                    .map_or_else(Vec::new, |sys| self.matching(sys, direct))
+            },
         )
     }
 
@@ -262,7 +267,11 @@ impl GameWatch for SteamGameWatch {
             }
             return;
         }
-        let mut sys = System::new();
+        let Ok(mut sys) =
+            System::new().inspect_err(|e| tracing::warn!("listing Steam processes to stop: {e}"))
+        else {
+            return;
+        };
         sys.refresh_processes_specifics(
             ProcessesToUpdate::Some(&pids),
             true,

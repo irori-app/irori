@@ -26,17 +26,27 @@ use crate::follow::Proc;
 /// that handed over left running.
 fn game_pids(game: &GameProcess) -> HashSet<u32> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    let table: Vec<Proc> = sys
-        .processes()
-        .values()
-        .map(|p| Proc {
-            pid: p.pid().as_u32(),
-            parent: p.parent().map(|p| p.as_u32()),
-            start: p.start_time(),
-        })
-        .collect();
+    let table: Vec<Proc> = match System::new() {
+        Ok(mut sys) => {
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::All,
+                true,
+                ProcessRefreshKind::nothing(),
+            );
+            sys.processes()
+                .values()
+                .map(|p| Proc {
+                    pid: p.pid().as_u32(),
+                    parent: p.parent().map(|p| p.as_u32()),
+                    start: p.start_time(),
+                })
+                .collect()
+        }
+        Err(e) => {
+            tracing::warn!("listing processes for game window lookup: {e}");
+            Vec::new()
+        }
+    };
     let mut pids = session_pids(&table, game.pid, game.since);
     pids.insert(game.pid);
     pids.extend(game.extra_pids.iter().copied());

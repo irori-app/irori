@@ -369,6 +369,7 @@ pub fn is_usable(w: &WineInstallation) -> bool {
 pub fn toolkit_supported() -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && sysinfo::System::os_version()
+            .ok()
             .and_then(|v| v.split('.').next()?.parse::<u32>().ok())
             .is_some_and(|v| v >= 14)
 }

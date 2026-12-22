@@ -115,7 +115,8 @@ pub(crate) async fn probe() -> Result<Probe> {
     }
     irori_core::task::spawn_blocking(|| {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new();
+        let mut sys =
+            System::new().map_err(|e| anyhow::anyhow!("initializing process list: {e}"))?;
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -123,7 +124,7 @@ pub(crate) async fn probe() -> Result<Probe> {
                 .with_cmd(UpdateKind::OnlyIfNotSet)
                 .with_exe(UpdateKind::OnlyIfNotSet),
         );
-        probe_from(sys.processes().values().map(|p| {
+        Ok(probe_from(sys.processes().values().map(|p| {
             let mut args: Vec<String> = p
                 .cmd()
                 .iter()
@@ -138,10 +139,10 @@ pub(crate) async fn probe() -> Result<Probe> {
                 .unwrap_or_else(|| p.name().to_string_lossy().into_owned());
             args.insert(0, name);
             args
-        }))
+        })))
     })
     .await
-    .context("Couldn't tell whether Steam is running")
+    .context("Couldn't tell whether Steam is running")?
 }
 
 /// One page of the `/json` list.
