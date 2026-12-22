@@ -173,6 +173,40 @@ impl BigPictureView {
         }
     }
 
+    /// Subscribe to `Event::SystemResumed` to trigger a single async hardware
+    /// re-probe on wake without background polling.
+    pub(crate) fn spawn_resume_task(cx: &mut Context<Self>) -> Task<()> {
+        let mut resume_rx = irori_ui::backend(cx).subscribe();
+        cx.spawn(async move |this, cx| {
+            loop {
+                match resume_rx.recv().await {
+                    Ok(irori_core::Event::SystemResumed) => {
+                        if this
+                            .update(cx, |this, cx| this.refresh_after_system_wake(cx))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        })
+    }
+
+    /// Single async hardware re-probe triggered by `Event::SystemResumed`
+    /// after Linux wakes from suspend (zero polling).
+    pub(crate) fn refresh_after_system_wake(&mut self, cx: &mut Context<Self>) {
+        self.refresh_outputs(cx);
+        if !irori_core::platform::in_steam_game_mode() {
+            self.refresh_brightness(cx);
+            self.refresh_displays(true, cx);
+            self.refresh_wifi(cx);
+            self.refresh_bluetooth(cx);
+        }
+    }
+
     pub(crate) fn refresh_displays(&mut self, force: bool, cx: &mut Context<Self>) {
         self.system_hub.displays_loading = true;
         let b = irori_ui::backend(cx);

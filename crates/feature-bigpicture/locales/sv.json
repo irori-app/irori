@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS-gräns",
+  "bigpicture.overlay.drawer.gs_scaling": "Gamescope-skalning",
+  "bigpicture.overlay.drawer.gs_sharpness": "Gamescope-skärpa",
+  "bigpicture.overlay.drawer.gs_tearing": "Tillåt tearing",
+  "bigpicture.overlay.drawer.gs_integration": "Gamescope-överläggsintegrering",
+  "bigpicture.overlay.drawer.pause_on_sleep": "Pausa offlinespel vid viloläge"
 }

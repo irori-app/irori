@@ -227,25 +227,40 @@ pub fn split_words(input: &str) -> Vec<String> {
     args
 }
 
+/// Options for constructing the `gamescope` compositor argument vector.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GamescopeLaunchOptions<'a> {
+    pub user_args: Option<&'a str>,
+    pub vulkan_adapter: Option<&'a str>,
+    pub preferred_output: Option<&'a str>,
+    pub supports_hide_cursor_delay: bool,
+    pub integration_mode: bool,
+    pub has_mangoapp: bool,
+}
+
 /// Build the argument vector passed to `gamescope` before `-- <self> --run-client`.
-pub fn gamescope_args(
-    user_args: Option<&str>,
-    vulkan_adapter: Option<&str>,
-    preferred_output: Option<&str>,
-    supports_hide_cursor_delay: bool,
-) -> Vec<String> {
-    let mut args = match user_args.map(str::trim).filter(|s| !s.is_empty()) {
+pub fn gamescope_args(opts: GamescopeLaunchOptions<'_>) -> Vec<String> {
+    let mut args = match opts.user_args.map(str::trim).filter(|s| !s.is_empty()) {
         Some(custom) => split_words(custom),
         None => {
             let mut defaults = vec!["-f".to_string()];
-            if supports_hide_cursor_delay {
+            if opts.supports_hide_cursor_delay {
                 defaults.push("--hide-cursor-delay".to_string());
                 defaults.push("3000".to_string());
             }
             defaults
         }
     };
-    if let Some(output) = preferred_output
+    if opts.integration_mode {
+        if !args.iter().any(|a| a == "-e" || a == "--steam") {
+            args.push("-e".to_string());
+        }
+        if opts.has_mangoapp && !args.iter().any(|a| a == "--mangoapp") {
+            args.push("--mangoapp".to_string());
+        }
+    }
+    if let Some(output) = opts
+        .preferred_output
         .map(str::trim)
         .filter(|s| valid_output_connector(s))
         && !args
@@ -255,13 +270,23 @@ pub fn gamescope_args(
         args.push("-O".to_string());
         args.push(output.to_string());
     }
-    if let Some(adapter) = vulkan_adapter.map(str::trim).filter(|s| !s.is_empty())
+    if let Some(adapter) = opts.vulkan_adapter.map(str::trim).filter(|s| !s.is_empty())
         && !args.iter().any(|a| a == "--prefer-vk-device")
     {
         args.push("--prefer-vk-device".to_string());
         args.push(adapter.to_string());
     }
     args
+}
+
+/// Whether `IRORI_GAMESCOPE_INTEGRATION` opts into `gamescope -e` integration mode.
+pub fn gamescope_integration_enabled(env: &BTreeMap<String, String>) -> bool {
+    env.get("IRORI_GAMESCOPE_INTEGRATION").is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
 }
 
 /// Extra environment variables injected for `compositor`.
@@ -346,17 +371,24 @@ mod tests {
     #[test]
     fn builds_gamescope_args_with_cursor_hide_probe_and_vulkan_adapter() {
         assert_eq!(
-            gamescope_args(None, None, None, true),
+            gamescope_args(GamescopeLaunchOptions {
+                supports_hide_cursor_delay: true,
+                ..Default::default()
+            }),
             vec!["-f", "--hide-cursor-delay", "3000"]
         );
-        assert_eq!(gamescope_args(None, None, None, false), vec!["-f"]);
         assert_eq!(
-            gamescope_args(
-                Some("-W 1920 -H 1080 -f"),
-                Some("1002:744c"),
-                Some("HDMI-A-1"),
-                true
-            ),
+            gamescope_args(GamescopeLaunchOptions::default()),
+            vec!["-f"]
+        );
+        assert_eq!(
+            gamescope_args(GamescopeLaunchOptions {
+                user_args: Some("-W 1920 -H 1080 -f"),
+                vulkan_adapter: Some("1002:744c"),
+                preferred_output: Some("HDMI-A-1"),
+                supports_hide_cursor_delay: true,
+                ..Default::default()
+            }),
             vec![
                 "-W",
                 "1920",
@@ -371,18 +403,60 @@ mod tests {
         );
         // Does not duplicate -O/--prefer-output or --prefer-vk-device if user already set them.
         assert_eq!(
-            gamescope_args(
-                Some("-f -O DP-2 --prefer-vk-device 8086:1234"),
-                Some("1002:744c"),
-                Some("HDMI-A-1"),
-                true
-            ),
+            gamescope_args(GamescopeLaunchOptions {
+                user_args: Some("-f -O DP-2 --prefer-vk-device 8086:1234"),
+                vulkan_adapter: Some("1002:744c"),
+                preferred_output: Some("HDMI-A-1"),
+                supports_hide_cursor_delay: true,
+                ..Default::default()
+            }),
             vec!["-f", "-O", "DP-2", "--prefer-vk-device", "8086:1234"]
         );
         assert_eq!(
-            gamescope_args(Some("-f --prefer-output=DP-3"), None, Some("DP-1"), true),
+            gamescope_args(GamescopeLaunchOptions {
+                user_args: Some("-f --prefer-output=DP-3"),
+                preferred_output: Some("DP-1"),
+                supports_hide_cursor_delay: true,
+                ..Default::default()
+            }),
             vec!["-f", "--prefer-output=DP-3"]
         );
+    }
+
+    #[test]
+    fn gamescope_integration_mode_adds_steam_flag_and_optional_mangoapp_without_duplicates() {
+        assert_eq!(
+            gamescope_args(GamescopeLaunchOptions {
+                integration_mode: true,
+                has_mangoapp: true,
+                ..Default::default()
+            }),
+            vec!["-f", "-e", "--mangoapp"]
+        );
+        assert_eq!(
+            gamescope_args(GamescopeLaunchOptions {
+                integration_mode: true,
+                has_mangoapp: false,
+                ..Default::default()
+            }),
+            vec!["-f", "-e"]
+        );
+        assert_eq!(
+            gamescope_args(GamescopeLaunchOptions {
+                user_args: Some("-f --steam --mangoapp"),
+                integration_mode: true,
+                has_mangoapp: true,
+                ..Default::default()
+            }),
+            vec!["-f", "--steam", "--mangoapp"]
+        );
+
+        let mut env = BTreeMap::new();
+        assert!(!gamescope_integration_enabled(&env));
+        env.insert("IRORI_GAMESCOPE_INTEGRATION".into(), "1".into());
+        assert!(gamescope_integration_enabled(&env));
+        env.insert("IRORI_GAMESCOPE_INTEGRATION".into(), "0".into());
+        assert!(!gamescope_integration_enabled(&env));
     }
 
     #[test]

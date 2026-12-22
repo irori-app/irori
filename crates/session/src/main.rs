@@ -32,8 +32,9 @@ Environment (~/.config/irori/session.conf and ~/.config/environment.d/*.conf are
   IRORI_SESSION_COMPOSITOR   auto (default), kwin, sway, or gamescope
   IRORI_SESSION_OUTPUT       Preferred DRM output connector (e.g. DP-1, HDMI-A-1)
   IRORI_BIN                  Path to the irori executable (default: irori)
-  IRORI_GAMESCOPE_ARGS       Custom gamescope arguments (default: -f --hide-cursor-delay 3000)
-  VULKAN_ADAPTER             Passed as --prefer-vk-device to gamescope when set
+  IRORI_GAMESCOPE_ARGS         Custom gamescope arguments (default: -f --hide-cursor-delay 3000)
+  IRORI_GAMESCOPE_INTEGRATION  Set to '1' for opt-in gamescope -e and --mangoapp integration
+  VULKAN_ADAPTER               Passed as --prefer-vk-device to gamescope when set
   IRORI_POWER_BUTTON         Set to 'suspend' on handhelds to inhibit power-key shutdown";
 
 fn main() -> ExitCode {
@@ -66,7 +67,8 @@ fn main() -> ExitCode {
 mod linux {
     use super::*;
     use compositor::{
-        Compositor, compositor_env, find_in_path, gamescope_args, resolve_compositor,
+        Compositor, GamescopeLaunchOptions, compositor_env, find_in_path, gamescope_args,
+        gamescope_integration_enabled, resolve_compositor,
     };
     use std::collections::BTreeMap;
     use std::fs;
@@ -388,12 +390,17 @@ mod linux {
                 println!("command={} -c <temp-sway-conf>", comp_bin.display());
             }
             Compositor::Gamescope => {
-                let args = gamescope_args(
-                    env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
-                    env.get("VULKAN_ADAPTER").map(String::as_str),
-                    env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
-                    probe_gamescope_hide_cursor_delay(comp_bin),
-                );
+                let path_env = env.get("PATH").map(String::as_str).unwrap_or_default();
+                let integration_mode = gamescope_integration_enabled(env);
+                let has_mangoapp = integration_mode && find_in_path("mangoapp", path_env).is_some();
+                let args = gamescope_args(GamescopeLaunchOptions {
+                    user_args: env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
+                    vulkan_adapter: env.get("VULKAN_ADAPTER").map(String::as_str),
+                    preferred_output: env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+                    supports_hide_cursor_delay: probe_gamescope_hide_cursor_delay(comp_bin),
+                    integration_mode,
+                    has_mangoapp,
+                });
                 println!(
                     "command={} {} -- {} --run-client",
                     comp_bin.display(),
@@ -447,18 +454,48 @@ mod linux {
                     .status()
             }
             Compositor::Gamescope => {
-                let args = gamescope_args(
-                    env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
-                    env.get("VULKAN_ADAPTER").map(String::as_str),
-                    env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
-                    probe_gamescope_hide_cursor_delay(comp_bin),
-                );
+                let path_env = env.get("PATH").map(String::as_str).unwrap_or_default();
+                let integration_mode = gamescope_integration_enabled(env);
+                let has_mangoapp = integration_mode && find_in_path("mangoapp", path_env).is_some();
+                let args = gamescope_args(GamescopeLaunchOptions {
+                    user_args: env.get("IRORI_GAMESCOPE_ARGS").map(String::as_str),
+                    vulkan_adapter: env.get("VULKAN_ADAPTER").map(String::as_str),
+                    preferred_output: env.get("IRORI_SESSION_OUTPUT").map(String::as_str),
+                    supports_hide_cursor_delay: probe_gamescope_hide_cursor_delay(comp_bin),
+                    integration_mode,
+                    has_mangoapp,
+                });
+                let mut child_env = env.clone();
+                let mut _mango_guard = None;
+                if has_mangoapp
+                    && child_env
+                        .get("MANGOAPP_CONFIGFILE")
+                        .is_none_or(|v| v.trim().is_empty())
+                {
+                    let mango_path = runtime_dir(env).join(format!(
+                        "irori-mangoapp-{}-{}.conf",
+                        std::process::id(),
+                        guard::now_secs()
+                    ));
+                    let mut file = fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&mango_path)?;
+                    std::io::Write::write_all(&mut file, b"no_display\n")?;
+                    drop(file);
+                    child_env.insert(
+                        "MANGOAPP_CONFIGFILE".into(),
+                        mango_path.to_string_lossy().into_owned(),
+                    );
+                    _mango_guard = Some(TempFileGuard(mango_path));
+                }
                 Command::new(comp_bin)
                     .args(&args)
                     .arg("--")
                     .arg(self_exe)
                     .arg("--run-client")
-                    .envs(env)
+                    .envs(&child_env)
                     .status()
             }
         }

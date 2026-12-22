@@ -8,6 +8,7 @@
 
 use gpui_kit::{App, Context, SharedString};
 use irori_core::{GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile};
+use irori_services::gamescope_atoms::{GamescopeLiveUpdate, MAX_SHARPNESS};
 use irori_ui::i18n::t;
 use irori_ui::perf::perf_domain::{
     FrameGenMethod, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, OptiFsr4Mode,
@@ -35,8 +36,19 @@ impl OverlayDrawerView {
             DrawerItem::plain(DrawerRow::PerfHudPreset),
             DrawerItem::plain(DrawerRow::PerfFpsLimit),
             DrawerItem::plain(DrawerRow::OpenHudFps),
-            DrawerItem::headed(SectionHeader::RequiresRestart, DrawerRow::OpenOptiScaler),
         ];
+        if self.gamescope_live.available {
+            items.push(DrawerItem::plain(DrawerRow::GsFpsLimit));
+            items.push(DrawerItem::plain(DrawerRow::GsScalingFilter));
+            if self.gamescope_live.scaling_filter.supports_sharpness() {
+                items.push(DrawerItem::plain(DrawerRow::GsSharpness));
+            }
+            items.push(DrawerItem::plain(DrawerRow::GsAllowTearing));
+        }
+        items.push(DrawerItem::headed(
+            SectionHeader::RequiresRestart,
+            DrawerRow::OpenOptiScaler,
+        ));
         if cfg!(target_os = "linux") {
             items.push(DrawerItem::plain(DrawerRow::OpenFrameGen));
             items.push(DrawerItem::plain(DrawerRow::OpenPostFx));
@@ -47,6 +59,62 @@ impl OverlayDrawerView {
             )));
         }
         items
+    }
+
+    pub(super) fn refresh_gamescope_live(&mut self, cx: &mut Context<Self>) {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let id = self.game_id.clone();
+        let b = irori_ui::backend(cx);
+        let task =
+            irori_ui::state::run_infallible(cx, async move { b.gamescope_live_state(&id).await });
+        cx.spawn(async move |this, cx| {
+            if let Some(live) = task.await
+                && let Err(err) = this.update(cx, |this, cx| {
+                    this.gamescope_live = live;
+                    cx.notify();
+                })
+            {
+                tracing::debug!(?err, "overlay drawer closed before Gamescope atoms loaded");
+            }
+        })
+        .detach();
+    }
+
+    fn apply_gamescope_live_update(&mut self, update: GamescopeLiveUpdate, cx: &mut Context<Self>) {
+        if let Some(fps) = update.fps_limit {
+            self.gamescope_live.fps_limit = fps;
+        }
+        if let Some(filter) = update.scaling_filter {
+            self.gamescope_live.scaling_filter = filter;
+        }
+        if let Some(sharpness) = update.scaling_sharpness {
+            self.gamescope_live.scaling_sharpness = sharpness.min(MAX_SHARPNESS);
+        }
+        if let Some(tearing) = update.allow_tearing {
+            self.gamescope_live.allow_tearing = tearing;
+        }
+        cx.notify();
+        let id = self.game_id.clone();
+        let b = irori_ui::backend(cx);
+        let task = irori_ui::state::run_infallible(cx, async move {
+            b.apply_gamescope_live(&id, update).await.ok()
+        });
+        cx.spawn(async move |this, cx| {
+            if let Some(Some(live)) = task.await
+                && let Err(err) = this.update(cx, |this, cx| {
+                    this.gamescope_live = live;
+                    cx.notify();
+                })
+            {
+                tracing::debug!(
+                    ?err,
+                    "overlay drawer closed before Gamescope update finished"
+                );
+            }
+        })
+        .detach();
     }
 
     pub(super) fn perf_subpane_items(&self, pane: DrawerPane) -> Vec<DrawerItem> {
@@ -197,6 +265,53 @@ impl OverlayDrawerView {
             DrawerRow::PerfHudPosition => {
                 let next = step_hud_position_six(snap.hud_profile.position, step);
                 self.mutate_drawer_hud(None, false, move |p| p.position = next, cx);
+                true
+            }
+            DrawerRow::GsFpsLimit => {
+                const GS_FPS_STEPS: [u32; 11] = [0, 30, 40, 45, 60, 72, 90, 120, 144, 165, 240];
+                let next = step_slice(&GS_FPS_STEPS, self.gamescope_live.fps_limit, step);
+                self.apply_gamescope_live_update(
+                    GamescopeLiveUpdate {
+                        fps_limit: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                true
+            }
+            DrawerRow::GsScalingFilter => {
+                let next = self.gamescope_live.scaling_filter.step(step);
+                self.apply_gamescope_live_update(
+                    GamescopeLiveUpdate {
+                        scaling_filter: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                true
+            }
+            DrawerRow::GsSharpness => {
+                let cur = self.gamescope_live.scaling_sharpness as i32;
+                let next =
+                    (cur + if step > 0 { 1 } else { -1 }).clamp(0, MAX_SHARPNESS as i32) as u32;
+                self.apply_gamescope_live_update(
+                    GamescopeLiveUpdate {
+                        scaling_sharpness: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                true
+            }
+            DrawerRow::GsAllowTearing => {
+                let next = !self.gamescope_live.allow_tearing;
+                self.apply_gamescope_live_update(
+                    GamescopeLiveUpdate {
+                        allow_tearing: Some(next),
+                        ..Default::default()
+                    },
+                    cx,
+                );
                 true
             }
             DrawerRow::OptiDx12Upscaler => {

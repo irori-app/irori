@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Limit FPS Gamescope",
+  "bigpicture.overlay.drawer.gs_scaling": "Skalowanie Gamescope",
+  "bigpicture.overlay.drawer.gs_sharpness": "Ostrość Gamescope",
+  "bigpicture.overlay.drawer.gs_tearing": "Zezwalaj na tearing",
+  "bigpicture.overlay.drawer.gs_integration": "Integracja nakładki Gamescope",
+  "bigpicture.overlay.drawer.pause_on_sleep": "Wstrzymaj grę offline przy uśpieniu"
 }

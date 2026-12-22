@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS sınırı",
+  "bigpicture.overlay.drawer.gs_scaling": "Gamescope ölçekleme",
+  "bigpicture.overlay.drawer.gs_sharpness": "Gamescope keskinlik",
+  "bigpicture.overlay.drawer.gs_tearing": "Yırtılmaya izin ver",
+  "bigpicture.overlay.drawer.gs_integration": "Gamescope katman entegrasyonu",
+  "bigpicture.overlay.drawer.pause_on_sleep": "Uykuda çevrimdışı oyunu duraklat"
 }

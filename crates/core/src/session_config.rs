@@ -16,6 +16,10 @@ use crate::{Paths, json_store};
 /// Environment variable name stored in `session.conf` for the preferred output.
 pub const SESSION_OUTPUT_KEY: &str = "IRORI_SESSION_OUTPUT";
 
+/// Environment variable name stored in `session.conf` for opt-in `gamescope -e`
+/// overlay integration mode (`1` when enabled, absent when disabled).
+pub const GAMESCOPE_INTEGRATION_KEY: &str = "IRORI_GAMESCOPE_INTEGRATION";
+
 /// Default path to `session.conf` inside Irori's config directory.
 pub fn session_config_path() -> PathBuf {
     Paths::get().config.join("session.conf")
@@ -110,6 +114,50 @@ pub fn write_session_output(output: Option<&str>) -> Result<()> {
     write_session_output_to(&session_config_path(), output)
 }
 
+/// Parse a boolean flag stored in `session.conf` (`1`, `true`, `yes`, `on`).
+pub fn parse_bool_flag(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+/// Read `IRORI_GAMESCOPE_INTEGRATION` from `path` (default `false`, opt-in).
+pub fn read_gamescope_integration_from(path: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    parse_session_conf(&text)
+        .get(GAMESCOPE_INTEGRATION_KEY)
+        .is_some_and(|v| parse_bool_flag(v))
+}
+
+/// Read `IRORI_GAMESCOPE_INTEGRATION` from the active `session.conf`.
+pub fn read_gamescope_integration() -> bool {
+    read_gamescope_integration_from(&session_config_path())
+}
+
+/// Atomically set or clear `IRORI_GAMESCOPE_INTEGRATION=1` in `path`,
+/// preserving `IRORI_SESSION_OUTPUT` and all other keys already present.
+pub fn write_gamescope_integration_to(path: &Path, enabled: bool) -> Result<()> {
+    let mut entries = std::fs::read_to_string(path)
+        .ok()
+        .map(|s| parse_session_conf(&s))
+        .unwrap_or_default();
+    if enabled {
+        entries.insert(GAMESCOPE_INTEGRATION_KEY.to_string(), "1".to_string());
+    } else {
+        entries.remove(GAMESCOPE_INTEGRATION_KEY);
+    }
+    let body = format_session_conf(&entries);
+    json_store::write_bytes(path, body.as_bytes())
+}
+
+/// Atomically update `IRORI_GAMESCOPE_INTEGRATION` in the active `session.conf`.
+pub fn write_gamescope_integration(enabled: bool) -> Result<()> {
+    write_gamescope_integration_to(&session_config_path(), enabled)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +190,26 @@ mod tests {
         assert!(write_session_output_to(&path, Some("DP 1")).is_err());
         assert!(is_valid_output_name("HDMI-A-1"));
         assert!(is_valid_output_name("DP-2"));
+    }
+
+    #[test]
+    fn gamescope_integration_round_trip_preserves_session_output_and_other_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.conf");
+        assert!(!read_gamescope_integration_from(&path));
+
+        write_session_output_to(&path, Some("HDMI-A-1")).unwrap();
+        write_gamescope_integration_to(&path, true).unwrap();
+        assert!(read_gamescope_integration_from(&path));
+        assert_eq!(read_session_output_from(&path).as_deref(), Some("HDMI-A-1"));
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("IRORI_GAMESCOPE_INTEGRATION=1"));
+        assert!(raw.contains("IRORI_SESSION_OUTPUT=HDMI-A-1"));
+
+        write_gamescope_integration_to(&path, false).unwrap();
+        assert!(!read_gamescope_integration_from(&path));
+        assert_eq!(read_session_output_from(&path).as_deref(), Some("HDMI-A-1"));
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("IRORI_GAMESCOPE_INTEGRATION"));
     }
 }

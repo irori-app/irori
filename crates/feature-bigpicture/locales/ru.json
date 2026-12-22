@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Лимит FPS Gamescope",
+  "bigpicture.overlay.drawer.gs_scaling": "Масштабирование Gamescope",
+  "bigpicture.overlay.drawer.gs_sharpness": "Резкость Gamescope",
+  "bigpicture.overlay.drawer.gs_tearing": "Разрешить разрыв кадров",
+  "bigpicture.overlay.drawer.gs_integration": "Интеграция оверлея Gamescope",
+  "bigpicture.overlay.drawer.pause_on_sleep": "Приостанавливать офлайн-игру при сне"
 }

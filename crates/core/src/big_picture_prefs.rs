@@ -35,6 +35,11 @@ pub struct BigPicturePrefs {
     /// or device name on Windows/macOS; `None` = follow primary/auto).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred_display: Option<String>,
+    /// Opt-in: pause offline single-player games with `SIGSTOP` when Linux
+    /// suspends and resume with `SIGCONT` on wake (`pauseGameOnSleep`, default
+    /// `false`; never freezes online or anti-cheat games).
+    #[serde(default)]
+    pub pause_game_on_sleep: bool,
 }
 
 impl Default for BigPicturePrefs {
@@ -50,6 +55,7 @@ impl Default for BigPicturePrefs {
             startup_intro: StartupIntroMode::VoiceAndChime,
             launch_splash: LaunchSplashLayout::Centred,
             preferred_display: None,
+            pause_game_on_sleep: false,
         }
     }
 }
@@ -195,7 +201,7 @@ mod tests {
         assert!(prefs.pause_playtime_when_minimized);
 
         let custom: BigPicturePrefs = serde_json::from_str(
-            r#"{"muteBackgroundGame":false,"backgroundFpsCap":15,"pausePlaytimeWhenMinimized":false,"startupIntro":"chime_only","preferredDisplay":"DP-1"}"#,
+            r#"{"muteBackgroundGame":false,"backgroundFpsCap":15,"pausePlaytimeWhenMinimized":false,"startupIntro":"chime_only","preferredDisplay":"DP-1","pauseGameOnSleep":true}"#,
         )
         .unwrap();
         assert!(!custom.mute_background_game);
@@ -203,6 +209,7 @@ mod tests {
         assert!(!custom.pause_playtime_when_minimized);
         assert_eq!(custom.startup_intro, StartupIntroMode::ChimeOnly);
         assert_eq!(custom.preferred_display.as_deref(), Some("DP-1"));
+        assert!(custom.pause_game_on_sleep);
 
         let fallback: BigPicturePrefs =
             serde_json::from_str(r#"{"startupIntro":"future_mode"}"#).unwrap();
