@@ -198,10 +198,15 @@ fn build(
     let icon = render_icon(mode)?;
     let builder = TrayIconBuilder::new()
         .with_tooltip("Irori")
-        .with_icon(icon)
         .with_menu(Box::new(menu));
     #[cfg(target_os = "macos")]
-    let builder = builder.with_icon_as_template(mode == TrayIconMode::Silhouette);
+    let builder = if mode == TrayIconMode::Silhouette {
+        builder.with_icon_templated(icon)
+    } else {
+        builder.with_icon(icon)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.with_icon(icon);
     let tray = builder.build()?;
     ICON.with(|slot| *slot.borrow_mut() = Some(tray));
     Ok(handle)
@@ -232,7 +237,11 @@ pub fn set_icon(mode: TrayIconMode) {
     ICON.with(|slot| {
         if let Some(tray) = slot.borrow().as_ref() {
             #[cfg(target_os = "macos")]
-            let res = tray.set_icon_with_as_template(Some(icon), mode == TrayIconMode::Silhouette);
+            let res = if mode == TrayIconMode::Silhouette {
+                tray.set_icon_templated(Some(icon))
+            } else {
+                tray.set_icon(Some(icon))
+            };
             #[cfg(not(target_os = "macos"))]
             let res = tray.set_icon(Some(icon));
             if let Err(e) = res {
