@@ -478,6 +478,42 @@ class PullRequestRules(unittest.TestCase):
         self.assertIn("de.json still contains key(s) removed from en.json: game.obsolete", joined)
         self.assertIn("fr.json has mismatched '{placeholder}' tokens vs en.json for key(s): game.added", joined)
 
+    def test_check_i18n_catalog_parity_rejects_english_prose_stubs_in_non_latin_locales(self):
+        base_en = {}
+        head_en = {
+            "game.tip": "Select bundled installers found inside the game folder.",
+            "game.brand": "Steam Linux Runtime",
+            "game.env": "PROTON_ENABLE_NVAPI=1 MANGOHUD=1",
+            "game.regex_placeholder": r"^emu-.*win64\.zip$",
+            "game.path.placeholder": "~/.var/app/<app-id>",
+        }
+        catalogs = {"en": head_en}
+        for code in LOCALE_CODES:
+            if code == "en":
+                continue
+            catalogs[code] = {
+                "game.tip": f"[{code}] translated tip",
+                "game.brand": "Steam Linux Runtime",
+                "game.env": "PROTON_ENABLE_NVAPI=1 MANGOHUD=1",
+                "game.regex_placeholder": r"^emu-.*win64\.zip$",
+                "game.path.placeholder": "~/.var/app/<app-id>",
+            }
+        # Legitimate brand and env-var strings may match English verbatim in non-Latin locales.
+        self.assertEqual(
+            check_i18n_catalog_parity("crates/feature-game/locales", base_en, catalogs),
+            [],
+        )
+
+        # Copying English prose verbatim into ja and ru must fail.
+        broken = {code: dict(cat) for code, cat in catalogs.items()}
+        broken["ja"]["game.tip"] = head_en["game.tip"]
+        broken["ru"]["game.tip"] = head_en["game.tip"]
+        problems = check_i18n_catalog_parity("crates/feature-game/locales", base_en, broken)
+        joined = "\n".join(problems)
+        self.assertIn("ja.json copies English prose verbatim for touched key(s): game.tip", joined)
+        self.assertIn("ru.json copies English prose verbatim for touched key(s): game.tip", joined)
+        self.assertEqual(len(problems), 2)
+
     def test_git_i18n_parity_problems_with_real_git_commits(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

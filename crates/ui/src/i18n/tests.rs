@@ -98,6 +98,34 @@ fn own_catalogs_parse_and_match_english() {
     }
 }
 
+#[test]
+fn all_shipped_catalogs_have_full_key_parity() {
+    for ns in [
+        "ui.",
+        "shell.",
+        "library.",
+        "game.",
+        "settings.",
+        "manage.",
+        "bigpicture.",
+    ] {
+        let scoped = WORKSPACE_CATALOGS.scoped(ns);
+        for lang in LANGUAGES {
+            if lang.code == "en" {
+                continue;
+            }
+            let missing = missing_keys(scoped, lang.code);
+            let sample: Vec<&str> = missing.iter().take(10).map(String::as_str).collect();
+            assert!(
+                missing.is_empty(),
+                "{ns} catalog for '{}' is missing {} key(s): {sample:?}",
+                lang.code,
+                missing.len(),
+            );
+        }
+    }
+}
+
 // Uses its own state: switching the global language would race with
 // every test that compares translated text.
 #[test]

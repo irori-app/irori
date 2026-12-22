@@ -1751,7 +1751,7 @@
   "settings.hud.rtss.stage.verifying": "Verificando SHA-256…",
   "settings.hud.rtss.status_ready": "Pronto",
   "settings.hud.rtss.stealth_help": "Evita injeção direta de API quando o anti-cheat bloqueia overlays.",
-  "settings.hud.rtss.stealth_label": "Stealth mode",
+  "settings.hud.rtss.stealth_label": "Modo furtivo",
   "settings.hud.rtss.system_path_auto": "Detectar automaticamente",
   "settings.hud.rtss.system_path_label": "Pasta do RTSS",
   "settings.hud.rtss.system_path_not_found": "Não detectado",
