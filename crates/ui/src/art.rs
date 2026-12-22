@@ -36,7 +36,7 @@ pub use cache::{
     GRID_IMAGE_BUDGET_BYTES, LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
 pub use cover::prefetch_cover;
-pub(crate) use notify::{NOTIFICATION_FIT_SIZE, notification_thumb};
+pub(crate) use notify::notification_thumb;
 pub use physical::{
     physical_art_for_game, physical_art_img, validate_and_trim_cutout,
     validate_manual_physical_source,

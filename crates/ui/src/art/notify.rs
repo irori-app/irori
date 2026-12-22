@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use gpui_kit::{App, Task};
-pub(crate) use irori_services::art_cache::paths::NOTIFICATION_FIT_SIZE;
 
 use super::acquire_download;
 use super::scheduler::{ArtPriority, ArtScheduler, JobKey};
