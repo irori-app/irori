@@ -138,6 +138,9 @@ impl CategoriesDialog {
         };
         let (f, t_name) = (from.clone(), to.clone());
         userdata(cx, move |u| u.rename_category(&f, &t_name));
+        crate::views::saved_views(cx).update(cx, |m, cx| {
+            m.update(|v| v.rename_manual_sidebar_pin(&from, &to), cx);
+        });
         if let Some(filters) = active_filters(cx) {
             filters.update(cx, |m, cx| m.update(|f| f.rename_category(&from, &to), cx));
         }
@@ -151,6 +154,10 @@ impl CategoriesDialog {
             CategoryRef::Manual(name) => {
                 let n = name.clone();
                 userdata(cx, move |u| u.delete_category(&n));
+                let tab_key = crate::views::TabKey::ManualCollection(name.clone());
+                crate::views::saved_views(cx).update(cx, |m, cx| {
+                    m.update(|v| v.forget_tab(&tab_key), cx);
+                });
                 if let Some(f) = filters {
                     f.update(cx, |m, cx| m.update(|f| f.forget_category(&name), cx));
                 }
@@ -158,6 +165,10 @@ impl CategoriesDialog {
             CategoryRef::Smart(id) => {
                 let smart_id = id.clone();
                 userdata(cx, move |u| u.delete_smart_category(&smart_id));
+                let tab_key = crate::views::TabKey::Collection(id.clone());
+                crate::views::saved_views(cx).update(cx, |m, cx| {
+                    m.update(|v| v.forget_tab(&tab_key), cx);
+                });
                 if let Some(f) = filters {
                     f.update(cx, |m, cx| m.update(|f| f.forget_smart(&id), cx));
                 }
@@ -179,7 +190,8 @@ impl CategoriesDialog {
         entry: &CategoryEntry,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let (pin_cat, del_cat) = (entry.category.clone(), entry.category.clone());
+        let (pin_cat, del_cat, was_pinned) =
+            (entry.category.clone(), entry.category.clone(), entry.pinned);
         let music_btn =
             super::media_picker::category_music_button(&entry.name, entry.category.clone(), cx);
         let edit = match &entry.category {
@@ -226,7 +238,7 @@ impl CategoriesDialog {
                     } else {
                         t("library.categories.pin")
                     },
-                    move |_, _, cx| Self::set_look(&pin_cat, |l| l.pinned = !l.pinned, cx),
+                    move |_, _, cx| crate::set_category_pinned(&pin_cat, !was_pinned, cx),
                 )
                 .with_toggled(entry.pinned),
             )

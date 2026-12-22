@@ -306,6 +306,11 @@ pub struct SavedViews {
     /// Built-in preset tabs pinned to the sidebar, in user-pinned order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned_presets: Vec<TabKey>,
+    /// Custom display order of pinned sidebar entries (presets, smart
+    /// collections, and manual collections mixed together). Empty falls back
+    /// to `pinned_presets` followed by pinned categories.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_sidebar_order: Vec<TabKey>,
 }
 
 impl SavedViews {
@@ -532,11 +537,13 @@ impl SavedViews {
                 return false;
             }
             self.pinned_presets.push(key.clone());
+            self.append_sidebar_pin(key);
             true
         } else {
             let before = self.pinned_presets.len();
             self.pinned_presets.retain(|k| k != key);
-            self.pinned_presets.len() != before
+            let removed_order = self.remove_sidebar_pin(key);
+            self.pinned_presets.len() != before || removed_order
         }
     }
 
@@ -593,6 +600,7 @@ impl SavedViews {
     /// deleted tab.
     pub fn forget_tab(&mut self, key: &TabKey) {
         self.tab_order.retain(|k| k != key);
+        self.pinned_sidebar_order.retain(|k| k != key);
         self.hidden_tabs.remove(key);
         self.tab_prefs.remove(&key.storage_key());
         if self.active_tab.as_ref() == Some(key) {
@@ -732,6 +740,7 @@ pub fn apply_view(id: u64, cx: &mut App) {
 }
 
 mod manual_tabs;
+mod sidebar_order;
 pub use manual_tabs::all_collection_tabs;
 
 #[cfg(test)]

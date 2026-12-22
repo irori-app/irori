@@ -157,6 +157,14 @@ impl UserDataService {
         });
     }
 
+    /// Move pinned game `from` to `to`'s slot in the sidebar pinned games list,
+    /// matching across store copies.
+    pub fn move_pinned_game(&self, from: &GameId, to: &GameId) {
+        let from_keys = self.keys_with_copies(std::slice::from_ref(from));
+        let to_keys = self.keys_with_copies(std::slice::from_ref(to));
+        self.update_if(None, |d| d.move_pinned_game(&from_keys, &to_keys));
+    }
+
     /// Mark or unmark several games as favourites in one change.
     pub fn set_favourites(&self, ids: &[GameId], on: bool) {
         let keys = self.keys_with_copies(ids);

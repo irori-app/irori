@@ -11,7 +11,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, px,
     rems,
 };
@@ -158,9 +158,76 @@ fn hide_recent_in_sidebar(cx: &mut App) {
     .detach();
 }
 
+/// Floating drag preview while reordering pinned games inside the sidebar.
+#[derive(Clone)]
+struct DraggedPinnedGame {
+    id: GameId,
+    title: SharedString,
+    cover_url: Option<String>,
+    images: Entity<LruImageCache>,
+    cursor_offset: Point<Pixels>,
+}
+
+impl Render for DraggedPinnedGame {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let thumb_width = irori_ui::components::physical_width(rems(1.5), window);
+        let thumb = self
+            .cover_url
+            .as_deref()
+            .and_then(|url| art_img(url, thumb_width, false, cx));
+        let has_thumb = thumb.is_some();
+        let theme = cx.theme();
+        let primary = theme.primary;
+        div().child(
+            h_flex()
+                .debug_selector(|| "dragged-pinned-game-pill".into())
+                .relative()
+                .left(self.cursor_offset.x + px(12.))
+                .top(self.cursor_offset.y - px(12.))
+                .gap_2()
+                .pl_1p5()
+                .pr_3()
+                .py_1()
+                .rounded_full()
+                .bg(theme.popover.opacity(0.94))
+                .text_color(theme.popover_foreground)
+                .border_1()
+                .border_color(primary.opacity(0.65))
+                .shadow_md()
+                .text_xs()
+                .font_semibold()
+                .items_center()
+                .child(
+                    div()
+                        .w(rems(1.15))
+                        .h(rems(1.45))
+                        .flex_shrink_0()
+                        .rounded(rems(0.28))
+                        .overflow_hidden()
+                        .bg(theme.secondary)
+                        .when_some(thumb, |d, img| {
+                            d.child(
+                                img.image_cache(&self.images)
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover),
+                            )
+                        })
+                        .when(!has_thumb, |d| {
+                            d.flex()
+                                .items_center()
+                                .justify_center()
+                                .child(Icon::new(IconName::Gamepad2).xsmall().text_color(primary))
+                        }),
+                )
+                .child(div().max_w(rems(14.)).truncate().child(self.title.clone())),
+        )
+    }
+}
+
 #[derive(Clone, Copy)]
 struct RowStyle {
     collapsed: bool,
+    can_reorder_pinned: bool,
     thumb_width: u32,
     viewer_mode: bool,
     palette: SidebarPalette,
@@ -282,15 +349,17 @@ impl RecentGames {
                         .bg(c.primary),
                 )
             });
+        let can_reorder = entry.pinned && style.can_reorder_pinned;
         h_flex()
             .id(ElementId::Name(entry.row_id.clone()))
             .debug_selector(move || selector.to_string())
             .group(group_name.clone())
             .keyboard_focusable(cx)
             .h(rems(if collapsed { 3.6 } else { 2.85 }))
+            .border_1()
             .when_else(
                 collapsed,
-                |d| d.justify_center().px_0().border_1(),
+                |d| d.justify_center().px_0(),
                 |d| d.px_2().gap_2p5(),
             )
             .rounded(rems(0.72))
@@ -299,12 +368,45 @@ impl RecentGames {
             .text_color(if active { active_fg } else { fg })
             .when(active, |d| {
                 d.bg(active_bg)
-                    .when(collapsed, |d| d.border_color(c.primary.opacity(0.45)))
+                    .border_color(if collapsed {
+                        c.primary.opacity(0.45)
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
                     .font_semibold()
             })
             .when(!active, |d| {
-                d.when(collapsed, |d| d.border_color(gpui_kit::transparent_black()))
+                d.border_color(gpui_kit::transparent_black())
                     .hover(move |s| s.bg(hover_bg).text_color(active_fg))
+            })
+            .when(can_reorder, |d| {
+                let dragged = DraggedPinnedGame {
+                    id: (*entry.id).clone(),
+                    title: SharedString::from(game.title.clone()),
+                    cover_url: game.cover_art().map(str::to_owned),
+                    images: self.images.clone(),
+                    cursor_offset: Point::default(),
+                };
+                let can_drop_id = Arc::clone(&entry.id);
+                let drop_target_id = Arc::clone(&entry.id);
+                d.on_drag(dragged, |d, cursor_offset, _, cx| {
+                    let mut preview = d.clone();
+                    preview.cursor_offset = cursor_offset;
+                    cx.new(|_| preview)
+                })
+                .can_drop(move |value, _, _| {
+                    value
+                        .downcast_ref::<DraggedPinnedGame>()
+                        .is_some_and(|dragged| dragged.id != *can_drop_id)
+                })
+                .drag_over::<DraggedPinnedGame>(move |style, _, _, cx| {
+                    style
+                        .bg(cx.theme().drop_target)
+                        .border_color(c.primary.opacity(0.65))
+                })
+                .on_drop(move |dragged: &DraggedPinnedGame, _, cx| {
+                    irori_library::move_pinned_game(&dragged.id, &drop_target_id, cx);
+                })
             })
             .child(cover)
             .when(!collapsed, |d| {
@@ -362,6 +464,7 @@ impl Render for RecentGames {
         let palette = SidebarPalette::new(cx);
         let style = RowStyle {
             collapsed,
+            can_reorder_pinned: self.cached.iter().filter(|r| r.pinned).count() > 1,
             thumb_width: irori_ui::components::physical_width(
                 rems(if collapsed { 2.75 } else { 2.25 }),
                 window,
