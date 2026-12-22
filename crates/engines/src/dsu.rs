@@ -98,13 +98,7 @@ fn write_text_atomic(path: &Path, body: &str) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))
 }
 
-fn update_ini_file(path: &Path, section: &str, pairs: &[(&str, String)]) -> Result<()> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
-    let updated = set_ini(&existing, section, pairs);
-    write_text_atomic(path, &updated)
-}
-
-/// Extract an existing INI value for `(section, key)` (case-sensitive key, trimmed).
+/// Extract an existing INI value for `(section, key)` (ASCII case-insensitive key, trimmed).
 fn read_ini_value(ini: &str, target_section: &str, target_key: &str) -> Option<String> {
     let mut in_section = false;
     for raw_line in ini.lines() {
@@ -118,7 +112,7 @@ fn read_ini_value(ini: &str, target_section: &str, target_key: &str) -> Option<S
         }
         if in_section
             && let Some((k, v)) = line.split_once('=')
-            && k.trim() == target_key
+            && k.trim().eq_ignore_ascii_case(target_key)
         {
             return Some(v.trim().to_owned());
         }
@@ -148,6 +142,56 @@ pub fn update_dolphin_dsu_ini(existing: &str, port: u16) -> String {
     )
 }
 
+/// Update Azahar's Qt `QSettings` `qt-config.ini` `[Controls]` section to point
+/// the active input profile at Irori's loopback DSU server and select the
+/// `cemuhookudp` motion provider.
+///
+/// Azahar stores input profiles in a 1-based `QSettings` array (`profiles\size`,
+/// `profiles\1\...`, `profiles\2\...`) indexed by 0-based `profile` (or `0`
+/// when `profile\default = true`). When no profiles exist yet (`profiles\size`
+/// absent or `0`), Azahar migrates top-level `[Controls]` keys into profile 0
+/// on first launch.
+pub fn update_azahar_qt_config(existing: &str, port: u16) -> String {
+    let port_str = port.to_string();
+    let profile_count = read_ini_value(existing, "Controls", "profiles\\size")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    let prefix = if profile_count > 0 {
+        let profile_uses_default = read_ini_value(existing, "Controls", "profile\\default")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let active_zero_based = if profile_uses_default {
+            0
+        } else {
+            read_ini_value(existing, "Controls", "profile")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0)
+                .min(profile_count - 1)
+        };
+        format!("profiles\\{}\\", active_zero_based + 1)
+    } else {
+        String::new()
+    };
+
+    let addr_default = format!("{prefix}udp_input_address\\default");
+    let addr = format!("{prefix}udp_input_address");
+    let port_default = format!("{prefix}udp_input_port\\default");
+    let port_key = format!("{prefix}udp_input_port");
+    let motion_default = format!("{prefix}motion_device\\default");
+    let motion = format!("{prefix}motion_device");
+    set_ini(
+        existing,
+        "Controls",
+        &[
+            (addr_default.as_str(), "false".to_owned()),
+            (addr.as_str(), DSU_HOST.to_owned()),
+            (port_default.as_str(), "false".to_owned()),
+            (port_key.as_str(), port_str),
+            (motion_default.as_str(), "false".to_owned()),
+            (motion.as_str(), "engine:cemuhookudp".to_owned()),
+        ],
+    )
+}
+
 /// Configure one supported emulator installation for Irori's loopback DSU server.
 pub fn configure_engine(
     engine: &str,
@@ -156,7 +200,6 @@ pub fn configure_engine(
     roots: &Roots,
 ) -> Result<Option<DsuConfigOutcome>> {
     let port = clamp_dsu_port(port);
-    let port_str = port.to_string();
     match engine {
         "dolphin" => {
             let path = dolphin_dsu_ini(install, roots);
@@ -170,16 +213,9 @@ pub fn configure_engine(
         }
         "azahar" => {
             let path = azahar_qt_config(install, roots);
-            update_ini_file(
-                &path,
-                "Controls",
-                &[
-                    ("udp_input_address\\default", "false".to_owned()),
-                    ("udp_input_address", DSU_HOST.to_owned()),
-                    ("udp_input_port\\default", "false".to_owned()),
-                    ("udp_input_port", port_str),
-                ],
-            )?;
+            let existing = std::fs::read_to_string(&path).unwrap_or_default();
+            let updated = update_azahar_qt_config(&existing, port);
+            write_text_atomic(&path, &updated)?;
             Ok(Some(DsuConfigOutcome {
                 engine: "Azahar".to_owned(),
                 path,
@@ -254,7 +290,20 @@ mod tests {
         std::fs::create_dir_all(azahar_path.parent().unwrap()).unwrap();
         std::fs::write(
             &azahar_path,
-            "[Controls]\nprofile = 2\nudp_input_address\\default = true\nudp_input_port\\default = true\n",
+            concat!(
+                "[Controls]\n",
+                "profile\\default=false\n",
+                "profile=2\n",
+                "profiles\\size=3\n",
+                "profiles\\1\\udp_input_port\\default=true\n",
+                "profiles\\1\\udp_input_port=26760\n",
+                "profiles\\3\\udp_input_address\\default=true\n",
+                "profiles\\3\\udp_input_address=127.0.0.1\n",
+                "profiles\\3\\udp_input_port\\default=true\n",
+                "profiles\\3\\udp_input_port=26760\n",
+                "profiles\\3\\motion_device\\default=true\n",
+                "profiles\\3\\motion_device=\"engine:motion_emu,update_period:100,sensitivity:0.01,tilt_clamp:90.0\"\n",
+            ),
         )
         .unwrap();
 
@@ -284,11 +333,24 @@ mod tests {
         );
 
         let azahar_txt = std::fs::read_to_string(&azahar_path).unwrap();
-        assert!(azahar_txt.contains("profile = 2"));
-        assert!(azahar_txt.contains("udp_input_address\\default = false"));
-        assert!(azahar_txt.contains("udp_input_address = 127.0.0.1"));
-        assert!(azahar_txt.contains("udp_input_port\\default = false"));
-        assert!(azahar_txt.contains("udp_input_port = 26765"));
+        assert!(azahar_txt.contains("profile=2"));
+        assert!(azahar_txt.contains("profiles\\size=3"));
+        // Unselected profile 1 stays untouched.
+        assert!(azahar_txt.contains("profiles\\1\\udp_input_port=26760"));
+        // Active profile 2 (1-based index 3) is updated in place without duplicating keys.
+        assert_eq!(
+            azahar_txt.matches("profiles\\3\\udp_input_port =").count(),
+            1
+        );
+        assert!(azahar_txt.contains("profiles\\3\\udp_input_address\\default = false"));
+        assert!(azahar_txt.contains("profiles\\3\\udp_input_address = 127.0.0.1"));
+        assert!(azahar_txt.contains("profiles\\3\\udp_input_port\\default = false"));
+        assert!(azahar_txt.contains("profiles\\3\\udp_input_port = 26765"));
+        assert!(azahar_txt.contains("profiles\\3\\motion_device\\default = false"));
+        assert!(azahar_txt.contains("profiles\\3\\motion_device = engine:cemuhookudp"));
+        // Must not pollute [Controls] with ignored top-level keys when profiles\size >= 1.
+        assert!(!azahar_txt.contains("\nudp_input_address"));
+        assert!(!azahar_txt.contains("\nudp_input_port"));
         assert!(!azahar_txt.contains("enable_udp_controller"));
 
         // Emulators without flat global DSU config files must not receive unsupported keys.
@@ -306,5 +368,36 @@ mod tests {
                 .join("rpcs3/pad_profiles/irori_dsu.yml")
                 .exists()
         );
+    }
+
+    #[test]
+    fn azahar_config_respects_default_profile_flag_clamping_and_fresh_configs() {
+        // When `profile\default = true`, Azahar ignores `profile` and uses index 0 (`profiles\1`).
+        let with_default_flag = concat!(
+            "[Controls]\n",
+            "profile\\default = true\n",
+            "profile = 2\n",
+            "profiles\\size = 3\n",
+        );
+        let updated_default = update_azahar_qt_config(with_default_flag, 26765);
+        assert!(updated_default.contains("profiles\\1\\udp_input_port = 26765"));
+        assert!(updated_default.contains("profiles\\1\\motion_device = engine:cemuhookudp"));
+        assert!(!updated_default.contains("profiles\\3\\"));
+
+        // Out-of-range profile index clamps to `profiles\size`.
+        let out_of_range = "[Controls]\nprofile = 9\nprofiles\\size = 2\n";
+        let updated_clamped = update_azahar_qt_config(out_of_range, 26766);
+        assert!(updated_clamped.contains("profiles\\2\\udp_input_port = 26766"));
+        assert!(updated_clamped.contains("profiles\\2\\motion_device = engine:cemuhookudp"));
+
+        // Fresh/empty config without `profiles\size` writes top-level keys migrated on first boot.
+        let fresh = update_azahar_qt_config("", 26767);
+        assert!(fresh.contains("[Controls]"));
+        assert!(fresh.contains("udp_input_address\\default = false"));
+        assert!(fresh.contains("udp_input_address = 127.0.0.1"));
+        assert!(fresh.contains("udp_input_port\\default = false"));
+        assert!(fresh.contains("udp_input_port = 26767"));
+        assert!(fresh.contains("motion_device\\default = false"));
+        assert!(fresh.contains("motion_device = engine:cemuhookudp"));
     }
 }
