@@ -165,6 +165,7 @@ fn trims_untouched_retired_builtins_once() {
         tab_prefs: BTreeMap::new(),
         active_tab: None,
         pinned_presets: Vec::new(),
+        pinned_sidebar_order: Vec::new(),
     };
     let mut raw = serde_json::to_value(&old).unwrap();
     raw.as_object_mut().unwrap().remove("trimmed");

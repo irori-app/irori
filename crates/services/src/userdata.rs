@@ -253,6 +253,26 @@ impl UserData {
         }
     }
 
+    /// Move the pinned game matching `from_keys` to the slot of the pinned game
+    /// matching `to_keys`. Returns `true` when the order changed.
+    pub fn move_pinned_game(&mut self, from_keys: &[String], to_keys: &[String]) -> bool {
+        if from_keys.iter().any(|k| to_keys.contains(k)) {
+            return false;
+        }
+        let Some(from_ix) = self.pinned_games.iter().position(|k| from_keys.contains(k)) else {
+            return false;
+        };
+        let Some(to_ix) = self.pinned_games.iter().position(|k| to_keys.contains(k)) else {
+            return false;
+        };
+        if from_ix == to_ix {
+            return false;
+        }
+        let moved = self.pinned_games.remove(from_ix);
+        self.pinned_games.insert(to_ix, moved);
+        true
+    }
+
     /// Move what the user keeps about the game `from` to the game `to`, for
     /// one game that now has another library entry (a ROM played as a PC
     /// game): favourite, hidden, recents, categories, playtime, title and

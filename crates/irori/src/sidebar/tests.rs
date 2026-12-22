@@ -116,6 +116,7 @@ fn reset_sidebar_test_state(backend: &irori_services::Backend, cx: &mut TestAppC
             m.update(
                 |v| {
                     v.pinned_presets.clear();
+                    v.pinned_sidebar_order.clear();
                     v.tab_order.clear();
                     v.hidden_tabs.clear();
                     v.active_tab = None;
@@ -764,4 +765,286 @@ fn dragged_game_pill_tracks_cursor_and_drops_onto_manual_tab_with_continue_row(
                 .is_some_and(|set| set.contains(&game_key))
         },
     );
+}
+
+#[gpui_kit::test]
+fn dragging_pinned_sidebar_items_reorders_presets_and_collections_in_both_modes(
+    cx: &mut TestAppContext,
+) {
+    let _tour_lock = title_bar_tests::lock_tour_test();
+    let (backend, store) = title_bar_tests::start(cx);
+    reset_sidebar_test_state(&backend, cx);
+    let _ = title_bar_tests::add_titled_game(cx, &backend, &store, "Reorder Pin Game");
+
+    backend.userdata.create_category("Alpha Pin");
+    backend.userdata.set_category_look(
+        &CategoryRef::Manual("Alpha Pin".into()),
+        CategoryLook {
+            pinned: true,
+            ..Default::default()
+        },
+    );
+    let mut smart = SmartCategory::new(
+        "Beta Smart",
+        Match::All,
+        vec![Rule::Installed { installed: true }],
+        vec![],
+    );
+    smart.look = CategoryLook {
+        pinned: true,
+        ..Default::default()
+    };
+    let smart_id = backend
+        .userdata
+        .save_smart_category(Some("reorder-smart-beta"), smart);
+
+    cx.update(|cx| {
+        irori_library::init(cx);
+        irori_library::set_sidebar_pinned(&irori_library::SidebarPin::Installed, true, cx);
+        irori_library::set_sidebar_pinned(&irori_library::SidebarPin::Favorites, true, cx);
+        let user = backend.userdata.snapshot();
+        let lib = models(cx).library.clone();
+        lib.update(cx, |m, cx| {
+            m.user = user;
+            cx.notify();
+        });
+    });
+
+    let (handle, harness) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1440.), px(720.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| {
+                    let saved_views = cx.new(SavedViewsNav::new);
+                    let recent = cx.new(RecentGames::new);
+                    cx.new(|_| SidebarHarness {
+                        collapsed: false,
+                        saved_views,
+                        recent,
+                        library: None,
+                    })
+                },
+            )
+        })
+        .expect("pin reorder harness opens");
+
+    let redraw = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw");
+    };
+    redraw(cx);
+
+    let smart_sel: &'static str =
+        Box::leak(format!("pinned-smart-category:{smart_id}").into_boxed_str());
+    let drag_between = |from_sel: &'static str, to_sel: &'static str, cx: &mut TestAppContext| {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let from = vcx
+            .debug_bounds(from_sel)
+            .unwrap_or_else(|| panic!("source {from_sel} visible"));
+        let to = vcx
+            .debug_bounds(to_sel)
+            .unwrap_or_else(|| panic!("target {to_sel} visible"));
+        let start = from.center();
+        let end = to.center();
+        let mods = gpui_kit::Modifiers::default();
+        vcx.simulate_mouse_down(start, MouseButton::Left, mods);
+        vcx.simulate_mouse_move(
+            gpui_kit::point(start.x, start.y - px(10.)),
+            Some(MouseButton::Left),
+            mods,
+        );
+        vcx.simulate_mouse_move(end, Some(MouseButton::Left), mods);
+        vcx.simulate_mouse_up(end, MouseButton::Left, mods);
+        vcx.run_until_parked();
+    };
+    let y_of = |sel: &'static str, cx: &mut TestAppContext| {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.debug_bounds(sel)
+            .unwrap_or_else(|| panic!("{sel} visible"))
+            .origin
+            .y
+    };
+
+    // Default order: Installed < Favorites < Alpha Pin < Beta Smart.
+    assert!(y_of("pinned-preset:installed", cx) < y_of("pinned-preset:favorites", cx));
+    assert!(y_of("pinned-preset:favorites", cx) < y_of("pinned-category:Alpha Pin", cx));
+    assert!(y_of("pinned-category:Alpha Pin", cx) < y_of(smart_sel, cx));
+
+    // Drag Beta Smart onto Installed in expanded mode -> Beta Smart moves to the top.
+    drag_between(smart_sel, "pinned-preset:installed", cx);
+    redraw(cx);
+    assert!(
+        y_of(smart_sel, cx) < y_of("pinned-preset:installed", cx),
+        "dragging smart collection onto Installed should place it first"
+    );
+
+    // Collapse the sidebar and drag Alpha Pin onto Beta Smart -> Alpha Pin moves to the top.
+    cx.update(|cx| {
+        harness.update(cx, |h, cx| {
+            h.collapsed = true;
+            cx.notify();
+        });
+    });
+    redraw(cx);
+    drag_between("pinned-category:Alpha Pin", smart_sel, cx);
+    redraw(cx);
+    assert!(
+        y_of("pinned-category:Alpha Pin", cx) < y_of(smart_sel, cx),
+        "dragging manual collection to top in collapsed mode should update order"
+    );
+}
+
+#[gpui_kit::test]
+fn dragging_pinned_games_in_sidebar_reorders_them_and_ignores_recent_rows(cx: &mut TestAppContext) {
+    let _tour_lock = title_bar_tests::lock_tour_test();
+    let (backend, store) = title_bar_tests::start(cx);
+    reset_sidebar_test_state(&backend, cx);
+    let game_a = title_bar_tests::add_titled_game(cx, &backend, &store, "Pinned Alpha");
+    let game_b = title_bar_tests::add_titled_game(cx, &backend, &store, "Pinned Beta");
+    let game_c = title_bar_tests::add_titled_game(cx, &backend, &store, "Pinned Gamma");
+    let game_d = title_bar_tests::add_titled_game(cx, &backend, &store, "Recent Delta");
+    let (ka, kb, kc, kd) = (game_a.key(), game_b.key(), game_c.key(), game_d.key());
+
+    backend.settings.update_app(|s| {
+        s.ui.sidebar_recent_games = true;
+    });
+    backend.userdata.update(None, |u| {
+        u.pinned_games = vec![ka.clone(), kb.clone(), kc.clone()];
+        u.recent = vec![kd.clone()];
+    });
+
+    let sync_user = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let user = backend.userdata.snapshot();
+            let lib = models(cx).library.clone();
+            lib.update(cx, |m, cx| {
+                m.user = user;
+                cx.notify();
+            });
+        });
+    };
+    sync_user(cx);
+
+    let (handle, harness) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1440.), px(720.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| {
+                    let saved_views = cx.new(SavedViewsNav::new);
+                    let recent = cx.new(RecentGames::new);
+                    cx.new(|_| SidebarHarness {
+                        collapsed: false,
+                        saved_views,
+                        recent,
+                        library: None,
+                    })
+                },
+            )
+        })
+        .expect("pinned games reorder harness opens");
+
+    let redraw = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw");
+    };
+    redraw(cx);
+
+    let sel_a: &'static str = Box::leak(format!("recent:{ka}").into_boxed_str());
+    let sel_b: &'static str = Box::leak(format!("recent:{kb}").into_boxed_str());
+    let sel_c: &'static str = Box::leak(format!("recent:{kc}").into_boxed_str());
+    let sel_d: &'static str = Box::leak(format!("recent:{kd}").into_boxed_str());
+
+    let drag_between = |from_sel: &'static str, to_sel: &'static str, cx: &mut TestAppContext| {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let from = vcx
+            .debug_bounds(from_sel)
+            .unwrap_or_else(|| panic!("source {from_sel} visible"));
+        let to = vcx
+            .debug_bounds(to_sel)
+            .unwrap_or_else(|| panic!("target {to_sel} visible"));
+        let start = from.center();
+        let end = to.center();
+        let mods = gpui_kit::Modifiers::default();
+        vcx.simulate_mouse_down(start, MouseButton::Left, mods);
+        vcx.simulate_mouse_move(
+            gpui_kit::point(start.x, start.y - px(10.)),
+            Some(MouseButton::Left),
+            mods,
+        );
+        vcx.simulate_mouse_move(end, Some(MouseButton::Left), mods);
+        vcx.simulate_mouse_up(end, MouseButton::Left, mods);
+        vcx.run_until_parked();
+    };
+    let y_of = |sel: &'static str, cx: &mut TestAppContext| {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.debug_bounds(sel)
+            .unwrap_or_else(|| panic!("{sel} visible"))
+            .origin
+            .y
+    };
+
+    assert!(y_of(sel_a, cx) < y_of(sel_b, cx));
+    assert!(y_of(sel_b, cx) < y_of(sel_c, cx));
+    assert!(y_of(sel_c, cx) < y_of(sel_d, cx));
+
+    // Drag Pin C onto Pin A in expanded mode -> [C, A, B].
+    drag_between(sel_c, sel_a, cx);
+    wait_until(
+        Instant::now() + Duration::from_secs(5),
+        "dragging Pin C onto Pin A should persist [C, A, B]",
+        || backend.userdata.snapshot().pinned_games == vec![kc.clone(), ka.clone(), kb.clone()],
+    );
+    sync_user(cx);
+    redraw(cx);
+    assert!(y_of(sel_c, cx) < y_of(sel_a, cx));
+    assert!(y_of(sel_a, cx) < y_of(sel_b, cx));
+
+    // Dragging Pin C onto unpinned Recent D must be ignored.
+    drag_between(sel_c, sel_d, cx);
+    cx.run_until_parked();
+    assert_eq!(
+        backend.userdata.snapshot().pinned_games,
+        vec![kc.clone(), ka.clone(), kb.clone()]
+    );
+
+    // Collapse the sidebar and drag Pin B onto Pin C -> [B, C, A].
+    cx.update(|cx| {
+        harness.update(cx, |h, cx| {
+            h.collapsed = true;
+            cx.notify();
+        });
+    });
+    redraw(cx);
+    drag_between(sel_b, sel_c, cx);
+    wait_until(
+        Instant::now() + Duration::from_secs(5),
+        "dragging Pin B onto Pin C in collapsed mode should persist [B, C, A]",
+        || backend.userdata.snapshot().pinned_games == vec![kb.clone(), kc.clone(), ka.clone()],
+    );
+    sync_user(cx);
+    redraw(cx);
+    assert!(y_of(sel_b, cx) < y_of(sel_c, cx));
+    assert!(y_of(sel_c, cx) < y_of(sel_a, cx));
 }

@@ -80,8 +80,8 @@ pub use random::{
 pub use sidebar_pins::{
     DraggedGame, PinnedSidebarEntry, SidebarPin, add_game_to_pin, any_sidebar_pin_active,
     can_add_game_to_pin, can_pin_game, can_pin_sidebar, is_sidebar_pin_active, is_sidebar_pinned,
-    pinned_sidebar_entries, pinned_sidebar_menu, set_game_pinned, set_sidebar_pinned,
-    show_sidebar_pin,
+    move_pinned_game, move_sidebar_pin, pinned_sidebar_entries, pinned_sidebar_menu,
+    set_game_pinned, set_sidebar_pinned, show_sidebar_pin,
 };
 pub use stats::StatsView;
 pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
@@ -389,7 +389,7 @@ pub fn can_pin_category(category: &irori_services::CategoryRef, cx: &App) -> boo
     user.category_name(category).is_some() && !user.category_look(category).pinned
 }
 
-pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool, cx: &App) {
+pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool, cx: &mut App) {
     let mut look = irori_ui::models(cx)
         .library
         .read(cx)
@@ -399,6 +399,19 @@ pub fn set_category_pinned(category: &irori_services::CategoryRef, pinned: bool,
         return;
     }
     look.pinned = pinned;
+    let tab_key = SidebarPin::Category(category.clone()).to_tab_key();
+    views::saved_views(cx).update(cx, |m, cx| {
+        m.update(
+            |v| {
+                if pinned {
+                    v.append_sidebar_pin(&tab_key);
+                } else {
+                    v.remove_sidebar_pin(&tab_key);
+                }
+            },
+            cx,
+        );
+    });
     let (category, b) = (category.clone(), irori_ui::backend(cx));
     irori_ui::state::run_infallible(cx, async move {
         b.userdata.set_category_look(&category, look);

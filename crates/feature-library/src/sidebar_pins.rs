@@ -2,6 +2,8 @@
 //! `Favorites`, `Emulated`, `Recently added`) and user collections (smart and
 //! manual).
 
+use std::collections::HashMap;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
@@ -52,6 +54,18 @@ impl SidebarPin {
         }
     }
 
+    pub(crate) fn to_tab_key(&self) -> TabKey {
+        match self {
+            Self::All => TabKey::All,
+            Self::Installed => TabKey::Installed,
+            Self::Favorites => TabKey::Favorites,
+            Self::Emulated => TabKey::Emulated,
+            Self::RecentlyAdded => TabKey::RecentlyAdded,
+            Self::Category(CategoryRef::Smart(id)) => TabKey::Collection(id.clone()),
+            Self::Category(CategoryRef::Manual(name)) => TabKey::ManualCollection(name.clone()),
+        }
+    }
+
     pub(crate) fn preset_tab(&self) -> Option<(TabKey, PresetChip)> {
         match self {
             Self::All => Some((TabKey::All, PresetChip::All)),
@@ -74,9 +88,17 @@ pub struct PinnedSidebarEntry {
     pub colour: Option<String>,
 }
 
+fn pinned_category_tabs(cx: &App) -> Vec<TabKey> {
+    crate::category_list(cx)
+        .into_iter()
+        .filter(|e| e.pinned)
+        .map(|e| SidebarPin::Category(e.category).to_tab_key())
+        .collect()
+}
+
 /// Every pinned library preset and collection in sidebar display order.
 pub fn pinned_sidebar_entries(cx: &mut App) -> Vec<PinnedSidebarEntry> {
-    let mut entries = Vec::new();
+    let mut entries_by_key = HashMap::new();
     let pinned_presets = views::saved_views(cx)
         .read(cx)
         .views()
@@ -93,30 +115,58 @@ pub fn pinned_sidebar_entries(cx: &mut App) -> Vec<PinnedSidebarEntry> {
                 SidebarPin::Emulated => IconName::Joystick,
                 _ => preset.icon(),
             };
-            entries.push(PinnedSidebarEntry {
-                pin,
-                id: SharedString::from(format!("pinned-preset:{}", tab.storage_key())),
-                name: preset.label(),
-                icon,
-                colour: None,
-            });
+            entries_by_key.insert(
+                tab.clone(),
+                PinnedSidebarEntry {
+                    pin,
+                    id: SharedString::from(format!("pinned-preset:{}", tab.storage_key())),
+                    name: preset.label(),
+                    icon,
+                    colour: None,
+                },
+            );
         }
     }
+    let mut pinned_cat_tabs = Vec::new();
     for entry in crate::category_list(cx).into_iter().filter(|e| e.pinned) {
         let id: SharedString = match &entry.category {
             CategoryRef::Manual(name) => format!("pinned-category:{name}").into(),
             CategoryRef::Smart(id) => format!("pinned-smart-category:{id}").into(),
         };
         let icon = irori_ui::categories::icon_for(&entry.category, entry.icon.as_deref());
-        entries.push(PinnedSidebarEntry {
-            pin: SidebarPin::Category(entry.category),
-            id,
-            name: SharedString::from(entry.name),
-            icon,
-            colour: entry.colour,
-        });
+        let pin = SidebarPin::Category(entry.category);
+        let tab_key = pin.to_tab_key();
+        pinned_cat_tabs.push(tab_key.clone());
+        entries_by_key.insert(
+            tab_key,
+            PinnedSidebarEntry {
+                pin,
+                id,
+                name: SharedString::from(entry.name),
+                icon,
+                colour: entry.colour,
+            },
+        );
     }
-    entries
+    let ordered_keys = views::saved_views(cx)
+        .read(cx)
+        .views()
+        .resolved_sidebar_pins(&pinned_cat_tabs);
+    ordered_keys
+        .into_iter()
+        .filter_map(|key| entries_by_key.remove(&key))
+        .collect()
+}
+
+/// Move pinned sidebar entry `from` to `to`'s slot in the unified sidebar order
+/// (mixing presets, smart collections, and manual collections).
+pub fn move_sidebar_pin(from: &SidebarPin, to: &SidebarPin, cx: &mut App) {
+    let from_key = from.to_tab_key();
+    let to_key = to.to_tab_key();
+    let cat_tabs = pinned_category_tabs(cx);
+    views::saved_views(cx).update(cx, |m, cx| {
+        m.update(|v| v.move_sidebar_pin(&from_key, &to_key, &cat_tabs), cx);
+    });
 }
 
 /// Whether `pin` is currently pinned to the sidebar.
@@ -462,6 +512,15 @@ pub fn set_game_pinned(id: &GameId, pinned: bool, cx: &App) {
     let (id, backend) = (id.clone(), irori_ui::backend(cx));
     irori_ui::state::run_infallible(cx, async move {
         backend.userdata.set_game_pinned(&id, pinned);
+    })
+    .detach();
+}
+
+/// Move pinned game `from` to `to`'s slot in the sidebar's pinned games list.
+pub fn move_pinned_game(from: &GameId, to: &GameId, cx: &App) {
+    let (from, to, backend) = (from.clone(), to.clone(), irori_ui::backend(cx));
+    irori_ui::state::run_infallible(cx, async move {
+        backend.userdata.move_pinned_game(&from, &to);
     })
     .detach();
 }

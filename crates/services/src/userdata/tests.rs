@@ -161,6 +161,58 @@ fn pinned_games_follow_carry_over_and_deduplicate() {
 }
 
 #[test]
+fn move_pinned_game_reorders_and_preserves_interleaved_entries() {
+    let mut d = UserData {
+        pinned_games: vec![
+            "gog:a".into(),
+            "gog:hidden".into(),
+            "gog:b".into(),
+            "gog:c".into(),
+        ],
+        ..Default::default()
+    };
+    assert!(d.move_pinned_game(&["gog:a".into()], &["gog:c".into()]));
+    assert_eq!(
+        d.pinned_games,
+        vec![
+            "gog:hidden".to_string(),
+            "gog:b".to_string(),
+            "gog:c".to_string(),
+            "gog:a".to_string(),
+        ]
+    );
+    assert!(d.move_pinned_game(&["gog:a".into()], &["gog:b".into()]));
+    assert_eq!(
+        d.pinned_games,
+        vec![
+            "gog:hidden".to_string(),
+            "gog:a".to_string(),
+            "gog:b".to_string(),
+            "gog:c".to_string(),
+        ]
+    );
+    // Moving onto self, overlapping store copies, or an unpinned game is a no-op.
+    assert!(!d.move_pinned_game(&["gog:a".into()], &["gog:a".into()]));
+    assert!(!d.move_pinned_game(
+        &["gog:a".into(), "steam:10".into()],
+        &["steam:10".into(), "gog:b".into()],
+    ));
+    assert!(!d.move_pinned_game(&["gog:missing".into()], &["gog:b".into()]));
+    assert!(!d.move_pinned_game(&["gog:a".into()], &["gog:missing".into()]));
+    // Reorder matches store copies when the pinned entry uses a secondary copy key.
+    assert!(d.move_pinned_game(&["steam:99".into(), "gog:c".into()], &["gog:a".into()],));
+    assert_eq!(
+        d.pinned_games,
+        vec![
+            "gog:hidden".to_string(),
+            "gog:c".to_string(),
+            "gog:a".to_string(),
+            "gog:b".to_string(),
+        ]
+    );
+}
+
+#[test]
 fn restoring_a_capture_undoes_bulk_edits_exactly() {
     let a = GameId::new(Runner::Gog, "a");
     let b = GameId::new(Runner::Gog, "b");
