@@ -128,48 +128,7 @@ impl Palette {
                 b.push(item, target);
             }
         }
-        // Main sidebar destinations; Settings sections come from `settings::rows`.
-        for (label, icon, route) in [
-            ("shell.nav.library", I::LibraryBig, Route::Library),
-            ("shell.nav.downloads", I::Download, Route::Downloads),
-            ("shell.nav.stores", I::Store, Route::Stores),
-            ("shell.nav.stats", I::ChartColumn, Route::Stats),
-            (
-                "shell.nav.settings",
-                I::Settings,
-                Route::Settings("general".into()),
-            ),
-            ("shell.nav.big_picture", I::Gamepad2, Route::BigPicture),
-        ] {
-            let mut keywords = vec![t_args("shell.palette.go_to", &[("place", &t(label))])];
-            if route == Route::Downloads {
-                keywords.extend(kw("shell.nav.updates"));
-            } else if route == Route::Stores {
-                keywords.push(
-                    "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals".into(),
-                );
-            }
-            b.push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords(keywords)
-                    .icon(icon)
-                    .kind(EntryKind::Page)
-                    .show_when_empty(true),
-                P::Route(route),
-            );
-        }
-        b.push(
-            cmd(
-                "shell.palette.year_in_review",
-                "shell.palette.year_in_review_keywords",
-                I::Sparkles,
-            )
-            .keywords(kw("shell.nav.stats"))
-            .kind(EntryKind::Page),
-            P::Route(Route::YearInReview(None)),
-        );
+        push_nav_destinations(&mut b);
         b.win(
             "shell.palette.toggle_sidebar",
             "shell.palette.toggle_sidebar_keywords",
@@ -426,4 +385,55 @@ impl Palette {
         );
         b.items
     }
+}
+
+fn push_nav_destinations(b: &mut CmdList<'_>) {
+    use IconName as I;
+    use PaletteTarget as P;
+
+    // Main sidebar destinations; Settings sections come from `settings::rows`.
+    let nav_destinations = [
+        ("shell.nav.library", I::LibraryBig, Route::Library),
+        ("shell.nav.downloads", I::Download, Route::Downloads),
+        ("shell.nav.stores", I::Store, Route::Stores),
+        #[cfg(feature = "feature-stats")]
+        ("shell.nav.stats", I::ChartColumn, Route::Stats),
+        (
+            "shell.nav.settings",
+            I::Settings,
+            Route::Settings("general".into()),
+        ),
+        ("shell.nav.big_picture", I::Gamepad2, Route::BigPicture),
+    ];
+    for (label, icon, route) in nav_destinations {
+        let mut keywords = vec![t_args("shell.palette.go_to", &[("place", &t(label))])];
+        if route == Route::Downloads {
+            keywords.extend(kw("shell.nav.updates"));
+        } else if route == Route::Stores {
+            keywords.push(
+                "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals".into(),
+            );
+        }
+        b.push(
+            Entry::new()
+                .label(t(label))
+                .english_label(english(label))
+                .keywords(keywords)
+                .icon(icon)
+                .kind(EntryKind::Page)
+                .show_when_empty(true),
+            P::Route(route),
+        );
+    }
+    #[cfg(feature = "feature-stats")]
+    b.push(
+        cmd(
+            "shell.palette.year_in_review",
+            "shell.palette.year_in_review_keywords",
+            I::Sparkles,
+        )
+        .keywords(kw("shell.nav.stats"))
+        .kind(EntryKind::Page),
+        P::Route(Route::YearInReview(None)),
+    );
 }

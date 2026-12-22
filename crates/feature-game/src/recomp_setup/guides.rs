@@ -118,7 +118,7 @@ impl Render for FirstRunDialog {
                     .icon(IconName::Copy)
                     .on_click(move |_, w, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
-                        notify_success(w, cx, t("game.recomp.first_run.copied"));
+                        notify_success(t("game.recomp.first_run.copied"), w, cx);
                     });
             surface(cx)
                 .p_3()

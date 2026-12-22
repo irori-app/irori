@@ -12,6 +12,19 @@ use gpui_kit::{
 };
 use irori_ui::Route;
 
+#[cfg(not(feature = "feature-stats"))]
+struct UnavailableFeatureView {
+    icon: gpui_kit::assets::IconName,
+    title_key: &'static str,
+}
+
+#[cfg(not(feature = "feature-stats"))]
+impl gpui_kit::Render for UnavailableFeatureView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+        irori_ui::components::EmptyState::new(self.icon, irori_ui::i18n::t(self.title_key))
+    }
+}
+
 #[derive(Default)]
 pub struct Pages {
     current: Option<(Route, AnyView)>,
@@ -351,13 +364,35 @@ impl Pages {
                 page.into()
             }
             // Rebuilt on each visit so the numbers are fresh.
-            Route::Stats => cx
-                .new(|cx| irori_library::StatsView::new(window, cx))
-                .into(),
-            Route::YearInReview(year) => {
-                let year = *year;
-                cx.new(|cx| irori_library::YearReviewView::new(year, window, cx))
+            Route::Stats => {
+                #[cfg(feature = "feature-stats")]
+                {
+                    cx.new(|cx| irori_stats::StatsView::new(window, cx)).into()
+                }
+                #[cfg(not(feature = "feature-stats"))]
+                {
+                    cx.new(|_| UnavailableFeatureView {
+                        icon: gpui_kit::assets::IconName::ChartColumn,
+                        title_key: "shell.nav.stats",
+                    })
                     .into()
+                }
+            }
+            Route::YearInReview(year) => {
+                let _year = *year;
+                #[cfg(feature = "feature-stats")]
+                {
+                    cx.new(|cx| irori_stats::YearReviewView::new(_year, window, cx))
+                        .into()
+                }
+                #[cfg(not(feature = "feature-stats"))]
+                {
+                    cx.new(|_| UnavailableFeatureView {
+                        icon: gpui_kit::assets::IconName::Sparkles,
+                        title_key: "shell.palette.year_in_review",
+                    })
+                    .into()
+                }
             }
             Route::Onboarding => cx
                 .new(|cx| irori_manage::OnboardingView::new(window, cx))
@@ -483,6 +518,8 @@ mod tests {
             irori_manage::init(cx);
             irori_settings::init(cx);
             irori_library::init(cx);
+            #[cfg(feature = "feature-stats")]
+            irori_stats::init();
         });
 
         let (handle, harness) = cx

@@ -4,13 +4,12 @@
 use gpui_kit::component::select::{SelectItem, SelectState};
 use gpui_kit::component::{IndexPath, WindowExt as _};
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Entity, IntoElement as _, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div, rems,
+    App, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Render,
+    SharedString, Window, rems,
 };
 use irori_core::GameId;
 use irori_ui::backend;
 use irori_ui::components::{MatchSaveFn, ModalShellSpec, open_modal_shell};
-use irori_ui::theme::UiColors;
 
 /// One option: a stable value and its display title.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,20 +102,6 @@ pub(crate) fn open_entity_sheet<V: Render + 'static>(
             .size(rems(width_rems))
             .child(view.clone())
     });
-}
-
-pub(crate) fn muted_sm(text: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .text_sm()
-        .text_color(UiColors::of(cx).muted)
-        .child(text.into())
-}
-
-pub(crate) fn muted_xs(text: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .text_xs()
-        .text_color(UiColors::of(cx).muted)
-        .child(text.into())
 }
 
 pub(crate) fn match_save_fn<F>(id: GameId, save: F) -> MatchSaveFn

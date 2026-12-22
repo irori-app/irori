@@ -226,9 +226,9 @@ impl RedmodPanel {
                 match result {
                     Ok(()) => {
                         this.dirty = false;
-                        notify_success(window, cx, t("game.redmod.saved"));
+                        notify_success(t("game.redmod.saved"), window, cx);
                     }
-                    Err(e) => notify_error(window, cx, t("game.redmod.save_failed"), &e),
+                    Err(e) => notify_error(t("game.redmod.save_failed"), &e, window, cx),
                 }
                 cx.notify();
             });

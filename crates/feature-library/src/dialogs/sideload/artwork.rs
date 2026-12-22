@@ -122,7 +122,12 @@ impl SideloadDialog {
                     cx,
                 );
             }
-            Err(e) => crate::notify_error(t("library.sideload.fetch_art_failed"), &e, window, cx),
+            Err(e) => irori_ui::toast::notify_error(
+                t("library.sideload.fetch_art_failed"),
+                &e,
+                window,
+                cx,
+            ),
         }
         cx.notify();
     }

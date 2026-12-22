@@ -243,6 +243,7 @@ impl AppShell {
                 Route::Stores,
                 stores_dot,
             ),
+            #[cfg(feature = "feature-stats")]
             (
                 "nav-stats",
                 t("shell.nav.stats"),
@@ -392,7 +393,16 @@ impl Render for AppShell {
             .map(|el| on_nav_action::<GoLibrary>(el, Route::Library, cx))
             .map(|el| on_nav_action::<GoDownloads>(el, Route::Downloads, cx))
             .map(|el| on_nav_action::<GoStores>(el, Route::Stores, cx))
-            .map(|el| on_nav_action::<GoStats>(el, Route::Stats, cx))
+            .map(|el| {
+                #[cfg(feature = "feature-stats")]
+                {
+                    on_nav_action::<GoStats>(el, Route::Stats, cx)
+                }
+                #[cfg(not(feature = "feature-stats"))]
+                {
+                    el
+                }
+            })
             .map(|el| on_nav_action::<GoWine>(el, Route::WineManager, cx))
             .map(|el| on_nav_action::<GoEmulators>(el, Route::Emulators, cx))
             .map(|el| on_nav_action::<GoSettings>(el, Route::Settings("general".into()), cx))

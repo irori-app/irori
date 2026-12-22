@@ -17,7 +17,7 @@ use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
 
-use crate::widgets::{CAPSULE_RADIUS, info_tip_icon, neutral_pill_tag};
+use crate::widgets::{CAPSULE_RADIUS, neutral_pill_tag};
 
 use super::super::calibrate::RumbleSide;
 use super::super::stage::OverlaySpec;
@@ -303,7 +303,7 @@ impl ButtonMapPanel {
                     .into_any_element(),
             )
         } else if row_id == "confirm" {
-            Some(info_tip_icon(
+            Some(irori_ui::tooltip::info_tip(
                 row_id,
                 t("settings.controller_map.job.confirm_tip"),
                 cx,

@@ -38,6 +38,7 @@ pub(super) fn shortcut(target: &PaletteTarget) -> Option<(Box<dyn Action>, Optio
         P::Route(Route::Library) => shell(Box::new(GoLibrary)),
         P::Route(Route::Downloads) => shell(Box::new(GoDownloads)),
         P::Route(Route::Stores) => shell(Box::new(GoStores)),
+        #[cfg(feature = "feature-stats")]
         P::Route(Route::Stats) => shell(Box::new(GoStats)),
         P::Route(Route::WineManager) => shell(Box::new(GoWine)),
         P::Route(Route::Emulators) => shell(Box::new(GoEmulators)),

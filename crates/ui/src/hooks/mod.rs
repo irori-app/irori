@@ -1,0 +1,146 @@
+//! Application-level operations that need crates the UI layer does not depend
+//! on (the concrete store crates, or another feature). The shell installs them
+//! at startup; feature crates call them.
+
+use gpui_kit::{App, Global};
+
+mod dialogs;
+mod imports;
+mod media;
+#[cfg(test)]
+mod tests;
+mod types;
+mod views;
+
+pub use dialogs::{
+    add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, install_game,
+    open_add_emulated_game, open_aurelia_login, open_diagnostics, open_emulation_setup,
+    open_getting_started, open_nexus_window, open_steam_library_hint, play_game, prepare_game,
+    resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
+};
+pub use imports::{
+    apply_steam_launch, bottles_detected, faugus_detected, heroic_detected, import_from_bottles,
+    import_from_faugus, import_from_heroic, import_from_lutris, import_from_playnite,
+    import_steam_collections, lutris_detected, romm_configured, steam_launch_state, sync_romm,
+};
+pub use media::{download_media_for_game, open_scrape_dialog};
+pub use types::{
+    CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,
+    NexusWindowEvent, RommSyncSummary, SteamCollectionsImportSummary, SteamLaunchState,
+    SteamLibraryHint, WebViewPointerCmd, WebViewPointerSink,
+};
+pub use views::{
+    downloads_view, emulators_view, found_sources, game_panel, game_settings, game_setup,
+    global_settings_view, open_emulated_library, open_library_look, open_library_with_status,
+    open_mod_store, open_steam_store, open_store_page, set_wine_manager_tab, stats_view,
+    stores_view, wine_manager_view,
+};
+
+use types::{
+    AddEmulatedGameFn, ApplySteamLaunchFn, BeforeLaunchFn, EmulatedLibraryFn, GameFn, GamePanelFn,
+    GameSettingsFn, GameViewFn, GamesFn, ImportFn, LutrisFn, OpenFn, OpenLibraryWithStatusFn,
+    OpenNexusWindowFn, PathFn, ResolveLaunchErrorFn, RommConfiguredFn, SectionViewFn,
+    SteamCollectionsImportFn, SteamLaunchStateFn, StorePageFn, SyncRommFn, UnlocksFn, ViewFn,
+    ViewTabFn,
+};
+
+#[derive(Clone, Default)]
+pub struct Hooks {
+    pub import_from_heroic: Option<ImportFn>,
+    /// Open the "Set up emulation" guide.
+    pub open_emulation_setup: Option<OpenFn>,
+    /// Start the LaunchBox database download (`irori_library::download_launchbox`).
+    pub download_launchbox: Option<OpenFn>,
+    /// Navigate to the Library screen with the Look popover already open.
+    pub open_library_look: Option<OpenFn>,
+    /// Open the "Getting started" checklist modal.
+    pub open_getting_started: Option<OpenFn>,
+    pub import_from_lutris: Option<LutrisFn>,
+    pub import_from_bottles: Option<LutrisFn>,
+    pub import_from_faugus: Option<LutrisFn>,
+    pub import_from_playnite: Option<LutrisFn>,
+    /// Make a view of one game for the library's Focus view and drawer.
+    pub game_panel: Option<GamePanelFn>,
+    /// Make the settings of one game for a screen that shows them in place (Big Picture).
+    pub game_settings: Option<GameSettingsFn>,
+    /// Show a page of a store's website (opens in the default browser).
+    pub open_store_page: Option<StorePageFn>,
+    pub steam_library_hint: Option<SteamLibraryHint>,
+    /// Show achievement unlocks over a running game; returns false when unavailable.
+    pub show_unlocks: Option<UnlocksFn>,
+    /// Ask to uninstall a game.
+    pub uninstall: Option<GameFn>,
+    /// Make the Setup card of one game for its page.
+    pub game_setup: Option<GameViewFn>,
+    /// Make what the empty library shows: game sources found on this computer.
+    pub found_sources: Option<ViewFn>,
+    /// Make the Wine & Proton manager view shown inside Settings.
+    pub wine_manager_view: Option<ViewFn>,
+    /// Switch the active tab of the embedded Wine & Proton manager view.
+    pub set_wine_manager_tab: Option<ViewTabFn>,
+    /// Make the Emulators view shown inside Settings.
+    pub emulators_view: Option<ViewFn>,
+    /// Embedded desktop parity panels hosted inside Big Picture fullscreen.
+    pub downloads_view: Option<ViewFn>,
+    pub stores_view: Option<ViewFn>,
+    pub stats_view: Option<ViewFn>,
+    pub global_settings_view: Option<SectionViewFn>,
+    /// Play one game (its copy) as the game page does: saves conflicts and
+    /// missing files answered there (the game feature).
+    pub play: Option<GameFn>,
+    /// Intercept a launch before spawning (for example, a one-time first-run
+    /// setup guide for a `self`-managed recompilation port).
+    pub before_launch: Option<BeforeLaunchFn>,
+    /// Handle store-specific typed launch errors (for example, Recomp BYOD
+    /// ROM setup or executable picker modals) across every launch screen.
+    pub resolve_launch_error: Option<ResolveLaunchErrorFn>,
+    /// Install one game (its copy): the install sheet, or the store's own
+    /// client for games Irori doesn't install (the game feature).
+    pub install: Option<GameFn>,
+    /// Open the unified Diagnostics sheet for one game (the game feature).
+    pub open_diagnostics: Option<GameFn>,
+    /// Run first-launch/prefix preparation for an installed Windows game.
+    pub prepare_game: Option<GameFn>,
+    /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
+    pub open_mod_store: Option<GameFn>,
+    pub download_media_for_game: Option<GameFn>,
+    pub open_scrape_dialog: Option<GamesFn>,
+    /// Open Irori's in-app `irori-sign-in --store` Nexus Mods companion window
+    /// (with download & `nxm://` interception and controller virtual pointer IPC).
+    pub open_nexus_window: Option<OpenNexusWindowFn>,
+    /// Navigate directly to `Stores > Steam` (for example from a Windows-only
+    /// Steam game's macOS bottle setup CTA).
+    pub open_steam_store: Option<OpenFn>,
+    /// Open the Aurelia QR login dialog directly (lives in `irori-manage`,
+    /// which `irori-game` and `irori-ui` do not depend on).
+    pub open_aurelia_login: Option<OpenFn>,
+    /// Open the "Add game" dialog pre-filled for a local file or folder
+    /// (lives in the library feature, which the manage feature doesn't depend on).
+    pub add_to_library: Option<PathFn>,
+    /// Navigate to the Library screen on the `Emulated` tab, optionally
+    /// narrowed to one console/system id.
+    pub open_emulated_library: Option<EmulatedLibraryFn>,
+    /// Navigate to the Library screen filtered to a single play status.
+    pub open_library_with_status: Option<OpenLibraryWithStatusFn>,
+    /// Open the "Add game" dialog directly on the `Emulator` tab with
+    /// `system_id` pre-selected.
+    pub open_add_emulated_game: Option<AddEmulatedGameFn>,
+    /// Whether RomM is enabled and connected. Reads memory only.
+    pub romm_configured: Option<RommConfiguredFn>,
+    /// Trigger an on-demand RomM library sync.
+    pub sync_romm: Option<SyncRommFn>,
+    /// Inspect a Steam app's `LaunchOptions` in `localconfig.vdf`.
+    pub steam_launch_state: Option<SteamLaunchStateFn>,
+    /// Apply `LaunchOptions` to a Steam app in `localconfig.vdf`, optionally
+    /// closing Steam first and relaunching it silently (`-silent`).
+    pub apply_steam_launch: Option<ApplySteamLaunchFn>,
+    /// Import Steam favourites and manual collections from Steam's local data
+    /// or client library into Irori.
+    pub import_steam_collections: Option<SteamCollectionsImportFn>,
+}
+
+impl Global for Hooks {}
+
+pub fn install(hooks: Hooks, cx: &mut App) {
+    cx.set_global(hooks);
+}

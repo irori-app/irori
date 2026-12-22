@@ -511,7 +511,7 @@ impl LibraryView {
                         Notification::success(t_args(key, &[("count", &count.to_string())])),
                         cx,
                     ),
-                    Err(e) => crate::notify_error(t(failed_key), &e, window, cx),
+                    Err(e) => irori_ui::toast::notify_error(t(failed_key), &e, window, cx),
                 }
                 this.selection.end();
                 cx.notify();

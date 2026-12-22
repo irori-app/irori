@@ -42,7 +42,6 @@ use crate::controllers::{
     selected_controller_model,
 };
 use crate::graphics_mods::CapsuleBtnExt as _;
-use crate::widgets::info_tip_icon;
 
 use preview::{HoveredShortcutRow, PreviewInput};
 
@@ -244,7 +243,7 @@ impl OverlayPanel {
                         .text_color(c.muted)
                         .child(t("settings.controller_map.overview.kb_system")),
                 )
-                .child(info_tip_icon(
+                .child(irori_ui::tooltip::info_tip(
                     tip,
                     t("settings.controller_map.overview.kb_system_tip"),
                     cx,

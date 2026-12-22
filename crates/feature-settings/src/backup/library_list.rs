@@ -17,7 +17,7 @@ use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, SectionCard, inline_empty_state};
 use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::{CAPSULE_RADIUS, plain_tooltip};
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::{BackupPanel, file_name};
 
@@ -155,7 +155,7 @@ impl BackupPanel {
                                 .gap_2()
                                 .flex_wrap()
                                 .items_center()
-                                .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                                .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
                                 .child(
                                     div()
                                         .text_sm()

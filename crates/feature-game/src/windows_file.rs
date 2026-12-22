@@ -219,7 +219,7 @@ impl WindowsFilePicker {
                                 &[("file", &name), ("prefix", &label)],
                             )
                         };
-                        notify_success(window, cx, message);
+                        notify_success(message, window, cx);
                     }
                     Err(e) => {
                         let heading = if is_uri {
@@ -227,7 +227,7 @@ impl WindowsFilePicker {
                         } else {
                             t_args("game.ops.run_failed", &[("path", &name)])
                         };
-                        notify_error(window, cx, heading, &e)
+                        notify_error(heading, &e, window, cx)
                     }
                 }
                 cx.notify();

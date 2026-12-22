@@ -19,7 +19,7 @@ use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use crate::widgets::{CAPSULE_RADIUS, disclosure_row, group_panel, info_tip_icon, muted};
+use crate::widgets::{CAPSULE_RADIUS, disclosure_row, group_panel, muted};
 
 use super::{ReplayPanel, inset_bg};
 
@@ -282,7 +282,7 @@ impl ReplayPanel {
                     .text_color(cx.theme().muted_foreground)
                     .child(t("settings.replay.ways")),
             )
-            .child(info_tip_icon(
+            .child(irori_ui::tooltip::info_tip(
                 "replay-shortcut-note",
                 t("settings.replay.shortcut_screenshot_note"),
                 cx,

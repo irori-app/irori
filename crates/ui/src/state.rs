@@ -249,6 +249,18 @@ where
     }
 }
 
+/// Run a synchronous backend mutation in strict FIFO order on the backend's
+/// blocking pool, never on the GPUI thread.
+pub fn enqueue_blocking(cx: &App, f: impl FnOnce(&Backend) + Send + 'static) {
+    let b = backend(cx);
+    let worker = b.clone();
+    enqueue(cx, async move {
+        if let Err(err) = b.spawn_blocking(move || f(&worker)).await {
+            tracing::warn!("serialized blocking backend task failed: {err}");
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};

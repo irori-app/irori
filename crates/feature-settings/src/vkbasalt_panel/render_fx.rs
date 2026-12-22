@@ -22,7 +22,7 @@ use super::VkBasaltPanel;
 use crate::graphics_mods::{
     CapsuleBtnExt as _, ShaderPacksSpec, dyn_btn, dyn_id, shader_packs_disclosure, tonal_strip,
 };
-use crate::widgets::{SegmentedOption, capsule_choice, capsule_input_shell, info_tip_icon};
+use crate::widgets::{SegmentedOption, capsule_choice, capsule_input_shell};
 
 const FX_ROW_REM: f32 = 2.0;
 const MAX_VISIBLE_FX_ROWS: usize = 7;
@@ -95,7 +95,7 @@ impl VkBasaltPanel {
                             .text_color(c.muted)
                             .child(t("settings.postfx.vkbasalt.pipeline")),
                     )
-                    .child(info_tip_icon(
+                    .child(irori_ui::tooltip::info_tip(
                         "vkb-pipeline-tip",
                         t("settings.postfx.vkbasalt.pipeline_help"),
                         cx,
@@ -300,7 +300,7 @@ impl VkBasaltPanel {
                             .font_semibold()
                             .child(t("settings.postfx.vkbasalt.fx_custom_title")),
                     )
-                    .child(info_tip_icon(
+                    .child(irori_ui::tooltip::info_tip(
                         "vkb-fx-custom-tip",
                         t("settings.postfx.vkbasalt.fx_custom_help"),
                         cx,

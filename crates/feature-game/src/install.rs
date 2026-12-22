@@ -135,13 +135,13 @@ fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) 
     }
     let Some(game) = backend(cx).game(&id) else {
         notify_error(
-            window,
-            cx,
             t("game.install.open_failed"),
             &anyhow::anyhow!(t_args(
                 "game.install.not_in_library",
                 &[("id", &id.app_name)]
             )),
+            window,
+            cx,
         );
         return;
     };

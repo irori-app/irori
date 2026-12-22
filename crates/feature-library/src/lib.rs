@@ -40,7 +40,6 @@ mod layouts;
 mod random;
 mod selection;
 mod sidebar_pins;
-mod stats;
 mod top;
 mod value_search;
 mod view;
@@ -83,8 +82,6 @@ pub use sidebar_pins::{
     move_pinned_game, move_sidebar_pin, pinned_sidebar_entries, pinned_sidebar_menu,
     set_game_pinned, set_sidebar_pinned, show_sidebar_pin,
 };
-pub use stats::StatsView;
-pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
 pub use view::LibraryView;
 pub use view::art_fetch::{find_library_artwork, find_picked_artwork};
 pub use view::details::{
@@ -532,19 +529,20 @@ pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
-pub(crate) fn notify_error(
-    title: impl Into<gpui_kit::SharedString>,
-    error: &anyhow::Error,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let title = title.into();
-    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
-        return;
+/// Navigate to the Library screen filtered to a single play status.
+pub fn open_with_status(status: irori_services::EffectiveStatus, cx: &mut App) {
+    if let Some(filters) = active_filters(cx) {
+        filters.update(cx, |m, cx| {
+            m.update(
+                |f| {
+                    f.clear_all();
+                    f.statuses = [status].into();
+                },
+                cx,
+            )
+        });
     }
-    use gpui_kit::component::WindowExt as _;
-    use gpui_kit::component::notification::Notification;
-    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
+    irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
 #[cfg(test)]

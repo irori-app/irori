@@ -36,13 +36,13 @@ pub(crate) fn open_fomod_dialog(prompt: FomodPrompt, window: &mut Window, cx: &m
     let callbacks = FomodCallbacks {
         on_installed: Rc::new(|name, window, cx| {
             notify_success(
+                t_args("game.mods.installed", &[("name", &name)]),
                 window,
                 cx,
-                t_args("game.mods.installed", &[("name", &name)]),
             );
         }),
         on_error: Rc::new(|err, window, cx| {
-            notify_error(window, cx, t("game.mods.install_failed"), &err);
+            notify_error(t("game.mods.install_failed"), &err, window, cx);
         }),
     };
     open_shared("fomod", prompt, labels, callbacks, window, cx);

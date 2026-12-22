@@ -413,7 +413,7 @@ impl InstallSheet {
                 Ok(()) => {
                     this.offline = OfflineInstallerState::Idle;
                     w.close_dialog(cx);
-                    notify_success(w, cx, t_args("game.import.done", &[("title", &title)]));
+                    notify_success(t_args("game.import.done", &[("title", &title)]), w, cx);
                 }
                 Err(e) => {
                     this.offline = OfflineInstallerState::ImportFailed {

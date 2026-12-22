@@ -414,7 +414,7 @@ impl InstallSheet {
                 this.password_busy = false;
                 match result {
                     Ok(()) => this.fetch_info(w, cx),
-                    Err(e) => notify_error(w, cx, t("game.install.password_failed"), &e),
+                    Err(e) => notify_error(t("game.install.password_failed"), &e, w, cx),
                 }
                 cx.notify();
             });

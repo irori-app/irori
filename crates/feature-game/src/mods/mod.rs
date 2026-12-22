@@ -164,7 +164,7 @@ impl ModsPanel {
         cx.spawn_in(window, async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update_in(cx, |this, w, cx| {
-                    notify_error(w, cx, failed, &e);
+                    notify_error(failed, &e, w, cx);
                     this.reload(w, cx);
                 });
             }
@@ -603,9 +603,9 @@ pub(super) fn handle_install_outcome(
                 window.close_dialog(cx);
             }
             notify_success(
+                t_args("game.mods.installed", &[("name", &name)]),
                 window,
                 cx,
-                t_args("game.mods.installed", &[("name", &name)]),
             );
         }
         Ok(InstallOutcome::Choose(prompt)) => {
@@ -616,7 +616,7 @@ pub(super) fn handle_install_outcome(
                 fomod::open_fomod_dialog(prompt, window, cx);
             }
         }
-        Err(e) => notify_error(window, cx, t("game.mods.install_failed"), &e),
+        Err(e) => notify_error(t("game.mods.install_failed"), &e, window, cx),
     }
 }
 

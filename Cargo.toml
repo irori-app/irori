@@ -62,6 +62,7 @@ irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
 irori-library = { path = "crates/feature-library" }
+irori-stats = { path = "crates/feature-stats" }
 irori-game = { path = "crates/feature-game" }
 irori-settings = { path = "crates/feature-settings" }
 irori-manage = { path = "crates/feature-manage" }

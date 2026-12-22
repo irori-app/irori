@@ -15,7 +15,7 @@ use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, group_panel, plain_tooltip};
+use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, group_panel};
 
 use super::{HexPatchesPanel, LoadState};
 
@@ -153,7 +153,7 @@ impl HexPatchesPanel {
                 cx,
             )
             .id("hex-anticheat-pill")
-            .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+            .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
         });
 
         group_panel(cx)

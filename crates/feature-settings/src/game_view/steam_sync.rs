@@ -26,7 +26,7 @@ use crate::steam_launch::SteamLaunchSaved;
 use crate::steam_launch_bar::{
     compose_for_ui_with_extras, flush_sidecars, save_to_steam_with_callback,
 };
-use crate::widgets::{CAPSULE_RADIUS, plain_tooltip};
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::{GameSection, GameSettingsView};
 
@@ -360,7 +360,9 @@ impl GameSettingsView {
                     .rounded_full()
                     .cursor_pointer()
                     .hover(move |s| s.bg(c.secondary.opacity(0.65)))
-                    .tooltip(move |window, cx| plain_tooltip(open_tip.clone(), window, cx))
+                    .tooltip(move |window, cx| {
+                        irori_ui::tooltip::plain(open_tip.clone(), window, cx)
+                    })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_steam_launch_options(window, cx);
                     }))
@@ -425,7 +427,9 @@ impl GameSettingsView {
                     .rounded_lg()
                     .cursor_pointer()
                     .hover(move |s| s.bg(c.secondary.opacity(0.65)))
-                    .tooltip(move |window, cx| plain_tooltip(open_tip.clone(), window, cx))
+                    .tooltip(move |window, cx| {
+                        irori_ui::tooltip::plain(open_tip.clone(), window, cx)
+                    })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_steam_launch_options(window, cx);
                     }))

@@ -173,7 +173,7 @@ impl NexusDialog {
             let _ = this.update_in(cx, |this, w, cx| {
                 match result {
                     Ok(()) => on_ok(this, w, cx),
-                    Err(e) => notify_error(w, cx, err_msg, &e),
+                    Err(e) => notify_error(err_msg, &e, w, cx),
                 }
                 cx.notify();
             });
@@ -199,7 +199,7 @@ impl NexusDialog {
                         this.user = Load::Ready(Some(user));
                         this.key.update(cx, |k, cx| k.set_value("", w, cx));
                     }
-                    Err(e) => notify_error(w, cx, t("game.mods.nexus_key_failed"), &e),
+                    Err(e) => notify_error(t("game.mods.nexus_key_failed"), &e, w, cx),
                 }
                 cx.notify();
             });
@@ -230,7 +230,7 @@ impl NexusDialog {
             t("game.mods.nexus_links_failed"),
             |this, w, cx| {
                 this.handler_set = true;
-                notify_success(w, cx, t("game.mods.nexus_links_set"));
+                notify_success(t("game.mods.nexus_links_set"), w, cx);
             },
             window,
             cx,

@@ -321,6 +321,7 @@ pub fn hooks() -> Hooks {
         open_aurelia_login: Some(Arc::new(irori_manage::open_aurelia_login_dialog)),
         add_to_library: Some(Arc::new(irori_library::open_sideload_dialog_for_path)),
         open_emulated_library: Some(Arc::new(irori_library::open_emulated)),
+        open_library_with_status: Some(Arc::new(irori_library::open_with_status)),
         open_add_emulated_game: Some(Arc::new(irori_library::open_add_emulated_game_dialog)),
         romm_configured: Some(Arc::new(|_| {
             #[cfg(feature = "store-emulation")]
@@ -363,9 +364,12 @@ pub fn hooks() -> Hooks {
             cx.new(|cx| irori_manage::StoresView::new_with_memory(None, w, cx))
                 .into()
         })),
+        #[cfg(feature = "feature-stats")]
         stats_view: Some(Arc::new(|w, cx| {
-            cx.new(|cx| irori_library::StatsView::new(w, cx)).into()
+            cx.new(|cx| irori_stats::StatsView::new(w, cx)).into()
         })),
+        #[cfg(not(feature = "feature-stats"))]
+        stats_view: None,
         global_settings_view: Some(Arc::new(|section, w, cx| {
             let section: gpui_kit::SharedString = section.to_string().into();
             cx.new(|cx| irori_settings::SettingsView::new_with_memory(section, None, w, cx))

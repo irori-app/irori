@@ -317,7 +317,12 @@ impl LutrisDialog {
             .spawn(cx, async move |cx| {
                 if let Err(e) = task.await {
                     let _ = cx.update(|w, cx| {
-                        crate::notify_error(t("library.lutris.done.play_failed"), &e, w, cx)
+                        irori_ui::toast::notify_error(
+                            t("library.lutris.done.play_failed"),
+                            &e,
+                            w,
+                            cx,
+                        )
                     });
                 }
             })

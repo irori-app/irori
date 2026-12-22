@@ -18,7 +18,7 @@ use irori_ui::{UiColors, backend, models};
 use super::VkBasaltPanel;
 use super::render_fx::pipeline_items;
 use crate::graphics_mods::{CapsuleBtnExt as _, hero_badges, tonal_strip};
-use crate::widgets::{SegmentedOption, capsule_choice, capsule_input_shell, info_tip_icon};
+use crate::widgets::{SegmentedOption, capsule_choice, capsule_input_shell};
 
 const STRENGTH_LEVELS: &[u8] = &[0, 20, 40, 60, 80, 100];
 
@@ -210,7 +210,7 @@ impl Render for VkBasaltPanel {
                                     .xsmall(),
                             ),
                         )
-                        .child(info_tip_icon(
+                        .child(irori_ui::tooltip::info_tip(
                             "vkb-toggle-key-tip",
                             t("settings.postfx.vkbasalt.toggle_key_help"),
                             cx,

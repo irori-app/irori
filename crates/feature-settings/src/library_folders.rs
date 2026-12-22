@@ -27,7 +27,7 @@ use irori_ui::theme::UiColors;
 use irori_ui::{backend, library_folders, models};
 
 use crate::user_actions::make_input;
-use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, plain_tooltip};
+use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell};
 
 fn shorten_home(path: &str) -> String {
     static HOME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -382,7 +382,9 @@ impl LibraryFoldersPanel {
                             .text_color(c.muted)
                             .truncate()
                             .when(has_path, |d| {
-                                d.tooltip(move |w, cx| plain_tooltip(full_path.clone(), w, cx))
+                                d.tooltip(move |w, cx| {
+                                    irori_ui::tooltip::plain(full_path.clone(), w, cx)
+                                })
                             })
                             .child(display_path),
                     )

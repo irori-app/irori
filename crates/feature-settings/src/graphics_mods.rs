@@ -29,7 +29,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{UiColors, backend};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::widgets::{ConfirmDialogSpec, group_panel, info_tip_icon, muted, open_confirm_dialog};
+use crate::widgets::{ConfirmDialogSpec, group_panel, muted, open_confirm_dialog};
 
 /// Emitted when one graphics-mod panel changes state visible to sibling panels.
 pub(crate) struct GraphicsModsChanged;
@@ -461,7 +461,7 @@ pub(crate) fn label_with_tip(
                 .when(medium, |d| d.font_medium())
                 .child(label),
         )
-        .child(info_tip_icon(tip_key, tip_text, cx))
+        .child(irori_ui::tooltip::info_tip(tip_key, tip_text, cx))
 }
 
 pub(crate) fn hero_badges(
@@ -474,7 +474,7 @@ pub(crate) fn hero_badges(
         .flex_wrap()
         .items_center()
         .gap_1p5()
-        .child(info_tip_icon(tip_key, tip_text, cx))
+        .child(irori_ui::tooltip::info_tip(tip_key, tip_text, cx))
         .children(badges)
         .into_any_element()
 }
@@ -703,7 +703,7 @@ pub(crate) fn shader_packs_disclosure<V: 'static>(
                             .text_color(c.muted)
                             .child(spec.tip_text.clone()),
                     )
-                    .child(info_tip_icon(spec.tip_key, spec.tip_text, cx))
+                    .child(irori_ui::tooltip::info_tip(spec.tip_key, spec.tip_text, cx))
                     .into_any_element(),
             );
         }

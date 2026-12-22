@@ -121,7 +121,7 @@ impl SaveSnapshotsSection {
                         )),
                         cx,
                     ),
-                    Err(e) => notify_error(window, cx, t("game.saves.snapshot_restore_failed"), &e),
+                    Err(e) => notify_error(t("game.saves.snapshot_restore_failed"), &e, window, cx),
                 }
                 this.reload(cx);
             });

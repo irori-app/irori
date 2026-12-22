@@ -397,7 +397,9 @@ impl AddFolderDialog {
                             );
                         }
                     }
-                    Err(e) => crate::notify_error(t("library.folder.title"), &e, window, cx),
+                    Err(e) => {
+                        irori_ui::toast::notify_error(t("library.folder.title"), &e, window, cx)
+                    }
                 }
                 cx.notify();
             });
@@ -645,7 +647,7 @@ fn ensure_sideload_available(window: &mut Window, cx: &mut App) -> bool {
     if crate::sideload_store(cx).is_some() {
         return true;
     }
-    crate::notify_error(
+    irori_ui::toast::notify_error(
         t("library.folder.title"),
         &anyhow::anyhow!(t("library.sideload.error.unavailable").to_string()),
         window,
@@ -703,7 +705,7 @@ fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
                 let (found_pc, found_roms, unrecognized_roms) = match found {
                     Ok(found) => found,
                     Err(e) => {
-                        crate::notify_error(t("library.folder.title"), &e, window, cx);
+                        irori_ui::toast::notify_error(t("library.folder.title"), &e, window, cx);
                         return;
                     }
                 };

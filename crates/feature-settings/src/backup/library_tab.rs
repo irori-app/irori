@@ -22,7 +22,7 @@ use irori_ui::components::{CapsuleBtn, SectionCard, SettingRow};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, legible};
 
-use crate::widgets::{SegmentedOption, capsule_choice, info_tip_icon};
+use crate::widgets::{SegmentedOption, capsule_choice};
 
 use super::saves_tab::{reset_default_btn, stepper_ctrl};
 use super::{BackupPanel, MAX_KEEP};
@@ -168,7 +168,7 @@ impl BackupPanel {
                         t("settings.backup.auto_title"),
                         cx,
                     ))
-                    .child(info_tip_icon(
+                    .child(irori_ui::tooltip::info_tip(
                         "backup-auto-desc",
                         t("settings.backup.auto_description"),
                         cx,
@@ -299,7 +299,7 @@ impl BackupPanel {
                         t("settings.backup.prefix_snap_title"),
                         cx,
                     ))
-                    .child(info_tip_icon(
+                    .child(irori_ui::tooltip::info_tip(
                         "prefix-snap-desc",
                         t("settings.backup.prefix_snap_description"),
                         cx,

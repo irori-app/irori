@@ -1,15 +1,19 @@
 //! Non-generic capsule button wrapper around `gpui_kit::component::button::Button`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, Size};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, Size,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, InteractiveElement as _, IntoElement, RenderOnce, SharedString, Window,
+    App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, RenderOnce, SharedString,
+    Styled as _, Window,
 };
 
 use super::pill::CAPSULE_RADIUS;
 use super::setting_row::RowClickFn;
+use crate::surface::hairline_strong;
 
 /// Visual emphasis variant for [`CapsuleBtn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +119,78 @@ impl RenderOnce for CapsuleBtn {
                 b.on_click(move |ev, w, cx| cb(ev, w, cx))
             })
     }
+}
+
+/// Concise [`CapsuleBtn`] builder (default `Size::Small`).
+pub fn cap_btn(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    icon: Option<IconName>,
+    label: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        icon,
+        label: Some(label),
+        on_click: Some(Box::new(on_click)),
+        ..CapsuleBtn::new(id.into(), variant)
+    }
+}
+
+/// Concise extra-small [`CapsuleBtn`] builder.
+pub fn cap_btn_xs(
+    id: impl Into<ElementId>,
+    variant: CapsuleBtnVariant,
+    icon: Option<IconName>,
+    label: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        size: Size::XSmall,
+        ..cap_btn(id, variant, icon, label, on_click)
+    }
+}
+
+/// Concise icon-only ghost [`CapsuleBtn`] with tooltip and accessibility label.
+pub fn cap_icon_btn(
+    id: impl Into<ElementId>,
+    size: Size,
+    icon: IconName,
+    tip: SharedString,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> CapsuleBtn {
+    CapsuleBtn {
+        size,
+        icon: Some(icon),
+        tooltip: Some(tip.clone()),
+        a11y_label: Some(tip),
+        on_click: Some(Box::new(on_click)),
+        ..CapsuleBtn::new(id.into(), CapsuleBtnVariant::Ghost)
+    }
+}
+
+/// Small tonal secondary capsule [`Button`] with strong hairline border (for dropdowns & actions).
+pub fn tonal_secondary_btn(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    label: SharedString,
+    bg_alpha: f32,
+    cx: &App,
+) -> Button {
+    let t = cx.theme();
+    let variant = ButtonCustomVariant::new(cx)
+        .color(t.secondary.opacity(bg_alpha))
+        .foreground(t.foreground)
+        .hover(t.secondary_hover)
+        .active(t.secondary_active);
+    Button::new(id)
+        .small()
+        .custom(variant)
+        .border_1()
+        .border_color(hairline_strong(cx))
+        .rounded_full()
+        .icon(icon)
+        .label(label)
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ use irori_ui::style::{ICON_CONTRAST, legible};
 use crate::form::ChoiceItem;
 use crate::widgets::{
     CAPSULE_RADIUS, PairedRow, SegmentedOption, capsule_choice, capsule_input_shell,
-    disclosure_row, paired_field_row, plain_tooltip,
+    disclosure_row, paired_field_row,
 };
 
 use super::{BackupPanel, MAX_SNAPSHOTS};
@@ -393,7 +393,7 @@ impl BackupPanel {
                             .min_w_0()
                             .gap_2()
                             .items_center()
-                            .tooltip(move |w, cx| plain_tooltip(cmd.clone(), w, cx))
+                            .tooltip(move |w, cx| irori_ui::tooltip::plain(cmd.clone(), w, cx))
                             .child(Icon::new(IconName::CircleCheck).small().text_color(success))
                             .child(div().text_sm().font_semibold().truncate().child(found)),
                     )

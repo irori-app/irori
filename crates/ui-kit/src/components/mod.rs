@@ -6,6 +6,7 @@ pub mod dialog_helpers;
 pub mod drag;
 pub mod empty;
 pub mod form_controls;
+pub mod layout;
 pub mod modal_shell;
 pub mod page;
 pub mod pill;
@@ -13,7 +14,9 @@ pub mod section_card;
 pub mod setting_row;
 pub mod status_card;
 
-pub use action_button::{CapsuleBtn, CapsuleBtnVariant};
+pub use action_button::{
+    CapsuleBtn, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn, tonal_secondary_btn,
+};
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
@@ -22,7 +25,13 @@ pub use dialog_helpers::{
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
 pub use form_controls::{
-    SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_rail, select_row, switch_row,
+    SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
+    segmented_track, select_row, switch_row, tonal_pill_surface,
+};
+pub use layout::{
+    GridSpec, card, card_grid, card_grid_capped, card_grid_columns, card_grid_natural_rows,
+    divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,
+    responsive_grid, row_between, scrim_overlay, title_sm, with_grid_arrows,
 };
 pub use modal_shell::{
     ConfirmModalSpec, ModalActionFn, ModalShell, clamped_modal_width, modal_title_with_icon,

@@ -1196,9 +1196,11 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
     for route in [
         Route::Downloads,
         Route::Stores,
+        #[cfg(feature = "feature-stats")]
         Route::Stats,
         Route::Settings("general".into()),
         Route::BigPicture,
+        #[cfg(feature = "feature-stats")]
         Route::YearInReview(None),
         Route::Library,
     ] {

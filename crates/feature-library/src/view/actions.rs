@@ -128,7 +128,7 @@ impl LibraryView {
                         }
                         Err(e) => {
                             this.shortcuts.remove(&id);
-                            crate::notify_error(failed, &e, window, cx);
+                            irori_ui::toast::notify_error(failed, &e, window, cx);
                         }
                     })
                     .ok();
@@ -371,7 +371,7 @@ impl LibraryView {
                     && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
                 {
                     let failed = t_args("library.error.start", &[("title", &title)]);
-                    crate::notify_error(failed, &e, window, cx);
+                    irori_ui::toast::notify_error(failed, &e, window, cx);
                 }
                 cx.notify();
             })
@@ -856,7 +856,7 @@ fn report<T: 'static>(
 ) {
     cx.spawn_in(window, async move |_, cx| {
         if let Err(e) = task.await {
-            cx.update(|window, cx| crate::notify_error(title, &e, window, cx))
+            cx.update(|window, cx| irori_ui::toast::notify_error(title, &e, window, cx))
                 .ok();
         }
     })
@@ -878,7 +878,7 @@ fn notify_result<T: 'static>(
                 gpui_kit::component::notification::Notification::success(on_ok(val)),
                 cx,
             ),
-            Err(e) => crate::notify_error(failed, &e, window, cx),
+            Err(e) => irori_ui::toast::notify_error(failed, &e, window, cx),
         })
         .ok();
     })

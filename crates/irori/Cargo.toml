@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [features]
 default = [
+    "feature-stats",
     "mimalloc",
     "store-amazon",
     "store-emulation",
@@ -27,6 +28,7 @@ default = [
     "store-xbox",
     "store-zoom",
 ]
+feature-stats = ["dep:irori-stats"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 store-amazon = ["dep:irori-amazon"]
 store-emulation = ["dep:irori-emulation"]
@@ -69,6 +71,7 @@ irori-manage.workspace = true
 irori-settings.workspace = true
 irori-bigpicture.workspace = true
 irori-library.workspace = true
+irori-stats = { workspace = true, optional = true }
 irori-game.workspace = true
 once_cell.workspace = true
 gpui-kit.workspace = true

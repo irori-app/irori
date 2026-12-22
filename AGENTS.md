@@ -56,7 +56,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    `crates/irori/src/stores.rs`.
 5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
    zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
-   `crates/feature-{library,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
+   `crates/feature-{library,stats,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
    helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay strictly
    independent and have zero `crates/store-*` or protocol deps (enforced at zero by
    `check_architecture.py` via `.github/scripts/feature_store_deps_baseline.json`); store-specific
@@ -83,8 +83,10 @@ Always-on rules:
 - Split `.rs` files before 600 to 800 lines into `<module>.rs` + `<module>/*.rs`
   (`check_agent_docs.py` enforces an 800-line ceiling on new production `.rs` files via
   `.github/scripts/large_rs_baseline.json`), keep production functions at or below 200 lines
-  (`check_architecture.py` ratchets `.github/scripts/large_fn_baseline.json`), and re-verify
-  `MI_OPTION_*` in `crates/irori/src/allocator.rs` whenever `libmimalloc-sys` changes in `Cargo.lock`.
+  (`check_architecture.py` ratchets `.github/scripts/large_fn_baseline.json`), keep new crates at or
+  below 25,000 production lines (`.github/scripts/crate_loc_baseline.json`) and ratchet
+  `crates/services` public functions downward (`.github/scripts/services_api_baseline.json`), and
+  re-verify `MI_OPTION_*` in `crates/irori/src/allocator.rs` whenever `libmimalloc-sys` changes in `Cargo.lock`.
 - Keep `//!` module overviews at every first-party crate entrypoint (`crates/*/src/{lib,main}.rs`, enforced by `check_agent_docs.py`).
 - Never hardcode user-facing strings in Rust; keep all 19 locale files synchronized when editing UI keys (`python3 .github/scripts/pr_rules.py --check-i18n`).
 - Never write em/en dashes or `- **Label:**` bold inline list headers in normative docs, skills, or READMEs (`check_agent_docs.py`).

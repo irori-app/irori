@@ -21,9 +21,7 @@ use irori_ui::{backend, models};
 use crate::controller_map::{
     btn_ic, card_box, dot, row, row_between, sync_profile_files_async, txt_xs, wrap_row,
 };
-use crate::widgets::{
-    CAPSULE_RADIUS, label_with_tooltip, neutral_pill_tag, plain_tooltip, semantic_pill_tag,
-};
+use crate::widgets::{CAPSULE_RADIUS, label_with_tooltip, neutral_pill_tag, semantic_pill_tag};
 
 #[derive(Default)]
 pub(crate) struct SelectedController {
@@ -177,7 +175,7 @@ pub(crate) fn render_connection_badge(
             .items_center()
             .justify_center()
             .child(Icon::new(icon).xsmall().text_color(tint))
-            .tooltip(move |w, cx| plain_tooltip(label.clone(), w, cx))
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(label.clone(), w, cx))
             .into_any_element(),
     )
 }
@@ -267,7 +265,7 @@ pub(crate) fn render_controller_strip(
         let tip = t("settings.controllers.steam_input_tip");
         div()
             .id(ElementId::Name(format!("{prefix}-steam-input").into()))
-            .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .child(semantic_pill_tag(
                 t("settings.controllers.steam_input_active"),
                 c.primary,
