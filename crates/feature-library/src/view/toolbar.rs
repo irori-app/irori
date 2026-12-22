@@ -79,6 +79,7 @@ impl LibraryView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.sync_ambient(filter, cx);
         let parts = self.build_narrowing_parts(filter, window, cx);
         let display = self.render_display_controls(cx);
         let divider = irori_ui::surface::hairline_color(cx);
@@ -128,6 +129,7 @@ impl LibraryView {
         let emulated_bar = self.render_emulated_systems_bar(filter, cx);
         let score_banner = self.render_score_fetch_banner(filter, cx);
         let art_banner = self.render_art_fetch_banner(cx);
+        let scrape_banner = crate::dialogs::scrape::render_scrape_banner(cx);
         v_flex()
             .w_full()
             .gap_2()
@@ -136,6 +138,7 @@ impl LibraryView {
             .children(parts.chips_row)
             .children(score_banner)
             .children(art_banner)
+            .children(scrape_banner)
             .into_any_element()
     }
 

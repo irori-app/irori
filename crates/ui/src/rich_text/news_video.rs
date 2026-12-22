@@ -388,6 +388,7 @@ impl NewsVideoPlayer {
                 width,
                 start,
                 volume: (ff.sound && !muted).then_some(DEFAULT_VOLUME),
+                ..Default::default()
             };
             match b.play_trailer(request).await {
                 Ok(trailer) => (ff, Ok((stream, trailer))),

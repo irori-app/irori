@@ -3,6 +3,104 @@
 use super::*;
 
 impl SetupGuide {
+    fn render_media_section(
+        &self,
+        games: usize,
+        c: &UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if games == 0 {
+            return None;
+        }
+        let progress = backend(cx).screenscraper_progress();
+        let auto_on = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .screenscraper
+            .auto_scrape_new_roms;
+        let connected = self
+            .ss_status
+            .as_ref()
+            .is_some_and(|s| s.configured && s.username.is_some());
+
+        let (left, right): (AnyElement, AnyElement) = if progress.active {
+            let label = if progress.paused {
+                t("manage.setup.media.paused")
+            } else {
+                let done = progress.done.to_string();
+                let total = progress.total.to_string();
+                t_args(
+                    "manage.setup.media.progress",
+                    &[("done", &done), ("total", &total)],
+                )
+            };
+            (
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(if progress.paused {
+                        Icon::new(IconName::Pause)
+                            .xsmall()
+                            .text_color(c.muted)
+                            .into_any_element()
+                    } else {
+                        Spinner::new().xsmall().into_any_element()
+                    })
+                    .child(div().text_sm().child(label))
+                    .into_any_element(),
+                btn("setup-media-stop", t("manage.setup.media.stop"))
+                    .ghost()
+                    .on_click(|_, _, cx| backend(cx).screenscraper_cancel())
+                    .into_any_element(),
+            )
+        } else {
+            let desc = if connected && auto_on {
+                t("manage.setup.media.auto_on")
+            } else {
+                t("manage.setup.media.desc")
+            };
+            let action = btn("setup-media-download", t("manage.setup.media.download"))
+                .icon(IconName::Download)
+                .disabled(self.scanning)
+                .on_click(cx.listener(|this, _, window, cx| this.download_media(window, cx)));
+            let action = if connected && auto_on {
+                action.ghost()
+            } else {
+                action.outline()
+            };
+            (
+                muted_xs(desc, cx).into_any_element(),
+                action.into_any_element(),
+            )
+        };
+
+        let row = h_flex()
+            .id("setup-media-row")
+            .gap_3()
+            .py_2()
+            .px_3()
+            .items_center()
+            .justify_between()
+            .child(div().flex_1().min_w_0().child(left))
+            .child(right)
+            .into_any_element();
+
+        Some(
+            v_flex()
+                .pt_2p5()
+                .border_t_1()
+                .border_color(c.hairline)
+                .child(
+                    SectionCard::new()
+                        .first(true)
+                        .title(t("manage.setup.media.heading"))
+                        .rows(vec![row]),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_pending_emulators(
         &self,
         choices: &[(String, usize, Option<EngineRef>, bool)],
@@ -515,6 +613,7 @@ impl Render for SetupGuide {
             &c,
             cx,
         );
+        let media_section = self.render_media_section(games, &c, cx);
 
         let is_empty = folder_rows.is_empty()
             && found_add.is_empty()
@@ -636,7 +735,8 @@ impl Render for SetupGuide {
                     .gap_3()
                     .child(folders_body)
                     .children(emulators_section)
-                    .children(bios_section),
+                    .children(bios_section)
+                    .children(media_section),
             ))
             .child(
                 row_between()

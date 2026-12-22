@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serializer};
 use serde_json::Value;
 
 mod afmf;
+mod ambient_media;
 mod app;
 mod game;
 mod lsfg;
@@ -27,6 +28,7 @@ mod web_downloads;
 mod tests;
 
 pub use afmf::*;
+pub use ambient_media::*;
 pub use app::*;
 pub use game::*;
 pub use lsfg::*;

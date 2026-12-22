@@ -12,6 +12,7 @@ pub(crate) mod look;
 mod menu_header;
 mod menus;
 mod panel;
+mod preview;
 pub(crate) mod quick;
 pub(crate) mod remove;
 mod render_focus_list;
@@ -74,9 +75,7 @@ use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache};
 /// sizes it to the viewport (see [`grid::cached_images`]).
 const IMAGE_CACHE_CAPACITY: usize = 64;
 
-/// The library screen. Create one per window with [`LibraryView::new`] and
-/// render it for `Route::Library`. Emits [`LibraryEvent`]s for actions owned
-/// by the game feature.
+/// The library screen view (one per window for `Route::Library`).
 pub struct LibraryView {
     focus_handle: FocusHandle,
     grid_focus: FocusHandle,
@@ -92,19 +91,17 @@ pub struct LibraryView {
     tabs_scroll: ScrollHandle,
     pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
+    ambient: preview::DesktopAmbient,
     scroll: VirtualListScrollHandle,
     images: Entity<LruImageCache>,
     games: FilteredGames,
     top: TopCache,
     /// What the empty library shows (see `empty.rs`), made once.
     found_sources: Option<gpui_kit::AnyView>,
-    /// Active top-strip tab whose per-tab visualization settings are live, or
-    /// `None` while custom Filters-popover criteria are active.
+    /// Active top-strip tab whose per-tab prefs are live, or `None` for custom filters.
     pub(super) active_tab: Option<crate::views::TabKey>,
     layout: LibraryLayout,
-    /// The view the user chose (`libraryLayout` or the active tab's saved
-    /// layout); `layout` differs from it while `libraryAutoLayout` switched
-    /// with the window's width.
+    /// Layout chosen by the user (`libraryLayout` or saved tab); `layout` may differ under auto-layout.
     chosen_layout: LibraryLayout,
     /// Whether the window was wide enough for Focus at the last frame,
     /// while `libraryAutoLayout` is on.
@@ -176,8 +173,7 @@ pub struct LibraryView {
     compat_was_offline: bool,
     /// Active 1-click bulk fetch for provider review scores (cancels on Drop).
     score_fetch: Option<score_fetch::ScoreFetchGuard>,
-    /// Games already attempted for a provider in this session so missing scores
-    /// do not re-prompt immediately after a fetch completes.
+    /// Games already attempted for a provider in this session.
     score_fetch_attempted: HashSet<(GameId, irori_services::ScoreProvider)>,
     /// In-flight disk-only local score cache harvest task.
     score_harvest_task: Option<gpui_kit::Task<()>>,
@@ -324,6 +320,7 @@ impl LibraryView {
             ),
         ];
 
+        let ambient = Self::init_ambient(window, cx);
         let mut view = Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
@@ -339,6 +336,7 @@ impl LibraryView {
             tabs_scroll: ScrollHandle::new(),
             tabs_overflow: (false, false),
             tile_slider,
+            ambient,
             scroll: VirtualListScrollHandle::new(),
             images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
             games: FilteredGames::default(),
@@ -1094,8 +1092,7 @@ impl LibraryView {
             .into_any_element()
     }
 
-    /// Drop decoded cover textures and kept side-panel game pages when the
-    /// shell switches away from `Route::Library` (scroll and filters stay).
+    /// Drop cached textures and side-panel views when leaving `Route::Library`.
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
@@ -1159,6 +1156,9 @@ impl Render for LibraryView {
                 cx.listener(|this, _: &ToggleStatusGroups, _, cx| this.toggle_status_groups(cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleModeGroups, _, cx| this.toggle_mode_groups(cx)))
+            .on_action(cx.listener(|_, _: &crate::ToggleAmbientMute, _, cx| {
+                irori_ui::ambient_media::toggle_mute(cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleHiddenGames, window, cx| {
                 crate::toggle_hidden_mode(this.filters.clone(), window, cx)
             }))

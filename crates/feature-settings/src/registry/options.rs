@@ -89,6 +89,24 @@ pub(super) const IDLE_SCREEN: &[ChoiceOption] = &[
     str_opt("dim", "settings.option.idle_screen.dim"),
 ];
 
+pub(super) const AMBIENT_MEDIA_SCOPE: &[ChoiceOption] = &[
+    str_opt("off", "settings.option.ambient_scope.off"),
+    str_opt(
+        "big_picture_only",
+        "settings.option.ambient_scope.big_picture",
+    ),
+    str_opt("desktop_only", "settings.option.ambient_scope.desktop"),
+    str_opt("both", "settings.option.ambient_scope.both"),
+];
+
+pub(super) const PREVIEW_DELAY: &[ChoiceOption] = &[
+    num_raw(1000, "1s"),
+    num_raw(1500, "1.5s"),
+    num_raw(2000, "2s"),
+    num_raw(3000, "3s"),
+    num_raw(5000, "5s"),
+];
+
 /// The board shown first (`ageRatingBoard`): the region's, or one by name.
 pub(super) const AGE_RATING_BOARDS: &[ChoiceOption] = &[
     str_opt("", "settings.option.age_rating_board.auto"),
@@ -437,3 +455,20 @@ pub(super) const NEEDS_BITTORRENT: &[Condition] = &[when(
     true,
     "settings.requires.web_bittorrent",
 )];
+pub(super) const NEEDS_GAME_PREVIEWS: &[Condition] = &[when(
+    "iroriAmbientMedia.gamePreviews",
+    true,
+    "settings.requires.game_previews",
+)];
+pub(super) const NEEDS_PREVIEW_SOUND: &[Condition] = &[
+    when(
+        "iroriAmbientMedia.gamePreviews",
+        true,
+        "settings.requires.game_previews",
+    ),
+    when(
+        "iroriAmbientMedia.previewSound",
+        true,
+        "settings.requires.preview_sound",
+    ),
+];

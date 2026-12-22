@@ -35,6 +35,9 @@ pub(crate) enum ManageRow {
     ClientUninstall,
     Diagnostics,
     Mods,
+    PreviewVideo,
+    ThemeMusic,
+    DownloadMedia,
 }
 
 impl BigPictureView {
@@ -78,6 +81,10 @@ impl BigPictureView {
         ]);
         if game.is_installed {
             rows.extend([ManageRow::Diagnostics, ManageRow::Mods]);
+        }
+        rows.extend([ManageRow::PreviewVideo, ManageRow::ThemeMusic]);
+        if id.runner == Runner::Emulation || irori_services::screenscraper::is_configured() {
+            rows.push(ManageRow::DownloadMedia);
         }
         rows
     }
@@ -175,6 +182,70 @@ impl BigPictureView {
                 irori_ui::hooks::open_diagnostics(id, window, cx);
             }
             ManageRow::Mods => self.open_mod_store(Some(id), cx),
+            ManageRow::PreviewVideo | ManageRow::ThemeMusic => {
+                let is_video = row == ManageRow::PreviewVideo;
+                let prefs = &irori_ui::models(cx).settings.read(cx).app.ambient_media;
+                let start = if is_video {
+                    prefs.last_video_dir.as_deref()
+                } else {
+                    prefs.last_music_dir.as_deref()
+                }
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_dir())
+                .unwrap_or_default();
+                let (title, target) = if is_video {
+                    (
+                        t("bigpicture.media.preview_video"),
+                        FilePickerTarget::PreviewVideo(id),
+                    )
+                } else {
+                    (
+                        t("bigpicture.media.theme_music"),
+                        FilePickerTarget::ThemeMusic(id),
+                    )
+                };
+                self.open_file_picker(title, start, target, cx);
+            }
+            ManageRow::DownloadMedia => {
+                self.overlay = None;
+                let b = irori_ui::backend(cx);
+                let task = irori_ui::run(cx, async move {
+                    b.screenscraper_start(
+                        vec![id],
+                        irori_services::screenscraper::ScrapeOptions::default(),
+                    )
+                    .await
+                    .map_err(anyhow::Error::from)
+                });
+                cx.spawn_in(window, async move |_, cx| {
+                    use gpui_kit::component::WindowExt as _;
+                    use gpui_kit::component::notification::Notification;
+                    use irori_services::screenscraper::ScrapeError;
+                    let res = task.await;
+                    cx.update(|window, cx| match res {
+                        Ok(()) => window.push_notification(
+                            Notification::info(t("bigpicture.media.download_started")),
+                            cx,
+                        ),
+                        Err(ref e)
+                            if matches!(
+                                e.downcast_ref::<ScrapeError>(),
+                                Some(ScrapeError::Unauthorized | ScrapeError::NotConfigured)
+                            ) =>
+                        {
+                            window.push_notification(
+                                Notification::info(t("bigpicture.media.login_hint")),
+                                cx,
+                            )
+                        }
+                        Err(e) => {
+                            window.push_notification(Notification::warning(format!("{e:#}")), cx)
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
         }
     }
 
@@ -267,6 +338,40 @@ impl BigPictureView {
                 "bp-mng-mods",
                 IconName::Layers,
                 "bigpicture.manage.mods",
+                false,
+            ),
+            ManageRow::PreviewVideo => {
+                let title = t("bigpicture.media.preview_video");
+                let label = irori_ui::models(cx)
+                    .library
+                    .read(cx)
+                    .preview_media(id)
+                    .0
+                    .map(|p| {
+                        let name = irori_ui::ambient_media::display_name(std::path::Path::new(p));
+                        SharedString::from(format!("{title} · {name}"))
+                    })
+                    .unwrap_or(title);
+                return ("bp-mng-preview-video", IconName::Video, label, false);
+            }
+            ManageRow::ThemeMusic => {
+                let title = t("bigpicture.media.theme_music");
+                let label = irori_ui::models(cx)
+                    .library
+                    .read(cx)
+                    .preview_media(id)
+                    .1
+                    .map(|p| {
+                        let name = irori_ui::ambient_media::display_name(std::path::Path::new(p));
+                        SharedString::from(format!("{title} · {name}"))
+                    })
+                    .unwrap_or(title);
+                return ("bp-mng-theme-music", IconName::Music, label, false);
+            }
+            ManageRow::DownloadMedia => (
+                "bp-mng-download-media",
+                IconName::Download,
+                "bigpicture.media.download_media",
                 false,
             ),
         };

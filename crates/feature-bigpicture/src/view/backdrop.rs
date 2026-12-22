@@ -260,6 +260,12 @@ impl BigPictureView {
             .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
             .into_any_element();
         }
+        if self.uses_backdrop_preview()
+            && let Some(game) = self.tab_game()
+            && let Some(frame) = self.preview_frame_for(&game.id(), cx)
+        {
+            return veiled(base.child(cover_img(gpui_kit::img(frame)))).into_any_element();
+        }
         let animate = !reduce_motion(cx) && self.hero_gen > 0;
         let stack = |prev: Option<Div>, current: Div| {
             full_layer()

@@ -300,11 +300,10 @@ impl Render for CollectionDialog {
                     ),
             );
 
-        let count_label = match_count_label(count);
         let count_pill = if count > 0 {
-            Pill::tonal(count_label, PillTone::Primary).mono()
+            Pill::tonal(match_count_label(count), PillTone::Primary).mono()
         } else {
-            Pill::neutral(count_label).mono()
+            Pill::neutral(match_count_label(count)).mono()
         };
         let preview_glyph =
             irori_ui::categories::icon_by_name(self.look.icon.as_deref(), IconName::Sparkles);
@@ -343,7 +342,8 @@ impl Render for CollectionDialog {
                     .px_3()
                     .py_2p5()
                     .child(colour_row)
-                    .child(icon_picker),
+                    .child(icon_picker)
+                    .child(self.render_music_section(cx)),
             )
             .child(
                 h_flex()
@@ -420,6 +420,69 @@ impl Render for CollectionDialog {
                 )
                 .w_full()
                 .items_center(),
+            )
+    }
+}
+
+impl CollectionDialog {
+    fn render_music_section(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        use super::super::media_picker::{
+            MediaKind, MusicCapsuleSpec, first_music_drop, pick_media_file, pick_music_folder,
+            remember_dir, render_music_capsule,
+        };
+        v_flex()
+            .w_full()
+            .gap_1()
+            .child(muted_xs(t("library.media.collection_music"), cx))
+            .child(
+                render_music_capsule(
+                    MusicCapsuleSpec {
+                        id_prefix: "collection-music",
+                        path: self.music.as_deref(),
+                        track_count: self.music_tracks,
+                        missing: self.music_missing,
+                    },
+                    cx.listener(|_, _, w, cx| {
+                        let fut =
+                            pick_media_file(MediaKind::Audio, t("library.media.pick_audio"), cx);
+                        cx.spawn_in(w, async move |this, cx| {
+                            if let Some(p) = fut.await {
+                                this.update_in(cx, |this, _, cx| {
+                                    remember_dir(MediaKind::Audio, &p, false, cx);
+                                    this.set_music(Some(p.to_string_lossy().into_owned()), cx);
+                                })
+                                .ok();
+                            }
+                        })
+                        .detach();
+                    }),
+                    cx.listener(|_, _, w, cx| {
+                        let fut = pick_music_folder(t("library.media.pick_folder"), cx);
+                        cx.spawn_in(w, async move |this, cx| {
+                            if let Some(p) = fut.await {
+                                this.update_in(cx, |this, _, cx| {
+                                    remember_dir(MediaKind::Audio, &p, true, cx);
+                                    this.set_music(Some(p.to_string_lossy().into_owned()), cx);
+                                })
+                                .ok();
+                            }
+                        })
+                        .detach();
+                    }),
+                    cx.listener(|this, _, _, cx| {
+                        irori_ui::ambient_media::stop_audition(cx);
+                        this.set_music(None, cx);
+                    }),
+                    cx,
+                )
+                .on_drop(cx.listener(
+                    |this, paths: &gpui_kit::ExternalPaths, _, cx| {
+                        if let Some((p, is_dir)) = first_music_drop(paths.paths()) {
+                            remember_dir(MediaKind::Audio, &p, is_dir, cx);
+                            this.set_music(Some(p.to_string_lossy().into_owned()), cx);
+                        }
+                    },
+                )),
             )
     }
 }

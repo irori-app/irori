@@ -62,6 +62,7 @@ pub use dialogs::folder::open_add_folder_dialog;
 pub use dialogs::lutris::open_lutris_installer;
 pub use dialogs::metadata::open_metadata_dialog;
 pub use dialogs::metadata_fetch::open_metadata_fetch_dialog;
+pub use dialogs::scrape::{download_media_for_game, open_scrape_dialog};
 pub use dialogs::sideload::{
     open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
     open_sideload_dialog_for_path,
@@ -134,6 +135,7 @@ gpui_kit::actions!(
         ToggleStatusGroups,
         ToggleModeGroups,
         ToggleHiddenGames,
+        ToggleAmbientMute,
         ShowGrid,
         ShowList,
         ShowFocus,
@@ -174,6 +176,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-g", ToggleStatusGroups, lib),
         KeyBinding::new("ctrl-alt-g", ToggleModeGroups, lib),
         KeyBinding::new("ctrl-h", ToggleHiddenGames, lib),
+        KeyBinding::new("ctrl-m", ToggleAmbientMute, lib),
         KeyBinding::new("alt-1", ShowGrid, lib),
         KeyBinding::new("alt-2", ShowList, lib),
         KeyBinding::new("alt-3", ShowFocus, lib),

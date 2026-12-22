@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Wiederherstellung der Bibliothek fehlgeschlagen: {name}",
   "shell.palette.find_picked_artwork": "Fehlende Grafiken suchen ({count} ausgewählt)",
   "shell.palette.find_library_artwork": "Fehlende Grafiken für die Bibliothek suchen",
-  "shell.palette.find_artwork_keywords": "grafik cover banner logo symbol fehlend steamgriddb"
+  "shell.palette.find_artwork_keywords": "grafik cover banner logo symbol fehlend steamgriddb",
+  "shell.notice.screenscraper_done_one": "Medien für 1 Spiel heruntergeladen.",
+  "shell.notice.screenscraper_done_other": "Medien für {count} Spiele heruntergeladen.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper hat 1 Spiel nicht erkannt.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper hat {not_found} Spiele nicht erkannt.",
+  "shell.notice.screenscraper_quota_reached": "Tägliches ScreenScraper-Limit erreicht. {done} von {total} erledigt. Starte morgen Medien herunterladen, um fortzufahren.",
+  "shell.notice.screenscraper_up_to_date": "Alles ist bereits aktuell."
 }

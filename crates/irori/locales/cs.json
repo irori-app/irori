@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Obnovení knihovny selhalo: {name}",
   "shell.palette.find_picked_artwork": "Najít chybějící obrázky (vybráno {count})",
   "shell.palette.find_library_artwork": "Najít chybějící obrázky v knihovně",
-  "shell.palette.find_artwork_keywords": "obrazek obal banner logo ikona chybejici steamgriddb"
+  "shell.palette.find_artwork_keywords": "obrazek obal banner logo ikona chybejici steamgriddb",
+  "shell.notice.screenscraper_done_one": "Média stažena pro 1 hru.",
+  "shell.notice.screenscraper_done_other": "Média stažena pro {count} her.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper nerozpoznal 1 hru.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper nerozpoznal {not_found} her.",
+  "shell.notice.screenscraper_quota_reached": "Dosažen denní limit ScreenScraper. Hotovo {done} z {total}. Spusťte zítra Stáhnout média pro dokončení.",
+  "shell.notice.screenscraper_up_to_date": "Vše je již aktuální."
 }

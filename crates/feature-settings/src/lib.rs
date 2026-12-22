@@ -62,6 +62,7 @@ mod replay;
 mod reshade;
 mod restore_paths;
 mod saves;
+mod screenscraper;
 pub mod search_catalog;
 mod setup_card;
 mod steam_launch;

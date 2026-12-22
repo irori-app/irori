@@ -58,6 +58,9 @@ jobs:
             arch: aarch64
             artifact: linux-arm64
     runs-on: ${{ matrix.runner }}
+    env:
+      IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
+      IRORI_SCREENSCRAPER_DEVPASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVPASSWORD || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -523,6 +526,8 @@ jobs:
     env:
       SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_CERTIFICATE_P12 != '' }}
       NOTARIZED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_CERTIFICATE_P12 != '' && secrets.APPLE_API_KEY_P8 != '' }}
+      IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
+      IRORI_SCREENSCRAPER_DEVPASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVPASSWORD || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -670,6 +675,8 @@ jobs:
     env:
       SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
       SIGNPATH_TEST_CERTIFICATE: ${{ vars.SIGNPATH_TEST_CERTIFICATE == 'true' }}
+      IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
+      IRORI_SCREENSCRAPER_DEVPASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVPASSWORD || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

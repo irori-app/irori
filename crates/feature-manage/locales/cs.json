@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "Připojit vše ({count})",
   "manage.emulators.source.portable.adopted_many": "Připojeno {count} přenosných emulátorů",
   "manage.emulators.source.portable.scan_on_open": "Skenovat při otevření",
-  "manage.setup.set_up_all": "Nastavit vše"
+  "manage.setup.set_up_all": "Nastavit vše",
+  "manage.setup.media.auto_on": "Automatické stahování pro nové ROM",
+  "manage.setup.media.desc": "Videa, grafika a informace o hrách",
+  "manage.setup.media.download": "Stáhnout média",
+  "manage.setup.media.heading": "Média a náhledy",
+  "manage.setup.media.paused": "Pozastaveno při hraní",
+  "manage.setup.media.progress": "Stahování médií ({done}/{total})",
+  "manage.setup.media.stop": "Zastavit"
 }

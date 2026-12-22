@@ -265,6 +265,14 @@ pub(super) fn collection_tab_menu(
             }))
             .on_click(move |_, _, cx| crate::set_category_pinned(&pin_cat, !pinned, cx)),
         );
+    let scrape_cat = CategoryRef::Smart(id.clone());
+    menu = menu.item(
+        PopupMenuItem::new(t("library.scrape.button"))
+            .icon(Icon::new(IconName::Download))
+            .on_click(move |_, window, cx| {
+                crate::dialogs::scrape::download_media_for_category(&scrape_cat, window, cx)
+            }),
+    );
     if can_hide {
         menu = menu.item(hide_tab_item(hide_key, view.clone()));
     }
@@ -309,6 +317,17 @@ pub(super) fn simple_tab_menu(
                 IconName::Pin
             }))
             .on_click(move |_, _, cx| crate::set_sidebar_pinned(&pin, !pinned, cx)),
+        );
+        has_prior = true;
+    }
+    if let TabKey::ManualCollection(ref name) = key {
+        let scrape_cat = CategoryRef::Manual(name.clone());
+        menu = menu.item(
+            PopupMenuItem::new(t("library.scrape.button"))
+                .icon(Icon::new(IconName::Download))
+                .on_click(move |_, window, cx| {
+                    crate::dialogs::scrape::download_media_for_category(&scrape_cat, window, cx)
+                }),
         );
         has_prior = true;
     }

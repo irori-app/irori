@@ -9,6 +9,8 @@
 )]
 
 use super::*;
+#[path = "windows/wasapi_sink.rs"]
+pub(super) mod wasapi_sink;
 use anyhow::{Context as _, bail};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{

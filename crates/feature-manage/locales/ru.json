@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "Подключить все ({count})",
   "manage.emulators.source.portable.adopted_many": "Подключено портативных эмуляторов: {count}",
   "manage.emulators.source.portable.scan_on_open": "Сканировать при открытии",
-  "manage.setup.set_up_all": "Настроить всё"
+  "manage.setup.set_up_all": "Настроить всё",
+  "manage.setup.media.auto_on": "Автозагрузка для новых ROM",
+  "manage.setup.media.desc": "Видео, обложки и информация об играх",
+  "manage.setup.media.download": "Загрузить медиа",
+  "manage.setup.media.heading": "Медиа и превью",
+  "manage.setup.media.paused": "Пауза во время игры",
+  "manage.setup.media.progress": "Загрузка медиа ({done}/{total})",
+  "manage.setup.media.stop": "Остановить"
 }

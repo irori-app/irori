@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "Alles koppelen ({count})",
   "manage.emulators.source.portable.adopted_many": "{count} portable emulators gekoppeld",
   "manage.emulators.source.portable.scan_on_open": "Scannen bij openen",
-  "manage.setup.set_up_all": "Alles instellen"
+  "manage.setup.set_up_all": "Alles instellen",
+  "manage.setup.media.auto_on": "Automatisch downloaden voor nieuwe ROM's",
+  "manage.setup.media.desc": "Video's, artwork en spelinfo",
+  "manage.setup.media.download": "Media downloaden",
+  "manage.setup.media.heading": "Media en voorvertoningen",
+  "manage.setup.media.paused": "Gepauzeerd tijdens spelen",
+  "manage.setup.media.progress": "Media downloaden ({done}/{total})",
+  "manage.setup.media.stop": "Stoppen"
 }

@@ -717,6 +717,7 @@ fn is_attached_inset(kind: FieldKind) -> bool {
                 | PanelKind::LaunchBox
                 | PanelKind::ArtworkBacklog
                 | PanelKind::Sunshine
+                | PanelKind::ScreenScraper
         )
     )
 }

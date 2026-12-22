@@ -81,13 +81,13 @@ impl View {
             smart_categories: d
                 .smart_categories
                 .iter()
-                .map(|(id, c)| (id.clone(), Some(c.clone())))
+                .map(|(id, c)| (id.clone(), Some(shared_smart_category(c))))
                 .collect(),
             category_looks: d
                 .category_looks
                 .iter()
-                .filter(|(name, look)| !look.is_empty() && d.categories.contains_key(*name))
-                .map(|(name, look)| (name.clone(), Some(look.clone())))
+                .filter(|(name, _)| d.categories.contains_key(*name))
+                .filter_map(|(name, look)| Some((name.clone(), Some(shared_category_look(look)?))))
                 .collect(),
             links: d
                 .overrides
@@ -238,18 +238,44 @@ impl View {
             .into_iter()
             .filter_map(|(y, g)| Some((y, g?)))
             .collect();
+        let mut local_smart = std::mem::take(&mut d.smart_categories);
         d.smart_categories = self
             .smart_categories
             .into_iter()
-            .filter_map(|(id, c)| Some((id, c?)))
+            .filter_map(|(id, c)| {
+                let mut c = c?;
+                if let Some(prev) = local_smart.remove(&id)
+                    && c.look.music.is_none()
+                {
+                    c.look.music = prev.look.music;
+                }
+                Some((id, c))
+            })
             .collect();
-        // A look stays only with its category.
-        d.category_looks = self
-            .category_looks
-            .into_iter()
-            .filter(|(name, _)| d.categories.contains_key(name))
-            .filter_map(|(name, look)| Some((name, look?)))
+        // A look stays only with its category; preserve local collection music.
+        let mut local_looks = std::mem::take(&mut d.category_looks);
+        let mut looks = BTreeMap::new();
+        let look_keys: BTreeSet<String> = local_looks
+            .keys()
+            .chain(self.category_looks.keys())
+            .filter(|name| d.categories.contains_key(*name))
+            .cloned()
             .collect();
+        for name in look_keys {
+            let local_music = local_looks.remove(&name).and_then(|l| l.music);
+            let mut look = self
+                .category_looks
+                .remove(&name)
+                .flatten()
+                .unwrap_or_default();
+            if look.music.is_none() {
+                look.music = local_music;
+            }
+            if !look.is_empty() {
+                looks.insert(name, look);
+            }
+        }
+        d.category_looks = looks;
         d.left_off = self
             .left_off
             .into_iter()
@@ -300,6 +326,8 @@ pub fn shared_overrides(o: &GameOverrides) -> Option<GameOverrides> {
         developer: o.developer.clone(),
         publisher: o.publisher.clone(),
         genres: o.genres.clone(),
+        preview_video: None,
+        preview_audio: None,
     };
     (!shared.is_empty()).then_some(shared)
 }
@@ -328,7 +356,21 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         developer: shared.developer,
         publisher: shared.publisher,
         genres: shared.genres,
+        preview_video: local.preview_video.clone(),
+        preview_audio: local.preview_audio.clone(),
     }
+}
+
+fn shared_category_look(look: &CategoryLook) -> Option<CategoryLook> {
+    let mut shared = look.clone();
+    shared.music = None;
+    (!shared.is_empty()).then_some(shared)
+}
+
+fn shared_smart_category(cat: &SmartCategory) -> SmartCategory {
+    let mut shared = cat.clone();
+    shared.look.music = None;
+    shared
 }
 
 #[cfg(test)]

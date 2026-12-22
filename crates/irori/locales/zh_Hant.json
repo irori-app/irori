@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "遊戲庫還原失敗：{name}",
   "shell.palette.find_picked_artwork": "尋找缺少的圖片（已選 {count} 項）",
   "shell.palette.find_library_artwork": "為整個遊戲庫尋找缺少的圖片",
-  "shell.palette.find_artwork_keywords": "圖片 封面 橫幅 標誌 圖示 缺少 steamgriddb"
+  "shell.palette.find_artwork_keywords": "圖片 封面 橫幅 標誌 圖示 缺少 steamgriddb",
+  "shell.notice.screenscraper_done_one": "已為 1 款遊戲下載媒體。",
+  "shell.notice.screenscraper_done_other": "已為 {count} 款遊戲下載媒體。",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper 未能辨識 1 款遊戲。",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper 未能辨識 {not_found} 款遊戲。",
+  "shell.notice.screenscraper_quota_reached": "已達 ScreenScraper 每日上限（已完成 {done}/{total}）。請明天再次執行下載媒體以完成。",
+  "shell.notice.screenscraper_up_to_date": "所有內容皆已是最新。"
 }

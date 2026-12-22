@@ -13,6 +13,7 @@
 //! `log`, `overlay`, `editor`, `tile`, `commands`, `system`, `sound`, and
 //! `look`.
 
+mod ambient;
 mod backdrop;
 mod carousel;
 pub(crate) mod chrome;
@@ -20,7 +21,7 @@ mod cinema;
 mod commands;
 mod compact;
 mod editor;
-mod file_picker;
+pub(crate) mod file_picker;
 pub(crate) mod glyphs;
 mod home;
 mod idle;
@@ -907,11 +908,10 @@ impl BigPictureView {
             this.probe_rom_folders(window, cx);
         }
         this.load_user_themes(window, cx);
+        this.init_ambient(window, cx);
         this.refresh_power(cx);
         this.refresh_outputs(cx);
-        // Warm the cached achievement index off the UI thread so the Library
-        // "With achievements" filter and focused game trophy badges populate
-        // immediately without blocking render frames.
+        // Warm cached achievements off the UI thread so Library badges populate without blocking.
         let ach_backend = irori_ui::backend(cx);
         let ach_task = irori_ui::state::run_infallible(cx, async move {
             let _ = ach_backend.achievement_index().await;
@@ -1414,6 +1414,7 @@ impl Render for BigPictureView {
         }
         self.sync_zoom(window, cx);
         self.sync_background_grab(window, cx);
+        self.sync_ambient(window, cx);
         if let Some((msg, is_err)) = self
             .perf_studio
             .as_mut()
@@ -1497,7 +1498,10 @@ impl Render for BigPictureView {
         let root_div = Self::bind_input::<gamepad::Back>(root_div, GamepadInput::Back, cx);
         let root_div = Self::bind_input::<gamepad::Alt>(root_div, GamepadInput::Alt, cx);
         let root_div = Self::bind_input::<gamepad::Search>(root_div, GamepadInput::Search, cx);
-        let root_div = Self::bind_input::<gamepad::Menu>(root_div, GamepadInput::Menu, cx);
+        let root_div = Self::bind_input::<gamepad::Menu>(root_div, GamepadInput::Menu, cx)
+            .on_action(cx.listener(|_, _: &crate::ToggleAmbientMute, _, cx| {
+                irori_ui::ambient_media::toggle_mute(cx)
+            }));
         let root_div = Self::bind_input::<gamepad::PrevPage>(root_div, GamepadInput::PrevPage, cx);
         let root_div = Self::bind_input::<gamepad::NextPage>(root_div, GamepadInput::NextPage, cx);
         let root_div =

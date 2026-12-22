@@ -31,7 +31,7 @@ const ART_WIDTH: u32 = 1920;
 /// The idle screen's state.
 pub(super) struct Idle {
     last_input: Instant,
-    showing: bool,
+    pub(super) showing: bool,
     /// The slideshow's picture, counted up from when the screen showed.
     slide: usize,
     task: Option<Task<()>>,

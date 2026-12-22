@@ -47,7 +47,7 @@ const ROW2_TWO_COL_REM: f32 = 46.0;
 const COVER_CARD_W: f32 = 13.0;
 const ICON_CARD_W: f32 = 12.5;
 const ROW1_WELL_H: f32 = 16.5;
-const ROW2_WELL_H: f32 = 8.5;
+pub(super) const ROW2_WELL_H: f32 = 8.5;
 
 struct SlotCardCtx<'a> {
     overrides: &'a GameOverrides,
@@ -66,7 +66,7 @@ struct WellSpec<'a> {
     online: bool,
 }
 
-fn compact_art_btn(id: ElementId, icon: IconName, tip_key: &str) -> Button {
+pub(super) fn compact_art_btn(id: ElementId, icon: IconName, tip_key: &str) -> Button {
     let tip = t(tip_key);
     Button::new(id)
         .outline()
@@ -192,6 +192,7 @@ impl ArtworkPanel {
         let physical_row = show_physical.then(|| {
             self.render_physical_media_row(overrides, store, &media_candidates, window, cx)
         });
+        let media_row = self.render_media_row(overrides, two_col_row2, window, cx);
 
         v_flex()
             .w_full()
@@ -202,6 +203,7 @@ impl ArtworkPanel {
             .child(row2)
             .children(tray_row2)
             .children(physical_row)
+            .child(media_row)
             .child(self.render_footer(overrides, store, cx))
             .into_any_element()
     }

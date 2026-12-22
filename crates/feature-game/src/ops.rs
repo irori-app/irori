@@ -151,6 +151,7 @@ pub(crate) fn play_with_direct(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
+    irori_ui::ambient_media::hold_for_launch(id.clone(), cx);
     let b = backend(cx);
     let failure = t_args("game.ops.start_failed", &[("title", &title_of(id, cx))]);
     let id = id.clone();

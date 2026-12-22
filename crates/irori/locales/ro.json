@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Restaurarea bibliotecii a eșuat: {name}",
   "shell.palette.find_picked_artwork": "Caută ilustrațiile lipsă ({count} selectate)",
   "shell.palette.find_library_artwork": "Caută ilustrațiile lipsă din bibliotecă",
-  "shell.palette.find_artwork_keywords": "ilustratie coperta banner sigla pictograma lipsa steamgriddb"
+  "shell.palette.find_artwork_keywords": "ilustratie coperta banner sigla pictograma lipsa steamgriddb",
+  "shell.notice.screenscraper_done_one": "Media descărcate pentru 1 joc.",
+  "shell.notice.screenscraper_done_other": "Media descărcate pentru {count} jocuri.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper nu a recunoscut 1 joc.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper nu a recunoscut {not_found} jocuri.",
+  "shell.notice.screenscraper_quota_reached": "Limita zilnică ScreenScraper a fost atinsă. {done} din {total} finalizate. Rulează Descarcă media mâine pentru a termina.",
+  "shell.notice.screenscraper_up_to_date": "Totul este deja actualizat."
 }

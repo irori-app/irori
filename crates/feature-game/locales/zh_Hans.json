@@ -1096,5 +1096,6 @@
   "game.mods.plugin_range": "插件 #{first}-{last}",
   "game.mods.loot_align": "按 LOOT 调整列表",
   "game.mods.loot_align_tip": "按插件顺序移动模组。这会改变两个模组含相同文件时由哪个生效。",
-  "game.uninstall.flatpak_kept": "仅从 Irori 中移除此条目。Flatpak 应用及其数据会被保留。"
+  "game.uninstall.flatpak_kept": "仅从 Irori 中移除此条目。Flatpak 应用及其数据会被保留。",
+  "game.trailer.local_preview": "预览视频"
 }

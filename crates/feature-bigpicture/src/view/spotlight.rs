@@ -62,6 +62,12 @@ impl BigPictureView {
             };
             self.game_info(game, style, c, window, cx)
         });
+        let preview = game.as_ref().and_then(|g| {
+            let w = m.width * 0.38;
+            let h = (w * 9.0 / 16.0).min(hero_h * 0.88);
+            self.render_preview_box(&g.id(), w, h, c.radius_lg, cx)
+        });
+        let right = preview.or_else(|| feature.map(|f| f.into_any_element()));
         let hero = h_flex()
             .w_full()
             .h(rems(hero_h))
@@ -77,7 +83,7 @@ impl BigPictureView {
                     .justify_center()
                     .when_some(info, |d, info| d.child(info)),
             )
-            .when(osk_h == 0.0, |d| d.when_some(feature, |d, f| d.child(f)));
+            .when(osk_h == 0.0, |d| d.when_some(right, |d, f| d.child(f)));
 
         v_flex()
             .size_full()

@@ -464,6 +464,21 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "big picture",
     ]),
     adv(
+        "panel.screenscraper",
+        "settings.field.panel_screenscraper.label",
+        G_ART,
+        Panel(PanelKind::ScreenScraper),
+    )
+    .tooltip("settings.field.panel_screenscraper.tip")
+    .keywords(&[
+        "screenscraper",
+        "video",
+        "preview",
+        "rom",
+        "scrape",
+        "media",
+    ]),
+    adv(
         "iroriUi.programIconArt",
         "settings.field.ui_program_icon_art.label",
         G_ART,

@@ -82,6 +82,14 @@ pub fn pinned_category_menu(mut menu: PopupMenu, category: &CategoryRef, cx: &Ap
             )
             .separator();
     }
+    let scrape_category = category.clone();
+    menu = menu.item(
+        PopupMenuItem::new(t("library.scrape.button"))
+            .icon(Icon::new(IconName::Download))
+            .on_click(move |_, window, cx| {
+                crate::dialogs::scrape::download_media_for_category(&scrape_category, window, cx)
+            }),
+    );
     let unpin_category = category.clone();
     menu.item(
         PopupMenuItem::new(t("library.categories.unpin"))

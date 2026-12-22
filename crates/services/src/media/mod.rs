@@ -5,15 +5,20 @@
 
 pub mod ffmpeg;
 pub mod ffmpeg_download;
+pub mod music_pcm;
 pub mod posters;
+pub mod preview;
 pub(crate) mod steam;
 pub mod trailer;
+pub mod win_audio;
 pub mod ytdlp;
 
 use anyhow::{Context as _, Result};
 use irori_core::process::CancellationToken;
 
 use crate::Backend;
+pub use music_pcm::{AudioControl, MusicEvent, MusicStream};
+pub use preview::{LocalMedia, LocalMediaEvent, LocalMediaRequest, LocalMediaStop, MediaProbe};
 pub use trailer::{Frame, Trailer, TrailerEvent, TrailerRequest, TrailerStop};
 pub use ytdlp::{ResolvedStream, YtDlpError};
 
@@ -39,7 +44,7 @@ impl Backend {
         };
         FfmpegStatus {
             found: found.is_some(),
-            sound: found.as_ref().is_some_and(|f| f.audio_output.is_some()),
+            sound: found.as_ref().is_some_and(|f| f.supports_sound()),
             can_download: ffmpeg_download::offered(),
         }
     }
@@ -70,6 +75,42 @@ impl Backend {
             .await
             .context("Trailers need ffmpeg, which isn't installed")?;
         trailer::play(ffmpeg, request)
+    }
+
+    /// Start playing a validated local preview video and/or audio file.
+    pub async fn play_local_media(&self, request: LocalMediaRequest) -> Result<LocalMedia> {
+        let ffmpeg = ffmpeg::find()
+            .await
+            .context("Previews and music need ffmpeg, which isn't installed")?;
+        preview::play(ffmpeg, request).await
+    }
+
+    /// Start playing a local audio file through the PCM envelope engine.
+    /// Safe to call from the UI thread (spawns onto the backend's Tokio runtime).
+    pub fn play_music_pcm(
+        &self,
+        track: std::path::PathBuf,
+        start: std::time::Duration,
+        loop_single: bool,
+        volume: f32,
+        paused: bool,
+    ) -> MusicStream {
+        music_pcm::play_on(self.rt.handle(), track, start, loop_single, volume, paused)
+    }
+
+    /// Inspect a local video, audio file, or audio folder off the UI thread.
+    pub async fn probe_local_media(&self, path: std::path::PathBuf) -> MediaProbe {
+        preview::probe(path).await
+    }
+
+    /// List supported audio files inside `dir`, sorted by name.
+    pub async fn list_audio_folder(&self, dir: std::path::PathBuf) -> Vec<std::path::PathBuf> {
+        preview::list_audio_folder(dir).await
+    }
+
+    /// Return (or extract and cache) a JPEG poster frame for a local video file.
+    pub async fn video_poster(&self, path: std::path::PathBuf) -> Result<std::path::PathBuf> {
+        posters::poster(&path).await
     }
 
     /// Resolve direct HTTPS video (and optional DASH audio) stream URLs for a

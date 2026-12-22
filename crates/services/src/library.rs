@@ -312,6 +312,7 @@ impl Backend {
             let store_facts = self.store_facts.read();
             let steam_links = self.steam_links.read();
             let steam_tags = self.steam_tags.read();
+            let fallback_art = self.fallback_art();
             self.stores
                 .values()
                 .flat_map(|s| s.games())
@@ -357,6 +358,7 @@ impl Backend {
                                 .complete(owned.get_or_insert_with(|| (*g).clone()));
                         }
                     }
+                    fallback_art.apply(key.as_str(), g.as_ref(), override_entry, &mut owned);
 
                     let final_game = match owned {
                         Some(mut modified) => {
@@ -406,6 +408,8 @@ impl Backend {
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.
         self.seed_steam_links(&games);
+        self.seed_launchbox_art(&games);
+        self.maybe_auto_scrape_new_roms(&games, mark_stores_ready);
         let should_online_refresh = !self.isolated && self.is_online();
         let app = self.settings.app();
         let ui = &app.ui;

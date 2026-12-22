@@ -40,19 +40,10 @@ impl BigPictureView {
                 self.mutate_hud(move |p| p.background_alpha = alpha, cx);
             }
             PerfSliderRow::MediaVolume => {
-                let cur = irori_ui::models(cx)
-                    .now_playing
-                    .read(cx)
-                    .state
-                    .active_player()
-                    .and_then(|p| p.volume_percent)
-                    .unwrap_or(100)
-                    .min(100);
+                let cur = crate::quick_access::media::active_bp_media_volume(cx);
                 let delta = clamped as i32 - cur as i32;
                 if delta != 0 {
-                    let b = irori_ui::backend(cx);
-                    irori_ui::run(cx, async move { b.now_playing_step_volume(delta).await })
-                        .detach();
+                    crate::quick_access::media::step_bp_media_volume(delta, cx);
                 }
             }
             _ => {}

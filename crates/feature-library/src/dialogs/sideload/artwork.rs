@@ -649,6 +649,7 @@ impl SideloadDialog {
             .child(banner_card)
             .child(icon_card)
             .children(extra_art_line)
+            .child(self.render_ambient_media_section(cx))
             .children(url_editor)
             .child(
                 Button::new("sideload-fetch-art")
@@ -668,6 +669,99 @@ impl SideloadDialog {
                     .disabled(self.s.fetching_art)
                     .on_click(cx.listener(|t, _, w, cx| t.open_metadata_fetcher(w, cx))),
             )
+            .into_any_element()
+    }
+
+    fn render_ambient_media_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        use super::super::media_picker::{
+            MediaCardSpec, MediaKind, MediaOrigin, pick_media_file, pick_music_folder,
+            remember_dir, render_media_card,
+        };
+        v_flex()
+            .w_full()
+            .gap_1p5()
+            .child(render_media_card(
+                MediaCardSpec {
+                    id_prefix: "sideload-preview-video",
+                    kind: MediaKind::Video,
+                    title: t("library.media.preview_video"),
+                    path: self.s.preview_video.as_deref(),
+                    origin: MediaOrigin::Custom,
+                    probe: self.s.video_probe.info.as_ref(),
+                    poster: self.s.video_probe.poster.as_deref(),
+                    can_clear: self.s.preview_video.is_some(),
+                },
+                cx.listener(|_, _, w, cx| {
+                    let fut = pick_media_file(MediaKind::Video, t("library.media.pick_video"), cx);
+                    cx.spawn_in(w, async move |this, cx| {
+                        if let Some(p) = fut.await {
+                            this.update_in(cx, |this, _, cx| {
+                                remember_dir(MediaKind::Video, &p, false, cx);
+                                this.s.preview_video = Some(p.to_string_lossy().into_owned());
+                                this.refresh_media_probes(cx);
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    })
+                    .detach();
+                }),
+                None,
+                cx.listener(|this, _, _, cx| {
+                    this.s.preview_video = None;
+                    this.refresh_media_probes(cx);
+                    cx.notify();
+                }),
+                cx,
+            ))
+            .child(render_media_card(
+                MediaCardSpec {
+                    id_prefix: "sideload-preview-audio",
+                    kind: MediaKind::Audio,
+                    title: t("library.media.theme_music"),
+                    path: self.s.preview_audio.as_deref(),
+                    origin: MediaOrigin::Custom,
+                    probe: self.s.audio_probe.info.as_ref(),
+                    poster: None,
+                    can_clear: self.s.preview_audio.is_some(),
+                },
+                cx.listener(|_, _, w, cx| {
+                    let fut = pick_media_file(MediaKind::Audio, t("library.media.pick_audio"), cx);
+                    cx.spawn_in(w, async move |this, cx| {
+                        if let Some(p) = fut.await {
+                            this.update_in(cx, |this, _, cx| {
+                                remember_dir(MediaKind::Audio, &p, false, cx);
+                                this.s.preview_audio = Some(p.to_string_lossy().into_owned());
+                                this.refresh_media_probes(cx);
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    })
+                    .detach();
+                }),
+                Some(Box::new(cx.listener(|_, _, w, cx| {
+                    let fut = pick_music_folder(t("library.media.pick_folder"), cx);
+                    cx.spawn_in(w, async move |this, cx| {
+                        if let Some(p) = fut.await {
+                            this.update_in(cx, |this, _, cx| {
+                                remember_dir(MediaKind::Audio, &p, true, cx);
+                                this.s.preview_audio = Some(p.to_string_lossy().into_owned());
+                                this.refresh_media_probes(cx);
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    })
+                    .detach();
+                }))),
+                cx.listener(|this, _, _, cx| {
+                    this.s.preview_audio = None;
+                    this.refresh_media_probes(cx);
+                    cx.notify();
+                }),
+                cx,
+            ))
             .into_any_element()
     }
 }

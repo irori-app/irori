@@ -24,7 +24,9 @@ use irori_ui::{backend, models};
 use crate::i18n::LanguageStamp;
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
+mod ambient_media;
 mod media;
+mod media_io;
 mod render;
 mod slots;
 mod tray;
@@ -66,6 +68,7 @@ pub(crate) struct ArtworkPanel {
     pub(super) media_url_input: Option<Entity<InputState>>,
     pub(super) validating_media: bool,
     pub(super) refetching: bool,
+    media: media_io::MediaState,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -75,8 +78,11 @@ impl ArtworkPanel {
         let library = models(cx).library.clone();
         let settings = models(cx).settings.clone();
         let art = irori_ui::art::art_store(cx);
+        let ambient = irori_ui::ambient_media::controller(cx);
         let game_for_exe = backend(cx).game(&id);
-        let this = Self {
+        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
+            .detach();
+        let mut this = Self {
             id,
             shots: Shots::NotLoaded,
             choosing: None,
@@ -86,13 +92,19 @@ impl ArtworkPanel {
             media_url_input: None,
             validating_media: false,
             refetching: false,
+            media: media_io::MediaState::default(),
             language: LanguageStamp::new(),
             _subscriptions: vec![
-                cx.observe(&library, |_, _, cx| cx.notify()),
+                cx.observe(&library, |this, _, cx| {
+                    this.refresh_media_probes(cx);
+                    cx.notify();
+                }),
                 cx.observe(&settings, |_, _, cx| cx.notify()),
                 cx.observe(&art, |_, _, cx| cx.notify()),
+                cx.observe(&ambient, |_, _, cx| cx.notify()),
             ],
         };
+        this.init_media(window, cx);
         if let Some(game) = game_for_exe
             && irori_extras::shortcuts::icon::windows_program(&game).is_some()
         {

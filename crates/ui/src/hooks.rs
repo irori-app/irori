@@ -165,6 +165,7 @@ type SteamCollectionsImportFn =
     Arc<dyn Fn(&mut App) -> BackendTask<Result<SteamCollectionsImportSummary>>>;
 
 type GameFn = Arc<dyn Fn(GameId, &mut Window, &mut App)>;
+type GamesFn = Arc<dyn Fn(Vec<GameId>, &mut Window, &mut App)>;
 type BeforeLaunchFn = Arc<dyn Fn(&GameId, &LaunchParams, &mut Window, &mut App) -> bool>;
 type ResolveLaunchErrorFn =
     Arc<dyn Fn(&GameId, LaunchParams, &anyhow::Error, &mut Window, &mut App) -> bool>;
@@ -249,6 +250,8 @@ pub struct Hooks {
     pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
     pub open_mod_store: Option<GameFn>,
+    pub download_media_for_game: Option<GameFn>,
+    pub open_scrape_dialog: Option<GamesFn>,
     /// Open Irori's in-app `irori-sign-in --store` Nexus Mods companion window
     /// (with download & `nxm://` interception and controller virtual pointer IPC).
     pub open_nexus_window: Option<OpenNexusWindowFn>,
@@ -363,6 +366,9 @@ pub fn open_getting_started(window: &mut Window, cx: &mut App) {
         open(window, cx);
     }
 }
+
+mod media;
+pub use media::{download_media_for_game, open_scrape_dialog};
 
 /// The game sources found on this computer, for the empty library; `None`
 /// without the hook (tests), where the library says it is empty instead.

@@ -1,8 +1,12 @@
 //! Registry specs for Big Picture settings (hosted under `General -> App`).
 
-use super::options::{BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS};
+use super::options::{
+    AMBIENT_MEDIA_SCOPE, BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS, NEEDS_GAME_PREVIEWS,
+    NEEDS_PREVIEW_SOUND, PREVIEW_DELAY,
+};
 use super::types::{
-    FieldKind::{self, Choice, Text, Toggle},
+    CustomKind,
+    FieldKind::{self, Choice, Custom, Text, Toggle},
     FieldSection::General,
     FieldSpec, TextKind, app,
 };
@@ -102,4 +106,85 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.idle_screen.tip")
     .keywords(&["idle", "screensaver", "slideshow", "dim", "big picture"]),
+    bp(
+        "iroriAmbientMedia.scope",
+        "settings.field.ambient_scope.label",
+        Choice(AMBIENT_MEDIA_SCOPE),
+    )
+    .tooltip("settings.field.ambient_scope.tip")
+    .keywords(&[
+        "music",
+        "ambient",
+        "preview",
+        "audio",
+        "big picture",
+        "desktop",
+    ]),
+    bp(
+        "iroriAmbientMedia.gamePreviews",
+        "settings.field.game_previews.label",
+        Toggle,
+    )
+    .tooltip("settings.field.game_previews.tip")
+    .keywords(&["video", "preview", "hover", "autoplay", "big picture"]),
+    bp(
+        "iroriAmbientMedia.previewDelayMs",
+        "settings.field.preview_delay.label",
+        Choice(PREVIEW_DELAY),
+    )
+    .requires(NEEDS_GAME_PREVIEWS)
+    .tooltip("settings.field.preview_delay.tip")
+    .keywords(&["preview", "delay", "wait", "hover", "big picture"]),
+    bp(
+        "iroriAmbientMedia.storeTrailerFallback",
+        "settings.field.store_trailers.label",
+        Toggle,
+    )
+    .requires(NEEDS_GAME_PREVIEWS)
+    .tooltip("settings.field.store_trailers.tip")
+    .keywords(&[
+        "trailer",
+        "store",
+        "steam",
+        "preview",
+        "video",
+        "big picture",
+    ]),
+    bp(
+        "iroriAmbientMedia.previewSound",
+        "settings.field.preview_sound.label",
+        Toggle,
+    )
+    .requires(NEEDS_GAME_PREVIEWS)
+    .tooltip("settings.field.preview_sound.tip")
+    .keywords(&["preview", "sound", "audio", "mute", "big picture"]),
+    bp(
+        "iroriAmbientMedia.previewVolume",
+        "settings.field.preview_volume.label",
+        Custom(CustomKind::Percent),
+    )
+    .requires(NEEDS_PREVIEW_SOUND)
+    .tooltip("settings.field.preview_volume.tip")
+    .keywords(&["preview", "volume", "audio", "big picture"]),
+    bp(
+        "iroriAmbientMedia.collectionMusic",
+        "settings.field.collection_music.label",
+        Toggle,
+    )
+    .tooltip("settings.field.collection_music.tip")
+    .keywords(&["collection", "music", "bgm", "ost", "audio"]),
+    bp(
+        "iroriAmbientMedia.themeMusic",
+        "settings.field.theme_music.label",
+        Toggle,
+    )
+    .tooltip("settings.field.theme_music.tip")
+    .keywords(&["theme", "music", "game", "bgm", "ost", "audio"]),
+    bp(
+        "iroriAmbientMedia.musicVolume",
+        "settings.field.music_volume.label",
+        Custom(CustomKind::Percent),
+    )
+    .tooltip("settings.field.music_volume.tip")
+    .keywords(&["music", "volume", "bgm", "ost", "audio"]),
 ];

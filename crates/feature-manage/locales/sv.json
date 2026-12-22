@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "Anslut alla ({count})",
   "manage.emulators.source.portable.adopted_many": "{count} portabla emulatorer anslutna",
   "manage.emulators.source.portable.scan_on_open": "Skanna vid öppning",
-  "manage.setup.set_up_all": "Konfigurera allt"
+  "manage.setup.set_up_all": "Konfigurera allt",
+  "manage.setup.media.auto_on": "Laddar ner automatiskt för nya ROM-filer",
+  "manage.setup.media.desc": "Videor, bilder och spelinfo",
+  "manage.setup.media.download": "Ladda ner media",
+  "manage.setup.media.heading": "Media och förhandsvisningar",
+  "manage.setup.media.paused": "Pausad medan du spelar",
+  "manage.setup.media.progress": "Laddar ner media ({done}/{total})",
+  "manage.setup.media.stop": "Stoppa"
 }

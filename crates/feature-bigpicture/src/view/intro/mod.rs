@@ -342,11 +342,13 @@ impl BigPictureView {
             audio: None,
             _task: task,
         });
+        irori_ui::ambient_media::set_intro_active(true, cx);
     }
 
     fn finish_intro(&mut self, cx: &mut Context<Self>) {
         if let Some(state) = self.intro.take() {
             state.cleanup(cx);
+            irori_ui::ambient_media::set_intro_active(false, cx);
             cx.notify();
         }
     }

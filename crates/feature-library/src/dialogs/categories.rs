@@ -180,6 +180,8 @@ impl CategoriesDialog {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let (pin_cat, del_cat) = (entry.category.clone(), entry.category.clone());
+        let music_btn =
+            super::media_picker::category_music_button(&entry.name, entry.category.clone(), cx);
         let edit = match &entry.category {
             CategoryRef::Manual(name) => {
                 let name = name.clone();
@@ -228,6 +230,7 @@ impl CategoriesDialog {
                 )
                 .with_toggled(entry.pinned),
             )
+            .child(music_btn)
             .child(self.look_pickers.render_colour_popover(
                 |this: &mut Self| &mut this.look_pickers,
                 entry,

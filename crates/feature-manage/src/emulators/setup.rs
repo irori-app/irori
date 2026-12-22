@@ -24,8 +24,10 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
 };
+use irori_core::{GameId, Runner};
 use irori_engines::bios::{DetectedBiosFolder, SystemBios, SystemState};
 use irori_engines::{EngineRef, Host};
+use irori_services::screenscraper::{ScrapeOptions, ScreenScraperStatus};
 use irori_services::{EngineStatus, RomPlan, RomSource};
 use irori_ui::components::{PillTone, SectionCard, inline_empty_state};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
@@ -78,6 +80,8 @@ struct SetupGuide {
     found: Option<RomPlan>,
     found_sources: Vec<RomSource>,
     excluded_found: HashSet<PathBuf>,
+    ss_status: Option<ScreenScraperStatus>,
+    recent_roms: Vec<GameId>,
     rom_folders: usize,
     folder_selects: BTreeMap<PathBuf, FolderSelectEntry>,
     language: LanguageStamp,
@@ -113,6 +117,8 @@ impl SetupGuide {
             found: None,
             found_sources: Vec::new(),
             excluded_found: HashSet::new(),
+            ss_status: None,
+            recent_roms: Vec::new(),
             rom_folders: m.settings.read(cx).app.rom_folders.len(),
             folder_selects: BTreeMap::new(),
             language: LanguageStamp::new(),
@@ -127,16 +133,17 @@ impl SetupGuide {
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            let (statuses, bios, roms, detected_bios) = futures::join!(
+            let (statuses, bios, roms, detected_bios, ss_status) = futures::join!(
                 b.engine_statuses(),
                 b.bios_statuses(),
                 b.rom_sources(),
                 b.detected_bios_folders(),
+                b.screenscraper_status(),
             );
-            Ok((statuses, bios, roms.0, roms.1, detected_bios))
+            Ok((statuses, bios, roms.0, roms.1, detected_bios, ss_status))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok((statuses, bios, sources, found, detected_bios)) = task.await else {
+            let Ok((statuses, bios, sources, found, detected_bios, ss_status)) = task.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -144,6 +151,7 @@ impl SetupGuide {
                 this.statuses = Some(statuses);
                 this.bios = bios.into_iter().map(|b| (b.system.clone(), b)).collect();
                 this.detected_bios = detected_bios;
+                this.ss_status = Some(ss_status);
                 cx.notify();
             });
         })
@@ -212,12 +220,86 @@ impl SetupGuide {
         .detach();
     }
 
-    fn add_folders(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        if paths.is_empty() {
+    fn emulated_ids(&self, cx: &App) -> Vec<GameId> {
+        models(cx)
+            .library
+            .read(cx)
+            .snapshot
+            .games
+            .iter()
+            .filter(|g| g.runner() == Runner::Emulation)
+            .map(|g| g.id())
+            .collect()
+    }
+
+    fn download_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ids = if !self.recent_roms.is_empty() {
+            self.recent_roms.clone()
+        } else {
+            self.emulated_ids(cx)
+        };
+        if ids.is_empty() {
             return;
         }
+        let connected = self
+            .ss_status
+            .as_ref()
+            .is_some_and(|s| s.configured && s.username.is_some());
+        if connected {
+            let b = backend(cx);
+            let task = irori_ui::run(cx, async move {
+                b.screenscraper_start(ids, ScrapeOptions::default())
+                    .await
+                    .map_err(anyhow::Error::from)
+            });
+            cx.spawn_in(window, async move |_, cx| {
+                if let Err(e) = task.await {
+                    cx.update(|window, cx| {
+                        notify_error(t("manage.setup.media.download"), &e, window, cx);
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        } else {
+            close_then_open(window, cx, move |w, cx| {
+                irori_ui::hooks::open_scrape_dialog(ids.clone(), w, cx);
+            });
+        }
+    }
+
+    fn add_folders(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if paths.is_empty() || self.scanning {
+            return;
+        }
+        let before: HashSet<GameId> = self.emulated_ids(cx).into_iter().collect();
+        self.scanning = true;
+        cx.notify();
         let b = backend(cx);
-        self.run_scan_op(window, cx, async move { b.add_rom_folders(paths).await });
+        let task = irori_ui::run(cx, async move { b.add_rom_folders(paths).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.scanning = false;
+                match result {
+                    Ok(()) => {
+                        let added: Vec<GameId> = this
+                            .emulated_ids(cx)
+                            .into_iter()
+                            .filter(|id| !before.contains(id))
+                            .collect();
+                        if !added.is_empty() {
+                            this.recent_roms = added;
+                        }
+                    }
+                    Err(e) => {
+                        notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx)
+                    }
+                }
+                this.load(window, cx);
+            });
+        })
+        .detach();
     }
 
     fn remove_folder(&mut self, folder: String, window: &mut Window, cx: &mut Context<Self>) {

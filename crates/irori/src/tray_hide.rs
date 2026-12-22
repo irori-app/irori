@@ -182,6 +182,7 @@ pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
 /// Drop discardable UI and store caches that outlive `AppShell` while Irori
 /// rests in the system tray.
 fn clear_caches_for_tray(cx: &mut App) {
+    irori_ui::ambient_media::suspend_all(cx);
     irori_manage::clear_deals_cache(cx);
     irori_ui::models::clear_volatile_caches(cx);
     irori_settings::clear_winetricks_cache();

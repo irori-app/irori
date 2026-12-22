@@ -76,6 +76,7 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "iroriLaunchBox"
         | "panel.launchbox"
         | "iroriPhysicalMediaLogos"
+        | "panel.screenscraper"
         | "iroriUi.programIconArt" => Some("artwork"),
         "githubApiToken"
         | "defaultSteamPath"
@@ -158,7 +159,16 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriBigPicture.sounds"
         | "iroriBigPicture.soundVolume"
         | "iroriBigPicture.idleMinutes"
-        | "iroriBigPicture.idleScreen" => Some("app"),
+        | "iroriBigPicture.idleScreen"
+        | "iroriAmbientMedia.scope"
+        | "iroriAmbientMedia.gamePreviews"
+        | "iroriAmbientMedia.previewDelayMs"
+        | "iroriAmbientMedia.storeTrailerFallback"
+        | "iroriAmbientMedia.previewSound"
+        | "iroriAmbientMedia.previewVolume"
+        | "iroriAmbientMedia.collectionMusic"
+        | "iroriAmbientMedia.themeMusic"
+        | "iroriAmbientMedia.musicVolume" => Some("app"),
         "panel.libraryFolders"
         | "iroriInstallPerStore"
         | "addDesktopShortcuts"

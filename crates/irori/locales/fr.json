@@ -376,5 +376,11 @@
   "shell.notice.library_restore_failed": "Échec de la restauration de la bibliothèque : {name}",
   "shell.palette.find_picked_artwork": "Chercher les illustrations manquantes ({count} sélectionnés)",
   "shell.palette.find_library_artwork": "Chercher les illustrations manquantes de la bibliothèque",
-  "shell.palette.find_artwork_keywords": "illustration jaquette banniere logo icone manquant steamgriddb"
+  "shell.palette.find_artwork_keywords": "illustration jaquette banniere logo icone manquant steamgriddb",
+  "shell.notice.screenscraper_done_one": "Médias téléchargés pour 1 jeu.",
+  "shell.notice.screenscraper_done_other": "Médias téléchargés pour {count} jeux.",
+  "shell.notice.screenscraper_not_found_one": "ScreenScraper n'a pas reconnu 1 jeu.",
+  "shell.notice.screenscraper_not_found_other": "ScreenScraper n'a pas reconnu {not_found} jeux.",
+  "shell.notice.screenscraper_quota_reached": "Limite quotidienne ScreenScraper atteinte. {done} sur {total} terminés. Lancez Télécharger les médias demain pour finir.",
+  "shell.notice.screenscraper_up_to_date": "Tout est déjà à jour."
 }

@@ -31,6 +31,9 @@ use irori_ui::tooltip::info_tip;
 use irori_ui::{backend, models};
 
 use super::collection_look::capsule_input;
+use super::media_picker::{
+    MediaCardSpec, MediaKind, MediaOrigin, SlotProbe, render_ffmpeg_hint, render_media_card,
+};
 use super::metadata::{Shared, edit_from, shared};
 use super::metadata_fetch::{
     ART_SLOTS, ExistingMetadata, FetchedMetadata, FetcherMode, MetadataFetchEvent, MetadataFetcher,
@@ -136,6 +139,12 @@ pub struct EditGameDialog {
     has_overrides: bool,
     title: Entity<InputState>,
     art: [Option<String>; 6],
+    preview_video: Option<String>,
+    preview_audio: Option<String>,
+    video_probe: SlotProbe,
+    audio_probe: SlotProbe,
+    ffmpeg_status: Option<irori_services::media::FfmpegStatus>,
+    installing_ffmpeg: bool,
     existing_game_modes: Option<Vec<GameMode>>,
     existing_cleared_art: BTreeSet<ArtSlotKind>,
     before_meta: Shared,
@@ -174,6 +183,18 @@ impl EditGameDialog {
         let has_overrides = !current.is_empty();
         let existing_game_modes = current.game_modes.clone();
         let existing_cleared_art = current.cleared_art.clone();
+        let preview_video = current
+            .preview_video
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let preview_audio = current
+            .preview_audio
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let art = ART_SLOTS.map(|kind| {
             override_of(&current, kind)
                 .map(|s| s.trim().to_string())
@@ -202,17 +223,29 @@ impl EditGameDialog {
         );
         let linked_steam_app = backend(cx).steam_link(&display).app_id();
         let store = irori_ui::art::art_store(cx);
-        let mut subscriptions = vec![cx.observe(&store, |_, _, cx| cx.notify())];
+        let ambient = irori_ui::ambient_media::controller(cx);
+        let mut subscriptions = vec![
+            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe(&ambient, |_, _, cx| cx.notify()),
+        ];
+        cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
+            .detach();
         for input in [&title, &developer, &publisher, &genres] {
             subscriptions.push(subscribe_enter(input, window, cx, Self::save));
         }
-        Self {
+        let mut this = Self {
             id,
             original,
             tab,
             has_overrides,
             title,
             art,
+            preview_video,
+            preview_audio,
+            video_probe: SlotProbe::default(),
+            audio_probe: SlotProbe::default(),
+            ffmpeg_status: None,
+            installing_ffmpeg: false,
             existing_game_modes,
             existing_cleared_art,
             before_meta,
@@ -229,7 +262,22 @@ impl EditGameDialog {
             _picker_subscription: None,
             _fetcher_subscription: None,
             _subscriptions: subscriptions,
-        }
+        };
+        this.refresh_media_probes(cx);
+        let b = backend(cx);
+        let ff_task =
+            irori_ui::state::run_infallible(cx, async move { b.ffmpeg_status(false).await });
+        cx.spawn(async move |this, cx| {
+            if let Some(st) = ff_task.await {
+                this.update(cx, |this, cx| {
+                    this.ffmpeg_status = Some(st);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+        this
     }
 
     fn slot_index(kind: ArtKind) -> usize {
@@ -252,6 +300,18 @@ impl EditGameDialog {
             self.existing_game_modes.clone(),
         );
         o.cleared_art = preserve_cleared_art(&self.existing_cleared_art, vals);
+        o.preview_video = self
+            .preview_video
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        o.preview_audio = self
+            .preview_audio
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         o
     }
 
@@ -489,6 +549,10 @@ impl EditGameDialog {
             input.update(cx, |s, cx| s.set_value(val, window, cx));
         }
         self.art = Default::default();
+        self.preview_video = None;
+        self.preview_audio = None;
+        self.video_probe = SlotProbe::default();
+        self.audio_probe = SlotProbe::default();
         self.existing_game_modes = None;
         self.existing_cleared_art.clear();
         self.pending_steam_link = None;
@@ -558,6 +622,8 @@ fn preserve_cleared_art(
         .collect()
 }
 
+#[path = "edit_game_media.rs"]
+mod media;
 #[path = "edit_game_ui.rs"]
 mod ui;
 

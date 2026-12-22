@@ -31,6 +31,8 @@
 //! `osascript`), and the default capture endpoint on Windows.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::Result;
 use serde_json::Value;
@@ -38,6 +40,35 @@ use serde_json::Value;
 use crate::follow::Proc;
 
 pub mod sfx;
+
+/// Sample rate requested from ffmpeg when streaming raw PCM on Windows.
+#[cfg(windows)]
+pub const PCM_RATE: u32 = 48_000;
+/// Channel count requested from ffmpeg when streaming raw PCM on Windows.
+#[cfg(windows)]
+pub const PCM_CHANNELS: u16 = 2;
+
+/// Lock-free linear gain factor (`0.0..=1.0`) shared with the active WASAPI sink.
+#[derive(Debug, Clone)]
+pub struct GainControl(Arc<AtomicU32>);
+
+impl GainControl {
+    pub fn new(initial: f32) -> Self {
+        Self(Arc::new(AtomicU32::new(initial.clamp(0.0, 1.0).to_bits())))
+    }
+
+    pub fn set(&self, gain: f32) {
+        self.0
+            .store(gain.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed)).clamp(0.0, 1.0)
+    }
+}
+
+#[cfg(windows)]
+pub use platform::wasapi_sink::{PcmSink, PipeSink, drain_stdout_pcm, spawn_pipe_sink};
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]

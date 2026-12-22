@@ -721,6 +721,12 @@ pub struct GameOverrides {
     /// store page's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub genres: Option<Vec<String>>,
+    /// Local preview video chosen by the user (never synced across devices).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_video: Option<String>,
+    /// Local theme music chosen by the user (never synced across devices).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_audio: Option<String>,
 }
 
 /// A change of several games' details at once ("Edit details…"): each part

@@ -5,6 +5,7 @@
 
 pub mod categories;
 mod categories_look;
+pub(crate) mod category_music;
 pub mod collection;
 pub(crate) mod collection_games;
 pub(crate) mod collection_look;
@@ -14,8 +15,10 @@ pub mod edit_game;
 pub mod fields;
 pub mod folder;
 pub mod lutris;
+pub(crate) mod media_picker;
 pub mod metadata;
 pub(crate) mod metadata_fetch;
+pub mod scrape;
 pub mod shuffle;
 pub mod sideload;
 pub mod smart;

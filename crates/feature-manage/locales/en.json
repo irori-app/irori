@@ -2072,5 +2072,12 @@
   "manage.emulators.source.portable.adopt_all": "Adopt all ({count})",
   "manage.emulators.source.portable.adopted_many": "Adopted {count} portable emulators",
   "manage.emulators.source.portable.scan_on_open": "Auto-scan on open",
-  "manage.setup.set_up_all": "Set up all"
+  "manage.setup.set_up_all": "Set up all",
+  "manage.setup.media.auto_on": "Downloads automatically for new ROMs",
+  "manage.setup.media.desc": "Videos, artwork and game info",
+  "manage.setup.media.download": "Download media",
+  "manage.setup.media.heading": "Media & previews",
+  "manage.setup.media.paused": "Paused while playing",
+  "manage.setup.media.progress": "Downloading media ({done}/{total})",
+  "manage.setup.media.stop": "Stop"
 }

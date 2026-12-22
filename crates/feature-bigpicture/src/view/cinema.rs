@@ -44,6 +44,9 @@ impl BigPictureView {
             self.game_info(game, style, c, window, cx)
         });
         let band_h = (cinema.band + cinema.bar * 2.0 - osk_h).max(0.0);
+        let preview_frame = game
+            .as_ref()
+            .and_then(|g| self.preview_frame_for(&g.id(), cx));
         let band = div()
             .id("bp-cinema-band")
             .relative()
@@ -51,6 +54,16 @@ impl BigPictureView {
             .h(rems(band_h))
             .flex_shrink_0()
             .overflow_hidden()
+            .when_some(preview_frame, |d, frame| {
+                use gpui_kit::{ObjectFit, StyledImage as _, img};
+                d.child(
+                    img(frame)
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+            })
             .when_some(info, |d, info| {
                 d.child(
                     div()

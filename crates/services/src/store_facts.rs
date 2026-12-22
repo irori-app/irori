@@ -447,6 +447,7 @@ impl Backend {
         self.fill_from_launchbox_pc_mode(id, &mut info, false).await;
         self.fill_from_lutris_mode(id, &mut info, false).await;
         self.fill_from_vndb(id, &mut info).await;
+        self.fill_from_screenscraper(id, &mut info);
         if seed_learned {
             self.store_facts.fill_extra_gaps(&id.key(), &mut info);
         }

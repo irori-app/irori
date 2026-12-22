@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "Під’єднати всі ({count})",
   "manage.emulators.source.portable.adopted_many": "Під’єднано портативних емуляторів: {count}",
   "manage.emulators.source.portable.scan_on_open": "Сканувати при відкритті",
-  "manage.setup.set_up_all": "Налаштувати все"
+  "manage.setup.set_up_all": "Налаштувати все",
+  "manage.setup.media.auto_on": "Автозавантаження для нових ROM",
+  "manage.setup.media.desc": "Відео, ілюстрації та інформація про ігри",
+  "manage.setup.media.download": "Завантажити медіа",
+  "manage.setup.media.heading": "Медіа та попередні перегляди",
+  "manage.setup.media.paused": "Пауза під час гри",
+  "manage.setup.media.progress": "Завантаження медіа ({done}/{total})",
+  "manage.setup.media.stop": "Зупинити"
 }

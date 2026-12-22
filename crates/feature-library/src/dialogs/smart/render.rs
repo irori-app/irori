@@ -215,14 +215,7 @@ impl Render for SmartEditor {
                 cx.notify();
             }));
 
-        let look_tray = self.look_open.then(|| {
-            tonal_panel(0.24, cx)
-                .gap_2p5()
-                .px_3()
-                .py_2p5()
-                .child(self.look.render_colour(|this| &mut this.look, cx))
-                .child(self.look.render_icon(|this| &mut this.look, None, cx))
-        });
+        let look_tray = self.look_open.then(|| self.render_look_tray(cx));
 
         let modes = [
             (Match::All, t("library.smart.match_all")),
@@ -386,6 +379,83 @@ impl Render for SmartEditor {
                 )
                 .w_full()
                 .items_center(),
+            )
+    }
+}
+
+impl SmartEditor {
+    fn render_look_tray(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        tonal_panel(0.24, cx)
+            .gap_2p5()
+            .px_3()
+            .py_2p5()
+            .child(self.look.render_colour(|this| &mut this.look, cx))
+            .child(self.look.render_icon(|this| &mut this.look, None, cx))
+            .child(self.render_music_section(cx))
+    }
+
+    fn render_music_section(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        use crate::dialogs::media_picker::{
+            MediaKind, MusicCapsuleSpec, first_music_drop, pick_media_file, pick_music_folder,
+            remember_dir, render_music_capsule,
+        };
+        v_flex()
+            .w_full()
+            .gap_1()
+            .child(muted_xs(t("library.media.collection_music"), cx))
+            .child(
+                render_music_capsule(
+                    MusicCapsuleSpec {
+                        id_prefix: "smart-music",
+                        path: self.music.as_deref(),
+                        track_count: None,
+                        missing: false,
+                    },
+                    cx.listener(|_, _, w, cx| {
+                        let fut =
+                            pick_media_file(MediaKind::Audio, t("library.media.pick_audio"), cx);
+                        cx.spawn_in(w, async move |this, cx| {
+                            if let Some(p) = fut.await {
+                                this.update_in(cx, |this, _, cx| {
+                                    remember_dir(MediaKind::Audio, &p, false, cx);
+                                    this.music = Some(p.to_string_lossy().into_owned());
+                                    cx.notify();
+                                })
+                                .ok();
+                            }
+                        })
+                        .detach();
+                    }),
+                    cx.listener(|_, _, w, cx| {
+                        let fut = pick_music_folder(t("library.media.pick_folder"), cx);
+                        cx.spawn_in(w, async move |this, cx| {
+                            if let Some(p) = fut.await {
+                                this.update_in(cx, |this, _, cx| {
+                                    remember_dir(MediaKind::Audio, &p, true, cx);
+                                    this.music = Some(p.to_string_lossy().into_owned());
+                                    cx.notify();
+                                })
+                                .ok();
+                            }
+                        })
+                        .detach();
+                    }),
+                    cx.listener(|this, _, _, cx| {
+                        irori_ui::ambient_media::stop_audition(cx);
+                        this.music = None;
+                        cx.notify();
+                    }),
+                    cx,
+                )
+                .on_drop(cx.listener(
+                    |this, paths: &gpui_kit::ExternalPaths, _, cx| {
+                        if let Some((p, is_dir)) = first_music_drop(paths.paths()) {
+                            remember_dir(MediaKind::Audio, &p, is_dir, cx);
+                            this.music = Some(p.to_string_lossy().into_owned());
+                            cx.notify();
+                        }
+                    },
+                )),
             )
     }
 }

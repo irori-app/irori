@@ -1909,5 +1909,12 @@
   "manage.emulators.source.portable.adopt_all": "모두 연결 ({count})",
   "manage.emulators.source.portable.adopted_many": "포터블 에뮬레이터 {count}개를 연결했습니다",
   "manage.emulators.source.portable.scan_on_open": "열 때 자동 스캔",
-  "manage.setup.set_up_all": "모두 설정"
+  "manage.setup.set_up_all": "모두 설정",
+  "manage.setup.media.auto_on": "새 ROM에 대해 자동 다운로드",
+  "manage.setup.media.desc": "동영상, 아트워크 및 게임 정보",
+  "manage.setup.media.download": "미디어 다운로드",
+  "manage.setup.media.heading": "미디어 및 미리보기",
+  "manage.setup.media.paused": "플레이 중 일시 중지됨",
+  "manage.setup.media.progress": "미디어 다운로드 중 ({done}/{total})",
+  "manage.setup.media.stop": "중지"
 }
