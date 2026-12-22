@@ -1618,7 +1618,7 @@
   "library.scrape.include_store_tip": "I giochi Steam, GOG ed Epic vengono associati solo per nome e i risultati potrebbero essere imprecisi.",
   "library.scrape.login_continue": "Connetti e scarica",
   "library.scrape.login_continue_count": "Connetti e scarica ({count})",
-  "library.scrape.login_hint": "Accedi con un account ScreenScraper gratuito per scaricare video, artwork e info dei giochi.",
+  "library.scrape.login_hint": "Accedi con un account ScreenScraper gratuito per scaricare video, immagini e info dei giochi.",
   "library.scrape.options": "Opzioni",
   "library.scrape.password": "Password",
   "library.scrape.paused": "In pausa durante il gioco",
