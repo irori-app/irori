@@ -525,6 +525,12 @@ impl BigPictureView {
                 "bigpicture.quick.remap_profile",
                 self.quick_remap_profile_value(&settings.controller, cx),
             ),
+            QuickRow::VirtualXboxPad => toggle(
+                "bp-qa-virtual-xbox-pad",
+                I::Gamepad2,
+                "bigpicture.quick.virtual_xbox_pad",
+                settings.controller.virtual_xbox_pad,
+            ),
             QuickRow::DisconnectController(addr, name) => danger_spec(
                 format!("bp-qa-bt-off-{addr}"),
                 I::BluetoothOff,

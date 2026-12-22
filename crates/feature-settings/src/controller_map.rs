@@ -386,6 +386,7 @@ pub(crate) struct ButtonMapPanel {
     pub(super) profile_name_input: Entity<InputState>,
     pub(super) steam_bar_open: bool,
     pub(super) has_mangohud_bin: bool,
+    pub(super) uinput_status: gamepad::UinputStatus,
     pub(super) base_svgs: HashMap<(Shape, Colours), Arc<Image>>,
     pub(super) window_handle: gpui_kit::AnyWindowHandle,
     calibrate: CalibrateState,
@@ -506,6 +507,7 @@ impl ButtonMapPanel {
             profile_name_input,
             steam_bar_open: false,
             has_mangohud_bin,
+            uinput_status: backend(cx).uinput_status(),
             base_svgs: HashMap::with_capacity(6),
             window_handle,
             calibrate: CalibrateState::default(),
@@ -731,6 +733,9 @@ impl Render for ButtonMapPanel {
             render_controller_strip(&controllers, spec, Some(notify_refresh(cx)), cx)
         });
         let games_toolbar = is_games.then(|| self.render_games_toolbar(&prefs, &pad, cx));
+        let virtual_pad_card = is_games
+            .then(|| self.render_virtual_pad_card(&prefs, cx))
+            .flatten();
         let steam_card = (is_games
             && prefs.profile_has_remaps(
                 prefs.active_game_profile_id(),
@@ -757,6 +762,7 @@ impl Render for ButtonMapPanel {
             })
             .children(games_strip)
             .children(games_toolbar)
+            .children(virtual_pad_card)
             .children(steam_card)
             .child(hero_stage)
             .into_any_element()

@@ -531,6 +531,11 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                         Some(s.to_string().into())
                     }
                 }
+                CustomKind::VirtualXboxPad => Some(match val.and_then(Value::as_bool) {
+                    None => t("settings.field.controller_profile.follow_global"),
+                    Some(true) => t("settings.preview.on"),
+                    Some(false) => t("settings.preview.off"),
+                }),
                 _ => None,
             }
         }

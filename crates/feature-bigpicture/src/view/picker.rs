@@ -271,6 +271,9 @@ pub(crate) enum PickerKind {
     ControllerPreset {
         id: GameId,
     },
+    VirtualXboxPad {
+        id: GameId,
+    },
     ScControllerProfile {
         id: GameId,
     },

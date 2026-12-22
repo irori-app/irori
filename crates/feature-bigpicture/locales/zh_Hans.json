@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "主题音乐",
   "bigpicture.media.title": "预览与音乐",
   "bigpicture.media.use_folder_one": "使用此文件夹 ({count} 首曲目)",
-  "bigpicture.media.use_folder_other": "使用此文件夹 ({count} 首曲目)"
+  "bigpicture.media.use_folder_other": "使用此文件夹 ({count} 首曲目)",
+  "bigpicture.options.virtual_xbox_pad": "虚拟 Xbox 360 手柄",
+  "bigpicture.options.virtual_xbox_pad_desc": "在游戏运行时通过 Linux 原生 /dev/uinput 提供应用了此游戏按键重映射的虚拟 Xbox 360 手柄。",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "跟随全局 (关闭)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "跟随全局 (开启)",
+  "bigpicture.quick.virtual_xbox_pad": "虚拟 Xbox 360 手柄",
+  "bigpicture.quick.virtual_xbox_pad_denied": "无法写入 /dev/uinput。请安装 steam-devices 或 game-devices-udev，或将当前用户加入 input 用户组后重新登录。",
+  "bigpicture.quick.virtual_xbox_pad_missing": "未找到 /dev/uinput。请加载 uinput 内核模块 (modprobe uinput) 以使用虚拟 Xbox 360 手柄。"
 }

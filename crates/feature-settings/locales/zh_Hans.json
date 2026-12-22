@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "用户名",
   "settings.storage.clear": "清除",
   "settings.storage.downloaded_media": "已下载媒体",
-  "settings.storage.downloaded_media_confirm": "这将释放 {size} 空间。从 ScreenScraper 下载的视频和艺术图将被移除，您手动选择的文件不会被删除。"
+  "settings.storage.downloaded_media_confirm": "这将释放 {size} 空间。从 ScreenScraper 下载的视频和艺术图将被移除，您手动选择的文件不会被删除。",
+  "settings.controller_map.games.virtual_pad_denied": "无法写入 /dev/uinput。请安装 steam-devices 或 game-devices-udev，或将当前用户加入 input 用户组后重新登录。",
+  "settings.controller_map.games.virtual_pad_help": "游戏运行时在 /dev/uinput 上创建虚拟 Xbox 360 手柄，让非 SDL 游戏也能接收按键重映射，并在打开覆盖层时暂停游戏输入。",
+  "settings.controller_map.games.virtual_pad_label": "虚拟 Xbox 360 手柄 (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "未找到 /dev/uinput。请加载 uinput 内核模块 (modprobe uinput) 以使用虚拟 Xbox 360 手柄。",
+  "settings.controller_map.games.virtual_pad_ready": "就绪",
+  "settings.controller_map.games.virtual_pad_setup_needed": "需要配置",
+  "settings.field.virtual_xbox_pad.follow_off": "跟随全局 (关闭)",
+  "settings.field.virtual_xbox_pad.follow_on": "跟随全局 (开启)",
+  "settings.field.virtual_xbox_pad.help": "在游戏运行时通过 Linux 原生 /dev/uinput 提供应用了此游戏按键重映射的虚拟 Xbox 360 手柄。",
+  "settings.field.virtual_xbox_pad.label": "虚拟 Xbox 360 手柄"
 }

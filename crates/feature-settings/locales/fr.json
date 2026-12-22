@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Nom d'utilisateur",
   "settings.storage.clear": "Effacer",
   "settings.storage.downloaded_media": "Médias téléchargés",
-  "settings.storage.downloaded_media_confirm": "Cela libère {size}. Les vidéos et illustrations téléchargées depuis ScreenScraper seront supprimées. Les fichiers choisis manuellement ne sont jamais supprimés."
+  "settings.storage.downloaded_media_confirm": "Cela libère {size}. Les vidéos et illustrations téléchargées depuis ScreenScraper seront supprimées. Les fichiers choisis manuellement ne sont jamais supprimés.",
+  "settings.controller_map.games.virtual_pad_denied": "Impossible d'ecrire dans /dev/uinput. Installez steam-devices ou game-devices-udev, ou ajoutez votre utilisateur au groupe input puis reconnectez-vous.",
+  "settings.controller_map.games.virtual_pad_help": "Cree une manette virtuelle Xbox 360 sur /dev/uinput pendant le jeu afin que les jeux non SDL recoivent vos remappages et mettent en pause l'entree lorsque l'overlay s'ouvre.",
+  "settings.controller_map.games.virtual_pad_label": "Manette virtuelle Xbox 360 (uinput Linux)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput est introuvable. Chargez le module noyau uinput (modprobe uinput) pour utiliser la manette virtuelle Xbox 360.",
+  "settings.controller_map.games.virtual_pad_ready": "Pret",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Configuration requise",
+  "settings.field.virtual_xbox_pad.follow_off": "Suivre le reglage global (Desactive)",
+  "settings.field.virtual_xbox_pad.follow_on": "Suivre le reglage global (Active)",
+  "settings.field.virtual_xbox_pad.help": "Expose une manette virtuelle Xbox 360 Linux native sur /dev/uinput avec les remappages actifs de ce jeu pendant son execution.",
+  "settings.field.virtual_xbox_pad.label": "Manette virtuelle Xbox 360"
 }

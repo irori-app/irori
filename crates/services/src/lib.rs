@@ -1453,6 +1453,16 @@ impl Backend {
         sc_controller::detect()
     }
 
+    /// Probe whether Linux `/dev/uinput` is accessible for virtual Xbox 360
+    /// controller creation. Always returns `Unsupported` in isolated tests and
+    /// on non-Linux hosts.
+    pub fn uinput_status(&self) -> irori_gamepad::UinputStatus {
+        if self.isolated {
+            return irori_gamepad::UinputStatus::Unsupported;
+        }
+        irori_gamepad::check_uinput_access()
+    }
+
     /// Sync SDL controller remap profile files to disk (skipped in isolated test backends).
     pub fn sync_controller_profiles(&self, prefs: &irori_core::controller_prefs::ControllerPrefs) {
         if !self.isolated {

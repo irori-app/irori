@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Uživatelské jméno",
   "settings.storage.clear": "Vymazat",
   "settings.storage.downloaded_media": "Stažená média",
-  "settings.storage.downloaded_media_confirm": "Tím se uvolní {size}. Videa a grafika stažené ze ScreenScraperu budou odstraněny. Ručně vybrané soubory se nikdy nesmažou."
+  "settings.storage.downloaded_media_confirm": "Tím se uvolní {size}. Videa a grafika stažené ze ScreenScraperu budou odstraněny. Ručně vybrané soubory se nikdy nesmažou.",
+  "settings.controller_map.games.virtual_pad_denied": "Nelze zapisovat do /dev/uinput. Nainstaluj steam-devices nebo game-devices-udev, nebo pridej uzivatele do skupiny input a znovu se prihlas.",
+  "settings.controller_map.games.virtual_pad_help": "Vytvori virtualni ovladac Xbox 360 v /dev/uinput behem hry, aby hry mimo SDL ziskaly tve mapovani a pozastavily vstup pri otevreni prekryti.",
+  "settings.controller_map.games.virtual_pad_label": "Virtualni ovladac Xbox 360 (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput nebylo nalezeno. Nacti modul jadra uinput (modprobe uinput) pro pouziti virtualniho ovladace Xbox 360.",
+  "settings.controller_map.games.virtual_pad_ready": "Pripraveno",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Vyžaduje nastaveni",
+  "settings.field.virtual_xbox_pad.follow_off": "Dle globalniho (Vypnuto)",
+  "settings.field.virtual_xbox_pad.follow_on": "Dle globalniho (Zapnuto)",
+  "settings.field.virtual_xbox_pad.help": "Vystavi nativni linuxovy virtualni ovladac Xbox 360 pres /dev/uinput s aktivnim premapovanim tlacitek teto hry behem jejiho behu.",
+  "settings.field.virtual_xbox_pad.label": "Virtualni ovladac Xbox 360"
 }

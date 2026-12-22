@@ -15,8 +15,11 @@ pub mod input;
 pub mod lazy_linux;
 pub mod reader;
 pub mod telemetry;
+pub mod uinput_linux;
 #[cfg(windows)]
 pub mod xinput;
+
+use std::sync::Arc;
 
 use parking_lot::RwLock;
 
@@ -24,13 +27,14 @@ pub use grab::{ExternalGrabOwner, InGameInputRouter, InputLease, InputOwner};
 pub use input::{
     BackStart, Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput,
     GuideTap, HoldRelease, HoldTimer, InputSource, PadButton, PadIdentity, Repeater,
-    SelectStartChord, SteamIgnoreList, StickAxis, XInputChords, hold_button, is_ignored_device,
-    is_steam_virtual_gamepad, keyboard_equivalent, map_button,
+    SelectStartChord, SteamIgnoreList, StickAxis, VIRTUAL_XBOX_PAD_NAME, XInputChords, hold_button,
+    is_ignored_device, is_steam_virtual_gamepad, keyboard_equivalent, map_button,
 };
 pub use reader::{GrabDevice, HoldEvent, Message, SharedConfig};
 pub use telemetry::{
     LivePadSnapshot, RumbleCommand, RumblePattern, TelemetryBridge, TelemetryGuard,
 };
+pub use uinput_linux::{UinputStatus, VirtualXboxPadSession, check_uinput_access};
 
 /// Button capture mode flags shared atomically between UI capture guards and
 /// the reader/XInput threads.
@@ -153,6 +157,19 @@ impl ControllerInfo {
 }
 
 static CONNECTED: RwLock<Vec<ControllerInfo>> = RwLock::new(Vec::new());
+static INPUT_ROUTER: RwLock<Option<Arc<InGameInputRouter>>> = RwLock::new(None);
+
+/// Register the process-wide [`InGameInputRouter`] installed by the UI layer so
+/// services (such as Linux `uinput` virtual pads) coordinate exclusive `EVIOCGRAB`
+/// without contending with overlays.
+pub fn set_input_router(router: Arc<InGameInputRouter>) {
+    *INPUT_ROUTER.write() = Some(router);
+}
+
+/// Process-wide [`InGameInputRouter`], if the UI has installed gamepad support.
+pub fn input_router() -> Option<Arc<InGameInputRouter>> {
+    INPUT_ROUTER.read().clone()
+}
 
 /// Update the process-wide connected controller snapshot.
 pub fn set_connected(list: Vec<ControllerInfo>) {

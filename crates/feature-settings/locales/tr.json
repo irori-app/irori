@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Kullanıcı adı",
   "settings.storage.clear": "Temizle",
   "settings.storage.downloaded_media": "İndirilen medya",
-  "settings.storage.downloaded_media_confirm": "Bu işlem {size} alan açar. ScreenScraper'dan indirilen videolar ve görseller kaldırılır. Elle seçtiğiniz dosyalar asla silinmez."
+  "settings.storage.downloaded_media_confirm": "Bu işlem {size} alan açar. ScreenScraper'dan indirilen videolar ve görseller kaldırılır. Elle seçtiğiniz dosyalar asla silinmez.",
+  "settings.controller_map.games.virtual_pad_denied": "/dev/uinput yazilamiyor. steam-devices veya game-devices-udev kurun ya da kullanicinizi input grubuna ekleyip yeniden oturum acin.",
+  "settings.controller_map.games.virtual_pad_help": "Oyunlar calisirken /dev/uinput uzerinde sanal bir Xbox 360 kumandasi olusturur; boylece SDL disi oyunlar tus atamalarinizi alir ve katman acildiginda girisi duraklatir.",
+  "settings.controller_map.games.virtual_pad_label": "Sanal Xbox 360 kumandasi (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "/dev/uinput bulunamadi. Sanal Xbox 360 kumandasini kullanmak icin uinput cekirdek modulunu yukleyin (modprobe uinput).",
+  "settings.controller_map.games.virtual_pad_ready": "Hazir",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Kurulum gerekli",
+  "settings.field.virtual_xbox_pad.follow_off": "Geneli izle (Kapali)",
+  "settings.field.virtual_xbox_pad.follow_on": "Geneli izle (Acik)",
+  "settings.field.virtual_xbox_pad.help": "Oyun calisirken bu oyunun etkin tus atamalariyla yerel bir Linux /dev/uinput Xbox 360 sanal kumandasi sunar.",
+  "settings.field.virtual_xbox_pad.label": "Sanal Xbox 360 oyun kumandasi"
 }

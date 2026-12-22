@@ -688,3 +688,23 @@ impl Backend {
         Some(plan)
     }
 }
+
+pub(super) fn start_virtual_xbox_pad(
+    isolated: bool,
+    controller: &irori_core::controller_prefs::ControllerPrefs,
+    settings: &irori_core::GameSettings,
+) -> Option<irori_gamepad::VirtualXboxPadSession> {
+    if isolated || !controller.effective_virtual_xbox_pad(settings.virtual_xbox_pad) {
+        return None;
+    }
+    let remaps = controller.remaps_for_game_override(Some(settings.controller_profile.as_str()));
+    irori_gamepad::VirtualXboxPadSession::start_from_global_router(&remaps)
+}
+
+pub(super) async fn restore_controllers(
+    sc_controller: Option<crate::sc_controller::ScControllerSession>,
+    virtual_xbox_pad: Option<irori_gamepad::VirtualXboxPadSession>,
+) {
+    drop(virtual_xbox_pad);
+    crate::sc_controller::ScControllerSession::restore_opt(sc_controller).await;
+}

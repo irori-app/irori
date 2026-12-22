@@ -140,13 +140,16 @@ impl BigPictureView {
             .sc_controller_profile
             .as_deref()
             .is_some_and(|s| !s.trim().is_empty());
-        match (raw, has_sdl, has_scc) {
-            (irori_core::controller_prefs::GAME_PROFILE_OFF, _, false) => {
+        let has_vpad = gs.virtual_xbox_pad == Some(true);
+        match (raw, has_sdl, has_scc, has_vpad) {
+            (irori_core::controller_prefs::GAME_PROFILE_OFF, _, false, false) => {
                 Some(t("bigpicture.toggle.off"))
             }
-            (_, true, true) => Some(SharedString::new_static("SDL+SCC")),
-            (_, true, false) => Some(SharedString::new_static("SDL")),
-            (_, false, true) => Some(SharedString::new_static("SCC")),
+            (_, true, true, _) => Some(SharedString::new_static("SDL+SCC")),
+            (_, true, false, true) => Some(SharedString::new_static("SDL+360")),
+            (_, true, false, false) => Some(SharedString::new_static("SDL")),
+            (_, false, true, _) => Some(SharedString::new_static("SCC")),
+            (_, false, false, true) => Some(SharedString::new_static("360")),
             _ => None,
         }
     }

@@ -339,6 +339,9 @@ impl SettingsForm {
             CustomKind::ScControllerProfile => {
                 self.render_sc_controller_profile(path, row.disabled_reason.is_some(), cx)
             }
+            CustomKind::VirtualXboxPad => {
+                self.render_virtual_xbox_pad(path, row.disabled_reason.is_some(), cx)
+            }
         }
     }
 
@@ -485,6 +488,73 @@ impl SettingsForm {
                             }
                         },
                     ));
+                }
+                menu
+            });
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .child(dropdown)
+            .into_any_element()
+    }
+
+    fn render_virtual_xbox_pad(
+        &self,
+        path: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let global_on = models(cx).settings.read(cx).app.controller.virtual_xbox_pad;
+        let current = self.value(path).and_then(Value::as_bool);
+        let follow_label = if global_on {
+            t("settings.field.virtual_xbox_pad.follow_on")
+        } else {
+            t("settings.field.virtual_xbox_pad.follow_off")
+        };
+        let on_label = t("settings.preview.on");
+        let off_label = t("settings.preview.off");
+        let selected_label = match current {
+            None => follow_label.clone(),
+            Some(true) => on_label.clone(),
+            Some(false) => off_label.clone(),
+        };
+        let choices = [
+            (None, follow_label),
+            (Some(true), on_label),
+            (Some(false), off_label),
+        ];
+        let form = cx.entity().downgrade();
+        let dropdown = Button::new("field-iroriVirtualXboxPad")
+            .debug_selector(|| "field-iroriVirtualXboxPad".into())
+            .outline()
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .dropdown_caret(true)
+            .disabled(disabled)
+            .label(selected_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (val, label) in &choices {
+                    let form = form.clone();
+                    let val = *val;
+                    menu = menu.item(
+                        PopupMenuItem::new(label.clone())
+                            .checked(current == val)
+                            .on_click(move |_, window, cx| {
+                                if let Err(err) = form.update(cx, |this, cx| {
+                                    let json = match val {
+                                        Some(flag) => Value::Bool(flag),
+                                        None => Value::Null,
+                                    };
+                                    this.write("iroriVirtualXboxPad", json, window, cx);
+                                }) {
+                                    tracing::debug!(
+                                        ?err,
+                                        "settings form dropped before virtual Xbox pad write"
+                                    );
+                                }
+                            }),
+                    );
                 }
                 menu
             });

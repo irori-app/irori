@@ -94,6 +94,16 @@ impl InGameInputRouter {
         })
     }
 
+    /// Shared gamepad reader configuration (device list, chords, repeat timing).
+    pub fn shared(&self) -> &Arc<SharedConfig> {
+        &self.shared
+    }
+
+    /// Channel delivering grabbed overlay inputs back to the UI.
+    pub fn tx(&self) -> UnboundedSender<Message> {
+        self.tx.clone()
+    }
+
     /// Register an external owner (such as a virtual controller backend) that
     /// already holds `EVIOCGRAB` on physical devices. If overlay leases are
     /// active, local grabbing is released and diversion is enabled atomically.

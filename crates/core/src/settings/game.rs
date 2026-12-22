@@ -501,31 +501,25 @@ pub struct GameSettings {
     /// Linux vkBasalt Vulkan post-processing layer settings. Irori-only.
     #[serde(rename = "iroriVkBasalt", default)]
     pub vkbasalt: super::VkBasaltSettings,
-    /// Per-game controller button remap profile override
-    /// (`iroriControllerProfile`): empty follows the global Controller setting,
-    /// `"off"` disables `SDL_GAMECONTROLLERCONFIG` for this game, `"default"` or
-    /// a custom profile id forces that profile. Irori-only.
+    /// Per-game controller remap override: empty follows global, `"off"` disables, or profile id.
     #[serde(rename = "iroriControllerProfile", default)]
     pub controller_profile: String,
-    /// Optional Linux SC Controller profile applied on launch and restored on
-    /// exit (`iroriScControllerProfile`). Per game only. Irori-only.
+    /// Optional Linux SC Controller profile applied on launch and restored on exit.
     #[serde(rename = "iroriScControllerProfile", default)]
     pub sc_controller_profile: Option<String>,
-    /// Winetricks prefix profile applied once when a new Wine/Proton prefix is
-    /// created (`"none"`, `"gaming"`, or a saved custom profile id from
-    /// `iroriPrefixProfiles`). Irori-only.
+    /// Per-game Linux `/dev/uinput` virtual Xbox 360 pad override (`None` follows global).
+    #[serde(rename = "iroriVirtualXboxPad", default)]
+    pub virtual_xbox_pad: Option<bool>,
+    /// Winetricks prefix profile (`"none"`, `"gaming"`, or custom id).
     #[serde(rename = "iroriPrefixProfile", default = "default_prefix_profile")]
     pub prefix_profile: String,
     /// Per-game Steam integration mode for optional Aurelia launches.
-    /// Per game only. Irori-only.
     #[serde(rename = "iroriAureliaSteamMode", default)]
     pub aurelia_steam_mode: AureliaSteamMode,
     /// Per-game GOG launch mode on Windows (`auto`, `direct`, or `galaxy`).
-    /// Per game only. Irori-only.
     #[serde(rename = "iroriGogLaunchMode", default)]
     pub gog_launch_mode: GogLaunchMode,
-    /// RetroAchievements game id when the user manually linked an emulated
-    /// game, bypassing ROM hash lookup. Per game only. Irori-only.
+    /// Manually linked RetroAchievements game id, bypassing ROM hash lookup.
     #[serde(rename = "iroriRaGameId", default)]
     pub ra_game_id: Option<u64>,
     /// Optional working directory (`--cwd`) for sideloaded Flatpak launches.
@@ -777,6 +771,7 @@ impl Default for GameSettings {
             vkbasalt: super::VkBasaltSettings::default(),
             controller_profile: String::new(),
             sc_controller_profile: None,
+            virtual_xbox_pad: None,
             prefix_profile: default_prefix_profile(),
             aurelia_steam_mode: AureliaSteamMode::Auto,
             gog_launch_mode: GogLaunchMode::Auto,

@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Ім'я користувача",
   "settings.storage.clear": "Очистити",
   "settings.storage.downloaded_media": "Завантажені медіа",
-  "settings.storage.downloaded_media_confirm": "Це звільнить {size}. Відео та зображення, завантажені зі ScreenScraper, буде видалено. Файли, вибрані вручну, ніколи не видаляються."
+  "settings.storage.downloaded_media_confirm": "Це звільнить {size}. Відео та зображення, завантажені зі ScreenScraper, буде видалено. Файли, вибрані вручну, ніколи не видаляються.",
+  "settings.controller_map.games.virtual_pad_denied": "Немає доступу на запис до /dev/uinput. Встановіть steam-devices або game-devices-udev, або додайте користувача до групи input та перезайдіть у сеанс.",
+  "settings.controller_map.games.virtual_pad_help": "Створює віртуальний геймпад Xbox 360 у /dev/uinput під час гри, щоб ігри без SDL отримували перепризначення та призупиняли введення при відкритті оверлея.",
+  "settings.controller_map.games.virtual_pad_label": "Віртуальний геймпад Xbox 360 (Linux uinput)",
+  "settings.controller_map.games.virtual_pad_missing": "Пристрій /dev/uinput не знайдено. Завантажте модуль ядра uinput (modprobe uinput), щоб використовувати віртуальний геймпад Xbox 360.",
+  "settings.controller_map.games.virtual_pad_ready": "Готово",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Потрібне налаштування",
+  "settings.field.virtual_xbox_pad.follow_off": "Як глобально (Вимк.)",
+  "settings.field.virtual_xbox_pad.follow_on": "Як глобально (Увімк.)",
+  "settings.field.virtual_xbox_pad.help": "Створює нативний віртуальний геймпад Xbox 360 Linux /dev/uinput з активним перепризначенням кнопок цієї гри під час її роботи.",
+  "settings.field.virtual_xbox_pad.label": "Віртуальний геймпад Xbox 360"
 }

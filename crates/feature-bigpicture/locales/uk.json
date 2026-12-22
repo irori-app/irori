@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Музична тема",
   "bigpicture.media.title": "Прев'ю та музика",
   "bigpicture.media.use_folder_one": "Використати цю теку ({count} трек)",
-  "bigpicture.media.use_folder_other": "Використати цю теку ({count} треків)"
+  "bigpicture.media.use_folder_other": "Використати цю теку ({count} треків)",
+  "bigpicture.options.virtual_xbox_pad": "Віртуальний геймпад Xbox 360",
+  "bigpicture.options.virtual_xbox_pad_desc": "Створює нативний віртуальний геймпад Xbox 360 Linux /dev/uinput з активним перепризначенням кнопок цієї гри під час її роботи.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Як глобально (Вимк.)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Як глобально (Увімк.)",
+  "bigpicture.quick.virtual_xbox_pad": "Віртуальний геймпад Xbox 360",
+  "bigpicture.quick.virtual_xbox_pad_denied": "Немає доступу на запис до /dev/uinput. Встановіть steam-devices або game-devices-udev, або додайте користувача до групи input та перезайдіть у сеанс.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "Пристрій /dev/uinput не знайдено. Завантажте модуль ядра uinput (modprobe uinput), щоб використовувати віртуальний геймпад Xbox 360."
 }

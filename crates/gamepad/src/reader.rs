@@ -58,7 +58,14 @@ const TRIGGER_RELEASE: f32 = 0.25;
 pub struct GrabDevice {
     pub path: PathBuf,
     pub kind: ControllerKind,
+    /// Stable controller identity key (`"vvvv:pppp"` or `"name:<lowercase>"`)
+    /// used to look up per-controller game remaps.
+    pub profile_key: String,
+    /// Per-device `evdev_code -> PadButton` map with global UI calibration applied.
     pub key_map: HashMap<u16, PadButton>,
+    /// Uncalibrated physical `evdev_code -> PadButton` map (with Xbox face fix only)
+    /// used by the virtual Xbox 360 pad so per-game remap profiles apply cleanly.
+    pub raw_key_map: HashMap<u16, PadButton>,
 }
 
 /// Settings shared with the GPUI side, updated live when settings change.
@@ -728,6 +735,7 @@ impl Reader {
                 continue;
             };
             let mut key_map = HashMap::new();
+            let mut raw_key_map = HashMap::new();
             for (gilrs_btn, pad_btn) in [
                 (Button::South, PadButton::South),
                 (Button::East, PadButton::East),
@@ -737,6 +745,8 @@ impl Reader {
                 (Button::RightTrigger, PadButton::RightShoulder),
                 (Button::LeftTrigger2, PadButton::LeftTrigger),
                 (Button::RightTrigger2, PadButton::RightTrigger),
+                (Button::LeftThumb, PadButton::LeftStickClick),
+                (Button::RightThumb, PadButton::RightStickClick),
                 (Button::Select, PadButton::Select),
                 (Button::Start, PadButton::Start),
                 (Button::Mode, PadButton::Guide),
@@ -751,6 +761,7 @@ impl Reader {
                     let ev_code = (raw & 0xffff) as u16;
                     if ev_type == super::evdev::EV_KEY && ev_code != 0 {
                         let fixed = probe::face_fix(pad_btn, device.swap_north_west);
+                        raw_key_map.insert(ev_code, fixed);
                         let physical = super::bindings::translate_physical(fixed, &device.identity);
                         key_map.insert(ev_code, physical);
                     }
@@ -759,7 +770,9 @@ impl Reader {
             paths.push(GrabDevice {
                 path: pad.devpath().to_path_buf(),
                 kind: device.kind,
+                profile_key: device.identity.profile_key(),
                 key_map,
+                raw_key_map,
             });
         }
         *self.shared.devices.lock() = paths;

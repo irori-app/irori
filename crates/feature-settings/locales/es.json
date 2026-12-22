@@ -3448,5 +3448,15 @@
   "settings.screenscraper.username": "Usuario",
   "settings.storage.clear": "Limpiar",
   "settings.storage.downloaded_media": "Multimedia descargada",
-  "settings.storage.downloaded_media_confirm": "Esto libera {size}. Se eliminarán los vídeos y artes descargados de ScreenScraper. Los archivos que elegiste manualmente no se borran."
+  "settings.storage.downloaded_media_confirm": "Esto libera {size}. Se eliminarán los vídeos y artes descargados de ScreenScraper. Los archivos que elegiste manualmente no se borran.",
+  "settings.controller_map.games.virtual_pad_denied": "No se puede escribir en /dev/uinput. Instala steam-devices o game-devices-udev, o anade tu usuario al grupo input y vuelve a iniciar sesion.",
+  "settings.controller_map.games.virtual_pad_help": "Crea un mando virtual Xbox 360 en /dev/uinput mientras se ejecutan los juegos para que los juegos sin SDL reciban tus remapeos y pausen la entrada al abrir la superposicion.",
+  "settings.controller_map.games.virtual_pad_label": "Mando virtual Xbox 360 (uinput Linux)",
+  "settings.controller_map.games.virtual_pad_missing": "No se encontro /dev/uinput. Carga el modulo del kernel uinput (modprobe uinput) para usar el mando virtual Xbox 360.",
+  "settings.controller_map.games.virtual_pad_ready": "Listo",
+  "settings.controller_map.games.virtual_pad_setup_needed": "Requiere configuracion",
+  "settings.field.virtual_xbox_pad.follow_off": "Seguir global (Desactivado)",
+  "settings.field.virtual_xbox_pad.follow_on": "Seguir global (Activado)",
+  "settings.field.virtual_xbox_pad.help": "Expone un mando virtual Xbox 360 nativo en /dev/uinput en Linux con los remapeos activos de este juego mientras se ejecuta.",
+  "settings.field.virtual_xbox_pad.label": "Mando virtual Xbox 360"
 }

@@ -269,12 +269,29 @@ fn presets_seed_remaps_and_count_non_identity_entries() {
         .unwrap();
     assert!(bj_sdl.contains("a:b4,") && bj_sdl.contains("leftshoulder:b0,"));
 
-    // GameSettings serde round-trip for iroriScControllerProfile.
+    // GameSettings serde round-trip for iroriScControllerProfile and iroriVirtualXboxPad.
     let mut gs = crate::settings::GameSettings::default();
     assert!(serde_json::to_value(&gs).unwrap()["iroriScControllerProfile"].is_null());
+    assert!(serde_json::to_value(&gs).unwrap()["iroriVirtualXboxPad"].is_null());
     gs.sc_controller_profile = Some("Desktop".into());
+    gs.virtual_xbox_pad = Some(true);
     let val = serde_json::to_value(&gs).unwrap();
     assert_eq!(val["iroriScControllerProfile"], "Desktop");
+    assert_eq!(val["iroriVirtualXboxPad"], true);
     let back: crate::settings::GameSettings = serde_json::from_value(val).unwrap();
     assert_eq!(back.sc_controller_profile.as_deref(), Some("Desktop"));
+    assert_eq!(back.virtual_xbox_pad, Some(true));
+
+    // Global ControllerPrefs virtual_xbox_pad default & override precedence.
+    let mut ctrl = ControllerPrefs::default();
+    assert!(!ctrl.virtual_xbox_pad);
+    assert!(!ctrl.effective_virtual_xbox_pad(None));
+    assert!(ctrl.effective_virtual_xbox_pad(Some(true)));
+    ctrl.virtual_xbox_pad = true;
+    assert!(ctrl.effective_virtual_xbox_pad(None));
+    assert!(!ctrl.effective_virtual_xbox_pad(Some(false)));
+    let json = serde_json::to_value(&ctrl).unwrap();
+    assert_eq!(json["virtualXboxPad"], true);
+    let roundtrip: ControllerPrefs = serde_json::from_value(json).unwrap();
+    assert!(roundtrip.virtual_xbox_pad);
 }

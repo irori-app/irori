@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "Tema müziği",
   "bigpicture.media.title": "Önizlemeler ve müzik",
   "bigpicture.media.use_folder_one": "Bu klasörü kullan ({count} parça)",
-  "bigpicture.media.use_folder_other": "Bu klasörü kullan ({count} parça)"
+  "bigpicture.media.use_folder_other": "Bu klasörü kullan ({count} parça)",
+  "bigpicture.options.virtual_xbox_pad": "Sanal Xbox 360 oyun kumandasi",
+  "bigpicture.options.virtual_xbox_pad_desc": "Oyun calisirken bu oyunun etkin tus atamalariyla yerel bir Linux /dev/uinput Xbox 360 sanal kumandasi sunar.",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "Geneli izle (Kapali)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "Geneli izle (Acik)",
+  "bigpicture.quick.virtual_xbox_pad": "Sanal Xbox 360 oyun kumandasi",
+  "bigpicture.quick.virtual_xbox_pad_denied": "/dev/uinput yazilamiyor. steam-devices veya game-devices-udev kurun ya da kullanicinizi input grubuna ekleyip yeniden oturum acin.",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput bulunamadi. Sanal Xbox 360 kumandasini kullanmak icin uinput cekirdek modulunu yukleyin (modprobe uinput)."
 }

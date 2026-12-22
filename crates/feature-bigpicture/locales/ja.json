@@ -1100,5 +1100,12 @@
   "bigpicture.media.theme_music": "テーマ曲",
   "bigpicture.media.title": "プレビューと音楽",
   "bigpicture.media.use_folder_one": "このフォルダーを使用 ({count} 曲)",
-  "bigpicture.media.use_folder_other": "このフォルダーを使用 ({count} 曲)"
+  "bigpicture.media.use_folder_other": "このフォルダーを使用 ({count} 曲)",
+  "bigpicture.options.virtual_xbox_pad": "仮想 Xbox 360 コントローラー",
+  "bigpicture.options.virtual_xbox_pad_desc": "ゲームの実行中、このゲームの有効なボタン割り当てを適用したネイティブ Linux /dev/uinput 仮想 Xbox 360 コントローラーを提供します。",
+  "bigpicture.options.virtual_xbox_pad_follow_off": "グローバル設定に従う (オフ)",
+  "bigpicture.options.virtual_xbox_pad_follow_on": "グローバル設定に従う (オン)",
+  "bigpicture.quick.virtual_xbox_pad": "仮想 Xbox 360 コントローラー",
+  "bigpicture.quick.virtual_xbox_pad_denied": "/dev/uinput への書き込み権限がありません。steam-devices または game-devices-udev をインストールするか、ユーザーを input グループに追加して再ログインしてください。",
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput が見つかりません。仮想 Xbox 360 コントローラーを使用するには uinput カーネルモジュールを読み込んでください (modprobe uinput)。"
 }

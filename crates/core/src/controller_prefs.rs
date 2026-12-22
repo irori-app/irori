@@ -153,6 +153,10 @@ pub struct ControllerPrefs {
     /// User-created named in-game remap profiles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_profiles: Vec<GameRemapProfile>,
+    /// Expose a native Linux `/dev/uinput` virtual Xbox 360 controller while
+    /// games run, applying the active game button remap profile (opt-in, Linux).
+    #[serde(default)]
+    pub virtual_xbox_pad: bool,
 }
 
 impl Default for ControllerPrefs {
@@ -167,6 +171,7 @@ impl Default for ControllerPrefs {
             game_remap_enabled: true,
             active_game_profile: None,
             game_profiles: Vec::new(),
+            virtual_xbox_pad: false,
         }
     }
 }
@@ -575,6 +580,24 @@ impl ControllerPrefs {
     /// Copy-ready Steam Launch Options snippet for the currently active profile.
     pub fn steam_launch_options(&self, preferred_profile_key: Option<&str>) -> Option<String> {
         self.steam_launch_options_for_profile(self.active_game_profile_id(), preferred_profile_key)
+    }
+
+    /// Effective Linux virtual Xbox 360 controller setting for a game launch,
+    /// honouring an optional per-game override over the global preference.
+    pub fn effective_virtual_xbox_pad(&self, game_override: Option<bool>) -> bool {
+        game_override.unwrap_or(self.virtual_xbox_pad)
+    }
+
+    /// Resolve the active physical-to-logical button remap table (keyed by
+    /// controller profile key) for a game launch with optional `game_override`.
+    pub fn remaps_for_game_override(
+        &self,
+        game_override: Option<&str>,
+    ) -> BTreeMap<String, BTreeMap<String, String>> {
+        self.resolved_profile_id_for_override(game_override)
+            .and_then(|id| self.remaps_for_profile(id))
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Resolve which profile id should apply for a game with optional per-game
