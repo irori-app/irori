@@ -232,6 +232,69 @@ fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn gamescope_live_controls_render_and_update_without_requiring_restart(cx: &mut TestAppContext) {
+    use irori_services::gamescope_atoms::GamescopeScalingFilter;
+
+    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |v, _, cx| {
+            v.select_tab(DrawerTab::Performance, cx);
+            // Hidden when no Gamescope display is available.
+            assert!(
+                !v.current_items(cx)
+                    .iter()
+                    .any(|it| matches!(it.row, DrawerRow::GsFpsLimit))
+            );
+
+            // Simulate active Gamescope X11 atoms.
+            v.gamescope_live.available = true;
+            v.gamescope_live.scaling_filter = GamescopeScalingFilter::Linear;
+            let items = v.current_items(cx);
+            assert!(
+                items
+                    .iter()
+                    .any(|it| matches!(it.row, DrawerRow::GsFpsLimit))
+            );
+            assert!(
+                items
+                    .iter()
+                    .any(|it| matches!(it.row, DrawerRow::GsScalingFilter))
+            );
+            assert!(
+                !items
+                    .iter()
+                    .any(|it| matches!(it.row, DrawerRow::GsSharpness)),
+                "sharpness only appears for FSR/NIS"
+            );
+
+            // Switching to FSR reveals sharpness and never flags restart_needed.
+            v.step_perf_row(&DrawerRow::GsScalingFilter, 2, cx);
+            assert_eq!(v.gamescope_live.scaling_filter, GamescopeScalingFilter::Fsr);
+            assert!(!v.restart_needed);
+            assert!(
+                v.current_items(cx)
+                    .iter()
+                    .any(|it| matches!(it.row, DrawerRow::GsSharpness))
+            );
+
+            v.step_perf_row(&DrawerRow::GsSharpness, 1, cx);
+            v.step_perf_row(&DrawerRow::GsFpsLimit, 1, cx);
+            v.step_perf_row(&DrawerRow::GsAllowTearing, 1, cx);
+            assert_eq!(v.gamescope_live.scaling_sharpness, 1);
+            assert_eq!(v.gamescope_live.fps_limit, 30);
+            assert!(v.gamescope_live.allow_tearing);
+            assert!(!v.restart_needed);
+        })
+        .unwrap();
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut TestAppContext) {
     let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
     let (tx, _rx) = futures::channel::mpsc::unbounded();

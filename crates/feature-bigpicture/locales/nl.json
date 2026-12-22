@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS-limiet",
+  "bigpicture.overlay.drawer.gs_scaling": "Gamescope-schaling",
+  "bigpicture.overlay.drawer.gs_sharpness": "Gamescope-scherpte",
+  "bigpicture.overlay.drawer.gs_tearing": "Tearing toestaan",
+  "bigpicture.overlay.drawer.gs_integration": "Gamescope-overlay-integratie",
+  "bigpicture.overlay.drawer.pause_on_sleep": "Offline game pauzeren bij slaapstand"
 }

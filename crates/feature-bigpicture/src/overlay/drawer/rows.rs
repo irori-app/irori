@@ -172,6 +172,10 @@ impl OverlayDrawerView {
             | DrawerRow::OpenHudFps
             | DrawerRow::PerfHudOrientation
             | DrawerRow::PerfHudPosition
+            | DrawerRow::GsFpsLimit
+            | DrawerRow::GsScalingFilter
+            | DrawerRow::GsSharpness
+            | DrawerRow::GsAllowTearing
             | DrawerRow::OpenOptiScaler
             | DrawerRow::OptiDx12Upscaler
             | DrawerRow::OptiDx11Upscaler
@@ -229,6 +233,30 @@ impl OverlayDrawerView {
                 I::Monitor,
                 t("bigpicture.perf.position"),
                 hud_position_label(snap.hud_profile.position),
+            ),
+            DrawerRow::GsFpsLimit => DrawerRowSpec::stepper(
+                "ov-gs-fps-limit",
+                I::Gauge,
+                t("bigpicture.overlay.drawer.gs_fps_limit"),
+                fps_limit_label(Some(self.gamescope_live.fps_limit).filter(|&v| v > 0)),
+            ),
+            DrawerRow::GsScalingFilter => DrawerRowSpec::stepper(
+                "ov-gs-scaling",
+                I::Scaling,
+                t("bigpicture.overlay.drawer.gs_scaling"),
+                SharedString::new_static(self.gamescope_live.scaling_filter.label()),
+            ),
+            DrawerRow::GsSharpness => DrawerRowSpec::stepper(
+                "ov-gs-sharpness",
+                I::SlidersHorizontal,
+                t("bigpicture.overlay.drawer.gs_sharpness"),
+                SharedString::from(format!("{}", self.gamescope_live.scaling_sharpness)),
+            ),
+            DrawerRow::GsAllowTearing => DrawerRowSpec::toggle(
+                "ov-gs-tearing",
+                I::Zap,
+                t("bigpicture.overlay.drawer.gs_tearing"),
+                self.gamescope_live.allow_tearing,
             ),
             DrawerRow::OpenOptiScaler => DrawerRowSpec::chevron(
                 "ov-open-opti",
@@ -472,6 +500,22 @@ impl OverlayDrawerView {
                     t("bigpicture.system.brightness"),
                 )
             },
+            DrawerRow::GamescopeIntegration => DrawerRowSpec::toggle(
+                "ov-sys-gs-integration",
+                I::Monitor,
+                SharedString::from(format!(
+                    "{} · {}",
+                    t("bigpicture.overlay.drawer.gs_integration"),
+                    t("bigpicture.display.applies_next_session")
+                )),
+                self.gamescope_integration,
+            ),
+            DrawerRow::PauseGameOnSleep => DrawerRowSpec::toggle(
+                "ov-sys-pause-sleep",
+                I::Moon,
+                t("bigpicture.overlay.drawer.pause_on_sleep"),
+                app.big_picture.pause_game_on_sleep,
+            ),
             DrawerRow::OfflineMode => {
                 let offline = irori_ui::backend(cx).working_offline();
                 DrawerRowSpec::toggle(

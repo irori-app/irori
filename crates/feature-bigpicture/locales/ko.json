@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS 제한",
+  "bigpicture.overlay.drawer.gs_scaling": "Gamescope 스케일링",
+  "bigpicture.overlay.drawer.gs_sharpness": "Gamescope 선명도",
+  "bigpicture.overlay.drawer.gs_tearing": "티어링 허용",
+  "bigpicture.overlay.drawer.gs_integration": "Gamescope 오버레이 통합",
+  "bigpicture.overlay.drawer.pause_on_sleep": "절전 시 오프라인 게임 일시 중지"
 }

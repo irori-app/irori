@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope FPS 上限",
+  "bigpicture.overlay.drawer.gs_scaling": "Gamescope スケーリング",
+  "bigpicture.overlay.drawer.gs_sharpness": "Gamescope シャープネス",
+  "bigpicture.overlay.drawer.gs_tearing": "ティアリングを許可",
+  "bigpicture.overlay.drawer.gs_integration": "Gamescope オーバーレイ統合",
+  "bigpicture.overlay.drawer.pause_on_sleep": "スリープ時にオフラインゲームを一時停止"
 }

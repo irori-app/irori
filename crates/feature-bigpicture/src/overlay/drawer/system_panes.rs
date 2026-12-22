@@ -86,6 +86,10 @@ impl OverlayDrawerView {
         if self.brightness.is_some() {
             items.push(DrawerItem::plain(DrawerRow::Brightness));
         }
+        if cfg!(target_os = "linux") {
+            items.push(DrawerItem::plain(DrawerRow::GamescopeIntegration));
+            items.push(DrawerItem::plain(DrawerRow::PauseGameOnSleep));
+        }
         items.extend([
             DrawerItem::plain(DrawerRow::OfflineMode),
             DrawerItem::plain(DrawerRow::OverlaySide),
@@ -93,6 +97,29 @@ impl OverlayDrawerView {
             DrawerItem::plain(DrawerRow::OpenBigPicture),
         ]);
         items
+    }
+
+    pub(super) fn refresh_gamescope_integration(&mut self, cx: &mut Context<Self>) {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let b = irori_ui::backend(cx);
+        let task = irori_ui::state::run_infallible(cx, async move {
+            b.spawn_blocking(irori_core::session_config::read_gamescope_integration)
+                .await
+                .unwrap_or(false)
+        });
+        cx.spawn(async move |this, cx| {
+            if let Some(enabled) = task.await
+                && let Err(err) = this.update(cx, |this, cx| {
+                    this.gamescope_integration = enabled;
+                    cx.notify();
+                })
+            {
+                tracing::debug!(?err, "overlay drawer closed before session config loaded");
+            }
+        })
+        .detach();
     }
 
     pub(super) fn refresh_brightness(&mut self, cx: &mut Context<Self>) {
@@ -202,6 +229,8 @@ impl OverlayDrawerView {
             | DrawerRow::ConfirmButton
             | DrawerRow::HidePointer
             | DrawerRow::ControllerProfileInfo
+            | DrawerRow::GamescopeIntegration
+            | DrawerRow::PauseGameOnSleep
             | DrawerRow::OfflineMode
             | DrawerRow::OverlaySide
             | DrawerRow::OverlayTrigger => self.step_system_or_audio_row(row, 1, cx),
@@ -296,6 +325,40 @@ impl OverlayDrawerView {
                     }
                 })
                 .detach();
+                true
+            }
+            DrawerRow::GamescopeIntegration => {
+                let next = !self.gamescope_integration;
+                self.gamescope_integration = next;
+                self.set_status(t("bigpicture.display.applies_next_session"), false, cx);
+                let b = irori_ui::backend(cx);
+                let task = irori_ui::state::run_infallible(cx, async move {
+                    if let Err(err) = b.set_gamescope_integration(next).await {
+                        tracing::warn!(?err, "saving IRORI_GAMESCOPE_INTEGRATION failed");
+                        return !next;
+                    }
+                    next
+                });
+                cx.spawn(async move |this, cx| {
+                    if let Some(saved) = task.await
+                        && let Err(err) = this.update(cx, |this, cx| {
+                            this.gamescope_integration = saved;
+                            cx.notify();
+                        })
+                    {
+                        tracing::debug!(?err, "overlay drawer closed before session config saved");
+                    }
+                })
+                .detach();
+                true
+            }
+            DrawerRow::PauseGameOnSleep => {
+                self.update_app_settings(
+                    |app| {
+                        app.big_picture.pause_game_on_sleep = !app.big_picture.pause_game_on_sleep;
+                    },
+                    cx,
+                );
                 true
             }
             DrawerRow::OfflineMode => {

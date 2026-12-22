@@ -74,6 +74,7 @@
   "crates/platform/src/power/mod.rs": 1,
   "crates/platform/src/power/windows.rs": 1,
   "crates/platform/src/screen.rs": 1,
+  "crates/platform/src/sleep_watch.rs": 1,
   "crates/platform/src/text_inject/macos.rs": 1,
   "crates/platform/src/text_inject/windows.rs": 1,
   "crates/platform/src/trash.rs": 7,

@@ -67,6 +67,8 @@ use irori_core::{Achievement, GameId, GameSettings};
 #[cfg(any(target_os = "linux", test))]
 use irori_services::audio::{AudioOutput, GameAudio};
 #[cfg(any(target_os = "linux", test))]
+use irori_services::gamescope_atoms::GamescopeLiveState;
+#[cfg(any(target_os = "linux", test))]
 use irori_services::journal::JournalEntry;
 #[cfg(any(target_os = "linux", test))]
 use irori_services::screenshots::Screenshot;
@@ -162,6 +164,8 @@ fn install_open_drawer(
             .is_some_and(|o| o.window.window_id() == closed_id);
         if matches && let Some(open) = global_state(cx).open.take() {
             open.lease.borrow_mut().take();
+            #[cfg(target_os = "linux")]
+            notify_gamescope_overlay(&open.game_id, false, cx);
         }
     });
     global_state(cx).open = Some(OpenDrawer {
@@ -198,6 +202,22 @@ pub(crate) fn close(cx: &mut App) {
         tracing::debug!(?err, "overlay drawer window already closed");
     }
     open.lease.borrow_mut().take();
+    #[cfg(target_os = "linux")]
+    notify_gamescope_overlay(&open.game_id, false, cx);
+}
+
+#[cfg(target_os = "linux")]
+fn notify_gamescope_overlay(game: &GameId, active: bool, cx: &App) {
+    if !irori_core::platform::in_gamescope_session() {
+        return;
+    }
+    let b = irori_ui::backend(cx);
+    let b_task = b.clone();
+    let id = game.clone();
+    b.spawn(async move {
+        let updated = b_task.set_gamescope_overlay_active(&id, active).await;
+        tracing::debug!(active, updated, "updated Gamescope overlay plane");
+    });
 }
 
 /// Deliver one controller input directly to the open overlay drawer (which runs
@@ -248,6 +268,7 @@ pub(crate) fn try_open(game: GameId, cx: &mut App) -> bool {
     });
     match opened {
         Ok((window, view)) => {
+            notify_gamescope_overlay(&game, true, cx);
             install_open_drawer(game, window, view, lease_slot, side, false, cx);
             true
         }
@@ -399,6 +420,8 @@ pub struct OverlayDrawerView {
     pub(super) game_audio: GameAudio,
     pub(super) audio_outputs: Vec<AudioOutput>,
     pub(super) brightness: Option<u8>,
+    pub(super) gamescope_live: GamescopeLiveState,
+    pub(super) gamescope_integration: bool,
     pub(super) achievements: Vec<Achievement>,
     pub(super) achievements_loaded: bool,
     pub(super) notes: Vec<(chrono::NaiveDate, JournalEntry)>,
@@ -516,6 +539,8 @@ impl OverlayDrawerView {
             game_audio: GameAudio::default(),
             audio_outputs: Vec::new(),
             brightness: None,
+            gamescope_live: GamescopeLiveState::default(),
+            gamescope_integration: false,
             achievements: Vec::new(),
             achievements_loaded: false,
             notes: Vec::new(),
@@ -532,6 +557,8 @@ impl OverlayDrawerView {
         view.refresh_captures(cx);
         view.refresh_audio(cx);
         view.refresh_brightness(cx);
+        view.refresh_gamescope_live(cx);
+        view.refresh_gamescope_integration(cx);
         view
     }
 
@@ -588,8 +615,11 @@ impl OverlayDrawerView {
         self.scroll.scroll_to_item(0);
         if tab == DrawerTab::Audio {
             self.refresh_audio(cx);
+        } else if tab == DrawerTab::Performance {
+            self.refresh_gamescope_live(cx);
         } else if tab == DrawerTab::System {
             self.refresh_brightness(cx);
+            self.refresh_gamescope_integration(cx);
         }
         cx.notify();
     }

@@ -504,6 +504,8 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::NewsChanged => news = true,
             Event::NowPlayingChanged => now_playing = true,
             Event::ArtworkFillChanged => artwork_fill = true,
+            // Handled directly by backend services and Big Picture system hub subscribers.
+            Event::SystemSuspending | Event::SystemResumed => {}
             Event::GameSettingsChanged(id) => changed_game = Some(id),
             Event::Connectivity(online) => {
                 m.accounts.update(cx, |a, cx| {

@@ -1061,5 +1061,11 @@
   "bigpicture.overlay.drawer.take_screenshot": "Take screenshot",
   "bigpicture.overlay.drawer.trigger": "Overlay trigger",
   "bigpicture.overlay.drawer.trigger_guide": "Guide / Home",
-  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start"
+  "bigpicture.overlay.drawer.trigger_select_start": "Select + Start",
+  "bigpicture.overlay.drawer.gs_fps_limit": "Gamescope 帧率上限",
+  "bigpicture.overlay.drawer.gs_scaling": "Gamescope 缩放",
+  "bigpicture.overlay.drawer.gs_sharpness": "Gamescope 锐度",
+  "bigpicture.overlay.drawer.gs_tearing": "允许画面撕裂",
+  "bigpicture.overlay.drawer.gs_integration": "Gamescope 叠加层集成",
+  "bigpicture.overlay.drawer.pause_on_sleep": "休眠时暂停离线游戏"
 }

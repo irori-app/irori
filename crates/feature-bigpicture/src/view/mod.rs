@@ -620,6 +620,7 @@ pub struct BigPictureView {
     hero_gen: u64,
     hero_task: Option<Task<()>>,
     _clock_task: Task<()>,
+    _resume_task: Task<()>,
     /// The idle screen and its timer.
     idle: idle::Idle,
     /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
@@ -884,6 +885,7 @@ impl BigPictureView {
             hero_gen: 0,
             hero_task: None,
             _clock_task: clock_task,
+            _resume_task: Self::spawn_resume_task(cx),
             idle: idle::Idle::new(),
             intro: None,
             launch_splash: None,

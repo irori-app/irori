@@ -155,6 +155,10 @@ pub enum Event {
     NowPlayingChanged,
     /// Background or bulk missing-artwork lookup started, progressed, finished, or undid.
     ArtworkFillChanged,
+    /// The host OS is about to suspend (`org.freedesktop.login1.Manager.PrepareForSleep(true)`).
+    SystemSuspending,
+    /// The host OS just woke from suspend (`org.freedesktop.login1.Manager.PrepareForSleep(false)`).
+    SystemResumed,
     Notice(Notice),
     /// A game process exited after `seconds` of play. `crashed` means it
     /// failed to start: it exited with an error within seconds, unasked.

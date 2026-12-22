@@ -212,6 +212,10 @@ pub enum DrawerRow {
     OpenHudFps,
     PerfHudOrientation,
     PerfHudPosition,
+    GsFpsLimit,
+    GsScalingFilter,
+    GsSharpness,
+    GsAllowTearing,
     OpenOptiScaler,
     OptiDx12Upscaler,
     OptiDx11Upscaler,
@@ -256,6 +260,8 @@ pub enum DrawerRow {
 
     // System
     Brightness,
+    GamescopeIntegration,
+    PauseGameOnSleep,
     OfflineMode,
     OverlaySide,
     OverlayTrigger,

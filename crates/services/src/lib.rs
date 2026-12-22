@@ -47,6 +47,7 @@ pub mod game_settings_io;
 pub mod game_window;
 mod gamedb;
 mod games;
+pub mod gamescope_atoms;
 mod github;
 pub mod gpu_hide;
 pub mod gpu_preference;
@@ -105,6 +106,7 @@ pub use irori_app_update::self_update;
 pub mod sessions;
 pub mod settings;
 mod settings_migration;
+pub mod sleep_watch;
 pub mod smart_categories;
 pub mod status;
 pub mod steam_launch_compose;
@@ -422,6 +424,8 @@ pub struct Inner {
     last_client_rescan_at: std::sync::atomic::AtomicU64,
     /// Stores with a recent external client action and its unix timestamp.
     recent_client_actions: Mutex<BTreeMap<Runner, u64>>,
+    /// State tracked across Linux `PrepareForSleep` suspend/resume cycles.
+    sleep_state: Mutex<sleep_watch::SleepResumeState>,
 }
 
 impl Deref for Backend {
@@ -576,6 +580,7 @@ impl Backend {
             last_client_action_at: std::sync::atomic::AtomicU64::new(0),
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
             recent_client_actions: Mutex::new(BTreeMap::new()),
+            sleep_state: Mutex::new(sleep_watch::SleepResumeState::default()),
             bus,
         }));
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
@@ -598,6 +603,7 @@ impl Backend {
         backend.spawn_background_tasks(interactive);
         if interactive && !isolated {
             backend.start_now_playing_watcher();
+            backend.start_sleep_watcher();
         }
         Ok(backend)
     }
