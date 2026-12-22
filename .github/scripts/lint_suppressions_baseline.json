@@ -36,6 +36,7 @@
   "crates/feature-library/src/format.rs": 2,
   "crates/feature-manage/src/accounts/importers.rs": 4,
   "crates/feature-manage/src/news/releases/model.rs": 1,
+  "crates/gamepad/src/dsu/imu_linux.rs": 1,
   "crates/gamepad/src/grab.rs": 1,
   "crates/gamepad/src/input/chords.rs": 20,
   "crates/gamepad/src/reader.rs": 1,

@@ -369,6 +369,23 @@ impl ButtonMapPanel {
             .into_any_element()
     }
 
+    pub(super) fn render_games_extras(
+        &self,
+        is_games: bool,
+        prefs: &ControllerPrefs,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        if !is_games {
+            return Vec::new();
+        }
+        let mut cards = Vec::with_capacity(2);
+        if let Some(vpad) = self.render_virtual_pad_card(prefs, cx) {
+            cards.push(vpad);
+        }
+        cards.push(self.render_dsu_motion_card(prefs, cx));
+        cards
+    }
+
     pub(super) fn render_virtual_pad_card(
         &self,
         prefs: &ControllerPrefs,
@@ -447,6 +464,77 @@ impl ButtonMapPanel {
                 .children(diag_banner)
                 .into_any_element(),
         )
+    }
+
+    pub(super) fn render_dsu_motion_card(
+        &self,
+        prefs: &ControllerPrefs,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let enabled = prefs.dsu_server_enabled;
+        let status = irori_ui::backend(cx).dsu_status();
+        let status_text = if status.running {
+            t_args(
+                "settings.controller_map.games.dsu_status_active",
+                &[
+                    ("port", &status.port.to_string()),
+                    ("slots", &status.imu_slots.to_string()),
+                ],
+            )
+        } else if status.error.is_some() {
+            t_args(
+                "settings.controller_map.games.dsu_status_error",
+                &[("port", &status.port.to_string())],
+            )
+        } else {
+            t_args(
+                "settings.controller_map.games.dsu_status_off",
+                &[("port", &prefs.effective_dsu_port().to_string())],
+            )
+        };
+        let configure_btn = btn_ic(
+            "controller-dsu-configure-emulators",
+            CapsuleBtnVariant::Outline,
+            Size::Small,
+            IconName::SlidersHorizontal,
+            Some(t("settings.controller_map.games.dsu_configure_btn")),
+            cx.listener(|this, _, w, cx| this.configure_dsu_emulators(w, cx)),
+        );
+        panel_card(cx)
+            .gap_2()
+            .p_3()
+            .child(
+                row_between()
+                    .gap_3()
+                    .flex_wrap()
+                    .child(
+                        wrap_row()
+                            .gap_2p5()
+                            .child(
+                                Switch::new("controller-dsu-server-enabled")
+                                    .checked(enabled)
+                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                        this.set_dsu_server_enabled(*on, cx);
+                                    })),
+                            )
+                            .child(label_with_tooltip(
+                                t("settings.controller_map.games.dsu_label"),
+                                Some((
+                                    SharedString::new_static("ctrl-dsu-hint"),
+                                    t("settings.controller_map.games.dsu_help"),
+                                )),
+                                c.muted,
+                            )),
+                    )
+                    .child(
+                        wrap_row()
+                            .gap_2()
+                            .child(neutral_pill_tag(status_text, cx))
+                            .child(configure_btn),
+                    ),
+            )
+            .into_any_element()
     }
 
     pub(super) fn render_steam_launch_card(

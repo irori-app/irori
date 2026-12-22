@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Як глобально (Увімк.)",
   "bigpicture.quick.virtual_xbox_pad": "Віртуальний геймпад Xbox 360",
   "bigpicture.quick.virtual_xbox_pad_denied": "Немає доступу на запис до /dev/uinput. Встановіть steam-devices або game-devices-udev, або додайте користувача до групи input та перезайдіть у сеанс.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "Пристрій /dev/uinput не знайдено. Завантажте модуль ядра uinput (modprobe uinput), щоб використовувати віртуальний геймпад Xbox 360."
+  "bigpicture.quick.virtual_xbox_pad_missing": "Пристрій /dev/uinput не знайдено. Завантажте модуль ядра uinput (modprobe uinput), щоб використовувати віртуальний геймпад Xbox 360.",
+  "bigpicture.quick.dsu_server": "Сервер руху (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Сервер руху (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Налаштувати емулятори для руху",
+  "bigpicture.quick.dsu_configure_done": "Рух DSU налаштовано для: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Підтримувані емулятори (Dolphin, Cemu, Azahar, PCSX2, RPCS3) не встановлено."
 }

@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Segui globale (Attivo)",
   "bigpicture.quick.virtual_xbox_pad": "Controller virtuale Xbox 360",
   "bigpicture.quick.virtual_xbox_pad_denied": "Impossibile scrivere su /dev/uinput. Installa steam-devices o game-devices-udev, oppure aggiungi il tuo utente al gruppo input e riaccedi.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput non trovato. Carica il modulo kernel uinput (modprobe uinput) per usare il controller virtuale Xbox 360."
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput non trovato. Carica il modulo kernel uinput (modprobe uinput) per usare il controller virtuale Xbox 360.",
+  "bigpicture.quick.dsu_server": "Server di movimento (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Server di movimento (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Configura emulatori per il movimento",
+  "bigpicture.quick.dsu_configure_done": "Movimento DSU configurato per: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Nessun emulatore supportato (Dolphin, Cemu, Azahar, PCSX2, RPCS3) installato."
 }

@@ -3458,5 +3458,13 @@
   "settings.field.virtual_xbox_pad.follow_off": "跟随全局 (关闭)",
   "settings.field.virtual_xbox_pad.follow_on": "跟随全局 (开启)",
   "settings.field.virtual_xbox_pad.help": "在游戏运行时通过 Linux 原生 /dev/uinput 提供应用了此游戏按键重映射的虚拟 Xbox 360 手柄。",
-  "settings.field.virtual_xbox_pad.label": "虚拟 Xbox 360 手柄"
+  "settings.field.virtual_xbox_pad.label": "虚拟 Xbox 360 手柄",
+  "settings.controller_map.games.dsu_label": "体感服务器 (DSU / Cemuhook)",
+  "settings.controller_map.games.dsu_help": "仅在 127.0.0.1 上运行本地 UDP 体感服务器，向模拟器 (Dolphin、Cemu、Azahar、PCSX2、RPCS3) 发送陀螺仪和加速度计数据。",
+  "settings.controller_map.games.dsu_status_active": "127.0.0.1:{port} ({slots} IMU)",
+  "settings.controller_map.games.dsu_status_off": "已关闭 (端口 {port})",
+  "settings.controller_map.games.dsu_status_error": "端口 {port} 不可用",
+  "settings.controller_map.games.dsu_configure_btn": "为模拟器配置体感",
+  "settings.controller_map.games.dsu_configure_done": "已为以下模拟器配置 DSU 体感: {emulators}",
+  "settings.controller_map.games.dsu_configure_none": "未安装支持的模拟器 (Dolphin、Cemu、Azahar、PCSX2、RPCS3)。"
 }

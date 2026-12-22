@@ -35,6 +35,7 @@ pub mod cheevos;
 pub mod custom;
 pub mod disc_detect;
 pub mod discovery;
+pub mod dsu;
 pub mod flatpak;
 pub mod forges;
 pub mod host;

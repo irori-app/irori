@@ -251,6 +251,7 @@ impl Backend {
                     }
                     Ok(Event::SettingsChanged) => {
                         b.refresh_launchbox_ready_async();
+                        b.sync_dsu_server();
                         let app = b.settings.app();
                         if app.download_proton_to_steam != proton_to_steam {
                             proton_to_steam = app.download_proton_to_steam;

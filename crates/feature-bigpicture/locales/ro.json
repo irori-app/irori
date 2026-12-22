@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Urmeaza global (Pornit)",
   "bigpicture.quick.virtual_xbox_pad": "Controler virtual Xbox 360",
   "bigpicture.quick.virtual_xbox_pad_denied": "Nu se poate scrie in /dev/uinput. Instaleaza steam-devices sau game-devices-udev, ori adauga utilizatorul in grupul input si reconecteaza-te.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput nu a fost gasit. Incarca modulul kernel uinput (modprobe uinput) pentru a folosi controlerul virtual Xbox 360."
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput nu a fost gasit. Incarca modulul kernel uinput (modprobe uinput) pentru a folosi controlerul virtual Xbox 360.",
+  "bigpicture.quick.dsu_server": "Server de miscare (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Server de miscare (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Configureaza emulatoarele pentru miscare",
+  "bigpicture.quick.dsu_configure_done": "Miscare DSU configurata pentru: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Nu este instalat niciun emulator compatibil (Dolphin, Cemu, Azahar, PCSX2, RPCS3)."
 }

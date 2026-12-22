@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "전역 설정 따름 (켜짐)",
   "bigpicture.quick.virtual_xbox_pad": "가상 Xbox 360 컨트롤러",
   "bigpicture.quick.virtual_xbox_pad_denied": "/dev/uinput에 쓸 수 없습니다. steam-devices 또는 game-devices-udev를 설치하거나 사용자를 input 그룹에 추가한 뒤 다시 로그인하세요.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput을 찾을 수 없습니다. 가상 Xbox 360 컨트롤러를 사용하려면 uinput 커널 모듈을 로드하세요 (modprobe uinput)."
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput을 찾을 수 없습니다. 가상 Xbox 360 컨트롤러를 사용하려면 uinput 커널 모듈을 로드하세요 (modprobe uinput).",
+  "bigpicture.quick.dsu_server": "모션 서버 (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "모션 서버 (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "에뮬레이터 모션 설정",
+  "bigpicture.quick.dsu_configure_done": "DSU 모션 설정 완료: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "지원되는 에뮬레이터(Dolphin, Cemu, Azahar, PCSX2, RPCS3)가 설치되어 있지 않습니다."
 }

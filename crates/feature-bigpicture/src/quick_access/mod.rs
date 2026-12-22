@@ -102,6 +102,8 @@ pub(crate) enum QuickRow {
     GameRemapEnabled,
     GameRemapProfile,
     VirtualXboxPad,
+    DsuServer,
+    ConfigureDsuEmulators,
     DisconnectController(String, String),
     ResumeGame(GameId),
     StopGame(GameId),

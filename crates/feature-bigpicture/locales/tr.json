@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "Geneli izle (Acik)",
   "bigpicture.quick.virtual_xbox_pad": "Sanal Xbox 360 oyun kumandasi",
   "bigpicture.quick.virtual_xbox_pad_denied": "/dev/uinput yazilamiyor. steam-devices veya game-devices-udev kurun ya da kullanicinizi input grubuna ekleyip yeniden oturum acin.",
-  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput bulunamadi. Sanal Xbox 360 kumandasini kullanmak icin uinput cekirdek modulunu yukleyin (modprobe uinput)."
+  "bigpicture.quick.virtual_xbox_pad_missing": "/dev/uinput bulunamadi. Sanal Xbox 360 kumandasini kullanmak icin uinput cekirdek modulunu yukleyin (modprobe uinput).",
+  "bigpicture.quick.dsu_server": "Hareket sunucusu (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "Hareket sunucusu (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "Emulatorleri hareket icin yapilandir",
+  "bigpicture.quick.dsu_configure_done": "DSU hareketi yapilandirildi: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "Desteklenen emulator (Dolphin, Cemu, Azahar, PCSX2, RPCS3) kurulu degil."
 }

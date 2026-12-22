@@ -1107,5 +1107,10 @@
   "bigpicture.options.virtual_xbox_pad_follow_on": "跟随全局 (开启)",
   "bigpicture.quick.virtual_xbox_pad": "虚拟 Xbox 360 手柄",
   "bigpicture.quick.virtual_xbox_pad_denied": "无法写入 /dev/uinput。请安装 steam-devices 或 game-devices-udev，或将当前用户加入 input 用户组后重新登录。",
-  "bigpicture.quick.virtual_xbox_pad_missing": "未找到 /dev/uinput。请加载 uinput 内核模块 (modprobe uinput) 以使用虚拟 Xbox 360 手柄。"
+  "bigpicture.quick.virtual_xbox_pad_missing": "未找到 /dev/uinput。请加载 uinput 内核模块 (modprobe uinput) 以使用虚拟 Xbox 360 手柄。",
+  "bigpicture.quick.dsu_server": "体感服务器 (DSU / Cemuhook)",
+  "bigpicture.quick.dsu_server_active": "体感服务器 (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
+  "bigpicture.quick.dsu_configure_emulators": "为模拟器配置体感",
+  "bigpicture.quick.dsu_configure_done": "已为以下模拟器配置 DSU 体感: {emulators}",
+  "bigpicture.quick.dsu_configure_none": "未安装支持的模拟器 (Dolphin、Cemu、Azahar、PCSX2、RPCS3)。"
 }
