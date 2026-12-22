@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam 界面叠加",
   "ui.settings_transfer.key.instant_replay": "即时回放",
   "ui.engine.bios_drop_hint": "将 BIOS 文件或文件夹拖放到此处",
-  "ui.engine.portable_linked": "已关联 {engine} · 已启用便携版更新"
+  "ui.engine.portable_linked": "已关联 {engine} · 已启用便携版更新",
+  "ui.backups.another_computer": "另一台电脑",
+  "ui.backups.downloading": "正在下载…",
+  "ui.backups.newer_remote": "{device} 上有更新的存档 · {when}",
+  "ui.backups.restore_busy_running": "恢复存档前请先关闭游戏。",
+  "ui.backups.restore_moved_user_folder": "这些存档来自另一个用户文件夹（{from}），将被放置到 {into}。",
+  "ui.backups.restore_moved_windows_to_wine": "这些存档来自 Windows，将被放置到此游戏的 Wine 前缀（{into}）。",
+  "ui.backups.restore_moved_wine_to_windows": "这些存档来自 Linux/macOS 的 Wine 前缀，将被放置到你的 Windows 用户文件夹。",
+  "ui.backups.restore_offline_uncached": "请联网以从同步存储下载此备份。",
+  "ui.backups.restore_remote_files_one": "使用来自 {device} 的 {when} 备份替换当前存档（{count} 个文件，{size}）。",
+  "ui.backups.restore_remote_files_other": "使用来自 {device} 的 {when} 备份替换当前存档（{count} 个文件，{size}）。"
 }

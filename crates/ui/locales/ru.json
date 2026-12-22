@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Оверлей Steam",
   "ui.settings_transfer.key.instant_replay": "Мгновенный повтор",
   "ui.engine.bios_drop_hint": "Перетащите файлы или папку BIOS сюда",
-  "ui.engine.portable_linked": "{engine} подключён · портативные обновления включены"
+  "ui.engine.portable_linked": "{engine} подключён · портативные обновления включены",
+  "ui.backups.another_computer": "другого компьютера",
+  "ui.backups.downloading": "Загрузка…",
+  "ui.backups.newer_remote": "Более новое сохранение на {device} · {when}",
+  "ui.backups.restore_busy_running": "Закройте игру перед восстановлением сохранений.",
+  "ui.backups.restore_moved_user_folder": "Эти сохранения из другой папки пользователя ({from}). Они будут помещены в {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "Эти сохранения из Windows. Они будут помещены в Wine-префикс этой игры, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Эти сохранения из Wine-префикса Linux/macOS. Они будут помещены в вашу папку пользователя Windows.",
+  "ui.backups.restore_offline_uncached": "Перейдите в сеть, чтобы загрузить эту резервную копию из хранилища синхронизации.",
+  "ui.backups.restore_remote_files_one": "Заменяет текущие сохранения копией от {when} с {device} ({count} файл, {size}).",
+  "ui.backups.restore_remote_files_other": "Заменяет текущие сохранения копией от {when} с {device} ({count} файлов, {size})."
 }

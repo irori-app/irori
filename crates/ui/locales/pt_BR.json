@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Sobreposição do Steam",
   "ui.settings_transfer.key.instant_replay": "Replay instantâneo",
   "ui.engine.bios_drop_hint": "Solte arquivos ou pasta de BIOS aqui",
-  "ui.engine.portable_linked": "{engine} vinculado · atualizações portáteis ativas"
+  "ui.engine.portable_linked": "{engine} vinculado · atualizações portáteis ativas",
+  "ui.backups.another_computer": "outro computador",
+  "ui.backups.downloading": "Baixando…",
+  "ui.backups.newer_remote": "Save mais recente em {device} · {when}",
+  "ui.backups.restore_busy_running": "Feche o jogo antes de restaurar os saves.",
+  "ui.backups.restore_moved_user_folder": "Estes saves vieram de outra pasta de usuário ({from}). Eles serão colocados em {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "Estes saves vieram do Windows. Eles serão colocados no prefixo Wine deste jogo, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Estes saves vieram de um prefixo Wine no Linux/macOS. Eles serão colocados na sua pasta de usuário do Windows.",
+  "ui.backups.restore_offline_uncached": "Fique online para baixar este backup do armazenamento de sincronização.",
+  "ui.backups.restore_remote_files_one": "Substitui os saves atuais pelo backup de {when} de {device} ({count} arquivo, {size}).",
+  "ui.backups.restore_remote_files_other": "Substitui os saves atuais pelo backup de {when} de {device} ({count} arquivos, {size})."
 }

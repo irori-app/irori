@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam 오버레이",
   "ui.settings_transfer.key.instant_replay": "즉시 리플레이",
   "ui.engine.bios_drop_hint": "BIOS 파일 또는 폴더를 여기에 놓으세요",
-  "ui.engine.portable_linked": "{engine} 연결됨 · 포터블 업데이트 켜짐"
+  "ui.engine.portable_linked": "{engine} 연결됨 · 포터블 업데이트 켜짐",
+  "ui.backups.another_computer": "다른 컴퓨터",
+  "ui.backups.downloading": "다운로드 중…",
+  "ui.backups.newer_remote": "{device}에 더 최신 저장 파일이 있습니다 · {when}",
+  "ui.backups.restore_busy_running": "저장 파일을 복원하기 전에 게임을 종료하세요.",
+  "ui.backups.restore_moved_user_folder": "이 저장 파일은 다른 사용자 폴더({from})에서 생성되었습니다. {into}에 배치됩니다.",
+  "ui.backups.restore_moved_windows_to_wine": "이 저장 파일은 Windows에서 생성되었습니다. 이 게임의 Wine 프리픽스({into})에 배치됩니다.",
+  "ui.backups.restore_moved_wine_to_windows": "이 저장 파일은 Linux/macOS Wine 프리픽스에서 생성되었습니다. Windows 사용자 폴더에 배치됩니다.",
+  "ui.backups.restore_offline_uncached": "동기화 저장소에서 이 백업을 다운로드하려면 온라인으로 전환하세요.",
+  "ui.backups.restore_remote_files_one": "현재 저장 파일을 {device}의 {when} 백업으로 교체합니다({count}개 파일, {size}).",
+  "ui.backups.restore_remote_files_other": "현재 저장 파일을 {device}의 {when} 백업으로 교체합니다({count}개 파일, {size})."
 }

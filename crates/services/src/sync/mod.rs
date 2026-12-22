@@ -5,11 +5,12 @@
 //! Each device writes one file, `<device id>.json` in the `Irori sync`
 //! folder, with everything it knows, and reads the others'. What is merged
 //! and how is in [`merge`]. Synced: favourites, hidden games, ratings, play
-//! statuses, categories, custom titles and web art, games' own links,
-//! yearly goals, playtime and sessions. Install paths, per-game and app settings, recently played
-//! and store sign-ins stay on each device. A device set to send only
-//! playtime (`iroriSync.playtimeOnly`) exchanges playtime and sessions and
-//! keeps its organisation to itself.
+//! statuses, categories, custom titles and artwork, games' own links,
+//! yearly goals, sideloaded games, portable per-game settings, playtime and
+//! sessions. Install paths, local scripts, Wine builds, GPU choices, app
+//! settings, recently played and store sign-ins stay on each device. A device
+//! set to send only playtime (`iroriSync.playtimeOnly`) exchanges playtime
+//! and sessions and keeps its organisation to itself.
 //!
 //! Changes are noted on every periodic tick while sync is on, also when the
 //! other devices are out of reach, so they keep the time they were made.
@@ -18,17 +19,20 @@
 
 pub mod art;
 pub mod copies;
+pub mod game_settings;
 pub mod merge;
+pub mod saves;
 pub mod sideload;
+mod transport;
 pub use irori_sync::{rclone, target};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use irori_core::{Event, Notice, NoticeLevel, Paths, SyncArtworkMode, SyncMode, json_store, util};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -37,9 +41,9 @@ use crate::{Backend, UserData, sessions};
 use art::SyncedArtSlots;
 pub use merge::{ConflictField, Millis};
 use merge::{Local, Registers, Shared};
+pub use saves::{RemoteBackupItem, newer_remote_backup};
 pub use sideload::{LocalSideloadApp, RemoteSideload, SideloadSyncBridge, SyncedSideloadCreate};
 use sideload::{SyncedSideload, collect_remote_sideloads, prepare_outgoing_sideloads};
-use target::Target;
 pub use target::WebDavLogin;
 
 /// Marks a file as an Irori sync file.
@@ -132,6 +136,8 @@ pub struct SyncStatus {
     pub remote_sideloads: Vec<RemoteSideload>,
     /// How many remote sideloaded games are currently dismissed on this computer.
     pub dismissed_sideload_count: usize,
+    /// Other devices discovered with indexed Ludusavi saves on the current target.
+    pub cloud_save_devices: Vec<SyncDevice>,
     pub running: bool,
 }
 
@@ -154,6 +160,9 @@ struct SyncState {
     /// Target key -> local art filenames (`<sha256>.<ext>`) already uploaded.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     uploaded_art: BTreeMap<String, BTreeSet<String>>,
+    /// True once pre-existing per-game settings have been seeded into registers.
+    #[serde(default)]
+    game_settings_seeded: bool,
 }
 
 /// A device's file in the sync folder.
@@ -183,10 +192,6 @@ struct MergeInputs {
 
 fn state_file() -> PathBuf {
     Paths::get().state_dir().join("sync.json")
-}
-
-fn login_file() -> PathBuf {
-    Paths::get().config.join("sync").join("webdav.json")
 }
 
 /// A new device id: random enough that two devices never share one.
@@ -237,6 +242,8 @@ pub struct SyncService {
     busy: AtomicBool,
     /// The library data as of the last time changes were noted.
     noted: Mutex<Option<Arc<UserData>>>,
+    /// `SettingsService::game_settings_revision()` as of the last noted check.
+    noted_game_settings_rev: AtomicU64,
     /// When the last sync was tried.
     last_try: Mutex<Option<std::time::Instant>>,
     /// Held while a session's playtime and history are written, so a sync
@@ -257,6 +264,7 @@ impl SyncService {
             running: tokio::sync::Mutex::new(()),
             busy: AtomicBool::new(false),
             noted: Mutex::new(None),
+            noted_game_settings_rev: AtomicU64::new(u64::MAX),
             last_try: Mutex::new(None),
             playtime: Mutex::new(()),
             told: AtomicBool::new(false),
@@ -305,6 +313,7 @@ impl Backend {
             conflicts: state.conflicts.clone(),
             remote_sideloads,
             dismissed_sideload_count,
+            cloud_save_devices: self.remote_saves_devices(),
             running: self.sync.busy.load(Ordering::Relaxed),
         }
     }
@@ -316,95 +325,6 @@ impl Backend {
         self.sync.save(&state);
         drop(state);
         self.bus.emit(Event::SettingsChanged);
-    }
-
-    /// The saved WebDAV user name, if any. Reads a secret: call it off the
-    /// UI thread.
-    pub fn webdav_username(&self) -> Option<String> {
-        irori_secrets::load::<WebDavLogin>(&login_file())
-            .map(|l| l.username)
-            .filter(|u| !u.is_empty())
-    }
-
-    /// Keep the WebDAV login, or forget it with `None`.
-    pub fn set_webdav_login(&self, login: Option<WebDavLogin>) -> Result<()> {
-        match login {
-            Some(login) => irori_secrets::write_json(&login_file(), &login)
-                .context("The WebDAV login couldn’t be saved"),
-            None => match std::fs::remove_file(login_file()) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-                _ => Ok(()),
-            },
-        }
-    }
-
-    /// The rclone to run: the program chosen in settings, else the one
-    /// installed. `None` when there is none.
-    pub async fn rclone(&self) -> Option<rclone::Rclone> {
-        let chosen = self.settings.app().sync.rclone_path.clone();
-        rclone::Rclone::locate(&chosen).await
-    }
-
-    /// The installed rclone's program and version, and its remotes; `None`
-    /// when rclone isn't found.
-    pub async fn rclone_info(&self) -> Option<RcloneInfo> {
-        let rclone = self.rclone().await?;
-        let version = rclone
-            .version()
-            .await
-            .inspect_err(|e| tracing::info!("asking rclone its version: {e:#}"))
-            .ok();
-        let remotes = match rclone.remotes().await {
-            Ok(remotes) => Ok(remotes),
-            Err(e) => Err(format!("{e:#}")),
-        };
-        Some(RcloneInfo {
-            program: rclone.display(),
-            version,
-            remotes,
-        })
-    }
-
-    async fn sync_target(&self) -> Result<Option<Target>> {
-        let prefs = self.settings.app().sync.clone();
-        // Every sync and cloud copy starts here; rclone is a program of its
-        // own, which the shared clients' resolver can't hold back.
-        if !matches!(prefs.mode, SyncMode::Off | SyncMode::Folder) {
-            self.ensure_online()?;
-        }
-        if prefs.mode == SyncMode::Rclone {
-            let remote = prefs.rclone_remote.trim().to_string();
-            if !rclone::is_remote(&remote) {
-                bail!("Choose an rclone remote");
-            }
-            let rclone = self.rclone().await.context(
-                "rclone isn’t installed. Install it, or choose its program in Settings → Backup.",
-            )?;
-            return Ok(Some(Target::Rclone { rclone, remote }));
-        }
-        let b = self.clone();
-        self.spawn_blocking(move || b.blocking_sync_target())
-            .await?
-    }
-
-    fn blocking_sync_target(&self) -> Result<Option<Target>> {
-        let prefs = self.settings.app().sync.clone();
-        Ok(match prefs.mode {
-            SyncMode::Off | SyncMode::Rclone => None,
-            SyncMode::Folder => Some(Target::Folder(irori_core::paths::expand_home(
-                prefs.folder.trim(),
-            ))),
-            SyncMode::Webdav => {
-                let url = prefs.webdav_url.trim().to_string();
-                if !(url.starts_with("https://") || url.starts_with("http://")) {
-                    bail!("Enter the address of a WebDAV folder");
-                }
-                let login = irori_secrets::read_json::<WebDavLogin>(&login_file())
-                    .context("The WebDAV login couldn’t be opened")?
-                    .unwrap_or_default();
-                Some(Target::WebDav { url, login })
-            }
-        })
     }
 
     /// Note changes made here, and sync when they or the interval call for
@@ -429,30 +349,60 @@ impl Backend {
     /// anything did.
     fn note_sync_changes(&self) -> bool {
         let data = self.userdata.snapshot();
-        {
-            let noted = self.sync.noted.lock();
-            if noted.as_ref().is_some_and(|n| Arc::ptr_eq(n, &data)) {
-                return false;
-            }
-        }
         let prefs = self.settings.app().sync.clone();
+        let sync_gs = !prefs.playtime_only && prefs.game_settings;
+        let gs_rev = self.settings.game_settings_revision();
+        let userdata_same = self
+            .sync
+            .noted
+            .lock()
+            .as_ref()
+            .is_some_and(|n| Arc::ptr_eq(n, &data));
+        let gs_same =
+            !sync_gs || self.sync.noted_game_settings_rev.load(Ordering::Relaxed) == gs_rev;
+        if userdata_same && gs_same {
+            return false;
+        }
         let artwork = if prefs.playtime_only {
             SyncArtworkMode::Off
         } else {
             prefs.artwork
         };
+        let gs_view =
+            (!gs_same).then(|| game_settings::portable_view(&self.all_game_overrides_for_sync()));
         let mut state = self.sync.state.lock();
         let dating = merge::Dating::for_now(state.synced, now_millis(), state.clock);
         let device = state.device_id.clone();
         let known = state.known_playtime.clone();
-        let changed = merge::record_with_artwork(
-            &mut state.registers,
-            &data,
-            &known,
-            &device,
-            dating,
-            artwork,
-        );
+        let mut changed = if userdata_same {
+            0
+        } else {
+            merge::record_with_artwork(
+                &mut state.registers,
+                &data,
+                &known,
+                &device,
+                dating,
+                artwork,
+            )
+        };
+        if let Some(view) = gs_view {
+            let gs_dating = if state.game_settings_seeded {
+                dating
+            } else {
+                merge::Dating::BeforeSync
+            };
+            changed += game_settings::record_game_settings(
+                &mut state.registers.game_settings,
+                &view,
+                &device,
+                gs_dating,
+            );
+            state.game_settings_seeded = true;
+            self.sync
+                .noted_game_settings_rev
+                .store(gs_rev, Ordering::Relaxed);
+        }
         if changed > 0 {
             state.clock = state.clock.max(state.registers.newest());
             self.sync.save(&state);
@@ -638,6 +588,8 @@ impl Backend {
         if report.changed > 0 {
             self.rebuild_library();
         }
+        self.refresh_remote_saves_index(&target, &report.devices)
+            .await;
         target.write(&own, bytes).await?;
         Ok(report)
     }
@@ -660,7 +612,9 @@ impl Backend {
             .iter()
             .map(|f| (f.device.id.clone(), f.device.name.clone()))
             .collect();
-        let scope = if self.settings.app().sync.playtime_only {
+        let sync_prefs = self.settings.app().sync.clone();
+        let sync_gs = !sync_prefs.playtime_only && sync_prefs.game_settings;
+        let scope = if sync_prefs.playtime_only {
             merge::Scope::PlaytimeOnly
         } else {
             merge::Scope::Everything
@@ -693,7 +647,29 @@ impl Backend {
             apply
         });
         #[expect(clippy::expect_used, reason = "the update ran")]
-        let merged = result.expect("the update ran");
+        let mut merged = result.expect("the update ran");
+        if sync_gs {
+            let remote_gs: Vec<&game_settings::GameSettingsRegisters> = incoming
+                .iter()
+                .map(|s| &s.registers.game_settings)
+                .collect();
+            let (gs_merged, gs_changed) = self.sync_game_settings_pass(
+                &state.registers.game_settings,
+                &remote_gs,
+                &state.device_id,
+                now_millis(),
+                merged.clock,
+                state.game_settings_seeded,
+            );
+            merged.registers.game_settings = gs_merged.registers;
+            merged.clock = merged.clock.max(gs_merged.clock);
+            merged.changed += gs_changed;
+            merged.conflicts.extend(gs_merged.conflicts);
+            state.game_settings_seeded = true;
+            self.sync
+                .noted_game_settings_rev
+                .store(self.settings.game_settings_revision(), Ordering::Relaxed);
+        }
         if merged.sessions_added > 0 {
             sessions::replace_all(&merged.sessions)?;
         }
@@ -723,10 +699,13 @@ impl Backend {
         self.sync.save(&state);
         *self.sync.noted.lock() = Some(self.userdata.snapshot());
 
-        let name = self.settings.app().sync.device_name.trim().to_string();
+        let name = sync_prefs.device_name.trim().to_string();
         let mut out_registers = merged.registers.clone();
         if artwork != SyncArtworkMode::LinksAndFiles {
             out_registers.art_files.clear();
+        }
+        if !sync_gs {
+            out_registers.game_settings.clear();
         }
         let file = DeviceFile {
             format: FORMAT.into(),
@@ -754,6 +733,9 @@ impl Backend {
         Ok((merged, bytes))
     }
 }
+
+#[cfg(test)]
+pub(super) static SYNC_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::const_mutex(());
 
 #[cfg(test)]
 mod tests;

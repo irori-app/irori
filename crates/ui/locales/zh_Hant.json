@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam 內嵌介面",
   "ui.settings_transfer.key.instant_replay": "即時重播",
   "ui.engine.bios_drop_hint": "將 BIOS 檔案或資料夾拖放至此處",
-  "ui.engine.portable_linked": "已關聯 {engine} · 已啟用可攜版更新"
+  "ui.engine.portable_linked": "已關聯 {engine} · 已啟用可攜版更新",
+  "ui.backups.another_computer": "另一部電腦",
+  "ui.backups.downloading": "下載中…",
+  "ui.backups.newer_remote": "{device} 上有較新的存檔 · {when}",
+  "ui.backups.restore_busy_running": "還原存檔前請先關閉遊戲。",
+  "ui.backups.restore_moved_user_folder": "這些存檔來自另一個使用者資料夾（{from}），將會放置到 {into}。",
+  "ui.backups.restore_moved_windows_to_wine": "這些存檔來自 Windows，將會放置到此遊戲的 Wine 前綴（{into}）。",
+  "ui.backups.restore_moved_wine_to_windows": "這些存檔來自 Linux/macOS 的 Wine 前綴，將會放置到你的 Windows 使用者資料夾。",
+  "ui.backups.restore_offline_uncached": "請連線以從同步儲存空間下載此備份。",
+  "ui.backups.restore_remote_files_one": "使用來自 {device} 的 {when} 備份取代目前存檔（{count} 個檔案，{size}）。",
+  "ui.backups.restore_remote_files_other": "使用來自 {device} 的 {when} 備份取代目前存檔（{count} 個檔案，{size}）。"
 }

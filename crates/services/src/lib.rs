@@ -201,7 +201,9 @@ pub use library::{
     recent_activity,
 };
 pub use local_tasks::*;
-pub use ludusavi::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesDone, SavesKeeper};
+pub use ludusavi::{
+    BackupItem, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone, SavesKeeper,
+};
 pub use mod_store::*;
 pub use mods::{FomodPrompt, InstallOutcome, ModProgress, ModsView, ScriptExtender, supports_mods};
 pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};
@@ -234,8 +236,9 @@ pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };
 pub use sync::{
-    LocalSideloadApp, RcloneInfo, RemoteSideload, SideloadSyncBridge, SyncConflict, SyncDevice,
-    SyncReport, SyncStatus, SyncedSideloadCreate, WebDavLogin,
+    LocalSideloadApp, RcloneInfo, RemoteBackupItem, RemoteSideload, SideloadSyncBridge,
+    SyncConflict, SyncDevice, SyncReport, SyncStatus, SyncedSideloadCreate, WebDavLogin,
+    newer_remote_backup,
 };
 pub use updates::*;
 pub use userdata::{BulkSnapshot, UserData, UserDataService};
@@ -748,11 +751,6 @@ impl Backend {
             self.downloads_wake.notify_one();
             self.web_downloads_wake.notify_one();
         }
-    }
-
-    /// Shared dynamic bandwidth limiter used across store, file, and direct web downloads.
-    pub fn shared_rate_limiter(&self) -> irori_depot::SharedRateLimiter {
-        self.rate_limiter.clone()
     }
 
     /// Pause both store downloads and web/torrent downloads together.

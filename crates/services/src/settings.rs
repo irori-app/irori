@@ -53,6 +53,8 @@ pub struct SettingsService {
     network_policy: std::sync::atomic::AtomicBool,
     /// Loaded lazily per game; absent key = not loaded yet.
     overrides: RwLock<HashMap<GameId, GameSettingsOverrides>>,
+    /// Bumped whenever any per-game override changes so sync detects edits in O(1).
+    game_settings_rev: std::sync::atomic::AtomicU64,
     firewall_reconcile: Mutex<Option<FirewallHook>>,
     wine_version_changed: Mutex<Option<WineVersionHook>>,
     bus: EventBus,
@@ -104,6 +106,7 @@ impl SettingsService {
             network_policy: std::sync::atomic::AtomicBool::new(false),
             app: RwLock::new(Arc::new(app)),
             overrides: RwLock::new(HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: Mutex::new(None),
             wine_version_changed: Mutex::new(None),
             bus,
@@ -280,10 +283,63 @@ impl SettingsService {
         self.store_overrides_inner(id, overrides, false);
     }
 
+    /// Monotonic revision bumped on every per-game override write, reset, or
+    /// removal. Used by Library Sync to skip disk scans when nothing changed.
+    pub fn game_settings_revision(&self) -> u64 {
+        self.game_settings_rev
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Game IDs whose overrides are currently cached in memory.
+    pub fn cached_game_ids(&self) -> Vec<GameId> {
+        self.overrides.read().keys().cloned().collect()
+    }
+
+    /// Read all persisted per-game settings files under `<config>/games/`
+    /// (merging cached in-memory overrides). Call off the UI thread.
+    pub fn disk_game_overrides(&self) -> std::collections::BTreeMap<GameId, GameSettingsOverrides> {
+        let mut out = std::collections::BTreeMap::new();
+        let root = Paths::get().config.join("games");
+        if let Ok(runners) = std::fs::read_dir(&root) {
+            for runner_entry in runners.flatten() {
+                let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+                let Some(runner) = Runner::from_id(&runner_name) else {
+                    continue;
+                };
+                let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+                    continue;
+                };
+                for file_entry in files.flatten() {
+                    let path = file_entry.path();
+                    if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                        continue;
+                    }
+                    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                        continue;
+                    };
+                    let loaded: GameSettingsOverrides = json_store::read_or_default(&path);
+                    if !loaded.0.is_empty() {
+                        out.insert(GameId::new(runner, stem), loaded);
+                    }
+                }
+            }
+        }
+        for (id, cached) in self.overrides.read().iter() {
+            if cached.0.is_empty() {
+                out.remove(id);
+            } else {
+                out.insert(id.clone(), cached.clone());
+            }
+        }
+        out
+    }
+
     /// Forget a game's overrides (uninstall with settings removal).
     pub fn remove_game(&self, id: &GameId) {
         self.overrides.write().remove(id);
         let _ = std::fs::remove_file(Paths::get().game_settings_file(id));
+        self.game_settings_rev
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.bus.emit(Event::GameSettingsChanged(id.clone()));
     }
 
@@ -296,6 +352,8 @@ impl SettingsService {
         {
             tracing::error!("resetting game settings: {e}");
         }
+        self.game_settings_rev
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         for id in ids {
             self.bus.emit(Event::GameSettingsChanged(id));
         }
@@ -396,6 +454,8 @@ impl SettingsService {
             tracing::error!("saving settings of {id}: {e:#}");
         }
         self.overrides.write().insert(id.clone(), o);
+        self.game_settings_rev
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if prev_no_network && !next_no_network {
             self.notify_firewall_reconcile(FirewallCleanupAction::GameDisabled {
                 game_key: id.key(),
@@ -443,6 +503,7 @@ mod tests {
                 irori_core::settings::AppSettings::default(),
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: parking_lot::Mutex::new(None),
             wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
@@ -466,6 +527,7 @@ mod tests {
                 irori_core::settings::AppSettings::default(),
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: parking_lot::Mutex::new(None),
             wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),
@@ -525,6 +587,7 @@ mod tests {
                 irori_core::settings::AppSettings::default(),
             )),
             overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            game_settings_rev: std::sync::atomic::AtomicU64::new(0),
             firewall_reconcile: parking_lot::Mutex::new(None),
             wine_version_changed: parking_lot::Mutex::new(None),
             bus: irori_core::EventBus::new(),

@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam オーバーレイ",
   "ui.settings_transfer.key.instant_replay": "インスタントリプレイ",
   "ui.engine.bios_drop_hint": "BIOS ファイルまたはフォルダーをここにドロップ",
-  "ui.engine.portable_linked": "{engine} を登録 · ポータブル更新オン"
+  "ui.engine.portable_linked": "{engine} を登録 · ポータブル更新オン",
+  "ui.backups.another_computer": "別のコンピューター",
+  "ui.backups.downloading": "ダウンロード中…",
+  "ui.backups.newer_remote": "{device} に新しいセーブがあります · {when}",
+  "ui.backups.restore_busy_running": "セーブを復元する前にゲームを終了してください。",
+  "ui.backups.restore_moved_user_folder": "このセーブは別のユーザーフォルダー（{from}）から作成されました。{into} に配置されます。",
+  "ui.backups.restore_moved_windows_to_wine": "このセーブは Windows から作成されました。このゲームの Wine プレフィックス（{into}）に配置されます。",
+  "ui.backups.restore_moved_wine_to_windows": "このセーブは Linux/macOS の Wine プレフィックスから作成されました。Windows のユーザーフォルダーに配置されます。",
+  "ui.backups.restore_offline_uncached": "同期ストレージからこのバックアップをダウンロードするにはオンラインにしてください。",
+  "ui.backups.restore_remote_files_one": "現在のセーブを {device} の {when} のバックアップで置き換えます（{count} ファイル、{size}）。",
+  "ui.backups.restore_remote_files_other": "現在のセーブを {device} の {when} のバックアップで置き換えます（{count} ファイル、{size}）。"
 }

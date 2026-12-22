@@ -27,7 +27,7 @@ use serde_json::Value;
 pub use client::{Change, INSTALL_URL, Ludusavi, Retention, Source, TitleMatch, TitleQuery};
 pub use install::offered as can_install;
 pub use irori_runtime::download::is_cancelled as is_install_cancelled;
-pub use restore::FileKind;
+pub use restore::{FileKind, RedirectKind};
 
 use crate::Backend;
 
@@ -123,6 +123,8 @@ pub struct GameBackups {
     pub folder: Option<PathBuf>,
     /// Newest first.
     pub backups: Vec<BackupItem>,
+    /// Backups published by other synced computers, newest first.
+    pub remote_backups: Vec<crate::sync::saves::RemoteBackupItem>,
     /// The latest restore that can be undone: when (RFC 3339) and which
     /// backup.
     pub undo: Option<(String, String)>,
@@ -158,9 +160,13 @@ pub struct SavesDone {
 pub struct RestorePlan {
     pub files: usize,
     pub bytes: u64,
-    /// The saves came from another Wine prefix; they go into the game's
-    /// current one.
+    /// The saves came from another Wine prefix or folder; they go into the game's
+    /// current location.
     pub moved_from: Option<PathBuf>,
+    /// Destination prefix or folder when `moved_from` is set.
+    pub moved_into: Option<PathBuf>,
+    /// What kind of cross-device/cross-prefix remapping was applied.
+    pub redirect_kind: Option<RedirectKind>,
     /// The game's current Wine prefix, when it has one.
     pub into: Option<PathBuf>,
     /// The backup holds the prefix's registry files.
@@ -173,7 +179,7 @@ pub struct RestorePlan {
 }
 
 /// Where a game's restores keep what they replaced.
-fn undo_dir(id: &GameId) -> PathBuf {
+pub(crate) fn undo_dir(id: &GameId) -> PathBuf {
     irori_core::Paths::get()
         .data
         .join("save-restore-undo")
@@ -224,7 +230,7 @@ impl Backend {
         Ludusavi::locate(&chosen).await
     }
 
-    async fn require_ludusavi(&self) -> Result<Ludusavi> {
+    pub(crate) async fn require_ludusavi(&self) -> Result<Ludusavi> {
         self.ludusavi().await.context(
             "Ludusavi isn’t installed. Install it, or choose its program in Settings → Saves.",
         )
@@ -475,12 +481,14 @@ impl Backend {
             .await
             .ok()
             .flatten();
+        let remote_backups = self.remote_ludusavi_backups(&title);
         Ok(GameBackups {
             title: Some(title),
             chosen,
             wine_prefix,
             folder,
             backups,
+            remote_backups,
             undo,
         })
     }
@@ -578,12 +586,17 @@ impl Backend {
             .collect();
         let current = self.ludusavi_wine_prefix(&game);
         let user = current.as_deref().and_then(restore::wine_user);
-        let plan = restore::plan(
+        let home = dirs::home_dir();
+        let plan = restore::plan_with_context(
             &files,
-            current.as_deref(),
-            user.as_deref(),
-            cfg!(windows),
-            registry,
+            restore::RestoreContext {
+                current_prefix: current.as_deref(),
+                current_user: user.as_deref(),
+                current_home: home.as_deref(),
+                origin_home: None,
+                windows_host: cfg!(windows),
+                registry,
+            },
         );
         Ok((ludusavi, title, plan, current))
     }
@@ -601,6 +614,8 @@ impl Backend {
             files: plan.included().count(),
             bytes: plan.included().map(|f| f.bytes).sum(),
             moved_from: plan.moved_from.as_ref().map(PathBuf::from),
+            moved_into: plan.moved_into.as_ref().map(PathBuf::from),
+            redirect_kind: plan.redirect_kind,
             into: current,
             has_registry: plan.files.iter().any(|f| f.kind == FileKind::Registry),
             left_out_registry: plan.left_out(FileKind::Registry),
@@ -889,7 +904,12 @@ pub(crate) fn backup_interval(minutes: u32) -> std::time::Duration {
 /// Write the copy of Ludusavi's settings a restore runs with into `dir`:
 /// its own `config.yaml` (at `own`) with the plan's redirects and left-out
 /// files, and its game data beside it.
-fn write_restore_config(own: &Path, dir: &Path, title: &str, plan: &restore::Plan) -> Result<()> {
+pub(crate) fn write_restore_config(
+    own: &Path,
+    dir: &Path,
+    title: &str,
+    plan: &restore::Plan,
+) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("Cannot create {}", dir.display()))?;
     let text = match std::fs::read_to_string(own) {
         Ok(text) => text,
@@ -913,7 +933,7 @@ fn write_restore_config(own: &Path, dir: &Path, title: &str, plan: &restore::Pla
 }
 
 /// Remove a restore's copy of Ludusavi's settings.
-fn remove_quietly(dir: Option<&Path>) {
+pub(crate) fn remove_quietly(dir: Option<&Path>) {
     if let Some(dir) = dir
         && let Err(e) = irori_core::fs_guard::remove_dir_all(dir)
     {
@@ -931,64 +951,5 @@ fn no_match(title: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_drive_c_in_wine_proton_and_umu_prefixes() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-
-        // Wine and CrossOver: drive_c in the prefix itself.
-        let wine = root.join("Wine");
-        std::fs::create_dir_all(wine.join("drive_c")).unwrap();
-        assert_eq!(wine_prefix_root(&wine), Some(wine.clone()));
-
-        // Proton run directly: Irori's prefix is Proton's compat data
-        // folder, and the Wine prefix with the saves is `pfx` inside it. A
-        // backup that is given the outer folder finds nothing, as happened
-        // with S.T.A.L.K.E.R. 2's saves.
-        let proton = root.join("Stalker 2");
-        let saves =
-            proton.join("pfx/drive_c/users/steamuser/AppData/Local/Stalker2/Saved/SaveGames");
-        std::fs::create_dir_all(&saves).unwrap();
-        std::fs::write(saves.join("SaveSlot_0.sav"), b"save").unwrap();
-        assert_eq!(wine_prefix_root(&proton), Some(proton.join("pfx")));
-        assert!(
-            wine_prefix_root(&proton)
-                .unwrap()
-                .join(
-                    "drive_c/users/steamuser/AppData/Local/Stalker2/Saved/SaveGames/SaveSlot_0.sav"
-                )
-                .is_file()
-        );
-
-        // umu: flat prefix, with a `pfx` link back to itself.
-        let umu = root.join("umu");
-        std::fs::create_dir_all(umu.join("drive_c")).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(".", umu.join("pfx")).unwrap();
-        assert_eq!(wine_prefix_root(&umu), Some(umu.clone()));
-
-        // Not created yet.
-        assert_eq!(wine_prefix_root(&root.join("New game")), None);
-    }
-
-    #[test]
-    fn looks_games_up_by_store_id_then_title() {
-        let game = |runner, app: &str| GameInfo {
-            runner: Some(runner),
-            app_name: app.into(),
-            title: "Hades".into(),
-            ..Default::default()
-        };
-        let steam = query_for(&game(Runner::Steam, "1145360"));
-        assert_eq!((steam.steam_id, steam.gog_id), (Some(1145360), None));
-        let gog = query_for(&game(Runner::Gog, "1207658691"));
-        assert_eq!((gog.steam_id, gog.gog_id), (None, Some(1207658691)));
-        let epic = query_for(&game(Runner::Legendary, "Min"));
-        assert_eq!((epic.steam_id, epic.gog_id), (None, None));
-        assert_eq!(epic.names, ["Hades"]);
-        assert!(epic.normalized && !epic.fuzzy && !epic.multiple);
-    }
-}
+#[path = "ludusavi_tests.rs"]
+mod tests;

@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Suprapunere Steam",
   "ui.settings_transfer.key.instant_replay": "Reluare instantanee",
   "ui.engine.bios_drop_hint": "Trage fișierele sau folderul BIOS aici",
-  "ui.engine.portable_linked": "{engine} conectat · actualizări portabile active"
+  "ui.engine.portable_linked": "{engine} conectat · actualizări portabile active",
+  "ui.backups.another_computer": "un alt calculator",
+  "ui.backups.downloading": "Se descarcă…",
+  "ui.backups.newer_remote": "Salvare mai nouă pe {device} · {when}",
+  "ui.backups.restore_busy_running": "Închide jocul înainte de a restaura salvările.",
+  "ui.backups.restore_moved_user_folder": "Aceste salvări provin din alt dosar de utilizator ({from}). Vor fi plasate în {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "Aceste salvări provin din Windows. Vor fi plasate în prefixul Wine al acestui joc, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Aceste salvări provin dintr-un prefix Wine Linux/macOS. Vor fi plasate în dosarul tău de utilizator Windows.",
+  "ui.backups.restore_offline_uncached": "Treci online pentru a descărca această copie din stocarea de sincronizare.",
+  "ui.backups.restore_remote_files_one": "Înlocuiește salvările curente cu copia din {when} de pe {device} ({count} fișier, {size}).",
+  "ui.backups.restore_remote_files_other": "Înlocuiește salvările curente cu copia din {when} de pe {device} ({count} fișiere, {size})."
 }

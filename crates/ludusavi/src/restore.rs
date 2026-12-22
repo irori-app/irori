@@ -54,6 +54,36 @@ pub struct Redirect {
     pub target: String,
 }
 
+/// What kind of cross-device or cross-prefix path remapping a restore performs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectKind {
+    /// Saves came from a different Wine/Proton prefix on a POSIX host.
+    WinePrefix,
+    /// Saves came from a Windows PC and are placed into this game's Wine prefix.
+    WindowsToWine,
+    /// Saves came from a Linux/macOS Wine/Proton prefix and are placed on Windows.
+    WineToWindows,
+    /// Saves came from another user's home folder on the same OS family.
+    UserFolder,
+}
+
+/// Host environment context for cross-device restore planning.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RestoreContext<'a> {
+    /// The game's current Wine/Proton prefix (`drive_c`'s parent), if any.
+    pub current_prefix: Option<&'a Path>,
+    /// The Wine user inside `current_prefix`, or the Windows username on Windows.
+    pub current_user: Option<&'a str>,
+    /// Current host user's home folder (for POSIX-to-POSIX home remaps).
+    pub current_home: Option<&'a Path>,
+    /// Originating device's home folder, when known from a remote sync index.
+    pub origin_home: Option<&'a str>,
+    /// True when restoring onto a Windows host.
+    pub windows_host: bool,
+    /// Include Wine prefix registry files (`user.reg`, `system.reg`, `userdef.reg`).
+    pub registry: bool,
+}
+
 /// Where a restore writes, decided before it runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
@@ -61,8 +91,12 @@ pub struct Plan {
     /// prefix.
     pub redirects: Vec<Redirect>,
     pub files: Vec<PlannedFile>,
-    /// The prefix the saves came from, when they move into another one.
+    /// The prefix or folder the saves came from, when they move into another one.
     pub moved_from: Option<String>,
+    /// The destination prefix or folder when `moved_from` is set.
+    pub moved_into: Option<String>,
+    /// What kind of remapping was applied, for accurate confirmation copy.
+    pub redirect_kind: Option<RedirectKind>,
 }
 
 impl Plan {
@@ -151,7 +185,7 @@ pub fn redirect(path: &str, redirects: &[Redirect]) -> String {
 /// Where each of `files` (path and size, as a preview reports them) goes
 /// when restored into `current` (the game's Wine prefix, the folder holding
 /// `drive_c`; `None` for a native game) whose Wine user is `user`.
-/// `windows_host`: this is Windows, where every path is already in place.
+/// `windows_host`: this is Windows.
 /// `registry`: restore the prefix's registry files too.
 pub fn plan(
     files: &[(String, u64)],
@@ -160,37 +194,35 @@ pub fn plan(
     windows_host: bool,
     registry: bool,
 ) -> Plan {
-    let files: Vec<(String, u64)> = files.iter().map(|(p, b)| (norm(p), *b)).collect();
-    if windows_host {
-        return Plan {
-            files: files
-                .into_iter()
-                .map(|(p, bytes)| PlannedFile {
-                    target: p.clone(),
-                    original: p,
-                    bytes,
-                    kind: FileKind::Save,
-                    included: true,
-                })
-                .collect(),
-            ..Default::default()
-        };
-    }
-    let current = current.map(|c| norm(&c.to_string_lossy()));
+    plan_with_context(
+        files,
+        RestoreContext {
+            current_prefix: current,
+            current_user: user,
+            current_home: None,
+            origin_home: None,
+            windows_host,
+            registry,
+        },
+    )
+}
 
-    // The prefix most files came from, and its most common Wine user.
+type PrefixInfo = Option<(String, Option<String>, String)>;
+
+/// Detect Wine prefix locations, dominant prefix, and dominant Wine user across `files`.
+fn detect_prefixes(files: &[(String, u64)]) -> (Vec<PrefixInfo>, Option<String>, Option<String>) {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut prefixes = Vec::new();
-    for (p, _) in &files {
-        prefixes.push(in_prefix(p));
+    let mut raw = Vec::with_capacity(files.len());
+    for (p, _) in files {
+        let info = in_prefix(p);
+        if let Some((prefix, _, _)) = &info {
+            *counts.entry(prefix.clone()).or_default() += 1;
+        }
+        raw.push(info);
     }
-    for (prefix, _, _) in prefixes.iter().flatten() {
-        *counts.entry(prefix.clone()).or_default() += 1;
-    }
-    // A registry file sits at its prefix's root, beside `drive_c`.
-    let prefixes: Vec<Option<(String, Option<String>, String)>> = files
+    let prefixes: Vec<PrefixInfo> = files
         .iter()
-        .zip(prefixes)
+        .zip(raw)
         .map(|((p, _), place)| {
             place.or_else(|| {
                 let (parent, name) = p.rsplit_once('/')?;
@@ -214,12 +246,140 @@ pub fn plan(
         .iter()
         .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
         .map(|(u, _)| u.to_string());
+    (prefixes, dominant, old_user)
+}
+
+fn windows_user_dirs(files: &[(String, u64)]) -> BTreeSet<(String, String)> {
+    let mut out = BTreeSet::new();
+    for (p, _) in files {
+        if let Some(('c', rest)) = windows_path(p) {
+            let mut parts = rest.split('/');
+            if let (Some(users), Some(name)) = (parts.next(), parts.next())
+                && users.eq_ignore_ascii_case("users")
+                && !name.eq_ignore_ascii_case("public")
+                && let Some(prefix) = p.get(..2 + users.len() + 1)
+            {
+                out.insert((format!("{prefix}/{name}"), name.to_string()));
+            }
+        }
+    }
+    out
+}
+
+fn is_under_folder(path: &str, folder: &str) -> bool {
+    path == folder
+        || path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Cross-device restore planning supporting Wine prefix moves, Windows-to-Wine,
+/// Wine-to-Windows, Windows-to-Windows user remaps, and POSIX home remaps.
+pub fn plan_with_context(files: &[(String, u64)], ctx: RestoreContext<'_>) -> Plan {
+    let files: Vec<(String, u64)> = files.iter().map(|(p, b)| (norm(p), *b)).collect();
+    if ctx.windows_host {
+        return plan_windows_host(files, ctx);
+    }
+    plan_posix_host(files, ctx)
+}
+
+fn plan_windows_host(files: Vec<(String, u64)>, ctx: RestoreContext<'_>) -> Plan {
+    let (prefixes, dominant, old_user) = detect_prefixes(&files);
+    let win_user = ctx.current_user.map(str::to_string).or_else(|| {
+        ctx.current_home
+            .and_then(|h| h.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+    });
 
     let mut redirects = Vec::new();
     let mut moved_from = None;
+    let mut moved_into = None;
+    let mut redirect_kind = None;
+
+    if let Some(dom) = &dominant {
+        if let (Some(old), Some(new)) = (&old_user, &win_user) {
+            redirects.push(Redirect {
+                source: format!("{dom}/drive_c/users/{old}"),
+                target: format!("C:/Users/{new}"),
+            });
+        }
+        redirects.push(Redirect {
+            source: format!("{dom}/drive_c"),
+            target: "C:".into(),
+        });
+        moved_from = Some(dom.clone());
+        moved_into = Some("C:".into());
+        redirect_kind = Some(RedirectKind::WineToWindows);
+    }
+
+    if let Some(new) = &win_user {
+        for (source, old_name) in windows_user_dirs(&files) {
+            if !old_name.eq_ignore_ascii_case(new) {
+                let target = format!("C:/Users/{new}");
+                if redirect_kind.is_none() {
+                    moved_from = Some(source.clone());
+                    moved_into = Some(target.clone());
+                    redirect_kind = Some(RedirectKind::UserFolder);
+                }
+                redirects.push(Redirect { source, target });
+            }
+        }
+    }
+
+    irori_core::util::sort_by_key(&mut redirects, |r| std::cmp::Reverse(r.source.len()));
+
+    let planned = files
+        .into_iter()
+        .zip(prefixes)
+        .map(|((original, bytes), place)| {
+            let kind = match &place {
+                Some((prefix, _, _)) if Some(prefix) != dominant.as_ref() => FileKind::OtherPrefix,
+                Some((prefix, None, rest))
+                    if prefix.len() + 1 + rest.len() == original.len()
+                        && is_registry_file(rest) =>
+                {
+                    FileKind::Registry
+                }
+                None if original.starts_with('/') => FileKind::NoPlace,
+                _ => FileKind::Save,
+            };
+            let included = kind == FileKind::Save;
+            let target = if included {
+                redirect(&original, &redirects)
+            } else {
+                original.clone()
+            };
+            PlannedFile {
+                original,
+                target,
+                bytes,
+                kind,
+                included,
+            }
+        })
+        .collect();
+
+    Plan {
+        redirects,
+        files: planned,
+        moved_from,
+        moved_into,
+        redirect_kind,
+    }
+}
+
+fn plan_posix_host(files: Vec<(String, u64)>, ctx: RestoreContext<'_>) -> Plan {
+    let current = ctx.current_prefix.map(|c| norm(&c.to_string_lossy()));
+    let (prefixes, dominant, old_user) = detect_prefixes(&files);
+
+    let mut redirects = Vec::new();
+    let mut moved_from = None;
+    let mut moved_into = None;
+    let mut redirect_kind = None;
+
     if let Some(cur) = &current {
         if let Some(dom) = &dominant {
-            if let (Some(old), Some(new)) = (&old_user, user)
+            if let (Some(old), Some(new)) = (&old_user, ctx.current_user)
                 && (old != new || dom != cur)
             {
                 redirects.push(Redirect {
@@ -233,23 +393,13 @@ pub fn plan(
                     target: cur.clone(),
                 });
                 moved_from = Some(dom.clone());
+                moved_into = Some(cur.clone());
+                redirect_kind = Some(RedirectKind::WinePrefix);
             }
         }
         // A backup made on Windows: its user folder and its C: drive.
-        let mut windows_users = BTreeSet::new();
-        for (p, _) in &files {
-            if let Some(('c', rest)) = windows_path(p) {
-                let mut parts = rest.split('/');
-                if let (Some(users), Some(name)) = (parts.next(), parts.next())
-                    && users.eq_ignore_ascii_case("users")
-                    && let Some(prefix) = p.get(..2 + users.len() + 1)
-                {
-                    windows_users.insert(format!("{prefix}/{name}"));
-                }
-            }
-        }
-        if let Some(new) = user {
-            for source in windows_users {
+        if let Some(new) = ctx.current_user {
+            for (source, _) in windows_user_dirs(&files) {
                 redirects.push(Redirect {
                     source,
                     target: format!("{cur}/drive_c/users/{new}"),
@@ -261,13 +411,42 @@ pub fn plan(
             .filter_map(|(p, _)| windows_path(p))
             .map(|(d, _)| d)
             .collect();
-        for drive in drives {
+        for drive in &drives {
             redirects.push(Redirect {
                 source: format!("{}:", drive.to_ascii_uppercase()),
                 target: format!("{cur}/drive_{drive}"),
             });
         }
+        if !drives.is_empty() && redirect_kind.is_none() {
+            moved_from = Some("C:".into());
+            moved_into = Some(cur.clone());
+            redirect_kind = Some(RedirectKind::WindowsToWine);
+        }
     }
+
+    // Native POSIX saves from another user's home folder.
+    if let (Some(origin), Some(here)) = (ctx.origin_home, ctx.current_home) {
+        let origin = norm(origin);
+        let here = norm(&here.to_string_lossy());
+        if origin.starts_with('/') && here.starts_with('/') && origin != here {
+            let has_home_file = files
+                .iter()
+                .zip(&prefixes)
+                .any(|((p, _), place)| place.is_none() && is_under_folder(p, &origin));
+            if has_home_file {
+                redirects.push(Redirect {
+                    source: origin.clone(),
+                    target: here.clone(),
+                });
+                if redirect_kind.is_none() {
+                    moved_from = Some(origin);
+                    moved_into = Some(here);
+                    redirect_kind = Some(RedirectKind::UserFolder);
+                }
+            }
+        }
+    }
+
     irori_core::util::sort_by_key(&mut redirects, |r| std::cmp::Reverse(r.source.len()));
 
     let planned = files
@@ -289,7 +468,7 @@ pub fn plan(
             };
             let included = match kind {
                 FileKind::Save => true,
-                FileKind::Registry => registry,
+                FileKind::Registry => ctx.registry,
                 FileKind::OtherPrefix | FileKind::NoPlace => false,
             };
             let target = if kind == FileKind::OtherPrefix {
@@ -310,6 +489,8 @@ pub fn plan(
         redirects,
         files: planned,
         moved_from,
+        moved_into,
+        redirect_kind,
     }
 }
 
@@ -404,183 +585,5 @@ pub fn backup_path(config: &str) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn files(paths: &[&str]) -> Vec<(String, u64)> {
-        paths.iter().map(|p| (p.to_string(), 10)).collect()
-    }
-
-    #[test]
-    fn moves_the_saves_of_the_main_prefix_into_the_current_one() {
-        let backup = files(&[
-            "/old/Stalker 2/pfx/drive_c/users/steamuser/AppData/Local/Stalker2/a.sav",
-            "/old/Stalker 2/pfx/drive_c/users/steamuser/AppData/Local/Stalker2/b.sav",
-            "/old/Stalker 2/pfx/user.reg",
-            "/ancient/pfx/drive_c/users/steamuser/AppData/Local/Stalker2/a.sav",
-            "/home/me/.config/stalker/settings.ini",
-        ]);
-        let p = plan(
-            &backup,
-            Some(Path::new("/games/Stalker 2/pfx")),
-            Some("steamuser"),
-            false,
-            false,
-        );
-        assert_eq!(p.moved_from.as_deref(), Some("/old/Stalker 2/pfx"));
-        let targets: Vec<(&str, FileKind, bool)> = p
-            .files
-            .iter()
-            .map(|f| (f.target.as_str(), f.kind, f.included))
-            .collect();
-        assert_eq!(
-            targets,
-            [
-                (
-                    "/games/Stalker 2/pfx/drive_c/users/steamuser/AppData/Local/Stalker2/a.sav",
-                    FileKind::Save,
-                    true
-                ),
-                (
-                    "/games/Stalker 2/pfx/drive_c/users/steamuser/AppData/Local/Stalker2/b.sav",
-                    FileKind::Save,
-                    true
-                ),
-                ("/games/Stalker 2/pfx/user.reg", FileKind::Registry, false),
-                (
-                    "/ancient/pfx/drive_c/users/steamuser/AppData/Local/Stalker2/a.sav",
-                    FileKind::OtherPrefix,
-                    false
-                ),
-                (
-                    "/home/me/.config/stalker/settings.ini",
-                    FileKind::Save,
-                    true
-                ),
-            ]
-        );
-        assert_eq!(p.left_out(FileKind::Registry), 1);
-        assert_eq!(p.left_out(FileKind::OtherPrefix), 1);
-        // Asked for, the registry comes along.
-        let p = plan(
-            &backup,
-            Some(Path::new("/games/Stalker 2/pfx")),
-            Some("steamuser"),
-            false,
-            true,
-        );
-        assert_eq!(p.left_out(FileKind::Registry), 0);
-        let off = p.toggled_off();
-        assert!(off.contains("/ancient/pfx/drive_c/users/steamuser/AppData/Local/Stalker2/a.sav"));
-    }
-
-    #[test]
-    fn renames_the_wine_user_and_places_windows_paths() {
-        let p = plan(
-            &files(&["/p/drive_c/users/alice/Saved Games/x.sav"]),
-            Some(Path::new("/p")),
-            Some("bob"),
-            false,
-            false,
-        );
-        assert_eq!(p.files[0].target, "/p/drive_c/users/bob/Saved Games/x.sav");
-        assert_eq!(p.moved_from, None);
-
-        // Made on Windows.
-        let backup = files(&[
-            "C:/Users/Alice/AppData/Roaming/Game/save.dat",
-            "C:/ProgramData/Game/global.dat",
-        ]);
-        let p = plan(
-            &backup,
-            Some(Path::new("/q/pfx")),
-            Some("steamuser"),
-            false,
-            false,
-        );
-        assert_eq!(
-            p.files[0].target,
-            "/q/pfx/drive_c/users/steamuser/AppData/Roaming/Game/save.dat"
-        );
-        assert_eq!(
-            p.files[1].target,
-            "/q/pfx/drive_c/ProgramData/Game/global.dat"
-        );
-        assert!(p.files.iter().all(|f| f.included));
-        // A native game has no place for them.
-        let p = plan(&backup, None, None, false, false);
-        assert_eq!(p.left_out(FileKind::NoPlace), 2);
-        // On Windows they are already in place.
-        let p = plan(&backup, None, None, true, false);
-        assert!(p.redirects.is_empty() && p.files.iter().all(|f| f.included));
-    }
-
-    #[test]
-    fn redirects_only_at_folder_boundaries() {
-        let r = [Redirect {
-            source: "/a/pfx".into(),
-            target: "/b/pfx".into(),
-        }];
-        assert_eq!(redirect("/a/pfx/drive_c/x", &r), "/b/pfx/drive_c/x");
-        assert_eq!(redirect("/a/pfx2/drive_c/x", &r), "/a/pfx2/drive_c/x");
-    }
-
-    #[test]
-    fn adds_redirects_and_toggles_to_a_copy_of_ludusavis_settings() {
-        let p = plan(
-            &files(&["/old/pfx/drive_c/users/u/a.sav", "/old/pfx/system.reg"]),
-            Some(Path::new("/new/pfx")),
-            Some("u"),
-            false,
-            false,
-        );
-        let own = "manifest:\n  url: https://example.invalid/m.yaml\nredirects:\n  - kind: bidirectional\n    source: /x\n    target: /y\nrestore:\n  path: /backups\n  sort:\n    key: name\n";
-        let out = configure(own, "Game", &p).unwrap();
-        let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(&out).unwrap();
-        let redirects = v["redirects"].as_sequence().unwrap();
-        assert_eq!(
-            redirects[0]["source"].as_str(),
-            Some("/old/pfx/drive_c/users/u")
-        );
-        assert_eq!(redirects[0]["kind"].as_str(), Some("restore"));
-        assert_eq!(redirects.last().unwrap()["source"].as_str(), Some("/x"));
-        assert_eq!(v["restore"]["path"].as_str(), Some("/backups"));
-        assert_eq!(
-            v["manifest"]["url"].as_str(),
-            Some("https://example.invalid/m.yaml")
-        );
-        assert_eq!(
-            v["restore"]["toggledPaths"]["Game"]["/new/pfx/system.reg"].as_bool(),
-            Some(false)
-        );
-        assert_eq!(
-            v["restore"]["toggledPaths"]["Game"]["/old/pfx/system.reg"].as_bool(),
-            Some(false)
-        );
-        // No settings yet.
-        assert!(configure("", "Game", &p).unwrap().contains("redirects"));
-    }
-
-    #[test]
-    fn reads_the_backup_folder_from_ludusavis_settings() {
-        let config = "manifest:\n  url: x\nbackup:\n  path: /games/ludusavi-backup\n";
-        assert_eq!(
-            backup_path(config),
-            Some(std::path::PathBuf::from("/games/ludusavi-backup"))
-        );
-        assert_eq!(backup_path("backup: {}\n"), None);
-        assert_eq!(backup_path("{not yaml"), None);
-    }
-
-    #[test]
-    fn finds_the_wine_user_of_a_prefix() {
-        let dir = tempfile::tempdir().unwrap();
-        let users = dir.path().join("drive_c/users");
-        std::fs::create_dir_all(users.join("Public")).unwrap();
-        std::fs::create_dir_all(users.join("alice")).unwrap();
-        assert_eq!(wine_user(dir.path()).as_deref(), Some("alice"));
-        std::fs::create_dir_all(users.join("steamuser")).unwrap();
-        assert_eq!(wine_user(dir.path()).as_deref(), Some("steamuser"));
-        assert_eq!(wine_user(&dir.path().join("nothing")), None);
-    }
-}
+#[path = "restore_tests.rs"]
+mod tests;

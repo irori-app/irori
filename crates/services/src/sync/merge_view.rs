@@ -486,6 +486,47 @@ fn overrides_without_local_art(
     out
 }
 
+/// The field rules in `data`, as the registers hold them.
+pub(super) fn rules_view(data: &UserData) -> BTreeMap<String, Option<String>> {
+    use crate::field_rules::Field;
+    [Field::Genre, Field::Company]
+        .into_iter()
+        .flat_map(|field| {
+            data.field_rules
+                .of(field)
+                .iter()
+                .map(move |(from, to)| (format!("{}:{from}", field.id()), Some(to.clone())))
+        })
+        .collect()
+}
+
+/// The field rules the registers hold. A rule of a field this version
+/// doesn't know stays in the registers only.
+pub(super) fn rules_from(regs: &Lww<String, Option<String>>) -> crate::field_rules::FieldRules {
+    let mut rules = crate::field_rules::FieldRules::default();
+    for (key, reg) in regs {
+        let (Some(to), Some((field, from))) = (&reg.value, key.split_once(':')) else {
+            continue;
+        };
+        let map = match field {
+            "genre" => &mut rules.genres,
+            "company" => &mut rules.companies,
+            _ => continue,
+        };
+        map.insert(from.to_string(), to.clone());
+    }
+    rules
+}
+
+/// The user's playtime edits in `data`, as the register holds them.
+pub(super) fn adjust_view(data: &UserData) -> BTreeMap<String, Option<i64>> {
+    data.playtime_adjust
+        .iter()
+        .filter(|(_, s)| **s != 0)
+        .map(|(k, s)| (k.clone(), Some(*s)))
+        .collect()
+}
+
 #[cfg(test)]
 mod art_media_sync_tests {
     use super::*;

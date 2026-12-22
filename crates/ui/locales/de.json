@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam-Overlay",
   "ui.settings_transfer.key.instant_replay": "Sofortige Wiederholung",
   "ui.engine.bios_drop_hint": "BIOS-Dateien oder Ordner hier ablegen",
-  "ui.engine.portable_linked": "{engine} verknüpft · portable Updates aktiv"
+  "ui.engine.portable_linked": "{engine} verknüpft · portable Updates aktiv",
+  "ui.backups.another_computer": "einem anderen Computer",
+  "ui.backups.downloading": "Wird heruntergeladen…",
+  "ui.backups.newer_remote": "Neuerer Spielstand auf {device} · {when}",
+  "ui.backups.restore_busy_running": "Schließe das Spiel, bevor du Spielstände wiederherstellst.",
+  "ui.backups.restore_moved_user_folder": "Diese Spielstände stammen aus einem anderen Benutzerordner ({from}). Sie werden in {into} abgelegt.",
+  "ui.backups.restore_moved_windows_to_wine": "Diese Spielstände stammen von Windows. Sie werden im Wine-Prefix dieses Spiels abgelegt, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Diese Spielstände stammen aus einem Linux/macOS-Wine-Prefix. Sie werden in deinem Windows-Benutzerordner abgelegt.",
+  "ui.backups.restore_offline_uncached": "Gehe online, um diese Sicherung aus dem Synchronisationsspeicher herunterzuladen.",
+  "ui.backups.restore_remote_files_one": "Ersetzt aktuelle Spielstände durch die Sicherung vom {when} von {device} ({count} Datei, {size}).",
+  "ui.backups.restore_remote_files_other": "Ersetzt aktuelle Spielstände durch die Sicherung vom {when} von {device} ({count} Dateien, {size})."
 }

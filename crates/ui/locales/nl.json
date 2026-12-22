@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam-overlay",
   "ui.settings_transfer.key.instant_replay": "Directe herhaling",
   "ui.engine.bios_drop_hint": "Sleep BIOS-bestanden of map hierheen",
-  "ui.engine.portable_linked": "{engine} gekoppeld · portable updates actief"
+  "ui.engine.portable_linked": "{engine} gekoppeld · portable updates actief",
+  "ui.backups.another_computer": "een andere computer",
+  "ui.backups.downloading": "Downloaden…",
+  "ui.backups.newer_remote": "Nieuwere opslag op {device} · {when}",
+  "ui.backups.restore_busy_running": "Sluit het spel voordat je opgeslagen spellen herstelt.",
+  "ui.backups.restore_moved_user_folder": "Deze opgeslagen spellen komen uit een andere gebruikersmap ({from}). Ze worden in {into} geplaatst.",
+  "ui.backups.restore_moved_windows_to_wine": "Deze opgeslagen spellen komen van Windows. Ze worden in de Wine-prefix van dit spel geplaatst, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Deze opgeslagen spellen komen uit een Linux/macOS Wine-prefix. Ze worden in je Windows-gebruikersmap geplaatst.",
+  "ui.backups.restore_offline_uncached": "Ga online om deze back-up uit de synchronisatieopslag te downloaden.",
+  "ui.backups.restore_remote_files_one": "Vervangt huidige opgeslagen spellen door de back-up van {when} van {device} ({count} bestand, {size}).",
+  "ui.backups.restore_remote_files_other": "Vervangt huidige opgeslagen spellen door de back-up van {when} van {device} ({count} bestanden, {size})."
 }

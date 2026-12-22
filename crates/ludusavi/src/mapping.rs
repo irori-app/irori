@@ -8,12 +8,133 @@
 //! deleting a full backup deletes its differential ones too. Locked backups
 //! and the old single-backup layout (`.`) are never deleted.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use serde_yaml_ng::Value;
 
 const MAPPING: &str = "mapping.yaml";
+
+/// One backup entry read directly from Ludusavi's `mapping.yaml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MappedBackup {
+    /// Backup folder or archive name (`backup-20241102T101500Z`, `.zip`, or `.`).
+    pub name: String,
+    /// RFC 3339 timestamp when the backup was created.
+    pub when: String,
+    /// OS recorded by Ludusavi (`linux`, `windows`, `mac`).
+    pub os: Option<String>,
+    pub comment: Option<String>,
+    pub locked: bool,
+    /// Parent full backup name when this entry is a differential child.
+    pub parent: Option<String>,
+    /// Total file size recorded in `mapping.yaml`.
+    pub bytes: u64,
+}
+
+/// Summary of a game's `mapping.yaml` read without spawning Ludusavi.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MappedGame {
+    pub title: String,
+    pub drives: BTreeMap<String, String>,
+    pub backups: Vec<MappedBackup>,
+}
+
+fn entry_bytes(entry: &Value) -> u64 {
+    let Some(files) = entry.get("files").and_then(Value::as_mapping) else {
+        return 0;
+    };
+    files.values().fold(0u64, |acc, meta| {
+        acc.saturating_add(meta.get("size").and_then(Value::as_u64).unwrap_or(0))
+    })
+}
+
+fn parse_backup_entry(
+    entry: &Value,
+    parent: Option<&str>,
+    fallback_os: Option<&str>,
+) -> Option<MappedBackup> {
+    let name = entry.get("name").and_then(Value::as_str)?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let when = entry
+        .get("when")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let os = entry
+        .get("os")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| fallback_os.map(str::to_string));
+    let comment = entry
+        .get("comment")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let locked = entry
+        .get("locked")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Some(MappedBackup {
+        name: name.to_string(),
+        when,
+        os,
+        comment,
+        locked,
+        parent: parent.map(str::to_string),
+        bytes: entry_bytes(entry),
+    })
+}
+
+/// Read a game's title, drives, and backup entries from `mapping.yaml`
+/// without invoking the Ludusavi binary.
+pub fn inspect(yaml: &str) -> Result<MappedGame> {
+    let root: Value =
+        serde_yaml_ng::from_str(yaml).context("Ludusavi’s list of backups can’t be read")?;
+    let title = root
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let drives = root
+        .get("drives")
+        .and_then(Value::as_mapping)
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut backups = Vec::new();
+    if let Some(list) = root.get("backups").and_then(Value::as_sequence) {
+        for full in list {
+            let Some(full_entry) = parse_backup_entry(full, None, None) else {
+                continue;
+            };
+            let full_name = full_entry.name.clone();
+            let full_os = full_entry.os.clone();
+            backups.push(full_entry);
+            if let Some(children) = full.get("children").and_then(Value::as_sequence) {
+                for child in children {
+                    if let Some(diff) =
+                        parse_backup_entry(child, Some(&full_name), full_os.as_deref())
+                    {
+                        backups.push(diff);
+                    }
+                }
+            }
+        }
+    }
+    Ok(MappedGame {
+        title,
+        drives,
+        backups,
+    })
+}
 
 /// Cut `id` out of the mapping `yaml`. Returns the new mapping and the
 /// names of the backups removed with it (the backup and its children).
@@ -160,5 +281,30 @@ backups:
         let left = std::fs::read_to_string(folder.join(MAPPING)).unwrap();
         assert!(!left.contains("backup-20241110T101500Z.zip"));
         assert!(left.contains("backup-20241102T101500Z"));
+    }
+
+    #[test]
+    fn inspects_full_and_differential_backups_from_mapping_yaml() {
+        let parsed = inspect(MAPPING_YAML).unwrap();
+        assert_eq!(parsed.title, "Celeste");
+        assert_eq!(
+            parsed.drives.get("drive-0").map(String::as_str),
+            Some("/home/u")
+        );
+        assert_eq!(parsed.backups.len(), 4);
+        assert_eq!(parsed.backups[0].name, "backup-20241102T101500Z");
+        assert_eq!(parsed.backups[0].bytes, 3);
+        assert_eq!(parsed.backups[0].parent, None);
+        assert_eq!(parsed.backups[1].name, "backup-20241103T101500Z-diff");
+        assert_eq!(
+            parsed.backups[1].parent.as_deref(),
+            Some("backup-20241102T101500Z")
+        );
+        assert_eq!(parsed.backups[1].os.as_deref(), Some("linux"));
+        assert!(parsed.backups[2].locked);
+        assert_eq!(
+            parsed.backups[3].comment.as_deref(),
+            Some("Before the boss")
+        );
     }
 }

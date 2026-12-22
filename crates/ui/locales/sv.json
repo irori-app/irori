@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam-överlägg",
   "ui.settings_transfer.key.instant_replay": "Direktrepris",
   "ui.engine.bios_drop_hint": "Släpp BIOS-filer eller mapp här",
-  "ui.engine.portable_linked": "{engine} ansluten · portabla uppdateringar på"
+  "ui.engine.portable_linked": "{engine} ansluten · portabla uppdateringar på",
+  "ui.backups.another_computer": "en annan dator",
+  "ui.backups.downloading": "Hämtar…",
+  "ui.backups.newer_remote": "Nyare sparfil på {device} · {when}",
+  "ui.backups.restore_busy_running": "Stäng spelet innan du återställer sparfiler.",
+  "ui.backups.restore_moved_user_folder": "Dessa sparfiler kommer från en annan användarmapp ({from}). De läggs i {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "Dessa sparfiler kommer från Windows. De läggs i spelets Wine-prefix, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Dessa sparfiler kommer från ett Linux/macOS Wine-prefix. De läggs i din användarmapp i Windows.",
+  "ui.backups.restore_offline_uncached": "Gå online för att hämta den här säkerhetskopian från synkroniseringslagringen.",
+  "ui.backups.restore_remote_files_one": "Ersätter nuvarande sparfiler med säkerhetskopian från {when} på {device} ({count} fil, {size}).",
+  "ui.backups.restore_remote_files_other": "Ersätter nuvarande sparfiler med säkerhetskopian från {when} på {device} ({count} filer, {size})."
 }

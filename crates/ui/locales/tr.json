@@ -818,5 +818,15 @@
   "ui.settings_transfer.key.steam_overlay": "Steam arayüzü",
   "ui.settings_transfer.key.instant_replay": "Anında yeniden oynatma",
   "ui.engine.bios_drop_hint": "BIOS dosyalarını veya klasörünü buraya bırakın",
-  "ui.engine.portable_linked": "{engine} bağlandı · taşınabilir güncellemeler açık"
+  "ui.engine.portable_linked": "{engine} bağlandı · taşınabilir güncellemeler açık",
+  "ui.backups.another_computer": "başka bir bilgisayar",
+  "ui.backups.downloading": "İndiriliyor…",
+  "ui.backups.newer_remote": "{device} üzerinde daha yeni kayıt · {when}",
+  "ui.backups.restore_busy_running": "Kayıtları geri yüklemeden önce oyunu kapatın.",
+  "ui.backups.restore_moved_user_folder": "Bu kayıtlar başka bir kullanıcı klasöründen ({from}) geldi. {into} konumuna yerleştirilecek.",
+  "ui.backups.restore_moved_windows_to_wine": "Bu kayıtlar Windows’tan geldi. Bu oyunun Wine önekine ({into}) yerleştirilecek.",
+  "ui.backups.restore_moved_wine_to_windows": "Bu kayıtlar bir Linux/macOS Wine önekinden geldi. Windows kullanıcı klasörünüze yerleştirilecek.",
+  "ui.backups.restore_offline_uncached": "Bu yedeği eşitleme depolamasından indirmek için çevrimiçi olun.",
+  "ui.backups.restore_remote_files_one": "Mevcut kayıtları {device} üzerindeki {when} yedeğiyle değiştirir ({count} dosya, {size}).",
+  "ui.backups.restore_remote_files_other": "Mevcut kayıtları {device} üzerindeki {when} yedeğiyle değiştirir ({count} dosya, {size})."
 }
