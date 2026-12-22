@@ -66,10 +66,13 @@ test = false
 doc = false
 bench = false
 
-# Mirror root `[patch.crates-io]` so `irori-ui` resolves against Irori's patched
-# `gpui-pre` crates instead of incompatible newer crates.io releases.
+# Mirror root `[patch.crates-io]` so `irori-ui` and `irori-gamepad` resolve
+# against Irori's vendored `gpui-pre` and `gilrs` crates instead of incompatible
+# crates.io releases.
 [patch.crates-io]
 gpui-pre = { path = "../crates/gpui-pre" }
 gpui-pre-windows = { path = "../crates/gpui-pre-windows" }
 gpui-pre-linux = { path = "../crates/gpui-pre-linux" }
 gpui-pre-wgpu = { path = "../crates/gpui-pre-wgpu" }
+gilrs = { path = "../crates/gilrs" }
+gilrs-core = { path = "../crates/gilrs-core" }

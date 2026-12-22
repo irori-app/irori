@@ -1126,5 +1126,5 @@
   "bigpicture.quick.dsu_server_active": "Bewegingsserver (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Emulators configureren voor beweging",
   "bigpicture.quick.dsu_configure_done": "DSU-beweging geconfigureerd voor: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Geen ondersteunde emulators (Dolphin, Cemu, Azahar, PCSX2, RPCS3) geinstalleerd."
+  "bigpicture.quick.dsu_configure_none": "Geen ondersteunde emulators (Dolphin, Azahar) geinstalleerd."
 }

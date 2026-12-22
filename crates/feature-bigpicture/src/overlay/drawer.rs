@@ -46,6 +46,8 @@ mod rows;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod state;
 #[cfg(any(target_os = "linux", test))]
+mod surface;
+#[cfg(any(target_os = "linux", test))]
 mod system_panes;
 #[cfg(test)]
 mod tests;
@@ -88,10 +90,8 @@ use crate::osk::OskState;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) use state::{DrawerItem, DrawerPane, DrawerRow, DrawerStack, DrawerTab};
 
-#[cfg(target_os = "linux")]
-const DRAWER_NAMESPACE: &str = "irori-overlay-drawer";
-#[cfg(target_os = "linux")]
-const DEFAULT_REM_PX: f32 = 16.0;
+#[cfg(all(target_os = "linux", test))]
+pub(crate) use surface::wayland_drawer_options;
 #[cfg(any(target_os = "linux", test))]
 const SCROLL_STEP_PX: f32 = 88.0;
 
@@ -115,17 +115,21 @@ pub(crate) struct DrawerHooks {
     pub on_promote_bp: PromoteBpHook,
 }
 
+#[cfg(target_os = "linux")]
+struct DrawerSurfaceMeta {
+    game_id: GameId,
+    side: OverlaySide,
+    physical_keyboard: bool,
+    x11_window: Option<u32>,
+}
+
 #[cfg(any(target_os = "linux", test))]
 struct OpenDrawer {
     window: AnyWindowHandle,
     view: Entity<OverlayDrawerView>,
     lease: Rc<RefCell<Option<InputLease>>>,
     #[cfg(target_os = "linux")]
-    game_id: GameId,
-    #[cfg(target_os = "linux")]
-    side: OverlaySide,
-    #[cfg(target_os = "linux")]
-    physical_keyboard: bool,
+    meta: DrawerSurfaceMeta,
     _closed_sub: Subscription,
 }
 
@@ -147,12 +151,10 @@ fn global_state(cx: &mut App) -> &mut DrawerGlobal {
 /// `InputLease` (`EVIOCGRAB`) if the compositor closes the surface externally.
 #[cfg(any(target_os = "linux", test))]
 fn install_open_drawer(
-    #[cfg(target_os = "linux")] game_id: GameId,
     window: AnyWindowHandle,
     view: Entity<OverlayDrawerView>,
     lease: Rc<RefCell<Option<InputLease>>>,
-    #[cfg(target_os = "linux")] side: OverlaySide,
-    #[cfg(target_os = "linux")] physical_keyboard: bool,
+    #[cfg(target_os = "linux")] meta: DrawerSurfaceMeta,
     cx: &mut App,
 ) {
     let window_id = window.window_id();
@@ -167,7 +169,7 @@ fn install_open_drawer(
         if matches && let Some(open) = global_state(cx).open.take() {
             open.lease.borrow_mut().take();
             #[cfg(target_os = "linux")]
-            notify_gamescope_overlay(&open.game_id, false, cx);
+            notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
         }
     });
     global_state(cx).open = Some(OpenDrawer {
@@ -175,11 +177,7 @@ fn install_open_drawer(
         view,
         lease,
         #[cfg(target_os = "linux")]
-        game_id,
-        #[cfg(target_os = "linux")]
-        side,
-        #[cfg(target_os = "linux")]
-        physical_keyboard,
+        meta,
         _closed_sub: closed_sub,
     });
 }
@@ -205,20 +203,27 @@ pub(crate) fn close(cx: &mut App) {
     }
     open.lease.borrow_mut().take();
     #[cfg(target_os = "linux")]
-    notify_gamescope_overlay(&open.game_id, false, cx);
+    notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
 }
 
 #[cfg(target_os = "linux")]
-fn notify_gamescope_overlay(game: &GameId, active: bool, cx: &App) {
-    if !irori_core::platform::in_gamescope_session() {
+fn notify_gamescope_overlay(game: &GameId, x11_window: Option<u32>, active: bool, cx: &App) {
+    if x11_window.is_none() || !irori_core::platform::in_gamescope_session() {
         return;
     }
     let b = irori_ui::backend(cx);
     let b_task = b.clone();
     let id = game.clone();
     b.spawn(async move {
-        let updated = b_task.set_gamescope_overlay_active(&id, active).await;
-        tracing::debug!(active, updated, "updated Gamescope overlay plane");
+        let updated = b_task
+            .set_gamescope_overlay_active(&id, x11_window, active)
+            .await;
+        tracing::debug!(
+            active,
+            updated,
+            ?x11_window,
+            "updated Gamescope overlay plane"
+        );
     });
 }
 
@@ -252,31 +257,50 @@ pub(crate) fn try_open(game: GameId, cx: &mut App) -> bool {
     if is_open(cx) {
         return true;
     }
-    if cx.compositor_name() != "Wayland" {
+    if !surface::can_open_drawer_in_compositor(
+        cx.compositor_name(),
+        irori_core::platform::in_gamescope_session(),
+        surface::current_session_has_gamescope_integration(),
+    ) {
         return false;
     }
     let side = super::prefs(cx).side;
     let lease_slot: Rc<RefCell<Option<InputLease>>> = Rc::new(RefCell::new(
         irori_ui::gamepad::input_router(cx).map(|router| router.acquire(InputOwner::OverlayDrawer)),
     ));
-    let Some(options) = wayland_drawer_options(side, false, cx) else {
+    let Some(options) = surface::drawer_window_options(side, false, cx) else {
         lease_slot.borrow_mut().take();
         return false;
     };
     let lease_for_view = Rc::clone(&lease_slot);
     let game_for_view = game.clone();
+    let x11_win: Rc<RefCell<Option<u32>>> = Rc::new(RefCell::new(None));
+    let x11_win_capture = Rc::clone(&x11_win);
     let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+        *x11_win_capture.borrow_mut() = surface::x11_window_id(window);
         cx.new(|cx| OverlayDrawerView::new_live(game_for_view, lease_for_view, window, cx))
     });
     match opened {
         Ok((window, view)) => {
-            notify_gamescope_overlay(&game, true, cx);
-            install_open_drawer(game, window, view, lease_slot, side, false, cx);
+            let x11_window = *x11_win.borrow();
+            notify_gamescope_overlay(&game, x11_window, true, cx);
+            install_open_drawer(
+                window,
+                view,
+                lease_slot,
+                DrawerSurfaceMeta {
+                    game_id: game,
+                    side,
+                    physical_keyboard: false,
+                    x11_window,
+                },
+                cx,
+            );
             true
         }
         Err(err) => {
             tracing::info!(
-                "LayerShell overlay drawer unavailable ({err:#}); falling back to Big Picture"
+                "Overlay drawer surface unavailable ({err:#}); falling back to Big Picture"
             );
             lease_slot.borrow_mut().take();
             false
@@ -302,23 +326,26 @@ fn reconfigure_layer_surface(next_side: Option<OverlaySide>, next_kb: Option<boo
         let Some(current) = global_state(cx).open.as_ref() else {
             return;
         };
-        let target_side = next_side.unwrap_or(current.side);
-        let target_kb = next_kb.unwrap_or(current.physical_keyboard);
-        if target_side == current.side && target_kb == current.physical_keyboard {
+        let target_side = next_side.unwrap_or(current.meta.side);
+        let target_kb = next_kb.unwrap_or(current.meta.physical_keyboard);
+        if target_side == current.meta.side && target_kb == current.meta.physical_keyboard {
             return;
         }
         (
             target_side,
             target_kb,
             current.view.clone(),
-            current.game_id.clone(),
+            current.meta.game_id.clone(),
             Rc::clone(&current.lease),
         )
     };
-    let Some(options) = wayland_drawer_options(target_side, target_kb, cx) else {
+    let Some(options) = surface::drawer_window_options(target_side, target_kb, cx) else {
         return;
     };
+    let x11_win: Rc<RefCell<Option<u32>>> = Rc::new(RefCell::new(None));
+    let x11_win_capture = Rc::clone(&x11_win);
     match gpui_kit::open_window(options, cx, move |window, cx| {
+        *x11_win_capture.borrow_mut() = surface::x11_window_id(window);
         if target_kb {
             window.activate_window();
             existing_view.update(cx, |v, cx| v.focus.focus(window, cx));
@@ -326,18 +353,32 @@ fn reconfigure_layer_surface(next_side: Option<OverlaySide>, next_kb: Option<boo
         existing_view
     }) {
         Ok((new_window, view)) => {
+            let new_x11_window = *x11_win.borrow();
             let prev = global_state(cx).open.take();
-            install_open_drawer(game_id, new_window, view, lease, target_side, target_kb, cx);
-            if let Some(prev) = prev
-                && let Err(err) = prev.window.update(cx, |_, window, _| {
+            notify_gamescope_overlay(&game_id, new_x11_window, true, cx);
+            install_open_drawer(
+                new_window,
+                view,
+                lease,
+                DrawerSurfaceMeta {
+                    game_id,
+                    side: target_side,
+                    physical_keyboard: target_kb,
+                    x11_window: new_x11_window,
+                },
+                cx,
+            );
+            if let Some(prev) = prev {
+                notify_gamescope_overlay(&prev.meta.game_id, prev.meta.x11_window, false, cx);
+                if let Err(err) = prev.window.update(cx, |_, window, _| {
                     window.remove_window();
-                })
-            {
-                tracing::debug!(?err, "previous overlay drawer surface already closed");
+                }) {
+                    tracing::debug!(?err, "previous overlay drawer surface already closed");
+                }
             }
         }
         Err(err) => {
-            tracing::warn!("reconfiguring overlay drawer LayerShell surface failed: {err:#}");
+            tracing::warn!("reconfiguring overlay drawer surface failed: {err:#}");
         }
     }
 }
@@ -350,57 +391,6 @@ fn set_layer_keyboard_interactivity(enable: bool, cx: &mut App) {
 #[cfg(target_os = "linux")]
 fn set_layer_side(side: OverlaySide, cx: &mut App) {
     reconfigure_layer_surface(Some(side), None, cx);
-}
-
-/// Build `WindowOptions` for the Linux Wayland `wlr-layer-shell` overlay drawer.
-#[cfg(target_os = "linux")]
-pub(crate) fn wayland_drawer_options(
-    side: OverlaySide,
-    physical_keyboard: bool,
-    cx: &App,
-) -> Option<gpui_kit::WindowOptions> {
-    use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
-    use gpui_kit::{
-        Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, size,
-    };
-    let anchor = match side {
-        OverlaySide::Right | OverlaySide::Center => Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
-        OverlaySide::Left => Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT,
-    };
-    let interactivity = if physical_keyboard {
-        KeyboardInteractivity::OnDemand
-    } else {
-        KeyboardInteractivity::None
-    };
-    // Match `exclusive_zone = -1` (cover full display height over fullscreen
-    // games without being pushed around by desktop panels/taskbars).
-    let height = cx
-        .primary_display()
-        .map(|d| d.bounds().size.height)
-        .unwrap_or_else(|| px(900.0));
-    let width = px(render::DRAWER_WIDTH_REM * DEFAULT_REM_PX);
-    let bounds = Bounds::new(point(px(0.0), px(0.0)), size(width, height));
-    Some(WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: None,
-        focus: physical_keyboard,
-        show: true,
-        kind: WindowKind::LayerShell(LayerShellOptions {
-            namespace: DRAWER_NAMESPACE.into(),
-            layer: Layer::Overlay,
-            anchor,
-            exclusive_zone: Some(px(-1.0)),
-            keyboard_interactivity: interactivity,
-            ..LayerShellOptions::default()
-        }),
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        app_id: Some("irori".into()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        window_decorations: Some(gpui_kit::WindowDecorations::Client),
-        ..WindowOptions::default()
-    })
 }
 
 /// Interactive in-game Quick Access drawer view rendered inside the transparent

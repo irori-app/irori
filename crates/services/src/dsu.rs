@@ -94,7 +94,7 @@ impl Backend {
     }
 
     /// Non-destructively configure all installed supported emulators (`dolphin`,
-    /// `cemu`, `azahar`, `pcsx2`, `rpcs3`) to point at `127.0.0.1:<dsuPort>`.
+    /// `azahar`) to point at `127.0.0.1:<dsuPort>`.
     /// Returns the display names of emulators updated.
     pub async fn configure_emulators_for_dsu(&self) -> Vec<String> {
         if self.isolated {

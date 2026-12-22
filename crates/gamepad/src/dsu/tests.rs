@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use super::DsuServer;
 use super::imu_linux::{
-    DEFAULT_ACCEL_RESOLUTION, DEFAULT_GYRO_RESOLUTION, scale_accel_g, scale_gyro_dps, synthetic_mac,
+    DEFAULT_ACCEL_RESOLUTION, DEFAULT_GYRO_RESOLUTION, event_node_index, has_gyro_axes,
+    scale_accel_g, scale_gyro_dps, synthetic_mac,
 };
 use super::protocol::{
     BatteryStatus, CLIENT_MAGIC, ClientRequest, ConnectionType, DeviceModel, HEADER_LEN, ImuSample,
@@ -145,6 +146,38 @@ fn imu_scaling_uses_hardware_resolution_and_defaults() {
     assert!((scale_accel_g(8192, 0) - (8192.0 / DEFAULT_ACCEL_RESOLUTION)).abs() < 1e-6);
     assert!((scale_gyro_dps(1024, 1024) - 1.0).abs() < 1e-6);
     assert!((scale_gyro_dps(1024, 0) - (1024.0 / DEFAULT_GYRO_RESOLUTION)).abs() < 1e-6);
+}
+
+#[test]
+fn gyro_axis_filter_rejects_accel_only_and_sorts_event_nodes_numerically() {
+    // Laptop 3-axis accelerometer: ABS_X/Y/Z (bits 0..=2) only, no gyro.
+    assert!(!has_gyro_axes(&[0b0000_0111]));
+    // Partial gyro missing ABS_RZ.
+    assert!(!has_gyro_axes(&[0b0001_1111]));
+    // Empty slice.
+    assert!(!has_gyro_axes(&[]));
+    // 6-DoF controller IMU: ABS_X/Y/Z + ABS_RX/RY/RZ (bits 0..=5).
+    assert!(has_gyro_axes(&[0b0011_1111]));
+
+    let mut nodes = vec![
+        std::path::PathBuf::from("/dev/input/event10"),
+        std::path::PathBuf::from("/dev/input/event2"),
+        std::path::PathBuf::from("/dev/input/event1"),
+    ];
+    nodes.sort_by(|a, b| {
+        event_node_index(a)
+            .unwrap_or(u32::MAX)
+            .cmp(&event_node_index(b).unwrap_or(u32::MAX))
+            .then_with(|| a.cmp(b))
+    });
+    assert_eq!(
+        nodes,
+        vec![
+            std::path::PathBuf::from("/dev/input/event1"),
+            std::path::PathBuf::from("/dev/input/event2"),
+            std::path::PathBuf::from("/dev/input/event10"),
+        ]
+    );
 }
 
 #[test]

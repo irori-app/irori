@@ -415,11 +415,12 @@ pub(super) fn start_session(
         diverted: AtomicBool::new(false),
         wake_write,
     });
+    let owner_dyn: Arc<dyn ExternalGrabOwner> = Arc::clone(&control) as Arc<dyn ExternalGrabOwner>;
     // Release any active local grab first so grabbing physical devices does not contend.
-    router.register_external_owner(Arc::clone(&control) as Arc<dyn ExternalGrabOwner>);
+    router.register_external_owner(Arc::clone(&owner_dyn));
     let held = build_physical_devices(devices, remaps);
     if held.is_empty() {
-        router.unregister_external_owner();
+        router.unregister_external_owner_if(&owner_dyn);
         return None;
     }
     let thread_router = Arc::clone(&router);
@@ -429,6 +430,7 @@ pub(super) fn start_session(
         stop_read,
         wake_read,
         control,
+        owner: Arc::clone(&owner_dyn),
         shared: Arc::clone(router.shared()),
         tx: router.tx(),
         router: thread_router,
@@ -441,10 +443,11 @@ pub(super) fn start_session(
             stop: Some(stop_write),
             thread: Some(handle),
             router,
+            owner: owner_dyn,
         }),
         Err(err) => {
             tracing::warn!("starting virtual Xbox 360 pad thread: {err}");
-            router.unregister_external_owner();
+            router.unregister_external_owner_if(&owner_dyn);
             None
         }
     }
@@ -554,6 +557,14 @@ fn handle_game_event(
                     device.select_start.update(btn, ev.value == 1),
                     SelectStartEvent::Triggered
                 ) {
+                    // Release whichever partner button (`Select` or `Start`) was
+                    // already pressed before the chord completed so the game never
+                    // sees a stuck button if overlay diversion does not activate.
+                    let release = device
+                        .mapper
+                        .release_physical_buttons(&[PadButton::Select, PadButton::Start]);
+                    virtual_pad.emit(&release);
+                    device.swallow_releases.insert(ev.code);
                     send_msg(tx, Message::BackStart);
                     return;
                 }
@@ -576,10 +587,13 @@ fn handle_game_event(
                         );
                     }
                 }
+                // Consume Guide so Irori's overlay/chord trigger never leaks BTN_MODE to the game.
+                return;
             }
             other if device.guide_held && ev.value == 1 => {
                 if let Some(chord) = Chord::of(other, shared.chords()) {
                     device.chord_fired = true;
+                    device.swallow_releases.insert(ev.code);
                     send_msg(tx, Message::Chord(chord));
                     return;
                 }
@@ -597,6 +611,7 @@ struct LoopCtx {
     stop_read: OwnedFd,
     wake_read: OwnedFd,
     control: Arc<DiversionControl>,
+    owner: Arc<dyn ExternalGrabOwner>,
     shared: Arc<SharedConfig>,
     tx: UnboundedSender<Message>,
     router: Arc<InGameInputRouter>,
@@ -609,6 +624,7 @@ fn run_loop(ctx: LoopCtx) {
         stop_read,
         wake_read,
         control,
+        owner,
         shared,
         tx,
         router,
@@ -728,5 +744,5 @@ fn run_loop(ctx: LoopCtx) {
     drop(virtual_pad);
     // Unregister after physical grabs are released so local `Grab` can resume cleanly
     // even if the thread exited early because physical controllers disconnected.
-    router.unregister_external_owner();
+    router.unregister_external_owner_if(&owner);
 }

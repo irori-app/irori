@@ -139,6 +139,7 @@ impl BigPictureView {
         if input == GamepadInput::Guide {
             if self.overlay.is_some() {
                 self.stop_bluetooth_discovery(cx);
+                self.system_hub.revert_unconfirmed_display_mode(cx);
                 self.system_hub.clear_wifi_prompt();
                 self.system_hub.confirm_close_window = None;
                 self.overlay = None;

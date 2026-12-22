@@ -128,6 +128,28 @@ fn neutralize_releases_all_held_buttons_and_zeroes_axes_on_overlay_open() {
 }
 
 #[test]
+fn release_physical_buttons_clears_held_select_without_affecting_other_buttons() {
+    let mut mapper = VirtualPadMapper::new(ControllerKind::Xbox, HashMap::new(), HashMap::new());
+    let _ = mapper.map_event(EV_KEY, BTN_SOUTH, 1);
+    let _ = mapper.map_event(EV_KEY, BTN_SELECT, 1);
+
+    let released = mapper.release_physical_buttons(&[PadButton::Select, PadButton::Start]);
+    assert_eq!(
+        released,
+        vec![
+            VirtualEvent::new(EV_KEY, BTN_SELECT, 0),
+            VirtualEvent::syn()
+        ]
+    );
+    // BTN_SOUTH remains held until explicitly released or neutralized.
+    let neutral = mapper.neutralize_events();
+    assert_eq!(
+        neutral,
+        vec![VirtualEvent::new(EV_KEY, BTN_SOUTH, 0), VirtualEvent::syn()]
+    );
+}
+
+#[test]
 fn router_diversion_pauses_virtual_pad_and_neutralizes_across_drawer_and_osk() {
     struct MockVirtualOwner {
         diverted: AtomicBool,

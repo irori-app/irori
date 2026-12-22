@@ -41,6 +41,7 @@ impl BigPictureView {
         if let Some(img) = self.active_picture.take() {
             irori_ui::art::drop_image_asset_in(img, window_handle, cx);
         }
+        self.system_hub.revert_unconfirmed_display_mode(cx);
         if let Some(intro) = self.intro.take() {
             intro.cleanup(cx);
         }

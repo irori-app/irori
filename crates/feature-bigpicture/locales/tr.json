@@ -1126,5 +1126,5 @@
   "bigpicture.quick.dsu_server_active": "Hareket sunucusu (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Emulatorleri hareket icin yapilandir",
   "bigpicture.quick.dsu_configure_done": "DSU hareketi yapilandirildi: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Desteklenen emulator (Dolphin, Cemu, Azahar, PCSX2, RPCS3) kurulu degil."
+  "bigpicture.quick.dsu_configure_none": "Desteklenen emulator (Dolphin, Azahar) kurulu degil."
 }

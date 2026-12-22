@@ -1126,5 +1126,5 @@
   "bigpicture.quick.dsu_server_active": "モーションサーバー (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "エミュレーターのモーションを設定",
   "bigpicture.quick.dsu_configure_done": "DSU モーションを設定しました: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "対応エミュレーター (Dolphin、Cemu、Azahar、PCSX2、RPCS3) がインストールされていません。"
+  "bigpicture.quick.dsu_configure_none": "対応エミュレーター (Dolphin、Azahar) がインストールされていません。"
 }

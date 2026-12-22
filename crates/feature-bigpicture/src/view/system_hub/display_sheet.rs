@@ -176,9 +176,7 @@ fn display_option_text(
 impl BigPictureView {
     pub(crate) fn open_display_sheet(&mut self, cx: &mut Context<Self>) {
         self.system_hub.sheet_ix = 0;
-        self.system_hub.mode_picker = None;
-        self.system_hub.mode_confirm = None;
-        self.system_hub.mode_revert_task = None;
+        self.system_hub.revert_unconfirmed_display_mode(cx);
         self.overlay = Some(Overlay::DisplaySheet);
         self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
         self.refresh_displays(true, cx);

@@ -1,8 +1,11 @@
 //! Non-destructive opt-in DSU/cemuhook motion client configuration for
-//! installed emulators (`dolphin`, `cemu`, `azahar`, `pcsx2`, `rpcs3`).
+//! installed emulators (`dolphin`, `azahar`).
 //!
 //! Points each installed emulator strictly at Irori's loopback DSU UDP server
 //! (`127.0.0.1:<port>`) while preserving all unrelated emulator settings.
+//! Emulators whose DSU client settings are per-controller XML profiles
+//! (`cemu`) or that do not ship a DSU client (`pcsx2`, `rpcs3`) are left
+//! untouched so Irori never writes unsupported config keys.
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +21,7 @@ use crate::host::Os;
 pub const DSU_HOST: &str = "127.0.0.1";
 
 /// Engines supported by one-click DSU motion auto-configuration.
-pub const SUPPORTED: [&str; 5] = ["dolphin", "cemu", "azahar", "pcsx2", "rpcs3"];
+pub const SUPPORTED: [&str; 2] = ["dolphin", "azahar"];
 
 /// One emulator whose motion config was updated.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,22 +72,6 @@ fn dolphin_dsu_ini(install: &Installation, roots: &Roots) -> PathBuf {
     dir.join("DSUClient.ini")
 }
 
-fn cemu_settings_xml(install: &Installation, roots: &Roots) -> PathBuf {
-    let dir = if let Some(dir) = isolated_home("cemu", install, roots) {
-        dir
-    } else if let Some(dir) = portable_dir(install, roots) {
-        dir
-    } else {
-        match (roots.os, install.origin) {
-            (Os::Linux, Origin::Flatpak) => flatpak_config(roots, "info.cemu.Cemu").join("Cemu"),
-            (Os::Linux, _) => roots.xdg_config.join("Cemu"),
-            (Os::Macos, _) => roots.home.join("Library/Application Support/Cemu"),
-            (Os::Windows, _) => roots.home.join("AppData/Roaming/Cemu"),
-        }
-    };
-    dir.join("settings.xml")
-}
-
 fn azahar_qt_config(install: &Installation, roots: &Roots) -> PathBuf {
     let dir = if let Some(dir) = isolated_home("azahar", install, roots) {
         dir.join("user").join("config")
@@ -103,38 +90,6 @@ fn azahar_qt_config(install: &Installation, roots: &Roots) -> PathBuf {
     dir.join("qt-config.ini")
 }
 
-fn pcsx2_ini(install: &Installation, roots: &Roots) -> PathBuf {
-    let root = if let Some(dir) = isolated_home("pcsx2", install, roots) {
-        dir
-    } else if let Some(dir) = portable_dir(install, roots) {
-        dir
-    } else {
-        match (roots.os, install.origin) {
-            (Os::Linux, Origin::Flatpak) => flatpak_config(roots, "net.pcsx2.PCSX2").join("PCSX2"),
-            (Os::Linux, _) => roots.xdg_config.join("PCSX2"),
-            (Os::Macos, _) => roots.home.join("Library/Application Support/PCSX2"),
-            (Os::Windows, _) => roots.documents.join("PCSX2"),
-        }
-    };
-    root.join("inis").join("PCSX2.ini")
-}
-
-fn rpcs3_dsu_profile(install: &Installation, roots: &Roots) -> PathBuf {
-    let dir = if let Some(dir) = isolated_home("rpcs3", install, roots) {
-        dir.join("config")
-    } else if let Some(dir) = portable_dir(install, roots) {
-        dir.join("config")
-    } else {
-        match (roots.os, install.origin) {
-            (Os::Linux, Origin::Flatpak) => flatpak_config(roots, "net.rpcs3.RPCS3").join("rpcs3"),
-            (Os::Linux, _) => roots.xdg_config.join("rpcs3"),
-            (Os::Macos, _) => roots.home.join("Library/Application Support/rpcs3"),
-            (Os::Windows, _) => roots.home.join("AppData/Roaming/rpcs3"),
-        }
-    };
-    dir.join("pad_profiles").join("irori_dsu.yml")
-}
-
 fn write_text_atomic(path: &Path, body: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -149,45 +104,48 @@ fn update_ini_file(path: &Path, section: &str, pairs: &[(&str, String)]) -> Resu
     write_text_atomic(path, &updated)
 }
 
-/// Non-destructively insert or update a `<DSUClient>` block inside Cemu's `settings.xml`.
-pub fn update_cemu_xml(xml: &str, port: u16) -> String {
-    let block = format!(
-        "    <DSUClient>\n        <ip>{DSU_HOST}</ip>\n        <port>{port}</port>\n    </DSUClient>"
-    );
-    if let Some(start) = xml.find("<DSUClient>")
-        && let Some(end_rel) = xml.get(start..).and_then(|s| s.find("</DSUClient>"))
-    {
-        let end = start + end_rel + "</DSUClient>".len();
-        let line_start = xml
-            .get(..start)
-            .and_then(|s| s.rfind('\n').map(|i| i + 1))
-            .unwrap_or(0);
-        let mut out = String::with_capacity(xml.len() + block.len());
-        if let Some(prefix) = xml.get(..line_start) {
-            out.push_str(prefix);
+/// Extract an existing INI value for `(section, key)` (case-sensitive key, trimmed).
+fn read_ini_value(ini: &str, target_section: &str, target_key: &str) -> Option<String> {
+    let mut in_section = false;
+    for raw_line in ini.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
         }
-        out.push_str(&block);
-        if let Some(suffix) = xml.get(end..) {
-            out.push_str(suffix);
+        if let Some(sec) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            in_section = sec.trim() == target_section;
+            continue;
         }
-        return out;
+        if in_section
+            && let Some((k, v)) = line.split_once('=')
+            && k.trim() == target_key
+        {
+            return Some(v.trim().to_owned());
+        }
     }
-    if let Some(close) = xml.rfind("</content>") {
-        let mut out = String::with_capacity(xml.len() + block.len() + 2);
-        if let Some(prefix) = xml.get(..close) {
-            out.push_str(prefix);
-            if !prefix.ends_with('\n') {
-                out.push('\n');
-            }
-        }
-        out.push_str(&block);
-        out.push('\n');
-        if let Some(suffix) = xml.get(close..) {
-            out.push_str(suffix);
-        }
-        return out;
-    }
-    format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n{block}\n</content>\n")
+    None
+}
+
+/// Merge Irori's `127.0.0.1:<port>` server into Dolphin's `DSUClient.ini`
+/// `[Server]` (`Enabled = True`, `Entries = Name:IP:Port;`) without removing
+/// unrelated user entries or duplicating Irori's entry when the port changes.
+pub fn update_dolphin_dsu_ini(existing: &str, port: u16) -> String {
+    let irori_entry = format!("Irori DSU:{DSU_HOST}:{port}");
+    let mut entries: Vec<String> = read_ini_value(existing, "Server", "Entries")
+        .unwrap_or_default()
+        .split(';')
+        .map(str::trim)
+        .filter(|e| !e.is_empty() && !e.starts_with("Irori DSU:"))
+        .map(str::to_owned)
+        .collect();
+    entries.push(irori_entry);
+    let mut joined = entries.join(";");
+    joined.push(';');
+    set_ini(
+        existing,
+        "Server",
+        &[("Enabled", "True".to_owned()), ("Entries", joined)],
+    )
 }
 
 /// Configure one supported emulator installation for Irori's loopback DSU server.
@@ -202,27 +160,11 @@ pub fn configure_engine(
     match engine {
         "dolphin" => {
             let path = dolphin_dsu_ini(install, roots);
-            update_ini_file(
-                &path,
-                "Servers",
-                &[
-                    ("Server0/Description", "Irori DSU".to_owned()),
-                    ("Server0/IP", DSU_HOST.to_owned()),
-                    ("Server0/Port", port_str),
-                ],
-            )?;
-            Ok(Some(DsuConfigOutcome {
-                engine: "Dolphin".to_owned(),
-                path,
-            }))
-        }
-        "cemu" => {
-            let path = cemu_settings_xml(install, roots);
             let existing = std::fs::read_to_string(&path).unwrap_or_default();
-            let updated = update_cemu_xml(&existing, port);
+            let updated = update_dolphin_dsu_ini(&existing, port);
             write_text_atomic(&path, &updated)?;
             Ok(Some(DsuConfigOutcome {
-                engine: "Cemu".to_owned(),
+                engine: "Dolphin".to_owned(),
                 path,
             }))
         }
@@ -232,41 +174,14 @@ pub fn configure_engine(
                 &path,
                 "Controls",
                 &[
-                    ("enable_udp_controller", "true".to_owned()),
+                    ("udp_input_address\\default", "false".to_owned()),
                     ("udp_input_address", DSU_HOST.to_owned()),
+                    ("udp_input_port\\default", "false".to_owned()),
                     ("udp_input_port", port_str),
                 ],
             )?;
             Ok(Some(DsuConfigOutcome {
                 engine: "Azahar".to_owned(),
-                path,
-            }))
-        }
-        "pcsx2" => {
-            let path = pcsx2_ini(install, roots);
-            update_ini_file(
-                &path,
-                "InputSources",
-                &[
-                    ("SDL", "true".to_owned()),
-                    ("DSU", "true".to_owned()),
-                    ("DsuServerHost", DSU_HOST.to_owned()),
-                    ("DsuServerPort", port_str),
-                ],
-            )?;
-            Ok(Some(DsuConfigOutcome {
-                engine: "PCSX2".to_owned(),
-                path,
-            }))
-        }
-        "rpcs3" => {
-            let path = rpcs3_dsu_profile(install, roots);
-            let body = format!(
-                "# Generated by Irori DSU motion setup (non-destructive profile)\nDSU Server Host: {DSU_HOST}\nDSU Server Port: {port}\n"
-            );
-            write_text_atomic(&path, &body)?;
-            Ok(Some(DsuConfigOutcome {
-                engine: "RPCS3".to_owned(),
                 path,
             }))
         }
@@ -322,32 +237,24 @@ mod tests {
     }
 
     #[test]
-    fn configures_all_five_emulators_non_destructively_in_temp_dirs() {
+    fn configures_supported_emulators_non_destructively_in_temp_dirs() {
         let tmp = tempfile::tempdir().unwrap();
         let roots = test_roots(tmp.path());
 
         // Pre-populate existing user settings to guarantee nothing unrelated is clobbered.
         let dolphin_path = roots.xdg_config.join("dolphin-emu/DSUClient.ini");
         std::fs::create_dir_all(dolphin_path.parent().unwrap()).unwrap();
-        std::fs::write(&dolphin_path, "[General]\nCustomFlag = True\n").unwrap();
-
-        let cemu_path = roots.xdg_config.join("Cemu/settings.xml");
-        std::fs::create_dir_all(cemu_path.parent().unwrap()).unwrap();
         std::fs::write(
-            &cemu_path,
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <check_update>false</check_update>\n</content>\n",
+            &dolphin_path,
+            "[General]\nCustomFlag = True\n[Server]\nEntries = Phone:192.168.1.50:26760;\n",
         )
         .unwrap();
 
         let azahar_path = roots.xdg_config.join("azahar-emu/qt-config.ini");
         std::fs::create_dir_all(azahar_path.parent().unwrap()).unwrap();
-        std::fs::write(&azahar_path, "[Controls]\nprofile = 2\n").unwrap();
-
-        let pcsx2_path = roots.xdg_config.join("PCSX2/inis/PCSX2.ini");
-        std::fs::create_dir_all(pcsx2_path.parent().unwrap()).unwrap();
         std::fs::write(
-            &pcsx2_path,
-            "[UI]\nTheme = dark\n[InputSources]\nXInput = true\n",
+            &azahar_path,
+            "[Controls]\nprofile = 2\nudp_input_address\\default = true\nudp_input_port\\default = true\n",
         )
         .unwrap();
 
@@ -356,41 +263,48 @@ mod tests {
             .map(|&id| (id.to_owned(), system_install(id)))
             .collect();
         let results = configure_installed(&installs, 26765, &roots);
-        assert_eq!(results.len(), 5);
+        assert_eq!(results.len(), 2);
         for r in &results {
             assert!(r.is_ok(), "unexpected error: {r:?}");
         }
 
         let dolphin_txt = std::fs::read_to_string(&dolphin_path).unwrap();
         assert!(dolphin_txt.contains("CustomFlag = True"));
-        assert!(dolphin_txt.contains("Server0/IP = 127.0.0.1"));
-        assert!(dolphin_txt.contains("Server0/Port = 26765"));
-
-        let cemu_txt = std::fs::read_to_string(&cemu_path).unwrap();
-        assert!(cemu_txt.contains("<check_update>false</check_update>"));
-        assert!(cemu_txt.contains("<ip>127.0.0.1</ip>"));
-        assert!(cemu_txt.contains("<port>26765</port>"));
-
-        // Second run updates port cleanly without duplicating <DSUClient>.
-        let updated_cemu = update_cemu_xml(&cemu_txt, 26770);
-        assert_eq!(updated_cemu.matches("<DSUClient>").count(), 1);
-        assert!(updated_cemu.contains("<port>26770</port>"));
+        assert!(dolphin_txt.contains("[Server]"));
+        assert!(dolphin_txt.contains("Enabled = True"));
+        assert!(
+            dolphin_txt.contains("Entries = Phone:192.168.1.50:26760;Irori DSU:127.0.0.1:26765;")
+        );
+        // Re-running with a different port updates Irori's entry in place without duplicating it.
+        let dolphin_updated = update_dolphin_dsu_ini(&dolphin_txt, 26770);
+        assert_eq!(dolphin_updated.matches("Irori DSU:").count(), 1);
+        assert!(
+            dolphin_updated
+                .contains("Entries = Phone:192.168.1.50:26760;Irori DSU:127.0.0.1:26770;")
+        );
 
         let azahar_txt = std::fs::read_to_string(&azahar_path).unwrap();
         assert!(azahar_txt.contains("profile = 2"));
+        assert!(azahar_txt.contains("udp_input_address\\default = false"));
         assert!(azahar_txt.contains("udp_input_address = 127.0.0.1"));
+        assert!(azahar_txt.contains("udp_input_port\\default = false"));
         assert!(azahar_txt.contains("udp_input_port = 26765"));
+        assert!(!azahar_txt.contains("enable_udp_controller"));
 
-        let pcsx2_txt = std::fs::read_to_string(&pcsx2_path).unwrap();
-        assert!(pcsx2_txt.contains("Theme = dark"));
-        assert!(pcsx2_txt.contains("XInput = true"));
-        assert!(pcsx2_txt.contains("DsuServerHost = 127.0.0.1"));
-        assert!(pcsx2_txt.contains("DsuServerPort = 26765"));
-
-        let rpcs3_txt =
-            std::fs::read_to_string(roots.xdg_config.join("rpcs3/pad_profiles/irori_dsu.yml"))
-                .unwrap();
-        assert!(rpcs3_txt.contains("DSU Server Host: 127.0.0.1"));
-        assert!(rpcs3_txt.contains("DSU Server Port: 26765"));
+        // Emulators without flat global DSU config files must not receive unsupported keys.
+        for unsupported in ["cemu", "pcsx2", "rpcs3"] {
+            assert_eq!(
+                configure_engine(unsupported, &system_install(unsupported), 26765, &roots).unwrap(),
+                None
+            );
+        }
+        assert!(!roots.xdg_config.join("Cemu/settings.xml").exists());
+        assert!(!roots.xdg_config.join("PCSX2/inis/PCSX2.ini").exists());
+        assert!(
+            !roots
+                .xdg_config
+                .join("rpcs3/pad_profiles/irori_dsu.yml")
+                .exists()
+        );
     }
 }

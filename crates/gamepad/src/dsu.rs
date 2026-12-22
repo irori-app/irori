@@ -191,13 +191,29 @@ mod linux_loop {
     use std::os::fd::{AsRawFd as _, OwnedFd};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use parking_lot::RwLock;
 
     use super::imu_linux::{ImuDeviceDesc, OpenImuDevice, build_slots, probe_imu_devices};
     use super::protocol::{SubscriptionTracker, encode_pad_data_response};
     use super::{DsuStatus, handle_datagram, send_udp, update_status};
+
+    /// Minimum interval between `evdev` re-probes triggered by incoming DSU
+    /// client renewals so hot-plugged controllers are picked up without polling.
+    const REPROBE_INTERVAL: Duration = Duration::from_secs(2);
+
+    fn reconcile_open_imus(open_imus: &mut Vec<OpenImuDevice>, descs: &[ImuDeviceDesc]) {
+        // Drop devices that are no longer present and keep existing open FDs alive.
+        open_imus.retain(|open| descs.iter().any(|d| d.path == open.desc.path));
+        for desc in descs {
+            if let Some(existing) = open_imus.iter_mut().find(|o| o.desc.path == desc.path) {
+                existing.desc = desc.clone();
+            } else if let Some(opened) = OpenImuDevice::open(desc.clone()) {
+                open_imus.push(opened);
+            }
+        }
+    }
 
     pub(super) fn run(
         socket: UdpSocket,
@@ -212,6 +228,7 @@ mod linux_loop {
         }
         let server_id: u32 = 0x4952_4F52; // "IROR"
         let started = Instant::now();
+        let mut last_probe = started;
         let mut slots = build_slots(&cached_descs);
         let mut subs = SubscriptionTracker::default();
         let mut open_imus: Vec<OpenImuDevice> = Vec::new();
@@ -257,7 +274,10 @@ mod linux_loop {
                 loop {
                     match socket.recv_from(&mut udp_buf) {
                         Ok((n, peer)) => {
-                            if subs.is_empty() {
+                            let should_reprobe = subs.is_empty()
+                                || now.saturating_duration_since(last_probe) >= REPROBE_INTERVAL;
+                            if should_reprobe {
+                                last_probe = now;
                                 cached_descs = probe_imu_devices();
                                 slots = build_slots(&cached_descs);
                                 update_status(&status, &cached_descs);
@@ -271,12 +291,8 @@ mod linux_loop {
                                 &mut subs,
                                 now,
                             );
-                            if newly_active && open_imus.is_empty() {
-                                open_imus = cached_descs
-                                    .iter()
-                                    .cloned()
-                                    .filter_map(OpenImuDevice::open)
-                                    .collect();
+                            if !subs.is_empty() && (newly_active || should_reprobe) {
+                                reconcile_open_imus(&mut open_imus, &cached_descs);
                             }
                         }
                         Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -318,8 +334,14 @@ mod linux_loop {
                     }
                 }
             }
-            for ix in gone.into_iter().rev() {
-                open_imus.remove(ix);
+            if !gone.is_empty() {
+                for ix in gone.into_iter().rev() {
+                    let removed = open_imus.remove(ix);
+                    cached_descs.retain(|d| d.path != removed.desc.path);
+                }
+                slots = build_slots(&cached_descs);
+                update_status(&status, &cached_descs);
+                last_probe = now;
             }
         }
     }

@@ -1126,5 +1126,5 @@
   "bigpicture.quick.dsu_server_active": "体感服务器 (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "为模拟器配置体感",
   "bigpicture.quick.dsu_configure_done": "已为以下模拟器配置 DSU 体感: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "未安装支持的模拟器 (Dolphin、Cemu、Azahar、PCSX2、RPCS3)。"
+  "bigpicture.quick.dsu_configure_none": "未安装支持的模拟器 (Dolphin、Azahar)。"
 }

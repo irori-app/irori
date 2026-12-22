@@ -119,6 +119,7 @@ impl BigPictureView {
             modes,
             ix,
         });
+        self.system_hub.mode_scroll.scroll_to_item(ix);
         cx.notify();
     }
 
@@ -158,10 +159,14 @@ impl BigPictureView {
         match input {
             GamepadInput::Up => {
                 picker.ix = picker.ix.saturating_sub(1);
+                let next_ix = picker.ix;
+                self.system_hub.mode_scroll.scroll_to_item(next_ix);
                 cx.notify();
             }
             GamepadInput::Down => {
                 picker.ix = (picker.ix + 1).min(last);
+                let next_ix = picker.ix;
+                self.system_hub.mode_scroll.scroll_to_item(next_ix);
                 cx.notify();
             }
             GamepadInput::Confirm => {
@@ -606,6 +611,7 @@ impl BigPictureView {
                     .flex_shrink_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.system_hub.mode_scroll)
                     .gap_2()
                     .children(rows),
             )
@@ -691,7 +697,7 @@ mod tests {
             });
         })
         .unwrap();
-        cx.run_until_parked();
+        crate::view::tests::wait_for(cx, |cx| view.read(cx).system_hub.mode_confirm.is_some());
 
         cx.read(|cx| {
             let bp = view.read(cx);
@@ -716,6 +722,29 @@ mod tests {
                 // Pressing Back reverts immediately and closes the modal.
                 assert!(bp.display_mode_picker_input(GamepadInput::Back, window, cx));
                 assert!(bp.system_hub.mode_confirm.is_none());
+            });
+        })
+        .unwrap();
+
+        // Re-apply mode and press Guide: dismissing the overlay must revert and clear mode_confirm.
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |bp, cx| {
+                assert!(bp.display_mode_picker_input(GamepadInput::Confirm, window, cx));
+            });
+        })
+        .unwrap();
+        crate::view::tests::wait_for(cx, |cx| view.read(cx).system_hub.mode_confirm.is_some());
+        cx.read(|cx| assert!(view.read(cx).system_hub.mode_confirm.is_some()));
+
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |bp, cx| {
+                bp.route_input(GamepadInput::Guide, window, cx);
+                assert!(bp.overlay.is_none());
+                assert!(
+                    bp.system_hub.mode_confirm.is_none(),
+                    "Guide dismiss must clear and revert pending display mode confirmation"
+                );
+                assert!(bp.system_hub.mode_revert_task.is_none());
             });
         })
         .unwrap();
