@@ -46,6 +46,10 @@ pub struct ModList {
     /// Relative paths excluded from deployment per mod id (lowercase `/`-normalized).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub disabled_files: BTreeMap<String, Vec<String>>,
+    /// Bethesda plugin load order set by LOOT. Empty: plugins load in the
+    /// mods' order. Which mod overwrites whose files is `mods` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_order: Vec<String>,
 }
 
 impl ModList {

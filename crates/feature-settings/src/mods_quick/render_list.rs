@@ -72,7 +72,6 @@ impl ModsQuickPanel {
         let c = UiColors::of(cx);
         let total = view.list.mods.len();
         let enabled_count = view.list.mods.iter().filter(|m| m.enabled).count();
-        let has_conflicts = !view.conflicts.is_empty();
         let show_filters = total >= 6;
         let filtered = self.is_filtered();
         let q = self.query.trim().to_ascii_lowercase();
@@ -104,7 +103,7 @@ impl ModsQuickPanel {
                     }),
                 ),
             ];
-            if has_conflicts {
+            if !view.conflicts.is_empty() {
                 opts.push(seg_opt(
                     "mq-filter-conflicts",
                     t("settings.mods_quick.filter_conflicts"),
@@ -183,6 +182,7 @@ impl ModsQuickPanel {
                     .items_center()
                     .gap_2()
                     .children(search_box)
+                    .children(self.render_loot(view, running, cx))
                     .when(!self.embedded, |row| {
                         row.child(
                             Button::new("mq-check-updates")

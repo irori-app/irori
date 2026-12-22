@@ -29,6 +29,8 @@ large_futures = "warn"
 needless_collect = "warn"
 
 [workspace.dependencies]
+# LOOT's own sorting library (GPL-3.0-or-later), for Bethesda load orders.
+libloot = "0.29"
 irori-core = { path = "crates/core" }
 irori-secrets = { path = "crates/secrets" }
 irori-runtime = { path = "crates/runtime" }

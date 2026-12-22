@@ -35,6 +35,11 @@ pub struct ModsView {
     pub conflicts: Conflicts,
     /// Files the game wrote into mod files and folders.
     pub written_files: usize,
+    /// For a Bethesda game: whether LOOT's plugin order is in use.
+    pub plugins_sorted: Option<bool>,
+    /// For a Bethesda game: the first and last place of each mod's plugins
+    /// in the mods' load order (from 1). Mods without plugins are missing.
+    pub plugin_numbers: HashMap<String, (usize, usize)>,
     /// Mods are in the game folder right now.
     pub applied: bool,
     /// `fuse-overlayfs` can mount mods here.
@@ -283,9 +288,18 @@ impl Backend {
                     icon.is_file().then(|| (m.id.clone(), icon))
                 })
                 .collect();
+            let plugin_numbers = irori_mods::bethesda::detect(&game_dir)
+                .and_then(|_| {
+                    let data = layout::data_dir(&game_dir).unwrap_or_else(|| "Data".into());
+                    plugin_sort::plugin_numbers(&lib, &list, &data).ok()
+                })
+                .unwrap_or_default();
             Ok(ModsView {
+                plugin_numbers,
                 conflicts,
                 written_files: lib.written_files(),
+                plugins_sorted: irori_mods::bethesda::detect(&game_dir)
+                    .map(|_| !list.plugin_order.is_empty()),
                 applied: running && deploy::is_deployed(&lib.manifest_file()),
                 overlay_available: overlay::can_mount(),
                 folder: lib.root().to_path_buf(),
@@ -1186,12 +1200,7 @@ impl Backend {
     /// and its log says why.
     async fn write_plugin_list(&self, id: &GameId, lib: &ModLibrary, game_dir: &Path, log: &Path) {
         let places = self.bethesda_places(id, game_dir);
-        let edition = match id.runner {
-            Runner::Gog => Some("GOG"),
-            Runner::Legendary => Some("EPIC"),
-            Runner::Xbox => Some("MS"),
-            _ => None,
-        };
+        let edition = store_edition(id);
         let (lib, game_dir) = (lib.clone(), game_dir.to_path_buf());
         let result = self
             .spawn_blocking(move || -> Result<Option<String>> {
@@ -1207,7 +1216,10 @@ impl Backend {
                     .filter(|m| m.enabled)
                     .map(|m| lib.index(&m.id))
                     .collect::<Result<_>>()?;
-                let plugins = irori_mods::bethesda::mod_plugins(&mods, &data);
+                let plugins = irori_mods::loot::in_sorted_order(
+                    irori_mods::bethesda::mod_plugins(&mods, &data),
+                    &list.plugin_order,
+                );
                 let applied = irori_mods::bethesda::apply(
                     bethesda,
                     &game_dir.join(&data),
@@ -1445,6 +1457,16 @@ fn nexus_domain_of(list: &ModList, title: &str) -> String {
     })
 }
 
+/// The suffix of the store's edition in Bethesda's folder names.
+fn store_edition(id: &GameId) -> Option<&'static str> {
+    match id.runner {
+        Runner::Gog => Some("GOG"),
+        Runner::Legendary => Some("EPIC"),
+        Runner::Xbox => Some("MS"),
+        _ => None,
+    }
+}
+
 /// What [`irori_mods::bethesda::apply`] wrote for this game.
 fn plugin_record(lib: &ModLibrary) -> PathBuf {
     lib.root().join("bethesda.json")
@@ -1558,5 +1580,6 @@ fn present_files(config: &ModuleConfig, game_dir: &Path, lib: &ModLibrary) -> Ar
     Arc::new(present)
 }
 
+mod plugin_sort;
 #[cfg(test)]
 mod tests;

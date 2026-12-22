@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "LaunchBox herunterladen (~110 MB)",
   "game.play_with.install": "Installieren",
   "game.play_with.install_failed": "Emulator konnte nicht installiert werden",
-  "game.play_with.portable": "Portabel"
+  "game.play_with.portable": "Portabel",
+  "game.mods.loot_reset": "LOOT-Sortierung zurücksetzen",
+  "game.mods.loot_sort": "Mit LOOT sortieren",
+  "game.mods.loot_sort_tip": "Sortiert nur die Plugins. Welche Mod Dateien überschreibt, bleibt wie in der Liste.",
+  "game.mods.loot_sorted": "LOOT hat {count} Plugins sortiert",
+  "game.mods.plugin_one": "Plugin {n}",
+  "game.mods.plugin_range": "Plugins {first}-{last}",
+  "game.mods.loot_align": "Liste an LOOT anpassen",
+  "game.mods.loot_align_tip": "Verschiebt die Mods passend zur Plugin-Reihenfolge. Das ändert, welche Mod bei gleichen Dateien gewinnt."
 }

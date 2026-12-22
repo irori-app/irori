@@ -1087,5 +1087,13 @@
   "game.info.download_launchbox": "Descarcă LaunchBox (~110 MB)",
   "game.play_with.install": "Instalează",
   "game.play_with.install_failed": "Nu s-a putut instala emulatorul",
-  "game.play_with.portable": "Portabil"
+  "game.play_with.portable": "Portabil",
+  "game.mods.loot_reset": "Resetează ordinea LOOT",
+  "game.mods.loot_sort": "Sortează cu LOOT",
+  "game.mods.loot_sort_tip": "Sortează doar pluginurile. Modul care suprascrie fișiere rămâne cel din listă.",
+  "game.mods.loot_sorted": "LOOT a sortat {count} pluginuri",
+  "game.mods.plugin_one": "Plugin nr. {n}",
+  "game.mods.plugin_range": "Pluginuri nr. {first}-{last}",
+  "game.mods.loot_align": "Potrivește lista cu LOOT",
+  "game.mods.loot_align_tip": "Mută modurile după ordinea pluginurilor. Se schimbă ce mod câștigă pentru același fișier."
 }

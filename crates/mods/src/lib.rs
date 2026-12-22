@@ -18,7 +18,7 @@
 //! ([`fomod`]), Thunderstore ([`thunderstore`]) and Nexus Mods ([`nexus`]).
 //! [`conflicts`] tells which files several mods provide and which one wins.
 //! For Bethesda games, [`bethesda`] lists the mods' plugins in `Plugins.txt`
-//! while they are applied. Under Wine, [`proxy`] names the DLLs mods put beside the game's program,
+//! while they are applied, in the order [`loot`] sorted them if asked to. Under Wine, [`proxy`] names the DLLs mods put beside the game's program,
 //! which Wine must load from the game folder.
 
 pub mod archive;
@@ -31,6 +31,7 @@ mod fsutil;
 pub mod gamebanana;
 pub mod layout;
 mod library;
+pub mod loot;
 pub mod mirror;
 mod model;
 mod net;
