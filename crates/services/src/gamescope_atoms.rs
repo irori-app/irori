@@ -34,12 +34,20 @@ impl Backend {
     }
 
     /// Raise or lower Gamescope's overlay plane (`STEAM_OVERLAY` /
-    /// `GAMESCOPE_EXTERNAL_OVERLAY`) for `game` when running under `gamescope -e`.
-    pub async fn set_gamescope_overlay_active(&self, game: &GameId, active: bool) -> bool {
+    /// `GAMESCOPE_EXTERNAL_OVERLAY`) on `overlay_window` when running under
+    /// `gamescope -e`.
+    pub async fn set_gamescope_overlay_active(
+        &self,
+        game: &GameId,
+        overlay_window: Option<u32>,
+        active: bool,
+    ) -> bool {
         let pid = self.running.lock().get(game).map(|g| g.pid);
-        self.spawn_blocking(move || irori_platform::gamescope_atoms::set_overlay_plane(pid, active))
-            .await
-            .unwrap_or(false)
+        self.spawn_blocking(move || {
+            irori_platform::gamescope_atoms::set_overlay_plane(pid, overlay_window, active)
+        })
+        .await
+        .unwrap_or(false)
     }
 
     /// Whether opt-in `IRORI_GAMESCOPE_INTEGRATION=1` is enabled in `session.conf`.

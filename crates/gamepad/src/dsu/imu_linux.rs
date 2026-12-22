@@ -22,6 +22,26 @@ pub const DEFAULT_ACCEL_RESOLUTION: f32 = 8192.0;
 /// Default counts per `1 deg/s` when a driver does not publish `ABS_RX/RY/RZ` resolution.
 pub const DEFAULT_GYRO_RESOLUTION: f32 = 1024.0;
 
+/// Bitmask of gyroscope absolute axes (`ABS_RX`, `ABS_RY`, `ABS_RZ`) in byte 0 of `EVIOCGBIT(EV_ABS)`.
+const GYRO_AXIS_MASK: u8 = (1 << 3) | (1 << 4) | (1 << 5);
+
+/// Whether an `EVIOCGBIT(EV_ABS)` bitfield advertises all three gyroscope axes
+/// (`ABS_RX`, `ABS_RY`, `ABS_RZ`), filtering out laptop/tablet 3-axis accelerometers.
+pub fn has_gyro_axes(abs_bits: &[u8]) -> bool {
+    abs_bits
+        .first()
+        .is_some_and(|&byte| (byte & GYRO_AXIS_MASK) == GYRO_AXIS_MASK)
+}
+
+/// Extract the numeric index from `/dev/input/event<N>` for stable numeric ordering.
+pub fn event_node_index(path: &std::path::Path) -> Option<u32> {
+    path.file_name()?
+        .to_str()?
+        .strip_prefix("event")?
+        .parse::<u32>()
+        .ok()
+}
+
 /// Convert a raw Linux `evdev` accelerometer sample into `g` using `EVIOCGABS` resolution.
 pub fn scale_accel_g(raw: i32, resolution: i32) -> f32 {
     let divisor = if resolution > 0 {
@@ -93,7 +113,10 @@ mod linux {
     use super::super::protocol::{
         BatteryStatus, ConnectionType, DeviceModel, ImuSample, MAX_SLOTS, SlotInfo, SlotState,
     };
-    use super::{ImuDeviceDesc, scale_accel_g, scale_gyro_dps, synthetic_mac};
+    use super::{
+        ImuDeviceDesc, event_node_index, has_gyro_axes, scale_accel_g, scale_gyro_dps,
+        synthetic_mac,
+    };
 
     const EV_SYN: u16 = 0x00;
     const EV_ABS: u16 = 0x03;
@@ -112,6 +135,7 @@ mod linux {
     const EVIOCGID: u64 = 0x8008_4502;
     const EVIOCGNAME_128: u64 = 0x8080_4506;
     const EVIOCGPROP_8: u64 = 0x8008_4509;
+    const EVIOCGBIT_ABS_8: u64 = 0x8008_4523;
 
     fn eviocgabs(axis: u16) -> u64 {
         let size = std::mem::size_of::<libc::input_absinfo>() as u64;
@@ -165,6 +189,13 @@ mod linux {
         }
         let byte = bits[INPUT_PROP_ACCELEROMETER / 8];
         (byte & (1 << (INPUT_PROP_ACCELEROMETER % 8))) != 0
+    }
+
+    fn has_gyro_abs_axes(fd: &OwnedFd) -> bool {
+        let mut bits = [0u8; 8];
+        // SAFETY: `EVIOCGBIT(EV_ABS, 8)` writes up to 8 bytes into `bits`.
+        let res = unsafe { libc::ioctl(fd.as_raw_fd(), EVIOCGBIT_ABS_8 as _, bits.as_mut_ptr()) };
+        res >= 0 && has_gyro_axes(&bits)
     }
 
     fn read_input_id(fd: &OwnedFd) -> Option<libc::input_id> {
@@ -222,7 +253,12 @@ mod linux {
                     .is_some_and(|n| n.starts_with("event"))
             })
             .collect();
-        paths.sort();
+        paths.sort_by(|a, b| {
+            event_node_index(a)
+                .unwrap_or(u32::MAX)
+                .cmp(&event_node_index(b).unwrap_or(u32::MAX))
+                .then_with(|| a.cmp(b))
+        });
 
         let mut out = Vec::new();
         for path in paths {
@@ -232,7 +268,7 @@ mod linux {
             let Some(fd) = open_ro(&path) else {
                 continue;
             };
-            if !has_accelerometer_prop(&fd) {
+            if !has_accelerometer_prop(&fd) || !has_gyro_abs_axes(&fd) {
                 continue;
             }
             let Some(id) = read_input_id(&fd) else {

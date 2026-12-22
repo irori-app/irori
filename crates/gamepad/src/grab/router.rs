@@ -124,10 +124,29 @@ impl InGameInputRouter {
         state.external_owner = Some(owner);
     }
 
-    /// Unregister the external owner. If overlay leases are still active, local
-    /// grabbing resumes automatically without dropping any lease.
+    /// Unregister the external owner unconditionally. If overlay leases are still
+    /// active, local grabbing resumes automatically without dropping any lease.
     pub fn unregister_external_owner(&self) {
+        self.unregister_external_owner_inner(None);
+    }
+
+    /// Unregister the external owner only if `owner` is still the currently
+    /// registered owner (prevents a late teardown from clearing a newer session).
+    pub fn unregister_external_owner_if(&self, owner: &Arc<dyn ExternalGrabOwner>) {
+        self.unregister_external_owner_inner(Some(owner));
+    }
+
+    fn unregister_external_owner_inner(&self, expected: Option<&Arc<dyn ExternalGrabOwner>>) {
         let mut state = self.state.lock();
+        if let Some(target) = expected {
+            let matches = state
+                .external_owner
+                .as_ref()
+                .is_some_and(|cur| Arc::ptr_eq(cur, target));
+            if !matches {
+                return;
+            }
+        }
         if let Some(prev) = state.external_owner.take()
             && state.external_diverted
         {
@@ -408,5 +427,30 @@ mod tests {
 
         drop(lease);
         assert!(!second.diverted.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn stale_external_owner_cannot_unregister_newer_owner() {
+        let (router, starts, _drops) = test_router();
+        let first: Arc<dyn ExternalGrabOwner> = FakeExternal::new();
+        let second = FakeExternal::new();
+        let second_dyn: Arc<dyn ExternalGrabOwner> = second.clone();
+
+        router.register_external_owner(Arc::clone(&first));
+        router.register_external_owner(Arc::clone(&second_dyn));
+        let lease = router.acquire(InputOwner::OverlayDrawer);
+        assert!(second.diverted.load(Ordering::SeqCst));
+
+        // Stale session dropping must not disturb the active newer session.
+        router.unregister_external_owner_if(&first);
+        assert!(second.diverted.load(Ordering::SeqCst));
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
+
+        // Matching owner unregisters cleanly and resumes local Grab.
+        router.unregister_external_owner_if(&second_dyn);
+        assert!(!second.diverted.load(Ordering::SeqCst));
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+
+        drop(lease);
     }
 }

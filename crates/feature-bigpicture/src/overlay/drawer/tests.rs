@@ -314,15 +314,16 @@ fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut Te
     let view = handle.entity(cx).unwrap();
     cx.update(|cx| {
         install_open_drawer(
-            #[cfg(target_os = "linux")]
-            GameId::new(Runner::Gog, "a"),
             handle.into(),
             view,
             Rc::clone(&lease),
             #[cfg(target_os = "linux")]
-            OverlaySide::Right,
-            #[cfg(target_os = "linux")]
-            false,
+            DrawerSurfaceMeta {
+                game_id: GameId::new(Runner::Gog, "a"),
+                side: OverlaySide::Right,
+                physical_keyboard: false,
+                x11_window: None,
+            },
             cx,
         );
         assert!(is_open(cx));
@@ -378,4 +379,32 @@ fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut 
         }
         other => panic!("expected LayerShell, got {other:?}"),
     }
+
+    let x11_opts = cx
+        .read(|cx| surface::x11_drawer_options(OverlaySide::Right, false, cx))
+        .expect("X11 options built");
+    assert!(!x11_opts.focus);
+    assert!(matches!(x11_opts.kind, WindowKind::PopUp));
+}
+
+#[test]
+fn compositor_eligibility_supports_wayland_x11_and_gamescope_integration_only() {
+    // Desktop Wayland and Desktop X11 open the floating drawer.
+    assert!(surface::can_open_drawer_in_compositor(
+        "Wayland", false, false
+    ));
+    assert!(surface::can_open_drawer_in_compositor("X11", false, false));
+    // Plain gamescope without `-e` falls back to Big Picture.
+    assert!(!surface::can_open_drawer_in_compositor(
+        "Wayland", true, false
+    ));
+    assert!(!surface::can_open_drawer_in_compositor("X11", true, false));
+    // Gamescope `-e` opens the X11 overlay drawer tagged with GAMESCOPE_EXTERNAL_OVERLAY.
+    assert!(surface::can_open_drawer_in_compositor("X11", true, true));
+    assert!(!surface::can_open_drawer_in_compositor(
+        "Wayland", true, true
+    ));
+    assert!(!surface::can_open_drawer_in_compositor(
+        "Unknown", false, false
+    ));
 }

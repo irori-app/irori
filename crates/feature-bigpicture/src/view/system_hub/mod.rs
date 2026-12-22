@@ -110,6 +110,7 @@ pub(crate) struct SystemHubState {
     pub mode_confirm: Option<display_modes::DisplayModeConfirm>,
     pub mode_revert_task: Option<Task<()>>,
     pub mode_confirm_gen: u64,
+    pub mode_scroll: gpui_kit::ScrollHandle,
     pub open_windows: Vec<OpenWindow>,
     pub confirm_close_window: Option<WindowRef>,
     pub brightness: Option<u8>,
@@ -140,6 +141,26 @@ impl SystemHubState {
         self.confirm_close_window = None;
         self.confirm_forget_wifi = None;
         self.bt_confirm = None;
+    }
+
+    /// Clear any active display-mode picker/countdown and spawn an async revert
+    /// if a display mode switch is still unconfirmed (prevents Guide-dismiss or
+    /// view teardown from stranding an unconfirmed display mode).
+    pub fn revert_unconfirmed_display_mode(&mut self, cx: &gpui_kit::App) {
+        self.mode_picker = None;
+        self.mode_revert_task = None;
+        if let Some(confirm) = self.mode_confirm.take() {
+            let b = irori_ui::backend(cx);
+            let b_task = b.clone();
+            b.spawn(async move {
+                if let Err(err) = b_task
+                    .revert_display_mode(confirm.connector, confirm.previous)
+                    .await
+                {
+                    tracing::warn!("reverting unconfirmed display mode on close failed: {err:#}");
+                }
+            });
+        }
     }
 }
 
@@ -290,22 +311,7 @@ impl BigPictureView {
     /// and return to the Quick Access `System` tab.
     pub(crate) fn close_system_sheet(&mut self, cx: &mut Context<Self>) {
         self.stop_bluetooth_discovery(cx);
-        self.system_hub.mode_picker = None;
-        self.system_hub.mode_revert_task = None;
-        if let Some(confirm) = self.system_hub.mode_confirm.take() {
-            let b = irori_ui::backend(cx);
-            let b_task = b.clone();
-            b.spawn(async move {
-                if let Err(err) = b_task
-                    .revert_display_mode(confirm.connector, confirm.previous)
-                    .await
-                {
-                    tracing::warn!(
-                        "reverted unconfirmed display mode on sheet close failed: {err:#}"
-                    );
-                }
-            });
-        }
+        self.system_hub.revert_unconfirmed_display_mode(cx);
         self.system_hub.clear_wifi_prompt();
         self.system_hub.clear_confirmations();
         self.system_hub.bt_error = None;

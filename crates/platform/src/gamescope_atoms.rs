@@ -217,11 +217,18 @@ pub fn apply_live_update(
     platform::apply_live_update(game_pid, update)
 }
 
+/// Validate an X11 overlay window ID before writing `STEAM_OVERLAY` /
+/// `GAMESCOPE_EXTERNAL_OVERLAY` window properties.
+pub fn overlay_plane_target_window(window_id: Option<u32>) -> Option<u32> {
+    window_id.filter(|&id| id != 0)
+}
+
 /// Signal Gamescope's overlay plane (`STEAM_OVERLAY` / `GAMESCOPE_EXTERNAL_OVERLAY`)
-/// when opening or closing the interactive overlay drawer under `gamescope -e`.
-/// Returns `true` if a Gamescope X11 root window accepted the update.
-pub fn set_overlay_plane(game_pid: Option<u32>, active: bool) -> bool {
-    platform::set_overlay_plane(game_pid, active)
+/// on the overlay's own X11 window when opening or closing the interactive
+/// overlay drawer under `gamescope -e`.
+/// Returns `true` if a Gamescope X11 server accepted the window property update.
+pub fn set_overlay_plane(game_pid: Option<u32>, overlay_window: Option<u32>, active: bool) -> bool {
+    platform::set_overlay_plane(game_pid, overlay_window, active)
 }
 
 #[cfg(target_os = "linux")]
@@ -428,13 +435,24 @@ mod platform {
         Ok(read_state(display, &conn, root))
     }
 
-    pub(super) fn set_overlay_plane(game_pid: Option<u32>, active: bool) -> bool {
-        let Some((_display, conn, root)) = connect_gamescope(game_pid) else {
+    pub(super) fn set_overlay_plane(
+        game_pid: Option<u32>,
+        overlay_window: Option<u32>,
+        active: bool,
+    ) -> bool {
+        let Some(target_win) = super::overlay_plane_target_window(overlay_window) else {
+            return false;
+        };
+        let Some((_display, conn, _root)) = connect_gamescope(game_pid) else {
             return false;
         };
         let flag = u32::from(active);
-        let ok_steam = write_root_u32(&conn, root, ATOM_STEAM_OVERLAY, flag).is_ok();
-        let ok_ext = write_root_u32(&conn, root, ATOM_GAMESCOPE_EXTERNAL_OVERLAY, flag).is_ok();
+        // Gamescope (`steamcompmgr`) reads `STEAM_OVERLAY` and
+        // `GAMESCOPE_EXTERNAL_OVERLAY` on the overlay client window itself,
+        // never on the X11 root window.
+        let ok_steam = write_root_u32(&conn, target_win, ATOM_STEAM_OVERLAY, flag).is_ok();
+        let ok_ext =
+            write_root_u32(&conn, target_win, ATOM_GAMESCOPE_EXTERNAL_OVERLAY, flag).is_ok();
         if let Err(err) = conn.flush() {
             tracing::debug!("flushing Gamescope overlay plane atom failed: {err:#}");
             return false;
@@ -460,7 +478,11 @@ mod platform {
         bail!("Gamescope live X11 atoms are only supported on Linux")
     }
 
-    pub(super) fn set_overlay_plane(_game_pid: Option<u32>, _active: bool) -> bool {
+    pub(super) fn set_overlay_plane(
+        _game_pid: Option<u32>,
+        _overlay_window: Option<u32>,
+        _active: bool,
+    ) -> bool {
         false
     }
 }
@@ -543,5 +565,11 @@ mod tests {
         let raw = 60u32.to_ne_bytes();
         assert_eq!(decode_cardinal_u32(&raw), Some(60));
         assert_eq!(decode_cardinal_u32(&[1, 2]), None);
+        assert_eq!(overlay_plane_target_window(None), None);
+        assert_eq!(overlay_plane_target_window(Some(0)), None);
+        assert_eq!(
+            overlay_plane_target_window(Some(0x0040_0001)),
+            Some(0x0040_0001)
+        );
     }
 }

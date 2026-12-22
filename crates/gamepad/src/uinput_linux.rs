@@ -338,6 +338,22 @@ impl VirtualPadMapper {
         out
     }
 
+    /// Release specific physical buttons (after remap resolution) on the virtual
+    /// pad if currently held, followed by `SYN_REPORT`. Used when an overlay
+    /// chord (`Select + Start`) consumes a combo mid-press.
+    pub fn release_physical_buttons(&mut self, buttons: &[PadButton]) -> Vec<VirtualEvent> {
+        let mut out = Vec::new();
+        for &phys in buttons {
+            let logical = self.remap.get(&phys).copied().unwrap_or(phys);
+            out.extend(self.emit_logical_button(logical, false));
+        }
+        if !out.is_empty() {
+            self.dirty = false;
+            out.push(VirtualEvent::syn());
+        }
+        out
+    }
+
     fn emit_logical_button(&mut self, logical: PadButton, pressed: bool) -> Vec<VirtualEvent> {
         match xbox360_target(logical) {
             XboxTarget::Key(out_code) => {
@@ -482,6 +498,8 @@ pub struct VirtualXboxPadSession {
     thread: Option<std::thread::JoinHandle<()>>,
     #[cfg(target_os = "linux")]
     router: Arc<InGameInputRouter>,
+    #[cfg(target_os = "linux")]
+    owner: Arc<dyn crate::grab::ExternalGrabOwner>,
 }
 
 impl VirtualXboxPadSession {
@@ -524,7 +542,7 @@ impl Drop for VirtualXboxPadSession {
             {
                 tracing::warn!("virtual Xbox 360 pad thread panicked during shutdown");
             }
-            self.router.unregister_external_owner();
+            self.router.unregister_external_owner_if(&self.owner);
         }
     }
 }
