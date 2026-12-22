@@ -36,11 +36,12 @@ finish-args:
   # Flatpak Steam's library, playtime and userdata: `home` leaves out other
   # apps' folders under ~/.var/app.
   - --filesystem=~/.var/app/com.valvesoftware.Steam
-  # Read-only access to other Flatpak game launchers for discovery and import.
+  # Read-only access to other Flatpak game launchers and Sunshine for discovery.
   - --filesystem=~/.var/app/com.heroicgameslauncher.hgl:ro
   - --filesystem=~/.var/app/net.lutris.Lutris:ro
   - --filesystem=~/.var/app/io.github.Faugus.faugus-launcher:ro
   - --filesystem=~/.var/app/com.usebottles.bottles:ro
+  - --filesystem=~/.var/app/dev.lizardbyte.app.Sunshine:ro
   # System tray (`ksni`) and encrypted store credentials (`irori-secrets` via
   # Secret Service). Desktop notifications use org.freedesktop.portal.Notification.
   - --talk-name=org.kde.StatusNotifierWatcher

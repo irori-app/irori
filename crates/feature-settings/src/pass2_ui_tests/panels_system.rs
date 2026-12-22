@@ -333,10 +333,35 @@ fn web_debrid_panel_switches_providers_and_toggles_key_editor(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn sunshine_panel_renders_cleanly_at_desktop_and_narrow_viewports(cx: &mut TestAppContext) {
     let _guard = crate::lock_test_settings();
+    let flatpak_status = irori_services::SunshineStatus {
+        install: Some(irori_services::SunshineInstall {
+            host: irori_services::StreamHost::Sunshine,
+            config_dir: std::path::PathBuf::from(
+                "/home/ana/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine",
+            ),
+            flatpak: true,
+            web_port: 47990,
+        }),
+        program_installed: true,
+        port: 47990,
+        host_flatpak: true,
+        ..Default::default()
+    };
     for (w, h) in [(1280., 800.), (960., 600.)] {
-        let (handle, _panel) = open_at(w, h, cx, SunshinePanel::new);
+        let (handle, panel) = open_at(w, h, cx, SunshinePanel::new);
         let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|_, cx| {
+            panel.update(cx, |p, cx| {
+                p.set_status_for_test(flatpak_status.clone(), cx);
+            });
+        });
         draw_twice(&mut vcx);
+        for sel in ["sunshine-open", "sunshine-save-login", "sunshine-sync"] {
+            let b = vcx
+                .debug_bounds(sel)
+                .unwrap_or_else(|| panic!("{sel} missing at {w}x{h}"));
+            assert_bounds_in_viewport(sel, b, w, h);
+        }
     }
 }
 

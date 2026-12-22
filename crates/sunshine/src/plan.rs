@@ -102,6 +102,40 @@ fn store_label(runner: Runner) -> &'static str {
     }
 }
 
+/// Advance past a leading `flatpak-spawn [OPTIONS...]` wrapper so [`mark_of`]
+/// recognises Irori entries whether or not Flatpak host-spawning is active
+/// (including entries the user prefixed manually).
+fn skip_flatpak_spawn(words: &[String]) -> &[String] {
+    if words.first().map(String::as_str) != Some("flatpak-spawn") {
+        return words;
+    }
+    let mut i = 1;
+    while let Some(word) = words.get(i) {
+        if word == "--" {
+            i += 1;
+            break;
+        }
+        if !word.starts_with('-') {
+            break;
+        }
+        let takes_value = matches!(
+            word.as_str(),
+            "--env"
+                | "--unset-env"
+                | "--env-fd"
+                | "--directory"
+                | "--forward-fd"
+                | "--app-path"
+                | "--usr-path"
+        );
+        i += 1;
+        if takes_value && words.get(i).is_some() {
+            i += 1;
+        }
+    }
+    words.get(i..).unwrap_or(&[])
+}
+
 /// The mark of an application Irori added: the mark itself or, when an edit
 /// in Sunshine's web UI dropped it, the game its command starts.
 pub fn mark_of(app: &Value, program: &str) -> Option<String> {
@@ -109,11 +143,11 @@ pub fn mark_of(app: &Value, program: &str) -> Option<String> {
         return Some(mark.to_string());
     }
     let cmd = app.get("cmd").and_then(Value::as_str)?;
-    let mut words = split_command(cmd).into_iter();
-    if words.next()? != program {
+    let words = split_command(cmd);
+    let (first, rest) = skip_flatpak_spawn(&words).split_first()?;
+    if first != program {
         return None;
     }
-    let rest: Vec<String> = words.collect();
     if rest.iter().any(|w| w == "--big-picture") {
         return Some(BIG_PICTURE.into());
     }
@@ -218,6 +252,30 @@ pub fn command_line(program: &str, args: &[&str]) -> Option<String> {
         out.push(quote(arg)?);
     }
     Some(out.join(" "))
+}
+
+/// Prefix `cmd` so a Flatpak Sunshine executes it on the host.
+///
+/// Uses unquoted `flatpak-spawn --host ` so newer Flatpak Sunshine builds
+/// (whose `prepare_command` checks `starts_with("flatpak-spawn --host ")`) do
+/// not wrap it a second time, while `--watch-bus` ties the host `--wait`
+/// process to `flatpak-spawn` when Moonlight quits.
+pub fn wrap_flatpak_host(cmd: &str) -> String {
+    let trimmed = cmd.trim();
+    if trimmed.starts_with("flatpak-spawn --host ") {
+        return trimmed.to_string();
+    }
+    format!("flatpak-spawn --host --watch-bus {trimmed}")
+}
+
+/// Remove the `flatpak-spawn --host --watch-bus ` prefix added by
+/// [`wrap_flatpak_host`], leaving other commands untouched.
+pub fn unwrap_flatpak_host(cmd: &str) -> String {
+    let trimmed = cmd.trim();
+    trimmed
+        .strip_prefix("flatpak-spawn --host --watch-bus ")
+        .unwrap_or(trimmed)
+        .to_string()
 }
 
 /// The words of a command line built by [`command_line`].
@@ -446,5 +504,68 @@ mod tests {
     fn cover_keys_are_plain_names() {
         assert_eq!(cover_key("legendary:Fortnite"), "irori-legendary-Fortnite");
         assert_eq!(cover_key("sideload:../x"), "irori-sideload----x");
+    }
+
+    #[test]
+    fn flatpak_host_wrapper_is_unquoted_and_recognised_by_mark_of() {
+        let base = cmd(&GameId::new(Runner::Gog, "1")).unwrap();
+        let wrapped = wrap_flatpak_host(&base);
+        // Must start with literal unquoted `flatpak-spawn --host ` for
+        // compatibility with Sunshine >= PR #5723 `prepare_command`.
+        assert!(wrapped.starts_with("flatpak-spawn --host "));
+        assert_eq!(
+            wrapped,
+            r#"flatpak-spawn --host --watch-bus "/opt/Irori/irori" --launch gog/1 --wait"#
+        );
+        // Idempotent if already prefixed, and cleanly reversible.
+        assert_eq!(wrap_flatpak_host(&wrapped), wrapped);
+        assert_eq!(unwrap_flatpak_host(&wrapped), base);
+        assert_eq!(unwrap_flatpak_host(&base), base);
+
+        // Entry whose mark was dropped after manual `flatpak-spawn --host` edit.
+        let manual = json!({
+            "name": "Hades",
+            "cmd": r#"flatpak-spawn --host "/opt/Irori/irori" --launch gog/1 --wait"#,
+        });
+        assert_eq!(mark_of(&manual, PROGRAM).as_deref(), Some("gog:1"));
+
+        // Entry with `--watch-bus` and extra `--env` option.
+        let with_opts = json!({
+            "name": "Big Picture",
+            "cmd": r#"flatpak-spawn --host --watch-bus --env FOO=1 "/opt/Irori/irori" --big-picture --wait"#,
+        });
+        assert_eq!(mark_of(&with_opts, PROGRAM).as_deref(), Some(BIG_PICTURE));
+
+        // Unrelated host-spawned app is ignored.
+        let steam = json!({
+            "name": "Steam Big Picture",
+            "cmd": "flatpak-spawn --host steam steam://open/bigpicture",
+        });
+        assert_eq!(mark_of(&steam, PROGRAM), None);
+
+        // Migrating an unmarked unwrapped entry to a wrapped one updates in place.
+        let w = Wanted {
+            id: "gog:1".into(),
+            name: "Hades".into(),
+            cmd: wrapped,
+            cover: None,
+        };
+        let old_unmarked = json!({
+            "name": "Hades",
+            "cmd": base,
+            "prep-cmd": [{"do": "kscreen-doctor output.1.enable", "undo": ""}],
+            "detached": ["mangohud"],
+        });
+        assert_eq!(
+            steps(
+                std::slice::from_ref(&old_unmarked),
+                std::slice::from_ref(&w),
+                PROGRAM
+            ),
+            [Step::Update(w.clone())]
+        );
+        let updated = merged(Some(&old_unmarked), &w, None);
+        assert_eq!(updated["prep-cmd"], old_unmarked["prep-cmd"]);
+        assert_eq!(updated["detached"], old_unmarked["detached"]);
     }
 }

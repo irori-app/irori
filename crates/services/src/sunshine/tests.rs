@@ -1,6 +1,7 @@
 //! The sync against a stand-in for Sunshine's web API that keeps its
 //! applications as Sunshine does: sorted by name after every change.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -388,8 +389,12 @@ fn sunshine_command_line_formats_nixos_flatpak_and_appimage_launchers() {
     )
     .unwrap();
     assert_eq!(
-        command_line(&nix, &["--launch", "gog/1", "--wait"]).as_deref(),
+        command_line(&nix, &["--launch", "gog/1", "--wait"], false).as_deref(),
         Some(r#""irori" --launch gog/1 --wait"#)
+    );
+    assert_eq!(
+        command_line(&nix, &["--launch", "gog/1", "--wait"], true).as_deref(),
+        Some(r#"flatpak-spawn --host --watch-bus "irori" --launch gog/1 --wait"#)
     );
 
     let flatpak = irori_core::host::resolve_external_command(
@@ -403,8 +408,14 @@ fn sunshine_command_line_formats_nixos_flatpak_and_appimage_launchers() {
     )
     .unwrap();
     assert_eq!(
-        command_line(&flatpak, &["--big-picture", "--wait"]).as_deref(),
+        command_line(&flatpak, &["--big-picture", "--wait"], false).as_deref(),
         Some(r#""flatpak" run app.irori.Irori --big-picture --wait"#)
+    );
+    assert_eq!(
+        command_line(&flatpak, &["--big-picture", "--wait"], true).as_deref(),
+        Some(
+            r#"flatpak-spawn --host --watch-bus "flatpak" run app.irori.Irori --big-picture --wait"#
+        )
     );
 
     let appimage = irori_core::host::resolve_external_command(
@@ -418,7 +429,167 @@ fn sunshine_command_line_formats_nixos_flatpak_and_appimage_launchers() {
     )
     .unwrap();
     assert_eq!(
-        command_line(&appimage, &["--launch", "gog/1", "--wait"]).as_deref(),
+        command_line(&appimage, &["--launch", "gog/1", "--wait"], false).as_deref(),
         Some(r#""/home/u/Apps/Irori 1.5.AppImage" --launch gog/1 --wait"#)
     );
+    assert_eq!(
+        command_line(&appimage, &["--launch", "gog/1", "--wait"], true).as_deref(),
+        Some(
+            r#"flatpak-spawn --host --watch-bus "/home/u/Apps/Irori 1.5.AppImage" --launch gog/1 --wait"#
+        )
+    );
+}
+
+#[tokio::test]
+async fn flatpak_sunshine_migrates_entries_in_place_and_learns_from_cover_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let art = dir.path().join("hades.jpg");
+    let mut jpeg = Vec::new();
+    image::DynamicImage::ImageRgb8(image::RgbImage::new(300, 400))
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    std::fs::write(&art, jpeg).unwrap();
+
+    // Fake Flatpak Sunshine returning cover paths inside its Flatpak sandbox.
+    let fake = Arc::new(Mutex::new(FakeSunshine::default()));
+    fake.lock().apps = vec![
+        // Existing Irori entry whose mark was dropped after a manual edit.
+        json!({
+            "name": "Hades",
+            "cmd": format!(r#"flatpak-spawn --host "{PROGRAM}" --launch gog/1 --wait"#),
+            "prep-cmd": [{"do": "wlr-randr --output DP-1 --mode 1920x1080", "undo": ""}],
+            "detached": ["echo ok"],
+        }),
+        json!({
+            "name": "Steam Big Picture",
+            "cmd": "flatpak-spawn --host steam steam://open/bigpicture",
+        }),
+    ];
+    let fake_srv = fake.clone();
+    let server = TestServer::start(move |req: &Req| {
+        if req.header("authorization") != Some(AUTH) {
+            return Resp::status(401);
+        }
+        let mut fake = fake_srv.lock();
+        let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/api/apps") => Resp::json(json!({ "apps": fake.apps, "env": {} })),
+            ("POST", "/api/apps") => {
+                let mut app = body;
+                let index = app["index"].as_i64().unwrap();
+                app.as_object_mut().unwrap().remove("index");
+                if index == -1 {
+                    fake.apps.push(app);
+                } else {
+                    fake.apps[index as usize] = app;
+                }
+                fake.apps
+                    .sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+                Resp::json(json!({ "status": true }))
+            }
+            ("POST", "/api/covers/upload") => {
+                let key = body["key"].as_str().unwrap().to_string();
+                let data = base64::engine::general_purpose::STANDARD
+                    .decode(body["data"].as_str().unwrap())
+                    .unwrap();
+                fake.covers.push((key.clone(), data));
+                Resp::json(json!({
+                    "status": true,
+                    "path": format!("/home/ana/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine/covers/{key}.png"),
+                }))
+            }
+            _ => Resp::status(404),
+        }
+    });
+
+    let client = client(&server, "secret").await.unwrap();
+    let mut state = SunshineState::default();
+    let mut hades = game("gog:1", "Hades");
+    hades.cover = Some(format!("file://{}", art.display()));
+
+    let (_report, applied) =
+        sync_for_target(&client, &[hades], PROGRAM, "htpc.local:47990", &mut state)
+            .await
+            .unwrap();
+    assert_eq!(state.host_flatpak.get("htpc.local:47990"), Some(&true));
+    assert_eq!(
+        applied[0].cmd,
+        format!(r#"flatpak-spawn --host --watch-bus "{PROGRAM}" --launch gog/1 --wait"#)
+    );
+    let apps = fake.lock().apps.clone();
+    // Updated in place without duplicating Hades, and Steam untouched.
+    assert_eq!(names_of(&apps), ["Hades", "Steam Big Picture"]);
+    assert_eq!(apps[0]["cmd"], applied[0].cmd);
+    assert_eq!(apps[0][plan::MARK], "gog:1");
+    assert_eq!(
+        apps[0]["prep-cmd"][0]["do"],
+        "wlr-randr --output DP-1 --mode 1920x1080"
+    );
+    assert_eq!(apps[0]["detached"], json!(["echo ok"]));
+}
+
+#[tokio::test]
+async fn live_server_observation_beats_stale_local_install_and_unwraps_on_native_switch() {
+    // 1. Live server observation beats stale native filesystem detection (`install.flatpak == false`).
+    let stale_native = SunshineInstall {
+        host: StreamHost::Sunshine,
+        config_dir: PathBuf::from("/home/ana/.config/sunshine"),
+        flatpak: false,
+        web_port: 47990,
+    };
+    let mut state = SunshineState::default();
+    assert!(!use_flatpak_host(None, Some(&stale_native), &state));
+    state.host_flatpak.insert("local".into(), true);
+    assert_eq!(
+        use_flatpak_host(None, Some(&stale_native), &state),
+        cfg!(target_os = "linux")
+    );
+
+    // 2. Arbitrary user folder containing `/covers/` must not falsely mark a Flatpak host as native.
+    assert_eq!(
+        sync::detect_flatpak_from_app_paths(["/home/ana/Pictures/covers/desktop.png"]),
+        None
+    );
+    assert_eq!(
+        sync::detect_flatpak_from_app_paths(["/home/ana/.config/sunshine/covers/irori-gog-1.png"]),
+        Some(false)
+    );
+    assert_eq!(
+        sync::detect_flatpak_from_app_paths([
+            "/home/ana/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine/covers/irori-gog-1.png",
+        ]),
+        Some(true)
+    );
+
+    // 3. Switching from Flatpak Sunshine back to native Sunshine unwraps `cmd` in the same sync.
+    let fake = Arc::new(Mutex::new(FakeSunshine::default()));
+    fake.lock().apps = vec![json!({
+        "name": "Hades",
+        "cmd": format!(r#"flatpak-spawn --host --watch-bus "{PROGRAM}" --launch gog/1 --wait"#),
+        "image-path": "/home/ana/.config/sunshine/covers/irori-gog-1.png",
+        plan::MARK: "gog:1",
+    })];
+    let server = serve(fake.clone());
+    let client = client(&server, "secret").await.unwrap();
+    let wrapped_wanted = Wanted {
+        id: "gog:1".into(),
+        name: "Hades".into(),
+        cmd: plan::wrap_flatpak_host(
+            &plan::command_line(PROGRAM, &["--launch", "gog/1", "--wait"]).unwrap(),
+        ),
+        cover: None,
+    };
+    let (_report, applied) =
+        sync_for_target(&client, &[wrapped_wanted], PROGRAM, "local", &mut state)
+            .await
+            .unwrap();
+    assert_eq!(state.host_flatpak.get("local"), Some(&false));
+    assert_eq!(
+        applied[0].cmd,
+        format!(r#""{PROGRAM}" --launch gog/1 --wait"#)
+    );
+    assert_eq!(fake.lock().apps[0]["cmd"], applied[0].cmd);
 }

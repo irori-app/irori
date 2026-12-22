@@ -19,10 +19,10 @@
 //! certificate is trusted on first use (`remote`).
 
 pub use irori_sunshine::plan;
-use irori_sunshine::{client, cover, detect, remote, stream};
+use irori_sunshine::{client, detect, remote, stream};
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -35,9 +35,14 @@ pub use remote::{CertificateChanged, parse_address as parse_sunshine_address};
 pub use stream::StreamClient;
 
 use crate::Backend;
-use client::{Client, Place, Tls};
-use plan::{Step, Wanted};
+use client::{Client, Tls};
+use plan::Wanted;
 use remote::{Address, PinVerifier};
+
+mod sync;
+#[cfg(test)]
+use sync::sync;
+use sync::sync_for_target;
 
 /// Changes are gathered this long before a sync.
 const QUIET: Duration = Duration::from_secs(3);
@@ -98,6 +103,9 @@ pub struct SunshineStatus {
     /// The remote certificate changed: the new one's fingerprint, waiting
     /// for the user to accept it.
     pub changed_certificate: Option<String>,
+    /// Whether the target Sunshine runs inside Flatpak (detected locally or
+    /// learned from its cover paths), so commands run via `flatpak-spawn`.
+    pub host_flatpak: bool,
 }
 
 impl SunshineStatus {
@@ -143,6 +151,9 @@ struct SunshineState {
     /// aren't secret, so they live here rather than with the login.
     pins: BTreeMap<String, String>,
     changed_certificate: Option<ChangedCertificate>,
+    /// Whether each target (`"local"` or `host:port`) was observed running as
+    /// Sunshine Flatpak via its returned cover/image paths.
+    host_flatpak: BTreeMap<String, bool>,
 }
 
 impl SunshineState {
@@ -207,14 +218,50 @@ fn program(remote: bool) -> Option<String> {
     launcher(remote).map(|cmd| cmd.program)
 }
 
-fn command_line(launcher: &irori_core::host::ExternalCommand, args: &[&str]) -> Option<String> {
+fn command_line(
+    launcher: &irori_core::host::ExternalCommand,
+    args: &[&str],
+    flatpak_host: bool,
+) -> Option<String> {
     let full_args: Vec<&str> = launcher
         .args
         .iter()
         .map(String::as_str)
         .chain(args.iter().copied())
         .collect();
-    plan::command_line(&launcher.program, &full_args)
+    let cmd = plan::command_line(&launcher.program, &full_args)?;
+    Some(if flatpak_host {
+        plan::wrap_flatpak_host(&cmd)
+    } else {
+        cmd
+    })
+}
+
+fn target_key(remote: Option<&Address>) -> String {
+    remote.map_or_else(|| "local".to_string(), Address::key)
+}
+
+fn use_flatpak_host(
+    remote: Option<&Address>,
+    install: Option<&SunshineInstall>,
+    state: &SunshineState,
+) -> bool {
+    if let Some(addr) = remote {
+        return state
+            .host_flatpak
+            .get(&addr.key())
+            .copied()
+            .unwrap_or(false);
+    }
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    // Live server observation beats static filesystem heuristics when a stale
+    // `~/.config/sunshine` or dual install exists.
+    if let Some(&observed) = state.host_flatpak.get("local") {
+        return observed;
+    }
+    install.is_some_and(|i| i.flatpak)
 }
 
 /// The Sunshine side of the backend.
@@ -249,6 +296,7 @@ impl Backend {
         let login = self.sunshine_login().await.ok().flatten();
         let state = read_state().await;
         let key = remote.as_ref().map(Address::key);
+        let host_flatpak = use_flatpak_host(remote.as_ref(), install.as_ref(), &state);
         SunshineStatus {
             pinned: key.as_ref().and_then(|k| state.pins.get(k).cloned()),
             changed_certificate: state
@@ -268,6 +316,7 @@ impl Backend {
                 .sunshine
                 .syncing
                 .load(std::sync::atomic::Ordering::Relaxed),
+            host_flatpak,
         }
     }
 
@@ -335,17 +384,22 @@ impl Backend {
     }
 
     /// What Irori wants in Sunshine now. Blocking.
-    fn sunshine_wanted(&self) -> Vec<Wanted> {
+    fn sunshine_wanted(&self, state: &SunshineState) -> Vec<Wanted> {
         let prefs = self.settings.app().sunshine.clone();
-        let remote = is_remote(&prefs);
-        let Some(launcher) = launcher(remote) else {
+        let remote = remote::parse_address(&prefs.address)
+            .ok()
+            .flatten()
+            .filter(|a| !a.is_loopback());
+        let install = remote.is_none().then(detect::detect).flatten();
+        let flatpak_host = use_flatpak_host(remote.as_ref(), install.as_ref(), state);
+        let Some(launcher) = launcher(remote.is_some()) else {
             return Vec::new();
         };
         let library = self.library();
         let user = self.userdata.snapshot();
         let big_picture = prefs
             .big_picture
-            .then(|| command_line(&launcher, &["--big-picture", "--wait"]))
+            .then(|| command_line(&launcher, &["--big-picture", "--wait"], flatpak_host))
             .flatten();
         plan::wanted(
             &library.games,
@@ -359,7 +413,7 @@ impl Backend {
                     return None;
                 }
                 let target = format!("{}/{}", id.runner.id(), id.app_name);
-                command_line(&launcher, &["--launch", &target, "--wait"])
+                command_line(&launcher, &["--launch", &target, "--wait"], flatpak_host)
             },
         )
     }
@@ -367,8 +421,9 @@ impl Backend {
     /// [`Self::sunshine_wanted`] off the async workers: it reads each game's
     /// settings file the first time.
     async fn sunshine_wanted_now(&self) -> Vec<Wanted> {
+        let state = read_state().await;
         let b = self.clone();
-        irori_core::task::spawn_blocking(move || b.sunshine_wanted())
+        irori_core::task::spawn_blocking(move || b.sunshine_wanted(&state))
             .await
             .unwrap_or_default()
     }
@@ -506,16 +561,21 @@ impl Backend {
             *self.sunshine.session.lock() = client.session();
             let program =
                 program(remote.is_some()).context("Irori couldn't find its own program")?;
-            let report = sync(&client, &wanted, &program, &mut state).await?;
-            anyhow::Ok(SunshineReport {
-                host: Some(client.host()),
-                ..report
-            })
+            let host_key = target_key(remote.as_ref());
+            let (report, applied_wanted) =
+                sync_for_target(&client, &wanted, &program, &host_key, &mut state).await?;
+            anyhow::Ok((
+                SunshineReport {
+                    host: Some(client.host()),
+                    ..report
+                },
+                applied_wanted,
+            ))
         }
         .await;
         let report = match result {
-            Ok(report) => {
-                state.synced = wanted;
+            Ok((report, applied_wanted)) => {
+                state.synced = applied_wanted;
                 report
             }
             Err(e) => SunshineReport {
@@ -552,6 +612,7 @@ fn port(prefs: &irori_core::SunshinePrefs, install: Option<&SunshineInstall>) ->
 }
 
 /// Sunshine runs on another computer.
+#[cfg(test)]
 fn is_remote(prefs: &irori_core::SunshinePrefs) -> bool {
     remote::parse_address(&prefs.address).is_ok_and(|a| a.is_some_and(|a| !a.is_loopback()))
 }
@@ -560,137 +621,6 @@ async fn read_state() -> SunshineState {
     irori_core::task::spawn_blocking(|| json_store::read_or_default::<SunshineState>(&state_file()))
         .await
         .unwrap_or_default()
-}
-
-/// Apply what `wanted` asks of Sunshine through `client`, one step at a
-/// time against a fresh list. A step that fails is reported and the rest go
-/// on; only reaching Sunshine at all fails the sync.
-async fn sync(
-    client: &Client,
-    wanted: &[Wanted],
-    program: &str,
-    state: &mut SunshineState,
-) -> Result<SunshineReport> {
-    let mut report = SunshineReport::default();
-    let current = client.apps().await?;
-    let mut steps = plan::steps(&current, wanted, program);
-    // A new cover is an update too.
-    for w in wanted {
-        let listed = steps.iter().any(|s| match s {
-            Step::Add(x) | Step::Update(x) => x.id == w.id,
-            Step::Remove(_) => false,
-        });
-        if !listed
-            && let Some(app) = plan::find(&current, &w.id, program)
-            && cover_wanted(app, w, state.covers.get(&w.id))
-        {
-            steps.push(Step::Update(w.clone()));
-        }
-    }
-    for step in steps {
-        let current = client.apps().await?;
-        let outcome = match &step {
-            Step::Add(w) => {
-                let image = give_cover(client, None, w, state).await;
-                client
-                    .save(plan::merged(None, w, image.as_deref()), None)
-                    .await
-            }
-            Step::Update(w) => match plan::index_of(&current, &w.id, program) {
-                Some(index) => {
-                    let app = &current[index];
-                    let image = give_cover(client, Some(app), w, state).await;
-                    client
-                        .save(
-                            plan::merged(Some(app), w, image.as_deref()),
-                            Some(Place { index, app }),
-                        )
-                        .await
-                }
-                None => Ok(()),
-            },
-            Step::Remove(mark) => match plan::index_of(&current, mark, program) {
-                Some(index) => client
-                    .delete(Place {
-                        index,
-                        app: &current[index],
-                    })
-                    .await
-                    .map(|()| {
-                        state.covers.remove(mark);
-                    }),
-                None => Ok(()),
-            },
-        };
-        match (outcome, &step) {
-            (Ok(()), Step::Add(_)) => report.added += 1,
-            (Ok(()), Step::Update(_)) => report.updated += 1,
-            (Ok(()), Step::Remove(_)) => report.removed += 1,
-            (Err(e), Step::Add(w) | Step::Update(w)) => {
-                report.failed.push(format!("{}: {e:#}", w.name));
-            }
-            (Err(e), Step::Remove(mark)) => report.failed.push(format!("{mark}: {e:#}")),
-        }
-    }
-    Ok(report)
-}
-
-/// Whether `app` should get Irori's cover for `w`: it has none, or the one
-/// Irori gave it is out of date or gone. A picture the user chose stays.
-fn cover_wanted(app: &serde_json::Value, w: &Wanted, given: Option<&CoverRecord>) -> bool {
-    let Some(url) = &w.cover else { return false };
-    let image = app
-        .get("image-path")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
-    match given {
-        _ if image.is_empty() => true,
-        Some(record) if record.path == image => &record.url != url || !Path::new(image).exists(),
-        // The user's own picture.
-        _ => false,
-    }
-}
-
-/// Give Sunshine the cover of `w` when it wants one, and say its path. A
-/// cover that can't be made leaves the application without one.
-async fn give_cover(
-    client: &Client,
-    app: Option<&serde_json::Value>,
-    w: &Wanted,
-    state: &mut SunshineState,
-) -> Option<String> {
-    let url = w.cover.clone()?;
-    let wanted = match app {
-        Some(app) => cover_wanted(app, w, state.covers.get(&w.id)),
-        None => true,
-    };
-    if !wanted {
-        return None;
-    }
-    let made = async {
-        let bytes = cover::fetch(&url).await?;
-        let png = irori_core::task::spawn_blocking(move || cover::to_cover(&bytes))
-            .await
-            .context("Could not make the cover")??;
-        client.upload_cover(&plan::cover_key(&w.id), &png).await
-    }
-    .await;
-    match made {
-        Ok(path) => {
-            state.covers.insert(
-                w.id.clone(),
-                CoverRecord {
-                    url,
-                    path: path.clone(),
-                },
-            );
-            Some(path)
-        }
-        Err(e) => {
-            tracing::info!("Sunshine cover of {}: {e:#}", w.name);
-            None
-        }
-    }
 }
 
 #[cfg(test)]
