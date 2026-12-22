@@ -388,11 +388,17 @@ impl SideloadDialog {
         let cnt = |inputs: &[&Entity<InputState>]| {
             inputs.iter().filter(|i| !text(i, cx).is_empty()).count()
         };
+        let track_active = usize::from(
+            self.track_mode != super::track::TrackMode::Auto && self.launch_link.is_none(),
+        );
         let mode = if self.platform == SideloadPlatform::Browser {
             cnt(&[&self.user_agent]) + usize::from(self.fullscreen)
+        } else if self.s.flatpak_mode {
+            cnt(&[&self.arguments, &self.env_vars, &self.working_dir]) + track_active
         } else {
             cnt(&[&self.arguments, &self.env_vars, &self.install_folder])
                 + usize::from(self.is_native() && !text(&self.command, cx).is_empty())
+                + track_active
         };
         mode + cnt(&[&self.developer, &self.release_date, &self.genres])
             + usize::from(!self.description.read(cx).value().trim().is_empty())
@@ -408,6 +414,18 @@ impl SideloadDialog {
                 (t("library.sideload.hint.ready"), true)
             };
         }
+        if self.s.flatpak_mode {
+            if self.s.flatpak.selected.is_none() {
+                return (t("library.sideload.hint.choose_flatpak"), false);
+            }
+            if text(&self.title, cx).is_empty() {
+                return (t("library.sideload.hint.enter_title"), false);
+            }
+            if let Some(err) = self.track_readiness_error(cx) {
+                return (err, false);
+            }
+            return (t("library.sideload.hint.ready"), true);
+        }
         if text(&self.title, cx).is_empty() {
             return (t("library.sideload.hint.enter_title"), false);
         }
@@ -418,11 +436,14 @@ impl SideloadDialog {
                 (t("library.sideload.hint.ready"), true)
             };
         }
-        let has_cmd = self.is_native()
-            && !text(&self.command, cx).is_empty()
-            && !text(&self.install_folder, cx).is_empty();
+        let has_cmd = self.is_native() && !text(&self.command, cx).is_empty();
         if text(&self.executable, cx).is_empty() && !has_cmd && self.launch_link.is_none() {
             return (t("library.sideload.hint.enter_executable"), false);
+        }
+        if self.launch_link.is_none()
+            && let Some(err) = self.track_readiness_error(cx)
+        {
+            return (err, false);
         }
         (t("library.sideload.hint.ready"), true)
     }
@@ -582,18 +603,33 @@ impl SideloadDialog {
                         Some(t("library.sideload.env_vars_hint")),
                         env_ctrl,
                     ));
-                if self.is_native() {
+                if self.s.flatpak_mode {
                     form = form.child(form_field(
-                        t("library.sideload.field.command"),
-                        Some(t("library.sideload.command_hint")),
-                        Input::new(&self.command),
+                        t("library.sideload.field.working_dir"),
+                        Some(t("library.sideload.working_dir_hint")),
+                        self.path_row("browse-working-dir", |t| &t.working_dir, true, window, cx),
+                    ));
+                } else {
+                    if self.is_native() {
+                        form = form.child(form_field(
+                            t("library.sideload.field.command"),
+                            Some(t("library.sideload.command_hint")),
+                            Input::new(&self.command),
+                        ));
+                    }
+                    form = form.child(form_field(
+                        t("library.sideload.field.install_folder"),
+                        Some(t("library.sideload.install_folder_hint")),
+                        self.path_row("browse-folder", |t| &t.install_folder, true, window, cx),
                     ));
                 }
-                form = form.child(form_field(
-                    t("library.sideload.field.install_folder"),
-                    Some(t("library.sideload.install_folder_hint")),
-                    self.path_row("browse-folder", |t| &t.install_folder, true, window, cx),
-                ));
+                if self.launch_link.is_none() {
+                    form = form.child(form_field(
+                        t("library.sideload.field.track"),
+                        None,
+                        self.render_track_control(window, cx),
+                    ));
+                }
             }
             let half = |lbl, inp: &Entity<InputState>| {
                 field_block(lbl, None, Input::new(inp).into_any_element(), cx)

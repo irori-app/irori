@@ -28,7 +28,8 @@ use irori_core::{
     GameWatch, InstallPlatform, LaunchEnvironment, LaunchOption, LaunchPlan, LaunchRequest,
 };
 
-use crate::app::SideloadApp;
+use crate::app::{SessionTrack, SideloadApp};
+use crate::watch::SessionWatch;
 
 /// Chromium-family browsers, in order of preference.
 const CHROMIUM_BROWSERS: &[&str] = &[
@@ -324,6 +325,50 @@ pub(crate) fn wine_plan(
     })
 }
 
+/// Resolve the effective session-tracking mode for a launch, giving precedence
+/// to per-game `GameSettings` (`iroriSessionTrack*`) and falling back to a
+/// legacy `SideloadApp::track` entry when `GameSettings` is left at `Auto`.
+pub(crate) fn effective_track(
+    app_track: &SessionTrack,
+    settings: &irori_core::GameSettings,
+) -> SessionTrack {
+    match settings.session_track_mode {
+        irori_core::SessionTrackMode::Process => {
+            let query = settings.session_track_process.trim();
+            if query.chars().count() >= 3 {
+                SessionTrack::Process {
+                    query: query.to_string(),
+                }
+            } else {
+                SessionTrack::Auto
+            }
+        }
+        irori_core::SessionTrackMode::Folder => {
+            let folder = settings.session_track_folder.trim();
+            if !folder.is_empty() {
+                SessionTrack::Folder {
+                    folder: expand_home(folder),
+                }
+            } else {
+                SessionTrack::Auto
+            }
+        }
+        irori_core::SessionTrackMode::Auto => app_track.clone(),
+    }
+}
+
+/// Build an optional [`GameWatch`] for a sideloaded app's configured session
+/// tracking override.
+pub(crate) fn watch_for_track(track: &SessionTrack) -> Option<Arc<dyn GameWatch>> {
+    match track {
+        SessionTrack::Auto => None,
+        SessionTrack::Process { query } => Some(Arc::new(SessionWatch::process(query.clone()))),
+        SessionTrack::Folder { folder } => Some(Arc::new(SessionWatch::folder(
+            folder.to_string_lossy().into_owned(),
+        ))),
+    }
+}
+
 /// Launch through another launcher's link (Windows only): the shell hands
 /// `link` to the launcher and returns at once with success, so the session
 /// follows the processes running from `folder`, as the third-party
@@ -338,77 +383,10 @@ pub(crate) fn link_plan(link: &str, folder: &Path) -> Result<LaunchPlan> {
             .arg("shell32.dll,ShellExec_RunDLL")
             .arg(link),
         track_wineserver: false,
-        watch: Some(Arc::new(FolderWatch {
-            folder: folder.to_string_lossy().into_owned(),
-        })),
+        watch: Some(Arc::new(SessionWatch::folder(
+            folder.to_string_lossy().into_owned(),
+        ))),
     })
-}
-
-/// Follows a game by the processes running from its folder.
-struct FolderWatch {
-    folder: String,
-}
-
-impl FolderWatch {
-    fn processes(&self) -> Option<sysinfo::System> {
-        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new()
-            .inspect_err(|e| tracing::warn!("listing sideloaded game processes: {e}"))
-            .ok()?;
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                .with_cmd(UpdateKind::Always)
-                .with_exe(UpdateKind::Always),
-        );
-        Some(sys)
-    }
-
-    fn runs_here(&self, p: &sysinfo::Process) -> bool {
-        let cmd: Vec<String> = p
-            .cmd()
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        let exe = irori_core::process::resolve_process_exe(p.pid().as_u32(), p.exe());
-        irori_core::process::runs_from(&self.folder, exe.as_deref(), &cmd)
-    }
-}
-
-impl GameWatch for FolderWatch {
-    fn running(&self) -> bool {
-        self.processes()
-            .is_some_and(|sys| sys.processes().values().any(|p| self.runs_here(p)))
-    }
-
-    fn stop(&self, force: bool) {
-        let Some(sys) = self.processes() else {
-            return;
-        };
-        for p in sys.processes().values() {
-            if self.runs_here(p) {
-                if force {
-                    p.kill();
-                } else {
-                    // Not supported on Windows; the forced stop that follows
-                    // ends the game there.
-                    let _ = p.kill_with(sysinfo::Signal::Term);
-                }
-            }
-        }
-    }
-
-    fn live_pids(&self) -> Vec<u32> {
-        let Some(sys) = self.processes() else {
-            return Vec::new();
-        };
-        sys.processes()
-            .values()
-            .filter(|p| self.runs_here(p))
-            .map(|p| p.pid().as_u32())
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -676,6 +654,36 @@ mod tests {
             } else {
                 "xdg-open"
             })
+        );
+    }
+
+    #[test]
+    fn effective_track_prefers_game_settings_and_falls_back_to_legacy_app_track() {
+        let legacy = SessionTrack::Process {
+            query: "legacy-game".into(),
+        };
+        let mut settings = GameSettings::default();
+        assert_eq!(effective_track(&legacy, &settings), legacy);
+
+        settings.session_track_mode = irori_core::SessionTrackMode::Process;
+        settings.session_track_process = "  HytaleClient  ".into();
+        assert_eq!(
+            effective_track(&legacy, &settings),
+            SessionTrack::Process {
+                query: "HytaleClient".into(),
+            }
+        );
+
+        settings.session_track_process = "ab".into();
+        assert_eq!(effective_track(&legacy, &settings), SessionTrack::Auto);
+
+        settings.session_track_mode = irori_core::SessionTrackMode::Folder;
+        settings.session_track_folder = "/games/hytale".into();
+        assert_eq!(
+            effective_track(&legacy, &settings),
+            SessionTrack::Folder {
+                folder: PathBuf::from("/games/hytale"),
+            }
         );
     }
 }

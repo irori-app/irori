@@ -3353,5 +3353,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Робоча тека",
+  "settings.field.working_dir.tip": "Тека запуску застосунку Flatpak (--cwd). Залиште порожньою, щоб використовувати теку даних застосунку або домашню теку.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Відстеження гри",
+  "settings.field.session_track_mode.tip": "Як Irori визначає завершення гри та рахує час. Оберіть Процес або Теку, якщо застосунок відкриває інший лаунчер.",
+  "settings.option.session_track.auto": "Авто",
+  "settings.option.session_track.process": "Процес",
+  "settings.option.session_track.folder": "Тека",
+  "settings.field.session_track_process.label": "Назва процесу",
+  "settings.field.session_track_process.tip": "Підрядок у командному рядку запущеної гри (щонайменше 3 символи).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Тека гри",
+  "settings.field.session_track_folder.tip": "Тека з виконуваними файлами запущеної гри.",
+  "settings.field.session_track_folder.placeholder": "Тека з файлами гри",
+  "settings.validate.track_process_short": "Введіть щонайменше 3 символи для пошуку процесу."
 }

@@ -3353,5 +3353,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Cartella di lavoro",
+  "settings.field.working_dir.tip": "Cartella di avvio dell'app Flatpak (--cwd). Lascia vuoto per usare la cartella dati dell'app o la home.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Traccia gioco",
+  "settings.field.session_track_mode.tip": "Come Irori rileva la chiusura del gioco e registra il tempo di gioco. Usa Processo o Cartella se questa app apre un altro launcher.",
+  "settings.option.session_track.auto": "Auto",
+  "settings.option.session_track.process": "Processo",
+  "settings.option.session_track.folder": "Cartella",
+  "settings.field.session_track_process.label": "Nome processo",
+  "settings.field.session_track_process.tip": "Sottostringa confrontata con la riga di comando del gioco in esecuzione (almeno 3 caratteri).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Cartella del gioco",
+  "settings.field.session_track_folder.tip": "Cartella contenente gli eseguibili del gioco avviato.",
+  "settings.field.session_track_folder.placeholder": "Cartella con i file del gioco",
+  "settings.validate.track_process_short": "Inserisci almeno 3 caratteri per identificare un processo."
 }

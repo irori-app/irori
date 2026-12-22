@@ -21,7 +21,7 @@ use super::log::{append_log, run_script, write_log_header};
 use super::sandbox_spawn::{SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
-    launch_sandbox, launch_steam_runtime, launch_step, propagate_env_remove,
+    launch_steam_runtime, launch_step, propagate_env_remove,
 };
 
 impl Backend {
@@ -119,15 +119,8 @@ impl Backend {
             );
         }
         let mut settings = self.settings.game(id);
-        settings.sandbox = launch_sandbox(
-            id.runner,
-            Self::target_platform(&game),
-            self.settings.overrides(id).is_overridden("iroriSandbox"),
-            settings.sandbox,
-            app.store_sandbox.get(id.runner.id()).copied(),
-            app.game.sandbox,
-            sandbox_override,
-        );
+        settings.sandbox =
+            self.effective_launch_sandbox(id, &game, &settings, &app, sandbox_override);
         settings.steam_runtime = launch_steam_runtime(
             id.runner,
             self.settings.overrides(id).is_overridden("steamRuntime"),

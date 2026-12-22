@@ -12,6 +12,7 @@ pub mod crash;
 pub mod dll_override;
 pub mod events;
 pub mod exe_detect;
+pub mod flatpak;
 pub mod fs_guard;
 pub mod fs_part;
 pub mod fs_watch;

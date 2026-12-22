@@ -1095,5 +1095,6 @@
   "game.mods.plugin_one": "プラグイン #{n}",
   "game.mods.plugin_range": "プラグイン #{first}-{last}",
   "game.mods.loot_align": "リストを LOOT に合わせる",
-  "game.mods.loot_align_tip": "プラグインの順序に合わせて MOD を並べ替えます。同じファイルを持つ MOD の優先が変わります。"
+  "game.mods.loot_align_tip": "プラグインの順序に合わせて MOD を並べ替えます。同じファイルを持つ MOD の優先が変わります。",
+  "game.uninstall.flatpak_kept": "この項目を Irori からのみ削除します。Flatpak アプリとそのデータは保持されます。"
 }

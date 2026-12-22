@@ -283,6 +283,9 @@ mod offline_tests {
             fn game(&self, _: &str) -> Option<Arc<irori_core::GameInfo>> {
                 None
             }
+            fn games(&self) -> Vec<Arc<irori_core::GameInfo>> {
+                Vec::new()
+            }
             fn validate_app(&self, _: &SideloadApp) -> anyhow::Result<()> {
                 Ok(())
             }

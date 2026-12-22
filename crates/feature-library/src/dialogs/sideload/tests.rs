@@ -451,6 +451,7 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Linux,
+            false,
             store_default,
             store_default,
             false,
@@ -471,6 +472,7 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Windows,
+            false,
             explicit_off,
             store_all_on,
             false,
@@ -482,6 +484,7 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Windows,
+            false,
             explicit_off,
             store_all_on,
             true,
@@ -493,6 +496,7 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Windows,
+            false,
             explicit_off,
             store_default,
             false,
@@ -505,6 +509,7 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Linux,
+            false,
             store_default,
             store_default,
             true,
@@ -513,10 +518,11 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
         Some(None)
     );
 
-    // Browser platform does not persist a sandbox override (clears stale override on edit).
+    // Browser platform and Flatpak mode do not persist a sandbox override (clear stale override on edit).
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Browser,
+            false,
             SandboxSettings {
                 no_network: true,
                 no_home: true,
@@ -530,7 +536,22 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Browser,
+            false,
             SandboxSettings::default(),
+            store_default,
+            true,
+            true,
+        ),
+        Some(None)
+    );
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Linux,
+            true,
+            SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
             store_default,
             true,
             true,
@@ -542,6 +563,7 @@ fn sideload_sandbox_inherits_store_default_without_writing_override() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Linux,
+            false,
             explicit_off,
             store_default,
             false,
@@ -569,6 +591,7 @@ fn editing_unoverridden_sideload_game_inherits_store_sandbox_default() {
     assert_eq!(
         plan_sideload_sandbox_override(
             SideloadPlatform::Windows,
+            false,
             initial,
             store_default,
             false,
@@ -840,4 +863,124 @@ fn live_auto_match_applies_and_clear_preserves_manual_edits(cx: &mut gpui_kit::T
         super::metadata::truncate_snippet("Ação rápida no Tibia clássico", 10),
         "Ação rápid…"
     );
+}
+
+#[gpui_kit::test]
+fn flatpak_mode_autofills_title_collects_session_track_and_switches_to_command(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+
+    let _backend = crate::ui_tests::start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(900.), px(700.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, None, w, cx))
+            })
+        })
+        .unwrap();
+
+    // Enter Flatpak mode: readiness asks to pick a Flatpak first.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.enter_flatpak_mode(w, cx);
+            let (_, ready) = d.readiness_hint(cx);
+            assert!(!ready);
+            assert!(!d.shows_sandbox_card());
+            d.select_flatpak_app(
+                irori_core::flatpak::InstalledFlatpak {
+                    app_id: "org.prismlauncher.PrismLauncher".into(),
+                    name: "Prism Launcher".into(),
+                    version: "9.4".into(),
+                    origin: "flathub".into(),
+                    icon_path: Some(PathBuf::from("/tmp/prism.png")),
+                    is_game: true,
+                },
+                w,
+                cx,
+            );
+            d.track_mode = super::track::TrackMode::Process;
+            d.track_process
+                .update(cx, |s, cx| s.set_value("java".to_string(), w, cx));
+        });
+    })
+    .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        let (_, ready) = d.readiness_hint(cx);
+        assert!(ready);
+        let app = d.collect(cx);
+        assert_eq!(app.title, "Prism Launcher");
+        assert_eq!(
+            app.flatpak_id.as_deref(),
+            Some("org.prismlauncher.PrismLauncher")
+        );
+        assert!(app.executable.is_none());
+        assert!(app.install_folder.is_none());
+        assert_eq!(
+            app.track,
+            irori_ui::store_ports::sideload::SessionTrack::Process {
+                query: "java".into()
+            }
+        );
+    });
+
+    // Fallback "Use a command" exits Flatpak mode into Linux with Launch & details open.
+    cx.update_window(window, |_, w, cx| {
+        dialog.update(cx, |d, cx| {
+            d.switch_flatpak_to_command(w, cx);
+        });
+    })
+    .unwrap();
+
+    cx.read(|cx| {
+        let d = dialog.read(cx);
+        assert!(!d.s.flatpak_mode);
+        assert_eq!(d.platform, SideloadPlatform::Linux);
+        assert!(d.more);
+    });
+}
+
+#[test]
+fn flatpak_version_formatting_and_track_settings_hydration() {
+    assert_eq!(
+        super::flatpak::format_version("9.4").as_deref(),
+        Some("v9.4")
+    );
+    assert_eq!(
+        super::flatpak::format_version("v2.1.0").as_deref(),
+        Some("v2.1.0")
+    );
+    assert_eq!(super::flatpak::format_version("   "), None);
+    assert_eq!(
+        super::flatpak::working_dir_placeholder(Some("org.flatpak.Builder")).as_ref(),
+        "~/.var/app/org.flatpak.Builder"
+    );
+
+    let legacy = irori_ui::store_ports::sideload::SessionTrack::Process {
+        query: "legacy".into(),
+    };
+    let mut gs = irori_core::GameSettings {
+        working_dir: "/tmp/my-cwd".into(),
+        ..Default::default()
+    };
+    let (mode, proc_q, folder, cwd) = super::track::initial_track_and_cwd(&legacy, Some(&gs));
+    assert_eq!(mode, super::track::TrackMode::Process);
+    assert_eq!(proc_q, "legacy");
+    assert!(folder.is_empty());
+    assert_eq!(cwd, "/tmp/my-cwd");
+
+    gs.session_track_mode = irori_core::SessionTrackMode::Folder;
+    gs.session_track_folder = "/games/hytale".into();
+    let (mode, _, folder, _) = super::track::initial_track_and_cwd(&legacy, Some(&gs));
+    assert_eq!(mode, super::track::TrackMode::Folder);
+    assert_eq!(folder, "/games/hytale");
 }

@@ -1095,5 +1095,6 @@
   "game.mods.plugin_one": "Plugin nr {n}",
   "game.mods.plugin_range": "Plugins nr {first}-{last}",
   "game.mods.loot_align": "Anpassa listan efter LOOT",
-  "game.mods.loot_align_tip": "Flyttar mods efter pluginordningen. Det ändrar vilken mod som vinner vid samma fil."
+  "game.mods.loot_align_tip": "Flyttar mods efter pluginordningen. Det ändrar vilken mod som vinner vid samma fil.",
+  "game.uninstall.flatpak_kept": "Tar bara bort den här posten från Irori. Flatpak-appen och dess data behålls."
 }

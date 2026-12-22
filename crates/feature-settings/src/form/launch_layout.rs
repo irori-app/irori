@@ -35,6 +35,10 @@ fn is_handled_launch_field(spec: &FieldSpec) -> bool {
             | "panel.steamLaunchOptions"
             | "launcherArgs"
             | "targetExe"
+            | "iroriWorkingDir"
+            | "iroriSessionTrackMode"
+            | "iroriSessionTrackProcess"
+            | "iroriSessionTrackFolder"
             | "language"
             | "iroriControllerProfile"
             | "iroriScControllerProfile"
@@ -249,7 +253,15 @@ impl SettingsForm {
             && viewport_rem(window) >= TWO_COL_MIN_REM;
         let mut rows: Vec<AnyElement> = Vec::new();
 
-        for path in ["panel.steamLaunchOptions", "launcherArgs", "targetExe"] {
+        for path in [
+            "panel.steamLaunchOptions",
+            "launcherArgs",
+            "targetExe",
+            "iroriWorkingDir",
+            "iroriSessionTrackMode",
+            "iroriSessionTrackProcess",
+            "iroriSessionTrackFolder",
+        ] {
             let Some(spec) = find(path) else {
                 continue;
             };

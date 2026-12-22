@@ -3353,5 +3353,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Arbetskatalog",
+  "settings.field.working_dir.tip": "Mapp där Flatpak-appen startar (--cwd). Lämna tomt för appens datamapp eller din hemmapp.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Spåra spel",
+  "settings.field.session_track_mode.tip": "Hur Irori upptäcker när spelet avslutas och mäter speltid. Använd Process eller Mapp om appen öppnar en annan launcher.",
+  "settings.option.session_track.auto": "Auto",
+  "settings.option.session_track.process": "Process",
+  "settings.option.session_track.folder": "Mapp",
+  "settings.field.session_track_process.label": "Processnamn",
+  "settings.field.session_track_process.tip": "Delsträng som matchas mot det körande spelets kommandorad (minst 3 tecken).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Spelmapp",
+  "settings.field.session_track_folder.tip": "Mapp där det startade spelets körbara filer finns.",
+  "settings.field.session_track_folder.placeholder": "Mapp med spelets filer",
+  "settings.validate.track_process_short": "Ange minst 3 tecken för att matcha en process."
 }

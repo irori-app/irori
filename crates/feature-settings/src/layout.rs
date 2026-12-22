@@ -132,6 +132,7 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriLudusaviInterval"
             | "iroriBigPicture.sounds"
             | "iroriBigPicture.idleScreen"
+            | "iroriSessionTrackMode"
     )
 }
 
@@ -231,6 +232,12 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
         }
         "panel.quick_launch" => !bool_at(snapshot, "iroriUi.quickLaunchShortcut"),
         "panel.sunshine" => !bool_at(snapshot, "iroriSunshine.enabled"),
+        "iroriSessionTrackProcess" => {
+            get_path(snapshot, "iroriSessionTrackMode").and_then(Value::as_str) != Some("process")
+        }
+        "iroriSessionTrackFolder" => {
+            get_path(snapshot, "iroriSessionTrackMode").and_then(Value::as_str) != Some("folder")
+        }
         "panel.igdb" => !bool_at(snapshot, "iroriIgdb"),
         "iroriBigPicture.soundVolume" => {
             get_path(snapshot, "iroriBigPicture.sounds").and_then(Value::as_str) == Some("off")

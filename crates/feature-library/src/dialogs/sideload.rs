@@ -51,6 +51,7 @@ const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
 mod artwork;
 pub(crate) mod auto_match;
 mod bios;
+mod flatpak;
 mod helpers;
 mod installer;
 mod metadata;
@@ -63,16 +64,17 @@ mod sandbox;
 mod sections;
 #[cfg(test)]
 mod tests;
+mod track;
 
 #[cfg(test)]
 pub(crate) use helpers::InstallerRun;
+pub(crate) use helpers::parse_env_vars;
 use helpers::{
     ArtUrlTarget, InstallerState, PendingLinks, active_accent, apply_pending_links,
     effective_sideload_art, env_placeholder, game_overrides, path_str, platform_icon,
     platform_label, sync_saved_sideload_overrides,
 };
 pub use helpers::{SaveMode, save_mode};
-pub(crate) use helpers::{format_env_vars, parse_env_vars};
 pub(crate) use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
 pub use openers::{
     open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
@@ -82,6 +84,8 @@ pub use openers::{
 #[derive(Default)]
 struct SideloadState {
     emulated: bool,
+    flatpak_mode: bool,
+    flatpak: flatpak::FlatpakPickerState,
     rom_auto_switched: Option<SharedString>,
     bios: HashMap<String, SystemBios>,
     engine_statuses: Vec<EngineStatus>,
@@ -121,13 +125,26 @@ struct SideloadState {
 }
 
 impl SideloadState {
-    fn with_overrides(user_ov: Option<&irori_core::GameOverrides>) -> Self {
-        Self {
+    fn with_overrides(user_ov: Option<&irori_core::GameOverrides>, existing: &SideloadApp) -> Self {
+        let mut s = Self {
             pending_square: user_ov.and_then(|o| o.art_square.clone()),
             pending_wide: user_ov.and_then(|o| o.art_wide.clone()),
             pending_logo: user_ov.and_then(|o| o.art_logo.clone()),
             ..Default::default()
+        };
+        if let Some(app_id) = &existing.flatpak_id {
+            s.flatpak_mode = true;
+            s.flatpak.selected = Some(irori_core::flatpak::InstalledFlatpak {
+                app_id: app_id.clone(),
+                name: existing.title.clone(),
+                version: String::new(),
+                origin: String::new(),
+                icon_path: existing.icon_art.as_deref().map(PathBuf::from),
+                is_game: true,
+            });
+            s.flatpak.choosing = false;
         }
+        s
     }
 }
 
@@ -139,6 +156,11 @@ pub struct SideloadDialog {
     env_vars: Entity<InputState>,
     had_env_override: bool,
     command: Entity<InputState>,
+    flatpak_search: Entity<InputState>,
+    working_dir: Entity<InputState>,
+    track_mode: track::TrackMode,
+    track_process: Entity<InputState>,
+    track_folder: Entity<InputState>,
     install_folder: Entity<InputState>,
     initial_executable: Option<PathBuf>,
     initial_install_folder: Option<PathBuf>,
@@ -232,33 +254,20 @@ impl SideloadDialog {
         let given = stored.is_some() || prefill.is_some();
         let existing = stored.or(prefill).unwrap_or_default();
         let opt_path = |p: &Option<PathBuf>| p.as_deref().map(path_str).unwrap_or_default();
-        let initial_platform = if given {
+        let initial_flatpak_mode = existing.flatpak_id.is_some();
+        let initial_platform = if initial_flatpak_mode {
+            SideloadPlatform::Linux
+        } else if given {
             existing.platform
         } else {
             SideloadPlatform::default()
         };
         let b = backend(cx);
         let sandbox_default = b.settings.app().store_sandbox_for(Runner::Sideload);
-        let (initial_env, had_env_override, initial_sandbox, had_sandbox_override, user_ov) =
-            match &editing {
-                Some(name) => {
-                    let id = GameId::new(Runner::Sideload, name.as_str());
-                    let (ov, eff) = (b.settings.overrides(&id), b.settings.game(&id));
-                    let had_env = ov.is_overridden("enviromentOptions");
-                    let env = if had_env {
-                        format_env_vars(&eff.environment_options)
-                    } else {
-                        String::new()
-                    };
-                    let had_sb = ov.is_overridden("iroriSandbox");
-                    let sb =
-                        sandbox::initial_sideload_sandbox(had_sb, eff.sandbox, sandbox_default);
-                    (env, had_env, sb, had_sb, game_overrides(&b, &id))
-                }
-                None => (String::new(), false, sandbox_default, false, None),
-            };
+        let loaded =
+            track::load_edit_settings(&b, editing.as_deref(), &existing.track, sandbox_default);
         let (icov, ibg, iico) = if editing.is_some() {
-            effective_sideload_art(&existing, user_ov.as_ref())
+            effective_sideload_art(&existing, loaded.user_ov.as_ref())
         } else {
             (
                 existing.cover_art.clone(),
@@ -282,18 +291,38 @@ impl SideloadDialog {
             cx,
         );
         let arguments = inp(
-            t("library.sideload.placeholder.arguments"),
+            if initial_flatpak_mode {
+                t("library.sideload.placeholder.flatpak_args")
+            } else {
+                t("library.sideload.placeholder.arguments")
+            },
             Some(existing.launcher_args.clone()),
             cx,
         );
         let env_vars = inp(
             env_placeholder(initial_platform),
-            Some(initial_env.clone()),
+            Some(loaded.env.clone()),
             cx,
         );
         let command = inp(
             t("library.sideload.placeholder.command"),
             existing.command.clone(),
+            cx,
+        );
+        let flatpak_search = inp(t("library.sideload.flatpak.search"), None, cx);
+        let working_dir = inp(
+            flatpak::working_dir_placeholder(existing.flatpak_id.as_deref()),
+            Some(loaded.working_dir.clone()),
+            cx,
+        );
+        let track_process = inp(
+            t("library.sideload.track.process_placeholder"),
+            Some(loaded.track_process),
+            cx,
+        );
+        let track_folder = inp(
+            t("library.sideload.placeholder.install_folder"),
+            Some(loaded.track_folder),
             cx,
         );
         let init_folder_str = opt_path(&existing.install_folder);
@@ -314,7 +343,7 @@ impl SideloadDialog {
         let developer = inp(opt_ph.clone(), existing.developer.clone(), cx);
         let publisher = inp(
             opt_ph.clone(),
-            user_ov.as_ref().and_then(|o| o.publisher.clone()),
+            loaded.user_ov.as_ref().and_then(|o| o.publisher.clone()),
             cx,
         );
         let release_date = inp("2024-05-30".into(), existing.release_date.clone(), cx);
@@ -329,32 +358,30 @@ impl SideloadDialog {
         });
 
         let wine = init_wine_choice(editing.as_deref(), &existing, window, cx);
-        let more = editing.is_some()
-            && (!existing.launcher_args.is_empty()
-                || !initial_env.is_empty()
-                || existing.command.is_some()
-                || existing.install_folder.is_some()
-                || existing.custom_user_agent.is_some()
-                || existing
-                    .description
-                    .as_deref()
-                    .is_some_and(|d| !d.is_empty())
-                || existing.developer.is_some()
-                || existing.release_date.is_some()
-                || existing.genres.iter().any(|g| !g.trim().is_empty()));
+        let more = track::should_expand_more(
+            editing.is_some(),
+            &existing,
+            &loaded.env,
+            loaded.track_mode != track::TrackMode::Auto || !loaded.working_dir.is_empty(),
+        );
 
         let rom_system_select = cx.new(|cx| {
             SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
         });
-        let initial_state = SideloadState::with_overrides(user_ov.as_ref());
+        let initial_state = SideloadState::with_overrides(loaded.user_ov.as_ref(), &existing);
         let mut this = Self {
             editing,
             title,
             executable,
             arguments,
             env_vars,
-            had_env_override,
+            had_env_override: loaded.had_env,
             command,
+            flatpak_search,
+            working_dir,
+            track_mode: loaded.track_mode,
+            track_process,
+            track_folder,
             install_folder,
             initial_executable: existing.executable,
             initial_install_folder: existing.install_folder,
@@ -371,7 +398,7 @@ impl SideloadDialog {
             genres,
             series,
             themes,
-            existing_game_modes: user_ov.and_then(|o| o.game_modes),
+            existing_game_modes: loaded.user_ov.and_then(|o| o.game_modes),
             platform: initial_platform,
             rom_system_select,
             fullscreen: existing.launch_fullscreen,
@@ -380,9 +407,9 @@ impl SideloadDialog {
             error: None,
             wine,
             created_prefix: None,
-            sandbox: initial_sandbox,
+            sandbox: loaded.sandbox,
             sandbox_default,
-            had_sandbox_override,
+            had_sandbox_override: loaded.had_sandbox,
             compat_expanded: false,
             more,
             find_online_flash: None,
@@ -417,6 +444,7 @@ impl SideloadDialog {
             (&self.title, true),
             (&self.url, false),
             (&self.env_vars, false),
+            (&self.working_dir, false),
         ] {
             subs.push(
                 cx.subscribe_in(state, window, move |this, _, ev, w, cx| match ev {
@@ -453,6 +481,9 @@ impl SideloadDialog {
             &self.icon,
             &self.arguments,
             &self.command,
+            &self.flatpak_search,
+            &self.track_process,
+            &self.track_folder,
             &self.install_folder,
             &self.user_agent,
             &self.developer,
@@ -532,17 +563,39 @@ impl SideloadDialog {
 
     pub(crate) fn collect(&self, cx: &App) -> SideloadApp {
         let path = |input: &Entity<InputState>| optional_text(input, cx).map(PathBuf::from);
+        let flatpak_id = self
+            .s
+            .flatpak_mode
+            .then(|| self.s.flatpak.selected.as_ref().map(|a| a.app_id.clone()))
+            .flatten();
+        let track = if self.platform == SideloadPlatform::Browser || self.launch_link.is_some() {
+            irori_ui::store_ports::sideload::SessionTrack::Auto
+        } else {
+            self.collect_track(cx)
+        };
         SideloadApp {
             title: text(&self.title, cx),
-            executable: path(&self.executable),
-            platform: self.platform,
+            executable: if self.s.flatpak_mode {
+                None
+            } else {
+                path(&self.executable)
+            },
+            platform: if self.s.flatpak_mode {
+                SideloadPlatform::Linux
+            } else {
+                self.platform
+            },
             browser_url: optional_text(&self.url, cx),
             custom_user_agent: optional_text(&self.user_agent, cx),
             launch_fullscreen: self.fullscreen,
             cover_art: optional_text(&self.cover, cx),
             background_art: optional_text(&self.background, cx),
             icon_art: optional_text(&self.icon, cx),
-            install_folder: path(&self.install_folder),
+            install_folder: if self.s.flatpak_mode {
+                None
+            } else {
+                path(&self.install_folder)
+            },
             launcher_args: text(&self.arguments, cx),
             description: Some(self.description.read(cx).value().to_string()),
             developer: optional_text(&self.developer, cx),
@@ -551,11 +604,20 @@ impl SideloadDialog {
                 .split(',')
                 .map(str::to_string)
                 .collect(),
-            launch_link: self.launch_link.clone(),
-            command: self
-                .is_native()
-                .then(|| optional_text(&self.command, cx))
-                .flatten(),
+            launch_link: if self.s.flatpak_mode {
+                None
+            } else {
+                self.launch_link.clone()
+            },
+            command: if self.s.flatpak_mode {
+                None
+            } else {
+                self.is_native()
+                    .then(|| optional_text(&self.command, cx))
+                    .flatten()
+            },
+            flatpak_id,
+            track,
         }
     }
 
@@ -565,6 +627,9 @@ impl SideloadDialog {
         }
         if self.s.emulated {
             return self.add_as_rom(window, cx);
+        }
+        if self.s.flatpak_mode && self.s.flatpak.selected.is_none() {
+            return self.set_error(t("library.sideload.hint.choose_flatpak"), cx);
         }
         let app = self.collect(cx);
         let Some(store) = crate::sideload_store(cx) else {
@@ -598,17 +663,24 @@ impl SideloadDialog {
             ),
             self.wine_setup(cx),
         );
-        let (had_env, sb, had_sb, platform, replaces) = (
+        let (had_env, sb, had_sb, platform, flatpak_mode, replaces) = (
             self.had_env_override,
             self.sandbox,
             self.had_sandbox_override,
             self.platform,
+            self.s.flatpak_mode,
             self.s.replaces.clone(),
         );
+        let saved_track = app.track.clone();
+        let saved_working_dir = flatpak_mode
+            .then(|| optional_text(&self.working_dir, cx))
+            .flatten();
         (self.s.saving, self.error) = (true, None);
         cx.notify();
 
         let task = irori_ui::run(cx, async move {
+            let mut app = app;
+            app.track = irori_ui::store_ports::sideload::SessionTrack::Auto;
             let added = matches!(mode, SaveMode::Add | SaveMode::Finish(_));
             let id = match mode {
                 SaveMode::Edit(name) | SaveMode::Finish(name) => {
@@ -628,9 +700,16 @@ impl SideloadDialog {
             } else if had_env {
                 b.settings.set_game_value(&id, "enviromentOptions", None);
             }
+            track::apply_track_and_cwd_settings(
+                &b,
+                &id,
+                &saved_track,
+                saved_working_dir.as_deref(),
+            );
             let store_default = b.settings.app().store_sandbox_for(Runner::Sideload);
             if let Some(plan) = sandbox::plan_sideload_sandbox_override(
                 platform,
+                flatpak_mode,
                 sb,
                 store_default,
                 had_sb,

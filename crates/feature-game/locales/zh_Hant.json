@@ -1095,5 +1095,6 @@
   "game.mods.plugin_one": "外掛 #{n}",
   "game.mods.plugin_range": "外掛 #{first}-{last}",
   "game.mods.loot_align": "依 LOOT 調整清單",
-  "game.mods.loot_align_tip": "依外掛順序移動模組。這會改變兩個模組含相同檔案時由哪個生效。"
+  "game.mods.loot_align_tip": "依外掛順序移動模組。這會改變兩個模組含相同檔案時由哪個生效。",
+  "game.uninstall.flatpak_kept": "僅從 Irori 中移除此項目。Flatpak 應用程式及其資料會保留。"
 }

@@ -3353,5 +3353,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "作業フォルダ",
+  "settings.field.working_dir.tip": "Flatpak アプリを起動するフォルダ (--cwd)。空にするとアプリのデータフォルダまたはホームフォルダを使います。",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "ゲームの追跡",
+  "settings.field.session_track_mode.tip": "ゲームの終了検知とプレイ時間計測の方法。別のランチャーを開く場合はプロセスまたはフォルダを選びます。",
+  "settings.option.session_track.auto": "自動",
+  "settings.option.session_track.process": "プロセス",
+  "settings.option.session_track.folder": "フォルダ",
+  "settings.field.session_track_process.label": "プロセス名",
+  "settings.field.session_track_process.tip": "実行中ゲームのコマンドラインに一致させる文字列 (3 文字以上)。",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "ゲームフォルダ",
+  "settings.field.session_track_folder.tip": "起動するゲームの実行ファイルがあるフォルダ。",
+  "settings.field.session_track_folder.placeholder": "ゲームファイルを含むフォルダ",
+  "settings.validate.track_process_short": "プロセスを照合するには 3 文字以上入力してください。"
 }

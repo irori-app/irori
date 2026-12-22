@@ -519,6 +519,7 @@ pub async fn follow_with_start<C: WaitableChild>(
     let mut seen = false;
     let mut game_started = false;
     let mut launcher: Option<Option<ExitStatus>> = None;
+    let mut launcher_exited_at: Option<Instant> = None;
     loop {
         if seen
             && game_started
@@ -532,10 +533,14 @@ pub async fn follow_with_start<C: WaitableChild>(
                 && let Some(status) = child.try_wait_exit()
             {
                 launcher = Some(status);
+                launcher_exited_at = Some(Instant::now());
             }
             if !waited {
                 tokio::select! {
-                    status = child.wait_exit(), if launcher.is_none() => launcher = Some(status),
+                    status = child.wait_exit(), if launcher.is_none() => {
+                        launcher = Some(status);
+                        launcher_exited_at = Some(Instant::now());
+                    }
                     _ = tokio::time::sleep(POLL) => {}
                 }
             }
@@ -551,13 +556,19 @@ pub async fn follow_with_start<C: WaitableChild>(
                                 started: false,
                             };
                         }
-                        status = child.wait_exit(), if launcher.is_none() => launcher = Some(status),
+                        status = child.wait_exit(), if launcher.is_none() => {
+                            launcher = Some(status);
+                            launcher_exited_at = Some(Instant::now());
+                        }
                         _ = tokio::time::sleep(poll) => {}
                     }
                 }
                 _ => {
                     tokio::select! {
-                        status = child.wait_exit(), if launcher.is_none() => launcher = Some(status),
+                        status = child.wait_exit(), if launcher.is_none() => {
+                            launcher = Some(status);
+                            launcher_exited_at = Some(Instant::now());
+                        }
                         _ = tokio::time::sleep(poll) => {}
                     }
                 }
@@ -599,192 +610,26 @@ pub async fn follow_with_start<C: WaitableChild>(
                 started: game_started,
             };
         }
-        if let Some(status) = launcher
-            && started.elapsed() >= POLL * 2
-        {
+        if let (Some(status), Some(exited_at)) = (launcher, launcher_exited_at) {
+            let lived_as_interactive_launcher = exited_at.duration_since(started) >= POLL * 2;
+            let after_exit = exited_at.elapsed();
             // The launcher closed without starting the game: let the
-            // failed-start checks judge its exit.
-            if started.elapsed() >= START_GRACE || status.is_some_and(|s| !s.success()) {
+            // failed-start checks judge its exit. Interactive launchers that
+            // stayed open and then closed cleanly do not wait out the full
+            // START_GRACE window.
+            if after_exit >= START_GRACE
+                || (after_exit >= POLL * 2
+                    && (lived_as_interactive_launcher || status.is_some_and(|s| !s.success())))
+            {
                 return FollowOutcome {
                     exit: status,
                     started: false,
                 };
             }
         }
-        if started.elapsed() >= START_GRACE {
-            return FollowOutcome {
-                exit: launcher.flatten(),
-                started: false,
-            };
-        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    use super::{Proc, descendants, follow_with_start};
-
-    #[tokio::test]
-    async fn follow_with_start_defers_callback_until_started_probe_is_true() {
-        let mut child = tokio::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
-            .args(if cfg!(windows) {
-                &["/d", "/c", "exit 0"][..]
-            } else {
-                &[][..]
-            })
-            .spawn()
-            .unwrap();
-        let calls = Arc::new(AtomicUsize::new(0));
-        let started_flag = Arc::new(AtomicBool::new(false));
-        let callback_fired = Arc::new(AtomicBool::new(false));
-
-        // Probe 1: preparing (running=true, started=false);
-        // Probe 2: game live (running=true, started=true);
-        // Probe 3: game exited (running=false).
-        let c = calls.clone();
-        let s = started_flag.clone();
-        let probe: super::Probe = Arc::new(move || match c.fetch_add(1, Ordering::SeqCst) {
-            0 => true,
-            1 => {
-                s.store(true, Ordering::SeqCst);
-                true
-            }
-            _ => false,
-        });
-        let s2 = started_flag.clone();
-        let started_probe: super::Probe = Arc::new(move || s2.load(Ordering::SeqCst));
-        let cb_flag = callback_fired.clone();
-        let outcome = follow_with_start(
-            &mut child,
-            probe,
-            Some(started_probe),
-            None,
-            None,
-            Some(Box::new(move || {
-                cb_flag.store(true, Ordering::SeqCst);
-            })),
-        )
-        .await;
-        assert!(outcome.started);
-        assert!(callback_fired.load(Ordering::SeqCst));
-    }
-
-    #[tokio::test]
-    async fn follow_with_start_stops_immediately_when_cancelled_before_start() {
-        let mut child = tokio::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
-            .args(if cfg!(windows) {
-                &["/d", "/c", "exit 0"][..]
-            } else {
-                &[][..]
-            })
-            .spawn()
-            .unwrap();
-        let cancel = irori_core::process::CancellationToken::new();
-        cancel.cancel();
-        let callback_fired = Arc::new(AtomicBool::new(false));
-        let cb_flag = callback_fired.clone();
-        let probe: super::Probe = Arc::new(|| false);
-        let outcome = follow_with_start(
-            &mut child,
-            probe,
-            None,
-            None,
-            Some(cancel),
-            Some(Box::new(move || {
-                cb_flag.store(true, Ordering::SeqCst);
-            })),
-        )
-        .await;
-        assert!(!outcome.started);
-        assert!(!callback_fired.load(Ordering::SeqCst));
-    }
-
-    #[tokio::test]
-    async fn follow_with_start_supports_oneshot_waitable_child() {
-        use super::{ExitStatus, WaitableChild};
-        struct OneshotChild {
-            rx: Option<tokio::sync::oneshot::Receiver<Option<ExitStatus>>>,
-            cached: Option<Option<ExitStatus>>,
-        }
-        impl WaitableChild for OneshotChild {
-            fn try_wait_exit(&mut self) -> Option<Option<ExitStatus>> {
-                if let Some(s) = self.cached {
-                    return Some(s);
-                }
-                let rx = self.rx.as_mut()?;
-                match rx.try_recv() {
-                    Ok(s) => {
-                        self.rx = None;
-                        self.cached = Some(s);
-                        Some(s)
-                    }
-                    Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                        self.rx = None;
-                        self.cached = Some(None);
-                        Some(None)
-                    }
-                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => None,
-                }
-            }
-            async fn wait_exit(&mut self) -> Option<ExitStatus> {
-                if let Some(s) = self.cached {
-                    return s;
-                }
-                let rx = self.rx.as_mut()?;
-                let s = rx.await.ok().flatten();
-                self.rx = None;
-                self.cached = Some(s);
-                s
-            }
-        }
-
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let mut child = OneshotChild {
-            rx: Some(rx),
-            cached: None,
-        };
-        let _ = tx.send(None);
-        let calls = Arc::new(AtomicUsize::new(0));
-        let c = calls.clone();
-        let probe: super::Probe = Arc::new(move || c.fetch_add(1, Ordering::SeqCst) == 0);
-        let outcome = follow_with_start(&mut child, probe, None, None, None, None).await;
-        assert!(outcome.started);
-    }
-
-    fn proc(pid: u32, parent: u32, start: u64) -> Proc {
-        Proc {
-            pid,
-            parent: Some(parent),
-            start,
-        }
-    }
-
-    #[test]
-    fn descendants_follow_a_chain_through_steps_that_exited() {
-        // Launcher 10 started loader 11, which started the game 12; the game
-        // later starts a helper 13, after the loader has exited.
-        let mut known = HashMap::from([(10, None)]);
-        let first = [proc(11, 10, 100), proc(500, 1, 50), proc(12, 11, 101)];
-        assert_eq!(descendants(&first, &mut known, 99), [11, 12]);
-        let later = [proc(12, 11, 101), proc(13, 12, 102), proc(500, 1, 50)];
-        assert_eq!(descendants(&later, &mut known, 99), [12, 13]);
-        assert!(descendants(&[proc(500, 1, 50)], &mut known, 99).is_empty());
-    }
-
-    #[test]
-    fn descendants_leave_out_reused_pids_and_older_processes() {
-        let mut known = HashMap::from([(10, None)]);
-        // 20 names the launcher as parent but started before it: its real
-        // parent's pid was reused by the launcher.
-        let table = [proc(20, 10, 90), proc(21, 10, 100)];
-        assert_eq!(descendants(&table, &mut known, 99), [21]);
-        // 21 exited and another program got its pid.
-        assert!(descendants(&[proc(21, 1, 300)], &mut known, 99).is_empty());
-        // The launcher's own pid, reused, isn't the game.
-        assert!(descendants(&[proc(10, 1, 400)], &mut known, 99).is_empty());
-    }
-}
+#[path = "follow_tests.rs"]
+mod tests;

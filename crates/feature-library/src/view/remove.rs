@@ -100,7 +100,9 @@ pub(crate) async fn remove_games(
     for game in games {
         let args = RemoveArgs {
             remove_prefix: false,
-            delete_files: delete_files && game.runner() == Runner::Sideload,
+            delete_files: delete_files
+                && game.runner() == Runner::Sideload
+                && game.flatpak_app_id.is_none(),
             remove_settings: false,
             remove_user_data: false,
         };

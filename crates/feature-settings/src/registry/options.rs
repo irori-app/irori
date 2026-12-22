@@ -18,6 +18,13 @@ pub(super) const LANGUAGES: [ChoiceOption; UI_LANGUAGES.len()] = {
     out
 };
 
+/// `iroriSessionTrackMode`: how Irori detects when a sideloaded game exits.
+pub(super) const SESSION_TRACK_MODE: &[ChoiceOption] = &[
+    str_opt("auto", "settings.option.session_track.auto"),
+    str_opt("process", "settings.option.session_track.process"),
+    str_opt("folder", "settings.option.session_track.folder"),
+];
+
 /// `iroriGogLaunchMode`: Windows GOG launch mode (direct vs GOG Galaxy handoff).
 pub(super) const GOG_LAUNCH_MODE: &[ChoiceOption] = &[
     str_opt("auto", "settings.option.gog_launch_mode.auto"),

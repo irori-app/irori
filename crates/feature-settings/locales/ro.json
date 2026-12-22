@@ -3353,5 +3353,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Director de lucru",
+  "settings.field.working_dir.tip": "Folderul în care pornește aplicația Flatpak (--cwd). Lasă gol pentru folderul de date al aplicației sau folderul personal.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Urmărește jocul",
+  "settings.field.session_track_mode.tip": "Cum detectează Irori când se închide jocul și măsoară timpul jucat. Folosește Proces sau Folder dacă aplicația deschide alt launcher.",
+  "settings.option.session_track.auto": "Automat",
+  "settings.option.session_track.process": "Proces",
+  "settings.option.session_track.folder": "Folder",
+  "settings.field.session_track_process.label": "Nume proces",
+  "settings.field.session_track_process.tip": "Text căutat în linia de comandă a jocului care rulează (cel puțin 3 caractere).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Folderul jocului",
+  "settings.field.session_track_folder.tip": "Folderul în care se află executabilele jocului pornit.",
+  "settings.field.session_track_folder.placeholder": "Folderul cu fișierele jocului",
+  "settings.validate.track_process_short": "Introdu cel puțin 3 caractere pentru a potrivi un proces."
 }

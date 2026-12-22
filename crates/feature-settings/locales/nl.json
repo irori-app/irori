@@ -3353,5 +3353,20 @@
   "settings.overlay.trigger_desc_select_start": "Press {select} + {start} while playing to open the live in-game overlay drawer or switch to Big Picture.",
   "settings.overlay.trigger_desc_steam_mode": "Steam Game Mode reserves {guide}. Use {select} + {start} while playing.",
   "settings.overlay.trigger_option_guide": "{guide} (short press)",
-  "settings.overlay.trigger_option_select_start": "{select} + {start}"
+  "settings.overlay.trigger_option_select_start": "{select} + {start}",
+  "settings.field.working_dir.label": "Werkmap",
+  "settings.field.working_dir.tip": "Map waarin de Flatpak-app start (--cwd). Laat leeg voor de app-datamap of je persoonlijke map.",
+  "settings.field.working_dir.placeholder": "~/.var/app/<app-id>",
+  "settings.field.session_track_mode.label": "Game volgen",
+  "settings.field.session_track_mode.tip": "Hoe Irori detecteert wanneer de game sluit en speeltijd bijhoudt. Gebruik Proces of Map als deze app een andere launcher opent.",
+  "settings.option.session_track.auto": "Automatisch",
+  "settings.option.session_track.process": "Proces",
+  "settings.option.session_track.folder": "Map",
+  "settings.field.session_track_process.label": "Procesnaam",
+  "settings.field.session_track_process.tip": "Tekst die overeenkomt met de opdrachtregel van de draaiende game (minimaal 3 tekens).",
+  "settings.field.session_track_process.placeholder": "java, Minecraft, HytaleClient...",
+  "settings.field.session_track_folder.label": "Gamemap",
+  "settings.field.session_track_folder.tip": "Map waarin de uitvoerbare bestanden van de gestarte game staan.",
+  "settings.field.session_track_folder.placeholder": "Map met de gamebestanden",
+  "settings.validate.track_process_short": "Voer minimaal 3 tekens in om een proces te herkennen."
 }
