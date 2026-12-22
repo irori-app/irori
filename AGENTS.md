@@ -99,7 +99,7 @@ Always-on rules:
 | Offline tests | `xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci` (omit `xvfb-run -a` outside headless Linux; plain `cargo test` shares one `Paths` root across tests) |
 | Local binaries | `cargo build --locked --profile quick -p irori -p irori-sign-in` |
 | Supply chain and deps | `cargo deny check` and `cargo machete` |
-| Nix flake | `nix build .#checks.x86_64-linux.irori-unwrapped` (sandboxed tests) when changing `flake.nix`, `nix/`, Cargo manifests, packaging inputs, external programs, or system libraries |
+| Nix flake | `nix build .#default` and `nix build .#checks.x86_64-linux.irori-unwrapped` (sandboxed tests) when changing `flake.nix`, `nix/`, Cargo manifests, packaging inputs, external programs, or system libraries |
 | Packaging tests | `python3 -m unittest discover -s packaging -p "test_*.py"` |
 | Guardrail tests | `python3 -m unittest discover -s .github/scripts -p "test_*.py"` |
 | Docs, routes, and skills | `python3 .github/scripts/check_agent_docs.py` |

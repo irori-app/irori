@@ -58,7 +58,15 @@
       checks = forAllSystems (
         { pkgs, irori-unwrapped, ... }:
         lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          irori-unwrapped = irori-unwrapped.overrideAttrs { doCheck = true; };
+          # Tests only: packages.irori-unwrapped is the release build
+          irori-unwrapped = irori-unwrapped.overrideAttrs {
+            pname = "irori-unwrapped-tests";
+            doCheck = true;
+            dontCargoBuild = true;
+            installPhase = "touch $out";
+            dontFixup = true;
+            doInstallCheck = false;
+          };
         }
       );
 
