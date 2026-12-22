@@ -179,6 +179,7 @@ fn new_device_id() -> String {
 /// What other devices call this one when the user hasn't named it.
 pub fn default_device_name() -> String {
     sysinfo::System::host_name()
+        .ok()
         .filter(|n| !n.trim().is_empty())
         .unwrap_or_else(|| "Irori".into())
 }

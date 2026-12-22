@@ -630,8 +630,9 @@ pub(crate) fn resolve(path: &Path) -> PathBuf {
 
 fn read_drives() -> Vec<Drive> {
     sysinfo::Disks::new_with_refreshed_list()
-        .list()
-        .iter()
+        .inspect_err(|e| tracing::warn!("listing storage drives: {e}"))
+        .into_iter()
+        .flat_map(Vec::from)
         .map(|d| Drive {
             name: d.name().to_string_lossy().into_owned(),
             mount: d.mount_point().to_path_buf(),

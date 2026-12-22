@@ -40,7 +40,7 @@ struct FolderWatcher {
     #[cfg(target_os = "linux")]
     linux: Mutex<LinuxFolderState>,
     #[cfg(not(target_os = "linux"))]
-    sys: Mutex<sysinfo::System>,
+    sys: Mutex<Option<sysinfo::System>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -71,7 +71,7 @@ impl FolderWatcher {
             #[cfg(target_os = "linux")]
             linux: Mutex::new(LinuxFolderState::default()),
             #[cfg(not(target_os = "linux"))]
-            sys: Mutex::new(sysinfo::System::new()),
+            sys: Mutex::new(None),
         })
     }
 
@@ -108,7 +108,17 @@ impl FolderWatcher {
     #[cfg(not(target_os = "linux"))]
     fn is_running(&self) -> bool {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-        let mut sys = self.sys.lock();
+        let mut guard = self.sys.lock();
+        let sys = match guard.as_mut() {
+            Some(sys) => sys,
+            None => match sysinfo::System::new() {
+                Ok(sys) => guard.insert(sys),
+                Err(e) => {
+                    tracing::warn!("initializing process watcher: {e}");
+                    return false;
+                }
+            },
+        };
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -227,7 +237,7 @@ pub struct Handoff {
     known: Mutex<HashMap<u32, Option<u64>>>,
     /// Reused across polls so each check avoids rebuilding the process table.
     #[cfg(windows)]
-    sys: Mutex<sysinfo::System>,
+    sys: Mutex<Option<sysinfo::System>>,
 }
 
 impl Handoff {
@@ -250,7 +260,7 @@ impl Handoff {
             #[cfg(windows)]
             known: Mutex::new([(pid, None)].into()),
             #[cfg(windows)]
-            sys: Mutex::new(sysinfo::System::new()),
+            sys: Mutex::new(None),
         })
     }
 
@@ -274,7 +284,17 @@ impl Handoff {
     #[cfg(windows)]
     pub fn pids(&self) -> Vec<u32> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
-        let mut sys = self.sys.lock();
+        let mut guard = self.sys.lock();
+        let sys = match guard.as_mut() {
+            Some(sys) => sys,
+            None => match sysinfo::System::new() {
+                Ok(sys) => guard.insert(sys),
+                Err(e) => {
+                    tracing::warn!("initializing handoff process watcher: {e}");
+                    return Vec::new();
+                }
+            },
+        };
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,

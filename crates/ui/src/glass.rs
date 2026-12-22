@@ -109,6 +109,7 @@ fn detect_backdrop() -> Option<Backdrop> {
         return None;
     }
     let build = sysinfo::System::kernel_version()
+        .ok()
         .and_then(|v| v.trim().parse::<u32>().ok())
         .unwrap_or(0);
     if build >= 22621 {

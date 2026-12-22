@@ -696,7 +696,11 @@ impl Backend {
 /// found. Blocking.
 fn signal_recorder(dir: &Path, signal: sysinfo::Signal) -> bool {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut sys = System::new();
+    let Ok(mut sys) =
+        System::new().inspect_err(|e| tracing::warn!("listing processes to signal recorder: {e}"))
+    else {
+        return false;
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,

@@ -27,7 +27,7 @@ use super::hardware_windows::{
 
 /// Live sensor collector owned by the RTSS telemetry thread while a game runs.
 pub struct WindowsTelemetryCollector {
-    sys: sysinfo::System,
+    sys: Option<sysinfo::System>,
     env: WindowsHudEnv,
     #[cfg(target_os = "windows")]
     nvml: Option<NvmlHandle>,
@@ -38,9 +38,13 @@ pub struct WindowsTelemetryCollector {
 
 impl WindowsTelemetryCollector {
     pub fn new(env: WindowsHudEnv) -> Self {
-        let mut sys = sysinfo::System::new();
-        sys.refresh_cpu_usage();
-        sys.refresh_memory();
+        let mut sys = sysinfo::System::new()
+            .inspect_err(|e| tracing::warn!("initializing RTSS telemetry system monitor: {e}"))
+            .ok();
+        if let Some(sys) = sys.as_mut() {
+            sys.refresh_cpu_usage();
+            sys.refresh_memory();
+        }
         Self {
             sys,
             env,
@@ -59,9 +63,6 @@ impl WindowsTelemetryCollector {
         gpu_selection: &GpuSelection,
         sample: &mut RtssTelemetrySample,
     ) {
-        self.sys.refresh_cpu_usage();
-        self.sys.refresh_memory();
-
         sample.gpu_label = default_gpu_short_label(gpu_selection, &self.env.gpus);
         sample.gpu_vendor = default_gpu_vendor(gpu_selection, &self.env.gpus);
         sample.cpu_label = self.env.cpu_label.clone();
@@ -70,29 +71,33 @@ impl WindowsTelemetryCollector {
         sample.hdr_active = detect_hdr_active();
 
         // CPU & RAM
-        sample.cpu_load_pct = Some(self.sys.global_cpu_usage());
-        sample.core_loads_pct = self
-            .sys
-            .cpus()
-            .iter()
-            .map(|c| c.cpu_usage().clamp(0.0, 100.0).round() as u8)
-            .collect();
-        let avg_mhz = {
-            let cpus = self.sys.cpus();
-            if cpus.is_empty() {
-                None
-            } else {
-                let sum: u64 = cpus.iter().map(|c| c.frequency()).sum();
-                let m = (sum / cpus.len() as u64) as u32;
-                (m > 0).then_some(m)
+        if let Some(sys) = self.sys.as_mut() {
+            sys.refresh_cpu_usage();
+            sys.refresh_memory();
+
+            sample.cpu_load_pct = Some(sys.global_cpu_usage());
+            sample.core_loads_pct = sys
+                .cpus()
+                .iter()
+                .map(|c| c.usage().clamp(0.0, 100.0).round() as u8)
+                .collect();
+            let avg_mhz = {
+                let cpus = sys.cpus();
+                if cpus.is_empty() {
+                    None
+                } else {
+                    let sum: u64 = cpus.iter().map(|c| c.frequency()).sum();
+                    let m = (sum / cpus.len() as u64) as u32;
+                    (m > 0).then_some(m)
+                }
+            };
+            sample.cpu_clock_mhz = avg_mhz;
+            let used_bytes = sys.used_memory();
+            let total_bytes = sys.total_memory();
+            if total_bytes > 0 {
+                sample.ram_used_gb = Some(used_bytes as f32 / (1024.0 * 1024.0 * 1024.0));
+                sample.ram_total_gb = Some(total_bytes as f32 / (1024.0 * 1024.0 * 1024.0));
             }
-        };
-        sample.cpu_clock_mhz = avg_mhz;
-        let used_bytes = self.sys.used_memory();
-        let total_bytes = self.sys.total_memory();
-        if total_bytes > 0 {
-            sample.ram_used_gb = Some(used_bytes as f32 / (1024.0 * 1024.0 * 1024.0));
-            sample.ram_total_gb = Some(total_bytes as f32 / (1024.0 * 1024.0 * 1024.0));
         }
 
         // Vendor GPU sensors + DXGI VRAM fallback + Battery + HWiNFO

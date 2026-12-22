@@ -149,7 +149,7 @@ open = "5"
 fuzzy-matcher = "0.3"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
-sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 mimalloc = { version = "0.1", default-features = false }
 criterion = { version = "0.5", default-features = false }
 

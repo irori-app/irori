@@ -205,7 +205,11 @@ fn cleanup_orphaned_managed_loaders(rtss_dir: &Path) {
     let Ok(canonical_dir) = rtss_dir.canonicalize() else {
         return;
     };
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new()
+        .inspect_err(|e| tracing::warn!("listing processes to clean up RTSS loaders: {e}"))
+    else {
+        return;
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,

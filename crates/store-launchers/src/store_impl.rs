@@ -37,9 +37,11 @@ struct XboxWatch {
 }
 
 impl XboxWatch {
-    fn processes(&self) -> sysinfo::System {
+    fn processes(&self) -> Option<sysinfo::System> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-        let mut sys = System::new();
+        let mut sys = System::new()
+            .inspect_err(|e| tracing::warn!("listing launcher processes: {e}"))
+            .ok()?;
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -47,7 +49,7 @@ impl XboxWatch {
                 .with_cmd(UpdateKind::Always)
                 .with_exe(UpdateKind::Always),
         );
-        sys
+        Some(sys)
     }
 
     fn runs_here(&self, p: &sysinfo::Process) -> bool {
@@ -64,13 +66,14 @@ impl XboxWatch {
 impl GameWatch for XboxWatch {
     fn running(&self) -> bool {
         self.processes()
-            .processes()
-            .values()
-            .any(|p| self.runs_here(p))
+            .is_some_and(|sys| sys.processes().values().any(|p| self.runs_here(p)))
     }
 
     fn stop(&self, force: bool) {
-        for p in self.processes().processes().values() {
+        let Some(sys) = self.processes() else {
+            return;
+        };
+        for p in sys.processes().values() {
             if self.runs_here(p) {
                 if force {
                     p.kill();

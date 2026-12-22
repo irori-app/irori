@@ -115,8 +115,16 @@ pub(crate) fn flush_benchmark_csv(bench: BenchmarkSession) {
         Paths::get().benchmarks_dir()
     };
     let env = detect_windows_hud_env();
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
+    let ram_kb = match sysinfo::System::new() {
+        Ok(mut sys) => {
+            sys.refresh_memory();
+            sys.total_memory() / 1024
+        }
+        Err(e) => {
+            tracing::warn!("reading total memory for RTSS benchmark header: {e}");
+            0
+        }
+    };
     let header = BenchmarkHeader {
         os: format!(
             "Windows {}",
@@ -128,7 +136,7 @@ pub(crate) fn flush_benchmark_csv(bench: BenchmarkSession) {
             .first()
             .map(|g| g.name.clone())
             .unwrap_or_else(|| "GPU".into()),
-        ram_kb: sys.total_memory() / 1024,
+        ram_kb,
         game_name: bench.game_name.clone(),
         api: bench.api.clone(),
     };

@@ -24,25 +24,35 @@ const GALAXY_BINARIES: &[&str] = &[
 /// executable lives inside the game's install folder.
 pub(crate) struct GalaxyFolderWatch {
     folder: String,
-    sys: Mutex<System>,
+    sys: Mutex<Option<System>>,
 }
 
 impl GalaxyFolderWatch {
     pub(crate) fn new(folder: impl Into<String>) -> Self {
         Self {
             folder: folder.into(),
-            sys: Mutex::new(System::new()),
+            sys: Mutex::new(None),
         }
     }
 
-    fn refresh(&self) -> parking_lot::MutexGuard<'_, System> {
-        let mut sys = self.sys.lock();
+    fn with_refreshed<T>(&self, default: T, f: impl FnOnce(&System) -> T) -> T {
+        let mut guard = self.sys.lock();
+        let sys = match guard.as_mut() {
+            Some(sys) => sys,
+            None => match System::new() {
+                Ok(sys) => guard.insert(sys),
+                Err(e) => {
+                    tracing::warn!("initializing GOG Galaxy process watcher: {e}");
+                    return default;
+                }
+            },
+        };
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
         );
-        sys
+        f(sys)
     }
 
     fn runs_here(&self, p: &Process) -> bool {
@@ -70,32 +80,33 @@ pub(crate) fn matches_game_exe(folder: &str, exe: Option<&Path>) -> bool {
 
 impl GameWatch for GalaxyFolderWatch {
     fn running(&self) -> bool {
-        self.refresh()
-            .processes()
-            .values()
-            .any(|p| self.runs_here(p))
+        self.with_refreshed(false, |sys| {
+            sys.processes().values().any(|p| self.runs_here(p))
+        })
     }
 
     fn stop(&self, force: bool) {
-        let sys = self.refresh();
-        for p in sys.processes().values() {
-            if self.runs_here(p) {
-                if force {
-                    p.kill();
-                } else {
-                    let _ = p.kill_with(sysinfo::Signal::Term);
+        self.with_refreshed((), |sys| {
+            for p in sys.processes().values() {
+                if self.runs_here(p) {
+                    if force {
+                        p.kill();
+                    } else {
+                        let _ = p.kill_with(sysinfo::Signal::Term);
+                    }
                 }
             }
-        }
+        });
     }
 
     fn live_pids(&self) -> Vec<u32> {
-        self.refresh()
-            .processes()
-            .values()
-            .filter(|p| self.runs_here(p))
-            .map(|p| p.pid().as_u32())
-            .collect()
+        self.with_refreshed(Vec::new(), |sys| {
+            sys.processes()
+                .values()
+                .filter(|p| self.runs_here(p))
+                .map(|p| p.pid().as_u32())
+                .collect()
+        })
     }
 }
 

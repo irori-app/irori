@@ -268,8 +268,15 @@ pub(crate) fn snapshot_system_disks() -> Vec<SystemDisk> {
     #[cfg(target_os = "linux")]
     let mut model_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
 
-    sysinfo::Disks::new_with_refreshed_list()
-        .list()
+    let disks = match sysinfo::Disks::new_with_refreshed_list() {
+        Ok(disks) => disks,
+        Err(e) => {
+            tracing::warn!("listing system disks: {e}");
+            return Vec::new();
+        }
+    };
+
+    disks
         .iter()
         .map(|d| {
             let device_or_name = d.name().to_string_lossy().into_owned();
