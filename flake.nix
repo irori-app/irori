@@ -55,6 +55,21 @@
         // lib.optionalAttrs withSteamRuntime { inherit irori; }
       );
 
+      checks = forAllSystems (
+        { pkgs, irori-unwrapped, ... }:
+        lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          # Tests only: packages.irori-unwrapped is the release build
+          irori-unwrapped = irori-unwrapped.overrideAttrs {
+            pname = "irori-unwrapped-tests";
+            doCheck = true;
+            dontCargoBuild = true;
+            installPhase = "touch $out";
+            dontFixup = true;
+            doInstallCheck = false;
+          };
+        }
+      );
+
       devShells = forAllSystems (
         {
           pkgs,

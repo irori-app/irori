@@ -5,6 +5,7 @@
   aurelia,
   bubblewrap,
   cabextract,
+  cacert,
   curl,
   desktop-file-utils,
   ffmpeg,
@@ -24,7 +25,9 @@
   makeBinaryWrapper,
   p7zip,
   pciutils,
+  perl,
   pkg-config,
+  procps,
   pulseaudio,
   python3,
   rustPlatform,
@@ -131,8 +134,16 @@ rustPlatform.buildRustPackage {
       ln -s ../Applications/Irori.app/Contents/MacOS/irori $out/bin/irori
     '';
 
-  # Upstream CI runs the test suite; `nix develop` has what it needs
+  # The flake's checks run the tests, so a plain build skips compiling them
   doCheck = false;
+  useNextest = true;
+  checkType = "ci";
+  cargoTestFlags = [ "--workspace" ];
+  nativeCheckInputs = [
+    cacert
+    perl
+    procps
+  ];
   doInstallCheck = true;
   nativeInstallCheckInputs = [ versionCheckHook ];
 

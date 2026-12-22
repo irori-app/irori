@@ -1010,7 +1010,12 @@ mod install_regression_tests {
         let steam_compat = steam_dir.join("compatibilitytools.d");
 
         let (tarball, sha512) = make_proton_targz(b"new-proton");
-        let base_url = spawn_asset_server("GE-Proton11-19-x86_64.tar.gz", tarball, sha512).await;
+        let asset = if host_arch() == "aarch64" {
+            "GE-Proton11-19-aarch64.tar.gz"
+        } else {
+            "GE-Proton11-19-x86_64.tar.gz"
+        };
+        let base_url = spawn_asset_server(asset, tarball, sha512).await;
 
         let app = AppSettings {
             download_proton_to_steam: true,
@@ -1021,8 +1026,8 @@ mod install_regression_tests {
             version: "GE-Proton-latest".into(),
             kind: "GE-Proton".into(),
             date: "2026-12-18".into(),
-            download: format!("{base_url}/GE-Proton11-19-x86_64.tar.gz"),
-            checksum: format!("{base_url}/GE-Proton11-19-x86_64.sha512sum"),
+            download: format!("{base_url}/{asset}"),
+            checksum: format!("{base_url}/GE-Proton11-19.sha512sum"),
             install_dir: Some(old_target.to_string_lossy().into_owned()),
             is_installed: Some(true),
             has_update: Some(true),

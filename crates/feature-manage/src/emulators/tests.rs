@@ -849,10 +849,15 @@ fn platform_dialog_offers_choose_program_on_retroarch_core_rows_only_while_retro
             .is_some(),
         "core row offers Choose program… while RetroArch is missing"
     );
-    assert!(
+    assert_eq!(
         vcx.debug_bounds("platform-install-retroarch-swanstation")
             .is_some(),
-        "core row keeps Install while RetroArch is missing"
+        can_install_engine(
+            &retroarch,
+            Host::current(),
+            irori_engines::flatpak::is_available()
+        ),
+        "core row keeps Install while RetroArch is missing, where RetroArch can be installed"
     );
 
     // 2. With RetroArch present but not the core, Install only fetches the core.
