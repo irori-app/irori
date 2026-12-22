@@ -5,6 +5,7 @@
 mod bluetooth_render;
 pub(crate) mod bluetooth_sheet;
 mod confirm;
+pub(crate) mod display_modes;
 pub(crate) mod display_sheet;
 pub(crate) mod game_osk;
 mod wifi_password;
@@ -105,6 +106,10 @@ pub(crate) struct SystemHubState {
     pub bt_error: Option<String>,
     pub bt_confirm: Option<BtConfirm>,
     pub display_saved_next_session: bool,
+    pub mode_picker: Option<display_modes::DisplayModePickerState>,
+    pub mode_confirm: Option<display_modes::DisplayModeConfirm>,
+    pub mode_revert_task: Option<Task<()>>,
+    pub mode_confirm_gen: u64,
     pub open_windows: Vec<OpenWindow>,
     pub confirm_close_window: Option<WindowRef>,
     pub brightness: Option<u8>,
@@ -282,6 +287,22 @@ impl BigPictureView {
     /// and return to the Quick Access `System` tab.
     pub(crate) fn close_system_sheet(&mut self, cx: &mut Context<Self>) {
         self.stop_bluetooth_discovery(cx);
+        self.system_hub.mode_picker = None;
+        self.system_hub.mode_revert_task = None;
+        if let Some(confirm) = self.system_hub.mode_confirm.take() {
+            let b = irori_ui::backend(cx);
+            let b_task = b.clone();
+            b.spawn(async move {
+                if let Err(err) = b_task
+                    .revert_display_mode(confirm.connector, confirm.previous)
+                    .await
+                {
+                    tracing::warn!(
+                        "reverted unconfirmed display mode on sheet close failed: {err:#}"
+                    );
+                }
+            });
+        }
         self.system_hub.clear_wifi_prompt();
         self.system_hub.clear_confirmations();
         self.system_hub.bt_error = None;

@@ -46,7 +46,7 @@ pub(crate) mod row_helpers;
 mod sound;
 mod spotlight;
 mod system;
-mod system_hub;
+pub(crate) mod system_hub;
 pub(crate) mod tab_rail;
 mod tile;
 mod transfer_sheet;

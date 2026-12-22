@@ -13,6 +13,63 @@ impl Backend {
         cached_displays(refresh).await
     }
 
+    /// Whether the active OS/compositor supports switching resolution and
+    /// refresh rate programmatically.
+    pub fn supports_display_mode_switch(&self) -> bool {
+        if self.isolated {
+            return true;
+        }
+        supports_display_mode_switch()
+    }
+
+    /// Apply a display resolution/refresh-rate mode temporarily, returning the
+    /// previous mode so a 15-second confirmation prompt can revert safely.
+    pub async fn apply_display_mode(
+        &self,
+        connector: String,
+        mode: DisplayMode,
+        fallback_previous: Option<DisplayMode>,
+    ) -> anyhow::Result<DisplayModeApply> {
+        if self.isolated {
+            return Ok(DisplayModeApply {
+                connector,
+                previous: fallback_previous.unwrap_or(mode),
+                applied: mode,
+                persist_required: false,
+            });
+        }
+        let applied = apply_display_mode(&connector, mode).await?;
+        drop(cached_displays(true).await);
+        Ok(applied)
+    }
+
+    /// Confirm an applied display mode (persists to registry on Windows).
+    pub async fn confirm_display_mode(
+        &self,
+        connector: String,
+        mode: DisplayMode,
+    ) -> anyhow::Result<()> {
+        if self.isolated {
+            return Ok(());
+        }
+        confirm_display_mode(&connector, mode).await
+    }
+
+    /// Revert `connector` back to `previous` when the user cancels or the
+    /// 15-second timer expires.
+    pub async fn revert_display_mode(
+        &self,
+        connector: String,
+        previous: DisplayMode,
+    ) -> anyhow::Result<()> {
+        if self.isolated {
+            return Ok(());
+        }
+        revert_display_mode(&connector, previous).await?;
+        drop(cached_displays(true).await);
+        Ok(())
+    }
+
     /// Persist `preferred` (`connector` or display id; `None` = Auto) into
     /// `BigPicturePrefs` and (on Linux) mirror the connector into `session.conf`
     /// while applying live output switching on Sway / KWin when available.

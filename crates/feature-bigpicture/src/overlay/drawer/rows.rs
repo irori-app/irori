@@ -489,6 +489,18 @@ impl OverlayDrawerView {
                 t("bigpicture.overlay.drawer.physical_kb"),
                 self.physical_keyboard,
             ),
+            _ => self.system_row_spec(row, app, cx),
+        }
+    }
+
+    fn system_row_spec(
+        &self,
+        row: &DrawerRow,
+        app: &irori_core::AppSettings,
+        cx: &App,
+    ) -> DrawerRowSpec {
+        use IconName as I;
+        match row {
             DrawerRow::Brightness => DrawerRowSpec {
                 accessory: RowAccessory::VolumeBar {
                     percent: u32::from(self.brightness.unwrap_or(100)),
@@ -543,6 +555,37 @@ impl OverlayDrawerView {
                 )
             }
             DrawerRow::DisplaySummary => self.display_summary_row_spec(cx),
+            DrawerRow::SelectDisplayMode { mode, active, .. } => DrawerRowSpec {
+                accessory: RowAccessory::Check(*active),
+                ..DrawerRowSpec::plain(
+                    SharedString::from(format!("ov-disp-mode-{}", mode.plain())),
+                    I::Monitor,
+                    SharedString::from(mode.plain()),
+                )
+            },
+            DrawerRow::RevertDisplayMode => {
+                let secs = self
+                    .mode_confirm
+                    .as_ref()
+                    .map_or(0, |c| c.remaining_secs)
+                    .to_string();
+                DrawerRowSpec::plain(
+                    "ov-disp-mode-revert",
+                    I::RotateCcw,
+                    irori_ui::i18n::t_args(
+                        "bigpicture.display.mode_revert_countdown",
+                        &[("seconds", &secs)],
+                    ),
+                )
+            }
+            DrawerRow::KeepDisplayMode => DrawerRowSpec {
+                accent: true,
+                ..DrawerRowSpec::plain(
+                    "ov-disp-mode-keep",
+                    I::Check,
+                    t("bigpicture.display.mode_keep"),
+                )
+            },
             DrawerRow::OpenBigPicture => DrawerRowSpec::chevron(
                 "ov-sys-open-bp",
                 I::Maximize2,
@@ -593,11 +636,20 @@ impl OverlayDrawerView {
                 )
             })
             .unwrap_or_else(|| cx.compositor_name().to_owned());
-        DrawerRowSpec::badge(
-            "ov-sys-display",
-            IconName::Monitor,
-            t("bigpicture.overlay.drawer.display"),
-            SharedString::from(summary),
-        )
+        if irori_ui::backend(cx).supports_display_mode_switch() {
+            DrawerRowSpec::chevron(
+                "ov-sys-display",
+                IconName::Monitor,
+                t("bigpicture.overlay.drawer.display"),
+                Some(SharedString::from(summary)),
+            )
+        } else {
+            DrawerRowSpec::badge(
+                "ov-sys-display",
+                IconName::Monitor,
+                t("bigpicture.overlay.drawer.display"),
+                SharedString::from(summary),
+            )
+        }
     }
 }

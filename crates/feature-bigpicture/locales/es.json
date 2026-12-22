@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Nitidez de Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Permitir tearing",
   "bigpicture.overlay.drawer.gs_integration": "Integración de superposición de Gamescope",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Pausar juego sin conexión al suspender"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Pausar juego sin conexión al suspender",
+  "bigpicture.display.modes_button": "Resolución y Hz",
+  "bigpicture.display.modes_for": "Modos de {display}",
+  "bigpicture.display.modes_back": "Pantallas",
+  "bigpicture.display.modes_unsupported": "El cambio de resolución y frecuencia no es compatible con este compositor o sistema.",
+  "bigpicture.display.mode_confirm_title": "¿Mantener este modo de pantalla?",
+  "bigpicture.display.mode_confirm_desc": "{display} cambió a {mode}. Se revertirá automáticamente en {seconds}s si no se confirma.",
+  "bigpicture.display.mode_keep": "Mantener cambios",
+  "bigpicture.display.mode_revert": "Revertir",
+  "bigpicture.display.mode_revert_countdown": "Revertir ({seconds}s)",
+  "bigpicture.display.mode_kept": "Modo de pantalla guardado",
+  "bigpicture.display.mode_reverted": "Modo de pantalla revertido",
+  "bigpicture.display.mode_auto_reverted": "Modo de pantalla revertido por tiempo agotado"
 }

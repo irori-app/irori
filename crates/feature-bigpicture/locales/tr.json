@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope keskinlik",
   "bigpicture.overlay.drawer.gs_tearing": "Yırtılmaya izin ver",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope katman entegrasyonu",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Uykuda çevrimdışı oyunu duraklat"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Uykuda çevrimdışı oyunu duraklat",
+  "bigpicture.display.modes_button": "Çözünürlük ve Hz",
+  "bigpicture.display.modes_for": "{display} modları",
+  "bigpicture.display.modes_back": "Ekranlar",
+  "bigpicture.display.modes_unsupported": "Çözünürlük ve yenileme hızı değiştirme bu kompozitörde veya işletim sisteminde desteklenmiyor.",
+  "bigpicture.display.mode_confirm_title": "Bu ekran modu korunsun mu?",
+  "bigpicture.display.mode_confirm_desc": "{display}, {mode} olarak değiştirildi. Onaylanmazsa {seconds} sn içinde otomatik geri alınacak.",
+  "bigpicture.display.mode_keep": "Değişiklikleri koru",
+  "bigpicture.display.mode_revert": "Geri al",
+  "bigpicture.display.mode_revert_countdown": "Geri al ({seconds}s)",
+  "bigpicture.display.mode_kept": "Ekran modu kaydedildi",
+  "bigpicture.display.mode_reverted": "Ekran modu geri alındı",
+  "bigpicture.display.mode_auto_reverted": "Süre dolduğu için ekran modu geri alındı"
 }

@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope 銳利度",
   "bigpicture.overlay.drawer.gs_tearing": "允許畫面撕裂",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope 疊加層整合",
-  "bigpicture.overlay.drawer.pause_on_sleep": "休眠時暫停離線遊戲"
+  "bigpicture.overlay.drawer.pause_on_sleep": "休眠時暫停離線遊戲",
+  "bigpicture.display.modes_button": "解析度與更新率",
+  "bigpicture.display.modes_for": "{display} 的顯示模式",
+  "bigpicture.display.modes_back": "顯示器",
+  "bigpicture.display.modes_unsupported": "目前的合成器或作業系統不支援切換解析度與更新率。",
+  "bigpicture.display.mode_confirm_title": "保留此顯示模式？",
+  "bigpicture.display.mode_confirm_desc": "{display} 已切換為 {mode}。若未確認，將在 {seconds} 秒後自動還原。",
+  "bigpicture.display.mode_keep": "保留變更",
+  "bigpicture.display.mode_revert": "還原",
+  "bigpicture.display.mode_revert_countdown": "還原 ({seconds}秒)",
+  "bigpicture.display.mode_kept": "已儲存顯示模式",
+  "bigpicture.display.mode_reverted": "已還原顯示模式",
+  "bigpicture.display.mode_auto_reverted": "逾時後已自動還原顯示模式"
 }

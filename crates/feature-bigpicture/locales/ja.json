@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope シャープネス",
   "bigpicture.overlay.drawer.gs_tearing": "ティアリングを許可",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope オーバーレイ統合",
-  "bigpicture.overlay.drawer.pause_on_sleep": "スリープ時にオフラインゲームを一時停止"
+  "bigpicture.overlay.drawer.pause_on_sleep": "スリープ時にオフラインゲームを一時停止",
+  "bigpicture.display.modes_button": "解像度と Hz",
+  "bigpicture.display.modes_for": "{display} のモード",
+  "bigpicture.display.modes_back": "ディスプレイ",
+  "bigpicture.display.modes_unsupported": "このコンポジターまたは OS では解像度・リフレッシュレートの変更に対応していません。",
+  "bigpicture.display.mode_confirm_title": "この表示モードを維持しますか？",
+  "bigpicture.display.mode_confirm_desc": "{display} を {mode} に切り替えました。確認しない場合、{seconds}秒後に元に戻ります。",
+  "bigpicture.display.mode_keep": "変更を維持",
+  "bigpicture.display.mode_revert": "元に戻す",
+  "bigpicture.display.mode_revert_countdown": "元に戻す ({seconds}秒)",
+  "bigpicture.display.mode_kept": "表示モードを保存しました",
+  "bigpicture.display.mode_reverted": "表示モードを元に戻しました",
+  "bigpicture.display.mode_auto_reverted": "タイムアウトにより表示モードを元に戻しました"
 }

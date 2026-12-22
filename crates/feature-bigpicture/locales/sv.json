@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope-skärpa",
   "bigpicture.overlay.drawer.gs_tearing": "Tillåt tearing",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope-överläggsintegrering",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Pausa offlinespel vid viloläge"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Pausa offlinespel vid viloläge",
+  "bigpicture.display.modes_button": "Upplösning & Hz",
+  "bigpicture.display.modes_for": "Lägen för {display}",
+  "bigpicture.display.modes_back": "Skärmar",
+  "bigpicture.display.modes_unsupported": "Byte av upplösning och uppdateringsfrekvens stöds inte av denna kompositor eller OS.",
+  "bigpicture.display.mode_confirm_title": "Behålla detta skärmläge?",
+  "bigpicture.display.mode_confirm_desc": "{display} ändrades till {mode}. Återgår automatiskt om {seconds}s utan bekräftelse.",
+  "bigpicture.display.mode_keep": "Behåll ändringar",
+  "bigpicture.display.mode_revert": "Återställ",
+  "bigpicture.display.mode_revert_countdown": "Återställ ({seconds}s)",
+  "bigpicture.display.mode_kept": "Skärmläge sparat",
+  "bigpicture.display.mode_reverted": "Skärmläge återställt",
+  "bigpicture.display.mode_auto_reverted": "Skärmläge återställt efter tidsgräns"
 }

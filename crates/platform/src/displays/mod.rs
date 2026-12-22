@@ -369,6 +369,99 @@ pub async fn probe() -> DisplayReport {
     }
 }
 
+/// Outcome of applying a live display resolution/refresh-rate mode switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayModeApply {
+    /// Connector or GDI device identifier whose mode changed.
+    pub connector: String,
+    /// Previous mode captured before the switch so the 15s revert restores it.
+    pub previous: DisplayMode,
+    /// Newly applied mode.
+    pub applied: DisplayMode,
+    /// True when confirming must persist the mode (Windows `CDS_UPDATEREGISTRY`).
+    pub persist_required: bool,
+}
+
+/// Whether the current OS and desktop compositor support programmatic display
+/// resolution and refresh-rate switching.
+pub fn supports_display_mode_switch() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::supports_mode_switch()
+    }
+    #[cfg(windows)]
+    {
+        true
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        false
+    }
+}
+
+/// Switch `connector` to `mode`, returning the previous mode for automatic
+/// revert if the user does not confirm within 15 seconds.
+#[cfg(any(target_os = "linux", windows))]
+pub async fn apply_display_mode(
+    connector: &str,
+    mode: DisplayMode,
+) -> anyhow::Result<DisplayModeApply> {
+    anyhow::ensure!(
+        mode.width > 0 && mode.height > 0,
+        "display mode dimensions must be non-zero"
+    );
+    #[cfg(target_os = "linux")]
+    {
+        linux::apply_mode(connector, mode).await
+    }
+    #[cfg(windows)]
+    {
+        windows::apply_mode(connector, mode).await
+    }
+}
+
+/// Switch `connector` to `mode` (unsupported on this OS).
+#[cfg(not(any(target_os = "linux", windows)))]
+pub async fn apply_display_mode(
+    _connector: &str,
+    _mode: DisplayMode,
+) -> anyhow::Result<DisplayModeApply> {
+    anyhow::bail!("Display mode switching is not supported on this platform")
+}
+
+/// Confirm a previously applied display mode (persists to registry on Windows;
+/// no-op on Linux where compositors apply the mode immediately).
+#[cfg(windows)]
+pub async fn confirm_display_mode(connector: &str, mode: DisplayMode) -> anyhow::Result<()> {
+    windows::confirm_mode(connector, mode).await
+}
+
+/// Confirm a previously applied display mode (no-op on non-Windows platforms).
+#[cfg(not(windows))]
+pub async fn confirm_display_mode(_connector: &str, _mode: DisplayMode) -> anyhow::Result<()> {
+    Ok(())
+}
+
+/// Restore `previous` on `connector` when the user cancels or the 15-second
+/// confirmation timer expires.
+#[cfg(any(target_os = "linux", windows))]
+pub async fn revert_display_mode(connector: &str, previous: DisplayMode) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::revert_mode(connector, previous).await
+    }
+    #[cfg(windows)]
+    {
+        windows::revert_mode(connector, previous).await
+    }
+}
+
+/// Restore `previous` on `connector` (unsupported on this OS).
+#[cfg(not(any(target_os = "linux", windows)))]
+pub async fn revert_display_mode(_connector: &str, _previous: DisplayMode) -> anyhow::Result<()> {
+    anyhow::bail!("Display mode switching is not supported on this platform")
+}
+
 /// Outcome of applying a preferred display choice from Big Picture's System tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisplayApplyOutcome {

@@ -176,6 +176,9 @@ fn display_option_text(
 impl BigPictureView {
     pub(crate) fn open_display_sheet(&mut self, cx: &mut Context<Self>) {
         self.system_hub.sheet_ix = 0;
+        self.system_hub.mode_picker = None;
+        self.system_hub.mode_confirm = None;
+        self.system_hub.mode_revert_task = None;
         self.overlay = Some(Overlay::DisplaySheet);
         self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
         self.refresh_displays(true, cx);
@@ -199,6 +202,9 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.display_mode_picker_input(input, window, cx) {
+            return;
+        }
         let options = self.display_options();
         let last = options.len().saturating_sub(1);
         let ix = self.system_hub.sheet_ix.min(last);
@@ -208,6 +214,11 @@ impl BigPictureView {
             }
             GamepadInput::Down => {
                 self.system_hub.sheet_ix = (ix + 1).min(last);
+            }
+            GamepadInput::Right => {
+                if let Some(DisplayOption::Monitor(disp)) = options.get(ix) {
+                    self.open_display_mode_picker(disp, cx);
+                }
             }
             GamepadInput::Confirm => {
                 if let Some(opt) = options.get(ix).cloned() {
@@ -470,6 +481,38 @@ impl BigPictureView {
                     .when(selected, |d| {
                         d.child(Icon::new(IconName::Check).small().text_color(c.primary))
                     })
+                    .when_some(
+                        match opt {
+                            DisplayOption::Monitor(disp)
+                                if irori_ui::backend(cx).supports_display_mode_switch()
+                                    && !disp.connector.is_empty()
+                                    && !disp.modes.is_empty() =>
+                            {
+                                Some(disp.clone())
+                            }
+                            _ => None,
+                        },
+                        |d, disp| {
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("bp-display-modes-btn-{i}")))
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_full()
+                                    .bg(c.foreground.opacity(0.08))
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(c.foreground)
+                                    .cursor_pointer()
+                                    .child(t("bigpicture.display.modes_button"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.open_display_mode_picker(&disp, cx);
+                                        this.focus.focus(window, cx);
+                                    })),
+                            )
+                        },
+                    )
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if this.system_hub.sheet_ix != i {
                             this.system_hub.sheet_ix = i;
@@ -554,27 +597,46 @@ impl BigPictureView {
                         d.child(Spinner::new())
                     }),
             )
-            .when(!wireframe_cards.is_empty(), |d| {
-                d.child(
-                    h_flex()
-                        .w_full()
-                        .p_3()
-                        .gap_3()
-                        .rounded(rems(0.85))
-                        .bg(c.background.opacity(if is_dark { 0.45 } else { 0.25 }))
-                        .border_1()
-                        .border_color(c.foreground.opacity(0.08))
-                        .children(wireframe_cards),
-                )
-            })
-            .child(
-                v_flex()
-                    .id("bp-display-rows")
-                    .flex_shrink_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .gap_2()
-                    .children(rows),
+            .when_some(
+                self.render_display_mode_panel(c, is_dark, cx),
+                |d, panel| d.child(panel),
+            )
+            .when(
+                self.system_hub.mode_confirm.is_none() && self.system_hub.mode_picker.is_none(),
+                |d| {
+                    let mode_supported = irori_ui::backend(cx).supports_display_mode_switch();
+                    d.when(!wireframe_cards.is_empty(), |d| {
+                        d.child(
+                            h_flex()
+                                .w_full()
+                                .p_3()
+                                .gap_3()
+                                .rounded(rems(0.85))
+                                .bg(c.background.opacity(if is_dark { 0.45 } else { 0.25 }))
+                                .border_1()
+                                .border_color(c.foreground.opacity(0.08))
+                                .children(wireframe_cards),
+                        )
+                    })
+                    .child(
+                        v_flex()
+                            .id("bp-display-rows")
+                            .flex_shrink_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .gap_2()
+                            .children(rows),
+                    )
+                    .when(!mode_supported, |d| {
+                        d.child(
+                            div()
+                                .px_1()
+                                .text_xs()
+                                .text_color(c.muted_foreground)
+                                .child(t("bigpicture.display.modes_unsupported")),
+                        )
+                    })
+                },
             )
             .when(
                 (in_gamescope || pending_next) && self.power.contains(&PowerAction::LogOut),

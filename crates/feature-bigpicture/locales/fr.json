@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Netteté Gamescope",
   "bigpicture.overlay.drawer.gs_tearing": "Autoriser le tearing",
   "bigpicture.overlay.drawer.gs_integration": "Intégration de l’overlay Gamescope",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Mettre en pause le jeu hors ligne en veille"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Mettre en pause le jeu hors ligne en veille",
+  "bigpicture.display.modes_button": "Résolution et Hz",
+  "bigpicture.display.modes_for": "Modes pour {display}",
+  "bigpicture.display.modes_back": "Écrans",
+  "bigpicture.display.modes_unsupported": "Le changement de résolution et de fréquence n’est pas pris en charge sur ce compositeur ou système.",
+  "bigpicture.display.mode_confirm_title": "Conserver ce mode d’affichage ?",
+  "bigpicture.display.mode_confirm_desc": "{display} passé en {mode}. Retour automatique dans {seconds}s sans confirmation.",
+  "bigpicture.display.mode_keep": "Conserver",
+  "bigpicture.display.mode_revert": "Rétablir",
+  "bigpicture.display.mode_revert_countdown": "Rétablir ({seconds}s)",
+  "bigpicture.display.mode_kept": "Mode d’affichage enregistré",
+  "bigpicture.display.mode_reverted": "Mode d’affichage rétabli",
+  "bigpicture.display.mode_auto_reverted": "Mode d’affichage rétabli après expiration"
 }

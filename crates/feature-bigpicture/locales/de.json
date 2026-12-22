@@ -1067,5 +1067,17 @@
   "bigpicture.overlay.drawer.gs_sharpness": "Gamescope-Schärfe",
   "bigpicture.overlay.drawer.gs_tearing": "Tearing erlauben",
   "bigpicture.overlay.drawer.gs_integration": "Gamescope-Overlay-Integration",
-  "bigpicture.overlay.drawer.pause_on_sleep": "Offline-Spiel im Ruhezustand pausieren"
+  "bigpicture.overlay.drawer.pause_on_sleep": "Offline-Spiel im Ruhezustand pausieren",
+  "bigpicture.display.modes_button": "Auflösung & Hz",
+  "bigpicture.display.modes_for": "Modi für {display}",
+  "bigpicture.display.modes_back": "Bildschirme",
+  "bigpicture.display.modes_unsupported": "Das Umschalten von Auflösung und Bildwiederholrate wird von diesem Compositor oder System nicht unterstützt.",
+  "bigpicture.display.mode_confirm_title": "Diesen Anzeigemodus behalten?",
+  "bigpicture.display.mode_confirm_desc": "{display} wurde auf {mode} umgestellt. Automatische Rückkehr in {seconds}s ohne Bestätigung.",
+  "bigpicture.display.mode_keep": "Änderungen behalten",
+  "bigpicture.display.mode_revert": "Zurücksetzen",
+  "bigpicture.display.mode_revert_countdown": "Zurücksetzen ({seconds}s)",
+  "bigpicture.display.mode_kept": "Anzeigemodus gespeichert",
+  "bigpicture.display.mode_reverted": "Anzeigemodus zurückgesetzt",
+  "bigpicture.display.mode_auto_reverted": "Anzeigemodus nach Zeitablauf zurückgesetzt"
 }
