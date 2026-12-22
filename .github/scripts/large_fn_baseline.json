@@ -165,7 +165,6 @@
   "crates/ui/src/rich_text/html.rs::handle_open": 319,
   "crates/ui/src/rich_text/news_video/render.rs::render": 467,
   "crates/ui/src/sandbox_problem.rs::resolve": 209,
-  "crates/ui/src/save_backups/history.rs::render_history": 216,
   "crates/ui/src/save_backups/render.rs::render_ready_summary": 215,
   "crates/ui/src/tour.rs::render": 246
 }

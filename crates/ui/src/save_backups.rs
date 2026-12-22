@@ -25,7 +25,9 @@ use gpui_kit::{
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner, util};
 use irori_services::ludusavi::{Change, INSTALL_URL, Source, TitleMatch, is_install_cancelled};
-use irori_services::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesKeeper};
+use irori_services::{
+    BackupItem, GameBackups, LudusaviInfo, RedirectKind, RemoteBackupItem, RestorePlan, SavesKeeper,
+};
 use serde_json::Value;
 
 use crate::i18n::{t, t_args};
@@ -108,14 +110,40 @@ fn plural(count: usize, one: &'static str, other: &'static str) -> &'static str 
 /// What a restore moves or leaves out, in sentences for its confirmation.
 fn restore_notes(plan: &RestorePlan) -> Vec<SharedString> {
     let mut notes = Vec::new();
-    if let (Some(from), Some(into)) = (&plan.moved_from, &plan.into) {
-        notes.push(t_args(
-            "ui.backups.restore_moved",
-            &[
-                ("from", &from.display().to_string()),
-                ("into", &into.display().to_string()),
-            ],
-        ));
+    match plan.redirect_kind {
+        Some(RedirectKind::WindowsToWine) => {
+            if let Some(into) = plan.moved_into.as_ref().or(plan.into.as_ref()) {
+                notes.push(t_args(
+                    "ui.backups.restore_moved_windows_to_wine",
+                    &[("into", &into.display().to_string())],
+                ));
+            }
+        }
+        Some(RedirectKind::WineToWindows) => {
+            notes.push(t("ui.backups.restore_moved_wine_to_windows"));
+        }
+        Some(RedirectKind::UserFolder) => {
+            if let (Some(from), Some(into)) = (&plan.moved_from, &plan.moved_into) {
+                notes.push(t_args(
+                    "ui.backups.restore_moved_user_folder",
+                    &[
+                        ("from", &from.display().to_string()),
+                        ("into", &into.display().to_string()),
+                    ],
+                ));
+            }
+        }
+        Some(RedirectKind::WinePrefix) | None => {
+            if let (Some(from), Some(into)) = (&plan.moved_from, &plan.into) {
+                notes.push(t_args(
+                    "ui.backups.restore_moved",
+                    &[
+                        ("from", &from.display().to_string()),
+                        ("into", &into.display().to_string()),
+                    ],
+                ));
+            }
+        }
     }
     for (count, one, other) in [
         (
@@ -285,6 +313,8 @@ pub struct SaveBackupsPanel {
     backing_up: bool,
     /// The backup a restore is being prepared or run for.
     restoring: Option<String>,
+    /// Remote backup (`<device_id>:<backup_id>`) currently being downloaded/staged.
+    downloading_remote: Option<String>,
     /// The backup being locked, named or deleted.
     editing: Option<String>,
     /// Undoing the latest restore.
@@ -339,6 +369,7 @@ impl SaveBackupsPanel {
             install_cancel: None,
             backing_up: false,
             restoring: None,
+            downloading_remote: None,
             editing: None,
             undoing: false,
             restore_registry: false,
@@ -371,21 +402,28 @@ impl SaveBackupsPanel {
         matches!(&self.load, Load::Ready(b) if b.title.is_some())
     }
 
-    /// Whether at least one backup or an undoable restore exists.
+    /// Whether at least one local or remote backup or an undoable restore exists.
     pub fn has_history(&self) -> bool {
-        matches!(&self.load, Load::Ready(b) if !b.backups.is_empty() || b.undo.is_some())
+        matches!(
+            &self.load,
+            Load::Ready(b) if !b.backups.is_empty() || !b.remote_backups.is_empty() || b.undo.is_some()
+        )
     }
 
-    /// Number of stored backups for this game (`0` while loading or missing).
+    /// Number of stored local and remote backups for this game (`0` while loading or missing).
     pub fn backup_count(&self) -> usize {
         match &self.load {
-            Load::Ready(b) => b.backups.len(),
+            Load::Ready(b) => b.backups.len() + b.remote_backups.len(),
             _ => 0,
         }
     }
 
     pub(super) fn is_busy(&self) -> bool {
-        self.backing_up || self.restoring.is_some() || self.editing.is_some() || self.undoing
+        self.backing_up
+            || self.restoring.is_some()
+            || self.downloading_remote.is_some()
+            || self.editing.is_some()
+            || self.undoing
     }
 
     fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -549,7 +587,7 @@ impl SaveBackupsPanel {
         );
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(e) = this.update_in(cx, |this, window, cx| {
                 this.restoring = None;
                 let note = match result {
                     Ok(done) if done.failed > 0 => Notification::warning(t_args(
@@ -579,7 +617,172 @@ impl SaveBackupsPanel {
                 };
                 window.push_notification(note, cx);
                 this.reload(window, cx);
-            });
+            }) {
+                tracing::debug!("save backups panel dropped during remote restore: {e:#}");
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn remote_key(remote: &RemoteBackupItem) -> String {
+        format!("{}:{}", remote.device_id, remote.backup.id)
+    }
+
+    /// Stage and preview restoring a backup from another synced computer.
+    pub(super) fn request_remote_restore(
+        &mut self,
+        remote: RemoteBackupItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.downloading_remote = Some(Self::remote_key(&remote));
+        cx.notify();
+        let b = backend(cx);
+        let id = self.id.clone();
+        let remote_for_task = remote.clone();
+        let registry = self.restore_registry;
+        let task = run(cx, async move {
+            let plan = b
+                .preview_remote_restore(&id, &remote_for_task, registry)
+                .await?;
+            Ok((plan, b.saves_keeper(&id)))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(e) = this.update_in(cx, |this, window, cx| match result {
+                Ok((plan, keeper)) => this.confirm_remote_restore(remote, plan, keeper, window, cx),
+                Err(e) => {
+                    this.downloading_remote = None;
+                    window.push_notification(
+                        Notification::error(format!("{e:#}")).title(t_args(
+                            "ui.backups.restore_failed",
+                            &[("title", &this.game)],
+                        )),
+                        cx,
+                    );
+                    cx.notify();
+                }
+            }) {
+                tracing::debug!("save backups panel dropped during remote preview: {e:#}");
+            }
+        })
+        .detach();
+    }
+
+    fn confirm_remote_restore(
+        &mut self,
+        remote: RemoteBackupItem,
+        plan: RestorePlan,
+        keeper: SavesKeeper,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.downloading_remote = None;
+        cx.notify();
+        let device = if remote.device_name.trim().is_empty() {
+            t("ui.backups.another_computer")
+        } else {
+            SharedString::from(remote.device_name.clone())
+        };
+        let lead = if plan.files == 1 {
+            t_args(
+                "ui.backups.restore_remote_files_one",
+                &[
+                    ("when", &when_label(&remote.backup.when)),
+                    ("device", &device),
+                    ("count", &plan.files.to_string()),
+                    ("size", &util::format_bytes(plan.bytes)),
+                ],
+            )
+        } else {
+            t_args(
+                "ui.backups.restore_remote_files_other",
+                &[
+                    ("when", &when_label(&remote.backup.when)),
+                    ("device", &device),
+                    ("count", &plan.files.to_string()),
+                    ("size", &util::format_bytes(plan.bytes)),
+                ],
+            )
+        };
+        let mut text = vec![lead];
+        text.extend(restore_notes(&plan));
+        if let Some((runner, true)) = keeper.cloud {
+            text.push(t_args(
+                "ui.backups.restore_cloud",
+                &[("store", runner.store_name())],
+            ));
+        }
+        let description: SharedString = text.join("\n\n").into();
+        let title = t_args("ui.backups.restore_title", &[("title", &self.game)]);
+        let this = cx.entity();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (this, remote) = (this.clone(), remote.clone());
+            alert
+                .title(title.clone())
+                .description(description.clone())
+                .confirm()
+                .ok_text(t("ui.backups.restore"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    let (this, remote) = (this.clone(), remote.clone());
+                    window.defer(cx, move |window, cx| {
+                        this.update(cx, |p, cx| p.restore_remote(remote, window, cx));
+                    });
+                    true
+                })
+        });
+    }
+
+    fn restore_remote(
+        &mut self,
+        remote: RemoteBackupItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.restoring = Some(Self::remote_key(&remote));
+        cx.notify();
+        let b = backend(cx);
+        let id = self.id.clone();
+        let registry = self.restore_registry;
+        let task = run(cx, async move {
+            b.restore_remote_saves(&id, &remote, registry).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(e) = this.update_in(cx, |this, window, cx| {
+                this.restoring = None;
+                let note = match result {
+                    Ok(done) if done.failed > 0 => Notification::warning(t_args(
+                        plural(
+                            done.failed,
+                            "ui.backups.some_failed_one",
+                            "ui.backups.some_failed_other",
+                        ),
+                        &[("count", &done.failed.to_string())],
+                    ))
+                    .title(t_args(
+                        "ui.backups.restored_title",
+                        &[("title", &this.game)],
+                    )),
+                    Ok(done) => Notification::success(t_args(
+                        plural(
+                            done.files,
+                            "ui.backups.restored_one",
+                            "ui.backups.restored_other",
+                        ),
+                        &[("count", &done.files.to_string()), ("title", &this.game)],
+                    )),
+                    Err(e) => Notification::error(format!("{e:#}")).title(t_args(
+                        "ui.backups.restore_failed",
+                        &[("title", &this.game)],
+                    )),
+                };
+                window.push_notification(note, cx);
+                this.reload(window, cx);
+            }) {
+                tracing::debug!("save backups panel dropped during remote restore: {e:#}");
+            }
         })
         .detach();
     }
@@ -1159,5 +1362,44 @@ mod tests {
             Some("https://example.com")
         )));
         assert!(!offers_backups(&game(Runner::Emulation, None)));
+    }
+
+    #[test]
+    fn restore_notes_matches_cross_os_redirect_kind() {
+        crate::i18n::register(crate::i18n::CATALOGS);
+        let base = |kind, from: Option<&str>, into: Option<&str>| RestorePlan {
+            files: 2,
+            bytes: 128,
+            moved_from: from.map(PathBuf::from),
+            moved_into: into.map(PathBuf::from),
+            redirect_kind: kind,
+            into: into.map(PathBuf::from),
+            has_registry: false,
+            left_out_registry: 0,
+            left_out_other_prefix: 0,
+            left_out_no_place: 0,
+        };
+        let win_to_wine = restore_notes(&base(
+            Some(RedirectKind::WindowsToWine),
+            Some("C:"),
+            Some("/pfx"),
+        ));
+        assert!(win_to_wine[0].contains("Windows"));
+        assert!(!win_to_wine[0].contains("another Wine prefix"));
+
+        let wine_to_win = restore_notes(&base(
+            Some(RedirectKind::WineToWindows),
+            Some("/home/deck/pfx"),
+            Some("C:"),
+        ));
+        assert!(wine_to_win[0].contains("Windows"));
+
+        let user_folder = restore_notes(&base(
+            Some(RedirectKind::UserFolder),
+            Some("/home/alice"),
+            Some("/home/deck"),
+        ));
+        assert!(user_folder[0].contains("/home/alice"));
+        assert!(user_folder[0].contains("/home/deck"));
     }
 }

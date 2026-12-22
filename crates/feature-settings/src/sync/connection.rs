@@ -365,7 +365,9 @@ impl SyncPanel {
                 .child(sep(device_row.into_any_element()))
                 .child(sep(self.render_playtime_row(prefs.playtime_only, cx)));
             if !prefs.playtime_only {
-                card = card.child(sep(self.render_artwork_row(prefs.artwork, cx)));
+                card = card
+                    .child(sep(self.render_artwork_row(prefs.artwork, cx)))
+                    .child(sep(self.render_game_settings_row(prefs.game_settings, cx)));
             }
         }
 
@@ -434,6 +436,36 @@ impl SyncPanel {
                 ..RowState::default()
             },
             capsule_choice(artwork_items, false, cx),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn render_game_settings_row(&self, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        field_row(
+            RowState {
+                label: t("settings.sync.game_settings"),
+                tooltip: Some((
+                    SharedString::new_static("sync-game-settings"),
+                    t("settings.sync.game_settings_help"),
+                )),
+                ..RowState::default()
+            },
+            div()
+                .debug_selector(|| "sync-game-settings".into())
+                .child(
+                    Switch::new("sync-game-settings")
+                        .checked(enabled)
+                        .accessibility_label(t("settings.sync.game_settings"))
+                        .on_change(cx.listener(|this, on: &bool, window, cx| {
+                            let on = *on;
+                            backend(cx)
+                                .settings
+                                .update_app(|s| s.sync.game_settings = on);
+                            this.sync_now(false, window, cx);
+                        })),
+                )
+                .into_any_element(),
             cx,
         )
         .into_any_element()

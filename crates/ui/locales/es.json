@@ -791,5 +791,15 @@
   "ui.settings_transfer.key.steam_overlay": "Interfaz de Steam",
   "ui.settings_transfer.key.instant_replay": "Repetición instantánea",
   "ui.engine.bios_drop_hint": "Suelta archivos o carpeta de BIOS aquí",
-  "ui.engine.portable_linked": "{engine} vinculado · actualizaciones portátiles activas"
+  "ui.engine.portable_linked": "{engine} vinculado · actualizaciones portátiles activas",
+  "ui.backups.another_computer": "otro equipo",
+  "ui.backups.downloading": "Descargando…",
+  "ui.backups.newer_remote": "Partida más reciente en {device} · {when}",
+  "ui.backups.restore_busy_running": "Cierra el juego antes de restaurar las partidas.",
+  "ui.backups.restore_moved_user_folder": "Estas partidas provienen de otra carpeta de usuario ({from}). Se colocarán en {into}.",
+  "ui.backups.restore_moved_windows_to_wine": "Estas partidas provienen de Windows. Se colocarán en el prefijo Wine de este juego, {into}.",
+  "ui.backups.restore_moved_wine_to_windows": "Estas partidas provienen de un prefijo Wine de Linux/macOS. Se colocarán en tu carpeta de usuario de Windows.",
+  "ui.backups.restore_offline_uncached": "Conéctate para descargar esta copia desde el almacenamiento de sincronización.",
+  "ui.backups.restore_remote_files_one": "Reemplaza las partidas actuales con la copia de {when} de {device} ({count} archivo, {size}).",
+  "ui.backups.restore_remote_files_other": "Reemplaza las partidas actuales con la copia de {when} de {device} ({count} archivos, {size})."
 }

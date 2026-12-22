@@ -76,7 +76,7 @@ mod playtime;
 mod view;
 use playtime::merge_playtime;
 pub use view::shared_overrides;
-use view::{View, differing, values};
+use view::{View, adjust_view, differing, rules_from, rules_view, values};
 
 /// Every register a device publishes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -127,6 +127,9 @@ pub struct Registers {
     /// Synced local-file artwork overrides, by game key (`LinksAndFiles` only).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub art_files: Lww<String, Option<SyncedArtSlots>>,
+    /// Portable per-game setting overrides: game key -> setting key -> value (`None` = reset).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_settings: BTreeMap<String, Lww<String, Option<serde_json::Value>>>,
 }
 
 /// A journal note with the game and day it belongs to.
@@ -173,6 +176,7 @@ impl Registers {
             max(&self.news_followed),
             max(&self.news_muted),
             max(&self.art_files),
+            self.game_settings.values().map(max).max().unwrap_or(0),
         ]
         .into_iter()
         .max()
@@ -253,6 +257,8 @@ pub enum ConflictField {
     Playtime,
     /// A journal note.
     Journal,
+    /// Portable per-game launch, catalog, or runtime settings.
+    GameSetting,
 }
 
 /// A change made here that lost to one made on another computer at about
@@ -631,7 +637,7 @@ pub fn merge_with_artwork(
 
 /// Record, as set by `me`, every value that differs from its register.
 /// Returns how many changed.
-fn note<K: Ord + Clone, T: Default + PartialEq + Clone>(
+pub(super) fn note<K: Ord + Clone, T: Default + PartialEq + Clone>(
     regs: &mut Lww<K, T>,
     current: &BTreeMap<K, T>,
     me: &str,
@@ -677,7 +683,7 @@ fn set<K: Ord + Clone, T>(regs: &mut Lww<K, T>, key: &K, value: T, at: Millis, b
 
 /// Take every register of `theirs` set after ours; `replaced` hears of each
 /// one that replaces a different value of ours.
-fn take<K: Ord + Clone, T: Clone + PartialEq>(
+pub(super) fn take<K: Ord + Clone, T: Clone + PartialEq>(
     ours: &mut Lww<K, T>,
     theirs: &Lww<K, T>,
     mut replaced: impl FnMut(&K, &Reg<T>, &Reg<T>),
@@ -744,47 +750,6 @@ fn seconds_by_game(sessions: &[Session]) -> BTreeMap<&str, u64> {
         *out.entry(s.game.as_str()).or_default() += s.seconds;
     }
     out
-}
-
-/// The field rules in `data`, as the registers hold them.
-fn rules_view(data: &UserData) -> BTreeMap<String, Option<String>> {
-    use crate::field_rules::Field;
-    [Field::Genre, Field::Company]
-        .into_iter()
-        .flat_map(|field| {
-            data.field_rules
-                .of(field)
-                .iter()
-                .map(move |(from, to)| (format!("{}:{from}", field.id()), Some(to.clone())))
-        })
-        .collect()
-}
-
-/// The field rules the registers hold. A rule of a field this version
-/// doesn't know stays in the registers only.
-fn rules_from(regs: &Lww<String, Option<String>>) -> crate::field_rules::FieldRules {
-    let mut rules = crate::field_rules::FieldRules::default();
-    for (key, reg) in regs {
-        let (Some(to), Some((field, from))) = (&reg.value, key.split_once(':')) else {
-            continue;
-        };
-        let map = match field {
-            "genre" => &mut rules.genres,
-            "company" => &mut rules.companies,
-            _ => continue,
-        };
-        map.insert(from.to_string(), to.clone());
-    }
-    rules
-}
-
-/// The user's playtime edits in `data`, as the register holds them.
-fn adjust_view(data: &UserData) -> BTreeMap<String, Option<i64>> {
-    data.playtime_adjust
-        .iter()
-        .filter(|(_, s)| **s != 0)
-        .map(|(k, s)| (k.clone(), Some(*s)))
-        .collect()
 }
 
 /// An RFC 3339 time in milliseconds.

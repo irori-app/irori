@@ -145,6 +145,51 @@ fn service() -> &'static CopiesService {
     &SERVICE
 }
 
+pub(super) async fn lock() -> tokio::sync::MutexGuard<'static, ()> {
+    service().running.lock().await
+}
+
+/// Upload every file in `files` not yet recorded as sent for `target`/`kind`.
+pub(super) async fn upload_pending_files(
+    target: &Target,
+    base: &str,
+    kind: CopyKind,
+    files: &[LocalFile],
+) -> Result<usize> {
+    let key = target.key();
+    let sent = service().with(|s| {
+        s.sent
+            .get(&key)
+            .and_then(|k| k.get(&kind))
+            .cloned()
+            .unwrap_or_default()
+    });
+    let pending: Vec<LocalFile> = to_send(files, &sent).into_iter().cloned().collect();
+    let mut uploaded = 0;
+    for file in pending {
+        target
+            .put_file(&format!("{base}/{}/{}", kind.dir(), file.rel), &file.path)
+            .await
+            .with_context(|| format!("Couldn’t send {}", file.rel))?;
+        service().with(|s| {
+            s.sent
+                .entry(key.clone())
+                .or_default()
+                .entry(kind)
+                .or_default()
+                .insert(
+                    file.rel.clone(),
+                    Sent {
+                        size: file.size,
+                        modified: file.modified,
+                    },
+                )
+        });
+        uploaded += 1;
+    }
+    Ok(uploaded)
+}
+
 fn state_file() -> PathBuf {
     Paths::get().state_dir().join("cloud-copies.json")
 }
@@ -381,7 +426,7 @@ impl Backend {
         }
     }
 
-    async fn write_device_file(&self, target: &Target, base: &str) -> Result<()> {
+    pub(super) async fn write_device_file(&self, target: &Target, base: &str) -> Result<()> {
         let name = self.settings.app().sync.device_name.trim().to_string();
         let device = SyncDevice {
             id: self.sync.state.lock().device_id.clone(),
@@ -441,6 +486,11 @@ impl Backend {
                     )
             });
             report.sent += 1;
+        }
+        if kind == CopyKind::Saves
+            && let Some(root) = self.ludusavi_backup_root().await
+        {
+            self.write_saves_index(target, base, &root).await?;
         }
         Ok(report)
     }
@@ -556,35 +606,46 @@ impl Backend {
         }
         let base = format!("devices/{}/{}", device.id, kind.dir());
         let files = self.remote_files(&target, &base).await?;
-        let (root, files) = match kind {
+        let (primary_root, staged_root, primary_files, staged_files) = match kind {
             CopyKind::Backups => (
                 crate::backup_schedule::backup_folder(&self.settings.app().backups),
+                None,
                 files,
+                Vec::new(),
             ),
             CopyKind::Saves => {
                 let root = self.ludusavi_backup_root().await.context(
                     "Ludusavi’s backup folder isn’t known. Choose it in Settings → Saves.",
                 )?;
-                let games = saves_to_bring(&files, &root);
-                let files = files
-                    .into_iter()
-                    .filter(|f| {
-                        games
-                            .iter()
-                            .any(|g| f.split('/').next() == Some(g.as_str()))
-                    })
-                    .collect();
-                (root, files)
+                let direct_games = saves_to_bring(&files, &root);
+                let mut direct = Vec::new();
+                let mut staged = Vec::new();
+                for f in files {
+                    if direct_games
+                        .iter()
+                        .any(|g| f.split('/').next() == Some(g.as_str()))
+                    {
+                        direct.push(f);
+                    } else {
+                        staged.push(f);
+                    }
+                }
+                (
+                    root,
+                    Some(super::saves::staging_root(&device.id)),
+                    direct,
+                    staged,
+                )
             }
             CopyKind::Screenshots => {
                 let pictures = dirs::picture_dir().unwrap_or_else(|| Paths::get().data.clone());
                 let name = irori_core::paths::sanitize(&device.name);
-                (pictures.join("Irori").join(name), files)
+                (pictures.join("Irori").join(name), None, files, Vec::new())
             }
         };
         let mut came = 0;
-        for rel in files {
-            let to = rel.split('/').fold(root.clone(), |p, part| {
+        for rel in primary_files {
+            let to = rel.split('/').fold(primary_root.clone(), |p, part| {
                 p.join(irori_core::paths::sanitize(part))
             });
             if to.exists() {
@@ -592,6 +653,21 @@ impl Backend {
             }
             target.get_file(&format!("{base}/{rel}"), &to).await?;
             came += 1;
+        }
+        if let Some(stage) = staged_root {
+            for rel in staged_files {
+                let to = rel.split('/').fold(stage.clone(), |p, part| {
+                    p.join(irori_core::paths::sanitize(part))
+                });
+                let is_mapping = rel.ends_with("/mapping.yaml") || rel == "mapping.yaml";
+                if !is_mapping && to.exists() {
+                    continue;
+                }
+                target.get_file(&format!("{base}/{rel}"), &to).await?;
+                came += 1;
+            }
+            self.refresh_remote_saves_index(&target, std::slice::from_ref(device))
+                .await;
         }
         Ok(came)
     }

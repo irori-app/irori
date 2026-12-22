@@ -52,7 +52,10 @@ fn other_device() -> DeviceFile {
 
 #[test]
 fn syncs_with_another_device_through_a_folder() {
+    let _guard = SYNC_TEST_LOCK.lock();
     isolate_paths();
+    let _ = std::fs::remove_file(state_file());
+    let _ = sessions::replace_all(&[]);
     let b = Backend::start_headless(|_, _| vec![]).unwrap();
     let folder = tempfile::tempdir().unwrap();
     let dir = folder.path().join(target::DIR);
@@ -183,6 +186,7 @@ fn scheduled_backups_land_in_the_chosen_folder_without_this_computers_setup() {
 #[test]
 fn backups_go_to_the_cloud_once_and_come_back_on_another_computer() {
     use super::copies::CopyKind;
+    let _guard = SYNC_TEST_LOCK.lock();
     isolate_paths();
     let b = Backend::start_headless(|_, _| vec![]).unwrap();
     let cloud = tempfile::tempdir().unwrap();
@@ -301,6 +305,7 @@ impl SideloadSyncBridge for MockSideloadBridge {
 fn sideloads_and_artwork_sync_respect_all_three_modes_and_security_guards() {
     use irori_core::game::GameOverrides;
     use irori_core::{InstallPlatform, SyncArtworkMode};
+    let _guard = SYNC_TEST_LOCK.lock();
 
     isolate_paths();
     let folder = tempfile::tempdir().unwrap();
@@ -410,6 +415,7 @@ fn sideloads_and_artwork_sync_respect_all_three_modes_and_security_guards() {
     std::fs::write(remote_art_dir.join("tampered.png"), b"not matching hash").unwrap();
 
     let mut remote_file = other_device();
+    remote_file.shared.sessions.clear();
     remote_file.sideloads.push(sideload::SyncedSideload {
         app_name: "remote99".into(),
         title: "Celeste Modded".into(),
@@ -545,4 +551,121 @@ fn artwork_off_does_not_apply_remote_art_or_erase_other_devices_art() {
             .and_then(|o| o.art_cover.as_deref()),
         Some("https://cdn.example/remote.png")
     );
+}
+
+#[test]
+fn sync_exchanges_portable_game_settings_and_preserves_local_paths() {
+    let _guard = SYNC_TEST_LOCK.lock();
+    crate::tests::isolate_paths();
+    let sync_root = tempfile::tempdir().unwrap();
+    let sync_dir = sync_root.path().join(target::DIR);
+    std::fs::create_dir_all(&sync_dir).unwrap();
+
+    let id = irori_core::GameId::new(irori_core::Runner::Gog, "sync-gs-hades");
+    let mut remote_gs = BTreeMap::new();
+    let mut game_regs = BTreeMap::new();
+    game_regs.insert(
+        "launcherArgs".to_string(),
+        Reg {
+            value: Some(serde_json::json!("-dx11 -skipintro")),
+            at: 10_000,
+            by: "other-pc".into(),
+            over: 0,
+        },
+    );
+    game_regs.insert(
+        "iroriLudusaviTitle".to_string(),
+        Reg {
+            value: Some(serde_json::json!("Hades")),
+            at: 10_000,
+            by: "other-pc".into(),
+            over: 0,
+        },
+    );
+    // Hostile/local-only key injected in remote file must be ignored.
+    game_regs.insert(
+        "beforeLaunchScriptPath".to_string(),
+        Reg {
+            value: Some(serde_json::json!("/tmp/evil.sh")),
+            at: 10_000,
+            by: "other-pc".into(),
+            over: 0,
+        },
+    );
+    remote_gs.insert(id.key(), game_regs);
+
+    let remote_file = DeviceFile {
+        format: FORMAT.into(),
+        version: VERSION,
+        device: SyncDevice {
+            id: "other-pc".into(),
+            name: "Desktop".into(),
+            os: "linux".into(),
+            irori_version: "1.6.8".into(),
+            updated: "2026-12-01T10:00:00Z".into(),
+        },
+        shared: Shared {
+            registers: Registers {
+                game_settings: remote_gs,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        sideloads: Vec::new(),
+    };
+    std::fs::write(
+        sync_dir.join("other-pc.json"),
+        serde_json::to_vec(&remote_file).unwrap(),
+    )
+    .unwrap();
+
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    b.settings
+        .set_game_value(&id, "winePrefix", Some(serde_json::json!("/home/deck/pfx")));
+    b.settings.set_game_value(
+        &id,
+        "iroriLudusaviAutoBackup",
+        Some(serde_json::json!(true)),
+    );
+    b.settings.update_app(|a| {
+        a.sync.mode = SyncMode::Folder;
+        a.sync.folder = sync_root.path().to_string_lossy().into_owned();
+        a.sync.game_settings = true;
+        a.sync.playtime_only = false;
+    });
+
+    b.runtime().block_on(b.sync_now()).unwrap();
+
+    let local = b.settings.overrides(&id);
+    assert_eq!(
+        local.0.get("launcherArgs"),
+        Some(&serde_json::json!("-dx11 -skipintro"))
+    );
+    assert_eq!(
+        local.0.get("iroriLudusaviTitle"),
+        Some(&serde_json::json!("Hades"))
+    );
+    assert_eq!(
+        local.0.get("winePrefix"),
+        Some(&serde_json::json!("/home/deck/pfx"))
+    );
+    assert_eq!(
+        local.0.get("iroriLudusaviAutoBackup"),
+        Some(&serde_json::json!(true))
+    );
+    assert!(!local.0.contains_key("beforeLaunchScriptPath"));
+
+    // Verify our published device file includes portable keys and excludes winePrefix.
+    let own_id = b.sync_status().device_id;
+    let published: DeviceFile =
+        serde_json::from_slice(&std::fs::read(sync_dir.join(format!("{own_id}.json"))).unwrap())
+            .unwrap();
+    let published_game = &published.shared.registers.game_settings[&id.key()];
+    assert!(published_game.contains_key("iroriLudusaviAutoBackup"));
+    assert!(!published_game.contains_key("winePrefix"));
+
+    b.settings.remove_game(&id);
+    b.settings.update_app(|a| {
+        a.sync.mode = SyncMode::Off;
+    });
 }
