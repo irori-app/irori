@@ -36,6 +36,7 @@ ron = { version = "0.12", default-features = false }
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 # The system locale's region, for the age-rating board to show.
 sys-locale = "0.3.2"
+which.workspace = true
 zstd.workspace = true
 
 [build-dependencies]

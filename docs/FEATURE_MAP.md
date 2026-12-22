@@ -10,8 +10,8 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | --- | --- | --- | --- | --- | --- |
 | `Route::Library` | `irori://library` | `Ctrl+1` | `LibraryView` (`crates/feature-library/src/view.rs`) | `irori-library` | Stays mounted while open; clears inactive caches on leave. Routing in `crates/irori/src/routing.rs`. |
 | `Route::Game` | `irori://game/<id>`, `irori://open/<id>` | None | `GamePage` (`crates/feature-game/src/page/mod.rs`) | `irori-game` | Rebuilt per visit; clears media caches on leave. Uses `irori-services`, `irori-extras`, `irori-mods`. |
-| `Route::Downloads` | `irori://downloads`, `irori://updates` | `Ctrl+2` | `DownloadsView` (`crates/feature-manage/src/downloads/mod.rs`) | `irori-manage` | Evicted on leave when idle (keeps `DownloadsMemory`); deferred eviction while busy. |
-| `Route::Stores` | `irori://stores`, `irori://accounts` | `Ctrl+3`, `Ctrl+5` | `StoresView` (`crates/feature-manage/src/stores.rs`) | `irori-manage` | Evicted on leave (keeps `StoresMemory`); collapses outer sidebar. Also handles `settings/accounts`. |
+| `Route::Downloads` | `irori://downloads`, `irori://updates` | `Ctrl+2` | `DownloadsView` (`crates/feature-downloads/src/downloads/mod.rs`) | `irori-downloads` | Evicted on leave when idle (keeps `DownloadsMemory`); deferred eviction while busy. |
+| `Route::Stores` | `irori://stores`, `irori://accounts` | `Ctrl+3`, `Ctrl+5` | `StoresView` (`crates/feature-manage/src/stores.rs`) | `irori-manage` | Evicted on leave (keeps `StoresMemory`); collapses outer sidebar. Also handles `settings/accounts`. Hosts optional `irori-discover`, `irori-emulators` (Recomp), and `irori-feature-mods` sub-tabs via `irori_ui::hooks`. |
 | `Route::Settings` | `irori://settings[/<section>]` | `Ctrl+,` | `SettingsView` (`crates/feature-settings/src/view.rs`) | `irori-settings` | Evicted on leave when idle (keeps `SettingsMemory`); collapses outer sidebar. Hosts optional `irori-hud` and `irori-controller` panels via `irori_ui::hooks`. |
 | `Route::GameSettings` | None | None | `GameSettingsView` (`crates/feature-settings/src/game_view.rs`) | `irori-settings` | Rebuilt per visit; collapses outer sidebar. Hosts optional `irori-hud`, `irori-graphics-tuning`, and `irori-controller` panels via `irori_ui::hooks`. |
 | `Route::WineManager` | `irori://wine` | `Ctrl+4` | `SettingsView` (`wine-manager` section) | `irori-settings` | Opens inside `SettingsView` (`crates/feature-settings/src/view.rs`); backed by `crates/runtime`. |
@@ -19,7 +19,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | `Route::Stats` | `irori://stats` | `Ctrl+6` | `StatsView` (`crates/feature-stats/src/stats/mod.rs`) | `irori-stats` | Optional (`feature-stats` default-on); rebuilt on each visit for fresh totals. |
 | `Route::YearInReview` | `irori://stats/year[/<year>]` | None | `YearReviewView` (`crates/feature-stats/src/stats/year_view.rs`) | `irori-stats` | Optional (`feature-stats` default-on); rebuilt on each visit. `None` opens the default review year. |
 | `Route::BigPicture` | `irori://bigpicture`, `irori://console` | `Ctrl+Shift+B` | `BigPictureView` (`crates/feature-bigpicture/src/view/mod.rs`) | `irori-bigpicture` | Rebuilt on each visit; auto-entered on `gamescope` or `SteamGamepadUI=1` (`crates/core/src/platform.rs`). |
-| `Route::Onboarding` | None | None | `OnboardingView` (`crates/feature-manage/src/onboarding/mod.rs`) | `irori-manage` | First-run welcome and setup flow; rebuilt per visit. |
+| `Route::Onboarding` | None | None | `OnboardingView` (`crates/feature-onboarding/src/onboarding/mod.rs`) | `irori-onboarding` | First-run welcome and setup flow; rebuilt per visit. |
 
 ## Shell Surfaces and Cross-Cutting Flows
 

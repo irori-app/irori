@@ -14,7 +14,7 @@ use irori_ui::models::models;
 use super::title_bar_tests;
 
 struct ViewerTitleBarHarness {
-    downloads: Entity<irori_manage::DownloadsPill>,
+    downloads: Entity<irori_downloads::DownloadsPill>,
 }
 
 impl Render for ViewerTitleBarHarness {
@@ -55,7 +55,7 @@ fn title_bar_viewer_mode_pill_and_one_click_exit(cx: &mut TestAppContext) {
                 },
                 cx,
                 |_, cx| {
-                    let downloads = cx.new(irori_manage::DownloadsPill::new);
+                    let downloads = cx.new(irori_downloads::DownloadsPill::new);
                     cx.new(|_| ViewerTitleBarHarness { downloads })
                 },
             )
@@ -117,7 +117,7 @@ fn launch_game_refuses_in_viewer_mode_with_notice(cx: &mut TestAppContext) {
     let (handle, _) = cx
         .update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                let downloads = cx.new(irori_manage::DownloadsPill::new);
+                let downloads = cx.new(irori_downloads::DownloadsPill::new);
                 let _ = window;
                 cx.new(|_| ViewerTitleBarHarness { downloads })
             })

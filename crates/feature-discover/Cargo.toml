@@ -1,0 +1,30 @@
+[package]
+name = "irori-discover"
+description = "Irori Deals, News, and Steam/Xbox Friends discovery surfaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-services.workspace = true
+irori-extras.workspace = true
+irori-ui.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tracing.workspace = true
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+tempfile = "3"
+irori-runtime.workspace = true
+irori-steam-api.workspace = true
+irori-steam.workspace = true
+irori-launchers.workspace = true
+
+[lints]
+workspace = true

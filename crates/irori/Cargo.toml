@@ -14,9 +14,13 @@ path = "src/main.rs"
 [features]
 default = [
     "feature-controller",
+    "feature-discover",
+    "feature-emulators",
     "feature-graphics-tuning",
     "feature-hud",
+    "feature-mods",
     "feature-stats",
+    "feature-wine",
     "mimalloc",
     "store-amazon",
     "store-emulation",
@@ -32,9 +36,13 @@ default = [
     "store-zoom",
 ]
 feature-controller = ["dep:irori-controller"]
+feature-discover = ["dep:irori-discover"]
+feature-emulators = ["dep:irori-emulators"]
 feature-graphics-tuning = ["dep:irori-graphics-tuning"]
 feature-hud = ["dep:irori-hud"]
+feature-mods = ["dep:irori-feature-mods", "irori-services/loot"]
 feature-stats = ["dep:irori-stats"]
+feature-wine = ["dep:irori-wine"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 store-amazon = ["dep:irori-amazon"]
 store-emulation = ["dep:irori-emulation"]
@@ -74,6 +82,12 @@ irori-xbox = { workspace = true, optional = true }
 irori-recomp = { workspace = true, optional = true }
 irori-psn = { workspace = true, optional = true }
 irori-manage.workspace = true
+irori-downloads.workspace = true
+irori-onboarding.workspace = true
+irori-feature-mods = { workspace = true, optional = true }
+irori-discover = { workspace = true, optional = true }
+irori-emulators = { workspace = true, optional = true }
+irori-wine = { workspace = true, optional = true }
 irori-settings.workspace = true
 irori-hud = { workspace = true, optional = true }
 irori-graphics-tuning = { workspace = true, optional = true }

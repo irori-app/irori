@@ -112,8 +112,8 @@ impl LaunchersSection {
                         .debug_selector(|| "launcher-xbox-friends".to_string())
                         .ghost()
                         .on_click(|_, window, cx| {
-                            crate::friends::open_friends_dialog(
-                                crate::friends::FriendsSource::Xbox,
+                            irori_ui::hooks::open_friends_dialog(
+                                irori_ui::hooks::FriendsSourceKind::Xbox,
                                 window,
                                 cx,
                             )

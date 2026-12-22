@@ -5166,10 +5166,14 @@ dependencies = [
  "irori-bigpicture",
  "irori-controller",
  "irori-core",
+ "irori-discover",
+ "irori-downloads",
  "irori-emulation",
+ "irori-emulators",
  "irori-engines",
  "irori-epic",
  "irori-extras",
+ "irori-feature-mods",
  "irori-game",
  "irori-gamejolt",
  "irori-gog",
@@ -5179,6 +5183,7 @@ dependencies = [
  "irori-launchers",
  "irori-library",
  "irori-manage",
+ "irori-onboarding",
  "irori-psn",
  "irori-recomp",
  "irori-runtime",
@@ -5190,6 +5195,7 @@ dependencies = [
  "irori-stats",
  "irori-steam",
  "irori-ui",
+ "irori-wine",
  "irori-xbox",
  "irori-zoom",
  "ksni",
@@ -5398,6 +5404,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-discover"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-extras",
+ "irori-launchers",
+ "irori-runtime",
+ "irori-services",
+ "irori-steam",
+ "irori-steam-api",
+ "irori-ui",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "irori-downloads"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-ui",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-emulation"
 version = "1.6.8"
 dependencies = [
@@ -5425,6 +5466,27 @@ dependencies = [
  "tracing",
  "url",
  "zip",
+]
+
+[[package]]
+name = "irori-emulators"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-engines",
+ "irori-extras",
+ "irori-recomp",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5550,6 +5612,24 @@ dependencies = [
  "url",
  "windows-registry 0.6.1",
  "zip",
+]
+
+[[package]]
+name = "irori-feature-mods"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5898,7 +5978,6 @@ dependencies = [
  "irori-extras",
  "irori-gog-api",
  "irori-launchers",
- "irori-recomp",
  "irori-runtime",
  "irori-services",
  "irori-steam",
@@ -5906,12 +5985,10 @@ dependencies = [
  "irori-ui",
  "qrcode",
  "regex",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
- "which 8.0.7",
 ]
 
 [[package]]
@@ -5996,6 +6073,24 @@ dependencies = [
  "url",
  "uuid 1.29.3",
  "zerocopy",
+]
+
+[[package]]
+name = "irori-onboarding"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-extras",
+ "irori-services",
+ "irori-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -6534,6 +6629,7 @@ dependencies = [
  "tracing",
  "wayland-client",
  "wayland-protocols",
+ "which 8.0.7",
  "windows 0.62.2",
  "x11rb",
  "zstd",
@@ -6591,6 +6687,22 @@ dependencies = [
  "tempfile",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "irori-wine"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

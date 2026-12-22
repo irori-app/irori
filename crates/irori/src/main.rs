@@ -421,6 +421,16 @@ fn init_features(cx: &mut gpui_kit::App) {
     #[cfg(feature = "feature-stats")]
     irori_stats::init();
     irori_manage::init(cx);
+    irori_downloads::init(cx);
+    irori_onboarding::init(cx);
+    #[cfg(feature = "feature-mods")]
+    irori_feature_mods::init(cx);
+    #[cfg(feature = "feature-discover")]
+    irori_discover::init(cx);
+    #[cfg(feature = "feature-emulators")]
+    irori_emulators::init(cx);
+    #[cfg(feature = "feature-wine")]
+    irori_wine::init(cx);
     irori_settings::init(cx);
     #[cfg(feature = "feature-hud")]
     irori_hud::init(cx);

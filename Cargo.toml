@@ -69,9 +69,15 @@ irori-hud = { path = "crates/feature-hud" }
 irori-graphics-tuning = { path = "crates/feature-graphics-tuning" }
 irori-controller = { path = "crates/feature-controller" }
 irori-manage = { path = "crates/feature-manage" }
+irori-downloads = { path = "crates/feature-downloads" }
+irori-onboarding = { path = "crates/feature-onboarding" }
+irori-feature-mods = { path = "crates/feature-mods" }
+irori-discover = { path = "crates/feature-discover" }
+irori-emulators = { path = "crates/feature-emulators" }
+irori-wine = { path = "crates/feature-wine" }
 irori-bigpicture = { path = "crates/feature-bigpicture" }
 irori-scripts = { path = "crates/scripts" }
-irori-mods = { path = "crates/mods" }
+irori-mods = { path = "crates/mods", default-features = false }
 irori-reshade = { path = "crates/reshade" }
 irori-app-update = { path = "crates/app-update" }
 irori-ludusavi = { path = "crates/ludusavi" }

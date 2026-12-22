@@ -111,7 +111,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 63 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services` enforces `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 69 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services` enforces `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -130,13 +130,19 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/epic` (`crates/epic/src/lib.rs`)
 - `crates/extras` (`crates/extras/src/lib.rs`)
 - `crates/feature-controller` (`crates/feature-controller/src/lib.rs`)
+- `crates/feature-discover` (`crates/feature-discover/src/lib.rs`)
+- `crates/feature-downloads` (`crates/feature-downloads/src/lib.rs`)
+- `crates/feature-emulators` (`crates/feature-emulators/src/lib.rs`)
 - `crates/feature-game` (`crates/feature-game/src/lib.rs`)
 - `crates/feature-graphics-tuning` (`crates/feature-graphics-tuning/src/lib.rs`)
 - `crates/feature-hud` (`crates/feature-hud/src/lib.rs`)
 - `crates/feature-library` (`crates/feature-library/src/lib.rs`)
 - `crates/feature-manage` (`crates/feature-manage/src/lib.rs`)
+- `crates/feature-mods` (`crates/feature-mods/src/lib.rs`)
+- `crates/feature-onboarding` (`crates/feature-onboarding/src/lib.rs`)
 - `crates/feature-settings` (`crates/feature-settings/src/lib.rs`)
 - `crates/feature-stats` (`crates/feature-stats/src/lib.rs`)
+- `crates/feature-wine` (`crates/feature-wine/src/lib.rs`)
 - `crates/file-achievements` (`crates/file-achievements/src/lib.rs`)
 - `crates/gamejolt` (`crates/gamejolt/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)

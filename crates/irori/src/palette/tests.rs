@@ -1134,6 +1134,8 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
         irori_library::init(cx);
         irori_game::init(cx);
         irori_manage::init(cx);
+        irori_downloads::init(cx);
+        irori_onboarding::init(cx);
         irori_bigpicture::init(cx);
         crate::actions::bind_keys(cx);
     });

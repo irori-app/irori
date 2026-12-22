@@ -31,26 +31,40 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::Route(r) => irori_ui::navigate(r, cx),
         P::Refresh => irori_ui::models::refresh_library(false, cx),
         P::Random => irori_library::open_random_game(window, cx),
-        P::SetUpEmulation => irori_manage::open_emulation_setup(window, cx),
-        P::AddEmulator => irori_manage::open_custom_engine_dialog(None, window, cx),
-        P::OpenEngine(id, name) => irori_manage::open_engine(id, name, window, cx),
+        P::SetUpEmulation => {
+            #[cfg(feature = "feature-emulators")]
+            irori_emulators::open_emulation_setup(window, cx);
+        }
+        P::AddEmulator => {
+            #[cfg(feature = "feature-emulators")]
+            irori_emulators::open_custom_engine_dialog(None, window, cx);
+        }
+        #[cfg(feature = "feature-emulators")]
+        P::OpenEngine(id, name) => irori_emulators::open_engine(id, name, window, cx),
         P::OpenLauncher(launcher) => irori_manage::open_launcher(launcher, window, cx),
         P::LauncherShortcut(launcher) => {
             irori_manage::launcher_shortcut(launcher, true, window, cx)
         }
         P::LauncherWine(launcher) => irori_manage::open_launcher_wine_dialog(launcher, window, cx),
         P::Duplicates => irori_library::open_duplicates_dialog(window, cx),
-        P::GettingStarted => irori_manage::open_getting_started(window, cx),
+        P::GettingStarted => irori_onboarding::open_getting_started(window, cx),
         P::Tour => irori_ui::tour::start(window, cx),
         P::ExportCategories => irori_library::export_categories(window, cx),
         P::ImportCategories => irori_library::import_categories(window, cx),
-        P::FindRoms => irori_manage::open_rom_sources_dialog(window, cx),
-        P::SteamFriends => irori_manage::open_steam_friends_dialog(window, cx),
+        P::FindRoms => {
+            #[cfg(feature = "feature-emulators")]
+            irori_emulators::open_rom_sources_dialog(window, cx);
+        }
+        P::SteamFriends => {
+            #[cfg(feature = "feature-discover")]
+            irori_discover::open_steam_friends_dialog(window, cx);
+        }
         P::XboxOfflinePlay => irori_manage::open_offline_play_dialog(window, cx),
         P::WorkOffline(offline) => irori_ui::models::set_working_offline(offline, cx),
         P::ViewerMode(on) => irori_ui::models::set_viewer_mode(on, cx),
         P::XboxFriends => {
-            irori_manage::open_friends_dialog(irori_manage::FriendsSource::Xbox, window, cx)
+            #[cfg(feature = "feature-discover")]
+            irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx);
         }
         P::OpenStore(runner) => irori_manage::open_store_in_browser(runner, cx),
         P::LutrisScript => irori_library::open_lutris_installer(None, window, cx),
@@ -103,7 +117,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::UserAction(id, index) => irori_ui::user_actions::run(id, index, window, cx),
         P::EditActions(id) => irori_ui::user_actions::edit(&id, cx),
         P::SaveClip => irori_ui::backend(cx).save_clip(),
-        P::Downloads(command) => irori_manage::run_download_command(command, window, cx),
+        P::Downloads(command) => irori_downloads::run_download_command(command, window, cx),
         P::InterfaceSize(step) => irori_ui::theme::change_interface_size(step, cx),
         P::Feedback(way) => irori_settings::feedback::open(way, window, cx).detach(),
         P::LatestCrashReport(path) => window.defer(cx, move |w, cx| {

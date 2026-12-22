@@ -35,27 +35,28 @@ pub(super) fn toggle_entry(active: bool) -> (Entry, PaletteTarget) {
 
 /// Whether `target` stays visible while Viewer mode is active.
 pub(super) fn allowed_in_viewer_mode(target: &PaletteTarget) -> bool {
-    !matches!(
-        target,
+    match target {
         PaletteTarget::Play(_)
-            | PaletteTarget::InstallCopy(_)
-            | PaletteTarget::AddToSteam(_)
-            | PaletteTarget::RemoveFromSteam(_)
-            | PaletteTarget::PlayAsPcGame(_)
-            | PaletteTarget::OpenEngine(..)
-            | PaletteTarget::OpenLauncher(_)
-            | PaletteTarget::LauncherShortcut(_)
-            | PaletteTarget::LauncherWine(_)
-            | PaletteTarget::LutrisScript
-            | PaletteTarget::XboxOfflinePlay
-            | PaletteTarget::Downloads(_)
-            | PaletteTarget::RemovePicked
-            | PaletteTarget::UserAction(..)
-            | PaletteTarget::EditActions(_)
-            | PaletteTarget::Troubleshoot(_)
-            | PaletteTarget::AppUpdate { .. }
-            | PaletteTarget::AppUpdateTerminal
-    )
+        | PaletteTarget::InstallCopy(_)
+        | PaletteTarget::AddToSteam(_)
+        | PaletteTarget::RemoveFromSteam(_)
+        | PaletteTarget::PlayAsPcGame(_)
+        | PaletteTarget::OpenLauncher(_)
+        | PaletteTarget::LauncherShortcut(_)
+        | PaletteTarget::LauncherWine(_)
+        | PaletteTarget::LutrisScript
+        | PaletteTarget::XboxOfflinePlay
+        | PaletteTarget::Downloads(_)
+        | PaletteTarget::RemovePicked
+        | PaletteTarget::UserAction(..)
+        | PaletteTarget::EditActions(_)
+        | PaletteTarget::Troubleshoot(_)
+        | PaletteTarget::AppUpdate { .. }
+        | PaletteTarget::AppUpdateTerminal => false,
+        #[cfg(feature = "feature-emulators")]
+        PaletteTarget::OpenEngine(..) => false,
+        _ => true,
+    }
 }
 
 #[cfg(test)]
@@ -86,6 +87,7 @@ mod tests {
             PaletteTarget::AddToSteam(gid.clone()),
             PaletteTarget::RemoveFromSteam(gid.clone()),
             PaletteTarget::PlayAsPcGame(gid.clone()),
+            #[cfg(feature = "feature-emulators")]
             PaletteTarget::OpenEngine("dolphin".into(), "Dolphin".into()),
             PaletteTarget::OpenLauncher(irori_ui::store_ports::launchers::LauncherKind::BattleNet),
             PaletteTarget::LauncherShortcut(

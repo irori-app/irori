@@ -62,7 +62,13 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, sideload and Lutris dialogs |
 | `crates/feature-stats` | `irori-stats` | Optional Activity hub (`StatsView`), playtime analytics, backlog goals, memories, and Year in Review (`YearReviewView`) |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
-| `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
+| `crates/feature-manage` | `irori-manage` | Stores & Accounts hub (`stores.rs`), connected accounts, sign-in helper flows, third-party Windows launchers, Steam client library, and Xbox offline play |
+| `crates/feature-downloads` | `irori-downloads` | Unified Downloads queue (`downloads/`), header indicator pill/panel/badge, add-download dialog, and post-download power actions |
+| `crates/feature-onboarding` | `irori-onboarding` | First-run welcome flow (`onboarding/`), Getting started checklist modal/badge, and empty-library found sources |
+| `crates/feature-mods` | `irori-feature-mods` | Optional (`feature-mods`, default-on, enables `irori-services/loot`): PC Mod Store browse/detail/installs (`mod_store/`) and Nexus Mods companion window |
+| `crates/feature-discover` | `irori-discover` | Optional (`feature-discover`, default-on): Deals (`deals/`), News & release calendar (`news/`), and Steam/Xbox Friends dialogs (`friends/`) |
+| `crates/feature-emulators` | `irori-emulators` | Optional (`feature-emulators`, default-on): Emulators manager (`emulators/`), native PC Recompilations tab (`recomps/`), and ScummVM importer (`scummvm_import/`) |
+| `crates/feature-wine` | `irori-wine` | Optional (`feature-wine`, default-on): Wine, Proton, and prefix manager screen (`wine/`) |
 | `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Overlay shortcuts (`overlay.rs`), Storage, Logs, Backup, Steam Launch Options |
 | `crates/feature-hud` | `irori-hud` | Optional (`feature-hud`, default-on): Split Studio Performance HUD panel (`hud/panel.rs`) for MangoHud, Metal HUD, and RTSS |
 | `crates/feature-graphics-tuning` | `irori-graphics-tuning` | Optional (`feature-graphics-tuning`, default-on): per-game OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels |
@@ -168,6 +174,12 @@ flowchart TD
         FeatStats["irori-stats (crates/feature-stats)"]
         FeatGame["irori-game (crates/feature-game)"]
         FeatManage["irori-manage (crates/feature-manage)"]
+        FeatDownloads["irori-downloads (crates/feature-downloads)"]
+        FeatOnboarding["irori-onboarding (crates/feature-onboarding)"]
+        FeatMods["irori-feature-mods (crates/feature-mods)"]
+        FeatDiscover["irori-discover (crates/feature-discover)"]
+        FeatEmulators["irori-emulators (crates/feature-emulators)"]
+        FeatWine["irori-wine (crates/feature-wine)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
         FeatSettings["irori-settings (crates/feature-settings)"]
         FeatHud["irori-hud (crates/feature-hud)"]
@@ -232,6 +244,12 @@ flowchart TD
     Ui -- "models + focus_zones + hooks" --> FeatStats
     Ui -- "models + focus_zones + hooks" --> FeatGame
     Ui -- "models + focus_zones + hooks" --> FeatManage
+    Ui -- "models + focus_zones + hooks" --> FeatDownloads
+    Ui -- "models + focus_zones + hooks" --> FeatOnboarding
+    Ui -- "models + focus_zones + hooks" --> FeatMods
+    Ui -- "models + focus_zones + hooks" --> FeatDiscover
+    Ui -- "models + focus_zones + hooks" --> FeatEmulators
+    Ui -- "models + focus_zones + hooks" --> FeatWine
     Ui -- "models + focus_zones + hooks" --> FeatBp
     Ui -- "models + focus_zones + hooks" --> FeatSettings
     Ui -- "models + focus_zones + hooks" --> FeatHud
@@ -241,6 +259,12 @@ flowchart TD
     Core --> FeatStats
     Core --> FeatGame
     Core --> FeatManage
+    Core --> FeatDownloads
+    Core --> FeatOnboarding
+    Core --> FeatMods
+    Core --> FeatDiscover
+    Core --> FeatEmulators
+    Core --> FeatWine
     Core --> FeatBp
     Core --> FeatSettings
     Core --> FeatHud
@@ -250,6 +274,12 @@ flowchart TD
     Services --> FeatStats
     Services --> FeatGame
     Services --> FeatManage
+    Services --> FeatDownloads
+    Services --> FeatOnboarding
+    Services --> FeatMods
+    Services --> FeatDiscover
+    Services --> FeatEmulators
+    Services --> FeatWine
     Services --> FeatBp
     Services --> FeatSettings
     Services --> FeatHud
@@ -258,6 +288,12 @@ flowchart TD
     Domain --> FeatLib
     Domain --> FeatGame
     Domain --> FeatManage
+    Extras --> FeatOnboarding
+    Extras --> FeatDiscover
+    Engines --> FeatEmulators
+    Extras --> FeatEmulators
+    Runtime --> FeatEmulators
+    Runtime --> FeatWine
     Domain --> FeatSettings
     Runtime --> FeatHud
     Runtime --> FeatGfxTuning
@@ -276,6 +312,12 @@ flowchart TD
     FeatStats --> AppBin
     FeatGame --> AppBin
     FeatManage --> AppBin
+    FeatDownloads --> AppBin
+    FeatOnboarding --> AppBin
+    FeatMods --> AppBin
+    FeatDiscover --> AppBin
+    FeatEmulators --> AppBin
+    FeatWine --> AppBin
     FeatBp --> AppBin
     FeatSettings --> AppBin
     FeatHud --> AppBin

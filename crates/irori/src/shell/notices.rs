@@ -152,7 +152,7 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
             "power-countdown-keep-on",
             t("shell.notice.keep_on"),
             true,
-            |_, cx| irori_manage::keep_on(cx),
+            |_, cx| irori_downloads::keep_on(cx),
         );
     }
     note.build(cx)

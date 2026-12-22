@@ -35,6 +35,8 @@ fn init_shell_features(cx: &mut App) {
     irori_stats::init();
     irori_game::init(cx);
     irori_manage::init(cx);
+    irori_downloads::init(cx);
+    irori_onboarding::init(cx);
     irori_bigpicture::init(cx);
     crate::actions::bind_keys(cx);
 }

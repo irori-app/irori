@@ -74,6 +74,7 @@ pub(crate) enum PaletteTarget {
     RandomFrom(irori_library::RandomPool),
     SetUpEmulation,
     AddEmulator,
+    #[cfg(feature = "feature-emulators")]
     OpenEngine(String, SharedString),
     OpenLauncher(irori_ui::store_ports::launchers::LauncherKind),
     LauncherShortcut(irori_ui::store_ports::launchers::LauncherKind),
@@ -142,7 +143,7 @@ pub(crate) enum PaletteTarget {
     BackUp,
     Sync,
     SaveClip,
-    Downloads(irori_manage::DownloadCommand),
+    Downloads(irori_downloads::DownloadCommand),
     InterfaceSize(SizeStep),
     Feedback(irori_settings::feedback::Feedback),
     LatestCrashReport(std::path::PathBuf),
