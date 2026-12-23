@@ -16,7 +16,6 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use irori_services::ludusavi::Source as LudusaviSource;
 use irori_ui::UiColors;
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, SectionCard, SettingRow};
@@ -26,7 +25,7 @@ use irori_ui::style::{ICON_CONTRAST, legible};
 use crate::form::ChoiceItem;
 use crate::widgets::{
     CAPSULE_RADIUS, PairedRow, SegmentedOption, capsule_choice, capsule_input_shell,
-    disclosure_row, paired_field_row, plain_tooltip,
+    disclosure_row, paired_field_row,
 };
 
 use super::{BackupPanel, MAX_SNAPSHOTS};
@@ -360,13 +359,13 @@ impl BackupPanel {
     }
 
     fn render_ludusavi_status_row(&self, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
-        let content = match self.ludusavi.read(cx).info() {
+        let content = match self.ludusavi.info(cx) {
             Some(Some(info)) => {
-                let found = match (&info.version, info.source) {
-                    (Some(v), LudusaviSource::Flatpak) => {
+                let found = match (&info.version, info.is_flatpak) {
+                    (Some(v), true) => {
                         t_args("settings.saves.ludusavi_found_flatpak", &[("version", v)])
                     }
-                    (Some(v), _) => t_args("settings.saves.ludusavi_found", &[("version", v)]),
+                    (Some(v), false) => t_args("settings.saves.ludusavi_found", &[("version", v)]),
                     (None, _) => t("settings.saves.ludusavi_found_no_version"),
                 };
                 let cmd: SharedString = info.command.clone().into();
@@ -393,14 +392,14 @@ impl BackupPanel {
                             .min_w_0()
                             .gap_2()
                             .items_center()
-                            .tooltip(move |w, cx| plain_tooltip(cmd.clone(), w, cx))
+                            .tooltip(move |w, cx| irori_ui::tooltip::plain(cmd.clone(), w, cx))
                             .child(Icon::new(IconName::CircleCheck).small().text_color(success))
                             .child(div().text_sm().font_semibold().truncate().child(found)),
                     )
                     .child(refresh)
                     .into_any_element()
             }
-            _ => self.ludusavi.clone().into_any_element(),
+            _ => self.ludusavi.view.clone().into_any_element(),
         };
         let highlighted = self.highlighted_field == Some("panel.ludusavi");
         let theme = cx.theme();
@@ -652,8 +651,8 @@ impl BackupPanel {
             cx,
         );
 
-        let force_show_path = !app.ludusavi_path.trim().is_empty()
-            || matches!(self.ludusavi.read(cx).info(), Some(None));
+        let force_show_path =
+            !app.ludusavi_path.trim().is_empty() || matches!(self.ludusavi.info(cx), Some(None));
         let mut rows = vec![status_row, folder_row, retention_row, snapshots_row];
         if force_show_path {
             rows.push(path_row);

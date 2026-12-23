@@ -1,0 +1,41 @@
+[package]
+name = "irori-ui-bigpicture"
+description = "Shared 10-foot Big Picture UI foundation: themes, layout, models, navigation sounds, OSK, glyphs, row helpers, and cross-satellite hooks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-engines.workspace = true
+irori-reshade.workspace = true
+irori-services.workspace = true
+irori-ui.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image.workspace = true
+once_cell.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+which.workspace = true
+zstd.workspace = true
+
+[build-dependencies]
+zstd.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+# `gpui-kit/test-support` must not be enabled (it pulls the optional GPUI Fast
+# crates into resolution). GPUI's own test support exposes `TestAppContext` and
+# `#[gpui_kit::test]` through `gpui_kit::*` by feature unification.
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+
+[lints]
+workspace = true

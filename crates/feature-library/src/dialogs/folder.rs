@@ -34,10 +34,10 @@ use irori_ui::store_ports::emulation::RomEntry;
 use irori_ui::store_ports::sideload::{FoundGame, FoundKind, SideloadApp, SideloadPlatform};
 use irori_ui::theme::UiColors;
 
-use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
 use super::{
     CapsuleBtnExt as _, ghost_btn, icon_btn, muted_sm, open_modal, pick_path, primary_btn,
 };
+use irori_ui::import_dialogs::{ArtKind, ArtPickerRequest, embed_art_picker};
 
 const ROW_REMS: f32 = 3.85;
 
@@ -92,8 +92,7 @@ pub struct AddFolderDialog {
     rows: Vec<Row>,
     known: HashMap<PathBuf, (GameId, Option<String>)>,
     renaming: Option<(usize, Entity<InputState>)>,
-    picker: Option<Entity<ArtPicker>>,
-    _picker_sub: Option<Subscription>,
+    picker: Option<gpui_kit::AnyView>,
     find_art: bool,
     can_watch_roms: bool,
     watch_roms: bool,
@@ -165,7 +164,6 @@ impl AddFolderDialog {
             known,
             renaming: None,
             picker: None,
-            _picker_sub: None,
             find_art: irori_ui::models(cx).settings.read(cx).app.auto_fill_artwork,
             can_watch_roms: has_roms && !already_watched,
             watch_roms: false,
@@ -187,34 +185,37 @@ impl AddFolderDialog {
         }
         let Some(row) = self.rows.get(ix) else { return };
         let (title, existing_id) = (row.item.title().to_string(), row.existing_id.clone());
-        let picker = cx.new(|cx| match existing_id.as_ref() {
-            Some(id) => ArtPicker::for_game(ArtKind::Cover, Some(id), &title, window, cx),
-            None => ArtPicker::for_sideload(ArtKind::Cover, &title, window, cx),
-        });
-        picker.update(cx, |p, cx| p.focus(window, cx));
-        self._picker_sub = Some(cx.subscribe_in(
-            &picker,
-            window,
-            move |this, _, event: &ArtPickerEvent, _, cx| {
-                if let ArtPickerEvent::Picked(url) = event
-                    && let Some(row) = this.rows.get_mut(ix)
-                {
-                    row.cover_url = Some(url.clone());
-                    row.custom_cover = true;
-                    if let Some(id) = row.existing_id.clone() {
-                        let (b, url) = (irori_ui::backend(cx), url.clone());
-                        irori_ui::state::run_infallible(cx, async move {
-                            set_cover_override(&b, &id, url);
-                        })
-                        .detach();
+        let weak = cx.entity().downgrade();
+        let on_done = std::rc::Rc::new(
+            move |picked: Option<String>, _window: &mut Window, cx: &mut App| {
+                if let Err(e) = weak.update(cx, |this, cx| {
+                    if let Some(url) = picked
+                        && let Some(row) = this.rows.get_mut(ix)
+                    {
+                        row.cover_url = Some(url.clone());
+                        row.custom_cover = true;
+                        if let Some(id) = row.existing_id.clone() {
+                            let b = irori_ui::backend(cx);
+                            irori_ui::state::run_infallible(cx, async move {
+                                set_cover_override(&b, &id, url);
+                            })
+                            .detach();
+                        }
                     }
+                    this.picker = None;
+                    cx.notify();
+                }) {
+                    tracing::debug!("add-folder dialog closed before art picker finished: {e:#}");
                 }
-                this.picker = None;
-                this._picker_sub = None;
-                cx.notify();
             },
-        ));
-        self.picker = Some(picker);
+        );
+        let req = ArtPickerRequest {
+            kind: ArtKind::Cover,
+            game_id: existing_id,
+            query: title,
+            initial_source: None,
+        };
+        self.picker = embed_art_picker(req, on_done, window, cx).map(|(_, view)| view);
         cx.notify();
     }
 
@@ -397,7 +398,9 @@ impl AddFolderDialog {
                             );
                         }
                     }
-                    Err(e) => crate::notify_error(t("library.folder.title"), &e, window, cx),
+                    Err(e) => {
+                        irori_ui::toast::notify_error(t("library.folder.title"), &e, window, cx)
+                    }
                 }
                 cx.notify();
             });
@@ -645,7 +648,7 @@ fn ensure_sideload_available(window: &mut Window, cx: &mut App) -> bool {
     if crate::sideload_store(cx).is_some() {
         return true;
     }
-    crate::notify_error(
+    irori_ui::toast::notify_error(
         t("library.folder.title"),
         &anyhow::anyhow!(t("library.sideload.error.unavailable").to_string()),
         window,
@@ -669,7 +672,7 @@ pub fn open_add_folder_dialog(window: &mut Window, cx: &mut App) {
 }
 
 /// Look for games in a folder dropped on the library and offer them.
-pub(crate) fn open_add_dropped_folder_dialog(folder: PathBuf, window: &mut Window, cx: &mut App) {
+pub fn open_add_dropped_folder_dialog(folder: PathBuf, window: &mut Window, cx: &mut App) {
     if ensure_sideload_available(window, cx) {
         offer_folder(folder, window, cx);
     }
@@ -703,7 +706,7 @@ fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
                 let (found_pc, found_roms, unrecognized_roms) = match found {
                     Ok(found) => found,
                     Err(e) => {
-                        crate::notify_error(t("library.folder.title"), &e, window, cx);
+                        irori_ui::toast::notify_error(t("library.folder.title"), &e, window, cx);
                         return;
                     }
                 };

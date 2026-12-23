@@ -1,3 +1,10 @@
+use irori_services::art_cache::ambient::{AMBIENT_WIDTH, read_ambient, tonal_range, write_ambient};
+use irori_services::art_cache::encode::{max_thumb_height, resize, try_passthrough};
+use irori_services::art_cache::paths::{ambient_paths, aspect_of, physical_thumb_path, thumb_path};
+use irori_services::art_cache::pipeline::{
+    LocalThumbSource, larger_cached_thumb, probe_local_thumb_source, produce_from_source,
+};
+
 use super::*;
 
 #[test]
@@ -1016,22 +1023,22 @@ fn probe_local_thumb_source_prefers_bigger_thumb_then_orig_then_download() {
     let key = "abc123456789012345678901";
 
     assert!(matches!(
-        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
-        super::LocalThumbSource::NeedsDownload
+        probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        LocalThumbSource::NeedsDownload
     ));
 
     std::fs::create_dir_all(orig.parent().unwrap()).unwrap();
     std::fs::write(&orig, b"orig").unwrap();
     assert!(matches!(
-        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
-        super::LocalThumbSource::Orig(ref p) if p == &orig
+        probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        LocalThumbSource::Orig(ref p) if p == &orig
     ));
 
     let bigger = thumbs.join(format!("{key}-720.jpg"));
     std::fs::write(&bigger, b"bigger").unwrap();
     assert!(matches!(
-        super::probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
-        super::LocalThumbSource::BiggerThumb(ref p) if p == &bigger
+        probe_local_thumb_source(Some(&thumbs), &orig, key, 320, false),
+        LocalThumbSource::BiggerThumb(ref p) if p == &bigger
     ));
 }
 
@@ -1130,29 +1137,145 @@ fn produce_and_produce_cover_pass_through_valid_local_svg_and_reject_invalid() {
     rt.block_on(async {
         let sched = ArtScheduler::new(2);
         let valid_url = valid_svg.to_string_lossy().to_string();
-        let thumb = tmp.path().join("thumb.png");
-        let produced = produce::produce(&valid_url, 160, true, thumb.clone(), sched.clone(), 1)
-            .await
-            .expect("valid local svg should pass through");
-        assert_eq!(produced, valid_svg);
-        assert!(!thumb.exists(), "local svg must not be rasterized to disk");
+        let s1 = sched.clone();
+        let produced = pipeline::resolve_thumb(&valid_url, 160, true, move || async move {
+            acquire_download(&s1, 1).await
+        })
+        .await
+        .expect("valid local svg should pass through");
+        assert_eq!(produced.path, valid_svg);
+        assert!(produced.from_disk);
 
-        let covered = cover::produce_cover(&valid_url, 160, 160, true, sched.clone(), 2)
-            .await
-            .expect("valid local svg should pass through cover pipeline");
+        let s2 = sched.clone();
+        let covered = pipeline::resolve_cover(&valid_url, 160, 160, true, move || async move {
+            acquire_download(&s2, 2).await
+        })
+        .await
+        .expect("valid local svg should pass through cover pipeline");
         assert_eq!(covered.path, valid_svg);
         assert_eq!(covered.aspect, Some(1.0));
 
         let invalid_url = invalid_svg.to_string_lossy().to_string();
+        let s3 = sched.clone();
         assert!(
-            produce::produce(&invalid_url, 160, true, thumb, sched.clone(), 3)
-                .await
-                .is_err()
+            pipeline::resolve_thumb(&invalid_url, 160, true, move || async move {
+                acquire_download(&s3, 3).await
+            })
+            .await
+            .is_err()
         );
         assert!(
-            cover::produce_cover(&invalid_url, 160, 160, true, sched, 4)
-                .await
-                .is_err()
+            pipeline::resolve_cover(&invalid_url, 160, 160, true, move || async move {
+                acquire_download(&sched, 4).await
+            })
+            .await
+            .is_err()
         );
     });
+}
+
+#[gpui_kit::test]
+fn art_store_get_physical_and_ambient_resolve_disk_cache_asynchronously(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::sync::Once;
+    use std::time::{Duration, Instant};
+
+    cx.executor().allow_parking();
+    static INIT_PATHS: Once = Once::new();
+    INIT_PATHS.call_once(|| {
+        let dir = tempfile::tempdir().expect("tempdir").keep();
+        irori_core::Paths::init(irori_core::Paths::under(&dir));
+    });
+    let backend = irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::init(backend.clone(), cx);
+    });
+
+    // 1. Pre-existing disk thumbnail: first ArtStore::get returns Loading (zero UI I/O),
+    // then resolves Ready with is_fresh == false (no arrival fade).
+    let thumb_url = "https://example.invalid/preexisting-async-thumb.jpg";
+    let thumb = thumb_path(thumb_url, bucket(240), false);
+    std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+    image::RgbImage::from_pixel(240, 360, image::Rgb([30, 90, 160]))
+        .save_with_format(&thumb, image::ImageFormat::Jpeg)
+        .unwrap();
+
+    let first_thumb =
+        cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get(thumb_url, 240, false, cx)));
+    assert_eq!(first_thumb, Art::Loading);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ready_thumb = loop {
+        match cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get(thumb_url, 240, false, cx))) {
+            Art::Ready(p) => break p,
+            Art::Loading => {
+                assert!(Instant::now() < deadline, "async thumb timed out");
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Art::Missing => panic!("expected cached thumb Ready"),
+        }
+    };
+    assert_eq!(ready_thumb, thumb.into());
+    assert!(
+        !cx.update(|cx| art_store(cx).update(cx, |s, _| s.is_fresh(thumb_url, 240, false))),
+        "disk-cached thumb must not fade in"
+    );
+
+    // 2. Pre-existing physical cutout: first get_physical returns Loading, then resolves Ready.
+    let phys_url = "https://example.invalid/preexisting-async-physical.png";
+    let phys = physical_thumb_path(phys_url, bucket(240));
+    std::fs::create_dir_all(phys.parent().unwrap()).unwrap();
+    image::RgbaImage::from_pixel(120, 120, image::Rgba([200, 60, 40, 255]))
+        .save_with_format(&phys, image::ImageFormat::Png)
+        .unwrap();
+
+    let candidates = vec![phys_url.to_string()];
+    let first_phys =
+        cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get_physical(&candidates, 240, cx)));
+    assert_eq!(first_phys, Art::Loading);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ready_phys = loop {
+        match cx.update(|cx| art_store(cx).update(cx, |s, cx| s.get_physical(&candidates, 240, cx)))
+        {
+            Art::Ready(p) => break p,
+            Art::Loading => {
+                assert!(Instant::now() < deadline, "async physical timed out");
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Art::Missing => panic!("expected cached physical Ready"),
+        }
+    };
+    assert_eq!(ready_phys, phys.into());
+
+    // 3. Pre-existing ambient backdrop: first ambient_with_blur returns None, then resolves Some.
+    let amb_url = "https://example.invalid/preexisting-async-ambient.jpg";
+    let (amb_img, amb_rgb) = ambient_paths(amb_url, AmbientBlur::Soft);
+    let src_dir = tempfile::tempdir().unwrap();
+    let src_img = src_dir.path().join("amb-src.png");
+    image::RgbImage::from_pixel(320, 180, image::Rgb([190, 80, 40]))
+        .save(&src_img)
+        .unwrap();
+    let expected_amb = write_ambient(&src_img, AmbientBlur::Soft, &amb_img, &amb_rgb).unwrap();
+
+    let first_amb = cx.update(|cx| ambient_with_blur(amb_url, AmbientBlur::Soft, cx));
+    assert!(
+        first_amb.is_none(),
+        "ambient must probe disk asynchronously"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ready_amb = loop {
+        if let Some(a) = cx.update(|cx| ambient_with_blur(amb_url, AmbientBlur::Soft, cx)) {
+            break a;
+        }
+        assert!(Instant::now() < deadline, "async ambient timed out");
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(ready_amb, expected_amb);
 }

@@ -111,12 +111,12 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 59 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services` enforces `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 82 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its four `irori-services-*` satellites, `irori-helper-ipc`, `irori-extensions`, `irori-ext-host`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
 
 | Scope | Compile-time guarantees |
 | --- | --- |
 | Non-FFI first-party crates (`[lints] workspace = true`) | `unsafe_code = "deny"` (zero overrides allowed), `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`, `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`. |
-| Audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, `windows-sandbox`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
+| Audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, `windows-sandbox`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
 
 The list below is verified continuously against `Cargo.toml` by [`.github/scripts/check_agent_docs.py`](.github/scripts/check_agent_docs.py):
 
@@ -128,15 +128,33 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/depot` (`crates/depot/src/lib.rs`)
 - `crates/engines` (`crates/engines/src/lib.rs`)
 - `crates/epic` (`crates/epic/src/lib.rs`)
+- `crates/ext-host` (`crates/ext-host/src/main.rs`)
+- `crates/extensions` (`crates/extensions/src/lib.rs`)
 - `crates/extras` (`crates/extras/src/lib.rs`)
+- `crates/feature-backups-ui` (`crates/feature-backups-ui/src/lib.rs`)
+- `crates/feature-bigpicture` (`crates/feature-bigpicture/src/lib.rs`)
+- `crates/feature-bp-store` (`crates/feature-bp-store/src/lib.rs`)
+- `crates/feature-bp-tuning` (`crates/feature-bp-tuning/src/lib.rs`)
+- `crates/feature-controller` (`crates/feature-controller/src/lib.rs`)
+- `crates/feature-discover` (`crates/feature-discover/src/lib.rs`)
+- `crates/feature-downloads` (`crates/feature-downloads/src/lib.rs`)
+- `crates/feature-emulators` (`crates/feature-emulators/src/lib.rs`)
 - `crates/feature-game` (`crates/feature-game/src/lib.rs`)
+- `crates/feature-graphics-tuning` (`crates/feature-graphics-tuning/src/lib.rs`)
+- `crates/feature-hud` (`crates/feature-hud/src/lib.rs`)
+- `crates/feature-import-dialogs` (`crates/feature-import-dialogs/src/lib.rs`)
 - `crates/feature-library` (`crates/feature-library/src/lib.rs`)
 - `crates/feature-manage` (`crates/feature-manage/src/lib.rs`)
+- `crates/feature-mods` (`crates/feature-mods/src/lib.rs`)
+- `crates/feature-onboarding` (`crates/feature-onboarding/src/lib.rs`)
 - `crates/feature-settings` (`crates/feature-settings/src/lib.rs`)
+- `crates/feature-stats` (`crates/feature-stats/src/lib.rs`)
+- `crates/feature-wine` (`crates/feature-wine/src/lib.rs`)
 - `crates/file-achievements` (`crates/file-achievements/src/lib.rs`)
 - `crates/gamejolt` (`crates/gamejolt/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
+- `crates/helper-ipc` (`crates/helper-ipc/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
 - `crates/ludusavi` (`crates/ludusavi/src/lib.rs`)
@@ -152,6 +170,10 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
 - `crates/services` (`crates/services/src/lib.rs`)
+- `crates/services-backups` (`crates/services-backups/src/lib.rs`)
+- `crates/services-discover` (`crates/services-discover/src/lib.rs`)
+- `crates/services-media-tuning` (`crates/services-media-tuning/src/lib.rs`)
+- `crates/services-mods` (`crates/services-mods/src/lib.rs`)
 - `crates/session` (`crates/session/src/main.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)
@@ -170,6 +192,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/sunshine` (`crates/sunshine/src/lib.rs`)
 - `crates/sync` (`crates/sync/src/lib.rs`)
 - `crates/troubleshoot` (`crates/troubleshoot/src/lib.rs`)
+- `crates/ui-bigpicture` (`crates/ui-bigpicture/src/lib.rs`)
 - `crates/ui-kit` (`crates/ui-kit/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)

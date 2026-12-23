@@ -235,12 +235,11 @@ impl Backend {
             Default::default()
         };
         // A store's update may have deleted ReShade from the game folder.
-        self.restore_graphics_mods(id).await;
+        self.run_before_prepare_hooks(id).await;
         // Wine loads its own DLL unless told to prefer the game folder's.
         if environment.wine.is_some() {
-            self.reshade_launch_env(id, &mut environment.env).await;
-            self.mods_launch_env(id, &game, &mut environment.env).await;
-            self.optiscaler_launch_env(id, &mut environment.env).await;
+            self.run_apply_wine_env_hooks(id, &game, &mut environment.env)
+                .await;
         }
         if id.runner.manages_installs()
             && let Some(sdl_cfg) = app
@@ -325,7 +324,9 @@ impl Backend {
         // Mods go in before the store builds the launch: a program a mod
         // brings (a script extender's loader as the game's program) must be
         // there when the store checks it.
-        let mods = self.apply_mods(id, &game, &log_file).await?;
+        let mods = self
+            .run_deploy_before_launch_hooks(id, &game, &log_file)
+            .await?;
         let mut plan = match crate::downloads::stop_within(
             store.launch(&id.app_name, &request, ctx),
             &cancel,
@@ -337,7 +338,7 @@ impl Backend {
             Some(Err(e)) if !cancel.is_cancelled() => {
                 append_log(&log_file, &format!("Launch failed: {e:#}\n"));
                 if mods {
-                    self.restore_mods(id, &game.title).await;
+                    self.run_restore_after_launch_hooks(id, &game.title).await;
                 }
                 return Err(e);
             }
@@ -358,7 +359,7 @@ impl Backend {
                 Ok(command) => plan.command = command,
                 Err(e) => {
                     if mods {
-                        self.restore_mods(id, &game.title).await;
+                        self.run_restore_after_launch_hooks(id, &game.title).await;
                     }
                     if let Err(e) = store.after_exit(&id.app_name, 0).await {
                         tracing::warn!("after a refused launch of {id}: {e:#}");
@@ -418,7 +419,7 @@ impl Backend {
         }
         // Start RTSS (Windows) and optional Linux `/dev/uinput` virtual Xbox 360 pad
         // before spawning so Direct3D/Vulkan/input enumeration see them at startup.
-        self.prepare_rtss_for_launch(id, &game.title, &app, &settings, sandbox.is_some())
+        self.run_before_spawn_hooks(id, &game.title, &app, &settings, sandbox.is_some())
             .await;
         let virtual_xbox_pad = start_virtual_xbox_pad(self.isolated, &app.controller, &settings);
         let SpawnedGame {
@@ -441,9 +442,9 @@ impl Backend {
         {
             Ok(started) => started,
             Err(e) => {
-                self.end_rtss_session(id).await;
+                self.run_spawn_failed_hooks(id).await;
                 if mods {
-                    self.restore_mods(id, &game.title).await;
+                    self.run_restore_after_launch_hooks(id, &game.title).await;
                 }
                 if let Err(ae) = store.after_exit(&id.app_name, 0).await {
                     tracing::warn!("after a failed launch of {id}: {ae:#}");
@@ -494,7 +495,7 @@ impl Backend {
                 auto_play_revert: None,
             },
         );
-        self.rtss.set_session_pid(id, pid);
+        self.run_session_pid_hooks(id, pid);
         // For client-owned launches (such as Steam starting silently), keep
         // `Launching` until the game's watch observes an actual game process.
         let defer_playing = plan.watch.is_some() && child.is_watchable();
@@ -519,16 +520,7 @@ impl Backend {
         // follows that status sees the replay buffer.
         // The game's own program names its sound for "game" audio.
         let sound_app = crate::gpu_preference::sound_app_name(&game, &plan.command);
-        self.start_replay(id, &game.title, &settings.replay, sound_app);
-        let backups = (settings.ludusavi_interval > 0).then(|| {
-            let stop = CancellationToken::new();
-            let (b, id, title) = (self.clone(), id.clone(), game.title.clone());
-            let every = crate::ludusavi::backup_interval(settings.ludusavi_interval);
-            let until = stop.clone();
-            let task =
-                self.spawn(async move { b.back_up_while_playing(id, title, every, until).await });
-            (stop, task)
-        });
+        let session_handles = self.run_session_started_hooks(id, &game, &settings, pid, sound_app);
         // New achievements are announced as they unlock, not only after.
         let live_achievements = app.achievement_notices.then(|| {
             let stop = CancellationToken::new();
@@ -628,14 +620,13 @@ impl Backend {
             if let Some(script) = alongside {
                 script.end().await;
             }
-            b.stop_replay(&id).await;
             if let Some(stop) = live_achievements {
                 stop.cancel();
             }
-            // A backup under way finishes before the saves sync below.
-            if let Some((stop, task)) = backups {
-                stop.cancel();
-                let _ = task.await;
+            // Stop per-session satellite guards (replay buffer, periodic Ludusavi
+            // backup) before finishing the session and syncing saves.
+            for handle in session_handles {
+                handle.stop().await;
             }
             let (started, started_at) = started_timing.lock().clone();
             b.finish_session(SessionEnd {
@@ -674,7 +665,7 @@ impl Backend {
         crate::running::forget(&id);
         // MangoHud's file for the session; the next launch writes another.
         irori_runtime::mangohud::remove_session(&id);
-        self.end_rtss_session(&id).await;
+        self.run_session_ending_hooks(&id).await;
         let removed = self.running.lock().remove(&id);
         let seconds = if record_session {
             removed
@@ -699,7 +690,7 @@ impl Backend {
         self.statuses.clear(&id);
         if record_session {
             // Sync sees both or neither.
-            let _playtime = self.sync.playtime_guard();
+            let _playtime = self.lock_playtime_guards();
             let session = crate::sessions::Session {
                 game: id.key(),
                 started: started_at,
@@ -735,16 +726,13 @@ impl Backend {
                 self.upload_after_session(&id, game).await;
             }
         }
-        // After the cloud upload, so Ludusavi copies the saves the
-        // cloud now holds too.
-        if settings.ludusavi_auto_backup {
-            self.back_up_after_session(&id, &title).await;
-            let (b, id) = (self.clone(), id.clone());
-            irori_core::task::spawn(async move { b.upload_game_saves_after_backup(&id).await });
-        }
-        // After the saves synced, which may live among the mods' files.
+        // After the cloud upload, so post-session save backups copy the saves
+        // the cloud now holds too, before mods are restored out of the game folder.
+        self.run_session_finished_hooks(&id, &title, &settings, mods)
+            .await;
+        // After the saves synced and backed up, which may live among the mods' files.
         if mods {
-            self.restore_mods(&id, &title).await;
+            self.run_restore_after_launch_hooks(&id, &title).await;
         }
         if self.is_online() {
             let (b, id) = (self.clone(), id.clone());

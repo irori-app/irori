@@ -21,18 +21,28 @@ use gpui_kit::{
 };
 use irori_ui::nav::{self, Route, navigator};
 
-use crate::actions::{
-    GoDownloads, GoLibrary, GoSettings, GoStats, GoStores, OpenPalette, ToggleSidebar,
-};
+#[cfg(feature = "feature-stats")]
+use crate::actions::GoStats;
+use crate::actions::{GoDownloads, GoLibrary, GoSettings, GoStores, OpenPalette, ToggleSidebar};
 use crate::palette::PaletteTarget;
 use crate::shell::AppShell;
 use crate::shell::title_bar_tests::{lock_tour_test, start};
 use crate::sidebar::{self, COLLAPSED_REM, NARROW_WINDOW_REM, NavItem, WIDTH_REM};
 
 fn init_shell_features(cx: &mut App) {
+    irori_bigpicture::enable_test_mode();
     irori_library::init(cx);
+    #[cfg(feature = "feature-stats")]
+    irori_stats::init();
     irori_game::init(cx);
     irori_manage::init(cx);
+    irori_downloads::init(cx);
+    irori_onboarding::init(cx);
+    irori_bp_overlay::quick_access::install_hooks(cx);
+    #[cfg(feature = "feature-bp-tuning")]
+    irori_bp_tuning::init(cx);
+    #[cfg(feature = "feature-bp-store")]
+    irori_bp_store::init(cx);
     irori_bigpicture::init(cx);
     crate::actions::bind_keys(cx);
 }
@@ -364,11 +374,14 @@ fn pass2_shell_sidebar_navigation_clicks_and_routes(cx: &mut TestAppContext) {
         Route::Stores
     );
 
-    dispatch_shell_action(cx, Box::new(GoStats));
-    assert_eq!(
-        cx.read(|cx| navigator(cx).read(cx).current().clone()),
-        Route::Stats
-    );
+    #[cfg(feature = "feature-stats")]
+    {
+        dispatch_shell_action(cx, Box::new(GoStats));
+        assert_eq!(
+            cx.read(|cx| navigator(cx).read(cx).current().clone()),
+            Route::Stats
+        );
+    }
 
     dispatch_shell_action(cx, Box::new(GoSettings));
     assert_eq!(

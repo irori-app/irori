@@ -593,9 +593,9 @@ pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
                             &[("count", &summary.games.to_string())],
                         )
                     };
-                    ops::notify_success(window, cx, msg);
+                    ops::notify_success(msg, window, cx);
                 }
-                Err(e) => ops::notify_error(window, cx, t("game.romm.sync_failed"), &e),
+                Err(e) => ops::notify_error(t("game.romm.sync_failed"), &e, window, cx),
             });
         })
         .detach();

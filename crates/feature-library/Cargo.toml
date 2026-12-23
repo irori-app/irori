@@ -9,20 +9,14 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
-irori-runtime.workspace = true
 irori-services.workspace = true
 irori-engines.workspace = true
 irori-ui.workspace = true
 irori-extras.workspace = true
-irori-scripts.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-base64.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
-# The Year in review's shareable card; GPUI already builds resvg with these
-# features, so it adds nothing to the lockfile.
-resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 dirs.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde.workspace = true
@@ -36,7 +30,6 @@ regex.workspace = true
 # Enabling GPUI's own test support exposes `TestAppContext` through `gpui_kit::*`.
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
 irori-emulation.workspace = true
-irori-sideload.workspace = true
 
 [lints]
 workspace = true

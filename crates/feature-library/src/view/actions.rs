@@ -90,7 +90,7 @@ impl LibraryView {
             }
             GameCommand::Edit => dialogs::edit_game::open_edit_game_dialog(&id, window, cx),
             GameCommand::DownloadMetadata => {
-                dialogs::metadata_fetch::open_metadata_fetch_dialog(&id, window, cx)
+                irori_ui::import_dialogs::open_metadata_fetch_dialog(&id, window, cx)
             }
             GameCommand::RemoveFromRecent => {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
@@ -128,7 +128,7 @@ impl LibraryView {
                         }
                         Err(e) => {
                             this.shortcuts.remove(&id);
-                            crate::notify_error(failed, &e, window, cx);
+                            irori_ui::toast::notify_error(failed, &e, window, cx);
                         }
                     })
                     .ok();
@@ -203,7 +203,7 @@ impl LibraryView {
             GameCommand::Uninstall => cx.emit(LibraryEvent::RequestUninstall(id)),
             GameCommand::Locate => cx.emit(LibraryEvent::RequestLocate(id)),
             GameCommand::PlayAsPcGame => {
-                dialogs::sideload::open_play_as_pc_game_dialog(&id, window, cx)
+                irori_ui::import_dialogs::open_play_as_pc_game_dialog(&id, window, cx)
             }
             GameCommand::SyncRomm => super::helpers::sync_romm(window, cx),
             GameCommand::RemoveFromLibrary => self.remove_single_game(&game, window, cx),
@@ -371,7 +371,7 @@ impl LibraryView {
                     && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
                 {
                     let failed = t_args("library.error.start", &[("title", &title)]);
-                    crate::notify_error(failed, &e, window, cx);
+                    irori_ui::toast::notify_error(failed, &e, window, cx);
                 }
                 cx.notify();
             })
@@ -856,7 +856,7 @@ fn report<T: 'static>(
 ) {
     cx.spawn_in(window, async move |_, cx| {
         if let Err(e) = task.await {
-            cx.update(|window, cx| crate::notify_error(title, &e, window, cx))
+            cx.update(|window, cx| irori_ui::toast::notify_error(title, &e, window, cx))
                 .ok();
         }
     })
@@ -878,7 +878,7 @@ fn notify_result<T: 'static>(
                 gpui_kit::component::notification::Notification::success(on_ok(val)),
                 cx,
             ),
-            Err(e) => crate::notify_error(failed, &e, window, cx),
+            Err(e) => irori_ui::toast::notify_error(failed, &e, window, cx),
         })
         .ok();
     })

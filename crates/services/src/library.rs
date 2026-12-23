@@ -290,7 +290,7 @@ impl Backend {
         crate::field_rules::values(&games, field)
     }
 
-    pub(crate) fn rebuild_library(&self) {
+    pub fn rebuild_library(&self) {
         self.rebuild_library_inner(false);
     }
 

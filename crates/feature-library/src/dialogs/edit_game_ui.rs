@@ -429,7 +429,7 @@ impl EditGameDialog {
 
 impl Render for EditGameDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(picker) = &self.picker {
+        if let Some((_, picker)) = &self.picker {
             return v_flex().id("edit-game-art").child(picker.clone());
         }
         if let Some(fetcher) = &self.fetcher {

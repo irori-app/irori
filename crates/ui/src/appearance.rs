@@ -37,6 +37,13 @@ use crate::wallpaper;
 /// The file's name in Irori's configuration folder.
 pub const FILE_NAME: &str = "appearance.json";
 
+/// Format `color` as lowercase `#rrggbb`.
+pub fn hex(color: gpui_kit::Hsla) -> String {
+    let rgb = color.to_rgb();
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(rgb.r), byte(rgb.g), byte(rgb.b))
+}
+
 /// How long the file has to stay still before Irori reads it: editors save
 /// in several steps (truncate, write, rename).
 const SETTLE: Duration = Duration::from_millis(200);

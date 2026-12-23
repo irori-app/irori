@@ -1,16 +1,13 @@
 //! Backend integration and cached binary lookups for Steam Launch Options.
 
-use std::collections::BTreeMap;
-
 use irori_core::{GameId, HudBackend, Runner};
-use irori_reshade::GraphicsMod;
 use irori_runtime::graphics::HostGraphics;
 
 use crate::Backend;
 
 use super::{
     SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope,
-    compose_steam_launch_for_settings_with_extras, normalize_dll_name,
+    compose_steam_launch_for_settings_with_extras,
 };
 
 impl Backend {
@@ -49,60 +46,9 @@ impl Backend {
             return extras;
         }
 
-        if let Ok(Some(m)) = crate::reshade::load(GraphicsMod::Reshade, id).await {
-            let present = tokio::fs::try_exists(m.dll_path()).await.unwrap_or(false);
-            if m.enabled && m.complete && present {
-                for dll in &m.overrides {
-                    if let Some(norm) = normalize_dll_name(dll) {
-                        extras.active_dll_overrides.push(norm);
-                    }
-                }
-                extras.has_reshade = true;
-            } else {
-                for dll in &m.overrides {
-                    if let Some(norm) = normalize_dll_name(dll) {
-                        extras.inactive_dll_overrides.push(norm);
-                    }
-                }
-            }
-        }
-
-        if let Ok(Some(m)) = crate::reshade::load(GraphicsMod::Optiscaler, id).await {
-            let present = tokio::fs::try_exists(m.dll_path()).await.unwrap_or(false);
-            if m.enabled && m.complete && present {
-                let mut opti_env = BTreeMap::new();
-                self.optiscaler_launch_env(id, &mut opti_env).await;
-                opti_env.remove("WINEDLLOVERRIDES");
-                extras.optiscaler_env = opti_env;
-                for dll in &m.overrides {
-                    if let Some(norm) = normalize_dll_name(dll) {
-                        extras.active_dll_overrides.push(norm);
-                    }
-                }
-                extras.has_optiscaler = true;
-            } else {
-                for dll in &m.overrides {
-                    if let Some(norm) = normalize_dll_name(dll) {
-                        extras.inactive_dll_overrides.push(norm);
-                    }
-                }
-            }
-        }
-
-        if let Some(game) = game.as_deref() {
-            let mut mods_env = BTreeMap::new();
-            self.mods_launch_env(id, game, &mut mods_env).await;
-            if let Some(raw) = mods_env.get("WINEDLLOVERRIDES") {
-                for entry in raw.split(';') {
-                    let names = entry.split('=').next().unwrap_or("");
-                    for dll in names.split(',') {
-                        if let Some(norm) = normalize_dll_name(dll) {
-                            extras.active_dll_overrides.push(norm);
-                            extras.has_mod_dlls = true;
-                        }
-                    }
-                }
-            }
+        for hook in self.extensions.launch_hooks() {
+            hook.steam_launch_extras(self, id, game.as_deref(), &mut extras)
+                .await;
         }
 
         extras

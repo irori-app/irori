@@ -20,7 +20,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible, max_h_scroll};
 use irori_ui::{backend, models};
 
-use crate::widgets::{SegmentedOption, capsule_choice, info_tip_icon, plain_tooltip};
+use crate::widgets::{SegmentedOption, capsule_choice};
 
 use super::model::*;
 use super::{INITIAL_LISTED_ITEMS, StoragePanel};
@@ -198,7 +198,7 @@ impl StoragePanel {
                             .text_color(c.fg)
                             .child(t("settings.field.art_cache_limit.label")),
                     )
-                    .child(info_tip_icon(
+                    .child(irori_ui::tooltip::info_tip(
                         "storage-art-cache-limit",
                         t("settings.field.art_cache_limit.tip"),
                         cx,
@@ -376,7 +376,7 @@ impl StoragePanel {
                         .gap_3()
                         .py_1p5()
                         .items_center()
-                        .tooltip(move |w, cx| plain_tooltip(path_tip.clone(), w, cx))
+                        .tooltip(move |w, cx| irori_ui::tooltip::plain(path_tip.clone(), w, cx))
                         .child(
                             div().flex_1().min_w_0().child(
                                 Checkbox::new(ElementId::Name(

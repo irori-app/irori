@@ -83,7 +83,7 @@ impl Backend {
             let files = GameFiles {
                 prefix: prefix
                     .as_deref()
-                    .and_then(crate::ludusavi::wine_prefix_root),
+                    .and_then(crate::prefixes::wine_prefix_root),
                 ..files
             };
             discover::discover(&files, &HostDirs::current(), steam_lang)

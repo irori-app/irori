@@ -57,13 +57,13 @@ pub(crate) fn toggle_dlc(
             );
         }
         DlcChange::Unsupported => crate::ops::notify_error(
-            window,
-            cx,
             t("game.dlc.change_failed"),
             &anyhow::anyhow!(t_args(
                 "game.dlc.not_editable",
                 &[("store", base.runner().store_name())]
             )),
+            window,
+            cx,
         ),
     }
 }

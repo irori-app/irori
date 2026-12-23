@@ -3,7 +3,8 @@
 
 use std::sync::Once;
 
-use irori_ui::i18n::{Catalogs, CompactCatalog, language};
+pub(crate) use irori_ui::i18n::LanguageStamp;
+use irori_ui::i18n::{Catalogs, CompactCatalog};
 use once_cell::sync::Lazy;
 
 /// Key-split catalogs of every language Irori ships.
@@ -21,27 +22,6 @@ static ENGLISH: Lazy<CompactCatalog> = Lazy::new(|| CATALOGS.decode_compact("en"
 /// search also matches it); empty for an unknown key.
 pub(crate) fn english(key: &str) -> &'static str {
     ENGLISH.get(key).unwrap_or("")
-}
-
-/// The language retained text (input placeholders, select items) was last
-/// built in. Views check it while rendering and rebuild that text after a
-/// language change.
-pub(crate) struct LanguageStamp(String);
-
-impl LanguageStamp {
-    pub(crate) fn new() -> Self {
-        Self(language())
-    }
-
-    /// Whether the interface language changed since the last call.
-    pub(crate) fn changed(&mut self) -> bool {
-        let current = language();
-        if current == self.0 {
-            return false;
-        }
-        self.0 = current;
-        true
-    }
 }
 
 #[cfg(test)]
@@ -130,8 +110,14 @@ mod tests {
             }
         }
 
-        // Shader pack descriptions (`settings.postfx.pack.*.desc`) live in `crates/reshade`.
-        let mut shared = vec![manifest.join("../reshade/src")];
+        // Satellite tuning crates, shared UI helpers, and `crates/reshade` also use `settings.*` keys.
+        let mut shared = vec![
+            manifest.join("../reshade/src"),
+            manifest.join("../ui/src"),
+            manifest.join("../feature-hud/src"),
+            manifest.join("../feature-graphics-tuning/src"),
+            manifest.join("../feature-controller/src"),
+        ];
         while let Some(path) = shared.pop() {
             if path.is_dir() {
                 for entry in std::fs::read_dir(&path).expect("read reshade dir") {

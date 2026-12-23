@@ -1,21 +1,22 @@
 //! Embedded panel construction and lazy Controller/Overlay panel hydration
 //! for [`SettingsForm`].
 
+use std::rc::Rc;
+
 use gpui_kit::{AnyView, AppContext as _, Context, Window};
 use irori_core::Runner;
+use irori_ui::hooks::{
+    ButtonMapMode, HudPanelScope, button_map_panel, controller_test_panel, controllers_panel,
+    hud_panel, optiscaler_panel, replay_panel,
+};
 
 use crate::appearance::LibraryLookShortcut;
 use crate::artwork::ArtworkPanel;
-use crate::controller_map::ButtonMapPanel;
-use crate::controllers::ControllersPanel;
-use crate::hud::{HudPanel, HudPanelScope};
 use crate::igdb::IgdbPanel;
 use crate::launch_presets::LaunchPresetsPanel;
 use crate::launch_programs::LaunchProgramsPanel;
-use crate::optiscaler::OptiscalerPanel;
 use crate::overlay::OverlayPanel;
 use crate::registry::{FieldKind, FieldSpec, PanelKind};
-use crate::replay::ReplayPanel;
 use crate::saves::SaveSyncPanel;
 use crate::sunshine::SunshinePanel;
 use crate::umu::UmuPanel;
@@ -68,18 +69,14 @@ impl SettingsForm {
             _ => None,
         };
         let view: Option<AnyView> = match kind {
-            PanelKind::Controllers => Some(cx.new(ControllersPanel::new).into()),
-            PanelKind::ButtonMap => {
-                Some(cx.new(|cx| ButtonMapPanel::new_overview(window, cx)).into())
-            }
-            PanelKind::GameRemaps => {
-                Some(cx.new(|cx| ButtonMapPanel::new_games(window, cx)).into())
-            }
-            PanelKind::ControllerTest => {
-                let entity = cx.new(|cx| ButtonMapPanel::new_test(window, cx));
-                self.controller_test_panel = Some(entity.clone());
-                Some(entity.into())
-            }
+            PanelKind::Controllers => controllers_panel(window, cx),
+            PanelKind::ButtonMap => button_map_panel(ButtonMapMode::Overview, window, cx),
+            PanelKind::GameRemaps => button_map_panel(ButtonMapMode::Games, window, cx),
+            PanelKind::ControllerTest => controller_test_panel(window, cx).map(|handle| {
+                let view = handle.view.clone();
+                self.controller_test_panel = Some(handle);
+                view
+            }),
             PanelKind::Overlay => Some(cx.new(OverlayPanel::new).into()),
             PanelKind::UserActions => {
                 game_id.map(|id| cx.new(|cx| UserActionsPanel::new(id, window, cx)).into())
@@ -104,51 +101,47 @@ impl SettingsForm {
             PanelKind::Artwork => {
                 game_id.map(|id| cx.new(|cx| ArtworkPanel::new(id, window, cx)).into())
             }
-            PanelKind::Ludusavi => Some(
-                cx.new(|cx| {
-                    irori_ui::save_backups::LudusaviPanel::new(window, cx).status_only(true)
-                })
-                .into(),
-            ),
-            PanelKind::SaveBackups => game_id.map(|id| {
-                let entity = cx.new(|cx| {
-                    irori_ui::save_backups::SaveBackupsPanel::new(id, window, cx).embedded(true)
-                });
-                self._subscriptions
-                    .push(cx.observe(&entity, |_, _, cx| cx.notify()));
-                self.save_backups_panel = Some(entity.clone());
-                entity.into()
+            PanelKind::Ludusavi => {
+                Some(irori_ui::save_backups::ludusavi_panel(true, window, cx).view)
+            }
+            PanelKind::SaveBackups => game_id.and_then(|id| {
+                let handle = irori_ui::save_backups::save_backups_panel(id, true, window, cx)?;
+                self._subscriptions.push(handle.notify_on_change(cx));
+                let view = handle.view.clone();
+                self.save_backups_panel = Some(handle);
+                Some(view)
             }),
-            PanelKind::Replay => Some(cx.new(|cx| ReplayPanel::new(game_id, window, cx)).into()),
-            PanelKind::PerformanceHud => game_id.map(|id| {
+            PanelKind::Replay => replay_panel(game_id, window, cx),
+            PanelKind::PerformanceHud => game_id.and_then(|id| {
                 let is_native_linux = self.native;
                 let is_steam = id.runner == Runner::Steam;
-                let entity = cx.new(|cx| {
-                    HudPanel::new(
-                        HudPanelScope::PerGame {
-                            id,
-                            is_native_linux,
-                            is_steam,
-                        },
-                        None,
-                        window,
-                        cx,
-                    )
-                });
-                self._subscriptions.push(cx.subscribe(
-                    &entity,
-                    |_, _, _: &crate::hud::panel::OpenFpsCap, cx| {
+                let weak = cx.entity().downgrade();
+                let on_open_fps_cap = Rc::new(move |_w: &mut Window, cx: &mut gpui_kit::App| {
+                    drop(weak.update(cx, |_, cx| {
                         if let Some(spec) = crate::registry::find("enableDXVKFpsLimit") {
                             cx.emit(super::JumpToField(spec));
                         }
+                    }));
+                });
+                hud_panel(
+                    HudPanelScope::PerGame {
+                        id,
+                        is_native_linux,
+                        is_steam,
                     },
-                ));
-                entity.into()
+                    false,
+                    Some(on_open_fps_cap),
+                    window,
+                    cx,
+                )
+                .map(|h| h.view)
             }),
-            PanelKind::Optiscaler => game_id.map(|id| {
-                let entity = cx.new(|cx| OptiscalerPanel::new(id, window, cx));
-                self.optiscaler_panel = Some(entity.clone());
-                entity.into()
+            PanelKind::Optiscaler => game_id.and_then(|id| {
+                optiscaler_panel(id, window, cx).map(|handle| {
+                    let view = handle.view.clone();
+                    self.optiscaler_panel = Some(handle);
+                    view
+                })
             }),
             PanelKind::Sunshine => Some(cx.new(|cx| SunshinePanel::new(window, cx)).into()),
             PanelKind::QuickLaunch => {

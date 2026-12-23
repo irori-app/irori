@@ -1,6 +1,7 @@
 //! Nexus Mods: saving the user's API key and finding a mod's files from its
 //! page link. `nxm://` links are installed through [`super::link`].
 
+use irori_services_mods::ModsServiceExt as _;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -173,7 +174,7 @@ impl NexusDialog {
             let _ = this.update_in(cx, |this, w, cx| {
                 match result {
                     Ok(()) => on_ok(this, w, cx),
-                    Err(e) => notify_error(w, cx, err_msg, &e),
+                    Err(e) => notify_error(err_msg, &e, w, cx),
                 }
                 cx.notify();
             });
@@ -199,7 +200,7 @@ impl NexusDialog {
                         this.user = Load::Ready(Some(user));
                         this.key.update(cx, |k, cx| k.set_value("", w, cx));
                     }
-                    Err(e) => notify_error(w, cx, t("game.mods.nexus_key_failed"), &e),
+                    Err(e) => notify_error(t("game.mods.nexus_key_failed"), &e, w, cx),
                 }
                 cx.notify();
             });
@@ -230,7 +231,7 @@ impl NexusDialog {
             t("game.mods.nexus_links_failed"),
             |this, w, cx| {
                 this.handler_set = true;
-                notify_success(w, cx, t("game.mods.nexus_links_set"));
+                notify_success(t("game.mods.nexus_links_set"), w, cx);
             },
             window,
             cx,
@@ -539,7 +540,7 @@ impl Render for NexusDialog {
         } else {
             Pill::neutral(t("game.mods.nexus_free"))
         };
-        let handler_row = irori_services::mods::can_handle_nxm_links().then(|| {
+        let handler_row = irori_services_mods::mods::can_handle_nxm_links().then(|| {
             let label = if self.handler_set {
                 t("game.mods.nexus_links_done")
             } else {

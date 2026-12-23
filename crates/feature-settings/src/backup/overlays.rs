@@ -21,7 +21,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
 
 use crate::restore_paths::RestorePaths;
-use crate::widgets::{muted, plain_tooltip};
+use crate::widgets::muted;
 
 use super::library_tab::part_checkboxes;
 use super::{BackupPanel, file_name};
@@ -326,7 +326,7 @@ impl Render for RestoreDialog {
                     .gap_2()
                     .flex_wrap()
                     .items_center()
-                    .tooltip(move |w, cx| plain_tooltip(fname.clone(), w, cx))
+                    .tooltip(move |w, cx| irori_ui::tooltip::plain(fname.clone(), w, cx))
                     .child(
                         div()
                             .text_sm()
@@ -383,7 +383,8 @@ mod tests {
         WindowBounds, WindowOptions, px, size,
     };
     use irori_core::{BackupSchedule, Paths};
-    use irori_services::{Backend, Backup, BackupParts, PathCheck, PathKind};
+    use irori_services::Backend;
+    use irori_services_backups::{Backup, BackupParts, PathCheck, PathKind};
     use serde_json::json;
 
     use crate::backup::{BackupPanel, BackupTab};

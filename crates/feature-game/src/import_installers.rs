@@ -46,7 +46,7 @@ pub fn open_import_installers_dialog(window: &mut Window, cx: &mut App) {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
                 Ok(found) => show(folder, found, window, cx),
-                Err(e) => notify_error(window, cx, t("game.import.scan_failed"), &e),
+                Err(e) => notify_error(t("game.import.scan_failed"), &e, window, cx),
             });
         })
         .detach();

@@ -1,6 +1,6 @@
 //! The game page's Mods tab: the game's mods in load order, where they come
 //! from, which files they fight over, and installing more from a file,
-//! Thunderstore or Nexus Mods. The work happens in `irori_services::mods`.
+//! Thunderstore or Nexus Mods. The work happens in `irori_services_mods::mods`.
 
 mod details;
 mod fomod;
@@ -30,7 +30,8 @@ use gpui_kit::{
 use irori_core::{Event, GameId, GameInfo};
 use irori_mods::DeployMethod;
 use irori_mods::thunderstore::Community;
-use irori_services::{Backend, InstallOutcome, ModProgress, ModsView};
+use irori_services::Backend;
+use irori_services_mods::{InstallOutcome, ModProgress, ModsServiceExt as _, ModsView};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ConfirmModalSpec, open_confirm_modal};
@@ -44,7 +45,7 @@ pub use link::{open_nxm_dialog, open_thunderstore_link_dialog};
 
 /// Whether the game gets a Mods tab.
 pub(crate) fn applies(game: &GameInfo) -> bool {
-    irori_services::supports_mods(game)
+    irori_services_mods::supports_mods(game)
 }
 
 /// An install in progress, shown above the list.
@@ -164,7 +165,7 @@ impl ModsPanel {
         cx.spawn_in(window, async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update_in(cx, |this, w, cx| {
-                    notify_error(w, cx, failed, &e);
+                    notify_error(failed, &e, w, cx);
                     this.reload(w, cx);
                 });
             }
@@ -603,9 +604,9 @@ pub(super) fn handle_install_outcome(
                 window.close_dialog(cx);
             }
             notify_success(
+                t_args("game.mods.installed", &[("name", &name)]),
                 window,
                 cx,
-                t_args("game.mods.installed", &[("name", &name)]),
             );
         }
         Ok(InstallOutcome::Choose(prompt)) => {
@@ -616,7 +617,7 @@ pub(super) fn handle_install_outcome(
                 fomod::open_fomod_dialog(prompt, window, cx);
             }
         }
-        Err(e) => notify_error(window, cx, t("game.mods.install_failed"), &e),
+        Err(e) => notify_error(t("game.mods.install_failed"), &e, window, cx),
     }
 }
 

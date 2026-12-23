@@ -16,6 +16,7 @@ use irori_extras::discounts::{
     resolve_region,
 };
 use irori_services::Backend;
+use irori_services_discover::DiscoverServiceExt as _;
 
 const INITIAL_DELAY: Duration = Duration::from_secs(20);
 const CHECK_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);

@@ -14,5 +14,8 @@
     <pe-file path="irori-sign-in.exe" product-name="Irori">
       <authenticode-sign/>
     </pe-file>
+    <pe-file path="irori-ext-host.exe" product-name="Irori">
+      <authenticode-sign/>
+    </pe-file>
   </zip-file>
 </artifact-configuration>

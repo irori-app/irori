@@ -17,7 +17,7 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, IntoElement, ParentElement, Styled, Window, div,
 };
 use irori_mods::DeployMethod;
-use irori_services::{ModsView, ScriptExtender};
+use irori_services_mods::{ModsView, ScriptExtender};
 use irori_ui::components::{CAPSULE_RADIUS, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{surface, surface_box, surface_inset};
@@ -342,7 +342,7 @@ fn render_rar_hint(command: Option<&'static str>, cx: &App) -> AnyElement {
             .icon(IconName::Copy)
             .on_click(move |_, w, cx| {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(cmd.to_string()));
-                notify_success(w, cx, t("game.mods.command_copied"));
+                notify_success(t("game.mods.command_copied"), w, cx);
             });
         h_flex()
             .gap_2()

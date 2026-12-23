@@ -18,7 +18,7 @@
 //!    not own.
 //!
 //! Other features can open the library's dialogs directly:
-//! [`open_add_game_dialog`], [`open_edit_game_dialog`] (a game page's
+//! [`open_edit_game_dialog`] (a game page's
 //! "Edit…") and [`open_categories_dialog`] (`Some(id)` for a game page's
 //! "Categories…", `None` for the category manager).
 
@@ -40,7 +40,6 @@ mod layouts;
 mod random;
 mod selection;
 mod sidebar_pins;
-mod stats;
 mod top;
 mod value_search;
 mod view;
@@ -58,17 +57,10 @@ pub use dialogs::collection::open_collection_dialog;
 pub use dialogs::duplicates::open_duplicates_dialog;
 pub use dialogs::edit_game::{EditTab, open_edit_game_dialog, open_edit_game_dialog_tab};
 pub use dialogs::fields::open_fields_dialog;
-pub use dialogs::folder::open_add_folder_dialog;
-pub use dialogs::lutris::open_lutris_installer;
+pub use dialogs::folder::{open_add_dropped_folder_dialog, open_add_folder_dialog};
 pub use dialogs::metadata::open_metadata_dialog;
-pub use dialogs::metadata_fetch::open_metadata_fetch_dialog;
 pub use dialogs::scrape::{download_media_for_game, open_scrape_dialog};
-pub use dialogs::sideload::{
-    open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
-    open_sideload_dialog_for_path,
-};
 pub use dialogs::smart::open_smart_category_editor;
-pub use dialogs::steamgrid::open_art_picker_dialog;
 pub use dialogs::views::{open_manage_views_dialog, open_save_view_dialog};
 pub use filter::{CategoryFilter, GroupKind, Grouping, HiddenMode, InstallFilter, ViewFilter};
 pub use filters_panel::active_filters;
@@ -83,8 +75,6 @@ pub use sidebar_pins::{
     move_pinned_game, move_sidebar_pin, pinned_sidebar_entries, pinned_sidebar_menu,
     set_game_pinned, set_sidebar_pinned, show_sidebar_pin,
 };
-pub use stats::StatsView;
-pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
 pub use view::LibraryView;
 pub use view::art_fetch::{find_library_artwork, find_picked_artwork};
 pub use view::details::{
@@ -141,14 +131,6 @@ gpui_kit::actions!(
         ShowFocus,
         NextLibraryView,
         ToggleDrawer,
-        ArtPickerUp,
-        ArtPickerDown,
-        ArtPickerLeft,
-        ArtPickerRight,
-        UseArt,
-        SearchArt,
-        PrevArtSource,
-        NextArtSource,
     ]
 );
 
@@ -166,11 +148,7 @@ pub fn init(cx: &mut App) {
         return;
     }
     cx.set_global(KeysBound);
-    let (lib, grid, art) = (
-        Some(LIBRARY_CONTEXT),
-        Some(GRID_CONTEXT),
-        Some(dialogs::steamgrid::ART_PICKER_CONTEXT),
-    );
+    let (lib, grid) = (Some(LIBRARY_CONTEXT), Some(GRID_CONTEXT));
     cx.bind_keys([
         KeyBinding::new("ctrl-f", FocusSearch, lib),
         KeyBinding::new("ctrl-g", ToggleStatusGroups, lib),
@@ -207,15 +185,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-a", SelectAllGames, grid),
         KeyBinding::new("delete", RemovePicked, grid),
         KeyBinding::new("escape", EndSelection, grid),
-        KeyBinding::new("up", ArtPickerUp, art),
-        KeyBinding::new("down", ArtPickerDown, art),
-        KeyBinding::new("left", ArtPickerLeft, art),
-        KeyBinding::new("right", ArtPickerRight, art),
-        KeyBinding::new("enter", UseArt, art),
-        KeyBinding::new("ctrl-enter", SearchArt, art),
-        KeyBinding::new("ctrl-f", SearchArt, art),
-        KeyBinding::new("pageup", PrevArtSource, art),
-        KeyBinding::new("pagedown", NextArtSource, art),
     ]);
 }
 
@@ -532,19 +501,16 @@ pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
-pub(crate) fn notify_error(
-    title: impl Into<gpui_kit::SharedString>,
-    error: &anyhow::Error,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let title = title.into();
-    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
-        return;
-    }
-    use gpui_kit::component::WindowExt as _;
-    use gpui_kit::component::notification::Notification;
-    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
+/// Navigate to the Library screen filtered to a single play status.
+pub fn open_with_status(status: irori_services::EffectiveStatus, cx: &mut App) {
+    filters_panel::change_filters(
+        move |f| {
+            f.clear_all();
+            f.statuses = [status].into();
+        },
+        cx,
+    );
+    irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
 #[cfg(test)]

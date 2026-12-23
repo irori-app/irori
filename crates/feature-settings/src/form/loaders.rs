@@ -1,3 +1,4 @@
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;

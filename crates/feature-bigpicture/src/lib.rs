@@ -1,143 +1,35 @@
-//! Big Picture: controller support for the whole application and a
-//! fullscreen, 10-foot library for playing from the couch.
+//! Big Picture core: fullscreen 10-foot library, Home shelves/layouts, Game
+//! Page, launch splash, intro, and appearance editor.
 //!
-//! The shell calls [`init`] once after `irori_ui::init`, renders
-//! [`BigPictureView`] for [`irori_ui::Route::BigPicture`] (hiding its own
-//! chrome), and may show [`gamepad::connected_controllers`] on the settings
-//! page. The in-game overlay ([`overlay`]) lives here too, since it is
-//! driven by the controller input this crate owns.
+//! Shared 10-foot primitives live in `irori-ui-bigpicture`, while the in-game
+//! overlay + Quick Access drawer (`irori-bp-overlay`), Performance Studio +
+//! System Hub + Picker (`irori-bp-tuning`), and Mod Store + Media/Activity +
+//! Transfer sheet (`irori-bp-store`) attach via `irori_ui_bigpicture::hooks`.
 
-pub mod gamepad;
-mod grid;
-mod layout;
-mod model;
-pub mod nav_sound;
-mod nav_sound_synth;
-mod osk;
-pub mod overlay;
-mod quick_access;
-mod session;
-mod text;
-mod theme;
+#![forbid(unsafe_code)]
+
 mod view;
 
-use gpui_kit::{App, Global, KeyBinding, actions};
-use irori_core::GameId;
-use irori_ui::Route;
-use irori_ui::nav::{self, navigator};
+use gpui_kit::App;
 
-pub use grid::{FocusGrid, GridMove};
+#[doc(hidden)]
+pub use irori_ui_bigpicture::enable_test_mode;
+pub use irori_ui_bigpicture::{
+    CATALOGS, CONTEXT, CloseSearch, FocusGrid, GridMove, SEARCH_CONTEXT, ToggleAmbientMute,
+    bind_keys, exit_big_picture, nav_sound, register_catalogs, show_game, toggle_big_picture,
+};
+pub(crate) use irori_ui_bigpicture::{
+    ShowGame, grid, layout, model, osk, session, take_shown_game, text, theme,
+};
 pub use view::BigPictureView;
 
-/// Key context of the Big Picture root element.
-pub const CONTEXT: &str = "BigPicture";
-
-/// Key context of the Library tab's search field, which sits outside
-/// [`CONTEXT`] so typed letters are not taken for Big Picture's keys.
-pub const SEARCH_CONTEXT: &str = "BigPictureSearch";
-
-actions!(
-    irori_bigpicture,
-    [
-        /// Leave the Library's search field for the results.
-        CloseSearch
-    ]
-);
-
-/// Big Picture's interface translations (`bigpicture.*` keys), one catalog
-/// per language in [`irori_ui::i18n::LANGUAGES`].
-pub static CATALOGS: irori_ui::i18n::Catalogs =
-    irori_ui::i18n::WORKSPACE_CATALOGS.scoped("bigpicture.");
-
-/// Register [`CATALOGS`] with `irori_ui::i18n`. Runs once; later calls do
-/// nothing. Public helpers that return text (such as
-/// [`gamepad::BatteryExt::label`]) call it too, so they work before [`init`].
-pub(crate) fn register_catalogs() {
-    static REGISTER: std::sync::Once = std::sync::Once::new();
-    REGISTER.call_once(|| irori_ui::i18n::register(CATALOGS));
-}
-
-/// Register translations, bind Big Picture's keys and start controller
-/// support.
+/// Register translations, bind Big Picture's keys, and install navigation
+/// sound playback. Satellite crates (`irori-bp-overlay`, `irori-bp-tuning`,
+/// `irori-bp-store`) install their own hooks before or alongside this call.
 pub fn init(cx: &mut App) {
     register_catalogs();
     bind_keys(cx);
-    gamepad::install(cx);
-    overlay::install(cx);
     nav_sound::install(cx);
-}
-
-/// Keyboard equivalents of the controller inputs inside Big Picture: arrows
-/// move, Enter opens, Space or Ctrl+Enter plays, Escape or Backspace goes back,
-/// M or Shift+F10 opens the menu, Page Up/Down switch tabs (on a game's page,
-/// they page through its log). In the search and log filter fields, Escape,
-/// Enter and Down return to the results.
-pub fn bind_keys(cx: &mut App) {
-    let ctx = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("up", gamepad::Up, ctx),
-        KeyBinding::new("down", gamepad::Down, ctx),
-        KeyBinding::new("left", gamepad::Left, ctx),
-        KeyBinding::new("right", gamepad::Right, ctx),
-        KeyBinding::new("enter", gamepad::Confirm, ctx),
-        KeyBinding::new("space", gamepad::Alt, ctx),
-        KeyBinding::new("ctrl-enter", gamepad::Alt, ctx),
-        KeyBinding::new("escape", gamepad::Back, ctx),
-        KeyBinding::new("backspace", gamepad::Back, ctx),
-        KeyBinding::new("/", gamepad::Search, ctx),
-        KeyBinding::new("m", gamepad::Menu, ctx),
-        KeyBinding::new("ctrl-m", ToggleAmbientMute, ctx),
-        KeyBinding::new("shift-f10", gamepad::Menu, ctx),
-        KeyBinding::new("pageup", gamepad::PrevPage, ctx),
-        KeyBinding::new("pagedown", gamepad::NextPage, ctx),
-        KeyBinding::new("[", gamepad::PrevTrigger, ctx),
-        KeyBinding::new("]", gamepad::NextTrigger, ctx),
-        KeyBinding::new("escape", CloseSearch, Some(SEARCH_CONTEXT)),
-        KeyBinding::new("down", CloseSearch, Some(SEARCH_CONTEXT)),
-    ]);
-}
-
-gpui_kit::actions!(bigpicture, [ToggleAmbientMute]);
-
-/// Enter Big Picture, or leave it when it is showing.
-pub fn toggle_big_picture(cx: &mut App) {
-    if navigator(cx).read(cx).current() == &Route::BigPicture {
-        exit_big_picture(cx);
-    } else {
-        nav::navigate(Route::BigPicture, cx);
-    }
-}
-
-/// A game Big Picture should show next (see [`show_game`]).
-#[derive(Default)]
-pub(crate) struct ShowGame(pub Option<GameId>);
-
-impl Global for ShowGame {}
-
-/// Focus `id` in Big Picture and open its commands (Install for a game that
-/// isn't installed yet). Big Picture picks it up when it is open, or when it
-/// opens next.
-pub fn show_game(id: GameId, cx: &mut App) {
-    cx.set_global(ShowGame(Some(id)));
-}
-
-/// The game requested through [`show_game`], once.
-pub(crate) fn take_shown_game(cx: &mut App) -> Option<GameId> {
-    let id = cx.try_global::<ShowGame>()?.0.clone()?;
-    cx.set_global(ShowGame(None));
-    Some(id)
-}
-
-/// Leave Big Picture: back to where the user came from, or the library when
-/// Irori started in Big Picture. The view restores the window's previous
-/// fullscreen state when it is released.
-pub fn exit_big_picture(cx: &mut App) {
-    let nav = navigator(cx);
-    if nav.read(cx).can_go_back() {
-        nav::go_back(cx);
-    } else {
-        nav::navigate(Route::Library, cx);
-    }
 }
 
 #[cfg(test)]
@@ -202,6 +94,9 @@ mod catalog_tests {
     }
 
     fn rust_sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        if !dir.is_dir() {
+            return;
+        }
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
@@ -217,11 +112,18 @@ mod catalog_tests {
         let en = english();
         let re = Regex::new(r#"\b(?:t|t_args)\(\s*"([^"]+)""#).unwrap();
         let literal = Regex::new(r#""(bigpicture\.[a-z0-9_.]+)""#).unwrap();
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
-        rust_sources(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut files,
-        );
+        for rel in [
+            "src",
+            "../ui-bigpicture/src",
+            "../feature-bp-overlay/src",
+            "../feature-bp-tuning/src",
+            "../feature-bp-store/src",
+            "../runtime/src/perf_domain",
+        ] {
+            rust_sources(&manifest_dir.join(rel), &mut files);
+        }
         let mut used = BTreeSet::new();
         let mut mentioned = BTreeSet::new();
         for file in files {

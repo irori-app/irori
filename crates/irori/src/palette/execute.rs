@@ -3,7 +3,6 @@
 
 use gpui_kit::{App, Window};
 use irori_ui::Route;
-use irori_ui::i18n::t;
 
 use super::{PaletteTarget, viewer};
 
@@ -23,7 +22,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);
         }),
         P::ToggleFullscreen => window.toggle_fullscreen(),
-        P::AddGame => window.defer(cx, irori_library::open_add_game_dialog),
+        P::AddGame => window.defer(cx, irori_import_dialogs::open_add_game_dialog),
         P::ManageCategories => window.defer(cx, |w, cx| {
             irori_library::open_categories_dialog(None, w, cx)
         }),
@@ -31,29 +30,35 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::Route(r) => irori_ui::navigate(r, cx),
         P::Refresh => irori_ui::models::refresh_library(false, cx),
         P::Random => irori_library::open_random_game(window, cx),
-        P::SetUpEmulation => irori_manage::open_emulation_setup(window, cx),
-        P::AddEmulator => irori_manage::open_custom_engine_dialog(None, window, cx),
-        P::OpenEngine(id, name) => irori_manage::open_engine(id, name, window, cx),
+        #[cfg(feature = "feature-emulators")]
+        P::SetUpEmulation => irori_emulators::open_emulation_setup(window, cx),
+        #[cfg(feature = "feature-emulators")]
+        P::AddEmulator => irori_emulators::open_custom_engine_dialog(None, window, cx),
+        #[cfg(feature = "feature-emulators")]
+        P::OpenEngine(id, name) => irori_emulators::open_engine(id, name, window, cx),
         P::OpenLauncher(launcher) => irori_manage::open_launcher(launcher, window, cx),
         P::LauncherShortcut(launcher) => {
             irori_manage::launcher_shortcut(launcher, true, window, cx)
         }
         P::LauncherWine(launcher) => irori_manage::open_launcher_wine_dialog(launcher, window, cx),
         P::Duplicates => irori_library::open_duplicates_dialog(window, cx),
-        P::GettingStarted => irori_manage::open_getting_started(window, cx),
+        P::GettingStarted => irori_onboarding::open_getting_started(window, cx),
         P::Tour => irori_ui::tour::start(window, cx),
         P::ExportCategories => irori_library::export_categories(window, cx),
         P::ImportCategories => irori_library::import_categories(window, cx),
-        P::FindRoms => irori_manage::open_rom_sources_dialog(window, cx),
-        P::SteamFriends => irori_manage::open_steam_friends_dialog(window, cx),
+        #[cfg(feature = "feature-emulators")]
+        P::FindRoms => irori_emulators::open_rom_sources_dialog(window, cx),
+        #[cfg(feature = "feature-discover")]
+        P::SteamFriends => irori_discover::open_steam_friends_dialog(window, cx),
         P::XboxOfflinePlay => irori_manage::open_offline_play_dialog(window, cx),
         P::WorkOffline(offline) => irori_ui::models::set_working_offline(offline, cx),
         P::ViewerMode(on) => irori_ui::models::set_viewer_mode(on, cx),
+        #[cfg(feature = "feature-discover")]
         P::XboxFriends => {
-            irori_manage::open_friends_dialog(irori_manage::FriendsSource::Xbox, window, cx)
+            irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx);
         }
         P::OpenStore(runner) => irori_manage::open_store_in_browser(runner, cx),
-        P::LutrisScript => irori_library::open_lutris_installer(None, window, cx),
+        P::LutrisScript => irori_import_dialogs::open_lutris_installer(None, window, cx),
         P::SteamClientLibrary => irori_manage::open_steam_library_dialog(window, cx),
         P::ImportSteamCollections => irori_manage::import_steam_collections(window, cx),
         P::SteamSilentLaunch(on) => {
@@ -102,8 +107,8 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::Optiscaler(id) => irori_game::ops::open_settings(&id, "optiscaler", cx),
         P::UserAction(id, index) => irori_ui::user_actions::run(id, index, window, cx),
         P::EditActions(id) => irori_ui::user_actions::edit(&id, cx),
-        P::SaveClip => irori_ui::backend(cx).save_clip(),
-        P::Downloads(command) => irori_manage::run_download_command(command, window, cx),
+        P::SaveClip => crate::save_clip(&irori_ui::backend(cx)),
+        P::Downloads(command) => irori_downloads::run_download_command(command, window, cx),
         P::InterfaceSize(step) => irori_ui::theme::change_interface_size(step, cx),
         P::Feedback(way) => irori_settings::feedback::open(way, window, cx).detach(),
         P::LatestCrashReport(path) => window.defer(cx, move |w, cx| {
@@ -126,7 +131,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             window.defer(cx, move |w, cx| irori_game::open_playtime_dialog(id, w, cx))
         }
         P::InstallCopy(id) => window.defer(cx, move |w, cx| irori_game::ops::install(&id, w, cx)),
-        P::PlayAsPcGame(id) => irori_library::open_play_as_pc_game_dialog(&id, window, cx),
+        P::PlayAsPcGame(id) => irori_import_dialogs::open_play_as_pc_game_dialog(&id, window, cx),
         P::AddToSteam(id) => irori_game::ops::add_shortcuts(&id, true, window, cx).detach(),
         P::RemoveFromSteam(id) => irori_game::ops::remove_from_steam(&id, window, cx).detach(),
         P::GroupByStatus(on) => {
@@ -165,29 +170,30 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             show_library_after(cx, |cx| irori_library::set_library_layout(layout, cx))
         }
         P::LibraryLook => window.defer(cx, |_, cx| irori_library::open_look(cx)),
-        P::BackUp => {
-            let b = irori_ui::backend(cx);
-            let task = irori_ui::run(cx, async move { b.back_up_now().await.map(|_| ()) });
-            report(
-                task,
-                "shell.palette.backed_up",
-                "shell.notice.backup_failed",
-                window,
-                cx,
-            );
-        }
-        P::Sync => {
-            let b = irori_ui::backend(cx);
-            let task = irori_ui::run(cx, async move { b.sync_now().await.map(|_| ()) });
-            report(
-                task,
-                "shell.palette.synced",
-                "shell.notice.sync_failed",
-                window,
-                cx,
-            );
-        }
+        #[cfg(feature = "services-backups")]
+        P::BackUp => run_backup_or_sync(false, window, cx),
+        #[cfg(feature = "services-backups")]
+        P::Sync => run_backup_or_sync(true, window, cx),
     }
+}
+
+#[cfg(feature = "services-backups")]
+fn run_backup_or_sync(is_sync: bool, window: &mut Window, cx: &mut App) {
+    use irori_services_backups::BackupsServiceExt as _;
+    let b = irori_ui::backend(cx);
+    let (done, failed) = if is_sync {
+        ("shell.palette.synced", "shell.notice.sync_failed")
+    } else {
+        ("shell.palette.backed_up", "shell.notice.backup_failed")
+    };
+    let task = irori_ui::run(cx, async move {
+        if is_sync {
+            b.sync_now().await.map(|_| ())
+        } else {
+            b.back_up_now().await.map(|_| ())
+        }
+    });
+    report(task, done, failed, window, cx);
 }
 
 fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
@@ -196,6 +202,7 @@ fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
 }
 
 /// Tell how a command run in the background went.
+#[cfg(feature = "services-backups")]
 fn report(
     task: irori_ui::BackendTask<anyhow::Result<()>>,
     done: &'static str,
@@ -203,6 +210,7 @@ fn report(
     window: &mut Window,
     cx: &mut App,
 ) {
+    use irori_ui::i18n::t;
     window
         .spawn(cx, async move |cx| {
             let result = task.await;

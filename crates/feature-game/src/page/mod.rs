@@ -210,8 +210,8 @@ pub struct GamePage {
     /// Offline installers and goodies, fetched when the Extras tab opens.
     extras: Load<Arc<Vec<irori_core::ExtraFile>>>,
     /// Steam announcements, fetched lazily when the News tab opens.
-    news: Load<Option<irori_services::GameNewsResult>>,
-    news_filter: Option<irori_services::NewsKind>,
+    news: Load<Option<irori_services_discover::GameNewsResult>>,
+    news_filter: Option<irori_services_discover::NewsKind>,
     news_expanded: HashSet<String>,
     news_show_all: bool,
     news_video: Entity<irori_ui::rich_text::NewsVideoHost>,

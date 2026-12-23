@@ -102,7 +102,7 @@ impl GameSettingsView {
     pub(super) fn supports_graphics_mods(&self, cx: &Context<Self>) -> bool {
         backend(cx)
             .game(&self.id)
-            .is_some_and(|g| irori_services::supports_reshade(&g))
+            .is_some_and(|g| irori_services_media_tuning::supports_reshade(&g))
     }
 
     fn linux_graphics(&self, cx: &Context<Self>) -> bool {
@@ -112,7 +112,7 @@ impl GameSettingsView {
     }
 
     fn supports_frame_gen(&self, cx: &Context<Self>) -> bool {
-        self.frame_gen.is_some() && self.linux_graphics(cx)
+        cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
     fn steam_aurelia_launch(&self, cx: &Context<Self>) -> bool {
@@ -186,7 +186,7 @@ impl GameSettingsView {
     }
 
     pub(super) fn supports_vkbasalt(&self, cx: &Context<Self>) -> bool {
-        self.vkbasalt.is_some() && self.linux_graphics(cx)
+        cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
     pub(super) fn active_subtabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
@@ -223,10 +223,10 @@ impl GameSettingsView {
         }
         let supports_mods = backend(cx)
             .game(&self.id)
-            .is_some_and(|g| irori_services::supports_mods(&g));
+            .is_some_and(|g| irori_services_mods::supports_mods(&g));
         let supports_hex = backend(cx)
             .game(&self.id)
-            .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
+            .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
         let has_display_perf = !self.display_perf_tabs(cx).is_empty();
         let has_hud = self.has_subtab_fields("hud", cx);
         let has_optiscaler = self.supports_graphics_mods(cx);

@@ -120,7 +120,7 @@ pub fn initial_route(cx: &App) -> Route {
 
 pub(super) fn wants_onboarding(cx: &App) -> bool {
     let has_sideload = models(cx).library.read(cx).snapshot.count(Runner::Sideload) > 0;
-    irori_manage::should_show_onboarding(cx) && !has_sideload
+    irori_onboarding::should_show_onboarding(cx) && !has_sideload
 }
 
 /// Whether a game exiting should bring Irori's window to the front: when

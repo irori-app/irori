@@ -29,13 +29,13 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 image = { workspace = true, features = ["ico"] }
-hex.workspace = true
 open.workspace = true
 notify.workspace = true
 ron = { version = "0.12", default-features = false }
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 # The system locale's region, for the age-rating board to show.
 sys-locale = "0.3.2"
+which.workspace = true
 zstd.workspace = true
 
 [build-dependencies]
@@ -51,6 +51,8 @@ tempfile = "3"
 sysinfo.workspace = true
 # The accent, high contrast and transparency effects, at the version GPUI builds.
 windows = { version = "0.62", features = ["Foundation", "UI_ViewManagement"] }
+# Navigation sound playback (PlaySoundW); already in the lockfile.
+windows-sys = { version = "0.61", features = ["Win32_Media_Audio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The accent, highlight colour and display options, at the versions GPUI builds.

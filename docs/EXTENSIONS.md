@@ -19,7 +19,7 @@ Every extensibility mechanism in Irori obeys five hard constraints:
 
 ## 2. Unified Declarative Theme and Layout Packs
 
-Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/appearance.rs`) and Big Picture themes (`crates/feature-bigpicture/src/theme/mod.rs` and `crates/feature-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
+Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/appearance.rs`) and Big Picture themes (`crates/ui-bigpicture/src/theme/mod.rs` and `crates/ui-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
 
 ### 2.1 Package Layout and Manifest (`manifest_version: 1`)
 
@@ -161,7 +161,7 @@ Permission enforcement rules:
 
 ### 3.3 Extension Points on Decoupled Boundaries
 
-Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
+Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
 
 #### Data Hooks
 
@@ -183,23 +183,22 @@ Extensions never construct GPUI elements directly. Instead, UI slot hooks return
 | `game_card_badge` | Library grid/list card overlay | `badge`, `icon`, `text` (max 1 badge per extension) |
 | `game_page_section` | Game detail page (`crates/feature-game`) | `card`, `row`, `column`, `heading`, `text`, `badge`, `metric`, `progress`, `button`, `link` |
 | `sidebar_page` | Standalone extension page registered in navigation | `card`, `row`, `column`, `grid`, `heading`, `text`, `badge`, `input`, `toggle`, `button`, `list` |
-| `bigpicture_shelf` | Big Picture home rail (`crates/feature-bigpicture/src/layout/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
+| `bigpicture_shelf` | Big Picture home rail (`crates/ui-bigpicture/src/layout/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
 
 Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over JSON-RPC (`ui.action`) to the owning extension, which returns updated declarative state. Every rendered widget inherits the active Irori theme, contrast guarantees, keyboard focus zones (`crates/ui-kit/src/focus_zones.rs`), and gamepad navigation automatically.
 
 ## 4. Phased Delivery Roadmap
 
-### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode`
+### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode` (Implemented)
 
-- Add `manifest_version: 1` pack loader, contrast validator, archive/fs guards, and unified Desktop + Big Picture token mapper in `crates/ui` and `crates/feature-bigpicture`.
-- Add boot sentinel and `--safe-mode` flag in `crates/irori/src/cli.rs` and `crates/irori/src/main.rs`.
-- Add `irori://addon/...` preview and install dialog with zero external runtime dependencies.
+- `manifest_version: 1` pack loader, WCAG contrast validator, `archive_guard`/`fs_guard` extraction, and boot-sentinel safe-mode recovery live in `crates/extensions/src/{packs,boot_sentinel}.rs` (wired onto `Backend::packs` in `crates/services`).
+- `--safe-mode` and `irori://addon/...` deep-link handling live in `crates/irori/src/{cli.rs,helpers.rs,main.rs}` with first-frame sentinel clearing.
 
-### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots)
+### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots, Implemented)
 
-- Add the standalone `irori-ext-host` binary crate (Layer 5, zero `gpui` deps) embedding QuickJS behind length-prefixed JSON-RPC 2.0 stdio transport.
-- Implement lazy process supervision, per-extension memory/timeout limits, and the crash kill-switch in `crates/services`.
-- Enable read-only hooks (`metadata.resolve`, `artwork.search`, `collection.filter`) and declarative `irori-ui-kit` rendering for `game_card_badge`, `game_page_section`, and `bigpicture_shelf`.
+- Standalone `crates/ext-host` (`irori-ext-host`, Layer 5, `#![forbid(unsafe_code)]`, zero `gpui` deps) embeds QuickJS (`rquickjs` with pre-generated bindings) over length-prefixed JSON-RPC 2.0 stdio transport via `crates/helper-ipc`.
+- Lazy process supervision, per-extension memory/timeout limits, mediated `https`-only host-allowlist fetch, and the 3-failures-in-60s crash kill-switch live in `crates/extensions/src/ext_host.rs` (wired onto `Backend::ext_host` in `crates/services`).
+- Declarative slot validation (`game_card_badge`, `game_page_section`, `bigpicture_shelf`) lives in `crates/extensions/src/ui_slot.rs` and native `irori-ui-kit` rendering in `crates/ui-kit/src/components/ext_slot.rs`.
 
 ### Step C: Curated Index, Capability-Gated Writes, and Extension `DynStore` Bridges
 

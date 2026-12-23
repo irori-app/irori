@@ -94,7 +94,7 @@ pub(super) fn run_recomp_save<V: 'static, T: 'static>(
                     on_err(this);
                     cx.notify();
                 });
-                notify_error(w, cx, err_msg, &e);
+                notify_error(err_msg, &e, w, cx);
             }
         });
     })
@@ -112,7 +112,7 @@ pub(super) fn finish_or_launch(
     if let Some(params) = launch_after {
         play_with_direct(id, params, window, cx).detach();
     } else if let Some(msg) = ok_msg {
-        notify_success(window, cx, msg);
+        notify_success(msg, window, cx);
     }
 }
 

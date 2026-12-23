@@ -16,7 +16,7 @@ use irori_ui::theme::UiColors;
 use serde_json::Value;
 
 use crate::registry::{self, ChoiceOption, CustomKind, FieldKind, FieldSection, FieldSpec};
-use crate::widgets::{group_panel, plain_tooltip};
+use crate::widgets::group_panel;
 
 use super::ChoiceItem;
 
@@ -130,7 +130,7 @@ pub(super) fn selectable_chip(spec: ChipSpec, on_click: RowClickFn, cx: &App) ->
                 .hover(move |s| s.bg(hover).text_color(c.fg))
         })
         .when_some(spec.tooltip, |d, tip| {
-            d.tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+            d.tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
         })
         .on_click(move |ev, window, cx| on_click(ev, window, cx))
         .child(spec.label)

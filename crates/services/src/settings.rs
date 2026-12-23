@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::windows_sandbox::FirewallCleanupAction;
 
 type FirewallHook = Arc<dyn Fn(FirewallCleanupAction) + Send + Sync>;
-type WineVersionHook = Arc<dyn Fn(GameId) + Send + Sync>;
+pub type WineVersionHook = Arc<dyn Fn(GameId) + Send + Sync>;
 
 fn defaults_for_game(app: &AppSettings, runner: Runner) -> GameSettings {
     let mut defaults = app.game.clone();
@@ -117,7 +117,7 @@ impl SettingsService {
         *self.firewall_reconcile.lock() = Some(hook);
     }
 
-    pub(crate) fn set_wine_version_changed(&self, hook: WineVersionHook) {
+    pub fn set_wine_version_changed(&self, hook: WineVersionHook) {
         *self.wine_version_changed.lock() = Some(hook);
     }
 
@@ -279,7 +279,7 @@ impl SettingsService {
 
     /// Replace `id`'s overrides without firing automatic prefix-snapshot hooks
     /// (used by backup restores, prefix reattachment, settings import, and Undo).
-    pub(crate) fn replace_overrides_silent(&self, id: &GameId, overrides: GameSettingsOverrides) {
+    pub fn replace_overrides_silent(&self, id: &GameId, overrides: GameSettingsOverrides) {
         self.store_overrides_inner(id, overrides, false);
     }
 

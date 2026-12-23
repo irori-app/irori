@@ -3,7 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Disableable as _, h_flex};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
-use irori_services::ModsView;
+use irori_services_mods::{ModsServiceExt as _, ModsView};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
@@ -24,35 +24,30 @@ impl ModsPanel {
             .loading(self.sorting)
             .disabled(locked)
             .on_click(cx.listener(|this, _, w, cx| this.sort_with_loot(w, cx)));
-        let reset = sorted.then(|| {
-            btn_ghost("mods-loot-reset", t("game.mods.loot_reset"))
-                .disabled(locked)
-                .on_click(cx.listener(|this, _, w, cx| {
-                    this.change(w, cx, t("game.mods.change_failed"), |b, id| {
-                        Box::pin(async move { b.reset_plugin_order(&id).await })
-                    });
-                }))
-        });
-        let align = sorted.then(|| {
-            btn_outline("mods-loot-align", t("game.mods.loot_align"))
-                .tooltip(t("game.mods.loot_align_tip"))
-                .disabled(locked)
-                .on_click(cx.listener(|this, _, w, cx| {
-                    this.change(w, cx, t("game.mods.change_failed"), |b, id| {
-                        Box::pin(async move { b.align_mods_to_plugins(&id).await })
-                    });
-                }))
-        });
-        Some(
-            h_flex()
-                .gap_2()
-                .flex_wrap()
-                .justify_end()
-                .children(reset)
-                .children(align)
-                .child(sort)
-                .into_any_element(),
-        )
+        let mut row = h_flex().gap_2().flex_wrap().justify_end();
+        if sorted {
+            row = row
+                .child(
+                    btn_ghost("mods-loot-reset", t("game.mods.loot_reset"))
+                        .disabled(locked)
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.change(w, cx, t("game.mods.change_failed"), |b, id| {
+                                Box::pin(async move { b.reset_plugin_order(&id).await })
+                            });
+                        })),
+                )
+                .child(
+                    btn_outline("mods-loot-align", t("game.mods.loot_align"))
+                        .tooltip(t("game.mods.loot_align_tip"))
+                        .disabled(locked)
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.change(w, cx, t("game.mods.change_failed"), |b, id| {
+                                Box::pin(async move { b.align_mods_to_plugins(&id).await })
+                            });
+                        })),
+                );
+        }
+        Some(row.child(sort).into_any_element())
     }
 
     fn sort_with_loot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -69,11 +64,11 @@ impl ModsPanel {
                 this.sorting = false;
                 match result {
                     Ok(count) => notify_success(
+                        t_args("game.mods.loot_sorted", &[("count", &count.to_string())]),
                         w,
                         cx,
-                        t_args("game.mods.loot_sorted", &[("count", &count.to_string())]),
                     ),
-                    Err(e) => notify_error(w, cx, t("game.mods.change_failed"), &e),
+                    Err(e) => notify_error(t("game.mods.change_failed"), &e, w, cx),
                 }
                 this.reload(w, cx);
             })

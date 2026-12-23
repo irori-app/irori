@@ -14,8 +14,8 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use irori_core::{SyncArtworkMode, SyncMode, SyncPrefs};
-use irori_services::backup_schedule::local_time;
-use irori_services::sync::rclone::INSTALL_URL as RCLONE_INSTALL_URL;
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::sync::rclone::INSTALL_URL as RCLONE_INSTALL_URL;
 use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, legible};
@@ -23,7 +23,7 @@ use irori_ui::{UiColors, backend};
 
 use crate::widgets::{
     CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row,
-    group_panel, label_with_tooltip, muted, plain_tooltip,
+    group_panel, label_with_tooltip, muted,
 };
 
 use super::{SyncPanel, counted};
@@ -654,7 +654,11 @@ impl SyncPanel {
                                         pill_div(found, PillTone::Success, None, false, cx)
                                             .id("rclone-status-pill")
                                             .tooltip(move |window, cx| {
-                                                plain_tooltip(program.clone(), window, cx)
+                                                irori_ui::tooltip::plain(
+                                                    program.clone(),
+                                                    window,
+                                                    cx,
+                                                )
                                             }),
                                     ),
                             )

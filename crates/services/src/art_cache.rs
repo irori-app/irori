@@ -18,9 +18,17 @@ use std::time::{Duration, Instant, SystemTime};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
+pub mod ambient;
 pub mod aspects;
 pub mod encode;
+pub mod notify;
+pub mod paths;
 pub mod physical;
+pub mod pipeline;
+#[cfg(test)]
+mod pipeline_tests;
+
+pub use ambient::{Ambient, AmbientBlur, dominant_color};
 
 use crate::Backend;
 

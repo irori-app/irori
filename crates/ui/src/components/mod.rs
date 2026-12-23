@@ -18,16 +18,22 @@ mod store_logo;
 mod system_logo;
 
 pub use irori_ui_kit::components::{
-    action_button, dialog_helpers, form_controls, modal_shell, pill, section_card, setting_row,
-    status_card,
+    action_button, capsule_controls, dialog_controls, dialog_helpers, ext_slot, form_controls,
+    layout, modal_shell, pill, section_card, setting_row, status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
-pub use action_button::{CapsuleBtn, CapsuleBtnVariant};
+pub use action_button::{
+    CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
+    tonal_secondary_btn,
+};
 pub use backdrop::{
     ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
 };
 pub use brand::{BrandMark, BrandWordmark, PROTONDB_SVG, clear_wordmark_cache, protondb_icon};
+pub use capsule_controls::{
+    capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
+};
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
 pub use color_wheel::{
@@ -46,10 +52,16 @@ pub use dialog_helpers::{
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
 pub use fomod::{
-    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog,
+    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog_any,
 };
 pub use form_controls::{
-    SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_rail, select_row, switch_row,
+    SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
+    segmented_track, select_row, switch_row, tonal_pill_surface,
+};
+pub use layout::{
+    GridSpec, card, card_grid, card_grid_capped, card_grid_columns, card_grid_natural_rows,
+    divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,
+    responsive_grid, row_between, scrim_overlay, title_sm, with_grid_arrows,
 };
 pub use logo_media::{
     LogoBoundsFn, LogoMediaHooks, MediaTransformFn, logo_with_media, logo_with_media_custom,

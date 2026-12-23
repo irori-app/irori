@@ -31,7 +31,11 @@ needless_collect = "warn"
 [workspace.dependencies]
 # LOOT's own sorting library (GPL-3.0-or-later), for Bethesda load orders.
 libloot = "0.29"
+# Embedded QuickJS runtime (pre-generated bindings, no libclang/bindgen) for irori-ext-host.
+rquickjs = "0.15"
 irori-core = { path = "crates/core" }
+irori-extensions = { path = "crates/extensions" }
+irori-helper-ipc = { path = "crates/helper-ipc" }
 irori-secrets = { path = "crates/secrets" }
 irori-runtime = { path = "crates/runtime" }
 irori-engines = { path = "crates/engines" }
@@ -48,7 +52,7 @@ irori-depot = { path = "crates/depot" }
 irori-amazon-api = { path = "crates/amazon" }
 irori-epic-api = { path = "crates/epic" }
 irori-gog-api = { path = "crates/gog" }
-irori-gog-galaxy = { path = "crates/gog-galaxy" }
+irori-gog-galaxy = { path = "crates/gog-galaxy", default-features = false }
 irori-itch-api = { path = "crates/itch" }
 irori-gamejolt-api = { path = "crates/gamejolt" }
 irori-steam-api = { path = "crates/steam" }
@@ -58,16 +62,36 @@ irori-itch = { path = "crates/store-itch" }
 irori-gamejolt = { path = "crates/store-gamejolt" }
 irori-launchers-data = { path = "crates/launchers" }
 irori-services = { path = "crates/services" }
+irori-services-mods = { path = "crates/services-mods", default-features = false }
+irori-services-discover = { path = "crates/services-discover" }
+irori-services-backups = { path = "crates/services-backups" }
+irori-services-media-tuning = { path = "crates/services-media-tuning" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
+irori-ui-bigpicture = { path = "crates/ui-bigpicture" }
+irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }
+irori-stats = { path = "crates/feature-stats" }
 irori-game = { path = "crates/feature-game" }
 irori-settings = { path = "crates/feature-settings" }
+irori-hud = { path = "crates/feature-hud" }
+irori-graphics-tuning = { path = "crates/feature-graphics-tuning" }
+irori-controller = { path = "crates/feature-controller" }
 irori-manage = { path = "crates/feature-manage" }
+irori-downloads = { path = "crates/feature-downloads" }
+irori-onboarding = { path = "crates/feature-onboarding" }
+irori-feature-mods = { path = "crates/feature-mods" }
+irori-discover = { path = "crates/feature-discover" }
+irori-emulators = { path = "crates/feature-emulators" }
+irori-wine = { path = "crates/feature-wine" }
+irori-backups-ui = { path = "crates/feature-backups-ui" }
 irori-bigpicture = { path = "crates/feature-bigpicture" }
+irori-bp-overlay = { path = "crates/feature-bp-overlay" }
+irori-bp-tuning = { path = "crates/feature-bp-tuning" }
+irori-bp-store = { path = "crates/feature-bp-store", default-features = false }
 irori-scripts = { path = "crates/scripts" }
-irori-mods = { path = "crates/mods" }
+irori-mods = { path = "crates/mods", default-features = false }
 irori-reshade = { path = "crates/reshade" }
 irori-app-update = { path = "crates/app-update" }
 irori-ludusavi = { path = "crates/ludusavi" }

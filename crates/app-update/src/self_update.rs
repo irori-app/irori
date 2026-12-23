@@ -552,7 +552,7 @@ fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, O
         }
         Layout::WindowsSetup { .. } => Ok((Vec::new(), Some(archive.to_path_buf()))),
         Layout::Tarball { dir } => {
-            let names = ["irori", "irori-sign-in"];
+            let names = ["irori", "irori-sign-in", "irori-ext-host"];
             let out = stage.join("files");
             extract_tar_programs(archive, &out, &names)?;
             Ok((program_swaps(&out, dir, &names, "irori")?, None))

@@ -128,7 +128,7 @@ impl ImportForm {
             },
             move |_, window, cx| {
                 window.close_dialog(cx);
-                notify_success(window, cx, t_args("game.import.done", &[("title", &title)]));
+                notify_success(t_args("game.import.done", &[("title", &title)]), window, cx);
             },
         );
         cx.spawn(async move |this, cx| {
@@ -580,10 +580,10 @@ pub fn open_move_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     };
     let Some(current) = game.install_path() else {
         notify_error(
-            window,
-            cx,
             t("game.move.failed_generic"),
             &anyhow::anyhow!(t_args("game.move.no_location", &[("title", &game.title)])),
+            window,
+            cx,
         );
         return;
     };
@@ -605,10 +605,10 @@ fn confirm_move(
 ) {
     if target.starts_with(&current) {
         notify_error(
-            window,
-            cx,
             t("game.move.failed_generic"),
             &anyhow::anyhow!(t("game.move.inside_current")),
+            window,
+            cx,
         );
         return;
     }

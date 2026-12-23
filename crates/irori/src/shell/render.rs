@@ -243,6 +243,7 @@ impl AppShell {
                 Route::Stores,
                 stores_dot,
             ),
+            #[cfg(feature = "feature-stats")]
             (
                 "nav-stats",
                 t("shell.nav.stats"),
@@ -389,14 +390,25 @@ impl Render for AppShell {
                     this.palette.open(window, cx);
                 }
             }))
-            .map(|el| on_nav_action::<GoLibrary>(el, Route::Library, cx))
-            .map(|el| on_nav_action::<GoDownloads>(el, Route::Downloads, cx))
-            .map(|el| on_nav_action::<GoStores>(el, Route::Stores, cx))
-            .map(|el| on_nav_action::<GoStats>(el, Route::Stats, cx))
-            .map(|el| on_nav_action::<GoWine>(el, Route::WineManager, cx))
-            .map(|el| on_nav_action::<GoEmulators>(el, Route::Emulators, cx))
-            .map(|el| on_nav_action::<GoSettings>(el, Route::Settings("general".into()), cx))
-            .map(|el| on_nav_action::<EnterBigPicture>(el, Route::BigPicture, cx))
+            .map(|mut el| {
+                el = on_nav_action::<GoLibrary>(el, Route::Library, cx);
+                el = on_nav_action::<GoDownloads>(el, Route::Downloads, cx);
+                el = on_nav_action::<GoStores>(el, Route::Stores, cx);
+                #[cfg(feature = "feature-stats")]
+                {
+                    el = on_nav_action::<GoStats>(el, Route::Stats, cx);
+                }
+                #[cfg(feature = "feature-wine")]
+                {
+                    el = on_nav_action::<GoWine>(el, Route::WineManager, cx);
+                }
+                #[cfg(feature = "feature-emulators")]
+                {
+                    el = on_nav_action::<GoEmulators>(el, Route::Emulators, cx);
+                }
+                el = on_nav_action::<GoSettings>(el, Route::Settings("general".into()), cx);
+                on_nav_action::<EnterBigPicture>(el, Route::BigPicture, cx)
+            })
             .on_action(cx.listener(|_, _: &GoAccounts, _, cx| {
                 when_not_onboarding(cx, |cx| {
                     irori_manage::request_stores_tab("stores", cx);

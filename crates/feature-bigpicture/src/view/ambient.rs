@@ -213,7 +213,10 @@ impl BigPictureView {
 
         let blocking_overlay = self.overlay.is_some()
             && !matches!(self.overlay, Some(Overlay::Menu { .. }))
-            || self.picker.is_some()
+            || self
+                .tuning
+                .as_ref()
+                .is_some_and(|t| t.picker_ix(cx).is_some())
             || self.look.editor.is_some();
         if blocking_overlay {
             ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
@@ -446,7 +449,10 @@ impl BigPictureView {
     pub(super) fn theater_dim_active(&self, cx: &App) -> bool {
         let has_blocking_ui = self.page.is_some()
             || self.overlay.is_some()
-            || self.picker.is_some()
+            || self
+                .tuning
+                .as_ref()
+                .is_some_and(|t| t.picker_ix(cx).is_some())
             || self.look.editor.is_some()
             || self.home_search.searching
             || self.home_search.osk.is_some()

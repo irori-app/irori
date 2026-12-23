@@ -200,7 +200,7 @@ impl Backend {
         let seconds = started.elapsed().as_secs();
         {
             // Sync sees both or neither.
-            let _playtime = self.sync.playtime_guard();
+            let _playtime = self.lock_playtime_guards();
             let session = crate::sessions::Session {
                 game: id.key(),
                 started: started_at,

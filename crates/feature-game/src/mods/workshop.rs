@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 use irori_core::util::format_bytes;
 use irori_core::{AureliaAuthRequired, AureliaUnavailable, GameId};
-use irori_services::StoreModSort;
-use irori_services::workshop::{WorkshopCard, WorkshopPage};
+use irori_services_mods::workshop::{WorkshopCard, WorkshopPage};
+use irori_services_mods::{ModsServiceExt as _, StoreModSort};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleTab, CapsuleTabs, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
@@ -198,7 +198,7 @@ impl WorkshopPanel {
                                 &[("name", title.as_str())],
                             )
                         };
-                        notify_success(w, cx, msg);
+                        notify_success(msg, w, cx);
                     }
                     Err(e) => {
                         let msg = if subscribe {
@@ -206,7 +206,7 @@ impl WorkshopPanel {
                         } else {
                             t("game.mods.workshop.unsubscribe_failed")
                         };
-                        notify_error(w, cx, msg, &e);
+                        notify_error(msg, &e, w, cx);
                     }
                 }
                 cx.notify();

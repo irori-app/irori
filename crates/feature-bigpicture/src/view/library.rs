@@ -140,8 +140,10 @@ impl BigPictureView {
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 // Mouse click always counts as keyboard/mouse input (never opens OSK).
-                crate::gamepad::set_last_input_source(crate::gamepad::InputSource::Keyboard);
-                this.last_input_source = crate::gamepad::InputSource::Keyboard;
+                irori_ui_bigpicture::gamepad_ext::set_last_input_source(
+                    irori_ui::gamepad::InputSource::Keyboard,
+                );
+                this.last_input_source = irori_ui::gamepad::InputSource::Keyboard;
                 this.activate_chip(chip, false, window, cx);
                 if chip != Chip::Search {
                     this.focus.focus(window, cx);
