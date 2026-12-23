@@ -11,6 +11,7 @@
 /crates/core/ @countradooku @EdwardTheBanker
 /crates/depot/ @countradooku @EdwardTheBanker
 /crates/helper-ipc/ @countradooku @EdwardTheBanker
+/crates/rich-text/ @EdwardTheBanker @countradooku
 /crates/secrets/ @countradooku @EdwardTheBanker
 
 # Layer 2: Protocol, archive, and companion crates

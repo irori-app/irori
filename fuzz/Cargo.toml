@@ -9,20 +9,14 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
-# `gpui-kit = "=0.8.0"` pins `irori-ui`'s transitive dependency to match
-# Irori's vendored `gpui-pre` 0.3.9 patches.
-[package.metadata.cargo-machete]
-ignored = ["gpui-kit"]
-
 [dependencies]
 libfuzzer-sys = "0.4"
-gpui-kit = "=0.8.0"
 irori-core = { path = "../crates/core" }
 irori-extras = { path = "../crates/extras" }
 irori-helper-ipc = { path = "../crates/helper-ipc" }
+irori-rich-text = { path = "../crates/rich-text" }
 irori-scripts = { path = "../crates/scripts" }
 irori-troubleshoot = { path = "../crates/troubleshoot" }
-irori-ui = { path = "../crates/ui" }
 irori-web-downloads = { path = "../crates/web-downloads" }
 serde_json = "1"
 
@@ -74,14 +68,3 @@ path = "fuzz_targets/helper_ipc.rs"
 test = false
 doc = false
 bench = false
-
-# Mirror root `[patch.crates-io]` so `irori-ui` and `irori-gamepad` resolve
-# against Irori's vendored `gpui-pre` and `gilrs` crates instead of incompatible
-# crates.io releases.
-[patch.crates-io]
-gpui-pre = { path = "../crates/gpui-pre" }
-gpui-pre-windows = { path = "../crates/gpui-pre-windows" }
-gpui-pre-linux = { path = "../crates/gpui-pre-linux" }
-gpui-pre-wgpu = { path = "../crates/gpui-pre-wgpu" }
-gilrs = { path = "../crates/gilrs" }
-gilrs-core = { path = "../crates/gilrs-core" }

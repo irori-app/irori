@@ -1,11 +1,10 @@
-//! Steam BBCode -> native GPUI blocks (sanitized Markdown + inline images) for
+//! Steam BBCode -> native blocks (sanitized Markdown + inline media) for
 //! game announcements and patch notes.
 //!
-//! Because GPUI runs with `NullHttpClient`, Markdown image syntax never loads
-//! remote URLs. Instead, inline `[img]` and HTML `<img>` elements (from Steam
-//! CDNs and publisher HTTPS hosts, up to [`MAX_INLINE_IMAGES`] per post) are
-//! extracted into [`NewsBlock::Image`] entries in their original position so
-//! callers render them natively through `art_image` + `LruImageCache`.
+//! Inline `[img]` and HTML `<img>` elements (from Steam CDNs and publisher
+//! HTTPS hosts, up to [`MAX_INLINE_IMAGES`] per post) are extracted into
+//! [`NewsBlock::Image`] entries in their original position so UI callers can
+//! render them natively.
 
 mod helpers;
 #[cfg(test)]
@@ -40,7 +39,7 @@ thread_local! {
         RefCell::new(VecDeque::with_capacity(PREPARED_NEWS_CACHE_CAPACITY));
 }
 
-pub(super) fn clear_bbcode_cache() {
+pub(crate) fn clear_bbcode_cache() {
     PREPARED_NEWS_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 
@@ -52,7 +51,7 @@ pub enum NewsBlock {
     Heading { level: u8, text: String },
     /// Sanitized Markdown chunk ready for `TextView::markdown`.
     Markdown(String),
-    /// Inline image rendered natively through `art_image` + `LruImageCache`.
+    /// Inline image rendered natively through the UI image cache.
     Image {
         url: String,
         /// Optional destination URL when the image was wrapped in `[url=...]`.
@@ -72,7 +71,7 @@ pub enum NewsBlock {
     },
 }
 
-/// Result of preparing a Steam announcement body for native GPUI rendering.
+/// Result of preparing a Steam announcement body for native rendering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PreparedNews {
     /// Ordered text and inline media blocks in their original document flow.
@@ -168,7 +167,7 @@ fn expand_clan_tokens(raw: &str) -> String {
         .replace("{STEAM_CLAN_LOC_IMAGE}", CLAN_IMAGE_BASE)
 }
 
-/// Cached variant of [`prepare_steam_news`] for GPUI render paths so redraws
+/// Cached variant of [`prepare_steam_news`] for render paths so redraws
 /// while images arrive do not repeat BBCode regex parsing every frame.
 pub fn prepare_steam_news_cached(raw: &str) -> Arc<PreparedNews> {
     PREPARED_NEWS_CACHE.with(|cache| {
@@ -225,8 +224,30 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
         .replace("\r\n", "\n")
         .replace('\r', "\n");
 
+    let (text, code_blocks) = extract_code_blocks(expanded);
+    let text = unescape_known_bbcode_tags(&text);
+    let (text, media) = extract_bbcode_media(text);
+    let text = convert_bbcode_links_and_blocks(text);
+    let text = convert_bbcode_inline_and_cleanup(text);
+    let text = restore_code_sentinels(text, &code_blocks);
+
+    let (blocks, markdown) = split_media_blocks(&text, media);
+    let excerpt = plain_excerpt(&markdown, 180);
+    let blocks = super::headings::split_heading_blocks(blocks);
+    let headings = super::headings::extract_headings(&blocks);
+    let read_minutes = super::headings::estimate_read_minutes(raw);
+    PreparedNews {
+        blocks,
+        headings,
+        read_minutes,
+        markdown,
+        excerpt,
+    }
+}
+
+fn extract_code_blocks(expanded: String) -> (String, Vec<String>) {
     let mut code_blocks: Vec<String> = Vec::new();
-    let mut text = if let Some(re) = RE_CODE.as_ref() {
+    let text = if let Some(re) = RE_CODE.as_ref() {
         re.replace_all(&expanded, |caps: &regex::Captures<'_>| {
             let body = caps.get(1).map_or("", |m| m.as_str());
             let formatted = if body.contains('\n') {
@@ -242,9 +263,10 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
     } else {
         expanded
     };
+    (text, code_blocks)
+}
 
-    text = unescape_known_bbcode_tags(&text);
-
+fn extract_bbcode_media(mut text: String) -> (String, Vec<MediaSlot>) {
     let mut media: Vec<MediaSlot> = Vec::new();
 
     if let Some(re) = RE_LINKED_IMG.as_ref() {
@@ -341,6 +363,10 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
             .into_owned();
     }
 
+    (text, media)
+}
+
+fn convert_bbcode_links_and_blocks(mut text: String) -> String {
     if let Some(re) = RE_DYNAMIC_LINK.as_ref() {
         text = re
             .replace_all(&text, |caps: &regex::Captures<'_>| {
@@ -443,6 +469,10 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
             .into_owned();
     }
 
+    text
+}
+
+fn convert_bbcode_inline_and_cleanup(mut text: String) -> String {
     // Run twice to catch nested inline styles such as `[i][b]text[/b][/i]`.
     for _ in 0..2 {
         if let Some(re) = RE_BOLD.as_ref() {
@@ -504,32 +534,39 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
         text = re.replace_all(&text, "\n\n").into_owned();
     }
 
-    if !code_blocks.is_empty() {
-        let mut restored = String::with_capacity(text.len());
-        let mut cursor = text.as_str();
-        while let Some((before, after_prefix)) = cursor.split_once(CODE_SENTINEL_PREFIX) {
-            restored.push_str(before);
-            let Some((id_str, tail)) = after_prefix.split_once(CODE_SENTINEL_SUFFIX) else {
-                restored.push_str(CODE_SENTINEL_PREFIX);
-                restored.push_str(after_prefix);
-                cursor = "";
-                break;
-            };
-            if let Ok(idx) = id_str.parse::<usize>()
-                && let Some(code) = code_blocks.get(idx)
-            {
-                restored.push_str(code);
-            }
-            cursor = tail;
-        }
-        restored.push_str(cursor);
-        text = restored;
-    }
+    text
+}
 
+fn restore_code_sentinels(text: String, code_blocks: &[String]) -> String {
+    if code_blocks.is_empty() {
+        return text;
+    }
+    let mut restored = String::with_capacity(text.len());
+    let mut cursor = text.as_str();
+    while let Some((before, after_prefix)) = cursor.split_once(CODE_SENTINEL_PREFIX) {
+        restored.push_str(before);
+        let Some((id_str, tail)) = after_prefix.split_once(CODE_SENTINEL_SUFFIX) else {
+            restored.push_str(CODE_SENTINEL_PREFIX);
+            restored.push_str(after_prefix);
+            cursor = "";
+            break;
+        };
+        if let Ok(idx) = id_str.parse::<usize>()
+            && let Some(code) = code_blocks.get(idx)
+        {
+            restored.push_str(code);
+        }
+        cursor = tail;
+    }
+    restored.push_str(cursor);
+    restored
+}
+
+fn split_media_blocks(text: &str, media: Vec<MediaSlot>) -> (Vec<NewsBlock>, String) {
     let mut media_slots: Vec<Option<MediaSlot>> = media.into_iter().map(Some).collect();
     let mut blocks: Vec<NewsBlock> = Vec::new();
     let mut md_parts: Vec<String> = Vec::new();
-    let mut rest = text.as_str();
+    let mut rest = text;
 
     while let Some((before_raw, after_prefix)) = rest.split_once(IMG_SENTINEL_PREFIX) {
         let before = before_raw.trim();
@@ -560,18 +597,7 @@ pub fn prepare_steam_news(raw: &str) -> PreparedNews {
         }
     }
 
-    let markdown = md_parts.join("\n\n");
-    let excerpt = plain_excerpt(&markdown, 180);
-    let blocks = super::headings::split_heading_blocks(blocks);
-    let headings = super::headings::extract_headings(&blocks);
-    let read_minutes = super::headings::estimate_read_minutes(raw);
-    PreparedNews {
-        blocks,
-        headings,
-        read_minutes,
-        markdown,
-        excerpt,
-    }
+    (blocks, md_parts.join("\n\n"))
 }
 
 /// Produce a clean single-line plain-text summary from Markdown for list cards.
