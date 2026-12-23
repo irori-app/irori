@@ -248,8 +248,9 @@ class WorkflowTests(unittest.TestCase):
         metainfo = (self.root / "packaging/linux/app.irori.Irori.metainfo.xml").read_text()
         self.assertNotIn('<icon type="remote"', metainfo)
         self.assertIn('environment="gnome:dark"', metainfo)
-        self.assertIn("https://irori.app/screenshots/library.png", metainfo)
-        self.assertIn("https://irori.app/screenshots/light-library.webp", metainfo)
+        self.assertIn('environment="gnome"', metainfo)
+        self.assertIn("/packaging/linux/screenshots/library-dark.webp", metainfo)
+        self.assertIn("/packaging/linux/screenshots/library-light.webp", metainfo)
 
     def test_packages_declare_or_bundle_aria2_for_opt_in_bittorrent(self):
         flatpak = (self.root / "packaging/flatpak/app.irori.Irori.yml").read_text()

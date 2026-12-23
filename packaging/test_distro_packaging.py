@@ -57,6 +57,7 @@ class DistroPackagingTests(unittest.TestCase):
     def test_metainfo_declares_donation_url_for_flathub_and_bazzite_curation(self):
         metainfo = (ROOT / "packaging/linux/app.irori.Irori.metainfo.xml").read_text(encoding="utf-8")
         self.assertIn('<url type="donation">https://github.com/sponsors/countradooku</url>', metainfo)
+        self.assertIn('<url type="contact">https://discord.gg/SxqY7ExZxY</url>', metainfo)
 
     def test_cachyos_source_pkgbuild_preserves_distro_flags_and_matches_version(self):
         pkgbuild = (ROOT / "packaging/cachyos/PKGBUILD").read_text(encoding="utf-8")
