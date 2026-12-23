@@ -1,5 +1,6 @@
 //! Nexus Mods account connection / status dialog for the Mod Store.
 
+use irori_services_mods::ModsServiceExt as _;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;

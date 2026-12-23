@@ -59,6 +59,7 @@ DOCS_ONLY_PREFIXES = (
 
 PACKAGING_EXACT = frozenset({
     ".github/workflows/ci.yml",
+    "crates/ext-host/Cargo.toml",
     "crates/irori/Cargo.toml",
     "crates/sign-in/Cargo.toml",
 })

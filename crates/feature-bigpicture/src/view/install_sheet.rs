@@ -22,13 +22,13 @@ use super::file_picker::{
     DriveChoice, FilePickerTarget, configured_install_folders, probe_drive_choices,
 };
 use super::overlay::step_index;
-use super::picker::{InstallChoiceRow, PickerKind};
 use super::row_helpers::{bp_centered_overlay, bp_trunc};
 use super::tab_rail::{bp_neutral_pill, bp_sheet_box};
-use super::{BigPictureView, Colors, Overlay};
-use crate::gamepad::GamepadInput;
+use super::{BigPictureView, Colors, Overlay, PickerKind};
 use crate::layout::Metrics;
 use crate::model::{default_platform, install_platforms};
+use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::types::InstallChoiceRow;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InstallRow {

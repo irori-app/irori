@@ -11,7 +11,8 @@ use gpui_kit::{
     AnyElement, ClipboardItem, Context, IntoElement, ParentElement as _, SharedString, Styled as _,
     div, rems,
 };
-use irori_services::{ModDeployMethod, ModsView};
+use irori_services_mods::ModDeployMethod;
+use irori_services_mods::ModsView;
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};

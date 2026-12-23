@@ -101,20 +101,15 @@ impl SettingsForm {
             PanelKind::Artwork => {
                 game_id.map(|id| cx.new(|cx| ArtworkPanel::new(id, window, cx)).into())
             }
-            PanelKind::Ludusavi => Some(
-                cx.new(|cx| {
-                    irori_ui::save_backups::LudusaviPanel::new(window, cx).status_only(true)
-                })
-                .into(),
-            ),
-            PanelKind::SaveBackups => game_id.map(|id| {
-                let entity = cx.new(|cx| {
-                    irori_ui::save_backups::SaveBackupsPanel::new(id, window, cx).embedded(true)
-                });
-                self._subscriptions
-                    .push(cx.observe(&entity, |_, _, cx| cx.notify()));
-                self.save_backups_panel = Some(entity.clone());
-                entity.into()
+            PanelKind::Ludusavi => {
+                Some(irori_ui::save_backups::ludusavi_panel(true, window, cx).view)
+            }
+            PanelKind::SaveBackups => game_id.and_then(|id| {
+                let handle = irori_ui::save_backups::save_backups_panel(id, true, window, cx)?;
+                self._subscriptions.push(handle.notify_on_change(cx));
+                let view = handle.view.clone();
+                self.save_backups_panel = Some(handle);
+                Some(view)
             }),
             PanelKind::Replay => replay_panel(game_id, window, cx),
             PanelKind::PerformanceHud => game_id.and_then(|id| {

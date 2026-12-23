@@ -4,7 +4,9 @@
 
 use gpui_kit::{App, Global};
 
+pub mod backups;
 mod dialogs;
+pub mod fomod;
 mod imports;
 pub mod manage;
 mod media;
@@ -14,11 +16,16 @@ pub mod tuning;
 mod types;
 mod views;
 
+pub use backups::{BackupsHooks, SaveBackupsPanelHandle, SyncSavesCallback};
 pub use dialogs::{
     add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, install_game,
     open_add_emulated_game, open_aurelia_login, open_diagnostics, open_emulation_setup,
     open_getting_started, open_nexus_window, open_steam_library_hint, play_game, prepare_game,
     resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
+};
+pub use fomod::{
+    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, OpenFomodDialogFn,
+    open_fomod_dialog_any,
 };
 pub use imports::{
     apply_steam_launch, bottles_detected, faugus_detected, heroic_detected, import_from_bottles,
@@ -191,6 +198,10 @@ pub struct Hooks {
     pub request_stores_tab: Option<StaticStrAppFn>,
     pub open_steam_library_dialog: Option<OpenFn>,
     pub open_login_dialog: Option<RunnerWindowFn>,
+    /// Phase 4B backups UI hooks (`feature-backups-ui`) and FOMOD wizard hook
+    /// (`feature-mods`), decoupling `irori-ui` from all `services-*` crates.
+    pub backups: BackupsHooks,
+    pub open_fomod_dialog: Option<OpenFomodDialogFn>,
 }
 
 impl Global for Hooks {}

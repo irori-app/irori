@@ -1,0 +1,37 @@
+[package]
+name = "irori-services-backups"
+description = "Library backups, Ludusavi save backups, prefix backups and snapshots, save snapshots, and library sync service extensions for Irori"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-ludusavi.workspace = true
+irori-runtime.workspace = true
+irori-secrets.workspace = true
+irori-services.workspace = true
+irori-sync.workspace = true
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+dirs.workspace = true
+hex.workspace = true
+image = { workspace = true, features = ["ico"] }
+once_cell.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+zip.workspace = true
+
+[lints]
+workspace = true

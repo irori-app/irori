@@ -2894,7 +2894,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4630,6 +4630,8 @@ version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash 0.2.0",
 ]
 
@@ -5163,7 +5165,11 @@ dependencies = [
  "gpui-pre-linux",
  "image",
  "irori-amazon",
+ "irori-backups-ui",
  "irori-bigpicture",
+ "irori-bp-overlay",
+ "irori-bp-store",
+ "irori-bp-tuning",
  "irori-controller",
  "irori-core",
  "irori-discover",
@@ -5172,13 +5178,17 @@ dependencies = [
  "irori-emulators",
  "irori-engines",
  "irori-epic",
+ "irori-extensions",
  "irori-extras",
  "irori-feature-mods",
  "irori-game",
  "irori-gamejolt",
  "irori-gog",
+ "irori-gog-galaxy",
  "irori-graphics-tuning",
+ "irori-helper-ipc",
  "irori-hud",
+ "irori-import-dialogs",
  "irori-itch",
  "irori-launchers",
  "irori-library",
@@ -5189,6 +5199,10 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-settings",
  "irori-sideload",
  "irori-sign-in",
@@ -5296,32 +5310,109 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-backups-ui"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "gpui-kit",
+ "irori-core",
+ "irori-runtime",
+ "irori-services-backups",
+ "irori-ui",
+ "open",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "irori-bigpicture"
 version = "1.6.8"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "chrono",
  "futures",
  "gpui-kit",
  "gpui-pre",
  "image",
+ "irori-bp-overlay",
+ "irori-bp-store",
+ "irori-bp-tuning",
  "irori-core",
  "irori-engines",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-ui",
- "once_cell",
+ "irori-ui-bigpicture",
  "parking_lot",
- "raw-window-handle",
  "regex",
- "serde",
- "serde_json",
  "tempfile",
  "tokio",
  "tracing",
- "which 8.0.7",
+]
+
+[[package]]
+name = "irori-bp-overlay"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "parking_lot",
+ "raw-window-handle",
+ "tempfile",
+ "tokio",
+ "tracing",
  "windows-sys 0.61.2",
- "zstd",
+]
+
+[[package]]
+name = "irori-bp-store"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-backups",
+ "irori-services-mods",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "irori-bp-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "raw-window-handle",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5333,6 +5424,7 @@ dependencies = [
  "irori-core",
  "irori-runtime",
  "irori-services",
+ "irori-services-media-tuning",
  "irori-ui",
  "serde_json",
  "tempfile",
@@ -5417,6 +5509,7 @@ dependencies = [
  "irori-launchers",
  "irori-runtime",
  "irori-services",
+ "irori-services-discover",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
@@ -5579,6 +5672,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-ext-host"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "irori-helper-ipc",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "winresource",
+]
+
+[[package]]
+name = "irori-extensions"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "irori-core",
+ "irori-helper-ipc",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "zip",
+]
+
+[[package]]
 name = "irori-extras"
 version = "1.6.8"
 dependencies = [
@@ -5625,6 +5750,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-services",
+ "irori-services-mods",
  "irori-ui",
  "serde_json",
  "tempfile",
@@ -5662,6 +5788,9 @@ dependencies = [
  "irori-mods",
  "irori-runtime",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-discover",
+ "irori-services-mods",
  "irori-sideload",
  "irori-ui",
  "nix 0.32.0",
@@ -5792,10 +5921,13 @@ version = "1.6.8"
 dependencies = [
  "anyhow",
  "comet",
+ "irori-helper-ipc",
  "reqwest",
+ "serde",
  "tokio",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5809,9 +5941,22 @@ dependencies = [
  "irori-reshade",
  "irori-runtime",
  "irori-services",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-ui",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-helper-ipc"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
 ]
@@ -5826,10 +5971,33 @@ dependencies = [
  "irori-core",
  "irori-runtime",
  "irori-services",
+ "irori-services-media-tuning",
  "irori-ui",
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-import-dialogs"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-emulation",
+ "irori-engines",
+ "irori-extras",
+ "irori-runtime",
+ "irori-scripts",
+ "irori-services",
+ "irori-sideload",
+ "irori-ui",
+ "parking_lot",
+ "serde_json",
  "tracing",
 ]
 
@@ -5926,10 +6094,7 @@ dependencies = [
  "irori-emulation",
  "irori-engines",
  "irori-extras",
- "irori-runtime",
- "irori-scripts",
  "irori-services",
- "irori-sideload",
  "irori-ui",
  "parking_lot",
  "regex",
@@ -6086,6 +6251,7 @@ dependencies = [
  "irori-core",
  "irori-extras",
  "irori-services",
+ "irori-services-backups",
  "irori-ui",
  "serde",
  "serde_json",
@@ -6366,7 +6532,6 @@ name = "irori-services"
 version = "1.6.8"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "chrono",
  "criterion",
  "dirs 6.0.0",
@@ -6380,20 +6545,16 @@ dependencies = [
  "irori-core",
  "irori-depot",
  "irori-engines",
+ "irori-extensions",
  "irori-extras",
  "irori-file-achievements",
  "irori-gamepad",
- "irori-ludusavi",
  "irori-mods",
  "irori-platform",
- "irori-reshade",
- "irori-rtss",
  "irori-runtime",
  "irori-scripts",
  "irori-secrets",
  "irori-steam-api",
- "irori-sunshine",
- "irori-sync",
  "irori-troubleshoot",
  "irori-web-downloads",
  "irori-windows-sandbox",
@@ -6416,6 +6577,111 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-services-backups"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "hex",
+ "image",
+ "irori-core",
+ "irori-ludusavi",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "irori-sync",
+ "once_cell",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zip",
+]
+
+[[package]]
+name = "irori-services-discover"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "irori-core",
+ "irori-depot",
+ "irori-extras",
+ "irori-secrets",
+ "irori-services",
+ "irori-steam-api",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-services-media-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "hex",
+ "image",
+ "irori-core",
+ "irori-depot",
+ "irori-extras",
+ "irori-platform",
+ "irori-reshade",
+ "irori-rtss",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "irori-sunshine",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+ "which 8.0.7",
+]
+
+[[package]]
+name = "irori-services-mods"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "futures",
+ "irori-core",
+ "irori-extras",
+ "irori-mods",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+]
+
+[[package]]
 name = "irori-session"
 version = "1.6.8"
 
@@ -6432,6 +6698,9 @@ dependencies = [
  "irori-extras",
  "irori-runtime",
  "irori-services",
+ "irori-services-backups",
+ "irori-services-media-tuning",
+ "irori-services-mods",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
@@ -6600,7 +6869,6 @@ dependencies = [
  "futures",
  "gpui-kit",
  "gpui-pre",
- "hex",
  "image",
  "irori-core",
  "irori-engines",
@@ -6631,7 +6899,34 @@ dependencies = [
  "wayland-protocols",
  "which 8.0.7",
  "windows 0.62.2",
+ "windows-sys 0.61.2",
  "x11rb",
+ "zstd",
+]
+
+[[package]]
+name = "irori-ui-bigpicture"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-engines",
+ "irori-reshade",
+ "irori-services",
+ "irori-ui",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.7",
  "zstd",
 ]
 
@@ -6804,7 +7099,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9838,7 +10133,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10233,6 +10528,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relative-path"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efd67dfe9799ae99114bb9b722150079d2b907a178d66492f4402df6b84f4d68"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10408,6 +10712,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "rquickjs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a4dcc7db1e888829a16605ecec1c3a9a77aced8f768f2edd8206aabfeeef5eb"
+dependencies = [
+ "rquickjs-core",
+]
+
+[[package]]
+name = "rquickjs-core"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e1d41096cc0f517c0549e590c4aeca7ddde905b5e8db4a30b184210378f5bc5"
+dependencies = [
+ "hashbrown 0.17.1",
+ "relative-path",
+ "rquickjs-sys",
+]
+
+[[package]]
+name = "rquickjs-sys"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -10624,7 +10957,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10690,7 +11023,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -12051,10 +12384,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.5",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13554,7 +13887,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -14901,9 +15234,9 @@ dependencies = [
  "indexmap",
  "libc",
  "memchr",
- "nix 0.31.4",
+ "nix 0.32.0",
  "typed-path",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zeroize",
  "zopfli",
 ]

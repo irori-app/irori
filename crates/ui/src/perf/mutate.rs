@@ -282,7 +282,7 @@ pub fn mutate_optiscaler_game(
             enqueue(cx, async move {
                 b.settings.set_game(&id, &effective);
                 let synced = b
-                    .sync_installed_optiscaler_defaults(&id, &opti, fsr4_up)
+                    .sync_installed_optiscaler_defaults_hook(&id, &opti, fsr4_up)
                     .await
                     .unwrap_or(false);
                 let _ = tx.send(synced);
@@ -351,7 +351,7 @@ pub fn set_rtss_limiter(
                 app.game.rtss_frame_pacing = limiter.pacing;
                 app.game.rtss_max_precision = limiter.max_precision;
             });
-            b.set_rtss_limiter_live(None, limiter);
+            b.apply_rtss_limiter_hook(None, &limiter);
         }
         Some(id) => {
             let gs = game_cache.get_or_insert_with(|| b.settings.game(&id));
@@ -366,7 +366,7 @@ pub fn set_rtss_limiter(
                 "iroriRtssMaxPrecision",
                 Some(serde_json::Value::Bool(limiter.max_precision)),
             );
-            b.set_rtss_limiter_live(Some(id), limiter);
+            b.apply_rtss_limiter_hook(Some(&id), &limiter);
         }
     }
 }

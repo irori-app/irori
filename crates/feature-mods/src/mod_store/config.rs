@@ -2,6 +2,7 @@
 //! with key search, humanized labels, comment help, per-key and full-file reset
 //! via `.irori-default`, and a Raw code-editor tab.
 
+use irori_services_mods::ModsServiceExt as _;
 mod editor;
 
 use std::future::Future;
@@ -19,7 +20,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
-use irori_services::{ModConfigDocument, ModConfigValue};
+use irori_services_mods::{ModConfigDocument, ModConfigValue};
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible, max_h_scroll};

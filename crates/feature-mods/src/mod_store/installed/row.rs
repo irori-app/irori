@@ -1,6 +1,7 @@
 //! Per-mod installed row renderer, expandable per-file conflict list, and
 //! dependency-removal confirmation dialog for `mod_store/installed.rs`.
 
+use irori_services_mods::ModsServiceExt as _;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -16,7 +17,8 @@ use gpui_kit::{
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div,
 };
-use irori_services::{ModConfigFileSummary, ModsView, StoreModEntry, StoreModSource};
+use irori_services_mods::ModsView;
+use irori_services_mods::{ModConfigFileSummary, StoreModEntry, StoreModSource};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, ConfirmModalSpec, open_confirm_modal};
 use irori_ui::i18n::{t, t_args};

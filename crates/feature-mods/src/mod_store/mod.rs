@@ -2,6 +2,7 @@
 //! from Thunderstore, GameBanana, and Nexus Mods, manage profiles & load order,
 //! resolve per-file conflicts, and visually edit mod config files.
 
+use irori_services_mods::ModsServiceExt as _;
 mod actions;
 mod catalog;
 mod config;
@@ -35,10 +36,12 @@ use gpui_kit::{
     Styled as _, Subscription, Task, UniformListScrollHandle, Window, div,
 };
 use irori_core::{AureliaAuthRequired, AureliaUnavailable, Event, GameId, GameInfo, Runner};
-use irori_services::{
-    Backend, ModConfigDocument, ModConfigFileSummary, ModStoreCard, ModStoreSearchPage, ModsView,
-    StoreModProviderKind, StoreModSort, StoreModUpdateInfo, StoreNexusUser,
+use irori_services::Backend;
+use irori_services_mods::{
+    ModConfigDocument, ModConfigFileSummary, ModStoreCard, StoreModProviderKind, StoreModSort,
+    StoreModUpdateInfo, StoreNexusUser,
 };
+use irori_services_mods::{ModStoreSearchPage, ModsView};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
 use irori_ui::i18n::{t, t_args};

@@ -9,6 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use irori_core::{ClientAction, GameId, Runner};
+use irori_services_backups::BackupsServiceExt as _;
 use irori_ui::i18n::{t, t_args};
 
 use super::file_picker::FilePickerTarget;
@@ -16,9 +17,9 @@ use super::overlay::step_index;
 use super::row_helpers::{bp_centered_overlay, bp_muted};
 use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors, Overlay};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::model::default_platform;
+use irori_ui::gamepad::GamepadInput;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ManageRow {
@@ -134,16 +135,16 @@ impl BigPictureView {
         };
         match row {
             ManageRow::PlayStatus => {
-                self.open_picker(crate::view::picker::PickerKind::PlayStatus { id }, cx);
+                self.open_picker(super::PickerKind::PlayStatus { id }, cx);
             }
             ManageRow::BackupSaves => {
                 self.overlay = None;
                 self.run_ludusavi_backup(id, window, cx);
             }
             ManageRow::BackupPrefix => self.open_bp_backup_prefix(id, window, cx),
-            ManageRow::RestorePrefix => self.open_bp_restore_prefix_picker(id, cx),
-            ManageRow::ExportSettings => self.open_bp_export_settings(id, cx),
-            ManageRow::ImportSettings => self.open_bp_import_settings(id, cx),
+            ManageRow::RestorePrefix => self.open_bp_restore_prefix_picker(id, window, cx),
+            ManageRow::ExportSettings => self.open_bp_export_settings(id, window, cx),
+            ManageRow::ImportSettings => self.open_bp_import_settings(id, window, cx),
             ManageRow::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),
             ManageRow::Repair => {
                 self.overlay = None;

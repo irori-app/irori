@@ -204,7 +204,7 @@ impl Backend {
         }
     }
 
-    pub(crate) fn start_local_task(
+    pub fn start_local_task(
         &self,
         kind: LocalTaskKind,
         title: String,
@@ -214,12 +214,7 @@ impl Backend {
         pair
     }
 
-    pub(crate) fn report_local_task_progress(
-        &self,
-        id: LocalTaskId,
-        bytes_done: u64,
-        bytes_total: u64,
-    ) {
+    pub fn report_local_task_progress(&self, id: LocalTaskId, bytes_done: u64, bytes_total: u64) {
         if self
             .local_tasks
             .lock()
@@ -229,12 +224,7 @@ impl Backend {
         }
     }
 
-    pub(crate) fn finish_local_task(
-        &self,
-        id: LocalTaskId,
-        state: LocalTaskState,
-        error: Option<String>,
-    ) {
+    pub fn finish_local_task(&self, id: LocalTaskId, state: LocalTaskState, error: Option<String>) {
         if self.local_tasks.lock().finish(id, state, error) {
             self.bus.emit(Event::LocalTasksChanged);
         }

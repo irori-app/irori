@@ -8,7 +8,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_services::ModRichBodyFormat;
+use irori_services_mods::ModRichBodyFormat;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, divided_stack, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;

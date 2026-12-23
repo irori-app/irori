@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use chrono::{Datelike as _, Duration, NaiveDate};
 use gpui_kit::SharedString;
 use irori_core::GameId;
-use irori_services::{ReleasesSnapshot, StoreReleaseItem};
+use irori_services_discover::{ReleasesSnapshot, StoreReleaseItem};
 
 /// Platform filter enum for Releases filtering (UI dropdown removed; kept for data model & tests).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

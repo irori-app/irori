@@ -11,7 +11,7 @@ use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, ElementId, Entity, Focusable as _, IntoElement as _,
     ParentElement as _, Styled as _, Window, div, rems,
 };
-use irori_services::{ModConfigDocument, ModConfigValue};
+use irori_services_mods::{ModConfigDocument, ModConfigValue};
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, SettingRow, divided_stack, inline_empty_state,
 };

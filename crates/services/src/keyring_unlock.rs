@@ -52,8 +52,10 @@ impl Backend {
         }
 
         self.steamgrid.clear_cache();
-        self.itad.clear_cache().await;
         self.igdb.clear_cache().await;
+        for hook in self.extensions.keyring_unlock_hooks() {
+            hook.on_keyring_unlock(self).await;
+        }
         let b = self.clone();
         let _ = self.spawn_blocking(move || b.hidden_lock.reload()).await;
 

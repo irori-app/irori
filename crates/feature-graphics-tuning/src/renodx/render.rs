@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use irori_reshade::Manifest;
 use irori_reshade::renodx::{MODS_PAGE, RenodxMod};
-use irori_services::{RenodxChoice, RenodxMatchKind, RenodxStatus};
+use irori_services_media_tuning::{RenodxChoice, RenodxMatchKind, RenodxStatus};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone, RowClickFn, divided_stack};
 use irori_ui::i18n::{t, t_args};

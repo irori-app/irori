@@ -1,6 +1,7 @@
 //! Game scope selection (`Installed`, `All games`, or a user/smart collection)
 //! for [`ModStoreSection`].
 
+use irori_services_mods::ModsServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;

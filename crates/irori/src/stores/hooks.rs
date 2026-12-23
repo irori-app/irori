@@ -7,11 +7,11 @@ use irori_ui::hooks::Hooks;
 #[cfg(feature = "store-emulation")]
 use irori_ui::hooks::RommSyncSummary;
 
-#[cfg(feature = "store-steam")]
-use super::steam_store;
 #[cfg(feature = "store-emulation")]
 use super::{EMULATION, SETTINGS};
-use super::{SIDELOAD, apply_steam_launch_hook, import_from_heroic};
+use super::{SIDELOAD, import_from_heroic};
+#[cfg(feature = "store-steam")]
+use super::{apply_steam_launch_hook, steam_store};
 
 pub fn hooks() -> Hooks {
     let viewer_guard = |f: fn(irori_core::GameId, &mut gpui_kit::Window, &mut App)| {
@@ -68,7 +68,7 @@ pub fn hooks() -> Hooks {
             open: Arc::new(irori_manage::open_steam_library_dialog),
             dismiss: Arc::new(irori_manage::dismiss_steam_client_library_hint),
         }),
-        show_unlocks: Some(Arc::new(irori_bigpicture::overlay::show_unlocks)),
+        show_unlocks: Some(Arc::new(irori_bp_overlay::overlay::show_unlocks)),
         uninstall: viewer_guard(irori_game::open_uninstall_dialog),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_onboarding::found_sources_view)),
@@ -81,6 +81,7 @@ pub fn hooks() -> Hooks {
         install: Some(Arc::new(crate::shell::install_game)),
         open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
         prepare_game: viewer_guard(|id, w, cx| irori_game::ops::prepare_game(&id, w, cx).detach()),
+        #[cfg(feature = "feature-mods")]
         open_mod_store: Some(Arc::new(|id, _, cx| {
             irori_manage::request_mod_store(Some(id), cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);
@@ -94,41 +95,33 @@ pub fn hooks() -> Hooks {
             irori_ui::navigate(irori_ui::Route::Stores, cx);
         })),
         open_aurelia_login: Some(Arc::new(irori_manage::open_aurelia_login_dialog)),
-        add_to_library: Some(Arc::new(irori_library::open_sideload_dialog_for_path)),
+        add_to_library: Some(Arc::new(
+            irori_import_dialogs::open_sideload_dialog_for_path,
+        )),
         open_emulated_library: Some(Arc::new(irori_library::open_emulated)),
         open_library_with_status: Some(Arc::new(irori_library::open_with_status)),
-        open_add_emulated_game: Some(Arc::new(irori_library::open_add_emulated_game_dialog)),
+        open_add_emulated_game: Some(Arc::new(
+            irori_import_dialogs::open_add_emulated_game_dialog,
+        )),
+        #[cfg(feature = "store-emulation")]
         romm_configured: Some(Arc::new(|_| {
-            #[cfg(feature = "store-emulation")]
-            {
-                SETTINGS.get().is_some_and(|s| s().romm)
-                    && EMULATION.get().is_some_and(|e| e.romm_is_connected())
-            }
-            #[cfg(not(feature = "store-emulation"))]
-            {
-                false
-            }
+            SETTINGS.get().is_some_and(|s| s().romm)
+                && EMULATION.get().is_some_and(|e| e.romm_is_connected())
         })),
+        #[cfg(feature = "store-emulation")]
         sync_romm: Some(Arc::new(|cx| {
             irori_ui::run(cx, async move {
-                #[cfg(feature = "store-emulation")]
-                {
-                    let store = EMULATION
-                        .get()
-                        .cloned()
-                        .ok_or_else(|| anyhow::anyhow!("Emulation store is not available"))?;
-                    let r = store.sync_romm().await?;
-                    Ok(RommSyncSummary {
-                        platforms: r.platforms,
-                        games: r.games,
-                        added: r.added,
-                        removed: r.removed,
-                    })
-                }
-                #[cfg(not(feature = "store-emulation"))]
-                {
-                    Err(anyhow::anyhow!("Emulation store is not compiled"))
-                }
+                let store = EMULATION
+                    .get()
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("Emulation store is not available"))?;
+                let r = store.sync_romm().await?;
+                Ok(RommSyncSummary {
+                    platforms: r.platforms,
+                    games: r.games,
+                    added: r.added,
+                    removed: r.removed,
+                })
             })
         })),
         downloads_view: Some(Arc::new(|w, cx| {
@@ -143,43 +136,30 @@ pub fn hooks() -> Hooks {
         stats_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_stats::StatsView::new(w, cx)).into()
         })),
-        #[cfg(not(feature = "feature-stats"))]
-        stats_view: None,
         global_settings_view: Some(Arc::new(|section, w, cx| {
             let section: gpui_kit::SharedString = section.to_string().into();
             cx.new(|cx| irori_settings::SettingsView::new_with_memory(section, None, w, cx))
                 .into()
         })),
-        steam_launch_state: Some(Arc::new(|_app_id, cx| {
+        #[cfg(feature = "store-steam")]
+        steam_launch_state: Some(Arc::new(|app_id, cx| {
             irori_ui::run(cx, async move {
-                #[cfg(feature = "store-steam")]
-                {
-                    let st = steam_store()?.launch_options(&_app_id).await?;
-                    Ok(irori_ui::hooks::SteamLaunchState {
-                        line: st.line,
-                        steam_running: st.steam_running,
-                        can_close_steam: st.can_close_steam,
-                    })
-                }
-                #[cfg(not(feature = "store-steam"))]
-                {
-                    Err(anyhow::anyhow!("Steam is not compiled"))
-                }
+                let st = steam_store()?.launch_options(&app_id).await?;
+                Ok(irori_ui::hooks::SteamLaunchState {
+                    line: st.line,
+                    steam_running: st.steam_running,
+                    can_close_steam: st.can_close_steam,
+                })
             })
         })),
+        #[cfg(feature = "store-steam")]
         apply_steam_launch: Some(Arc::new(apply_steam_launch_hook)),
+        #[cfg(feature = "store-steam")]
         import_steam_collections: Some(Arc::new(|cx| {
-            let _backend = irori_ui::backend(cx);
+            let backend = irori_ui::backend(cx);
             irori_ui::run(cx, async move {
-                #[cfg(feature = "store-steam")]
-                {
-                    let steam = steam_store()?;
-                    crate::steam_collections::import(&_backend, &steam, false).await
-                }
-                #[cfg(not(feature = "store-steam"))]
-                {
-                    Err(anyhow::anyhow!("Steam is not compiled"))
-                }
+                let steam = steam_store()?;
+                crate::steam_collections::import(&backend, &steam, false).await
             })
         })),
         ..tuning_hooks()
@@ -267,6 +247,9 @@ fn manage_hooks() -> Hooks {
         request_stores_tab: Some(Arc::new(irori_manage::request_stores_tab)),
         open_steam_library_dialog: Some(Arc::new(irori_manage::open_steam_library_dialog)),
         open_login_dialog: Some(Arc::new(irori_manage::open_login_dialog)),
+        backups: irori_backups_ui::hooks(),
+        #[cfg(feature = "feature-mods")]
+        open_fomod_dialog: Some(Arc::new(irori_feature_mods::open_fomod_dialog_any)),
         ..Hooks::default()
     }
 }
@@ -321,5 +304,19 @@ pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHook
             cx.background_executor()
                 .spawn(async move { task.await.unwrap_or_default() })
         })),
+    }
+}
+
+pub fn import_dialog_hooks() -> irori_ui::import_dialogs::ImportDialogHooks {
+    irori_ui::import_dialogs::ImportDialogHooks {
+        open_add_game: Some(Arc::new(irori_import_dialogs::open_add_game_dialog)),
+        open_add_dropped_file: Some(Arc::new(irori_import_dialogs::open_add_dropped_file_dialog)),
+        open_edit_app: Some(Arc::new(irori_import_dialogs::open_edit_app_dialog)),
+        open_play_as_pc_game: Some(Arc::new(irori_import_dialogs::open_play_as_pc_game_dialog)),
+        open_metadata_fetch: Some(Arc::new(irori_import_dialogs::open_metadata_fetch_dialog)),
+        open_add_folder: Some(Arc::new(irori_library::open_add_folder_dialog)),
+        open_add_dropped_folder: Some(Arc::new(irori_library::open_add_dropped_folder_dialog)),
+        embed_art_picker: Some(Arc::new(irori_import_dialogs::embed_art_picker_view)),
+        embed_metadata_fetcher: Some(Arc::new(irori_import_dialogs::embed_metadata_fetcher_view)),
     }
 }

@@ -2,6 +2,7 @@
 //! Loads lazily on first visit, reads disk cache off the UI thread first, and
 //! fetches stale apps in paced batches without background polling.
 
+use irori_services_discover::DiscoverServiceExt as _;
 mod gaming_cards;
 mod gaming_news;
 mod my_games;
@@ -30,7 +31,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, hsla, px,
     rems,
 };
-use irori_services::{Backend, NewsBadge, NewsFeedSnapshot, NewsScope, NewsState};
+use irori_services::Backend;
+use irori_services_discover::{NewsBadge, NewsFeedSnapshot, NewsScope, NewsState};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{PillTone, pill_div, status_banner};
 use irori_ui::i18n::t;
@@ -702,7 +704,7 @@ impl NewsSection {
 
     pub(crate) fn seed_my_games_for_test(
         &mut self,
-        entries: Vec<irori_services::GameNewsEntry>,
+        entries: Vec<irori_services_discover::GameNewsEntry>,
         cx: &mut Context<Self>,
     ) {
         self.load_gen = self.load_gen.wrapping_add(1);
@@ -723,8 +725,11 @@ impl NewsSection {
 
     pub(crate) fn seed_gaming_news_for_test(
         &mut self,
-        articles: Vec<irori_services::FeedArticle>,
-        selected: Option<(irori_services::FeedArticle, irori_services::ArticleContent)>,
+        articles: Vec<irori_services_discover::FeedArticle>,
+        selected: Option<(
+            irori_services_discover::FeedArticle,
+            irori_services_discover::ArticleContent,
+        )>,
         cx: &mut Context<Self>,
     ) {
         self.gaming.loaded = true;
@@ -744,7 +749,7 @@ impl NewsSection {
 
     pub(crate) fn seed_releases_for_test(
         &mut self,
-        snap: irori_services::ReleasesSnapshot,
+        snap: irori_services_discover::ReleasesSnapshot,
         cx: &mut Context<Self>,
     ) {
         self.releases.apply_snapshot(snap);

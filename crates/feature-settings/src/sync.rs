@@ -2,6 +2,8 @@
 //! (Irori backups, Ludusavi saves, screenshots), unified device list, and
 //! conflict log.
 
+use copies::{counted, kind_label, os_name, section_header};
+
 mod connection;
 mod copies;
 mod devices;
@@ -16,18 +18,19 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
+    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
+    PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
 };
 use irori_core::{CopyMode, GameId, Runner, SyncMode};
-use irori_services::backup_schedule::local_time;
-use irori_services::sync::ConflictField;
-use irori_services::sync::copies::{CopyKind, CopySize};
-use irori_services::{
-    RcloneInfo, RemoteSideload, SyncConflict, SyncDevice, SyncStatus, WebDavLogin,
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::sync::ConflictField;
+use irori_services_backups::sync::copies::{CopyKind, CopySize};
+use irori_services_backups::{
+    BackupsServiceExt as _, RcloneInfo, RemoteSideload, SyncConflict, SyncDevice, SyncStatus,
+    WebDavLogin,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::save_backups::LudusaviPanel;
+use irori_ui::save_backups::LudusaviPanelHandle;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
@@ -52,7 +55,7 @@ pub(crate) struct SyncSummary {
 
 /// The Sync tab's state.
 pub struct SyncPanel {
-    pub(super) ludusavi: Entity<LudusaviPanel>,
+    pub(super) ludusavi: LudusaviPanelHandle,
     ludusavi_sub: Subscription,
     pub(super) url: Entity<InputState>,
     pub(super) username: Entity<InputState>,
@@ -101,66 +104,58 @@ impl SyncPanel {
             || self.adding_all_sideloads
     }
 
-    pub fn new(
-        ludusavi: Entity<LudusaviPanel>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(ludusavi: LudusaviPanelHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let prefs = backend(cx).settings.app().sync.clone();
-        let url = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("settings.sync.webdav_url_placeholder"))
-                .default_value(prefs.webdav_url.clone())
-        });
-        let username =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("settings.sync.username")));
+        let mut input = |ph: SharedString, val: &str, cx: &mut Context<Self>| {
+            let val = val.to_string();
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(ph)
+                    .default_value(val)
+            })
+        };
+        let url = input(
+            t("settings.sync.webdav_url_placeholder"),
+            &prefs.webdav_url,
+            cx,
+        );
+        let username = input(t("settings.sync.username"), "", cx);
+        let device = input(
+            irori_services_backups::sync::default_device_name().into(),
+            &prefs.device_name,
+            cx,
+        );
+        let remote = input(
+            t("settings.sync.rclone_remote_placeholder"),
+            &prefs.rclone_remote,
+            cx,
+        );
         let password = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("settings.sync.password"))
                 .masked(true)
         });
-        let device = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(irori_services::sync::default_device_name())
-                .default_value(prefs.device_name.clone())
-        });
-        let remote = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("settings.sync.rclone_remote_placeholder"))
-                .default_value(prefs.rclone_remote.clone())
-        });
-        let ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+        let ludusavi_sub = ludusavi.notify_on_change(cx);
         let settings = models(cx).settings.clone();
+        let on_commit = |input: &Entity<InputState>,
+                         cb: fn(&mut Self, &mut Window, &mut Context<Self>),
+                         cx: &mut Context<Self>| {
+            cx.subscribe_in(input, window, move |this, _, ev: &InputEvent, w, cx| {
+                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    cb(this, w, cx);
+                }
+            })
+        };
         let subscriptions = vec![
             cx.observe(&settings, |this, _, cx| this.refresh(cx)),
-            cx.subscribe_in(
-                &remote,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                        this.commit_remote(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(&url, window, |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.commit_texts(cx);
+            on_commit(&remote, Self::commit_remote, cx),
+            on_commit(&url, |this, _, cx| this.commit_texts(cx), cx),
+            on_commit(&device, |this, _, cx| this.commit_texts(cx), cx),
+            cx.subscribe_in(&password, window, |this, _, ev: &InputEvent, w, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    this.save_login(w, cx);
                 }
             }),
-            cx.subscribe_in(&device, window, |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.commit_texts(cx);
-                }
-            }),
-            cx.subscribe_in(
-                &password,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.save_login(window, cx);
-                    }
-                },
-            ),
         ];
         let mut this = Self {
             ludusavi,
@@ -200,8 +195,8 @@ impl SyncPanel {
 
     /// Keep `SyncPanel` pointing at the refreshed Ludusavi detector owned by
     /// `BackupPanel`.
-    pub(crate) fn set_ludusavi(&mut self, ludusavi: Entity<LudusaviPanel>, cx: &mut Context<Self>) {
-        self.ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+    pub(crate) fn set_ludusavi(&mut self, ludusavi: LudusaviPanelHandle, cx: &mut Context<Self>) {
+        self.ludusavi_sub = ludusavi.notify_on_change(cx);
         self.ludusavi = ludusavi;
         cx.notify();
     }
@@ -248,7 +243,7 @@ impl SyncPanel {
     }
 
     #[cfg(test)]
-    pub(crate) fn ludusavi_for_test(&self) -> Entity<LudusaviPanel> {
+    pub(crate) fn ludusavi_for_test(&self) -> LudusaviPanelHandle {
         self.ludusavi.clone()
     }
 
@@ -704,55 +699,6 @@ impl SyncPanel {
             ],
         )
     }
-}
-
-pub(super) fn section_header(
-    title: SharedString,
-    tip_id: &'static str,
-    tip: SharedString,
-    action: AnyElement,
-    cx: &App,
-) -> gpui_kit::Div {
-    h_flex()
-        .w_full()
-        .pt_4()
-        .pb_1()
-        .gap_2()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .child(
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(irori_ui::style::caption(title, cx))
-                .child(irori_ui::tooltip::info_tip(tip_id, tip, cx)),
-        )
-        .child(action)
-}
-
-/// An operating system's name, as its maker writes it.
-pub(super) fn os_name(os: &str) -> &str {
-    match os {
-        "linux" => "Linux",
-        "windows" => "Windows",
-        "macos" => "macOS",
-        other => other,
-    }
-}
-
-/// "3 changes from other computers" and the like.
-pub(super) fn counted(one: &str, other: &str, count: usize) -> SharedString {
-    let n = count.to_string();
-    t_args(if count == 1 { one } else { other }, &[("count", &n)])
-}
-
-pub(super) fn kind_label(kind: CopyKind) -> SharedString {
-    t(match kind {
-        CopyKind::Backups => "settings.sync.copies.backups",
-        CopyKind::Saves => "settings.sync.copies.saves",
-        CopyKind::Screenshots => "settings.sync.copies.screenshots",
-    })
 }
 
 impl Render for SyncPanel {

@@ -249,7 +249,7 @@ def validate_linux(binaries: list[Path]) -> str:
         if machine not in LINUX_ARCHES:
             raise ValueError(f"Linux packages are for x86-64 and arm64 only: {binary}")
         arches.add(LINUX_ARCHES[machine])
-        if binary.name in ("irori", "irori-session"):
+        if binary.name in ("irori", "irori-session", "irori-ext-host"):
             for library in elf_needed(binary):
                 if library.startswith(SIGN_IN_ONLY_LIBRARIES):
                     raise RuntimeError(f"{binary.name} links {library}, so it would not start without WebKitGTK. "
@@ -552,10 +552,10 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
     root = Path(__file__).resolve().parent.parent
     version = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     suffix = ".exe" if platform == "windows" else ""
-    binaries = [binary_dir / (name + suffix) for name in ("irori", "irori-sign-in")]
+    binaries = [binary_dir / (name + suffix) for name in ("irori", "irori-sign-in", "irori-ext-host")]
     for binary in binaries:
         if not binary.is_file():
-            raise FileNotFoundError(f"Build both Irori and its sign-in helper first: {binary}")
+            raise FileNotFoundError(f"Build Irori, its sign-in helper, and irori-ext-host first: {binary}")
     aria2_bin = resolve_aria2_binary(aria2)
     if platform == "macos":
         for binary in binaries:
@@ -584,7 +584,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
     for binary in binaries:
         shutil.copy2(binary, destination / binary.name)
     if platform == "macos":
-        sign_targets = [destination / "irori-sign-in"]
+        sign_targets = [destination / "irori-sign-in", destination / "irori-ext-host"]
         if aria2_bin is not None:
             aria2_dest = destination / "aria2c"
             shutil.copy2(aria2_bin, aria2_dest)

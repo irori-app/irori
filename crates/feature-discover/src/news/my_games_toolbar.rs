@@ -10,7 +10,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window,
 };
 use irori_core::{GameId, Runner};
-use irori_services::{CategoryRef, NewsKind, NewsScope};
+use irori_services::CategoryRef;
+use irori_services_discover::DiscoverServiceExt as _;
+use irori_services_discover::{NewsKind, NewsScope};
 use irori_ui::categories::{CategoryEntry, entries as category_entries};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;

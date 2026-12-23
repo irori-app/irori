@@ -1,6 +1,7 @@
 //! Drag-and-drop and load-order reordering for installed mods.
 
 use gpui_kit::{Context, Window};
+use irori_services_mods::ModsServiceExt as _;
 use irori_ui::components::DraggedItem;
 use irori_ui::{backend, run};
 

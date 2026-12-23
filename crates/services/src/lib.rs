@@ -17,16 +17,12 @@ pub mod artwork_fill;
 pub mod audio;
 mod background;
 mod background_game;
-pub mod backup;
 pub mod backup_paths;
-mod backup_restore;
-pub mod backup_schedule;
 pub mod bluetooth;
 pub mod brightness;
 pub mod capture;
 pub mod category_file;
 pub mod copies;
-pub mod deals_wishlist;
 mod debrid;
 mod discord;
 pub mod displays;
@@ -38,6 +34,7 @@ pub mod dsu;
 pub mod duplicates;
 pub mod engine_health;
 mod engines;
+pub mod extensions;
 mod facts;
 pub mod field_rules;
 pub mod file_achievements;
@@ -47,68 +44,48 @@ pub mod frame_gen;
 pub mod game_settings_io;
 pub mod game_window;
 mod gamedb;
-mod games;
+pub mod games;
 pub mod gamescope_atoms;
 mod github;
 pub mod gpu_hide;
 pub mod gpu_preference;
-pub mod hex_patch;
 pub mod hidden_lock;
 mod hooks;
 pub mod how_it_starts;
 mod igdb;
 pub(crate) use irori_platform::inhibit;
 mod installer_run;
-mod itad;
 pub mod journal;
 mod keyring_unlock;
 mod launchbox_details;
 mod launchbox_pc;
 mod library;
 pub mod local_tasks;
-pub mod ludusavi;
-mod ludusavi_actions;
 mod lutris;
 pub mod mangohud;
 pub mod media;
-pub mod mod_store;
-mod mod_store_detail;
-pub mod mods;
 pub mod screenscraper;
 pub(crate) use irori_platform::network;
-pub mod news;
-pub mod news_feeds;
-pub mod news_state;
-mod nexus_download_watch;
 pub mod now_playing;
-pub mod optiscaler;
 mod other_launchers;
 pub mod play_status;
-mod playtime_sync;
+pub mod playtime_sync;
 pub use playtime_sync::PlaytimeSyncReport;
 pub mod power;
-pub mod prefix_backup;
-pub mod prefix_snapshots;
 pub mod prefixes;
 mod program_icons;
 mod programs;
 pub mod related;
-pub mod renodx;
-pub mod replay;
-pub mod reshade;
-pub mod rtss;
 mod running;
-pub mod save_snapshots;
 pub mod sc_controller;
 pub mod screen;
 pub mod screenshots;
 pub mod scripts;
 pub mod search;
-pub mod workshop;
 pub use irori_app_update::self_update;
 pub mod sessions;
 pub mod settings;
-mod settings_migration;
+pub mod settings_migration;
 pub mod sleep_watch;
 pub mod smart_categories;
 pub mod status;
@@ -121,8 +98,6 @@ mod steam_tags;
 mod steamgrid;
 pub mod storage;
 mod store_facts;
-pub mod sunshine;
-pub mod sync;
 pub mod text_inject;
 pub use irori_platform::trash;
 pub mod troubleshoot;
@@ -160,12 +135,7 @@ pub use artwork_fill::{
     ArtworkUndoEntry, has_missing_artwork, missing_art_slots,
 };
 pub use audio::{GameAudio, Volume, VolumeTarget};
-pub use backup::{
-    Backup, BackupParts, ExportFormat, InstallRecord, PathCheck, PathKind, RestoreSummary,
-};
 pub use backup_paths::Remap;
-pub use backup_restore::remap_from_located;
-pub use backup_schedule::{BackupEntry, BackupKind, BackupStatus};
 pub use download_power::{DOWNLOADS_FINISHED_NOTICE, POWER_COUNTDOWN, PowerCountdown};
 pub use download_space::QueueDisk;
 pub use downloads::{DownloadItem, DownloadKind, DownloadQueueSnapshot, DownloadState};
@@ -174,26 +144,19 @@ pub use drives::{
     probe_install_drives,
 };
 pub use engines::EngineStatus;
+pub use extensions::{
+    KeyringUnlockHook, LaunchHook, PeriodicTask, SaveSnapshotHook, SessionHandle, TuningSyncHook,
+};
 pub use files::{FileDownload, FileState, key_of as file_download_key};
 pub use game_settings_io::*;
 pub use games::{
     ExeStartDirInput, FirstLaunchOffer, GameExecutableCandidate, LaunchCancelled, LaunchParams,
-    MoveReport, PrefixChoice, RunningGame, SAVE_SYNC_TIMEOUT, resolve_exe_start_dir,
+    MoveReport, PrefixChoice, RunningGame, SAVE_SYNC_TIMEOUT, StreamClient, resolve_exe_start_dir,
     resolve_game_exe_path, scan_game_executables,
 };
 pub use igdb::IgdbStatus;
 pub use installer_run::{InstallerFailure, analyze_installer_failure};
 pub use irori_engines::rom_sources::{Plan as RomPlan, RomSource, SourceKind as RomSourceKind};
-pub use irori_extras::news_feeds::{
-    ArticleContent, CustomFeed, FeedArticle, FeedFetchResult, NewsFeedsConfig, PRESET_FEEDS,
-    validate_feed_url,
-};
-pub use irori_mods::fomod as mod_fomod;
-pub use irori_reshade::ExistingDllKind;
-pub use irori_steam_api::news::classify_badge as classify_news_badge;
-pub use irori_steam_api::{
-    NewsBadge, NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
-};
 pub use journal::{Journal, JournalEntry, LeftOff};
 pub use keyring_unlock::LOGINS_LOCKED_NOTICE;
 pub use library::{
@@ -201,22 +164,9 @@ pub use library::{
     recent_activity,
 };
 pub use local_tasks::*;
-pub use ludusavi::{
-    BackupItem, GameBackups, LudusaviInfo, RedirectKind, RestorePlan, SavesDone, SavesKeeper,
-};
-pub use mod_store::*;
-pub use mods::{FomodPrompt, InstallOutcome, ModProgress, ModsView, ScriptExtender, supports_mods};
-pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};
-pub use news_feeds::ReleasesSnapshot;
-pub use news_state::NewsState;
-pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_taken_name};
 pub use play_status::{EffectiveStatus, PlayStatus, PlayStatusRecord, StatusChange, StatusHistory};
 pub use power::{Permission, PowerAction, PowerSystem};
-pub use prefix_backup::*;
 pub use prefixes::AffectedDefaultPrefixGame;
-pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
-pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
-pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
 pub use screenshots::{Screenshot, ScreenshotIndex};
 pub use scripts::{ScriptInstall, ScriptProgress, ScriptPrompt, ScriptRun};
 pub use self_update::SelfUpdateChannel;
@@ -232,14 +182,6 @@ pub use steam_link::{STEAM_NONE, SteamAppMetadata, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
 pub use store_facts::{DetailsReport, FetchedApply, ScoreFetchProgress, ScoreFetchReport};
-pub use sunshine::{
-    StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
-};
-pub use sync::{
-    LocalSideloadApp, RcloneInfo, RemoteBackupItem, RemoteSideload, SideloadSyncBridge,
-    SyncConflict, SyncDevice, SyncReport, SyncStatus, SyncedSideloadCreate, WebDavLogin,
-    newer_remote_backup,
-};
 pub use updates::*;
 pub use userdata::{BulkSnapshot, UserData, UserDataService};
 pub use userdata_collections::CollectionMergeSummary;
@@ -323,15 +265,12 @@ pub struct Inner {
     web_extract_slots: Arc<tokio::sync::Semaphore>,
     aria2: Arc<web_downloads::aria2::Aria2Supervisor>,
     sideload_bridge: RwLock<Option<Arc<dyn web_downloads::SideloadBridge>>>,
-    sideload_sync_bridge: RwLock<Option<Arc<dyn sync::SideloadSyncBridge>>>,
     running: Mutex<BTreeMap<irori_core::GameId, games::RunningGame>>,
     /// Per-prefix async locks so concurrent preparations never race on the
     /// same Wine prefix / wineserver.
     prefix_locks: Mutex<std::collections::HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     /// Per-config serialization and debounced coalescing for live MangoHud updates.
     mangohud_sync: mangohud::LiveSyncCoordinator,
-    /// Windows RTSS Performance HUD & FPS limiter supervisor.
-    rtss: Arc<rtss::RtssService>,
     /// Games currently running [`Backend::prepare_game`], notified when done so
     /// a `Play` click can wait and launch automatically ("Start when ready").
     preparing: Mutex<std::collections::HashMap<irori_core::GameId, Arc<Notify>>>,
@@ -349,26 +288,20 @@ pub struct Inner {
     /// New versions of Wine builds, translation layers and emulators.
     components: updates::ComponentUpdates,
     online: AtomicBool,
+    /// Started in interactive desktop mode (vs headless CLI).
+    interactive: bool,
     /// Started for tests ([`Backend::start_for_tests`]): nothing reaches the
     /// network, the desktop or the system's settings.
     isolated: bool,
-    /// The queue was paused by [`Backend::pause_downloads_while_offline`].
+    sessions_adopted_tx: tokio::sync::watch::Sender<bool>,
+    extensions: extensions::ExtensionHost,
     auto_paused: AtomicBool,
-    /// Web downloads were paused by [`Backend::pause_downloads_while_offline`].
     web_auto_paused: AtomicBool,
-    /// The computer is kept awake for downloads after the screen was turned
-    /// off (`screen.rs`).
     screen_off_hold: AtomicBool,
-    /// Steam shortcut changes waiting, as last told to the Steam card.
     steam_shortcuts_shown: std::sync::atomic::AtomicUsize,
     presence: discord::Presence,
-    /// Event-driven system media player state (MPRIS / SMTC + ytm-rs).
     now_playing: Arc<now_playing::NowPlayingService>,
-    /// The replay buffer of the session it records, and its shortcut.
-    replay: replay::ReplayState,
-    /// Built-in loopback-only Cemuhook DSU UDP motion server.
     dsu: dsu::DsuService,
-    /// Stores whose saved login was refused, with the store's reason.
     expired_logins: RwLock<BTreeMap<Runner, String>>,
     /// Already notified this session that Aurelia needs a Steam login during
     /// background update checks, so periodic checks do not repeat toasts.
@@ -386,12 +319,6 @@ pub struct Inner {
     app_update: app_update::AppUpdater,
     /// Every game's achievements, summed up.
     achievement_store: achievements::AchievementStore,
-    /// Scheduled backups.
-    backups: backup_schedule::BackupScheduler,
-    /// Library sync between computers.
-    sync: sync::SyncService,
-    /// Irori's games in Sunshine.
-    sunshine: sunshine::SunshineService,
     /// Fixes tried and exit codes, for launch troubleshooting.
     troubleshoot: troubleshoot::TroubleshootState,
     /// The user's IGDB application.
@@ -407,10 +334,6 @@ pub struct Inner {
     screenscraper: screenscraper::State,
     /// The VNDB client, shared so requests stay spaced.
     vndb: vndb::VndbState,
-    /// Optional personal API keys (`irori_secrets`: ITAD BYOK, GitHub, SteamGridDB).
-    itad: itad::ItadState,
-    /// Unified Deals wishlist (local + synced Steam/GOG) and local price alerts.
-    deals_wishlist: deals_wishlist::DealsWishlistState,
     /// True while startup `Store::init` tasks are running; suppresses premature
     /// event-loop `rebuild_library` storms until the single initial snapshot is built.
     init_in_progress: AtomicBool,
@@ -437,8 +360,9 @@ pub struct Inner {
     last_client_rescan_at: std::sync::atomic::AtomicU64,
     /// Stores with a recent external client action and its unix timestamp.
     recent_client_actions: Mutex<BTreeMap<Runner, u64>>,
-    /// State tracked across Linux `PrepareForSleep` suspend/resume cycles.
     sleep_state: Mutex<sleep_watch::SleepResumeState>,
+    pub ext_host: irori_extensions::ExtHostManager,
+    pub packs: irori_extensions::PacksService,
 }
 
 impl Deref for Backend {
@@ -542,11 +466,9 @@ impl Backend {
             web_extract_slots: Arc::new(tokio::sync::Semaphore::new(1)),
             aria2: web_downloads::aria2::Aria2Supervisor::new(),
             sideload_bridge: RwLock::new(None),
-            sideload_sync_bridge: RwLock::new(None),
             running: Mutex::new(BTreeMap::new()),
             prefix_locks: Mutex::new(std::collections::HashMap::new()),
             mangohud_sync: mangohud::LiveSyncCoordinator::default(),
-            rtss: Arc::new(rtss::RtssService::new()),
             preparing: Mutex::new(std::collections::HashMap::new()),
             last_prepare_reports: Mutex::new(std::collections::HashMap::new()),
             open_sessions: tokio::sync::watch::Sender::new(0),
@@ -555,14 +477,16 @@ impl Backend {
             update_check_failed: RwLock::new(Vec::new()),
             components: updates::ComponentUpdates::load(),
             online: AtomicBool::new(true),
+            interactive,
             isolated,
+            sessions_adopted_tx: tokio::sync::watch::Sender::new(false),
+            extensions: extensions::ExtensionHost::default(),
             auto_paused: AtomicBool::new(false),
             web_auto_paused: AtomicBool::new(false),
             screen_off_hold: AtomicBool::new(false),
             steam_shortcuts_shown: std::sync::atomic::AtomicUsize::new(0),
             presence: discord::Presence::default(),
             now_playing: Arc::new(now_playing::NowPlayingService::default()),
-            replay: replay::ReplayState::default(),
             dsu: dsu::DsuService::default(),
             expired_logins: RwLock::new(BTreeMap::new()),
             aurelia_auth_notified: AtomicBool::new(false),
@@ -572,9 +496,6 @@ impl Backend {
             store_init_errors: Mutex::new(Vec::new()),
             app_update: app_update::AppUpdater::load(interactive),
             achievement_store: achievements::AchievementStore::default(),
-            backups: backup_schedule::BackupScheduler::load(),
-            sync: sync::SyncService::load(),
-            sunshine: Default::default(),
             troubleshoot: Default::default(),
             igdb: Default::default(),
             launchbox_ready: AtomicBool::new(false),
@@ -583,8 +504,6 @@ impl Backend {
             wikipedia: Default::default(),
             screenscraper: Default::default(),
             vndb: Default::default(),
-            itad: Default::default(),
-            deals_wishlist: Default::default(),
             init_in_progress: AtomicBool::new(false),
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
             refresh_dirty: AtomicBool::new(false),
@@ -597,6 +516,8 @@ impl Backend {
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
             recent_client_actions: Mutex::new(BTreeMap::new()),
             sleep_state: Mutex::new(sleep_watch::SleepResumeState::default()),
+            ext_host: irori_extensions::ExtHostManager::new(),
+            packs: irori_extensions::PacksService::new(irori_core::Paths::get().data.join("packs")),
             bus,
         }));
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
@@ -609,10 +530,7 @@ impl Backend {
                 .set_firewall_reconcile(Arc::new(move |action| {
                     b.reconcile_sandbox_firewall_async(action);
                 }));
-            backend.rtss.reconcile_on_startup();
-            backend.spawn_rtss_auto_update_if_due();
         }
-        backend.wire_prefix_snapshot_hooks();
         if !isolated {
             backend.refresh_launchbox_ready_async();
         }
@@ -718,8 +636,18 @@ impl Backend {
         self.settings.app().network_mode == irori_core::net::NetworkMode::Offline
     }
 
+    /// Shared Steam public API client (for news, releases, and store lookups).
+    pub fn steam_client(&self) -> anyhow::Result<irori_steam_api::Client> {
+        self.steam_links.client()
+    }
+
+    /// Record a PCGamingWiki-discovered Steam App ID link for `key`.
+    pub fn note_steam_wiki_link(&self, key: &str, app_id: Option<u32>) {
+        self.steam_links.note_wiki(key, app_id);
+    }
+
     /// Fails with [`irori_core::net::WorkingOffline`] while working offline.
-    fn ensure_online(&self) -> anyhow::Result<()> {
+    pub fn ensure_online(&self) -> anyhow::Result<()> {
         if self.working_offline() {
             return Err(irori_core::net::WorkingOffline.into());
         }
@@ -791,7 +719,10 @@ impl Backend {
         self.cancel_torrent_preview();
         self.pause_web_downloads_for_shutdown();
         self.aria2.shutdown().await;
-        self.rtss.shutdown();
+        self.ext_host.shutdown().await;
+        for hook in self.extensions.launch_hooks() {
+            hook.on_shutdown(self);
+        }
     }
 
     /// Reconcile the dynamic bandwidth budget across `SharedRateLimiter` (`depot`)

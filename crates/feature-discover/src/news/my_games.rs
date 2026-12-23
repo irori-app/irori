@@ -13,7 +13,7 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::Runner;
-use irori_services::{GameNewsEntry, NewsFeedSnapshot, NewsKind, NewsScope, NewsState};
+use irori_services_discover::{GameNewsEntry, NewsFeedSnapshot, NewsKind, NewsScope, NewsState};
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 
@@ -460,7 +460,7 @@ impl NewsSection {
 mod cache_tests {
     use super::*;
     use irori_core::GameId;
-    use irori_services::{NewsKind, SteamNewsItem};
+    use irori_services_discover::{NewsKind, SteamNewsItem};
 
     fn entry(gid: &str, title: &str, date: u64) -> GameNewsEntry {
         GameNewsEntry {

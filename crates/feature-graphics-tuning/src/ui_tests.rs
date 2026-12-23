@@ -249,7 +249,7 @@ fn the_renodx_panel_draws_for_a_game_it_cannot_change(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext) {
     use irori_reshade::renodx::{Catalog, DOWNLOADS_URL};
-    use irori_services::RenodxStatus;
+    use irori_services_media_tuning::RenodxStatus;
 
     let _guard = crate::lock_test_settings();
     let index = serde_json::json!({"games": [{"title": "Hades II", "mods": [
@@ -282,14 +282,20 @@ fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext
     }
 
     for (width, match_kind) in [
-        (48.0_f32, Some(irori_services::RenodxMatchKind::Exact)),
+        (
+            48.0_f32,
+            Some(irori_services_media_tuning::RenodxMatchKind::Exact),
+        ),
         (
             32.0_f32,
-            Some(irori_services::RenodxMatchKind::Engine(
-                irori_services::RenodxDetectedEngine::Unreal,
+            Some(irori_services_media_tuning::RenodxMatchKind::Engine(
+                irori_services_media_tuning::RenodxDetectedEngine::Unreal,
             )),
         ),
-        (26.0_f32, Some(irori_services::RenodxMatchKind::Exact)),
+        (
+            26.0_f32,
+            Some(irori_services_media_tuning::RenodxMatchKind::Exact),
+        ),
     ] {
         let status = RenodxStatus {
             catalog: Some(catalog.clone()),
@@ -407,7 +413,7 @@ fn reshade_panel_renders_config_controls_when_installed(cx: &mut TestAppContext)
         "files": []
     }))
     .expect("manifest");
-    let status = irori_services::ReshadeStatus {
+    let status = irori_services_media_tuning::ReshadeStatus {
         manifest: Some(manifest),
         latest: Some("6.8.0".to_string()),
         anticheat: Vec::new(),
@@ -434,7 +440,7 @@ fn reshade_panel_renders_config_controls_when_installed(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn hex_patches_panel_renders_custom_and_restore_button(cx: &mut TestAppContext) {
-    use irori_services::hex_patch::{
+    use irori_services_media_tuning::hex_patch::{
         HexBackupState, HexCandidateBinary, HexFileEntry, HexFileStatus, HexGameStatus,
         HexPatchMode, HexPatchRecord,
     };

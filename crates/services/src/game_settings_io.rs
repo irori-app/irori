@@ -1,9 +1,9 @@
 //! Per-game settings export, import, preview, and copy between games.
 //!
 //! Exports use the same JSON object shape for `game_settings` as one entry of
-//! [`crate::backup::Backup::game_settings`], paired with [`BackupOrigin`] so
-//! the existing path remapping and Wine-build matching work seamlessly across
-//! computers and operating systems.
+//! a full library backup, paired with [`BackupOrigin`] so the existing path
+//! remapping and Wine-build matching work seamlessly across computers and
+//! operating systems.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::Backend;
-use crate::backup::{Backup, game_id};
-use crate::backup_paths::{self, BackupOrigin};
-use crate::backup_restore::replace_missing_build_in_map;
+use crate::backup_paths::{
+    self, BACKUP_VERSION, BackupOrigin, game_id, replace_missing_build_in_map,
+};
 
 /// Maximum size accepted when reading a standalone game-settings JSON file.
 const MAX_GAME_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
@@ -141,9 +141,26 @@ pub fn parse_game_settings_json(text: &str) -> Result<GameSettingsExport> {
             return Ok(export);
         }
         if format == "irori-backup" {
-            let backup: Backup =
+            #[derive(Default, Deserialize)]
+            #[serde(default)]
+            struct BackupInstallTitle {
+                game: String,
+                title: String,
+            }
+            #[derive(Default, Deserialize)]
+            #[serde(default)]
+            struct BackupSettingsHeader {
+                version: u32,
+                created: String,
+                irori_version: String,
+                origin: Option<BackupOrigin>,
+                game_settings: std::collections::BTreeMap<String, Value>,
+                installs: Vec<BackupInstallTitle>,
+                merged_lists: bool,
+            }
+            let backup: BackupSettingsHeader =
                 serde_json::from_value(raw).context("This file is not a valid Irori backup")?;
-            if backup.version > crate::backup::VERSION {
+            if backup.version > BACKUP_VERSION {
                 bail!("This backup was made by a newer Irori; update Irori to import it");
             }
             if backup.game_settings.is_empty() {

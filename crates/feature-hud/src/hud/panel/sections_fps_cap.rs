@@ -12,6 +12,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use irori_core::{HudBackend, RtssFramePacing, RtssLimiterOptions};
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_color;

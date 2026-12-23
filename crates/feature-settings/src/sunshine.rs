@@ -12,7 +12,9 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div,
 };
-use irori_services::{StreamHost, SunshineLogin, SunshineReport, SunshineStatus};
+use irori_services_media_tuning::{
+    MediaTuningServiceExt as _, StreamHost, SunshineLogin, SunshineReport, SunshineStatus,
+};
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

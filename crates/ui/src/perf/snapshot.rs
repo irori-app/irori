@@ -10,7 +10,7 @@ use irori_runtime::perf_domain::{
     FrameGenMethod, PerfBoolId, PerfPercentId, PerfStrChoiceId, active_frame_gen_method,
 };
 use irori_services::frame_gen::FrameGenToolStatus;
-use irori_services::vkbasalt::VkBasaltStatus;
+use irori_services::vkbasalt::VkBasaltAvailability;
 
 use crate::models;
 
@@ -37,7 +37,7 @@ pub struct PerfAvailability {
     pub has_gamescope_bin: bool,
     pub has_mesa_anti_lag: bool,
     pub has_gamemode_bin: bool,
-    pub vkbasalt: VkBasaltStatus,
+    pub vkbasalt: VkBasaltAvailability,
     pub frame_gen: FrameGenToolStatus,
 }
 

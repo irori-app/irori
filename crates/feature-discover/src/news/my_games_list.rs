@@ -10,7 +10,7 @@ use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     Stateful, StatefulInteractiveElement as _, Styled as _, div, list, point, px, rems,
 };
-use irori_services::GameNewsEntry;
+use irori_services_discover::GameNewsEntry;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
@@ -249,7 +249,7 @@ impl NewsSection {
         let unread = self
             .news_state
             .is_update_unread(entry.item.date, &entry.item.gid);
-        let badge = irori_services::classify_news_badge(
+        let badge = irori_services_discover::classify_news_badge(
             entry.item.kind,
             &entry.item.title,
             &entry.item.tags,

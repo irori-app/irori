@@ -60,7 +60,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             .then(|| irori_ui::hidden_lock::pin_set(cx)),
     };
     let sync = models(cx).settings.read(cx).app.sync.mode != irori_core::SyncMode::Off;
-    let replay = irori_ui::backend(cx).replay().map(|r| r.title);
+    let replay = crate::active_replay_title(&irori_ui::backend(cx));
     let open_game = open.as_ref().map(|(g, _, _)| g.clone());
     let syncable = open_game
         .as_ref()

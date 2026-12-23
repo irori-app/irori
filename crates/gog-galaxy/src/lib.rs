@@ -1,31 +1,38 @@
-//! GOG Galaxy's communication service, provided by comet running inside
-//! Irori. Games built with the Galaxy SDK connect to it on
-//! `127.0.0.1:9977` for achievements, statistics and leaderboards. Every local
-//! program can reach that port, so it only serves games Irori started, and
-//! never the account's own token. What those games unlock is told to Irori
-//! as it happens ([`Service::unlocks`]).
+//! GOG Galaxy's communication service client and out-of-process `comet` host.
+//!
+//! Games built with the Galaxy SDK connect to `127.0.0.1:9977` for
+//! achievements, statistics, and leaderboards. [`start`] spawns `irori` in
+//! isolated `--galaxy-service` worker mode over private NDJSON stdio pipes so
+//! `comet` (`sqlx`, `protobuf`, background tasks) runs only while a GOG game
+//! needs it and never links into `irori-gog` directly.
 
 #![forbid(unsafe_code)]
 
-#[cfg(target_os = "linux")]
+#[cfg(feature = "host")]
+pub mod host;
+#[cfg(all(target_os = "linux", feature = "host"))]
 mod peer;
+pub mod protocol;
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
-use comet::api;
-use comet::api::gog::overlay::OverlayPeerMessage;
-use comet::api::notification_pusher::{NotificationPusherClient, PusherEvent};
-use comet::api::structs::{Token, UserInfo};
-use comet::constants;
-use tokio::net::TcpListener;
-use tokio::sync::{Mutex, broadcast, watch};
-use tokio_util::sync::CancellationToken;
+use anyhow::{Context as _, Result, bail};
+use irori_helper_ipc::ndjson::{read_ndjson, write_ndjson};
+use irori_helper_ipc::supervisor::{DEFAULT_STDERR_CAP, drain_bounded_stderr, spawn_piped_helper};
+use serde::{Deserialize, Serialize};
+use tokio::io::BufReader;
+use tokio::sync::{broadcast, mpsc, watch};
+
+#[cfg(feature = "host")]
+pub use host::helper_main;
+pub use protocol::{HELPER_FLAG, HostCommand, HostEvent, MAX_LINE_BYTES};
 
 /// Port the Galaxy SDK connects to.
 pub const PORT: u16 = 9977;
+
+const READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The signed-in Galaxy account.
 #[derive(Clone)]
@@ -44,15 +51,8 @@ impl std::fmt::Debug for Account {
     }
 }
 
-/// A running service. Dropping it stops the service.
-pub struct Service {
-    shutdown: CancellationToken,
-    allowed_clients: constants::AllowedClients,
-    overlay: broadcast::Sender<(u32, OverlayPeerMessage)>,
-}
-
 /// An achievement a game unlocked through the service.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unlocked {
     /// The Galaxy client id the game signed in with.
     pub client_id: String,
@@ -66,177 +66,213 @@ pub struct Unlocked {
 
 /// The unlocks games make through the service, as they happen.
 pub struct Unlocks {
-    rx: broadcast::Receiver<(u32, OverlayPeerMessage)>,
-    stop: CancellationToken,
+    rx: broadcast::Receiver<Unlocked>,
+    stopped: watch::Receiver<bool>,
 }
 
 impl Unlocks {
-    /// The next unlock; `None` once the service stopped.
+    /// The next unlock; `None` once the service stopped or the worker exited.
     pub async fn next(&mut self) -> Option<Unlocked> {
         loop {
-            let message = tokio::select! {
-                _ = self.stop.cancelled() => return None,
-                message = self.rx.recv() => message,
-            };
-            match message {
-                Ok((
-                    _,
-                    OverlayPeerMessage::Unlocked {
-                        client_id,
-                        achievement,
-                    },
-                )) => {
-                    return Some(Unlocked {
-                        client_id,
-                        id: achievement.achievement_id().to_owned(),
-                        key: achievement.achievement_key().to_owned(),
-                        name: achievement.name().to_owned(),
-                        unlocked_at: achievement.date_unlocked().clone(),
-                    });
+            if *self.stopped.borrow() {
+                return None;
+            }
+            tokio::select! {
+                changed = self.stopped.changed() => {
+                    if changed.is_err() || *self.stopped.borrow() {
+                        return None;
+                    }
                 }
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => return None,
+                msg = self.rx.recv() => match msg {
+                    Ok(unlocked) => return Some(unlocked),
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                }
             }
         }
     }
 }
 
+/// A running out-of-process Galaxy service. Dropping it stops the worker.
+pub struct Service {
+    cmd_tx: mpsc::UnboundedSender<HostCommand>,
+    unlocks_tx: broadcast::Sender<Unlocked>,
+    stopped_tx: watch::Sender<bool>,
+    alive: Arc<AtomicBool>,
+    child_task: Option<tokio::task::JoinHandle<()>>,
+}
+
 impl Service {
+    /// Whether the isolated `--galaxy-service` child process is still running.
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+
     /// What games unlock through the service from now on.
     pub fn unlocks(&self) -> Unlocks {
         Unlocks {
-            rx: self.overlay.subscribe(),
-            stop: self.shutdown.clone(),
+            rx: self.unlocks_tx.subscribe(),
+            stopped: self.stopped_tx.subscribe(),
         }
     }
 
     /// Let a game Irori is starting sign in, by its Galaxy client id. It stays
     /// allowed until the service stops, with the last game.
     pub async fn allow_client(&self, client_id: String) {
-        self.allowed_clients.lock().await.insert(client_id);
+        if self.is_alive()
+            && let Err(e) = self.cmd_tx.send(HostCommand::AllowClient { client_id })
+        {
+            tracing::warn!("Galaxy service command pipe closed: {e}");
+            self.alive.store(false, Ordering::Release);
+            self.stopped_tx.send_replace(true);
+        }
     }
 
-    /// Stop accepting games and close every connection.
+    /// Stop accepting games and terminate the helper process.
     pub fn stop(&self) {
-        self.shutdown.cancel();
+        self.alive.store(false, Ordering::Release);
+        drop(self.cmd_tx.send(HostCommand::Stop));
+        self.stopped_tx.send_replace(true);
     }
 }
 
 impl Drop for Service {
     fn drop(&mut self) {
-        self.shutdown.cancel();
+        self.stop();
+        if let Some(handle) = self.child_task.take() {
+            handle.abort();
+        }
     }
 }
 
-/// Start the service on [`PORT`]. Fails when the port is taken (another
-/// Galaxy service, or a comet started elsewhere).
+/// Start the out-of-process Galaxy service on [`PORT`] via `current_exe() --galaxy-service`.
+/// Fails when the helper cannot bind the port or does not report `Ready` within 10 s.
 pub async fn start(account: Account) -> Result<Service> {
-    let listener = TcpListener::bind(("127.0.0.1", PORT))
-        .await
-        .with_context(|| format!("Port {PORT} is in use; another Galaxy service may be running"))?;
-    let http = reqwest::Client::builder()
-        .user_agent(format!(
-            "GOGGalaxyCommunicationService/2.0.13.27 (Windows_32bit) installation_source/gog Irori/{}",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .build()?;
-    let user = Arc::new(UserInfo {
-        username: account.username.clone(),
-        galaxy_user_id: account.user_id.clone(),
-    });
-    let tokens: constants::TokenStorage = Arc::new(Mutex::new(HashMap::new()));
-    tokens.lock().await.insert(
-        constants::GALAXY_CLIENT_ID.to_string(),
-        Token::new(account.access_token.clone(), account.refresh_token.clone()),
-    );
-    let allowed_clients: constants::AllowedClients = Arc::new(Mutex::new(HashSet::new()));
-    let shutdown = CancellationToken::new();
+    let exe = std::env::current_exe().context("locating current irori executable")?;
+    start_with_exe(&exe, account, None).await
+}
 
-    // The Galaxy peer library games load (comet keeps it in its own data folder).
-    let (peer_tx, peer_rx) = watch::channel(api::handlers::context::PeerState::Pending);
-    let peer_http = http.clone();
-    let peer_stop = shutdown.clone();
-    tokio::spawn(async move {
-        for attempt in 0..10u64 {
-            tokio::select! {
-                _ = peer_stop.cancelled() => return,
-                _ = tokio::time::sleep(Duration::from_secs(attempt * 5)) => {}
-            }
-            let res = api::gog::components::get_component(
-                &peer_http,
-                comet::paths::REDISTS_STORAGE.clone(),
-                api::gog::components::Platform::Windows,
-                api::gog::components::Component::Peer,
-            )
-            .await;
-            if res.is_ok() {
-                let _ = peer_tx.send(api::handlers::context::PeerState::Ready);
-                return;
-            }
-        }
-        let _ = peer_tx.send(api::handlers::context::PeerState::Failed);
-        tracing::warn!("Galaxy: could not download the peer library");
-    });
+/// Spawn `exe --galaxy-service` and negotiate `Start` -> `Ready` over stdio.
+pub async fn start_with_exe(
+    exe: &std::path::Path,
+    account: Account,
+    port: Option<u16>,
+) -> Result<Service> {
+    let mut child = spawn_piped_helper(exe, &[HELPER_FLAG])?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .context("Galaxy helper missing piped stdin")?;
+    let stdout = child
+        .stdout
+        .take()
+        .context("Galaxy helper missing piped stdout")?;
+    let stderr = child.stderr.take();
 
-    let (topics, _) = tokio::sync::broadcast::channel::<PusherEvent>(20);
-    let pusher_topics = topics.clone();
-    let pusher_stop = shutdown.clone();
-    let access_token = account.access_token.clone();
-    tokio::spawn(async move {
-        if let Some(mut pusher) = Box::pin(NotificationPusherClient::new(
-            &access_token,
-            pusher_topics,
-            pusher_stop,
-        ))
-        .await
-        {
-            Box::pin(pusher.handle_loop()).await;
-        }
-    });
-
-    let (overlay, _) = broadcast::channel::<(u32, OverlayPeerMessage)>(32);
-    let host_overlay = overlay.clone();
-    let stop = shutdown.clone();
-    let allowed = allowed_clients.clone();
-    tokio::spawn(async move {
-        tracing::info!("Galaxy service listening on port {PORT}");
-        loop {
-            let (socket, _) = tokio::select! {
-                _ = stop.cancelled() => break,
-                accepted = listener.accept() => match accepted {
-                    Ok(a) => a,
-                    Err(e) => {
-                        tracing::warn!("Galaxy service: {e}");
-                        continue;
-                    }
-                },
-            };
-            let (http, tokens, allowed, user) =
-                (http.clone(), tokens.clone(), allowed.clone(), user.clone());
-            let (topics, overlay, peer_rx, stop) = (
-                topics.subscribe(),
-                overlay.clone(),
-                peer_rx.clone(),
-                stop.clone(),
+    if let Some(stderr) = stderr {
+        tokio::spawn(async move {
+            drop(
+                drain_bounded_stderr(stderr, DEFAULT_STDERR_CAP, |line| {
+                    tracing::debug!("galaxy-service: {line}");
+                })
+                .await,
             );
-            tokio::spawn(async move {
-                #[cfg(target_os = "linux")]
-                if !peer::same_user(&socket).await {
-                    tracing::warn!("Galaxy service: refused a connection from another user");
-                    return;
-                }
-                api::handlers::entry_point(
-                    socket, http, tokens, allowed, user, topics, overlay, peer_rx, stop,
-                )
-                .await;
-            });
+        });
+    }
+
+    write_ndjson(
+        &mut stdin,
+        &HostCommand::Start {
+            access_token: account.access_token,
+            refresh_token: account.refresh_token,
+            user_id: account.user_id,
+            username: account.username,
+            port,
+        },
+    )
+    .await
+    .context("sending Start command to Galaxy helper")?;
+
+    let mut reader = BufReader::new(stdout);
+    let first = tokio::time::timeout(
+        READY_TIMEOUT,
+        read_ndjson::<_, HostEvent>(&mut reader, MAX_LINE_BYTES),
+    )
+    .await;
+
+    match first {
+        Ok(Ok(Some(HostEvent::Ready { port: bound }))) => {
+            tracing::info!("Galaxy service helper ready on port {bound}");
         }
-        tracing::info!("Galaxy service stopped");
+        Ok(Ok(Some(HostEvent::Error { message }))) => {
+            drop(child.start_kill());
+            bail!("{message}");
+        }
+        Ok(Ok(other)) => {
+            drop(child.start_kill());
+            bail!("Galaxy helper exited before reporting Ready (got {other:?})");
+        }
+        Ok(Err(e)) => {
+            drop(child.start_kill());
+            return Err(e).context("reading Ready event from Galaxy helper");
+        }
+        Err(_) => {
+            drop(child.start_kill());
+            bail!("Galaxy helper did not become ready within 10 seconds");
+        }
+    }
+
+    let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<HostCommand>();
+    let (unlocks_tx, _) = broadcast::channel::<Unlocked>(32);
+    let (stopped_tx, _) = watch::channel(false);
+    let alive = Arc::new(AtomicBool::new(true));
+
+    let alive_io = alive.clone();
+    let unlocks_out = unlocks_tx.clone();
+    let stopped_out = stopped_tx.clone();
+    let child_task = tokio::spawn(async move {
+        let mut child = child;
+        let writer_task = tokio::spawn(async move {
+            while let Some(cmd) = cmd_rx.recv().await {
+                let is_stop = matches!(cmd, HostCommand::Stop);
+                if write_ndjson(&mut stdin, &cmd).await.is_err() || is_stop {
+                    break;
+                }
+            }
+            drop(stdin);
+        });
+
+        loop {
+            match read_ndjson::<_, HostEvent>(&mut reader, MAX_LINE_BYTES).await {
+                Ok(Some(HostEvent::Unlocked(u))) => {
+                    drop(unlocks_out.send(u));
+                }
+                Ok(Some(HostEvent::Stopped)) | Ok(None) => break,
+                Ok(Some(HostEvent::Error { message })) => {
+                    tracing::warn!("Galaxy helper reported error: {message}");
+                    break;
+                }
+                Ok(Some(HostEvent::Ready { .. })) => {}
+                Err(e) => {
+                    tracing::warn!("Galaxy helper stdout error: {e:#}");
+                    break;
+                }
+            }
+        }
+
+        alive_io.store(false, Ordering::Release);
+        stopped_out.send_replace(true);
+        writer_task.abort();
+        drop(child.start_kill());
+        drop(child.wait().await);
     });
+
     Ok(Service {
-        shutdown,
-        allowed_clients,
-        overlay: host_overlay,
+        cmd_tx,
+        unlocks_tx,
+        stopped_tx,
+        alive,
+        child_task: Some(child_task),
     })
 }
 
@@ -244,10 +280,33 @@ pub async fn start(account: Account) -> Result<Service> {
 mod tests {
     use super::*;
 
-    fn achievement(key: &str) -> Arc<comet::api::gog::achievements::Achievement> {
-        Arc::new(comet::api::gog::achievements::Achievement::new(
+    #[tokio::test]
+    async fn unlocks_forwards_events_and_ends_when_stopped() {
+        let (tx, _) = broadcast::channel(8);
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let mut unlocks = Unlocks {
+            rx: tx.subscribe(),
+            stopped: stop_rx,
+        };
+        let item = Unlocked {
+            client_id: "53652320436400298".into(),
+            id: "38".into(),
+            key: "k".into(),
+            name: "Name".into(),
+            unlocked_at: Some("2026-05-01T12:00:00+00:00".into()),
+        };
+        tx.send(item.clone()).unwrap();
+        assert_eq!(unlocks.next().await, Some(item));
+        stop_tx.send(true).unwrap();
+        assert_eq!(unlocks.next().await, None);
+    }
+
+    #[cfg(feature = "host")]
+    #[test]
+    fn comet_achievement_converts_fields_cleanly() {
+        let achievement = comet::api::gog::achievements::Achievement::new(
             "38".into(),
-            key.into(),
+            "k".into(),
             "Name".into(),
             String::new(),
             String::new(),
@@ -257,41 +316,8 @@ mod tests {
             1.0,
             String::new(),
             String::new(),
-        ))
-    }
-
-    #[tokio::test]
-    async fn tells_unlocks_and_ends_with_the_service() {
-        let (overlay, _) = broadcast::channel(8);
-        let stop = CancellationToken::new();
-        let mut unlocks = Unlocks {
-            rx: overlay.subscribe(),
-            stop: stop.clone(),
-        };
-        // What the overlay pipe reads is no unlock of the host's.
-        overlay
-            .send((1, OverlayPeerMessage::Achievement(achievement("other"))))
-            .unwrap();
-        overlay
-            .send((
-                1,
-                OverlayPeerMessage::Unlocked {
-                    client_id: "53652320436400298".into(),
-                    achievement: achievement("k"),
-                },
-            ))
-            .unwrap();
-        assert_eq!(
-            unlocks.next().await,
-            Some(Unlocked {
-                client_id: "53652320436400298".into(),
-                id: "38".into(),
-                key: "k".into(),
-                name: "Name".into(),
-                unlocked_at: Some("2026-05-01T12:00:00+00:00".into()),
-            })
         );
-        stop.cancel();
-        assert_eq!(unlocks.next().await, None);
+        assert_eq!(achievement.achievement_id(), "38");
+        assert_eq!(achievement.achievement_key(), "k");
     }
 }

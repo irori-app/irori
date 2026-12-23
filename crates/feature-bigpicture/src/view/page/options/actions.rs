@@ -1,5 +1,6 @@
 //! Option item activation and Ludusavi backup/install actions for `PageView::Options`.
 
+use irori_services_backups::BackupsServiceExt as _;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -13,9 +14,8 @@ use irori_ui::i18n::{t, t_args};
 use super::OptionItem;
 use crate::model::{GameAction, default_platform};
 use crate::view::file_picker::FilePickerTarget;
-use crate::view::perf_studio::PerfRow;
-use crate::view::picker::PickerKind;
 use crate::view::{BigPictureView, GamePage, PageView};
+use irori_ui_bigpicture::types::{PerfRow, PickerKind};
 
 impl BigPictureView {
     fn toggle_option_game_setting(
@@ -185,11 +185,11 @@ impl BigPictureView {
             OptionItem::RefreshDetails => {
                 self.refresh_page_details(id, game.title.clone(), window, cx);
             }
-            OptionItem::ExportSettings => self.open_bp_export_settings(id, cx),
-            OptionItem::ImportSettings => self.open_bp_import_settings(id, cx),
+            OptionItem::ExportSettings => self.open_bp_export_settings(id, window, cx),
+            OptionItem::ImportSettings => self.open_bp_import_settings(id, window, cx),
             OptionItem::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),
             OptionItem::BackupPrefix => self.open_bp_backup_prefix(id, window, cx),
-            OptionItem::RestorePrefix => self.open_bp_restore_prefix_picker(id, cx),
+            OptionItem::RestorePrefix => self.open_bp_restore_prefix_picker(id, window, cx),
             OptionItem::Diagnostics => irori_ui::hooks::open_diagnostics(id, window, cx),
             OptionItem::HideFromLibrary => {
                 self.set_hidden(id, !state.hidden, cx);
@@ -253,38 +253,17 @@ impl BigPictureView {
                 }
             }
             OptionItem::Perf(PerfRow::HudCustomize) => self.open_hud_customizer(cx),
-            OptionItem::Perf(PerfRow::OptiInstall) => {
-                let st = self.perf_studio.as_ref();
-                if st.is_some_and(|s| s.optiscaler_installed == Some(true)) {
-                    self.open_picker(PickerKind::OptiscalerAction, cx);
-                } else if let Some(kind) = st.and_then(|s| s.optiscaler_unmanaged) {
-                    let proxy = self.perf_snapshot(cx).optiscaler.proxy_dll;
-                    let file = if proxy.trim().is_empty() {
-                        "dxgi.dll".to_string()
-                    } else {
-                        proxy
-                    };
-                    self.open_picker(PickerKind::OptiscalerOverwrite { file, kind }, cx);
-                } else {
-                    self.install_perf_optiscaler(false, cx);
-                }
-            }
             OptionItem::Perf(PerfRow::FpsLimit) => {
                 self.open_picker(PickerKind::FpsLimit { id }, cx)
             }
             OptionItem::Perf(PerfRow::Vsync) => self.open_picker(PickerKind::Vsync { id }, cx),
-            OptionItem::Perf(PerfRow::ShaderPack(pack)) => {
-                let installed = self
-                    .perf_studio
-                    .as_ref()
-                    .is_some_and(|s| s.vkbasalt_status.installed_packs.contains(&pack));
-                if installed {
-                    self.open_picker(PickerKind::ShaderPackAction { pack }, cx);
-                } else {
-                    self.install_perf_shader_pack(pack, cx);
-                }
+            OptionItem::Perf(row) => {
+                self.with_bridge(Some(window), cx, |this, _, cx| {
+                    if let Some(t) = this.tuning.as_ref() {
+                        t.activate_perf_row(row, cx);
+                    }
+                });
             }
-            OptionItem::Perf(row) => self.activate_perf_studio_row(row, cx),
         }
     }
 

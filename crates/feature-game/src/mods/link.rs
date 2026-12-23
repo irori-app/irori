@@ -21,7 +21,7 @@ use gpui_kit::{
 use irori_core::{GameId, GameInfo};
 use irori_mods::nexus::NxmLink;
 use irori_mods::thunderstore::ModManagerLink;
-use irori_services::ModProgress;
+use irori_services_mods::{ModProgress, ModsServiceExt as _};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
@@ -94,7 +94,7 @@ impl LinkPicker {
         // Every copy: the one the mod is for may not be its entry's default.
         let mut games: Vec<Arc<GameInfo>> = library
             .all_games()
-            .filter(|g| irori_services::supports_mods(g))
+            .filter(|g| irori_services_mods::supports_mods(g))
             .cloned()
             .collect();
         let mut chosen = None;

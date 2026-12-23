@@ -12,7 +12,7 @@ use gpui_kit::{
     hsla, relative, rems,
 };
 use irori_core::GameId;
-use irori_services::FeedArticle;
+use irori_services_discover::FeedArticle;
 use irori_ui::dates::relative_time;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::estimate_read_minutes;

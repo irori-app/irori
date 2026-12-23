@@ -1,0 +1,62 @@
+//! RTSS, Sunshine, OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex
+//! patches, and replay capture service extensions for [`irori_services::Backend`].
+
+#![forbid(unsafe_code)]
+
+use std::ops::Deref;
+use std::sync::Arc;
+
+use irori_services::Backend;
+
+mod ext;
+pub mod hex_patch;
+mod hooks;
+pub mod optiscaler;
+pub mod renodx;
+pub mod replay;
+pub mod reshade;
+pub mod rtss;
+pub mod sunshine;
+#[cfg(all(test, unix))]
+mod tests;
+pub mod vkbasalt_packs;
+
+pub use ext::MediaTuningServiceExt;
+pub use hooks::register;
+pub use irori_reshade::ExistingDllKind;
+pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_taken_name};
+pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
+pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
+pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
+pub use sunshine::{
+    StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
+};
+pub use vkbasalt_packs::{
+    SHADER_PACKS, ShaderPackId, ShaderPackSpec, VkBasaltAvailability, VkBasaltStatus,
+};
+
+/// Owned thin wrapper around [`Backend`] enabling inherent `impl Svc` blocks
+/// across submodules without violating Rust's orphan rule.
+#[derive(Clone)]
+pub(crate) struct Svc(pub(crate) Backend);
+
+impl Deref for Svc {
+    type Target = Backend;
+    fn deref(&self) -> &Backend {
+        &self.0
+    }
+}
+
+impl Svc {
+    pub(crate) fn rtss(&self) -> Arc<rtss::RtssService> {
+        self.get_or_init_extension(rtss::RtssService::new)
+    }
+
+    pub(crate) fn sunshine(&self) -> Arc<sunshine::SunshineService> {
+        self.get_or_init_extension(sunshine::SunshineService::default)
+    }
+
+    pub(crate) fn replay_state(&self) -> Arc<replay::ReplayState> {
+        self.get_or_init_extension(replay::ReplayState::default)
+    }
+}

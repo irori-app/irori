@@ -1,44 +1,17 @@
 //! Store construction and the cross-store Heroic import.
 
-#[cfg(any(
-    feature = "store-epic",
-    feature = "store-gog",
-    feature = "store-amazon",
-    feature = "store-zoom",
-    feature = "store-itch",
-    feature = "store-gamejolt"
-))]
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::App;
 use irori_core::{DynStore, EventBus, SettingsFn, Store};
-#[cfg(any(
-    feature = "store-epic",
-    feature = "store-gog",
-    feature = "store-amazon",
-    feature = "store-zoom",
-    feature = "store-itch",
-    feature = "store-gamejolt"
-))]
-use irori_services::{MultiAccountStore, SlotDirs};
 use irori_ui::hooks::ImportSummary;
 use once_cell::sync::OnceCell;
 
 mod hooks;
-pub(crate) use hooks::deals_steam_hooks;
 pub use hooks::hooks;
+pub(crate) use hooks::{deals_steam_hooks, import_dialog_hooks};
 
 type StoreNew<S> = fn(EventBus, SettingsFn) -> Arc<S>;
-#[cfg(any(
-    feature = "store-epic",
-    feature = "store-gog",
-    feature = "store-amazon",
-    feature = "store-zoom",
-    feature = "store-itch",
-    feature = "store-gamejolt"
-))]
-type ForAccount<S> = fn(EventBus, SettingsFn, PathBuf, PathBuf) -> Arc<S>;
 
 struct StoreBuilder {
     stores: Vec<DynStore>,
@@ -46,26 +19,26 @@ struct StoreBuilder {
     settings: SettingsFn,
 }
 
+#[cfg(any(
+    feature = "store-epic",
+    feature = "store-gog",
+    feature = "store-amazon",
+    feature = "store-zoom",
+    feature = "store-itch",
+    feature = "store-gamejolt"
+))]
 impl StoreBuilder {
-    #[cfg(any(
-        feature = "store-epic",
-        feature = "store-gog",
-        feature = "store-amazon",
-        feature = "store-zoom",
-        feature = "store-itch",
-        feature = "store-gamejolt"
-    ))]
     fn multi<S: Store>(
         &mut self,
         new: StoreNew<S>,
-        for_account: ForAccount<S>,
-        cell: Option<&OnceCell<Arc<MultiAccountStore<S>>>>,
+        for_account: fn(EventBus, SettingsFn, std::path::PathBuf, std::path::PathBuf) -> Arc<S>,
+        cell: Option<&OnceCell<Arc<irori_services::MultiAccountStore<S>>>>,
     ) {
         let (slot_bus, slot_settings) = (self.bus.clone(), self.settings.clone());
-        let store = MultiAccountStore::new(
+        let store = irori_services::MultiAccountStore::new(
             new(self.bus.clone(), self.settings.clone()),
             self.bus.clone(),
-            Arc::new(move |dirs: &SlotDirs| {
+            Arc::new(move |dirs: &irori_services::SlotDirs| {
                 for_account(
                     slot_bus.clone(),
                     slot_settings.clone(),
@@ -80,7 +53,9 @@ impl StoreBuilder {
         }
         self.stores.push(store);
     }
+}
 
+impl StoreBuilder {
     fn single<S: Store>(&mut self, new: StoreNew<S>, cell: Option<&OnceCell<Arc<S>>>) {
         let store = new(self.bus.clone(), self.settings.clone());
         if let Some(cell) = cell {
@@ -153,13 +128,17 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
 }
 
 #[cfg(feature = "store-epic")]
-pub static EPIC: OnceCell<Arc<MultiAccountStore<irori_epic::EpicStore>>> = OnceCell::new();
+pub static EPIC: OnceCell<Arc<irori_services::MultiAccountStore<irori_epic::EpicStore>>> =
+    OnceCell::new();
 #[cfg(feature = "store-gog")]
-pub static GOG: OnceCell<Arc<MultiAccountStore<irori_gog::GogStore>>> = OnceCell::new();
+pub static GOG: OnceCell<Arc<irori_services::MultiAccountStore<irori_gog::GogStore>>> =
+    OnceCell::new();
 #[cfg(feature = "store-amazon")]
-pub static AMAZON: OnceCell<Arc<MultiAccountStore<irori_amazon::AmazonStore>>> = OnceCell::new();
+pub static AMAZON: OnceCell<Arc<irori_services::MultiAccountStore<irori_amazon::AmazonStore>>> =
+    OnceCell::new();
 #[cfg(feature = "store-zoom")]
-pub static ZOOM: OnceCell<Arc<MultiAccountStore<irori_zoom::ZoomStore>>> = OnceCell::new();
+pub static ZOOM: OnceCell<Arc<irori_services::MultiAccountStore<irori_zoom::ZoomStore>>> =
+    OnceCell::new();
 #[cfg(all(target_os = "linux", feature = "store-xbox"))]
 pub static XBOX: OnceCell<Arc<irori_xbox::XboxStore>> = OnceCell::new();
 #[cfg(feature = "store-steam")]
@@ -199,30 +178,24 @@ pub fn game_hooks() -> irori_game::GameHooks {
     hooks
 }
 
+#[cfg(feature = "store-steam")]
 fn apply_steam_launch_hook(
-    _app_id: String,
-    _line: Option<String>,
-    _close_steam: bool,
-    _relaunch_silent: bool,
+    app_id: String,
+    line: Option<String>,
+    close_steam: bool,
+    relaunch_silent: bool,
     cx: &mut App,
 ) -> irori_ui::BackendTask<anyhow::Result<()>> {
     irori_ui::run(cx, async move {
-        #[cfg(feature = "store-steam")]
-        {
-            let steam = steam_store()?;
-            if _close_steam {
-                steam.close_steam().await?;
-            }
-            steam.set_launch_options(&_app_id, _line).await?;
-            if _relaunch_silent {
-                let _ = steam.relaunch_steam_silent().await;
-            }
-            Ok(())
+        let steam = steam_store()?;
+        if close_steam {
+            steam.close_steam().await?;
         }
-        #[cfg(not(feature = "store-steam"))]
-        {
-            Err(anyhow::anyhow!("Steam is not compiled"))
+        steam.set_launch_options(&app_id, line).await?;
+        if relaunch_silent {
+            let _ = steam.relaunch_steam_silent().await;
         }
+        Ok(())
     })
 }
 
@@ -323,17 +296,14 @@ impl irori_services::SideloadBridge for SideloadBridgeImpl {
     }
 }
 
-struct SideloadSyncBridgeImpl {
-    store: Arc<irori_sideload::SideloadStore>,
-}
-
+#[cfg(feature = "services-backups")]
 #[irori_core::async_trait]
-impl irori_services::SideloadSyncBridge for SideloadSyncBridgeImpl {
-    fn list_apps(&self) -> Vec<irori_services::LocalSideloadApp> {
+impl irori_services_backups::SideloadSyncBridge for SideloadBridgeImpl {
+    fn list_apps(&self) -> Vec<irori_services_backups::LocalSideloadApp> {
         self.store
             .all_apps()
             .into_iter()
-            .map(|(app_name, app)| irori_services::LocalSideloadApp {
+            .map(|(app_name, app)| irori_services_backups::LocalSideloadApp {
                 app_name,
                 title: app.title,
                 platform: app.platform.install_platform(),
@@ -359,7 +329,7 @@ impl irori_services::SideloadSyncBridge for SideloadSyncBridgeImpl {
 
     async fn add_synced_app(
         &self,
-        entry: irori_services::SyncedSideloadCreate,
+        entry: irori_services_backups::SyncedSideloadCreate,
     ) -> anyhow::Result<irori_core::GameId> {
         let platform = irori_sideload::SideloadPlatform::from_install_platform(entry.platform)
             .unwrap_or_default();
@@ -387,12 +357,15 @@ impl irori_services::SideloadSyncBridge for SideloadSyncBridgeImpl {
 /// extracted folders and auto-register games in the Library, and Library Sync
 /// can publish and recreate sideloaded entries across computers.
 pub fn install_sideload_bridge(backend: &irori_services::Backend) {
+    crate::register_service_satellites(backend);
     if let Some(store) = SIDELOAD.get().cloned() {
-        backend.set_sideload_bridge(Arc::new(SideloadBridgeImpl {
-            store: store.clone(),
+        let bridge = Arc::new(SideloadBridgeImpl {
+            store,
             settings: SETTINGS.get().cloned(),
-        }));
-        backend.set_sideload_sync_bridge(Arc::new(SideloadSyncBridgeImpl { store }));
+        });
+        backend.set_sideload_bridge(bridge.clone());
+        #[cfg(feature = "services-backups")]
+        irori_services_backups::BackupsServiceExt::set_sideload_sync_bridge(backend, bridge);
     }
     #[cfg(feature = "store-emulation")]
     if let Some(emu) = EMULATION.get() {
@@ -503,7 +476,7 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
                 tracing::warn!("re-initialising {}: {e:#}", store.runner().store_name());
             }
         }
-        Box::pin(crate::import::apply_launcher_data(
+        Box::pin(irori_import_dialogs::heroic_import::apply_launcher_data(
             &backend,
             &dir,
             &mut summary,

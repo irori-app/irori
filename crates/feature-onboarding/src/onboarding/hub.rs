@@ -17,6 +17,8 @@
 
 use std::path::PathBuf;
 
+use irori_services_backups::BackupsServiceExt as _;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress;

@@ -5,8 +5,8 @@
 use std::rc::Rc;
 
 use gpui_kit::{App, WeakEntity, Window};
-use irori_services::FomodPrompt;
-use irori_ui::components::fomod::{FomodCallbacks, FomodLabels, open_fomod_dialog as open_shared};
+use irori_services_mods::FomodPrompt;
+use irori_ui::components::fomod::{FomodCallbacks, FomodLabels};
 use irori_ui::i18n::{t, t_args};
 
 use crate::common::notify_success;
@@ -56,5 +56,5 @@ pub(super) fn open_fomod_dialog(
         }),
         on_error: Rc::new(|err, window, cx| ui::push_error_toast(&err, window, cx)),
     };
-    open_shared("ms-fomod", prompt, labels, callbacks, window, cx);
+    crate::fomod_dialog::open_fomod_dialog("ms-fomod", prompt, labels, callbacks, window, cx);
 }

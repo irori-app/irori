@@ -15,8 +15,9 @@ use irori_ui::motion::fade_in;
 use super::row_helpers::{bp_centered_overlay, bp_muted, bp_selectable_style};
 use super::tab_rail::{bp_modal_backdrop, bp_sheet_box};
 use super::{BigPictureView, Colors, Overlay};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
+use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::hooks::SystemSheet;
 
 /// Step a clamped vertical list index on `Up` / `Down`.
 pub(super) fn step_index(ix: usize, len: usize, input: GamepadInput) -> Option<usize> {
@@ -189,34 +190,70 @@ impl BigPictureView {
                     this.close_picker(cx);
                     return;
                 }
-                this.stop_bluetooth_discovery(cx);
-                this.system_hub.clear_wifi_prompt();
-                this.system_hub.confirm_close_window = None;
-                this.overlay = None;
-                this.picker = None;
-                this.file_picker = None;
-                this.transfer_sheet = None;
-                this.transfer_task = None;
-                this.hud_customizer = None;
-                cx.notify();
+                this.dismiss_transient_overlays(cx);
             }));
+        let _bridge_guard = self.enter_bridge_read(cx);
         let panel = match overlay {
-            Overlay::Menu { ix } => self.render_quick_access(ix, c, m, cx),
+            Overlay::Menu { ix } => self
+                .quick_access
+                .as_ref()
+                .map(|qa| qa.render(ix, c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
             Overlay::InstallSheet { ix } => self.render_install_sheet(ix, c, m, cx),
             Overlay::ManageGame { id, ix } => self.render_manage_sheet(id, ix, c, m, cx),
             Overlay::FilePicker => self.render_file_picker(c, m, cx),
-            Overlay::TransferSheet => self.render_transfer_sheet(c, m, cx),
-            Overlay::ModStore => self.render_mod_store(c, m, cx),
-            Overlay::MediaActivity => self.render_media_activity(c, m, cx),
-            Overlay::PerfStudio => self.render_perf_studio(c, m, cx),
-            Overlay::HudCustomizer => self.render_hud_customizer(c, m, cx),
-            Overlay::Picker => self.render_picker(c, m, cx),
+            Overlay::TransferSheet => self
+                .store
+                .as_ref()
+                .map(|s| s.render_transfer_sheet(c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::ModStore => self
+                .store
+                .as_ref()
+                .map(|s| s.render_mod_store(c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::MediaActivity => self
+                .store
+                .as_ref()
+                .map(|s| s.render_media_activity(c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::PerfStudio => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_perf_studio(c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::HudCustomizer => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_hud_customizer(c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::Picker => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_picker(c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
             Overlay::Uninstall { id, choice } => self.render_uninstall_sheet(id, choice, c, m, cx),
             Overlay::PowerMenu { ix } => self.render_power_menu(ix, c, m, cx),
-            Overlay::DisplaySheet => self.render_display_sheet(c, m, cx),
-            Overlay::WifiSheet => self.render_wifi_sheet(c, m, cx),
-            Overlay::BluetoothSheet => self.render_bluetooth_sheet(c, m, cx),
-            Overlay::GameOsk => self.render_game_osk_modal(c, m, cx),
+            Overlay::DisplaySheet => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_system_sheet(SystemSheet::Display, c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::WifiSheet => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_system_sheet(SystemSheet::Wifi, c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::BluetoothSheet => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_system_sheet(SystemSheet::Bluetooth, c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Overlay::GameOsk => self
+                .tuning
+                .as_ref()
+                .map(|t| t.render_system_sheet(SystemSheet::GameOsk, c, m, cx))
+                .unwrap_or_else(|| div().into_any_element()),
             Overlay::Power { action, choice } => Self::confirm_dialog(
                 "bp-power",
                 super::system::power_title(action),
@@ -261,77 +298,12 @@ impl BigPictureView {
                 loading,
                 ix,
                 retry_verbose,
-            } => {
-                let width = 44.0_f32.min(m.width * 0.9);
-                let focused = ix.min(candidates.len().saturating_sub(1));
-                let body: AnyElement = if loading || candidates.is_empty() {
-                    bp_muted(
-                        t(if loading {
-                            "bigpicture.exe_picker.scanning"
-                        } else {
-                            "bigpicture.exe_picker.empty"
-                        }),
-                        c,
-                    )
-                    .py_3()
-                    .into_any_element()
-                } else {
-                    v_flex()
-                        .id("bp-exe-candidates")
-                        .gap_2()
-                        .max_h(rems(22.))
-                        .overflow_y_scroll()
-                        .children(candidates.iter().enumerate().map(|(i, cand)| {
-                            let (rel, game_id) = (cand.rel_string(), id.clone());
-                            let rel_click = rel.clone();
-                            Self::simple_row(
-                                format!("bp-exe-cand-{i}").into(),
-                                IconName::AppWindow,
-                                rel.into(),
-                                i == focused,
-                                c,
-                                move |this, window, cx| {
-                                    this.overlay = None;
-                                    this.pick_executable(
-                                        game_id.clone(),
-                                        Some(rel_click.clone()),
-                                        retry_verbose,
-                                        window,
-                                        cx,
-                                    );
-                                },
-                                cx,
-                            )
-                        }))
-                        .into_any_element()
-                };
-                let dialog = bp_sheet_box(
-                    "bp-choose-executable",
-                    Role::Dialog,
-                    t("bigpicture.exe_picker.title"),
-                    width,
-                    width,
-                    c,
-                )
-                .p_6()
-                .gap_3()
-                .rounded_xl()
-                .child(
-                    div()
-                        .text_2xl()
-                        .font_extrabold()
-                        .child(t("bigpicture.exe_picker.title")),
-                )
-                .child(bp_muted(
-                    t_args(
-                        "bigpicture.exe_picker.subtitle",
-                        &[("title", title.as_str())],
-                    ),
-                    c,
-                ))
-                .child(body);
-                bp_centered_overlay("bp-choose-executable-in", dialog.into_any_element())
-            }
+            } => self.render_choose_executable(
+                (id, title, &candidates, loading, ix, retry_verbose),
+                c,
+                m,
+                cx,
+            ),
         };
         Some(
             div()
@@ -342,6 +314,91 @@ impl BigPictureView {
                 .child(panel)
                 .into_any_element(),
         )
+    }
+
+    fn render_choose_executable(
+        &self,
+        (id, title, candidates, loading, ix, retry_verbose): (
+            irori_core::GameId,
+            String,
+            &[irori_core::ExecutableCandidate],
+            bool,
+            usize,
+            Option<bool>,
+        ),
+        c: Colors,
+        m: Metrics,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let width = 44.0_f32.min(m.width * 0.9);
+        let focused = ix.min(candidates.len().saturating_sub(1));
+        let body: AnyElement = if loading || candidates.is_empty() {
+            bp_muted(
+                t(if loading {
+                    "bigpicture.exe_picker.scanning"
+                } else {
+                    "bigpicture.exe_picker.empty"
+                }),
+                c,
+            )
+            .py_3()
+            .into_any_element()
+        } else {
+            v_flex()
+                .id("bp-exe-candidates")
+                .gap_2()
+                .max_h(rems(22.))
+                .overflow_y_scroll()
+                .children(candidates.iter().enumerate().map(|(i, cand)| {
+                    let (rel, game_id) = (cand.rel_string(), id.clone());
+                    let rel_click = rel.clone();
+                    Self::simple_row(
+                        format!("bp-exe-cand-{i}").into(),
+                        IconName::AppWindow,
+                        rel.into(),
+                        i == focused,
+                        c,
+                        move |this, window, cx| {
+                            this.overlay = None;
+                            this.pick_executable(
+                                game_id.clone(),
+                                Some(rel_click.clone()),
+                                retry_verbose,
+                                window,
+                                cx,
+                            );
+                        },
+                        cx,
+                    )
+                }))
+                .into_any_element()
+        };
+        let dialog = bp_sheet_box(
+            "bp-choose-executable",
+            Role::Dialog,
+            t("bigpicture.exe_picker.title"),
+            width,
+            width,
+            c,
+        )
+        .p_6()
+        .gap_3()
+        .rounded_xl()
+        .child(
+            div()
+                .text_2xl()
+                .font_extrabold()
+                .child(t("bigpicture.exe_picker.title")),
+        )
+        .child(bp_muted(
+            t_args(
+                "bigpicture.exe_picker.subtitle",
+                &[("title", title.as_str())],
+            ),
+            c,
+        ))
+        .child(body);
+        bp_centered_overlay("bp-choose-executable-in", dialog.into_any_element())
     }
 
     #[allow(

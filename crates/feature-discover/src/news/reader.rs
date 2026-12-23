@@ -19,7 +19,7 @@ use gpui_kit::{
     div, point, px, relative, rems,
 };
 use irori_core::{GameId, GameInfo};
-use irori_services::FeedArticle;
+use irori_services_discover::FeedArticle;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::dates::{localized_day, relative_time};
 use irori_ui::i18n::{t, t_args};

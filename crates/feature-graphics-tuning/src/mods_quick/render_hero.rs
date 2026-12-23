@@ -14,7 +14,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
-use irori_services::{ModDeployMethod, ModsView};
+use irori_services_mods::ModDeployMethod;
+use irori_services_mods::ModsView;
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};

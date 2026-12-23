@@ -7,7 +7,8 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
-use irori_services::{ModStoreAction, ModStoreCard, ModStoreDetail};
+use irori_services_mods::ModsServiceExt as _;
+use irori_services_mods::{ModStoreAction, ModStoreCard, ModStoreDetail};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};

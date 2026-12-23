@@ -14,7 +14,7 @@ use gpui_kit::{
     Styled as _, div, hsla, rems,
 };
 use irori_core::GameId;
-use irori_services::StoreReleaseItem;
+use irori_services_discover::StoreReleaseItem;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};

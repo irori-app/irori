@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, rems,
 };
-use irori_services::{ModStoreAction, ModStoreCard};
+use irori_services_mods::{ModStoreAction, ModStoreCard};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;

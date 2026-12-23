@@ -1976,3 +1976,110 @@ fn steam_detail_toggles_steam_china_and_edits_collapsed_launch_flags(cx: &mut Te
             .is_empty()
     }));
 }
+
+#[gpui_kit::test]
+fn stores_recomp_tab_is_lazy_and_hides_when_disabled_or_unhooked(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    setup(cx);
+    let _settings_guard = write_settings_lock();
+
+    let mounts = Arc::new(AtomicUsize::new(0));
+    let mounts_hook = mounts.clone();
+    cx.update(|cx| {
+        use irori_ui::hooks::{CacheableTabHandle, Hooks};
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.recomps = true);
+        irori_ui::hooks::install(
+            Hooks {
+                recomps_tab: Some(Arc::new(move |_, cx| {
+                    mounts_hook.fetch_add(1, Ordering::SeqCst);
+                    CacheableTabHandle {
+                        view: cx.new(|_| StubTabView).into(),
+                        clear_image_cache: Rc::new(|_, _| {}),
+                        render_hub_actions: Rc::new(|_, _| Vec::new()),
+                    }
+                })),
+                ..Hooks::default()
+            },
+            cx,
+        );
+    });
+
+    let (window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1100.), px(720.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| crate::StoresView::new(window, cx)),
+            )
+        })
+        .expect("stores window opens");
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    assert!(
+        vcx.debug_bounds("stores-tab-recomp").is_some(),
+        "Recomp tab renders when setting and hook are both enabled"
+    );
+    assert_eq!(
+        mounts.load(Ordering::SeqCst),
+        0,
+        "Recomp tab must stay lazy until first click"
+    );
+
+    click(&mut vcx, "stores-tab-recomp");
+    assert_eq!(
+        mounts.load(Ordering::SeqCst),
+        1,
+        "Clicking Recomp tab mounts it exactly once"
+    );
+
+    // Turning off `recomps` hides `stores-tab-recomp`.
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.recomps = false);
+    });
+    wait_for_settings_model(
+        &mut vcx,
+        "recomps setting propagates to StoresView",
+        |app| !app.recomps,
+    );
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("stores-tab-recomp").is_none(),
+        "Disabling recomps hides the Recomp tab in StoresView"
+    );
+
+    // Re-enabling `recomps` without a registered `recomps_tab` hook keeps it hidden.
+    vcx.update(|window, cx| {
+        irori_ui::hooks::install(irori_ui::hooks::Hooks::default(), cx);
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.recomps = true);
+        let _ = window.draw(cx);
+    });
+    wait_for_settings_model(&mut vcx, "recomps re-enabled in settings model", |app| {
+        app.recomps
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("stores-tab-recomp").is_none(),
+        "Missing recomps_tab hook must hide Recomp tab even when setting is enabled"
+    );
+}

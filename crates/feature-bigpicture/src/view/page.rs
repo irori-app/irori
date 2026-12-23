@@ -20,7 +20,10 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{ExtraInfo, settings::WineInstallation};
-use irori_services::{GameAchievements, GameBackups, GameModsSummary, GameNewsResult};
+use irori_services::GameAchievements;
+use irori_services_backups::GameBackups;
+use irori_services_discover::GameNewsResult;
+use irori_services_mods::GameModsSummary;
 use irori_ui::motion::rise_in;
 
 use super::{BigPictureView, Colors, PageView};

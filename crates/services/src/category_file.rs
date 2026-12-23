@@ -87,7 +87,20 @@ pub fn parse(text: &str) -> Result<CategoriesFile> {
             Ok(file)
         }
         Some("irori-backup") => {
-            let backup: crate::Backup = irori_core::json_store::from_str(text)
+            #[derive(Default, Deserialize)]
+            #[serde(default)]
+            struct BackupLibraryCategories {
+                categories: BTreeMap<String, BTreeSet<String>>,
+                smart_categories: BTreeMap<String, SmartCategory>,
+                category_looks: BTreeMap<String, CategoryLook>,
+            }
+            #[derive(Default, Deserialize)]
+            #[serde(default)]
+            struct BackupCategoriesHeader {
+                created: String,
+                library: Option<BackupLibraryCategories>,
+            }
+            let backup: BackupCategoriesHeader = irori_core::json_store::from_str(text)
                 .context("This Irori backup could not be read")?;
             let Some(library) = backup.library else {
                 bail!("This backup holds no categories");

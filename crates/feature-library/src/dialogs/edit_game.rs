@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -35,13 +36,14 @@ use super::media_picker::{
     MediaCardSpec, MediaKind, MediaOrigin, SlotProbe, render_ffmpeg_hint, render_media_card,
 };
 use super::metadata::{Shared, edit_from, shared};
-use super::metadata_fetch::{
-    ART_SLOTS, ExistingMetadata, FetchedMetadata, FetcherMode, MetadataFetchEvent, MetadataFetcher,
-};
-use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
 use super::{
     CapsuleBtnExt as _, field_block, footer_bar, ghost_btn, icon_btn, labeled_input, pick_path,
     primary_btn, subscribe_enter, text,
+};
+use irori_ui::import_dialogs::{
+    ART_SLOTS, ArtKind, ArtPickerRequest, ArtSource, ExistingMetadata, FetchedMetadata,
+    FetcherMode, MetadataFetchOutcome, embed_art_picker, embed_metadata_fetcher,
+    open_edit_app_dialog,
 };
 
 /// Initial tab when opening `Edit details`.
@@ -155,11 +157,9 @@ pub struct EditGameDialog {
     pending_steam_link: Option<u32>,
     pending_igdb_id: Option<u64>,
     pending_fetched_extra: irori_services::FetchedApply,
-    picker: Option<Entity<ArtPicker>>,
-    fetcher: Option<Entity<MetadataFetcher>>,
+    picker: Option<(SharedString, gpui_kit::AnyView)>,
+    fetcher: Option<gpui_kit::AnyView>,
     images: Entity<irori_ui::art::LruImageCache>,
-    _picker_subscription: Option<Subscription>,
-    _fetcher_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -259,8 +259,6 @@ impl EditGameDialog {
             picker: None,
             fetcher: None,
             images: irori_ui::art::LruImageCache::new(24, cx),
-            _picker_subscription: None,
-            _fetcher_subscription: None,
             _subscriptions: subscriptions,
         };
         this.refresh_media_probes(cx);
@@ -332,9 +330,9 @@ impl EditGameDialog {
             || self.pending_fetched_extra != irori_services::FetchedApply::default()
     }
 
-    fn dialog_title(&self, cx: &App) -> SharedString {
-        if let Some(p) = &self.picker {
-            return p.read(cx).kind().title();
+    fn dialog_title(&self, _cx: &App) -> SharedString {
+        if let Some((title, _)) = &self.picker {
+            return title.clone();
         }
         if self.fetcher.is_some() {
             return t("library.meta_fetch.title");
@@ -363,35 +361,37 @@ impl EditGameDialog {
             has_themes,
             has_art: ART_SLOTS.map(|kind| self.effective_art(kind).is_some()),
         };
-        let fetcher =
-            cx.new(|cx| MetadataFetcher::new(FetcherMode::EditGame, &query, existing, window, cx));
-        fetcher.update(cx, |f, cx| f.focus(window, cx));
-        self._fetcher_subscription = Some(cx.subscribe_in(
-            &fetcher,
-            window,
-            |this, _, event: &MetadataFetchEvent, window, cx| {
-                this.fetcher = None;
-                this._fetcher_subscription = None;
-                match event {
-                    MetadataFetchEvent::Applied(data) => {
-                        this.apply_fetched((**data).clone(), window, cx);
+        let weak = cx.entity().downgrade();
+        let on_done = Rc::new(
+            move |outcome: MetadataFetchOutcome, window: &mut Window, cx: &mut App| {
+                if let Err(e) = weak.update(cx, |this, cx| {
+                    this.fetcher = None;
+                    match outcome {
+                        MetadataFetchOutcome::Applied(data) => {
+                            this.apply_fetched(*data, window, cx);
+                        }
+                        MetadataFetchOutcome::SearchWeb(query) => {
+                            this.find_art_with_source(
+                                ArtKind::Cover,
+                                Some(&query),
+                                Some(ArtSource::Web),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        MetadataFetchOutcome::Cancelled => {}
                     }
-                    MetadataFetchEvent::SearchWeb(query) => {
-                        this.find_art_with_source(
-                            ArtKind::Cover,
-                            Some(query),
-                            Some(ArtSource::Web),
-                            window,
-                            cx,
-                        );
-                        return;
-                    }
-                    MetadataFetchEvent::Cancelled => {}
+                    cx.notify();
+                }) {
+                    tracing::debug!(
+                        "edit game dialog closed before metadata fetch finished: {e:#}"
+                    );
                 }
-                cx.notify();
             },
-        ));
-        self.fetcher = Some(fetcher);
+        );
+        self.fetcher =
+            embed_metadata_fetcher(FetcherMode::EditGame, query, existing, on_done, window, cx);
         cx.notify();
     }
 
@@ -473,28 +473,28 @@ impl EditGameDialog {
             .or_else(|| Some(text(&self.title, cx)).filter(|t| !t.is_empty()))
             .unwrap_or_else(|| self.original.title.clone());
         let id = self.id.clone();
-        let picker = cx.new(|cx| {
-            let mut p = ArtPicker::for_game(kind, Some(&id), &title, window, cx);
-            if let Some(src) = initial_source {
-                p.set_source(src, cx);
-            }
-            p
-        });
-        picker.update(cx, |p, cx| p.focus(window, cx));
-        self._picker_subscription = Some(cx.subscribe_in(
-            &picker,
-            window,
-            move |this, _, event: &ArtPickerEvent, window, cx| {
-                if let ArtPickerEvent::Picked(url) = event {
-                    this.art[Self::slot_index(kind)] = Some(url.clone());
+        let weak = cx.entity().downgrade();
+        let on_done = Rc::new(
+            move |picked: Option<String>, window: &mut Window, cx: &mut App| {
+                if let Err(e) = weak.update(cx, |this, cx| {
+                    if let Some(url) = picked {
+                        this.art[Self::slot_index(kind)] = Some(url);
+                    }
+                    this.picker = None;
+                    this.title.focus_handle(cx).focus(window, cx);
+                    cx.notify();
+                }) {
+                    tracing::debug!("edit game dialog closed before art picker finished: {e:#}");
                 }
-                this.picker = None;
-                this._picker_subscription = None;
-                this.title.focus_handle(cx).focus(window, cx);
-                cx.notify();
             },
-        ));
-        self.picker = Some(picker);
+        );
+        let req = ArtPickerRequest {
+            kind,
+            game_id: Some(id),
+            query: title,
+            initial_source,
+        };
+        self.picker = embed_art_picker(req, on_done, window, cx);
         cx.notify();
     }
 
@@ -641,7 +641,7 @@ pub fn open_edit_game_dialog(id: &GameId, window: &mut Window, cx: &mut App) {
 /// Open `Edit details` directly on `tab` (`Artwork` or `Details`).
 pub fn open_edit_game_dialog_tab(id: &GameId, tab: EditTab, window: &mut Window, cx: &mut App) {
     if id.runner == Runner::Sideload {
-        super::sideload::open_edit_app_dialog(id.app_name.to_string(), window, cx);
+        open_edit_app_dialog(id.app_name.to_string(), window, cx);
         return;
     }
     let b = backend(cx);

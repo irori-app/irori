@@ -20,12 +20,7 @@ pub fn offers_launchbox(cx: &App) -> bool {
 
 /// Turn `iroriLaunchBox` on and download the game list now.
 pub(crate) fn turn_on_and_download(cx: &mut App) -> Option<BackendTask<Result<()>>> {
-    let store = crate::emulation_store(cx)?;
-    let b = irori_ui::backend(cx);
-    Some(irori_ui::run(cx, async move {
-        b.settings.update_app(|s| s.launchbox = true);
-        store.download_launchbox().await
-    }))
+    irori_ui::import_dialogs::turn_on_and_download_launchbox(cx)
 }
 
 /// The palette's command: download LaunchBox's game list, asking first
