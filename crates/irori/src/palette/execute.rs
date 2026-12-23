@@ -30,14 +30,10 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::Route(r) => irori_ui::navigate(r, cx),
         P::Refresh => irori_ui::models::refresh_library(false, cx),
         P::Random => irori_library::open_random_game(window, cx),
-        P::SetUpEmulation => {
-            #[cfg(feature = "feature-emulators")]
-            irori_emulators::open_emulation_setup(window, cx);
-        }
-        P::AddEmulator => {
-            #[cfg(feature = "feature-emulators")]
-            irori_emulators::open_custom_engine_dialog(None, window, cx);
-        }
+        #[cfg(feature = "feature-emulators")]
+        P::SetUpEmulation => irori_emulators::open_emulation_setup(window, cx),
+        #[cfg(feature = "feature-emulators")]
+        P::AddEmulator => irori_emulators::open_custom_engine_dialog(None, window, cx),
         #[cfg(feature = "feature-emulators")]
         P::OpenEngine(id, name) => irori_emulators::open_engine(id, name, window, cx),
         P::OpenLauncher(launcher) => irori_manage::open_launcher(launcher, window, cx),
@@ -50,19 +46,15 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::Tour => irori_ui::tour::start(window, cx),
         P::ExportCategories => irori_library::export_categories(window, cx),
         P::ImportCategories => irori_library::import_categories(window, cx),
-        P::FindRoms => {
-            #[cfg(feature = "feature-emulators")]
-            irori_emulators::open_rom_sources_dialog(window, cx);
-        }
-        P::SteamFriends => {
-            #[cfg(feature = "feature-discover")]
-            irori_discover::open_steam_friends_dialog(window, cx);
-        }
+        #[cfg(feature = "feature-emulators")]
+        P::FindRoms => irori_emulators::open_rom_sources_dialog(window, cx),
+        #[cfg(feature = "feature-discover")]
+        P::SteamFriends => irori_discover::open_steam_friends_dialog(window, cx),
         P::XboxOfflinePlay => irori_manage::open_offline_play_dialog(window, cx),
         P::WorkOffline(offline) => irori_ui::models::set_working_offline(offline, cx),
         P::ViewerMode(on) => irori_ui::models::set_viewer_mode(on, cx),
+        #[cfg(feature = "feature-discover")]
         P::XboxFriends => {
-            #[cfg(feature = "feature-discover")]
             irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx);
         }
         P::OpenStore(runner) => irori_manage::open_store_in_browser(runner, cx),
@@ -178,7 +170,9 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             show_library_after(cx, |cx| irori_library::set_library_layout(layout, cx))
         }
         P::LibraryLook => window.defer(cx, |_, cx| irori_library::open_look(cx)),
+        #[cfg(feature = "services-backups")]
         P::BackUp => run_backup_or_sync(false, window, cx),
+        #[cfg(feature = "services-backups")]
         P::Sync => run_backup_or_sync(true, window, cx),
     }
 }
@@ -201,9 +195,6 @@ fn run_backup_or_sync(is_sync: bool, window: &mut Window, cx: &mut App) {
     });
     report(task, done, failed, window, cx);
 }
-
-#[cfg(not(feature = "services-backups"))]
-fn run_backup_or_sync(_is_sync: bool, _window: &mut Window, _cx: &mut App) {}
 
 fn show_library_after(cx: &mut App, f: impl FnOnce(&mut App)) {
     f(cx);

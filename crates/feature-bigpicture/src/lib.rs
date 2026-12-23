@@ -6,6 +6,8 @@
 //! System Hub + Picker (`irori-bp-tuning`), and Mod Store + Media/Activity +
 //! Transfer sheet (`irori-bp-store`) attach via `irori_ui_bigpicture::hooks`.
 
+#![forbid(unsafe_code)]
+
 mod view;
 
 use gpui_kit::App;

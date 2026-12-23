@@ -5,6 +5,8 @@
 //! `irori_ui_bigpicture::hooks::BpHooks` under the `feature-bp-store` feature.
 //! Mod Store support is further gated under `feature-mods`.
 
+#![forbid(unsafe_code)]
+
 #[doc(hidden)]
 pub mod media_activity;
 #[cfg(feature = "feature-mods")]
