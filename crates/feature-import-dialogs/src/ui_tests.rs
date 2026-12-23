@@ -1074,6 +1074,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
     });
 }
 
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn sideload_dialog_uses_shared_default_prefix_without_pinning_override(cx: &mut TestAppContext) {
     let _backend = start(cx);

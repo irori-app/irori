@@ -2426,7 +2426,6 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
     );
 }
 
-#[cfg(not(windows))]
 #[gpui_kit::test]
 fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppContext) {
     use irori_services::LibrarySort;
