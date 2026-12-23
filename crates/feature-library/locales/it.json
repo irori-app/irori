@@ -1632,7 +1632,7 @@
   "library.scrape.started_one": "Download dei media in background.",
   "library.scrape.stop": "Ferma",
   "library.scrape.title": "Scarica media",
-  "library.scrape.tooltip": "Video, artwork e info dei giochi tramite ScreenScraper.",
+  "library.scrape.tooltip": "Video, immagini e info dei giochi tramite ScreenScraper.",
   "library.scrape.username": "Nome utente",
   "library.scrape.videos": "Video",
   "library.sideload.remote_path_hint": "Sull’altro computer: {path}",
