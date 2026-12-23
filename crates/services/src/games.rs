@@ -363,7 +363,7 @@ impl Backend {
 
     /// The process (and process group) Irori started for a running game.
     /// For a game another program owns, the command that handed it over.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn running_pid(&self, id: &GameId) -> Option<u32> {
         self.running.lock().get(id).map(|r| r.pid)
     }

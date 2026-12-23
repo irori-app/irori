@@ -6,12 +6,10 @@
 //! external process from Irori (GPL-3.0-or-later) and performs zero I/O on
 //! non-Linux hosts or when the socket is absent.
 
-#[cfg(any(target_os = "linux", test))]
-use std::collections::BTreeSet;
 #[cfg(target_os = "linux")]
 use std::path::Path;
 #[cfg(any(target_os = "linux", test))]
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 /// Discovery snapshot for an external Linux SC Controller installation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,8 +28,7 @@ fn is_valid_profile_name(name: &str) -> bool {
     if trimmed.is_empty()
         || trimmed != name
         || trimmed.starts_with('-')
-        || trimmed == "."
-        || trimmed == ".."
+        || matches!(trimmed, "." | "..")
         || trimmed.contains("..")
     {
         return false;
@@ -69,21 +66,17 @@ fn list_profiles_in_dirs(dirs: &[PathBuf]) -> Vec<String> {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            let Some(stem) = path
+                .is_file()
+                .then(|| path.extension().and_then(|e| e.to_str()))
+                .flatten()
+                .filter(|ext| ext.eq_ignore_ascii_case("sccprofile"))
+                .and_then(|_| path.file_stem())
+                .and_then(|s| s.to_str())
+                .filter(|s| is_valid_profile_name(s))
+            else {
                 continue;
             };
-            if !ext.eq_ignore_ascii_case("sccprofile") {
-                continue;
-            }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            if !is_valid_profile_name(stem) {
-                continue;
-            }
             if seen_lower.insert(stem.to_ascii_lowercase()) {
                 names.push(stem.to_owned());
             }
@@ -105,13 +98,9 @@ fn resolve_profile_path_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf>
         return None;
     }
     let filename = format!("{name}.sccprofile");
-    for dir in dirs {
-        let candidate = dir.join(&filename);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    dirs.iter()
+        .map(|dir| dir.join(&filename))
+        .find(|candidate| candidate.is_file())
 }
 
 #[cfg(target_os = "linux")]
