@@ -278,6 +278,7 @@ impl SettingsForm {
                     kind,
                     TextKind::Plain | TextKind::Directory | TextKind::File | TextKind::Secret
                 );
+                let wide_digits = matches!(kind, TextKind::Digits { max_len } if max_len >= 12);
                 let full_path = matches!(
                     path,
                     "winePrefix" | "beforeLaunchScriptPath" | "afterLaunchScriptPath"
@@ -286,8 +287,10 @@ impl SettingsForm {
                     .when(full_path, |d| d.w_full())
                     .when(!full_path && wide && !compact_pair, |d| d.w_80())
                     .when(!full_path && wide && compact_pair, |d| d.w_48())
-                    .when(!wide && !compact_pair, |d| d.w_24())
-                    .when(!wide && compact_pair, |d| d.w_20())
+                    .when(!full_path && wide_digits && !compact_pair, |d| d.w_64())
+                    .when(!full_path && wide_digits && compact_pair, |d| d.w_48())
+                    .when(!wide && !wide_digits && !compact_pair, |d| d.w_24())
+                    .when(!wide && !wide_digits && compact_pair, |d| d.w_20())
                     .child(
                         Input::new(state)
                             .id(id("field"))

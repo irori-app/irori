@@ -395,6 +395,7 @@ pub(super) fn wine_folder_capsule_input(
 pub(super) fn wine_capsule_select<D>(
     state: &Entity<SelectState<D>>,
     recessed: bool,
+    placeholder: Option<SharedString>,
     window: &Window,
     cx: &App,
 ) -> AnyElement
@@ -418,10 +419,12 @@ where
         .border_1()
         .border_color(border)
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Select::new(state).small().appearance(false)),
+            div().flex_1().min_w_0().child(
+                Select::new(state)
+                    .small()
+                    .appearance(false)
+                    .when_some(placeholder, |s, ph| s.placeholder(ph)),
+            ),
         )
         .into_any_element()
 }

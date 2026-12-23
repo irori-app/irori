@@ -423,7 +423,13 @@ impl WineManagerView {
             div()
                 .w(if is_narrow { rems(16.5) } else { rems(22.5) })
                 .max_w_full()
-                .child(wine_capsule_select(&self.default_select, false, window, cx))
+                .child(wine_capsule_select(
+                    &self.default_select,
+                    false,
+                    Some(t("manage.wine.controls.default_none")),
+                    window,
+                    cx,
+                ))
                 .into_any_element()
         } else {
             muted_xs(t("manage.wine.controls.default_none"), cx).into_any_element()

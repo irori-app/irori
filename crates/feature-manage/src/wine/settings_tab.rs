@@ -392,6 +392,7 @@ impl WineManagerView {
                 .child(wine_capsule_select(
                     &self.cpu_level_select,
                     true,
+                    None,
                     window,
                     cx,
                 ))
