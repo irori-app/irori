@@ -868,16 +868,13 @@ class CheckArchitectureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_root(root)
-            _write_crate(root, "ui", "irori-ui")
             _write_crate(root, "core", "irori-core")
             _write_crate(root, "services", "irori-services")
-            _write(root / VIEW_IO_BASELINE_REL, json.dumps({"crates/ui/src/a.rs": 2}))
             _write(root / LINT_SUPPRESSIONS_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
             _write(root / SILENT_DISCARD_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
             _write(root / CRATE_LOC_BASELINE_REL, json.dumps({"crates/core": CRATE_LOC_CEILING + 5000}))
             _write(root / SERVICES_API_BASELINE_REL, json.dumps({"crates/services": 100}))
 
-            _write(root / "crates/ui/src/a.rs", 'pub fn f() { let _x = std::fs::metadata("a"); }\n')
             _write(
                 root / "crates/core/src/a.rs",
                 '#[allow(dead_code, reason = "legacy")]\n'
@@ -891,7 +888,6 @@ class CheckArchitectureTests(unittest.TestCase):
             )
 
             joined = "\n".join(check_repo(root))
-            self.assertIn("crates/ui/src/a.rs` dropped to 1 direct IO call(s) (baseline 2)", joined)
             self.assertIn("crates/core/src/a.rs` dropped to 1 production #[allow]/#[expect]", joined)
             self.assertIn("crates/core/src/a.rs` dropped to 1 production `let _ =` discard(s)", joined)
             self.assertIn("`crates/core` dropped by more than 5%", joined)

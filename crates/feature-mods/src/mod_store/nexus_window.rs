@@ -324,16 +324,7 @@ fn open_window_inner(
                             continue;
                         };
                         let Some(job) = active_job.lock().ok().and_then(|g| g.clone()) else {
-                            b.spawn(async move {
-                                if let Err(e) = tokio::fs::remove_file(&path).await
-                                    && e.kind() != std::io::ErrorKind::NotFound
-                                {
-                                    tracing::debug!(
-                                        "removing unowned nexus download {}: {e}",
-                                        path.display()
-                                    );
-                                }
-                            });
+                            spawn_remove_unowned_download(&b, path);
                             continue;
                         };
                         let (b_inst, job_name) = (b.clone(), job.mod_name.clone());
@@ -422,6 +413,16 @@ fn open_window_inner(
         .detach();
 
     Some(pointer_sink)
+}
+
+fn spawn_remove_unowned_download(b: &irori_services::Backend, path: PathBuf) {
+    b.spawn(async move {
+        if let Err(e) = tokio::fs::remove_file(&path).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!("removing unowned nexus download {}: {e}", path.display());
+        }
+    });
 }
 
 fn handle_install_result(
