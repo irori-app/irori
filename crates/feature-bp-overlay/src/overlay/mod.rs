@@ -30,11 +30,9 @@ use model::Toasts;
 
 type ShowIrori = Rc<dyn Fn(&mut App)>;
 
-#[cfg(any(target_os = "linux", test))]
-pub use irori_ui_bigpicture::overlay_state::{PendingBpDest, take_pending_bp_dest};
 pub use irori_ui_bigpicture::overlay_state::{
-    mark_moment, overlay_prefs as prefs, request_compose_osk, running_game,
-    take_pending_compose_osk, take_pending_ingame_return,
+    PendingBpDest, mark_moment, overlay_prefs as prefs, request_compose_osk, running_game,
+    take_pending_bp_dest, take_pending_compose_osk, take_pending_ingame_return,
 };
 
 #[derive(Default)]

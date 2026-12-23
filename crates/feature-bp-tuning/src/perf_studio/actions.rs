@@ -82,8 +82,7 @@ impl BpTuningView {
                 .map(|o| o.apply(&app.game))
         });
         let mut state = PerfStudioState::new(tab, scope, candidate.clone(), initial_game_settings);
-        #[cfg(not(test))]
-        if cfg!(target_os = "windows") {
+        if cfg!(target_os = "windows") && !irori_ui_bigpicture::is_test_mode() {
             state.rtss_status = backend.rtss_status();
             state.has_nvidia_gpu = backend
                 .windows_hud_env()

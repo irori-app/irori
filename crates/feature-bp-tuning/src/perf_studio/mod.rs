@@ -120,7 +120,7 @@ impl PerfStudioState {
             vkbasalt_status: VkBasaltStatus::default(),
             frame_gen_status: FrameGenToolStatus::default(),
             rtss_status: irori_services_media_tuning::rtss::RtssStatusSnapshot {
-                installed: cfg!(test),
+                installed: irori_ui_bigpicture::is_test_mode(),
                 ..Default::default()
             },
             has_nvidia_gpu: false,

@@ -5409,6 +5409,7 @@ dependencies = [
  "irori-services-media-tuning",
  "irori-ui",
  "irori-ui-bigpicture",
+ "raw-window-handle",
  "tempfile",
  "tokio",
  "tracing",

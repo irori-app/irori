@@ -214,7 +214,7 @@ pub fn play(cue: Cue, cx: &App) {
 }
 
 fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
-    if cfg!(test) || prefs.sounds == NavSounds::Off {
+    if crate::is_test_mode() || prefs.sounds == NavSounds::Off {
         return;
     }
     let now = Instant::now();
@@ -386,7 +386,8 @@ pub async fn prepare_intro_path(
     volume: u32,
     backend: irori_services::Backend,
 ) -> Option<PathBuf> {
-    if cfg!(test) || matches!(mode, StartupIntroMode::VisualOnly | StartupIntroMode::Off) {
+    if crate::is_test_mode() || matches!(mode, StartupIntroMode::VisualOnly | StartupIntroMode::Off)
+    {
         return None;
     }
     let custom = intro_override_path();
@@ -425,7 +426,7 @@ pub async fn prepare_intro_path(
 /// Spawn the OS player immediately on an already-prepared WAV path, returning
 /// a handle that stops playback when dropped or cancelled.
 pub fn play_prepared_intro(path: PathBuf, cx: &App) -> Option<IntroAudioHandle> {
-    if cfg!(test) {
+    if crate::is_test_mode() {
         return None;
     }
     let backend = irori_ui::backend(cx);

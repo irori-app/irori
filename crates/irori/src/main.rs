@@ -164,23 +164,21 @@ pub(crate) fn register_service_satellites(_backend: &Backend) {
     irori_services_media_tuning::register(_backend);
 }
 
-#[cfg(feature = "services-media-tuning")]
-pub(crate) fn save_clip(backend: &Backend) {
-    use irori_services_media_tuning::MediaTuningServiceExt as _;
-    backend.save_clip();
+pub(crate) fn save_clip(_backend: &Backend) {
+    #[cfg(feature = "services-media-tuning")]
+    {
+        use irori_services_media_tuning::MediaTuningServiceExt as _;
+        _backend.save_clip();
+    }
 }
 
-#[cfg(not(feature = "services-media-tuning"))]
-pub(crate) fn save_clip(_backend: &Backend) {}
-
-#[cfg(feature = "services-media-tuning")]
-pub(crate) fn active_replay_title(backend: &Backend) -> Option<String> {
-    use irori_services_media_tuning::MediaTuningServiceExt as _;
-    backend.replay().map(|r| r.title)
-}
-
-#[cfg(not(feature = "services-media-tuning"))]
 pub(crate) fn active_replay_title(_backend: &Backend) -> Option<String> {
+    #[cfg(feature = "services-media-tuning")]
+    {
+        use irori_services_media_tuning::MediaTuningServiceExt as _;
+        _backend.replay().map(|r| r.title)
+    }
+    #[cfg(not(feature = "services-media-tuning"))]
     None
 }
 

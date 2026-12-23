@@ -382,26 +382,20 @@ impl FilePickerTarget {
     }
 }
 
-/// Cached host binary check for `mangohud` on Linux (deterministic in unit tests).
+/// Cached host binary check for `mangohud` on Linux (deterministic in tests).
 pub fn has_mangohud_bin() -> bool {
-    #[cfg(test)]
-    {
+    if crate::is_test_mode() {
         cfg!(target_os = "linux")
-    }
-    #[cfg(not(test))]
-    {
+    } else {
         irori_ui::perf::perf_probes::has_mangohud_bin()
     }
 }
 
-/// Cached host binary check for `gamescope` on Linux (deterministic in unit tests).
+/// Cached host binary check for `gamescope` on Linux (deterministic in tests).
 pub fn has_gamescope_bin() -> bool {
-    #[cfg(test)]
-    {
+    if crate::is_test_mode() {
         cfg!(target_os = "linux")
-    }
-    #[cfg(not(test))]
-    {
+    } else {
         irori_ui::perf::perf_probes::has_gamescope_bin()
     }
 }

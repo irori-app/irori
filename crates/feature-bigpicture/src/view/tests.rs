@@ -404,6 +404,7 @@ fn open_with_backend(
     // This integration test receives events from the real Tokio backend.
     cx.executor().allow_parking();
     cx.update(|cx| {
+        irori_ui_bigpicture::enable_test_mode();
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
         irori_bp_overlay::quick_access::install_hooks(cx);
@@ -1484,6 +1485,7 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("empty backend starts");
     backend.set_power_system(Arc::new(FakePower::default()));
     cx.update(|cx| {
+        irori_ui_bigpicture::enable_test_mode();
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
         irori_bp_overlay::quick_access::install_hooks(cx);

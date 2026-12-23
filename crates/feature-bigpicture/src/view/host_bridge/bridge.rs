@@ -15,9 +15,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::{App, SharedString};
+use gpui_kit::{App, SharedString, WeakEntity, Window};
 use irori_core::{GameId, GameInfo};
-use irori_ui_bigpicture::hooks::{BpHostAction, BpHostSnapshot, PickerOption, SystemSheet};
+use irori_ui_bigpicture::hooks::{
+    BpCurrentOverlayFn, BpEditorOptionsFn, BpFocusedGameFn, BpHostAction, BpHostSnapshot,
+    BpInstallOptionsFn, BpLudusaviRestoreFn, BpReadSnapshotFn, BpRunActionFn, BpSetOverlayFn,
+    BpWindowFn, PickerOption, SystemSheet,
+};
 use irori_ui_bigpicture::layout::HomeLayout;
 use irori_ui_bigpicture::nav_sound::Cue;
 use irori_ui_bigpicture::quick_types::QuickTab;
@@ -137,5 +141,145 @@ impl BigPictureView {
         } else {
             Some(b.pending.remove(0))
         }
+    }
+}
+
+pub(super) struct HostBridgeCbs {
+    pub(super) refocus: BpWindowFn,
+    pub(super) set_overlay: BpSetOverlayFn,
+    pub(super) current_overlay: BpCurrentOverlayFn,
+    pub(super) focused_game: BpFocusedGameFn,
+    pub(super) run_action: BpRunActionFn,
+    pub(super) read_snapshot: BpReadSnapshotFn,
+    pub(super) editor_choice_options: BpEditorOptionsFn,
+    pub(super) install_choice_options: BpInstallOptionsFn,
+    pub(super) trigger_ludusavi_restore: BpLudusaviRestoreFn,
+}
+
+pub(super) fn build_host_bridge_cbs(
+    weak: WeakEntity<BigPictureView>,
+    bridge: Rc<RefCell<BpBridge>>,
+    include_tuning_in_snapshot: bool,
+) -> HostBridgeCbs {
+    use super::bp_update;
+    HostBridgeCbs {
+        refocus: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |window: &mut Window, cx: &mut App| {
+                if b.borrow().is_active() {
+                    b.borrow_mut().pending.push(DeferredOp::Refocus);
+                } else {
+                    bp_update(&w, cx, "refocus", |this, cx| this.focus.focus(window, cx));
+                }
+            }
+        }),
+        set_overlay: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |overlay: Option<Overlay>, cx: &mut App| {
+                if b.borrow().is_active() {
+                    let mut br = b.borrow_mut();
+                    br.overlay = overlay.clone();
+                    br.pending.push(DeferredOp::SetOverlay(overlay));
+                } else {
+                    bp_update(&w, cx, "set_overlay", |this, cx| {
+                        this.overlay = overlay;
+                        cx.notify();
+                    });
+                }
+            }
+        }),
+        current_overlay: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |cx: &App| {
+                if b.borrow().is_active() {
+                    b.borrow().overlay.clone()
+                } else {
+                    w.upgrade().and_then(|e| e.read(cx).overlay.clone())
+                }
+            }
+        }),
+        focused_game: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |cx: &App| {
+                if b.borrow().is_active() {
+                    b.borrow().focused_game.clone()
+                } else {
+                    w.upgrade().and_then(|e| e.read(cx).focused_game().cloned())
+                }
+            }
+        }),
+        run_action: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |action, window: &mut Window, cx: &mut App| {
+                if b.borrow().is_active() {
+                    b.borrow_mut().pending.push(DeferredOp::RunAction(action));
+                } else {
+                    bp_update(&w, cx, "run_action", |this, cx| {
+                        this.handle_host_action(action, Some(window), cx);
+                    });
+                }
+            }
+        }),
+        read_snapshot: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |cx: &App| {
+                if b.borrow().is_active() {
+                    b.borrow().snapshot.clone()
+                } else {
+                    w.upgrade()
+                        .map(|e| {
+                            e.read(cx)
+                                .build_host_snapshot(include_tuning_in_snapshot, cx)
+                        })
+                        .unwrap_or_default()
+                }
+            }
+        }),
+        editor_choice_options: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |row, cx: &App| {
+                if b.borrow().is_active() {
+                    b.borrow()
+                        .editor_options
+                        .get(&row)
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    w.upgrade()
+                        .map(|e| e.read(cx).editor_choice_options(row))
+                        .unwrap_or_default()
+                }
+            }
+        }),
+        install_choice_options: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |row, cx: &App| {
+                if b.borrow().is_active() {
+                    b.borrow()
+                        .install_options
+                        .get(&row)
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    w.upgrade()
+                        .map(|e| e.read(cx).install_choice_options(row))
+                        .unwrap_or_default()
+                }
+            }
+        }),
+        trigger_ludusavi_restore: Rc::new({
+            let (w, b) = (weak, bridge);
+            move |id, backup_ix, window: &mut Window, cx: &mut App| {
+                if b.borrow().is_active() {
+                    b.borrow_mut()
+                        .pending
+                        .push(DeferredOp::TriggerLudusaviRestore(id, backup_ix));
+                } else {
+                    bp_update(&w, cx, "trigger_ludusavi_restore", |this, cx| {
+                        this.confirm_ludusavi_restore(id, backup_ix, window, cx);
+                    });
+                }
+            }
+        }),
     }
 }

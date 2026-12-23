@@ -102,6 +102,8 @@ impl BigPictureView {
         include_tuning_in_snapshot: bool,
     ) -> BpHost {
         let (w, b) = (&weak, &bridge);
+        let cbs =
+            bridge::build_host_bridge_cbs(weak.clone(), bridge.clone(), include_tuning_in_snapshot);
         BpHost {
             emit_cue: host_cb!(
                 w,
@@ -110,52 +112,11 @@ impl BigPictureView {
                 |cue| DeferredOp::EmitCue(cue),
                 |this, cx| this.emit_cue(cue, cx)
             ),
-            refocus: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |window, cx| {
-                    if b.borrow().is_active() {
-                        b.borrow_mut().pending.push(DeferredOp::Refocus);
-                    } else {
-                        bp_update(&w, cx, "refocus", |this, cx| this.focus.focus(window, cx));
-                    }
-                }
-            }),
+            refocus: cbs.refocus,
             notify: host_cb!(w, b, "notify", DeferredOp::Notify, |_this, cx| cx.notify()),
-            set_overlay: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |overlay, cx| {
-                    if b.borrow().is_active() {
-                        let mut br = b.borrow_mut();
-                        br.overlay = overlay.clone();
-                        br.pending.push(DeferredOp::SetOverlay(overlay));
-                    } else {
-                        bp_update(&w, cx, "set_overlay", |this, cx| {
-                            this.overlay = overlay;
-                            cx.notify();
-                        });
-                    }
-                }
-            }),
-            current_overlay: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |cx| {
-                    if b.borrow().is_active() {
-                        b.borrow().overlay.clone()
-                    } else {
-                        w.upgrade().and_then(|e| e.read(cx).overlay.clone())
-                    }
-                }
-            }),
-            focused_game: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |cx| {
-                    if b.borrow().is_active() {
-                        b.borrow().focused_game.clone()
-                    } else {
-                        w.upgrade().and_then(|e| e.read(cx).focused_game().cloned())
-                    }
-                }
-            }),
+            set_overlay: cbs.set_overlay,
+            current_overlay: cbs.current_overlay,
+            focused_game: cbs.focused_game,
             set_tab: host_cb!(
                 w,
                 b,
@@ -250,65 +211,10 @@ impl BigPictureView {
                     );
                 }
             ),
-            run_action: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |action, window, cx| {
-                    if b.borrow().is_active() {
-                        b.borrow_mut().pending.push(DeferredOp::RunAction(action));
-                    } else {
-                        bp_update(&w, cx, "run_action", |this, cx| {
-                            this.handle_host_action(action, Some(window), cx);
-                        });
-                    }
-                }
-            }),
-            read_snapshot: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |cx| {
-                    if b.borrow().is_active() {
-                        b.borrow().snapshot.clone()
-                    } else {
-                        w.upgrade()
-                            .map(|e| {
-                                e.read(cx)
-                                    .build_host_snapshot(include_tuning_in_snapshot, cx)
-                            })
-                            .unwrap_or_default()
-                    }
-                }
-            }),
-            editor_choice_options: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |row, cx| {
-                    if b.borrow().is_active() {
-                        b.borrow()
-                            .editor_options
-                            .get(&row)
-                            .cloned()
-                            .unwrap_or_default()
-                    } else {
-                        w.upgrade()
-                            .map(|e| e.read(cx).editor_choice_options(row))
-                            .unwrap_or_default()
-                    }
-                }
-            }),
-            install_choice_options: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |row, cx| {
-                    if b.borrow().is_active() {
-                        b.borrow()
-                            .install_options
-                            .get(&row)
-                            .cloned()
-                            .unwrap_or_default()
-                    } else {
-                        w.upgrade()
-                            .map(|e| e.read(cx).install_choice_options(row))
-                            .unwrap_or_default()
-                    }
-                }
-            }),
+            run_action: cbs.run_action,
+            read_snapshot: cbs.read_snapshot,
+            editor_choice_options: cbs.editor_choice_options,
+            install_choice_options: cbs.install_choice_options,
             set_enhancer_restart: host_cb!(
                 w,
                 b,
@@ -366,20 +272,7 @@ impl BigPictureView {
                 DeferredOp::RefreshOutputs,
                 |this, cx| this.refresh_outputs(cx)
             ),
-            trigger_ludusavi_restore: Rc::new({
-                let (w, b) = (weak.clone(), bridge.clone());
-                move |id, backup_ix, window, cx| {
-                    if b.borrow().is_active() {
-                        b.borrow_mut()
-                            .pending
-                            .push(DeferredOp::TriggerLudusaviRestore(id, backup_ix));
-                    } else {
-                        bp_update(&w, cx, "trigger_ludusavi_restore", |this, cx| {
-                            this.confirm_ludusavi_restore(id, backup_ix, window, cx);
-                        });
-                    }
-                }
-            }),
+            trigger_ludusavi_restore: cbs.trigger_ludusavi_restore,
         }
     }
 

@@ -6,7 +6,6 @@ use irori_core::GameId;
 
 /// Destination tab/view when promoting from the in-game overlay drawer to full
 /// Big Picture.
-#[cfg(any(target_os = "linux", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingBpDest {
     QuickAccess,
@@ -19,7 +18,6 @@ pub enum PendingBpDest {
 struct SharedOverlayFlags {
     pending_ingame_return: bool,
     pending_compose_osk: bool,
-    #[cfg(any(target_os = "linux", test))]
     pending_bp_dest: Option<PendingBpDest>,
 }
 
@@ -47,12 +45,10 @@ pub fn take_pending_compose_osk(cx: &mut App) -> bool {
         && std::mem::take(&mut cx.global_mut::<SharedOverlayFlags>().pending_compose_osk)
 }
 
-#[cfg(any(target_os = "linux", test))]
 pub fn set_pending_bp_dest(dest: Option<PendingBpDest>, cx: &mut App) {
     flags(cx).pending_bp_dest = dest;
 }
 
-#[cfg(any(target_os = "linux", test))]
 pub fn take_pending_bp_dest(cx: &mut App) -> Option<PendingBpDest> {
     cx.has_global::<SharedOverlayFlags>()
         .then(|| cx.global_mut::<SharedOverlayFlags>().pending_bp_dest.take())

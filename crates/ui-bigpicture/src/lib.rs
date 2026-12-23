@@ -46,6 +46,22 @@ pub use types::{
 /// Key context of the Big Picture root element.
 pub const CONTEXT: &str = "BigPicture";
 
+static TEST_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Returns `true` when running inside unit tests or when an integration test
+/// harness across Big Picture crates opted into deterministic offline mode via
+/// [`enable_test_mode`].
+pub fn is_test_mode() -> bool {
+    cfg!(test) || TEST_MODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Enable deterministic test-mode probes and silent audio across Big Picture
+/// crates during cross-crate integration tests.
+#[doc(hidden)]
+pub fn enable_test_mode() {
+    TEST_MODE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Key context of the Library tab's search field, which sits outside
 /// [`CONTEXT`] so typed letters are not taken for Big Picture's keys.
 pub const SEARCH_CONTEXT: &str = "BigPictureSearch";
