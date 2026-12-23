@@ -305,12 +305,40 @@ fn spawn_accept_loop(ctx: AcceptContext) {
     });
 }
 
+/// Strip any `comet` or `comet::*` directive from a user-supplied `IRORI_LOG`
+/// filter string so a more-specific target (like `comet::api::gog::users=trace`)
+/// can never override `comet=off` by longest-prefix precedence.
+fn strip_comet_directives(raw: &str) -> String {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|part| {
+            if part.is_empty() {
+                return false;
+            }
+            let target = part
+                .split_once('=')
+                .map_or(*part, |(t, _)| t)
+                .split_once('[')
+                .map_or_else(
+                    || part.split_once('=').map_or(*part, |(t, _)| t),
+                    |(t, _)| t,
+                )
+                .trim();
+            target != "comet" && !target.starts_with("comet::")
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// Build the `tracing` filter for `--galaxy-service`: honors `IRORI_LOG`
-/// (defaulting to `info`) and always disables `comet` log targets because
-/// `comet` logs reqwest errors with full token-refresh URLs containing the
-/// GOG `refresh_token` and `client_secret`.
+/// (defaulting to `info`) and always disables `comet` and all `comet::*` log
+/// targets because `comet` logs reqwest errors with full token-refresh URLs
+/// containing the GOG `refresh_token` and `client_secret`.
 fn helper_log_filter_from(env: Option<&str>) -> tracing_subscriber::EnvFilter {
-    let mut filter = env
+    let sanitized = env.map(strip_comet_directives);
+    let mut filter = sanitized
+        .as_deref()
+        .filter(|s| !s.is_empty())
         .and_then(|s| tracing_subscriber::EnvFilter::try_new(s).ok())
         .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("info"));
     if let Ok(directive) = "comet=off".parse() {
@@ -460,9 +488,10 @@ mod tests {
         use tracing_subscriber::Layer as _;
         use tracing_subscriber::layer::SubscriberExt as _;
 
-        // Even when IRORI_LOG explicitly enables trace logging for comet,
-        // `comet=off` must win so refresh-token URLs can never reach stderr.
-        let filter = helper_log_filter_from(Some("debug,comet=trace"));
+        // Even when IRORI_LOG explicitly enables trace logging for comet or
+        // a nested comet submodule, `comet=off` must win so refresh-token URLs
+        // can never reach stderr.
+        let filter = helper_log_filter_from(Some("debug,comet=trace,comet::api::gog::users=trace"));
         let directive_str = filter.to_string();
         assert!(
             directive_str.contains("comet=off"),
@@ -482,7 +511,11 @@ mod tests {
         let _guard = tracing::subscriber::set_default(subscriber);
         assert!(
             !tracing::enabled!(target: "comet::api::gog::users", tracing::Level::ERROR),
-            "comet ERROR events must be suppressed"
+            "comet ERROR events must be suppressed even with nested IRORI_LOG target"
+        );
+        assert!(
+            !tracing::enabled!(target: "comet::api::gog::users", tracing::Level::TRACE),
+            "comet TRACE events must be suppressed even with nested IRORI_LOG target"
         );
         assert!(
             tracing::enabled!(target: "irori_gog_galaxy::host", tracing::Level::INFO),

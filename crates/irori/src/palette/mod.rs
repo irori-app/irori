@@ -88,8 +88,10 @@ pub(crate) enum PaletteTarget {
     ImportCategories,
     #[cfg(feature = "feature-emulators")]
     FindRoms,
+    #[cfg(feature = "feature-discover")]
     SteamFriends,
     XboxOfflinePlay,
+    #[cfg(feature = "feature-discover")]
     XboxFriends,
     WorkOffline(bool),
     ViewerMode(bool),

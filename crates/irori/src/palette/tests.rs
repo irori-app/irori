@@ -382,7 +382,7 @@ fn palette_commands_match_compiled_optional_features() {
         hidden: None,
         hidden_pin: None,
     };
-    let items = Palette::items(None, None, library, true, &[], (false, false), &mut targets);
+    let items = Palette::items(None, None, library, true, &[], (true, true), &mut targets);
     let has_emulators = items.iter().any(|entry| {
         let label = entry.label.as_ref();
         label == t("shell.palette.find_roms").as_ref()
@@ -402,6 +402,16 @@ fn palette_commands_match_compiled_optional_features() {
         has_backups,
         cfg!(feature = "services-backups"),
         "backup/sync palette commands must only be listed when services-backups is enabled"
+    );
+    let has_friends = items.iter().any(|entry| {
+        let label = entry.label.as_ref();
+        label == t("shell.palette.steam_friends").as_ref()
+            || label == t("shell.palette.xbox_friends").as_ref()
+    });
+    assert_eq!(
+        has_friends,
+        cfg!(feature = "feature-discover"),
+        "friends palette commands must only be listed when feature-discover is enabled"
     );
 }
 

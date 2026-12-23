@@ -128,6 +128,8 @@ fn falls_back_to_inline_step_without_tuning(row: &QuickRow) -> bool {
 impl QuickAccessDrawer {
     /// Open the right-hand Quick Access drawer on `tab`.
     pub(crate) fn open_quick_access(&mut self, tab: QuickTab, cx: &mut Context<Self>) {
+        let snap = self.host.read_snapshot(cx);
+        let tab = tab.normalize_visible(snap.has_bp_tuning, snap.enhancer_restart_needed);
         let was_open = matches!(self.host.current_overlay(cx), Some(Overlay::Menu { .. }));
         let switched_tab = was_open && self.tab != tab;
         self.tab = tab;

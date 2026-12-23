@@ -37,6 +37,36 @@ impl QuickTab {
         cycle_slice(&Self::ALL, self, delta)
     }
 
+    /// Tabs that have at least one supported entry under the compiled Big Picture
+    /// satellites (`Performance` is hidden when `feature-bp-tuning` is absent and
+    /// no running game requires a restart).
+    pub fn visible_tabs(has_bp_tuning: bool, enhancer_restart_needed: bool) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|tab| *tab != Self::Performance || has_bp_tuning || enhancer_restart_needed)
+            .collect()
+    }
+
+    /// Step across [`Self::visible_tabs`] so `LB`/`RB` never land on an empty tab.
+    pub fn step_visible(
+        self,
+        delta: isize,
+        has_bp_tuning: bool,
+        enhancer_restart_needed: bool,
+    ) -> Self {
+        let tabs = Self::visible_tabs(has_bp_tuning, enhancer_restart_needed);
+        cycle_slice(&tabs, self, delta)
+    }
+
+    /// Clamp an unavailable tab to [`Self::Menu`].
+    pub fn normalize_visible(self, has_bp_tuning: bool, enhancer_restart_needed: bool) -> Self {
+        if self == Self::Performance && !has_bp_tuning && !enhancer_restart_needed {
+            Self::Menu
+        } else {
+            self
+        }
+    }
+
     pub fn label(self) -> SharedString {
         t(match self {
             Self::Menu => "bigpicture.menu.title",
@@ -286,6 +316,31 @@ mod tests {
         assert_eq!(QuickTab::System.step(1), QuickTab::Menu);
         assert_eq!(QuickTab::Menu.step(-1), QuickTab::System);
         assert_eq!(QuickTab::System.step(-1), QuickTab::Controllers);
+        assert_eq!(
+            QuickTab::visible_tabs(false, false),
+            vec![
+                QuickTab::Menu,
+                QuickTab::Audio,
+                QuickTab::Controllers,
+                QuickTab::System
+            ]
+        );
+        assert_eq!(
+            QuickTab::Menu.step_visible(1, false, false),
+            QuickTab::Audio
+        );
+        assert_eq!(
+            QuickTab::Audio.step_visible(-1, false, false),
+            QuickTab::Menu
+        );
+        assert_eq!(
+            QuickTab::Performance.normalize_visible(false, false),
+            QuickTab::Menu
+        );
+        assert_eq!(
+            QuickTab::Performance.normalize_visible(false, true),
+            QuickTab::Performance
+        );
     }
 
     #[test]

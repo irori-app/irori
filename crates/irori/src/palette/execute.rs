@@ -48,15 +48,13 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::ImportCategories => irori_library::import_categories(window, cx),
         #[cfg(feature = "feature-emulators")]
         P::FindRoms => irori_emulators::open_rom_sources_dialog(window, cx),
-        P::SteamFriends => {
-            #[cfg(feature = "feature-discover")]
-            irori_discover::open_steam_friends_dialog(window, cx);
-        }
+        #[cfg(feature = "feature-discover")]
+        P::SteamFriends => irori_discover::open_steam_friends_dialog(window, cx),
         P::XboxOfflinePlay => irori_manage::open_offline_play_dialog(window, cx),
         P::WorkOffline(offline) => irori_ui::models::set_working_offline(offline, cx),
         P::ViewerMode(on) => irori_ui::models::set_viewer_mode(on, cx),
+        #[cfg(feature = "feature-discover")]
         P::XboxFriends => {
-            #[cfg(feature = "feature-discover")]
             irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx);
         }
         P::OpenStore(runner) => irori_manage::open_store_in_browser(runner, cx),

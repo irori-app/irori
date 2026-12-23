@@ -93,3 +93,52 @@ fn picker_backed_quick_rows_fall_back_to_inline_step_without_tuning_satellite() 
         &QuickRow::OfflineMode
     ));
 }
+
+#[gpui_kit::test]
+fn quick_access_skips_empty_performance_tab_without_tuning_satellite(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::AppContext as _;
+    use irori_ui::gamepad::GamepadInput;
+    use irori_ui_bigpicture::hooks::BpHost;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+    });
+
+    let drawer = cx.new(|_| QuickAccessDrawer::new(BpHost::noop()));
+    let (window, _) = cx
+        .update(|cx| {
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| gpui_kit::Empty)
+            })
+        })
+        .expect("test window opens");
+
+    // Stepping NextPage from Menu when `has_bp_tuning == false` must skip the
+    // empty Performance tab and land directly on Audio.
+    cx.update_window(window, |_, window, cx| {
+        drawer.update(cx, |d, cx| {
+            d.open_quick_access(QuickTab::Menu, cx);
+            d.handle_input(0, GamepadInput::NextPage, window, cx);
+            assert_eq!(
+                d.tab,
+                QuickTab::Audio,
+                "NextPage from Menu must skip empty Performance tab when feature-bp-tuning is disabled"
+            );
+            // Opening Performance directly without tuning must normalize to Menu.
+            d.open_quick_access(QuickTab::Performance, cx);
+            assert_eq!(
+                d.tab,
+                QuickTab::Menu,
+                "open_quick_access(Performance) must fall back to Menu when Performance has no supported rows"
+            );
+        });
+    })
+    .expect("drawer assertions");
+}

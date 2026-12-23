@@ -63,6 +63,7 @@ impl QuickAccessDrawer {
     }
     fn render_quick_tab_rail(
         &self,
+        snap: &BpHostSnapshot,
         kind: Option<irori_ui::gamepad::ControllerKind>,
         c: Colors,
         cx: &mut Context<Self>,
@@ -71,6 +72,7 @@ impl QuickAccessDrawer {
             glyph(GamepadInput::PrevPage, kind, c, cx),
             glyph(GamepadInput::NextPage, kind, c, cx),
         );
+        let visible_tabs = QuickTab::visible_tabs(snap.has_bp_tuning, snap.enhancer_restart_needed);
         bp_h_box(
             0.8,
             bp_tint(c.background, c, 0.44, 0.30),
@@ -81,7 +83,7 @@ impl QuickAccessDrawer {
         .p_1()
         .gap_1()
         .child(div().px_1().flex_shrink_0().child(prev_g))
-        .children(QuickTab::ALL.into_iter().map(|tab| {
+        .children(visible_tabs.into_iter().map(|tab| {
             let active = self.tab == tab;
             let has_warn = tab == QuickTab::System && irori_ui::backend(cx).unreadable_logins();
             h_flex()
@@ -149,7 +151,7 @@ impl QuickAccessDrawer {
         let rows = self.quick_rows(&snap, cx);
         let ix = ix.min(rows.len().saturating_sub(1));
         let running = irori_ui::backend(cx).running_games();
-        let tab_rail = self.render_quick_tab_rail(kind, c, cx);
+        let tab_rail = self.render_quick_tab_rail(&snap, kind, c, cx);
 
         let pinned_running = (self.tab != QuickTab::Menu)
             .then(|| running.first().cloned())

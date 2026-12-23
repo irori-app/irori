@@ -93,7 +93,7 @@ impl Palette {
         library: LibraryCommands<'_>,
         _sync: bool,
         stores: &[Runner],
-        friends: (bool, bool),
+        _friends: (bool, bool),
         targets: &mut Vec<PaletteTarget>,
     ) -> Vec<Entry> {
         use IconName as I;
@@ -188,21 +188,24 @@ impl Palette {
                 P::OpenStore(runner),
             );
         }
-        if friends.0 {
-            b.add(
-                "shell.palette.steam_friends",
-                "shell.palette.steam_friends_keywords",
-                I::Users,
-                P::SteamFriends,
-            );
-        }
-        if friends.1 {
-            b.add(
-                "shell.palette.xbox_friends",
-                "shell.palette.xbox_friends_keywords",
-                I::Users,
-                P::XboxFriends,
-            );
+        #[cfg(feature = "feature-discover")]
+        {
+            if _friends.0 {
+                b.add(
+                    "shell.palette.steam_friends",
+                    "shell.palette.steam_friends_keywords",
+                    I::Users,
+                    P::SteamFriends,
+                );
+            }
+            if _friends.1 {
+                b.add(
+                    "shell.palette.xbox_friends",
+                    "shell.palette.xbox_friends_keywords",
+                    I::Users,
+                    P::XboxFriends,
+                );
+            }
         }
         b.win(
             "shell.palette.getting_started",
