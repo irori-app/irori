@@ -20,6 +20,7 @@ dirs.workspace = true
 # The Year in review's shareable card; GPUI already builds resvg with these
 # features, so it adds nothing to the lockfile.
 resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+tokio.workspace = true
 
 [dev-dependencies]
 parking_lot.workspace = true

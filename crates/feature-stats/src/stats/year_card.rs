@@ -91,16 +91,22 @@ fn data_url(bytes: &[u8]) -> Option<String> {
     ))
 }
 
-fn read_images(input: &CardInput) -> (Option<String>, Vec<Option<String>>) {
-    let read = |p: &Option<PathBuf>| {
-        p.as_ref()
-            .and_then(|p| irori_ui::platform::fs_util::read_bytes_optional(p))
-            .and_then(|b| data_url(&b))
+/// Read backdrop and cover artwork files off the UI thread and encode them as
+/// inline `data:` URLs for [`render_png`].
+pub async fn load_images(input: &CardInput) -> (Option<String>, Vec<Option<String>>) {
+    let backdrop = match &input.backdrop {
+        Some(p) => tokio::fs::read(p).await.ok().and_then(|b| data_url(&b)),
+        None => None,
     };
-    (
-        read(&input.backdrop),
-        input.games.iter().map(|g| read(&g.cover)).collect(),
-    )
+    let mut covers = Vec::with_capacity(input.games.len());
+    for g in &input.games {
+        let cover = match &g.cover {
+            Some(p) => tokio::fs::read(p).await.ok().and_then(|b| data_url(&b)),
+            None => None,
+        };
+        covers.push(cover);
+    }
+    (backdrop, covers)
 }
 
 pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>]) -> String {
@@ -197,9 +203,13 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
     s
 }
 
-pub fn render_png(input: &CardInput, fonts: &[&[u8]]) -> Result<Vec<u8>> {
-    let (backdrop, covers) = read_images(input);
-    let text = svg(input, backdrop.as_deref(), &covers);
+pub fn render_png(
+    input: &CardInput,
+    backdrop: Option<&str>,
+    covers: &[Option<String>],
+    fonts: &[&[u8]],
+) -> Result<Vec<u8>> {
+    let text = svg(input, backdrop, covers);
     let mut options = usvg::Options {
         font_family: "Manrope".into(),
         ..Default::default()
@@ -284,7 +294,7 @@ mod tests {
     fn renders_a_png_of_the_card_size() {
         let fonts = irori_ui::theme::bundled_fonts();
         let font_refs: Vec<&[u8]> = fonts.iter().map(Vec::as_slice).collect();
-        let png = render_png(&input(), &font_refs).unwrap();
+        let png = render_png(&input(), None, &[None], &font_refs).unwrap();
         assert!(png.starts_with(b"\x89PNG"));
         let pixmap = tiny_skia::Pixmap::decode_png(&png).unwrap();
         assert_eq!((pixmap.width(), pixmap.height()), (WIDTH, HEIGHT));

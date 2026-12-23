@@ -58,9 +58,12 @@ pub(crate) fn resolve(setting: &str) -> Option<PathBuf> {
     Some(PathBuf::from(setting))
 }
 
+/// Maximum wallpaper colour palette file size read from disk.
+const MAX_PALETTE_BYTES: u64 = 1024 * 1024;
+
 /// The colours file's contents, if it can be read.
 pub(crate) fn read(file: &Path) -> Option<String> {
-    irori_platform::desktop_theme::read_text_file(file)
+    irori_platform::desktop_theme::read_wallpaper_palette(file, MAX_PALETTE_BYTES)
 }
 
 /// What a colours file holds: a theme for one mode or both.

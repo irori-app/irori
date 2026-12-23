@@ -2,13 +2,35 @@
 //! (user `appearance.toml`, COSMIC config, KDE Plasma `kdeglobals`/schemes,
 //! Omarchy palettes, and wallpaper colour files).
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-pub use crate::fs_util::BoundedRead;
+/// Result of reading a bounded desktop appearance file.
+#[derive(Debug)]
+pub enum BoundedRead {
+    Ok(String),
+    NotFound,
+    TooLarge,
+    Err(std::io::Error),
+}
+
+fn read_bounded_utf8(path: &Path, max_bytes: u64) -> BoundedRead {
+    match std::fs::metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return BoundedRead::NotFound,
+        Err(e) => return BoundedRead::Err(e),
+        Ok(meta) if meta.len() > max_bytes => return BoundedRead::TooLarge,
+        Ok(_) => {}
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => BoundedRead::Ok(text),
+        Err(e) if e.kind() == ErrorKind::NotFound => BoundedRead::NotFound,
+        Err(e) => BoundedRead::Err(e),
+    }
+}
 
 /// Read a bounded UTF-8 appearance configuration file.
 pub fn read_appearance_file(path: &Path, max_bytes: u64) -> BoundedRead {
-    crate::fs_util::read_string_bounded(path, max_bytes)
+    read_bounded_utf8(path, max_bytes)
 }
 
 /// Return the highest numeric `v<N>` schema directory under `roots[..]/<id>`.
@@ -44,9 +66,13 @@ pub fn read_first_in_dirs(dirs: &[PathBuf], rel: impl AsRef<Path>) -> Option<Str
         .find_map(|dir| std::fs::read_to_string(dir.join(rel)).ok())
 }
 
-/// Read a UTF-8 text file if readable.
-pub fn read_text_file(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path).ok()
+/// Read a bounded wallpaper colour palette file (`pywal`, `matugen`, `wallust`,
+/// etc.), returning `None` if missing, unreadable, or larger than `max_bytes`.
+pub fn read_wallpaper_palette(path: &Path, max_bytes: u64) -> Option<String> {
+    match read_bounded_utf8(path, max_bytes) {
+        BoundedRead::Ok(text) => Some(text),
+        BoundedRead::NotFound | BoundedRead::TooLarge | BoundedRead::Err(_) => None,
+    }
 }
 
 #[cfg(test)]
@@ -88,5 +114,29 @@ mod tests {
             read_first_in_dirs(&dirs, "kdeglobals").as_deref(),
             Some("first")
         );
+    }
+
+    #[test]
+    fn appearance_and_wallpaper_readers_enforce_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nope.toml");
+        assert!(matches!(
+            read_appearance_file(&missing, 64),
+            BoundedRead::NotFound
+        ));
+        assert!(read_wallpaper_palette(&missing, 64).is_none());
+
+        let file = dir.path().join("appearance.toml");
+        std::fs::write(&file, "accent = \"#112233\"").unwrap();
+        assert!(matches!(
+            read_appearance_file(&file, 64),
+            BoundedRead::Ok(ref s) if s.contains("#112233")
+        ));
+        assert!(matches!(
+            read_appearance_file(&file, 4),
+            BoundedRead::TooLarge
+        ));
+        assert!(read_wallpaper_palette(&file, 64).is_some());
+        assert!(read_wallpaper_palette(&file, 4).is_none());
     }
 }

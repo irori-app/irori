@@ -233,13 +233,11 @@ impl LutrisDialog {
             cx,
             |t, path, w, cx| {
                 (t.s.loading, t.s.error) = (true, None);
-                let (p, b) = (path.clone(), backend(cx));
+                let p = path.clone();
                 let task = irori_ui::run(cx, async move {
-                    let shown = p.display().to_string();
-                    let raw = b
-                        .spawn_blocking(move || irori_ui::platform::fs_util::read_to_string(&p))
-                        .await?
-                        .map_err(|e| anyhow::anyhow!("{shown}: {e}"))?;
+                    let raw = tokio::fs::read_to_string(&p)
+                        .await
+                        .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
                     Ok(Script::parse_all(&raw)?)
                 });
                 t.spawn_apply(task, w, cx, move |t, res, _, _| {

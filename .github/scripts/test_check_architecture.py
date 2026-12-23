@@ -258,6 +258,24 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("crates/feature-game/src/grouped.rs: introduces 1 direct", joined)
             self.assertNotIn("async_only.rs", joined)
 
+    def test_view_io_blocks_fs_util_and_platform_reexport_loopholes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui", "irori-ui")
+            _write_crate(root, "feature-game", "irori-game")
+            _write(
+                root / "crates/ui/src/lib.rs",
+                "pub use irori_platform as platform;\n",
+            )
+            _write(
+                root / "crates/feature-game/src/bypass.rs",
+                "pub fn f(p: &std::path::Path) { let _ = irori_ui::platform::fs_util::read_to_string(p); }\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui/src/lib.rs: introduces 1 direct", joined)
+            self.assertIn("crates/feature-game/src/bypass.rs: introduces 1 direct", joined)
+
     def test_view_io_ratchet_counts_code_after_test_module(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

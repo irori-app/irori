@@ -7,10 +7,9 @@ use std::process::Stdio;
 use anyhow::{Context as _, Result};
 use tokio::process::{Child, Command};
 
-/// Start an interactive helper process (such as `irori-sign-in`) with piped
-/// stdout/stderr, optional piped stdin, hidden Windows console, and
-/// `kill_on_drop(true)`.
-pub fn spawn_helper_process(program: &Path, args: &[OsString], pipe_stdin: bool) -> Result<Child> {
+/// Start the `irori-sign-in` helper process with piped stdout/stderr, optional
+/// piped stdin, hidden Windows console, and `kill_on_drop(true)`.
+pub fn spawn_sign_in_helper(program: &Path, args: &[OsString], pipe_stdin: bool) -> Result<Child> {
     let mut command = Command::new(program);
     irori_core::process::hide_console(command.as_std_mut());
     command
@@ -27,12 +26,15 @@ pub fn spawn_helper_process(program: &Path, args: &[OsString], pipe_stdin: bool)
         .with_context(|| format!("starting {}", program.display()))
 }
 
-/// Start a silent background utility (such as a short audio player) with all
-/// stdio redirected to null and `kill_on_drop(true)` for cancellation.
-pub fn spawn_silent_cancellable(program: &Path, args: &[OsString]) -> std::io::Result<Child> {
+/// Start an external short audio player (`aplay`, `paplay`, `pw-play`, `afplay`)
+/// with null stdio and `kill_on_drop(true)` for cancellable intro playback.
+pub fn spawn_audio_player(program: &Path, audio_path: &Path) -> std::io::Result<Child> {
     let mut cmd = Command::new(program);
     irori_core::process::hide_console(cmd.as_std_mut());
-    cmd.args(args)
+    if program.file_name().is_some_and(|name| name == "aplay") {
+        cmd.arg("-q");
+    }
+    cmd.arg(audio_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -1,7 +1,6 @@
 //! Platform audio playback helpers kept in `irori-ui` so `irori-ui-bigpicture`
 //! stays free of `unsafe` OS FFI code.
 
-#[cfg(windows)]
 use std::path::Path;
 
 /// Play a WAV file asynchronously through Win32 `PlaySoundW`.
@@ -31,4 +30,14 @@ pub fn stop_wav() {
     unsafe {
         PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
     }
+}
+
+/// Start an external short audio player (`aplay`, `paplay`, `pw-play`, `afplay`)
+/// for cancellable intro sound playback.
+#[cfg(not(windows))]
+pub fn spawn_audio_player(
+    program: &Path,
+    audio_path: &Path,
+) -> std::io::Result<tokio::process::Child> {
+    irori_platform::process_util::spawn_audio_player(program, audio_path)
 }

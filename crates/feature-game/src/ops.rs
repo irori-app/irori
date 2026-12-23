@@ -361,7 +361,7 @@ fn reveals_instead(path: &Path) -> bool {
 /// application bundle on macOS is shown in Finder rather than started.
 pub(crate) fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     let opened = if reveals_instead(&path) {
-        irori_ui::platform::process_util::reveal_in_finder(&path)
+        irori_ui::file_picker::reveal_in_finder(&path)
     } else {
         open::that_detached(&path)
     };

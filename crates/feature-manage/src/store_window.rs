@@ -7,7 +7,6 @@
 //! page opens in the browser.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
 
 use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
@@ -155,15 +154,10 @@ async fn show(
     mut pages: mpsc::UnboundedReceiver<String>,
     external: mpsc::UnboundedSender<String>,
 ) -> Result<()> {
-    let all_args: Vec<OsString> = helper
-        .args
-        .iter()
-        .map(OsString::from)
-        .chain(std::iter::once(OsString::from(STORE_FLAG)))
-        .chain(args.iter().map(OsString::from))
-        .collect();
-    let mut child =
-        irori_ui::platform::process_util::spawn_helper_process(&helper.program, &all_args, true)?;
+    let mut child = helper.spawn(
+        std::iter::once(STORE_FLAG).chain(args.iter().map(String::as_str)),
+        true,
+    )?;
     let mut stdin = child.stdin.take().context("no input to the store window")?;
     let mut out = BufReader::new(
         child

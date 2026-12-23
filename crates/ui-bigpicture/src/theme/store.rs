@@ -117,45 +117,50 @@ fn file_of(dir: &Path, id: &str) -> Option<PathBuf> {
 }
 
 /// Read a theme file of at most [`MAX_FILE_BYTES`].
-pub fn read_file(path: &Path) -> Result<Theme> {
-    use irori_ui::platform::fs_util::BoundedRead;
-    let text = match irori_ui::platform::fs_util::read_string_bounded(path, MAX_FILE_BYTES) {
-        BoundedRead::Ok(text) => text,
-        BoundedRead::TooLarge => return Err(ThemeError::TooLarge.into()),
-        BoundedRead::NotFound => {
-            return Err(std::io::Error::from(std::io::ErrorKind::NotFound))
-                .with_context(|| t("bigpicture.theme.error.read"));
-        }
-        BoundedRead::Err(e) => {
-            return Err(e).with_context(|| t("bigpicture.theme.error.read"));
-        }
-    };
+pub async fn read_file(path: &Path) -> Result<Theme> {
+    let size = tokio::fs::metadata(path)
+        .await
+        .with_context(|| t("bigpicture.theme.error.read"))?
+        .len();
+    if size > MAX_FILE_BYTES {
+        return Err(ThemeError::TooLarge.into());
+    }
+    let text = tokio::fs::read_to_string(path)
+        .await
+        .with_context(|| t("bigpicture.theme.error.read"))?;
     Ok(Theme::from_json(&text)?)
 }
 
 /// Every readable theme in `dir`, by name. A file that doesn't read is
 /// left out (and logged), so one broken file never hides the others.
-pub fn load(dir: &Path) -> Vec<UserTheme> {
-    let mut out: Vec<UserTheme> =
-        irori_ui::platform::fs_util::list_regular_files_with_suffix(dir, EXTENSION)
-            .into_iter()
-            .filter_map(|(name, path)| {
-                let id = name.strip_suffix(EXTENSION)?;
-                if !is_valid_id(id) || is_legacy_mine_id(id) {
-                    return None;
-                }
-                match read_file(&path) {
-                    Ok(theme) => Some(UserTheme {
-                        id: id.to_owned(),
-                        theme,
-                    }),
-                    Err(e) => {
-                        tracing::warn!("Big Picture theme {name}: {e:#}");
-                        None
-                    }
-                }
-            })
-            .collect();
+pub async fn load(dir: &Path) -> Vec<UserTheme> {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return Vec::new();
+    };
+    let mut out: Vec<UserTheme> = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Some(id) = name.strip_suffix(EXTENSION) else {
+            continue;
+        };
+        if !is_valid_id(id)
+            || is_legacy_mine_id(id)
+            || !entry.file_type().await.is_ok_and(|t| t.is_file())
+        {
+            continue;
+        }
+        match read_file(&entry.path()).await {
+            Ok(theme) => out.push(UserTheme {
+                id: id.to_owned(),
+                theme,
+            }),
+            Err(e) => {
+                tracing::warn!("Big Picture theme {name}: {e:#}");
+            }
+        }
+    }
     irori_core::util::sort_by(&mut out, |a, b| {
         a.theme
             .name
@@ -175,18 +180,22 @@ pub fn save(dir: &Path, id: &str, theme: &Theme) -> Result<()> {
 }
 
 /// Remove the user's theme `id`: its one file, nothing else.
-pub fn delete(dir: &Path, id: &str) -> Result<()> {
+pub async fn delete(dir: &Path, id: &str) -> Result<()> {
     let path = file_of(dir, id).context("invalid theme id")?;
-    irori_ui::platform::fs_util::remove_file_if_exists(&path)
-        .with_context(|| t("bigpicture.theme.error.delete"))
+    match tokio::fs::remove_file(&path).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(e).with_context(|| t("bigpicture.theme.error.delete"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Read the theme file at `path` and keep a copy among the user's themes,
 /// under a new id made from its name.
 #[cfg(test)]
-pub fn import(dir: &Path, path: &Path) -> Result<UserTheme> {
-    let theme = read_file(path)?;
-    let taken: Vec<String> = load(dir).into_iter().map(|u| u.id).collect();
+pub async fn import(dir: &Path, path: &Path) -> Result<UserTheme> {
+    let theme = read_file(path).await?;
+    let taken: Vec<String> = load(dir).await.into_iter().map(|u| u.id).collect();
     let id = new_id(&theme.name, taken.iter().map(String::as_str));
     save(dir, &id, &theme)?;
     Ok(UserTheme { id, theme })

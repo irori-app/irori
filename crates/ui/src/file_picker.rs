@@ -7,7 +7,7 @@
 //! - macOS and fallback backends: falls back cleanly to `prompt_for_paths`.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, PathPromptOptions, SharedString, Task};
 use irori_core::GameId;
@@ -63,4 +63,9 @@ pub fn pick_game_exe(
             Ok(Err(e)) => Err(e),
         }
     })
+}
+
+/// Reveal `path` in macOS Finder (`open -R`) without blocking the UI thread.
+pub fn reveal_in_finder(path: &Path) -> std::io::Result<()> {
+    irori_platform::process_util::reveal_in_finder(path)
 }

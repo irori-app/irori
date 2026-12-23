@@ -1,7 +1,6 @@
 //! In-app Nexus Mods companion window backed by `irori-sign-in --store`.
 
 use irori_services_mods::ModsServiceExt as _;
-use std::ffi::OsString;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -535,15 +534,10 @@ async fn run_helper(
     mut commands: mpsc::UnboundedReceiver<WindowCommand>,
     events: mpsc::UnboundedSender<HelperEvent>,
 ) -> Result<()> {
-    let all_args: Vec<OsString> = helper
-        .args
-        .iter()
-        .map(OsString::from)
-        .chain(std::iter::once(OsString::from(STORE_FLAG)))
-        .chain(args.iter().map(OsString::from))
-        .collect();
-    let mut child =
-        irori_ui::platform::process_util::spawn_helper_process(&helper.program, &all_args, true)?;
+    let mut child = helper.spawn(
+        std::iter::once(STORE_FLAG).chain(args.iter().map(String::as_str)),
+        true,
+    )?;
     let mut stdin = child
         .stdin
         .take()

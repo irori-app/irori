@@ -165,6 +165,11 @@ DISALLOWED_VIEW_IO_PATTERNS = (
     re.compile(r"\bstd::fs\b"),
     # `use std::{fs, io};`
     re.compile(r"\buse\s+std::\{[^}]*\bfs\b"),
+    # Prevent generic sync-FS wrapper modules or blanket platform re-exports from
+    # acting as an escape hatch for UI/feature crates.
+    re.compile(r"\bfs_util::"),
+    re.compile(r"\buse\s+[^;]*\bfs_util\b"),
+    re.compile(r"\bpub\s+use\s+irori_platform\b"),
     re.compile(r"\bCommand::new\b"),
     re.compile(r"\breqwest::"),
 )

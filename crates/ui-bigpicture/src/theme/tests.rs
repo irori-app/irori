@@ -258,8 +258,8 @@ fn ids_are_safe_file_names() {
     assert!(store::is_valid_id(&long), "{long}");
 }
 
-#[test]
-fn legacy_mine_themes_are_filtered_out_while_external_themes_remain() {
+#[tokio::test]
+async fn legacy_mine_themes_are_filtered_out_while_external_themes_remain() {
     for legacy in ["irori-mine", "irori-mine-2", "hearth-mine-10", "noir-mine"] {
         assert!(store::is_legacy_mine_id(legacy), "{legacy}");
         assert_eq!(
@@ -282,7 +282,7 @@ fn legacy_mine_themes_are_filtered_out_while_external_themes_remain() {
     external.name = "Custom External".into();
     store::save(dir.path(), "custom-external", &external).unwrap();
 
-    let loaded = store::load(dir.path());
+    let loaded = store::load(dir.path()).await;
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].id, "custom-external");
 }
@@ -310,11 +310,11 @@ fn theme_settings_never_point_outside_the_folder() {
     }
 }
 
-#[test]
-fn themes_save_load_import_export_and_delete() {
+#[tokio::test]
+async fn themes_save_load_import_export_and_delete() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("themes");
-    assert!(store::load(&dir).is_empty());
+    assert!(store::load(&dir).await.is_empty());
 
     let theme = Theme {
         name: "Moss".into(),
@@ -328,31 +328,31 @@ fn themes_save_load_import_export_and_delete() {
     let exported = store::export(&theme, &tmp.path().join("shared")).unwrap();
     assert!(exported.ends_with("shared.irori-theme.json"));
     assert_eq!(store::export_name(&theme), "moss.irori-theme.json");
-    let first = store::import(&dir, &exported).unwrap();
-    let second = store::import(&dir, &exported).unwrap();
+    let first = store::import(&dir, &exported).await.unwrap();
+    let second = store::import(&dir, &exported).await.unwrap();
     assert_eq!((first.id.as_str(), second.id.as_str()), ("moss", "moss-2"));
     assert_eq!(first.theme, theme);
 
     // A broken file and a stray file are skipped.
     std::fs::write(dir.join("broken.irori-theme.json"), "{").unwrap();
     std::fs::write(dir.join("notes.txt"), "hi").unwrap();
-    let loaded = store::load(&dir);
+    let loaded = store::load(&dir).await;
     assert_eq!(
         loaded.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(),
         ["moss", "moss-2"]
     );
 
-    store::delete(&dir, "moss").unwrap();
-    store::delete(&dir, "moss").unwrap();
-    assert!(store::delete(&dir, "../themes").is_err());
+    store::delete(&dir, "moss").await.unwrap();
+    store::delete(&dir, "moss").await.unwrap();
+    assert!(store::delete(&dir, "../themes").await.is_err());
     assert!(store::save(&dir, "../escape", &theme).is_err());
     assert!(!tmp.path().join("escape.irori-theme.json").exists());
-    assert_eq!(store::load(&dir).len(), 1);
+    assert_eq!(store::load(&dir).await.len(), 1);
 
     // A file over the size limit is refused before it is read.
     let big = tmp.path().join("big.irori-theme.json");
     std::fs::write(&big, vec![b' '; MAX_FILE_BYTES as usize + 1]).unwrap();
-    let error = store::import(&dir, &big).unwrap_err();
+    let error = store::import(&dir, &big).await.unwrap_err();
     assert_eq!(
         error.downcast_ref::<ThemeError>(),
         Some(&ThemeError::TooLarge)

@@ -58,12 +58,14 @@ pub(crate) enum PortableExeMatch {
 }
 
 /// Scan `games_dir` for the main game `.exe`, ignoring installers/redistributables/tools.
-pub(crate) fn detect_portable_executable(games_dir: &Path, title: &str) -> PortableExeMatch {
-    if !games_dir.is_dir() {
+pub(crate) async fn detect_portable_executable(games_dir: &Path, title: &str) -> PortableExeMatch {
+    if !tokio::fs::metadata(games_dir)
+        .await
+        .is_ok_and(|m| m.is_dir())
+    {
         return PortableExeMatch::None;
     }
-    let mut raw = Vec::new();
-    collect_portable_exes(games_dir, 0, &mut raw);
+    let raw = collect_portable_exes(games_dir).await;
     if raw.len() <= 1 {
         return raw
             .into_iter()
@@ -71,36 +73,34 @@ pub(crate) fn detect_portable_executable(games_dir: &Path, title: &str) -> Porta
             .map_or(PortableExeMatch::None, |(p, _)| PortableExeMatch::Found(p));
     }
     let wanted = squash(title);
-    let mut scored: Vec<_> = raw
-        .into_iter()
-        .map(|(path, depth)| {
-            let stem = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let name = squash(&stem);
-            let exact = !wanted.is_empty() && name == wanted;
-            let partial = !wanted.is_empty()
-                && !name.is_empty()
-                && (wanted.contains(&name) || name.contains(&wanted));
-            let is_tool = is_secondary_tool(&name, &wanted);
-            let is_64 = path.to_string_lossy().to_ascii_lowercase().contains("64");
-            let size_mb = irori_ui::platform::fs_util::file_len_or_zero(&path) / (1 << 20);
+    let mut scored = Vec::with_capacity(raw.len());
+    for (path, depth) in raw {
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let name = squash(&stem);
+        let exact = !wanted.is_empty() && name == wanted;
+        let partial = !wanted.is_empty()
+            && !name.is_empty()
+            && (wanted.contains(&name) || name.contains(&wanted));
+        let is_tool = is_secondary_tool(&name, &wanted);
+        let is_64 = path.to_string_lossy().to_ascii_lowercase().contains("64");
+        let size_mb = tokio::fs::metadata(&path).await.map_or(0, |m| m.len()) / (1 << 20);
+        scored.push((
+            path,
+            is_tool,
+            exact,
             (
-                path,
-                is_tool,
+                !is_tool,
                 exact,
-                (
-                    !is_tool,
-                    exact,
-                    partial,
-                    std::cmp::Reverse(depth),
-                    is_64,
-                    size_mb,
-                ),
-            )
-        })
-        .collect();
+                partial,
+                std::cmp::Reverse(depth),
+                is_64,
+                size_mb,
+            ),
+        ));
+    }
     irori_core::util::sort_by(&mut scored, |a, b| {
         b.3.cmp(&a.3).then_with(|| a.0.cmp(&b.0))
     });
@@ -122,16 +122,38 @@ pub(crate) fn detect_portable_executable(games_dir: &Path, title: &str) -> Porta
     PortableExeMatch::Ambiguous(pool.into_iter().map(|x| x.0).collect())
 }
 
-fn collect_portable_exes(dir: &Path, _depth: usize, out: &mut Vec<(PathBuf, usize)>) {
-    out.extend(
-        irori_ui::platform::fs_util::collect_files_recursive_filtered(
-            dir,
-            MAX_SCAN_DEPTH,
-            MAX_DIR_ENTRIES,
-            &is_ignored_dir,
-            &|lower| lower.ends_with(".exe") && !is_ignored_exe(lower),
-        ),
-    );
+async fn collect_portable_exes(root: &Path) -> Vec<(PathBuf, usize)> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > MAX_SCAN_DEPTH {
+            continue;
+        }
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        let mut seen = 0usize;
+        while seen < MAX_DIR_ENTRIES {
+            let Ok(Some(entry)) = entries.next_entry().await else {
+                break;
+            };
+            seen += 1;
+            let Ok(kind) = entry.file_type().await else {
+                continue;
+            };
+            if kind.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            let lower = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if kind.is_dir() && !is_ignored_dir(&lower) {
+                stack.push((path, depth + 1));
+            } else if kind.is_file() && lower.ends_with(".exe") && !is_ignored_exe(&lower) {
+                out.push((path, depth));
+            }
+        }
+    }
+    out
 }
 
 fn is_ignored_exe(lower_name: &str) -> bool {
@@ -355,9 +377,9 @@ impl SideloadDialog {
         (self.s.finding_prefix_exe, self.s.prefix_found_exe) = (true, None);
         cx.notify();
 
-        let scan =
-            backend(cx).spawn_blocking(move || detect_portable_executable(&games_dir, &title));
-        let task = irori_ui::run(cx, async move { Ok(scan.await?) });
+        let task = irori_ui::run(cx, async move {
+            Ok(detect_portable_executable(&games_dir, &title).await)
+        });
         cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await.unwrap_or(PortableExeMatch::None);
             let _ = this.update_in(cx, |this, w, cx| {

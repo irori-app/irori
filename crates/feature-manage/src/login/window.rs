@@ -5,7 +5,6 @@
 //! started in its sign-in mode; on Linux without the helper the dialog uses the
 //! browser.
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
@@ -144,14 +143,7 @@ pub(super) async fn sign_in_gamejolt(
 
 /// Run the window with `args` after the helper's own.
 async fn run(helper: Helper, args: &[&str], cancel: CancellationToken) -> Result<WindowOutcome> {
-    let all_args: Vec<OsString> = helper
-        .args
-        .iter()
-        .map(OsString::from)
-        .chain(args.iter().map(OsString::from))
-        .collect();
-    let mut child =
-        irori_ui::platform::process_util::spawn_helper_process(&helper.program, &all_args, false)?;
+    let mut child = helper.spawn(args.iter().copied(), false)?;
     let mut stdout = child
         .stdout
         .take()

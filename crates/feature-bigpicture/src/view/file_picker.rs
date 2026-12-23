@@ -147,20 +147,55 @@ impl FilePickerState {
 pub(crate) type DirEntryList = Vec<(String, PathBuf)>;
 
 /// Read visible subdirectories and optionally matching files in `dir`, sorted
-/// case-insensitively. Blocking.
-pub(crate) fn list_dir_entries(
+/// case-insensitively.
+pub(crate) async fn list_dir_entries(
     dir: &Path,
     extensions: Option<&[&str]>,
 ) -> Result<(DirEntryList, DirEntryList), String> {
-    let listed = irori_ui::platform::fs_util::list_visible_entries(dir, extensions)
+    let mut entries = tokio::fs::read_dir(dir)
+        .await
         .map_err(|e| format!("{}: {e}", dir.display()))?;
-    Ok((listed.dirs, listed.files))
+    let mut dirs: DirEntryList = Vec::new();
+    let mut files: DirEntryList = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(meta) = tokio::fs::metadata(&path).await else {
+            continue;
+        };
+        if meta.is_dir() {
+            dirs.push((name, path));
+        } else if let Some(exts) = extensions
+            && meta.is_file()
+        {
+            let lower = name.to_ascii_lowercase();
+            let matches = exts.iter().any(|ext| {
+                if ext.starts_with('.') {
+                    lower.ends_with(ext)
+                } else {
+                    path.extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+                }
+            });
+            if matches {
+                files.push((name, path));
+            }
+        }
+    }
+    dirs.sort_by_key(|(name, _)| name.to_ascii_lowercase());
+    files.sort_by_key(|(name, _)| name.to_ascii_lowercase());
+    Ok((dirs, files))
 }
 
-/// Read visible subdirectories of `dir`, sorted case-insensitively. Blocking.
+/// Read visible subdirectories of `dir`, sorted case-insensitively.
 #[cfg(test)]
-pub(crate) fn list_subdirs(dir: &Path) -> DirEntryList {
+pub(crate) async fn list_subdirs(dir: &Path) -> DirEntryList {
     list_dir_entries(dir, None)
+        .await
         .map(|(d, _)| d)
         .unwrap_or_default()
 }
@@ -248,14 +283,12 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let dir_clone = dir.clone();
         let task = irori_ui::run(cx, async move {
-            b.spawn_blocking(move || {
-                (
-                    list_dir_entries(&dir_clone, effective_exts),
-                    probe_configured.map(probe_drive_choices),
-                )
-            })
-            .await
-            .map_err(Into::into)
+            let entries = list_dir_entries(&dir_clone, effective_exts).await;
+            let drives = match probe_configured {
+                Some(paths) => Some(b.spawn_blocking(move || probe_drive_choices(paths)).await?),
+                None => None,
+            };
+            Ok((entries, drives))
         });
         let ui_task = cx.spawn(async move |this, cx| {
             let res = task.await;

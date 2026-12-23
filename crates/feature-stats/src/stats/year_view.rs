@@ -194,10 +194,12 @@ impl YearReviewView {
                 Some(path) => match cx.update(|_, cx| {
                     let b = b.clone();
                     irori_ui::run(cx, async move {
+                        let (backdrop, covers) = year_card::load_images(&input).await;
                         b.spawn_blocking(move || {
                             let fonts = irori_ui::theme::bundled_fonts();
                             let refs: Vec<&[u8]> = fonts.iter().map(Vec::as_slice).collect();
-                            let png = year_card::render_png(&input, &refs)?;
+                            let png =
+                                year_card::render_png(&input, backdrop.as_deref(), &covers, &refs)?;
                             irori_core::json_store::write_bytes(&path, &png)?;
                             anyhow::Ok(path)
                         })

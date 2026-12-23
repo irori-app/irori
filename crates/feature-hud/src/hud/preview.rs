@@ -72,7 +72,7 @@ async fn spawn_vkcube(
     conf_body: String,
     presets_body: String,
 ) -> Result<tokio::process::Child, String> {
-    irori_ui::platform::process_util::spawn_vkcube_preview(
+    irori_services_media_tuning::spawn_vkcube_preview(
         &vkcube_path,
         &conf_path,
         &presets_path,

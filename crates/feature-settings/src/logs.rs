@@ -126,19 +126,15 @@ impl LogsHubView {
         let install_sub = t("settings.logs.source.game_install");
 
         let task = irori_ui::run(cx, async move {
-            let list = spawn_blocking(move || {
-                scan_sources(
-                    &logs_dir,
-                    &app_log,
-                    &game_map,
-                    app_current_label,
-                    app_prev_label,
-                    install_sub,
-                )
-            })
-            .await
-            .unwrap_or_default();
-            Ok(list)
+            Ok(scan_sources(
+                &logs_dir,
+                &app_log,
+                &game_map,
+                app_current_label,
+                app_prev_label,
+                install_sub,
+            )
+            .await)
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(sources) = task.await else {
