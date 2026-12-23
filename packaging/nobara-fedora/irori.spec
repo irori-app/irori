@@ -100,10 +100,11 @@ export CARGO_NET_OFFLINE=true
 # so find-debuginfo can emit valid debuginfo packages cleanly.
 export CARGO_PROFILE_RELEASE_STRIP=false
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
-cargo build --offline --locked --release -p irori -p irori-sign-in -p irori-session
+cargo build --offline --locked --release -p irori -p irori-sign-in -p irori-session -p irori-ext-host
 
 %install
 install -Dm755 target/release/irori %{buildroot}%{_bindir}/irori
+install -Dm755 target/release/irori-ext-host %{buildroot}%{_bindir}/irori-ext-host
 install -Dm755 target/release/irori-sign-in %{buildroot}%{_bindir}/irori-sign-in
 install -Dm755 target/release/irori-session %{buildroot}%{_bindir}/irori-session
 install -Dm644 packaging/app.irori.Irori.desktop %{buildroot}%{_datadir}/applications/app.irori.Irori.desktop
@@ -127,6 +128,7 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metai
 %license LICENSE
 %doc README.md THIRD-PARTY-NOTICES.md
 %{_bindir}/irori
+%{_bindir}/irori-ext-host
 %{_datadir}/applications/app.irori.Irori.desktop
 %{_datadir}/icons/hicolor/scalable/apps/app.irori.Irori.svg
 %{_datadir}/icons/hicolor/symbolic/apps/app.irori.Irori-symbolic.svg

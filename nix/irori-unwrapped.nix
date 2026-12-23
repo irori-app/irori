@@ -199,6 +199,7 @@ rustPlatform.buildRustPackage {
 
   cargoBuildFlags = [
     "--package=irori"
+    "--package=irori-ext-host"
   ]
   ++ lib.optionals isLinux [ "--package=irori-session" ]
   ++ lib.optionals (withWebLogin && isLinux) [ "--package=irori-sign-in" ];

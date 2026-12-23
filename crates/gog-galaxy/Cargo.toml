@@ -1,22 +1,36 @@
 [package]
 name = "irori-gog-galaxy"
-description = "Hosts comet (GOG Galaxy communication service: achievements, stats, leaderboards) inside Irori"
+description = "Out-of-process GOG Galaxy communication service client and --galaxy-service comet host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["host"]
+host = [
+    "dep:comet",
+    "dep:reqwest",
+    "dep:tokio-util",
+    "dep:tracing-subscriber",
+    "tokio/net",
+    "tokio/io-std",
+]
+
 [dependencies]
 # comet is Apache-2.0 and not published; a small fork of a reviewed upstream
 # commit (46c91529a07ab4d4ab0397429dc07d4f2f66431a) lives in crates/comet
 # (excluded from `[workspace]` so upstream vendored code stays isolated).
-comet = { path = "../comet" }
+comet = { path = "../comet", optional = true }
+irori-helper-ipc.workspace = true
 anyhow.workspace = true
-tokio.workspace = true
-tokio-util.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, optional = true }
+serde.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true, optional = true }
 tracing.workspace = true
+tracing-subscriber = { workspace = true, optional = true }
 
 [lints]
 workspace = true

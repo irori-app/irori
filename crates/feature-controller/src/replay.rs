@@ -2,6 +2,7 @@
 //! Global defaults (`Settings -> Game defaults -> Replay`) and Per-Game
 //! settings (`Game Settings -> Clips`).
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod capture_storage;
 mod cards;
 mod hero;
@@ -20,7 +21,7 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
 use irori_core::settings::ReplaySettings;
-use irori_services::{Recorder, RecorderInfo, ShortcutState};
+use irori_services_media_tuning::{Recorder, RecorderInfo, ShortcutState};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 

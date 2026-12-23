@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, div,
 };
 use irori_core::settings::ReplaySettings;
-use irori_services::Recorder;
+use irori_services_media_tuning::Recorder;
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
@@ -283,7 +283,7 @@ impl ReplayPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
-        let mib = irori_services::replay::buffer_mib(settings);
+        let mib = irori_services_media_tuning::replay::buffer_mib(settings);
         let high_ram = settings.storage != "disk" && mib >= 1024;
         let def_folder = defaults.folder.clone();
         let (def_cursor, def_restart, def_journal) =

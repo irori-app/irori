@@ -13,6 +13,7 @@ use crate::Backend;
 
 mod executables;
 mod launch;
+mod launch_hooks;
 mod lifecycle;
 mod log;
 mod move_install;
@@ -20,6 +21,7 @@ mod prefix_tools;
 mod prepare;
 mod sandbox_spawn;
 mod saves;
+mod stream;
 #[cfg(test)]
 mod tests;
 mod watch_start;
@@ -31,9 +33,11 @@ pub use executables::{
     scan_game_executables,
 };
 use lifecycle::titles_in_prefix;
-pub(crate) use log::{append_log, write_log_header};
-pub(crate) use move_install::free_space;
+pub use log::append_log;
+pub(crate) use log::write_log_header;
+pub use move_install::free_space;
 pub use prepare::FirstLaunchOffer;
+pub use stream::StreamClient;
 #[cfg(windows)]
 pub(crate) use windows_elevate::run_windows_command_spec;
 
@@ -55,7 +59,7 @@ pub struct LaunchParams {
     /// Verbose Wine/Proton logging for this session only.
     pub verbose: bool,
     /// The streaming client the session is for (Sunshine's Moonlight).
-    pub stream: Option<crate::sunshine::StreamClient>,
+    pub stream: Option<StreamClient>,
     /// What Steam set when it started the game through its non-Steam
     /// shortcut, for its overlay (`iroriSteamOverlay`).
     pub steam: Option<crate::steam_overlay::SteamLaunch>,
@@ -330,7 +334,9 @@ impl Backend {
         mods: bool,
     ) -> anyhow::Error {
         if mods {
-            self.restore_mods(id, title).await;
+            for hook in self.extensions.launch_hooks() {
+                hook.restore_after_launch(self, id, title).await;
+            }
         }
         if let Err(e) = store.after_exit(&id.app_name, 0).await {
             tracing::warn!("after a cancelled launch of {id}: {e:#}");
@@ -420,7 +426,7 @@ impl Backend {
     /// twice. Writes the library file; call off the UI thread.
     pub fn set_playtime(&self, id: &GameId, seconds: Option<u64>) {
         // Sync sees the edit whole, as it sees a session.
-        let _playtime = self.sync.playtime_guard();
+        let _playtime = self.lock_playtime_guards();
         self.userdata.set_playtime(id, seconds);
     }
 
@@ -432,7 +438,7 @@ impl Backend {
     /// Writes the library and session files; call off the UI thread.
     pub fn carry_over_game(&self, from: &GameId, to: &GameId) -> Result<()> {
         // Sync sees the sessions and the playtime move together.
-        let _playtime = self.sync.playtime_guard();
+        let _playtime = self.lock_playtime_guards();
         crate::sessions::move_game(&from.key(), &to.key())?;
         self.userdata.carry_over(from, to);
         Ok(())
@@ -521,7 +527,7 @@ impl Backend {
         store.install_in_bottle(&id.app_name).await
     }
 
-    pub(crate) fn installed_game(&self, id: &GameId) -> Result<Arc<GameInfo>> {
+    pub fn installed_game(&self, id: &GameId) -> Result<Arc<GameInfo>> {
         let game = self
             .game(id)
             .with_context(|| format!("{} is not in the library", id.app_name))?;

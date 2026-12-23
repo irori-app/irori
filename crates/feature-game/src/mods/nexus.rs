@@ -1,6 +1,7 @@
 //! Nexus Mods: saving the user's API key and finding a mod's files from its
 //! page link. `nxm://` links are installed through [`super::link`].
 
+use irori_services_mods::ModsServiceExt as _;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -539,7 +540,7 @@ impl Render for NexusDialog {
         } else {
             Pill::neutral(t("game.mods.nexus_free"))
         };
-        let handler_row = irori_services::mods::can_handle_nxm_links().then(|| {
+        let handler_row = irori_services_mods::mods::can_handle_nxm_links().then(|| {
             let label = if self.handler_set {
                 t("game.mods.nexus_links_done")
             } else {

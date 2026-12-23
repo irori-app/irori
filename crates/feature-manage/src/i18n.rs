@@ -19,6 +19,7 @@ mod tests {
     use std::collections::{BTreeSet, HashMap};
     use std::path::Path;
 
+    use irori_engines::EngineManifest;
     use irori_ui::i18n::LANGUAGES;
     use regex::Regex;
 
@@ -37,6 +38,24 @@ mod tests {
 
     fn english() -> HashMap<String, String> {
         CATALOGS.decode("en").expect("en catalog")
+    }
+
+    fn emulator_option_keys() -> Vec<String> {
+        let mut keys = Vec::new();
+        for (_, json) in irori_engines::BUILT_IN {
+            let m = EngineManifest::parse(json).expect("built-in manifest");
+            for o in &m.options {
+                keys.push(format!("manage.engines.option.{}.label", o.id));
+                keys.push(format!("manage.engines.option.{}.help", o.id));
+                for c in &o.choices {
+                    let value = if c.is_empty() { "default" } else { c };
+                    keys.push(format!("manage.engines.option.{}.{value}", o.id));
+                }
+            }
+        }
+        keys.sort();
+        keys.dedup();
+        keys
     }
 
     #[test]
@@ -66,6 +85,9 @@ mod tests {
     }
 
     fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
+        if !dir.is_dir() {
+            return;
+        }
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
@@ -81,11 +103,19 @@ mod tests {
     fn keys_used_in_sources_exist() {
         let en = english();
         let re = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).unwrap();
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
-        sources(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut files,
-        );
+        for rel in [
+            "src",
+            "../feature-downloads/src",
+            "../feature-onboarding/src",
+            "../feature-mods/src",
+            "../feature-discover/src",
+            "../feature-emulators/src",
+            "../feature-wine/src",
+        ] {
+            sources(&manifest.join(rel), &mut files);
+        }
         let mut used = BTreeSet::new();
         for (file, text) in &files {
             for c in re.captures_iter(text) {
@@ -94,8 +124,21 @@ mod tests {
                 used.insert(key);
             }
         }
+        // Promoted shared UI modules (`manage_common`, `store_cards`, `format`)
+        // also reference `manage.` keys alongside `ui.` keys.
+        let mut ui_files = Vec::new();
+        sources(&manifest.join("../ui/src"), &mut ui_files);
+        for (file, text) in &ui_files {
+            for c in re.captures_iter(text) {
+                let key = c[1].to_string();
+                if key.starts_with("manage.") {
+                    assert!(en.contains_key(&key), "{file}: {key} is not in en.json");
+                    used.insert(key);
+                }
+            }
+        }
         // Emulator option texts are looked up by option id.
-        used.extend(crate::emulators::option_keys());
+        used.extend(emulator_option_keys());
         let unused: Vec<&String> = en.keys().filter(|k| !used.contains(*k)).collect();
         assert!(
             unused.is_empty(),

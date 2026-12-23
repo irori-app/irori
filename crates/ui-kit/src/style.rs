@@ -40,6 +40,51 @@ pub const TEXT_CONTRAST: f32 = 4.5;
 /// Minimum contrast of icons and other meaningful graphics (WCAG 1.4.11).
 pub const ICON_CONTRAST: f32 = 3.0;
 
+/// Snapshot of the most-used theme colors plus WCAG-checked semantic text inks.
+/// Replaces repeated 10-16 line `let theme = cx.theme(); ...` blocks in `render*`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UiColors {
+    pub fg: Hsla,
+    pub muted: Hsla,
+    pub bg: Hsla,
+    pub secondary: Hsla,
+    pub muted_bg: Hsla,
+    pub border: Hsla,
+    pub hairline: Hsla,
+    pub primary: Hsla,
+    pub info: Hsla,
+    pub success: Hsla,
+    pub warning: Hsla,
+    pub danger: Hsla,
+    pub warn_fg: Hsla,
+    pub success_fg: Hsla,
+    pub danger_fg: Hsla,
+}
+
+impl UiColors {
+    pub fn of(cx: &App) -> Self {
+        let t = cx.theme();
+        let surfaces = [t.background, t.secondary];
+        Self {
+            fg: t.foreground,
+            muted: t.muted_foreground,
+            bg: t.background,
+            secondary: t.secondary,
+            muted_bg: t.muted,
+            border: t.border,
+            hairline: crate::surface::hairline_color(cx),
+            primary: t.primary,
+            info: t.info,
+            success: t.success,
+            warning: t.warning,
+            danger: t.danger,
+            warn_fg: legible(t.warning, &surfaces, TEXT_CONTRAST, cx),
+            success_fg: legible(t.success, &surfaces, TEXT_CONTRAST, cx),
+            danger_fg: legible(t.danger, &surfaces, TEXT_CONTRAST, cx),
+        }
+    }
+}
+
 /// WCAG contrast ratio of two opaque colours, from 1 to 21.
 pub fn contrast(a: Hsla, b: Hsla) -> f32 {
     fn luminance(c: Hsla) -> f32 {

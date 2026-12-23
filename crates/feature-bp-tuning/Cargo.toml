@@ -1,0 +1,29 @@
+[package]
+name = "irori-bp-tuning"
+description = "Big Picture Performance Studio, MangoHud customizer, System Hub sheets, and modal picker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-services.workspace = true
+irori-services-media-tuning.workspace = true
+irori-ui.workspace = true
+irori-ui-bigpicture.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+tempfile = "3"
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+
+[lints]
+workspace = true

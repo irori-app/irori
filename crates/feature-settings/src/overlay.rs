@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 use irori_core::overlay_support::{Os, Support};
 use irori_core::settings::{OverlayChordAction, OverlayPrefs};
-use irori_services::ShortcutState;
+use irori_services_media_tuning::{MediaTuningServiceExt as _, ShortcutState};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, SectionCard, label_with_tooltip};
 use irori_ui::controller_ui::overlay_shortcuts::{

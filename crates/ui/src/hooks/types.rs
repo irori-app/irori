@@ -9,12 +9,17 @@ use gpui_kit::{AnyView, App, Window};
 use irori_core::{GameId, Runner};
 use irori_services::LaunchParams;
 
+use super::manage::{
+    CacheableTabHandle, DealsTabHandle, FriendsSourceKind, ModStoreTabHandle, OnAppDone,
+    OnScummvmDone,
+};
 use super::tuning::{
     ActivatableViewHandle, ButtonMapMode, ControllerTestHandle, FrameGenHandle, HudPanelHandle,
     HudPanelScope, OpenFpsCapCb, OptiscalerHandle, RenodxHandle, ReshadeHandle, VkBasaltHandle,
     WindowCallback,
 };
 use crate::BackendTask;
+use crate::store_ports::launchers::LauncherKind;
 
 /// What a Heroic import brought over, for the confirmation message.
 #[derive(Debug, Clone, Default)]
@@ -216,3 +221,16 @@ pub(super) type FrameGenPanelFn = Arc<
 pub(super) type VkBasaltPanelFn = Arc<dyn Fn(GameId, &mut Window, &mut App) -> VkBasaltHandle>;
 pub(super) type ActivatablePanelFn =
     Arc<dyn Fn(GameId, &mut Window, &mut App) -> ActivatableViewHandle>;
+pub(super) type DealsTabFn = Arc<dyn Fn(&mut Window, &mut App) -> DealsTabHandle>;
+pub(super) type CacheableTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
+pub(super) type ModStoreTabFn =
+    Arc<dyn Fn(Option<GameId>, &mut Window, &mut App) -> ModStoreTabHandle>;
+pub(super) type AppCallbackFn = Arc<dyn Fn(&mut App)>;
+pub(super) type FriendsDialogFn = Arc<dyn Fn(FriendsSourceKind, &mut Window, &mut App)>;
+pub(super) type ScummvmDialogFn =
+    Arc<dyn Fn(irori_extras::scummvm_import::ScummvmPlan, OnScummvmDone, &mut Window, &mut App)>;
+pub(super) type ScummvmToastFn = Arc<dyn Fn(OnAppDone, &mut Window, &mut App)>;
+pub(super) type RunnerAppFn = Arc<dyn Fn(Runner, &mut App)>;
+pub(super) type LauncherKindAppFn = Arc<dyn Fn(LauncherKind, &mut App)>;
+pub(super) type StaticStrAppFn = Arc<dyn Fn(&'static str, &mut App)>;
+pub(super) type RunnerWindowFn = Arc<dyn Fn(Runner, &mut Window, &mut App)>;

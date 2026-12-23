@@ -229,9 +229,10 @@ fn installed_windows_games_offer_reshade_and_renodx() {
                 .any(|(_, target)| matches!(target, PaletteTarget::Optiscaler(_))),
         )
     };
+    let expected_graphics = cfg!(feature = "feature-graphics-tuning");
     assert_eq!(
         offers(&game(true, irori_core::InstallPlatform::Windows)),
-        (true, true)
+        (expected_graphics, expected_graphics)
     );
     assert_eq!(
         offers(&game(true, irori_core::InstallPlatform::Linux)),
@@ -361,6 +362,56 @@ fn a_games_actions_follow_what_it_is_doing() {
     assert_eq!(
         level(&installed, &with_copies)[..4],
         ["play", "play", "install copy", "show"]
+    );
+}
+
+#[test]
+fn palette_commands_match_compiled_optional_features() {
+    let mut targets = Vec::new();
+    let library = LibraryCommands {
+        grouped: None,
+        grouped_by_mode: None,
+        grouped_by_genre: None,
+        grouped_by_category: None,
+        grouping: None,
+        categories: &[],
+        views: &[],
+        layout: LibraryLayout::Grid,
+        install: None,
+        favourites: None,
+        hidden: None,
+        hidden_pin: None,
+    };
+    let items = Palette::items(None, None, library, true, &[], (true, true), &mut targets);
+    let has_emulators = items.iter().any(|entry| {
+        let label = entry.label.as_ref();
+        label == t("shell.palette.find_roms").as_ref()
+            || label == t("shell.palette.set_up_emulation").as_ref()
+            || label == t("shell.palette.add_emulator").as_ref()
+    });
+    assert_eq!(
+        has_emulators,
+        cfg!(feature = "feature-emulators"),
+        "emulator palette commands must only be listed when feature-emulators is enabled"
+    );
+    let has_backups = items.iter().any(|entry| {
+        let label = entry.label.as_ref();
+        label == t("shell.palette.back_up").as_ref() || label == t("shell.palette.sync").as_ref()
+    });
+    assert_eq!(
+        has_backups,
+        cfg!(feature = "services-backups"),
+        "backup/sync palette commands must only be listed when services-backups is enabled"
+    );
+    let has_friends = items.iter().any(|entry| {
+        let label = entry.label.as_ref();
+        label == t("shell.palette.steam_friends").as_ref()
+            || label == t("shell.palette.xbox_friends").as_ref()
+    });
+    assert_eq!(
+        has_friends,
+        cfg!(feature = "feature-discover"),
+        "friends palette commands must only be listed when feature-discover is enabled"
     );
 }
 
@@ -1131,9 +1182,17 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
         s.ui.font_size = irori_core::settings::UiPrefs::default().font_size;
     });
     cx.update(|cx| {
+        irori_bigpicture::enable_test_mode();
         irori_library::init(cx);
         irori_game::init(cx);
         irori_manage::init(cx);
+        irori_downloads::init(cx);
+        irori_onboarding::init(cx);
+        irori_bp_overlay::quick_access::install_hooks(cx);
+        #[cfg(feature = "feature-bp-tuning")]
+        irori_bp_tuning::init(cx);
+        #[cfg(feature = "feature-bp-store")]
+        irori_bp_store::init(cx);
         irori_bigpicture::init(cx);
         crate::actions::bind_keys(cx);
     });

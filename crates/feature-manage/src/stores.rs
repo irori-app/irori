@@ -4,6 +4,8 @@
 //! claim, regional deals, global search), News (unified My games feed), and
 //! Recomp (native PC ports and recompilations).
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
@@ -15,16 +17,13 @@ use gpui_kit::{
 };
 use irori_core::{GameId, Runner};
 use irori_ui::components::Pill;
+use irori_ui::hooks::{CacheableTabHandle, DealsTabHandle, ModStoreTabHandle};
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::theme::UiColors;
 
 use crate::accounts::AccountsView;
 use crate::common::{segmented_pill, segmented_track};
-use crate::deals::DealsSection;
-use crate::mod_store::ModStoreSection;
-use crate::news::NewsSection;
-use crate::recomps::RecompsSection;
 
 /// A store's website.
 pub(crate) struct StoreSite {
@@ -98,22 +97,22 @@ pub fn open_store_in_browser(runner: Runner, cx: &mut gpui_kit::App) {
 
 /// Whether the user wants deals on the Stores page (`iroriDeals`).
 fn deals_shown(cx: &gpui_kit::App) -> bool {
-    models(cx).settings.read(cx).app.deals
+    models(cx).settings.read(cx).app.deals && irori_ui::hooks::has_discover(cx)
 }
 
 /// Whether the user wants news on the Stores page (`iroriNews`).
 fn news_shown(cx: &gpui_kit::App) -> bool {
-    models(cx).settings.read(cx).app.news
+    models(cx).settings.read(cx).app.news && irori_ui::hooks::has_discover(cx)
 }
 
 /// Whether the user wants the Recomp tab on the Stores page (`iroriRecomps`).
 fn recomps_shown(cx: &gpui_kit::App) -> bool {
-    models(cx).settings.read(cx).app.recomps
+    models(cx).settings.read(cx).app.recomps && irori_ui::hooks::has_recomps(cx)
 }
 
 /// Whether the user wants the PC Mod Store tab on the Stores page (`iroriModStore`).
 fn mod_store_shown(cx: &gpui_kit::App) -> bool {
-    models(cx).settings.read(cx).app.mod_store
+    models(cx).settings.read(cx).app.mod_store && irori_ui::hooks::has_mod_store(cx)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,7 +243,7 @@ pub fn request_store_runner(runner: Runner, cx: &mut gpui_kit::App) {
 
 /// Open `Stores > Stores` pre-selected on a PC launcher (`Battle.net`, `EA app`,
 /// `Ubisoft Connect`, or `Rockstar Games`).
-pub(crate) fn request_store_launcher(
+pub fn request_store_launcher(
     launcher: irori_ui::store_ports::launchers::LauncherKind,
     cx: &mut gpui_kit::App,
 ) {
@@ -258,7 +257,7 @@ pub(crate) fn request_store_launcher(
 }
 
 /// Open `Stores > Stores` pre-selected on the Windows Xbox app / Microsoft Store source.
-pub(crate) fn request_store_xbox_app(cx: &mut gpui_kit::App) {
+pub fn request_store_xbox_app(cx: &mut gpui_kit::App) {
     post_tab_request(
         StoresTabRequest {
             xbox_app: true,
@@ -302,15 +301,15 @@ pub struct StoresView {
     accounts: Entity<AccountsView>,
     /// Built lazily when the user opens the Deals tab while `iroriDeals` is on,
     /// so nothing is allocated or fetched until the user visits Deals.
-    deals: Option<Entity<DealsSection>>,
+    deals: Option<DealsTabHandle>,
     /// Built lazily when the user opens the News tab while `iroriNews` is on.
-    news: Option<Entity<NewsSection>>,
+    news: Option<CacheableTabHandle>,
     /// Built lazily only when the user clicks the Recomp tab while
     /// `iroriRecomps` is on, keeping startup and other tabs zero-network.
-    recomps: Option<Entity<RecompsSection>>,
+    recomps: Option<CacheableTabHandle>,
     /// Built lazily only when the user opens `Stores > Mods` while
     /// `iroriModStore` is on.
-    mod_store: Option<Entity<ModStoreSection>>,
+    mod_store: Option<ModStoreTabHandle>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -403,33 +402,38 @@ impl StoresView {
             }
             StoresTab::Deals => {
                 if self.deals.is_none() {
-                    self.deals = Some(cx.new(|cx| DealsSection::embedded(window, cx)));
+                    self.deals = irori_ui::hooks::deals_tab(window, cx);
                 }
                 if req.deals_wishlist
                     && let Some(deals) = &self.deals
                 {
-                    deals.update(cx, |d, cx| d.open_wishlist(window, cx));
+                    (deals.open_wishlist)(window, cx);
                 }
             }
             StoresTab::News => {
                 if self.news.is_none() {
-                    self.news = Some(cx.new(|cx| NewsSection::embedded(window, cx)));
+                    self.news = irori_ui::hooks::news_tab(window, cx);
                 }
             }
             StoresTab::Recomp => {
                 if self.recomps.is_none() {
-                    self.recomps = Some(cx.new(|cx| RecompsSection::new(window, cx)));
+                    self.recomps = irori_ui::hooks::recomps_tab(window, cx);
                 }
             }
             StoresTab::Mods => {
                 if let Some(existing) = &self.mod_store {
                     if let Some(gid) = req.game {
-                        existing.update(cx, |m, cx| m.select_game(gid, window, cx));
+                        (existing.select_game)(gid, window, cx);
                     }
-                } else {
-                    let mods = cx.new(|cx| ModStoreSection::new(req.game, window, cx));
-                    self._subscriptions
-                        .push(cx.observe(&mods, |_, _, cx| cx.notify()));
+                } else if let Some(mods) = irori_ui::hooks::mod_store_tab(req.game, window, cx) {
+                    let this = cx.entity().downgrade();
+                    let sub = (mods.observe)(
+                        Rc::new(move |cx| {
+                            drop(this.update(cx, |_, cx| cx.notify()));
+                        }),
+                        cx,
+                    );
+                    self._subscriptions.push(sub);
                     self.mod_store = Some(mods);
                 }
             }
@@ -445,16 +449,15 @@ impl StoresView {
             StoresTab::Stores => {}
             StoresTab::Deals => {
                 if let Some(deals) = self.deals.take() {
-                    deals.update(cx, |d, cx| d.clear_image_cache(window, cx));
+                    (deals.clear_image_cache)(window, cx);
                     drop(deals);
                 }
-                crate::deals::clear_deals_cache(cx);
-                irori_extras::anticheat::clear_cache();
+                irori_ui::hooks::clear_deals_cache(cx);
                 irori_core::util::release_freed_memory();
             }
             StoresTab::News => {
                 if let Some(news) = self.news.take() {
-                    news.update(cx, |n, cx| n.clear_image_cache(window, cx));
+                    (news.clear_image_cache)(window, cx);
                     drop(news);
                 }
                 irori_ui::rich_text::clear_caches();
@@ -463,17 +466,17 @@ impl StoresView {
             }
             StoresTab::Recomp => {
                 if let Some(recomps) = self.recomps.take() {
-                    recomps.update(cx, |r, cx| r.clear_image_cache(window, cx));
+                    (recomps.clear_image_cache)(window, cx);
                     drop(recomps);
                 }
-                if let Some(store) = crate::recomps::recomp_store(cx) {
+                if let Some(store) = irori_ui::store_ports::recomp_port(cx) {
                     store.clear_catalog_cache();
                 }
                 irori_core::util::release_freed_memory();
             }
             StoresTab::Mods => {
                 if let Some(mods) = self.mod_store.take() {
-                    mods.update(cx, |m, cx| m.clear_image_cache(window, cx));
+                    (mods.clear_image_cache)(window, cx);
                     drop(mods);
                 }
                 irori_ui::rich_text::clear_caches();
@@ -527,7 +530,7 @@ impl StoresView {
         }
         if !recomps_shown(cx) {
             self.recomps = None;
-            if let Some(store) = crate::recomps::recomp_store(cx) {
+            if let Some(store) = irori_ui::store_ports::recomp_port(cx) {
                 store.clear_catalog_cache();
             }
             if self.tab == StoresTab::Recomp {
@@ -570,19 +573,19 @@ impl Render for StoresView {
             StoresTab::Stores => self.accounts.clone().into_any_element(),
             StoresTab::Deals => self.deals.as_ref().map_or_else(
                 || div().into_any_element(),
-                |e| e.clone().into_any_element(),
+                |e| e.view.clone().into_any_element(),
             ),
             StoresTab::News => self.news.as_ref().map_or_else(
                 || div().into_any_element(),
-                |e| e.clone().into_any_element(),
+                |e| e.view.clone().into_any_element(),
             ),
             StoresTab::Recomp => self.recomps.as_ref().map_or_else(
                 || div().into_any_element(),
-                |e| e.clone().into_any_element(),
+                |e| e.view.clone().into_any_element(),
             ),
             StoresTab::Mods => self.mod_store.as_ref().map_or_else(
                 || div().into_any_element(),
-                |e| e.clone().into_any_element(),
+                |e| e.view.clone().into_any_element(),
             ),
         };
 
@@ -635,19 +638,19 @@ impl Render for StoresView {
         } else if self.tab == StoresTab::Deals
             && let Some(deals) = &self.deals
         {
-            actions.extend(deals.read(cx).render_hub_actions(window, cx));
+            actions.extend((deals.render_hub_actions)(window, cx));
         } else if self.tab == StoresTab::News
             && let Some(news) = &self.news
         {
-            actions.extend(NewsSection::render_hub_subtabs(news, cx));
+            actions.extend((news.render_hub_actions)(window, cx));
         } else if self.tab == StoresTab::Recomp
             && let Some(recomps) = &self.recomps
         {
-            actions.extend(RecompsSection::render_hub_actions(recomps, cx));
+            actions.extend((recomps.render_hub_actions)(window, cx));
         } else if self.tab == StoresTab::Mods
             && let Some(mods) = &self.mod_store
         {
-            actions.extend(ModStoreSection::render_hub_actions(mods, cx));
+            actions.extend((mods.render_hub_actions)(window, cx));
         }
 
         let current_tab = self.tab;

@@ -24,8 +24,151 @@ use irori_ui::models;
 
 use super::tile::CoverSlot;
 use super::{BigPictureView, LibraryFocus, Overlay, Tab};
-use crate::gamepad;
 use crate::model::{GameAction, MenuItem, PageRow, RowKind, Sort, StatusFilter};
+use irori_bp_overlay::quick_access::{self, QuickRow};
+use irori_ui::gamepad;
+use irori_ui_bigpicture::hooks::SystemSheet;
+use irori_ui_bigpicture::types::{PerfRow, PerfSnapshot, PickerKind};
+
+impl BigPictureView {
+    pub(super) fn qa(&self) -> Entity<quick_access::QuickAccessDrawer> {
+        quick_access::entity(self.quick_access.as_deref().expect("quick_access mounted"))
+            .expect("QuickAccessDrawer entity")
+    }
+
+    pub(super) fn tuning_view(&self) -> Entity<irori_bp_tuning::BpTuningView> {
+        irori_bp_tuning::entity(self.tuning.as_deref().expect("tuning mounted"))
+            .expect("BpTuningView entity")
+    }
+
+    pub(super) fn store_view(&self) -> Entity<irori_bp_store::BpStoreView> {
+        irori_bp_store::entity(self.store.as_deref().expect("store mounted"))
+            .expect("BpStoreView entity")
+    }
+
+    pub(super) fn quick_rows(&self, cx: &gpui_kit::App) -> Vec<QuickRow> {
+        let _g = self.enter_bridge_read(cx);
+        self.qa().read(cx).rows_now(cx)
+    }
+
+    pub(super) fn perf_snapshot(&self, cx: &gpui_kit::App) -> PerfSnapshot {
+        self.tuning_view().read(cx).perf_snapshot(cx)
+    }
+
+    pub(super) fn perf_studio_rows(&self, cx: &gpui_kit::App) -> Vec<PerfRow> {
+        self.tuning_view().read(cx).perf_studio_rows(cx)
+    }
+
+    pub(super) fn perf_studio_apply_row(
+        &mut self,
+        row: PerfRow,
+        step: isize,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.with_bridge(None, cx, |this, _, cx| {
+            this.tuning_view()
+                .update(cx, |t, cx| t.perf_studio_apply_row(row, step, cx));
+        });
+    }
+
+    pub(super) fn open_display_sheet(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        self.open_system_sheet(SystemSheet::Display, cx);
+    }
+
+    pub(super) fn open_wifi_sheet(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        self.open_system_sheet(SystemSheet::Wifi, cx);
+    }
+
+    pub(super) fn open_bluetooth_sheet(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        self.open_system_sheet(SystemSheet::Bluetooth, cx);
+    }
+
+    pub(super) fn activate_quick_row(
+        &mut self,
+        row: QuickRow,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.with_bridge(Some(window), cx, |this, w, cx| {
+            if let Some(w) = w.as_deref_mut() {
+                this.qa().update(cx, |qa, cx| qa.activate_row(row, w, cx));
+            }
+        });
+    }
+
+    pub(super) fn change_quick_row(
+        &mut self,
+        row: QuickRow,
+        step: isize,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.with_bridge(Some(window), cx, |this, w, cx| {
+            if let Some(w) = w.as_deref_mut() {
+                this.qa()
+                    .update(cx, |qa, cx| qa.change_row(row, step, w, cx));
+            }
+        });
+    }
+
+    pub(super) fn apply_picker_selection(
+        &mut self,
+        kind: PickerKind,
+        ix: usize,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.with_bridge(Some(window), cx, |this, w, cx| {
+            if let Some(w) = w.as_deref_mut() {
+                this.tuning_view()
+                    .update(cx, |t, cx| t.apply_picker_selection(kind, ix, w, cx));
+            }
+        });
+    }
+
+    pub(super) fn options_perf_rows(
+        &self,
+        tab: super::OptionsTab,
+        game: &GameInfo,
+        cx: &gpui_kit::App,
+    ) -> Vec<PerfRow> {
+        self.tuning_view().read(cx).options_perf_rows(tab, game, cx)
+    }
+
+    pub(super) fn perf_row_meta(
+        &self,
+        row: &PerfRow,
+        snap: &PerfSnapshot,
+        cx: &gpui_kit::App,
+    ) -> (
+        gpui_kit::SharedString,
+        irori_ui_bigpicture::types::RowControl,
+    ) {
+        self.tuning_view().read(cx).perf_row_meta(row, snap)
+    }
+
+    pub(super) fn set_unified_fps_limit(
+        &mut self,
+        cap: Option<u32>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.with_bridge(None, cx, |this, _, cx| {
+            this.tuning_view()
+                .update(cx, |t, cx| t.set_unified_fps_limit(cap, cx));
+        });
+    }
+
+    pub(super) fn set_unified_fps_limit_method(
+        &mut self,
+        method: irori_core::FpsLimitMethod,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.with_bridge(None, cx, |this, _, cx| {
+            this.tuning_view()
+                .update(cx, |t, cx| t.set_unified_fps_limit_method(method, cx));
+        });
+    }
+}
 
 struct FakeStore {
     runner: Runner,
@@ -261,8 +404,12 @@ fn open_with_backend(
     // This integration test receives events from the real Tokio backend.
     cx.executor().allow_parking();
     cx.update(|cx| {
+        irori_ui_bigpicture::enable_test_mode();
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
+        irori_bp_overlay::quick_access::install_hooks(cx);
+        irori_bp_tuning::init(cx);
+        irori_bp_store::init(cx);
         crate::register_catalogs();
         crate::bind_keys(cx);
     });
@@ -890,7 +1037,9 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         view.read(cx)
             .quick_rows(cx)
             .iter()
-            .position(|r| *r == crate::quick_access::QuickRow::Menu(crate::model::MenuItem::Themes))
+            .position(|r| {
+                *r == irori_bp_overlay::quick_access::QuickRow::Menu(crate::model::MenuItem::Themes)
+            })
             .unwrap()
     });
     for _ in 0..themes_ix {
@@ -1065,7 +1214,10 @@ fn power_actions_ask_first_and_wait_for_the_backend(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(handle, "m");
     wait_for(cx, |cx| !view.read(cx).power.is_empty());
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
-    assert_eq!(rows.last(), Some(&crate::quick_access::QuickRow::OpenPower));
+    assert_eq!(
+        rows.last(),
+        Some(&irori_bp_overlay::quick_access::QuickRow::OpenPower)
+    );
     for _ in 0..rows.len() {
         cx.dispatch_action(handle, gamepad::Down);
     }
@@ -1131,7 +1283,7 @@ fn sound_output_entry_names_the_output_and_explains_what_it_cant_do(cx: &mut Tes
         view.read(cx)
             .quick_rows(cx)
             .iter()
-            .position(|r| *r == crate::quick_access::QuickRow::AudioOutput)
+            .position(|r| *r == irori_bp_overlay::quick_access::QuickRow::AudioOutput)
             .unwrap()
     });
     for _ in 0..ix {
@@ -1165,9 +1317,15 @@ fn sound_output_entry_names_the_output_and_explains_what_it_cant_do(cx: &mut Tes
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
         assert_eq!(
-            view.read(cx).picker.as_ref().unwrap().kind,
-            super::picker::PickerKind::QuickChoice {
-                row: super::picker::QuickChoiceRow::AudioOutput,
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .unwrap()
+                .kind,
+            irori_ui_bigpicture::types::PickerKind::QuickChoice {
+                row: irori_ui_bigpicture::types::QuickChoiceRow::AudioOutput,
             }
         );
     });
@@ -1327,8 +1485,12 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("empty backend starts");
     backend.set_power_system(Arc::new(FakePower::default()));
     cx.update(|cx| {
+        irori_ui_bigpicture::enable_test_mode();
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
+        irori_bp_overlay::quick_access::install_hooks(cx);
+        irori_bp_tuning::init(cx);
+        irori_bp_store::init(cx);
         crate::register_catalogs();
         crate::bind_keys(cx);
     });
@@ -1367,7 +1529,8 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
     use irori_core::settings::{ThemePreference, UiPrefs};
-    use irori_services::{GameAchievements, GameNewsResult, NewsKind, SteamNewsItem, Unlock};
+    use irori_services::{GameAchievements, Unlock};
+    use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
 
     let (handle, view) = open(cx);
     let draw = |cx: &mut TestAppContext| {
@@ -1493,11 +1656,11 @@ fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn controller_search_opens_virtual_keyboard_and_filters_live(cx: &mut TestAppContext) {
-    use crate::gamepad::GamepadInput;
+    use irori_ui::gamepad::GamepadInput;
     let (handle, view) = open(cx);
     let pad = |input: GamepadInput, cx: &mut TestAppContext| {
         cx.update_window(handle, |_, window, cx| {
-            gamepad::route_in_window(input, window, cx);
+            irori_bp_overlay::gamepad::route_in_window(input, window, cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -1698,7 +1861,10 @@ fn unified_four_tab_sidebar_navigates_with_controller(cx: &mut TestAppContext) {
     cx.read(|cx| {
         let v = view.read(cx);
         assert_eq!(v.overlay, Some(Overlay::Menu { ix: 0 }));
-        assert_eq!(v.quick_tab, crate::quick_access::QuickTab::Menu);
+        assert_eq!(
+            v.quick_tab(cx),
+            irori_bp_overlay::quick_access::QuickTab::Menu
+        );
     });
     draw(cx);
     // Navigate down from Home -> Library and confirm.
@@ -1715,36 +1881,39 @@ fn unified_four_tab_sidebar_navigates_with_controller(cx: &mut TestAppContext) {
     cx.read(|cx| {
         let v = view.read(cx);
         assert_eq!(v.overlay, Some(Overlay::Menu { ix: 0 }));
-        assert_eq!(v.quick_tab, crate::quick_access::QuickTab::Menu);
+        assert_eq!(
+            v.quick_tab(cx),
+            irori_bp_overlay::quick_access::QuickTab::Menu
+        );
     });
     for expected in [
-        crate::quick_access::QuickTab::Performance,
-        crate::quick_access::QuickTab::Audio,
-        crate::quick_access::QuickTab::Controllers,
-        crate::quick_access::QuickTab::System,
-        crate::quick_access::QuickTab::Menu,
+        irori_bp_overlay::quick_access::QuickTab::Performance,
+        irori_bp_overlay::quick_access::QuickTab::Audio,
+        irori_bp_overlay::quick_access::QuickTab::Controllers,
+        irori_bp_overlay::quick_access::QuickTab::System,
+        irori_bp_overlay::quick_access::QuickTab::Menu,
     ] {
         cx.dispatch_action(handle, gamepad::NextPage);
         cx.read(|cx| {
-            assert_eq!(view.read(cx).quick_tab, expected);
-            if expected == crate::quick_access::QuickTab::Controllers {
+            assert_eq!(view.read(cx).quick_tab(cx), expected);
+            if expected == irori_bp_overlay::quick_access::QuickTab::Controllers {
                 let rows = view.read(cx).quick_rows(cx);
-                assert!(rows.contains(&crate::quick_access::QuickRow::GlyphStyle));
-                assert!(rows.contains(&crate::quick_access::QuickRow::ConfirmButton));
-                assert!(rows.contains(&crate::quick_access::QuickRow::HidePointer));
-                assert!(rows.contains(&crate::quick_access::QuickRow::GameRemapEnabled));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::GlyphStyle));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::ConfirmButton));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::HidePointer));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::GameRemapEnabled));
                 assert!(
                     !rows
                         .iter()
-                        .any(|r| matches!(r, crate::quick_access::QuickRow::Menu(_)))
+                        .any(|r| matches!(r, irori_bp_overlay::quick_access::QuickRow::Menu(_)))
                 );
             }
-            if expected == crate::quick_access::QuickTab::System {
+            if expected == irori_bp_overlay::quick_access::QuickTab::System {
                 let rows = view.read(cx).quick_rows(cx);
-                assert!(rows.contains(&crate::quick_access::QuickRow::OpenWifi));
-                assert!(rows.contains(&crate::quick_access::QuickRow::OpenBluetooth));
-                assert!(rows.contains(&crate::quick_access::QuickRow::OpenDisplay));
-                assert!(rows.contains(&crate::quick_access::QuickRow::OfflineMode));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::OpenWifi));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::OpenBluetooth));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::OpenDisplay));
+                assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::OfflineMode));
             }
         });
         draw(cx);
@@ -1754,15 +1923,15 @@ fn unified_four_tab_sidebar_navigates_with_controller(cx: &mut TestAppContext) {
     cx.dispatch_action(handle, gamepad::PrevPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).quick_tab,
-            crate::quick_access::QuickTab::System
+            view.read(cx).quick_tab(cx),
+            irori_bp_overlay::quick_access::QuickTab::System
         );
     });
     let offline_ix = cx.read(|cx| {
         view.read(cx)
             .quick_rows(cx)
             .iter()
-            .position(|r| *r == crate::quick_access::QuickRow::OfflineMode)
+            .position(|r| *r == irori_bp_overlay::quick_access::QuickRow::OfflineMode)
             .unwrap()
     });
     for _ in 0..offline_ix {
@@ -1896,13 +2065,13 @@ fn performance_studio_opens_from_sidebar_and_cycles_all_tabs(cx: &mut TestAppCon
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).quick_tab,
-            crate::quick_access::QuickTab::Performance
+            view.read(cx).quick_tab(cx),
+            irori_bp_overlay::quick_access::QuickTab::Performance
         );
         let rows = view.read(cx).quick_rows(cx);
-        assert!(rows.contains(&crate::quick_access::QuickRow::OpenPerfHud));
-        assert!(rows.contains(&crate::quick_access::QuickRow::OpenPerfUpscaling));
-        assert!(rows.contains(&crate::quick_access::QuickRow::OpenPerfSystem));
+        assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::OpenPerfHud));
+        assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::OpenPerfUpscaling));
+        assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::OpenPerfSystem));
     });
     draw(cx);
 
@@ -1910,8 +2079,14 @@ fn performance_studio_opens_from_sidebar_and_cycles_all_tabs(cx: &mut TestAppCon
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::PerfStudio));
-        let st = view.read(cx).perf_studio.as_ref().unwrap();
-        assert_eq!(st.tab, super::perf_studio::PerfTab::Hud);
+        let st = view
+            .read(cx)
+            .tuning_view()
+            .read(cx)
+            .perf_studio
+            .as_ref()
+            .unwrap();
+        assert_eq!(st.tab, irori_ui_bigpicture::types::PerfTab::Hud);
     });
     draw(cx);
 
@@ -1921,31 +2096,49 @@ fn performance_studio_opens_from_sidebar_and_cycles_all_tabs(cx: &mut TestAppCon
     cx.dispatch_action(handle, gamepad::Right);
     cx.dispatch_action(handle, gamepad::Search);
     cx.read(|cx| {
-        let st = view.read(cx).perf_studio.as_ref().unwrap();
+        let st = view
+            .read(cx)
+            .tuning_view()
+            .read(cx)
+            .perf_studio
+            .as_ref()
+            .unwrap();
         assert!(st.scope_picker.is_some(), "Y opens inline game switcher");
     });
     draw(cx);
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
-        let st = view.read(cx).perf_studio.as_ref().unwrap();
+        let st = view
+            .read(cx)
+            .tuning_view()
+            .read(cx)
+            .perf_studio
+            .as_ref()
+            .unwrap();
         assert!(st.scope_picker.is_none());
         assert!(matches!(
             st.scope,
-            super::perf_studio::PerfScope::Game(_, _)
+            irori_ui_bigpicture::types::PerfScope::Game(_, _)
         ));
     });
     draw(cx);
 
     // Cycle through all remaining 4 tabs (FrameGen, PostFx, Upscaling, System) and render each.
     for expected in [
-        super::perf_studio::PerfTab::FrameGen,
-        super::perf_studio::PerfTab::PostFx,
-        super::perf_studio::PerfTab::Upscaling,
-        super::perf_studio::PerfTab::System,
+        irori_ui_bigpicture::types::PerfTab::FrameGen,
+        irori_ui_bigpicture::types::PerfTab::PostFx,
+        irori_ui_bigpicture::types::PerfTab::Upscaling,
+        irori_ui_bigpicture::types::PerfTab::System,
     ] {
         cx.dispatch_action(handle, gamepad::NextPage);
         cx.read(|cx| {
-            let st = view.read(cx).perf_studio.as_ref().unwrap();
+            let st = view
+                .read(cx)
+                .tuning_view()
+                .read(cx)
+                .perf_studio
+                .as_ref()
+                .unwrap();
             assert_eq!(st.tab, expected);
         });
         cx.dispatch_action(handle, gamepad::Right);
@@ -1958,7 +2151,7 @@ fn performance_studio_opens_from_sidebar_and_cycles_all_tabs(cx: &mut TestAppCon
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, None);
-        assert!(view.read(cx).perf_studio.is_none());
+        assert!(view.read(cx).tuning_view().read(cx).perf_studio.is_none());
     });
 }
 
@@ -1991,12 +2184,12 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
 
     // Open Performance Studio on HUD tab and switch preset to Custom V.
     view.update(cx, |v, cx| {
-        v.open_perf_studio(super::perf_studio::PerfTab::Hud, cx);
+        v.open_perf_studio(irori_ui_bigpicture::types::PerfTab::Hud, cx);
     });
     // Cycle Preset from MinimalFps -> HorizontalCompact -> BalancedGaming -> FullDiagnostics -> Custom.
     for _ in 0..4 {
         view.update(cx, |v, cx| {
-            v.perf_studio_apply_row(super::perf_studio::PerfRow::HudPreset, 1, cx);
+            v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::HudPreset, 1, cx);
         });
     }
     wait_for(cx, |cx| {
@@ -2016,21 +2209,21 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
     cx.read(|cx| {
         let v = view.read(cx);
         let snap = v.perf_snapshot(cx);
-        let (_, ctrl) = v.perf_row_meta(&super::perf_studio::PerfRow::MetricGpu, &snap);
+        let (_, ctrl) = v.perf_row_meta(&irori_ui_bigpicture::types::PerfRow::MetricGpu, &snap, cx);
         assert!(matches!(
             ctrl,
-            super::perf_studio::rows::RowControl::Toggle(true)
+            irori_ui_bigpicture::types::RowControl::Toggle(true)
         ));
     });
     view.update(cx, |v, cx| {
-        v.perf_studio_apply_row(super::perf_studio::PerfRow::MetricGpu, 1, cx);
+        v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::MetricGpu, 1, cx);
     });
     wait_for(cx, |cx| {
         let m = &models(cx).settings.read(cx).app.hud.mangohud;
         !m.gpu_stats && !m.vram && !m.gpu_temp && !m.gpu_junction_temp
     });
     view.update(cx, |v, cx| {
-        v.perf_studio_apply_row(super::perf_studio::PerfRow::MetricGpu, 1, cx);
+        v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::MetricGpu, 1, cx);
     });
     wait_for(cx, |cx| {
         models(cx)
@@ -2056,7 +2249,7 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
 
     // Toggling Orientation on Custom switches cleanly to CustomHorizontal.
     view.update(cx, |v, cx| {
-        v.perf_studio_apply_row(super::perf_studio::PerfRow::HudOrientation, 1, cx);
+        v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::HudOrientation, 1, cx);
     });
     wait_for(cx, |cx| {
         let m = &models(cx).settings.read(cx).app.hud.mangohud;
@@ -2066,9 +2259,9 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
 
     // Cycle OptiScaler DX12 upscaler (auto -> xess) and OptiScaler FSR 4 mode (Off -> RDNA 4 -> RDNA 2/3).
     view.update(cx, |v, cx| {
-        v.perf_studio_apply_row(super::perf_studio::PerfRow::OptiDx12Upscaler, 1, cx);
-        v.perf_studio_apply_row(super::perf_studio::PerfRow::OptiFsr4Mode, 1, cx);
-        v.perf_studio_apply_row(super::perf_studio::PerfRow::OptiFsr4Mode, 1, cx);
+        v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::OptiDx12Upscaler, 1, cx);
+        v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::OptiFsr4Mode, 1, cx);
+        v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::OptiFsr4Mode, 1, cx);
     });
     wait_for(cx, |cx| {
         let g = &models(cx).settings.read(cx).app.game;
@@ -2087,9 +2280,9 @@ fn performance_studio_syncs_desktop_custom_preset_gpu_junction_and_upscalers(
 fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
     cx: &mut TestAppContext,
 ) {
-    use super::perf_studio::steam_sync::SteamSyncStatus;
-    use super::perf_studio::{PerfRow, PerfScope, PerfTab};
     use irori_ui::hooks::{Hooks, SteamLaunchState};
+    use irori_ui_bigpicture::types::SteamSyncStatus;
+    use irori_ui_bigpicture::types::{PerfRow, PerfScope, PerfTab};
 
     let (_settings, handle, view) = open_exclusive_settings(cx);
     let draw = |cx: &mut TestAppContext| {
@@ -2164,10 +2357,12 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
     });
 
     // Switch to PostFx (Off -> collapsed) and Upscaling (Gamescope Off -> collapsed; On + FSR -> exposes GamescopeResolution).
-    view.update(cx, |v, _cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.tab = PerfTab::PostFx;
-        }
+    view.update(cx, |v, cx| {
+        v.tuning_view().update(cx, |t, _| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.tab = PerfTab::PostFx;
+            }
+        });
     });
     if cfg!(target_os = "linux") {
         cx.read(|cx| {
@@ -2177,10 +2372,12 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
             );
         });
     }
-    view.update(cx, |v, _cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.tab = PerfTab::Upscaling;
-        }
+    view.update(cx, |v, cx| {
+        v.tuning_view().update(cx, |t, _| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.tab = PerfTab::Upscaling;
+            }
+        });
     });
     if cfg!(target_os = "linux") {
         cx.read(|cx| {
@@ -2218,15 +2415,19 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
     if cfg!(target_os = "linux") {
         let steam_id = GameId::new(Runner::Steam, "1091500");
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.tab = PerfTab::Hud;
-                st.scope = PerfScope::Game(steam_id.clone(), "Cyberpunk 2077".into());
-                st.game_settings = Some(irori_core::GameSettings::default());
-            }
-            v.refresh_perf_game_probes(cx);
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.tab = PerfTab::Hud;
+                    st.scope = PerfScope::Game(steam_id.clone(), "Cyberpunk 2077".into());
+                    st.game_settings = Some(irori_core::GameSettings::default());
+                }
+                t.refresh_perf_game_probes(cx);
+            });
         });
         wait_for(cx, |cx| {
             view.read(cx)
+                .tuning_view()
+                .read(cx)
                 .perf_studio
                 .as_ref()
                 .is_some_and(|st| st.steam_sync.is_out_of_sync())
@@ -2238,15 +2439,23 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
         draw(cx);
 
         // Activating SteamApply while Steam is running opens inline 10-foot confirmation.
-        view.update(cx, |v, _cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.ix = 0;
-            }
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, _| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.ix = 0;
+                }
+            });
         });
         cx.dispatch_action(handle, gamepad::Confirm);
         cx.read(|cx| {
             assert_eq!(
-                view.read(cx).perf_studio.as_ref().unwrap().steam_confirm,
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .perf_studio
+                    .as_ref()
+                    .unwrap()
+                    .steam_confirm,
                 Some(0)
             );
         });
@@ -2256,6 +2465,8 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
         cx.dispatch_action(handle, gamepad::Confirm);
         wait_for(cx, |cx| {
             view.read(cx)
+                .tuning_view()
+                .read(cx)
                 .perf_studio
                 .as_ref()
                 .is_some_and(|st| st.steam_sync == SteamSyncStatus::Synced)
@@ -2366,8 +2577,14 @@ fn mod_hub_decouples_menu_from_home_and_switches_games(cx: &mut TestAppContext) 
     draw(cx);
 
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().expect("mod_store open");
-        assert_eq!(ms.focus, super::mod_store::ModStoreFocus::Games);
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .expect("mod_store open");
+        assert_eq!(ms.focus, irori_bp_store::mod_store::ModStoreFocus::Games);
         assert!(ms.opened_from_menu);
         assert_eq!(
             ms.games.len(),
@@ -2385,16 +2602,22 @@ fn mod_hub_decouples_menu_from_home_and_switches_games(cx: &mut TestAppContext) 
     cx.dispatch_action(handle, gamepad::Down);
     draw(cx);
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().unwrap();
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .unwrap();
         assert_eq!(ms.current_game().map(|g| g.id()), Some(charlie.clone()));
         assert!(!ms.is_current_game_steam());
         assert!(
-            !super::mod_store::ModSourceTab::visible_for_game(false)
-                .contains(&super::mod_store::ModSourceTab::Workshop)
+            !irori_bp_store::mod_store::ModSourceTab::visible_for_game(false)
+                .contains(&irori_bp_store::mod_store::ModSourceTab::Workshop)
         );
         assert!(
-            super::mod_store::ModSourceTab::visible_for_game(true)
-                .contains(&super::mod_store::ModSourceTab::Workshop)
+            irori_bp_store::mod_store::ModSourceTab::visible_for_game(true)
+                .contains(&irori_bp_store::mod_store::ModSourceTab::Workshop)
         );
     });
 
@@ -2402,15 +2625,27 @@ fn mod_hub_decouples_menu_from_home_and_switches_games(cx: &mut TestAppContext) 
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).mod_store.as_ref().unwrap().tab,
-            super::mod_store::ModSourceTab::Installed
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .unwrap()
+                .tab,
+            irori_bp_store::mod_store::ModSourceTab::Installed
         );
     });
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).mod_store.as_ref().unwrap().tab,
-            super::mod_store::ModSourceTab::Thunderstore
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .unwrap()
+                .tab,
+            irori_bp_store::mod_store::ModSourceTab::Thunderstore
         );
     });
 
@@ -2419,29 +2654,53 @@ fn mod_hub_decouples_menu_from_home_and_switches_games(cx: &mut TestAppContext) 
     draw(cx);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).mod_store.as_ref().unwrap().focus,
-            super::mod_store::ModStoreFocus::Mods
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .unwrap()
+                .focus,
+            irori_bp_store::mod_store::ModStoreFocus::Mods
         );
     });
     cx.dispatch_action(handle, gamepad::Left);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).mod_store.as_ref().unwrap().focus,
-            super::mod_store::ModStoreFocus::Games
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .unwrap()
+                .focus,
+            irori_bp_store::mod_store::ModStoreFocus::Games
         );
     });
     cx.dispatch_action(handle, gamepad::Right);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).mod_store.as_ref().unwrap().focus,
-            super::mod_store::ModStoreFocus::Mods
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .unwrap()
+                .focus,
+            irori_bp_store::mod_store::ModStoreFocus::Mods
         );
     });
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).mod_store.as_ref().unwrap().focus,
-            super::mod_store::ModStoreFocus::Games
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .mod_store
+                .as_ref()
+                .unwrap()
+                .focus,
+            irori_bp_store::mod_store::ModStoreFocus::Games
         );
     });
     cx.dispatch_action(handle, gamepad::Back);
@@ -2450,9 +2709,15 @@ fn mod_hub_decouples_menu_from_home_and_switches_games(cx: &mut TestAppContext) 
     // Reopening from Menu remembers the last browsed game (Charlie) within the session.
     view.update(cx, |v, cx| v.open_mod_store(None, cx));
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().unwrap();
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .unwrap();
         assert_eq!(ms.current_game().map(|g| g.id()), Some(charlie));
-        assert_eq!(ms.focus, super::mod_store::ModStoreFocus::Games);
+        assert_eq!(ms.focus, irori_bp_store::mod_store::ModStoreFocus::Games);
     });
 }
 
@@ -2472,8 +2737,14 @@ fn mod_hub_from_game_focuses_mods_and_game_osk_filters_rail(cx: &mut TestAppCont
     view.update(cx, |v, cx| v.open_mod_store(Some(charlie.clone()), cx));
     draw(cx);
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().unwrap();
-        assert_eq!(ms.focus, super::mod_store::ModStoreFocus::Mods);
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .unwrap();
+        assert_eq!(ms.focus, irori_bp_store::mod_store::ModStoreFocus::Mods);
         assert!(!ms.opened_from_menu);
         assert_eq!(ms.current_game().map(|g| g.id()), Some(charlie.clone()));
     });
@@ -2485,24 +2756,37 @@ fn mod_hub_from_game_focuses_mods_and_game_osk_filters_rail(cx: &mut TestAppCont
     cx.dispatch_action(handle, gamepad::Search);
     draw(cx);
     cx.read(|cx| {
-        let (target, _) = view
+        let ms = view
             .read(cx)
-            .active_osk()
-            .expect("OSK should open for game filter");
-        assert_eq!(target, super::osk::OskTarget::ModStoreGames);
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .expect("mod store open");
+        assert!(ms.osk.is_some(), "OSK should open for game filter");
+        assert!(ms.osk_for_games);
     });
 
     // Apply a game filter query and verify the left rail narrows cleanly.
     view.update(cx, |v, cx| {
-        if let Some(ms) = &mut v.mod_store {
-            ms.game_query = "charlie".into();
-            ms.game_ix = 0;
-        }
+        v.store_view().update(cx, |s, cx| {
+            if let Some(ms) = &mut s.mod_store {
+                ms.game_query = "charlie".into();
+                ms.game_ix = 0;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     draw(cx);
     cx.read(|cx| {
-        let ms = view.read(cx).mod_store.as_ref().unwrap();
+        let ms = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .mod_store
+            .as_ref()
+            .unwrap();
         assert_eq!(ms.filtered_game_indices().len(), 1);
         assert_eq!(ms.current_game().map(|g| g.id()), Some(charlie));
     });
@@ -2515,7 +2799,7 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     use chrono::NaiveDate;
     use irori_services::{JournalEntry, Screenshot, ScreenshotIndex, Session};
 
-    use super::media_activity::{
+    use irori_bp_store::media_activity::{
         ActivityPeriod, ActivityScope, JournalBacklogFilter, MediaActivityTab, MediaFilter,
     };
 
@@ -2558,7 +2842,7 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
         let rows = view.read(cx).quick_rows(cx);
         assert_eq!(
             rows.get(3),
-            Some(&crate::quick_access::QuickRow::NavMediaActivity),
+            Some(&irori_bp_overlay::quick_access::QuickRow::NavMediaActivity),
             "Media & Activity should be directly after Home, Library, Mods"
         );
     });
@@ -2572,6 +2856,8 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
         assert_eq!(view.read(cx).overlay, Some(Overlay::MediaActivity));
         let st = view
             .read(cx)
+            .store_view()
+            .read(cx)
             .media_activity
             .as_ref()
             .expect("media_activity open");
@@ -2582,43 +2868,46 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
 
     // Seed synthetic sessions and captures so every tab renders populated content.
     view.update(cx, |v, cx| {
-        if let Some(st) = &mut v.media_activity {
-            st.loading = false;
-            st._task = None;
-            st.sessions = vec![
-                Session {
-                    game: alpha.key(),
-                    started: "2026-12-12T10:00:00+00:00".into(),
-                    seconds: 3600,
-                    crashed: false,
-                    exit_code: None,
-                },
-                Session {
-                    game: charlie.key(),
-                    started: "2026-12-11T10:00:00+00:00".into(),
-                    seconds: 1800,
-                    crashed: false,
-                    exit_code: None,
-                },
-            ];
-            st.screenshots = ScreenshotIndex {
-                shots: vec![
-                    Screenshot {
-                        path: PathBuf::from("/tmp/irori-test-alpha.png"),
-                        taken: 1_700_000_200,
+        v.store_view().update(cx, |s, cx| {
+            if let Some(st) = &mut s.media_activity {
+                st.loading = false;
+                st.clear_task();
+                st.sessions = vec![
+                    Session {
                         game: alpha.key(),
-                        video: false,
+                        started: "2026-12-12T10:00:00+00:00".into(),
+                        seconds: 3600,
+                        crashed: false,
+                        exit_code: None,
                     },
-                    Screenshot {
-                        path: PathBuf::from("/tmp/irori-test-charlie.mp4"),
-                        taken: 1_700_000_100,
+                    Session {
                         game: charlie.key(),
-                        video: true,
+                        started: "2026-12-11T10:00:00+00:00".into(),
+                        seconds: 1800,
+                        crashed: false,
+                        exit_code: None,
                     },
-                ],
-                folders: Vec::new(),
-            };
-        }
+                ];
+                st.screenshots = ScreenshotIndex {
+                    shots: vec![
+                        Screenshot {
+                            path: PathBuf::from("/tmp/irori-test-alpha.png"),
+                            taken: 1_700_000_200,
+                            game: alpha.key(),
+                            video: false,
+                        },
+                        Screenshot {
+                            path: PathBuf::from("/tmp/irori-test-charlie.mp4"),
+                            taken: 1_700_000_100,
+                            game: charlie.key(),
+                            video: true,
+                        },
+                    ],
+                    folders: Vec::new(),
+                };
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     draw(cx);
@@ -2627,7 +2916,13 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.dispatch_action(handle, gamepad::Alt);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).media_activity.as_ref().unwrap().period,
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .unwrap()
+                .period,
             ActivityPeriod::Year
         );
     });
@@ -2635,6 +2930,8 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.read(|cx| {
         assert_eq!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .media_activity
                 .as_ref()
                 .unwrap()
@@ -2648,7 +2945,13 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).media_activity.as_ref().unwrap().tab,
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .unwrap()
+                .tab,
             MediaActivityTab::Media
         );
     });
@@ -2656,35 +2959,66 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.dispatch_action(handle, gamepad::Alt);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).media_activity.as_ref().unwrap().media_filter,
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .unwrap()
+                .media_filter,
             MediaFilter::Screenshots
         );
     });
     cx.dispatch_action(handle, gamepad::Search);
     draw(cx);
     cx.read(|cx| {
-        let (target, _) = view
+        let st = view
             .read(cx)
-            .active_osk()
-            .expect("OSK should open for Media game filter");
-        assert_eq!(target, super::osk::OskTarget::MediaActivityGames);
+            .store_view()
+            .read(cx)
+            .media_activity
+            .as_ref()
+            .expect("media activity open");
+        assert!(st.osk.is_some(), "OSK should open for Media game filter");
     });
     cx.dispatch_action(handle, gamepad::Back);
-    cx.read(|cx| assert!(view.read(cx).active_osk().is_none()));
+    cx.read(|cx| {
+        assert!(
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .and_then(|st| st.osk)
+                .is_none()
+        );
+    });
 
     // Confirm on the screenshot opens fullscreen lightbox; Back closes lightbox.
     cx.dispatch_action(handle, gamepad::Confirm);
     draw(cx);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).media_activity.as_ref().unwrap().lightbox,
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .unwrap()
+                .lightbox,
             Some(0)
         );
     });
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).media_activity.as_ref().unwrap().lightbox,
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .unwrap()
+                .lightbox,
             None
         );
     });
@@ -2693,7 +3027,13 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).media_activity.as_ref().unwrap().tab,
+            view.read(cx)
+                .store_view()
+                .read(cx)
+                .media_activity
+                .as_ref()
+                .unwrap()
+                .tab,
             MediaActivityTab::Achievements
         );
     });
@@ -2702,7 +3042,13 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     // RB -> Journal & Backlog tab; Confirm opens Note Reader; Back closes it; Alt cycles filter.
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
-        let st = view.read(cx).media_activity.as_ref().unwrap();
+        let st = view
+            .read(cx)
+            .store_view()
+            .read(cx)
+            .media_activity
+            .as_ref()
+            .unwrap();
         assert_eq!(st.tab, MediaActivityTab::JournalBacklog);
         assert_eq!(st.journal_filter, JournalBacklogFilter::Notes);
     });
@@ -2711,6 +3057,8 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     draw(cx);
     cx.read(|cx| {
         let reader = view
+            .read(cx)
+            .store_view()
             .read(cx)
             .media_activity
             .as_ref()
@@ -2724,6 +3072,8 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.read(|cx| {
         assert!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .media_activity
                 .as_ref()
                 .unwrap()
@@ -2735,6 +3085,8 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.read(|cx| {
         assert_eq!(
             view.read(cx)
+                .store_view()
+                .read(cx)
                 .media_activity
                 .as_ref()
                 .unwrap()
@@ -2748,7 +3100,7 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, None);
-        assert!(view.read(cx).media_activity.is_none());
+        assert!(view.read(cx).store_view().read(cx).media_activity.is_none());
     });
 }
 
@@ -2769,7 +3121,7 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
     // Returning to Big Picture from a running game lands directly on Home with
     // no startup splash and no auto-opened Quick Access sidebar, and guards
     // against stray Start/Menu presses during the brief handoff window.
-    cx.update(|cx| crate::overlay::switch_to_big_picture_from_game(alpha.clone(), cx));
+    cx.update(|cx| irori_bp_overlay::overlay::switch_to_big_picture_from_game(alpha.clone(), cx));
     draw(cx);
     cx.read(|cx| {
         let v = view.read(cx);
@@ -2791,7 +3143,7 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
     // Leaving Big Picture to Desktop: Guide must NOT hijack into Big Picture
     // by default (`HoldButton::Start`), keeping Guide/Home free for Steam.
     cx.update(|cx| irori_ui::nav::navigate(irori_ui::Route::Library, cx));
-    cx.update(|cx| gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
+    cx.update(|cx| irori_bp_overlay::gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
     cx.read(|cx| {
         assert_eq!(
             irori_ui::nav::navigator(cx).read(cx).current(),
@@ -2818,7 +3170,7 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
             .big_picture_hold_button
             == irori_core::settings::HoldButton::Guide
     });
-    cx.update(|cx| gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
+    cx.update(|cx| irori_bp_overlay::gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
     cx.read(|cx| {
         assert_eq!(
             irori_ui::nav::navigator(cx).read(cx).current(),
@@ -2837,7 +3189,7 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
     wait_for(cx, |cx| {
         irori_ui::models(cx).statuses.read(cx).is_playing(&alpha)
     });
-    cx.update(|cx| gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
+    cx.update(|cx| irori_bp_overlay::gamepad::dispatch_input(gamepad::GamepadInput::Guide, cx));
     cx.read(|cx| {
         assert_eq!(
             irori_ui::nav::navigator(cx).read(cx).current(),
@@ -2850,9 +3202,9 @@ fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
 #[gpui_kit::test]
 fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestAppContext) {
     use irori_core::ExtraInfo;
-    use irori_services::{
-        BackupItem, GameBackups, GameNewsResult, NewsKind, PlayStatus, SteamNewsItem,
-    };
+    use irori_services::PlayStatus;
+    use irori_services_backups::{BackupItem, GameBackups};
+    use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
 
     let (handle, view) = open(cx);
     let draw = |cx: &mut TestAppContext| {
@@ -2984,9 +3336,12 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     draw(cx);
     // Index 0 = None, Index 1 = PlayStatus::ALL[0] (Playing).
     view.update(cx, |v, cx| {
-        if let Some(p) = v.picker.as_mut() {
-            p.ix = 0;
-        }
+        v.tuning_view().update(cx, |t, cx| {
+            if let Some(p) = t.picker.as_mut() {
+                p.ix = 0;
+            }
+            cx.notify();
+        });
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Down);
@@ -3175,7 +3530,13 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         let v = view.read(cx);
         assert_eq!(v.page.as_ref().unwrap().view, super::PageView::Options);
         assert_eq!(
-            v.perf_studio.as_ref().unwrap().scope.game_id(),
+            v.tuning_view()
+                .read(cx)
+                .perf_studio
+                .as_ref()
+                .unwrap()
+                .scope
+                .game_id(),
             Some(&game_id)
         );
     });
@@ -3208,17 +3569,29 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
         assert!(matches!(
-            view.read(cx).picker.as_ref().unwrap().kind,
-            super::picker::PickerKind::RestoreList { .. }
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .unwrap()
+                .kind,
+            irori_ui_bigpicture::types::PickerKind::RestoreList { .. }
         ));
     });
     draw(cx);
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
-        let picker = view.read(cx).picker.as_ref().unwrap();
+        let picker = view
+            .read(cx)
+            .tuning_view()
+            .read(cx)
+            .picker
+            .as_ref()
+            .unwrap();
         assert!(matches!(
             picker.kind,
-            super::picker::PickerKind::RestoreConfirm { .. }
+            irori_ui_bigpicture::types::PickerKind::RestoreConfirm { .. }
         ));
         assert_eq!(
             picker.ix, 0,
@@ -3241,9 +3614,9 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
                 !items.iter().any(|it| matches!(
                     it,
                     super::page::options::OptionItem::Perf(
-                        super::perf_studio::PerfRow::BgMute
-                            | super::perf_studio::PerfRow::BgFpsCap
-                            | super::perf_studio::PerfRow::BgPausePlaytime
+                        irori_ui_bigpicture::types::PerfRow::BgMute
+                            | irori_ui_bigpicture::types::PerfRow::BgFpsCap
+                            | irori_ui_bigpicture::types::PerfRow::BgPausePlaytime
                     )
                 )),
                 "per-game Options must not expose global Background rows on {tab:?}"
@@ -3253,8 +3626,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         // Performance tab: unified FPS limit supports 180 + preserves custom Desktop caps (e.g. 171),
         // syncs Desktop DXVK cap + MangoHud cap, Customize HUD opens the dedicated 2-column modal,
         // and X resets back to InheritGlobal.
-        assert!(super::perf_studio::STUDIO_FPS_CAPS.contains(&Some(180)));
-        let custom_caps = super::perf_studio::fps_cap_options(Some(171));
+        assert!(irori_ui::perf::perf_domain::PERF_FPS_CAPS.contains(&Some(180)));
+        let custom_caps = irori_ui::perf::perf_domain::fps_cap_options(Some(171));
         assert!(custom_caps.contains(&Some(171)));
         assert!(custom_caps.contains(&Some(180)));
 
@@ -3279,15 +3652,19 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
             );
         });
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut()
-                && let Some(gs) = st.game_settings.as_mut()
-            {
-                gs.game_hud.mode = irori_core::GameHudMode::Custom;
-                let mut p =
-                    irori_core::MangoHudProfile::from_preset(irori_core::HudPreset::BalancedGaming);
-                p.fps_limit = Some(180);
-                gs.game_hud.custom_mangohud = Some(p);
-            }
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut()
+                    && let Some(gs) = st.game_settings.as_mut()
+                {
+                    gs.game_hud.mode = irori_core::GameHudMode::Custom;
+                    let mut p = irori_core::MangoHudProfile::from_preset(
+                        irori_core::HudPreset::BalancedGaming,
+                    );
+                    p.fps_limit = Some(180);
+                    gs.game_hud.custom_mangohud = Some(p);
+                }
+                cx.notify();
+            });
             cx.notify();
         });
         let perf_rows = cx.read(|cx| {
@@ -3296,10 +3673,10 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         });
         let custom_ix = perf_rows
             .iter()
-            .position(|r| *r == super::perf_studio::PerfRow::HudCustomize)
+            .position(|r| *r == irori_ui_bigpicture::types::PerfRow::HudCustomize)
             .expect("HudCustomize should appear when HUD is enabled");
         assert!(
-            !perf_rows.contains(&super::perf_studio::PerfRow::MetricFps),
+            !perf_rows.contains(&irori_ui_bigpicture::types::PerfRow::MetricFps),
             "raw metric rows belong in Overlay::HudCustomizer, not inline below HudCustomize"
         );
         view.update(cx, |v, cx| {
@@ -3310,13 +3687,16 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::HudCustomizer)));
         draw(cx);
         // Jump to VRAM row inside HudCustomizer and toggle it -> switches Preset to Custom.
-        let vram_ix = super::perf_studio::hud_customizer::HudCustomRow::ALL
+        let vram_ix = irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::ALL
             .iter()
-            .position(|r| *r == super::perf_studio::hud_customizer::HudCustomRow::Vram)
+            .position(|r| *r == irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::Vram)
             .unwrap();
         let vram_before = cx.read(|cx| view.read(cx).perf_snapshot(cx).hud_profile.vram);
         view.update(cx, |v, cx| {
-            v.hud_customizer.as_mut().unwrap().ix = vram_ix;
+            v.tuning_view().update(cx, |t, cx| {
+                t.hud_customizer.as_mut().unwrap().ix = vram_ix;
+                cx.notify();
+            });
             cx.notify();
         });
         cx.dispatch_action(handle, gamepad::Confirm);
@@ -3344,7 +3724,13 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         // Alt (X) on Performance tab resets back to InheritGlobal & uncapped.
         cx.dispatch_action(handle, gamepad::Alt);
         cx.read(|cx| {
-            let st = view.read(cx).perf_studio.as_ref().unwrap();
+            let st = view
+                .read(cx)
+                .tuning_view()
+                .read(cx)
+                .perf_studio
+                .as_ref()
+                .unwrap();
             let gs = st.game_settings.as_ref().unwrap();
             assert_eq!(gs.game_hud.mode, irori_core::GameHudMode::InheritGlobal);
             assert!(!gs.enable_dxvk_fps_limit);
@@ -3364,46 +3750,52 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
 
         view.update(cx, |v, cx| {
             v.set_options_tab(super::OptionsTab::DisplayScaling, cx);
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.optiscaler_installed = Some(false);
-            }
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.optiscaler_installed = Some(false);
+                }
+                cx.notify();
+            });
             cx.notify();
         });
         let ds_before_opti = cx.read(|cx| {
             view.read(cx)
                 .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
         });
-        assert!(ds_before_opti.contains(&super::perf_studio::PerfRow::XessUpgrade));
-        assert!(ds_before_opti.contains(&super::perf_studio::PerfRow::OptiInstall));
-        assert!(ds_before_opti.contains(&super::perf_studio::PerfRow::OptiProxyDll));
-        assert!(!ds_before_opti.contains(&super::perf_studio::PerfRow::OptiDx12Upscaler));
-        assert!(!ds_before_opti.contains(&super::perf_studio::PerfRow::FgMethod));
+        assert!(ds_before_opti.contains(&irori_ui_bigpicture::types::PerfRow::XessUpgrade));
+        assert!(ds_before_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiInstall));
+        assert!(ds_before_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiProxyDll));
+        assert!(!ds_before_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiDx12Upscaler));
+        assert!(!ds_before_opti.contains(&irori_ui_bigpicture::types::PerfRow::FgMethod));
 
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.optiscaler_installed = Some(true);
-                st.optiscaler_enabled = Some(true);
-            }
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.optiscaler_installed = Some(true);
+                    st.optiscaler_enabled = Some(true);
+                }
+                cx.notify();
+            });
             cx.notify();
         });
         let ds_after_opti = cx.read(|cx| {
             view.read(cx)
                 .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
         });
-        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiPatcher));
-        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiDx12Upscaler));
-        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiLowLatency));
-        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiSpoofDxgi));
-        assert!(ds_after_opti.contains(&super::perf_studio::PerfRow::OptiSpoofStreamline));
+        assert!(ds_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiPatcher));
+        assert!(ds_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiDx12Upscaler));
+        assert!(ds_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiLowLatency));
+        assert!(ds_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiSpoofDxgi));
+        assert!(ds_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiSpoofStreamline));
 
         // Dedicated Frame Gen tab holds layer Frame Gen and OptiFG when installed.
         let fg_after_opti = cx.read(|cx| {
             view.read(cx)
                 .options_perf_rows(super::OptionsTab::FrameGen, &win_game, cx)
         });
-        assert!(fg_after_opti.contains(&super::perf_studio::PerfRow::FgMethod));
-        assert!(fg_after_opti.contains(&super::perf_studio::PerfRow::OptiFgInput));
-        assert!(fg_after_opti.contains(&super::perf_studio::PerfRow::OptiFgOutput));
+        assert!(fg_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::FgMethod));
+        assert!(fg_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiFgInput));
+        assert!(fg_after_opti.contains(&irori_ui_bigpicture::types::PerfRow::OptiFgOutput));
 
         // Native Linux game never shows OptiScaler rows even if state were set.
         let mut native_game = win_game.clone();
@@ -3418,8 +3810,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
             view.read(cx)
                 .options_perf_rows(super::OptionsTab::DisplayScaling, &native_game, cx)
         });
-        assert!(!native_rows.contains(&super::perf_studio::PerfRow::OptiInstall));
-        assert!(!native_rows.contains(&super::perf_studio::PerfRow::OptiDx12Upscaler));
+        assert!(!native_rows.contains(&irori_ui_bigpicture::types::PerfRow::OptiInstall));
+        assert!(!native_rows.contains(&irori_ui_bigpicture::types::PerfRow::OptiDx12Upscaler));
 
         // Centered Picker works for multi-choice rows in dedicated Frame Gen tab.
         view.update(cx, |v, cx| {
@@ -3431,7 +3823,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         });
         let fg_ix = live_fg_rows
             .iter()
-            .position(|r| *r == super::perf_studio::PerfRow::FgMethod)
+            .position(|r| *r == irori_ui_bigpicture::types::PerfRow::FgMethod)
             .expect("FgMethod should appear on FrameGen tab");
         view.update(cx, |v, cx| {
             v.page.as_mut().unwrap().opt_ix = fg_ix;
@@ -3454,9 +3846,15 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         cx.read(|cx| {
             assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
             assert_eq!(
-                view.read(cx).picker.as_ref().unwrap().kind,
-                super::picker::PickerKind::PerfChoice {
-                    row: super::picker::PerfChoiceRow::FgMethod,
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .unwrap()
+                    .kind,
+                irori_ui_bigpicture::types::PickerKind::PerfChoice {
+                    row: irori_ui_bigpicture::types::PerfChoiceRow::FgMethod,
                 }
             );
         });
@@ -3474,9 +3872,11 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         // Post-FX: enable vkBasalt, open CAS sharpening 0-100% Slider modal,
         // verify +5% / +1% steps, Cancel revert, and Confirm persist.
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.vkbasalt_status.availability.available = true;
-            }
+            v.tuning_view().update(cx, |t, _| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.vkbasalt_status.availability.available = true;
+                }
+            });
             v.set_options_tab(super::OptionsTab::PostFx, cx);
         });
         cx.dispatch_action(handle, gamepad::Confirm); // enable vkBasalt
@@ -3486,7 +3886,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         });
         let cas_ix = postfx_rows
             .iter()
-            .position(|r| *r == super::perf_studio::PerfRow::VkCas)
+            .position(|r| *r == irori_ui_bigpicture::types::PerfRow::VkCas)
             .expect("VkCas should appear when vkBasalt is enabled");
         view.update(cx, |v, cx| {
             v.page.as_mut().unwrap().opt_ix = cas_ix;
@@ -3496,9 +3896,15 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         cx.read(|cx| {
             assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
             assert_eq!(
-                view.read(cx).picker.as_ref().unwrap().kind,
-                super::picker::PickerKind::Slider {
-                    row: super::picker::PerfSliderRow::VkCas,
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .unwrap()
+                    .kind,
+                irori_ui_bigpicture::types::PickerKind::Slider {
+                    row: irori_ui_bigpicture::types::PerfSliderRow::VkCas,
                 }
             );
         });
@@ -3522,74 +3928,111 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
 
         // Clicking an already-installed ShaderPack opens Reinstall / Uninstall action picker
         // defaulting to Reinstall (0) so Uninstall requires an explicit Down step.
-        let std_pack = irori_services::vkbasalt::ShaderPackId::StandardEffects;
+        let std_pack = irori_services_media_tuning::vkbasalt_packs::ShaderPackId::StandardEffects;
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.vkbasalt_status.installed_packs = vec![std_pack];
-            }
+            v.tuning_view().update(cx, |t, _| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.vkbasalt_status.installed_packs = vec![std_pack];
+                }
+            });
             let pack_ix = v
                 .options_perf_rows(super::OptionsTab::PostFx, &game, cx)
                 .iter()
-                .position(|r| *r == super::perf_studio::PerfRow::ShaderPack(std_pack))
+                .position(|r| *r == irori_ui_bigpicture::types::PerfRow::ShaderPack(std_pack))
                 .expect("StandardEffects pack row should appear in PostFx");
             v.page.as_mut().unwrap().opt_ix = pack_ix;
             cx.notify();
         });
         cx.dispatch_action(handle, gamepad::Confirm);
         cx.read(|cx| {
-            let picker = view.read(cx).picker.as_ref().unwrap();
+            let picker = view
+                .read(cx)
+                .tuning_view()
+                .read(cx)
+                .picker
+                .as_ref()
+                .unwrap();
             assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
             assert_eq!(
                 picker.kind,
-                super::picker::PickerKind::ShaderPackAction { pack: std_pack }
+                irori_ui_bigpicture::types::PickerKind::ShaderPackAction { pack: std_pack }
             );
             assert_eq!(picker.ix, 0, "Reinstall must be focused by default");
         });
         draw(cx);
         cx.dispatch_action(handle, gamepad::Down);
-        cx.read(|cx| assert_eq!(view.read(cx).picker.as_ref().unwrap().ix, 1));
+        cx.read(|cx| {
+            assert_eq!(
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .unwrap()
+                    .ix,
+                1
+            )
+        });
         cx.dispatch_action(handle, gamepad::Back);
         cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
 
         // Conflict warnings: Gamescope + Frame Gen uncapped + missing Lossless.dll.
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.frame_gen_status.lsfg_dll_found = false;
-                if let Some(gs) = st.game_settings.as_mut() {
-                    gs.gamescope.enabled = Some(true);
-                    gs.lsfg.enabled = true;
-                    gs.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.frame_gen_status.lsfg_dll_found = false;
+                    if let Some(gs) = st.game_settings.as_mut() {
+                        gs.gamescope.enabled = Some(true);
+                        gs.lsfg.enabled = true;
+                        gs.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+                    }
                 }
-            }
+                cx.notify();
+            });
             cx.notify();
         });
         cx.read(|cx| {
             let v = view.read(cx);
             let snap = v.perf_snapshot(cx);
-            let conflicts =
-                super::perf_studio::perf_conflicts(&snap, v.perf_studio.as_ref().unwrap());
-            assert!(conflicts.contains(&super::perf_studio::PerfConflict::GamescopeAndFrameGen));
-            assert!(conflicts.contains(&super::perf_studio::PerfConflict::FrameGenUncapped));
-            assert!(conflicts.contains(&super::perf_studio::PerfConflict::LsfgMissingDll));
+            let conflicts = irori_bp_tuning::perf_studio::perf_conflicts(
+                &snap,
+                v.tuning_view().read(cx).perf_studio.as_ref().unwrap(),
+            );
+            assert!(
+                conflicts.contains(&irori_ui_bigpicture::types::PerfConflict::GamescopeAndFrameGen)
+            );
+            assert!(
+                conflicts.contains(&irori_ui_bigpicture::types::PerfConflict::FrameGenUncapped)
+            );
+            assert!(conflicts.contains(&irori_ui_bigpicture::types::PerfConflict::LsfgMissingDll));
         });
 
         // Steam OutOfSync: Y opens SteamApplyConfirm { exit_after: false },
         // and B exit guard opens SteamApplyConfirm { exit_after: true }.
         view.update(cx, |v, cx| {
-            if let Some(st) = v.perf_studio.as_mut() {
-                st.steam_sync = super::perf_studio::steam_sync::SteamSyncStatus::OutOfSync {
-                    steam_running: true,
-                    can_close_steam: true,
-                };
-            }
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(st) = t.perf_studio.as_mut() {
+                    st.steam_sync = irori_ui_bigpicture::types::SteamSyncStatus::OutOfSync {
+                        steam_running: true,
+                        can_close_steam: true,
+                    };
+                }
+                cx.notify();
+            });
             cx.notify();
         });
         cx.dispatch_action(handle, gamepad::Search);
         cx.read(|cx| {
             assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
             assert_eq!(
-                view.read(cx).picker.as_ref().unwrap().kind,
-                super::picker::PickerKind::SteamApplyConfirm { exit_after: false }
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .unwrap()
+                    .kind,
+                irori_ui_bigpicture::types::PickerKind::SteamApplyConfirm { exit_after: false }
             );
         });
         draw(cx);
@@ -3600,8 +4043,14 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         cx.read(|cx| {
             assert_eq!(view.read(cx).overlay, Some(Overlay::Picker));
             assert_eq!(
-                view.read(cx).picker.as_ref().unwrap().kind,
-                super::picker::PickerKind::SteamApplyConfirm { exit_after: true }
+                view.read(cx)
+                    .tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .unwrap()
+                    .kind,
+                irori_ui_bigpicture::types::PickerKind::SteamApplyConfirm { exit_after: true }
             );
         });
         draw(cx);
@@ -3974,38 +4423,42 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         v.open_page(alpha_id.clone(), cx);
         v.enter_options_view(&win_game, cx);
         v.set_options_tab(super::OptionsTab::DisplayScaling, cx);
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.optiscaler_installed = Some(false);
-            st.optiscaler_unmanaged = Some(irori_services::ExistingDllKind::Optiscaler);
-        }
+        v.tuning_view().update(cx, |t, cx| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.optiscaler_installed = Some(false);
+                st.optiscaler_unmanaged =
+                    Some(irori_services_media_tuning::ExistingDllKind::Optiscaler);
+            }
+            cx.notify();
+        });
         cx.notify();
     });
 
-    if irori_services::supports_reshade(&win_game) {
+    if irori_services_media_tuning::supports_reshade(&win_game) {
         let rows = cx.read(|cx| {
             view.read(cx)
                 .options_perf_rows(super::OptionsTab::DisplayScaling, &win_game, cx)
         });
         assert!(
-            rows.contains(&super::perf_studio::PerfRow::OptiInstall),
+            rows.contains(&irori_ui_bigpicture::types::PerfRow::OptiInstall),
             "OptiInstall row must be present for Windows games"
         );
         assert!(
-            rows.contains(&super::perf_studio::PerfRow::OptiChannel),
+            rows.contains(&irori_ui_bigpicture::types::PerfRow::OptiChannel),
             "OptiChannel must stay selectable before OptiScaler is installed"
         );
 
         // Activating OptiInstall when an unmanaged OptiScaler install is detected opens the overwrite picker.
         let opti_ix = rows
             .iter()
-            .position(|r| *r == super::perf_studio::PerfRow::OptiInstall)
+            .position(|r| *r == irori_ui_bigpicture::types::PerfRow::OptiInstall)
             .unwrap();
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| {
                 v.page.as_mut().unwrap().opt_ix = opti_ix;
                 v.activate_option_item(
                     super::page::options::OptionItem::Perf(
-                        super::perf_studio::PerfRow::OptiInstall,
+                        irori_ui_bigpicture::types::PerfRow::OptiInstall,
                     ),
                     &win_game,
                     window,
@@ -4017,12 +4470,13 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         cx.read(|cx| {
             let v = view.read(cx);
             assert_eq!(v.overlay, Some(Overlay::Picker));
-            let picker = v.picker.as_ref().unwrap();
+            let tv = v.tuning_view();
+            let picker = tv.read(cx).picker.as_ref().unwrap();
             assert_eq!(
                 picker.kind,
-                super::picker::PickerKind::OptiscalerOverwrite {
+                irori_ui_bigpicture::types::PickerKind::OptiscalerOverwrite {
                     file: "dxgi.dll".to_string(),
-                    kind: irori_services::ExistingDllKind::Optiscaler,
+                    kind: irori_services_media_tuning::ExistingDllKind::Optiscaler,
                 }
             );
             assert_eq!(picker.ix, 0, "Cancel must be selected by default");
@@ -4033,17 +4487,23 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
 
     // HUD customizer exposes 28 rows on Linux/macOS (23 on Windows, hiding
     // Linux-only Wine/GameMode/FSR/PresentMode rows) and hides Position in Horizontal.
-    let vertical_rows = super::perf_studio::hud_customizer::HudCustomRow::visible(
+    let vertical_rows = irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::visible(
         irori_core::HudOrientation::Vertical,
     );
-    let horizontal_rows = super::perf_studio::hud_customizer::HudCustomRow::visible(
+    let horizontal_rows = irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::visible(
         irori_core::HudOrientation::Horizontal,
     );
     let expected_vertical = if cfg!(target_os = "windows") { 23 } else { 28 };
     assert_eq!(vertical_rows.len(), expected_vertical);
-    assert!(vertical_rows.contains(&super::perf_studio::hud_customizer::HudCustomRow::Position));
+    assert!(
+        vertical_rows
+            .contains(&irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::Position)
+    );
     assert_eq!(horizontal_rows.len(), expected_vertical - 1);
-    assert!(!horizontal_rows.contains(&super::perf_studio::hud_customizer::HudCustomRow::Position));
+    assert!(
+        !horizontal_rows
+            .contains(&irori_bp_tuning::perf_studio::hud_customizer::HudCustomRow::Position)
+    );
     view.update(cx, |v, cx| {
         v.open_hud_customizer(cx);
     });
@@ -4055,27 +4515,29 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     // when Gamescope is OFF, and hides it when Gamescope is ON.
     view.update(cx, |v, cx| {
         v.set_options_tab(super::OptionsTab::Performance, cx);
-        if let Some(gs) = v
-            .perf_studio
-            .as_mut()
-            .and_then(|s| s.game_settings.as_mut())
-        {
-            gs.gamescope.enabled = Some(false);
-        }
+        v.tuning_view().update(cx, |t, _| {
+            if let Some(gs) = t
+                .perf_studio
+                .as_mut()
+                .and_then(|s| s.game_settings.as_mut())
+            {
+                gs.gamescope.enabled = Some(false);
+            }
+        });
         v.set_unified_fps_limit(Some(60), cx);
     });
-    if super::perf_studio::has_mangohud_bin() && cfg!(target_os = "linux") {
+    if irori_ui_bigpicture::types::has_mangohud_bin() && cfg!(target_os = "linux") {
         let perf_rows = cx.read(|cx| {
             view.read(cx)
                 .options_perf_rows(super::OptionsTab::Performance, &win_game, cx)
         });
         assert_eq!(
             perf_rows.first(),
-            Some(&super::perf_studio::PerfRow::FpsLimit)
+            Some(&irori_ui_bigpicture::types::PerfRow::FpsLimit)
         );
         assert_eq!(
             perf_rows.get(1),
-            Some(&super::perf_studio::PerfRow::FpsLimitMethod)
+            Some(&irori_ui_bigpicture::types::PerfRow::FpsLimitMethod)
         );
         view.update(cx, |v, cx| {
             v.set_unified_fps_limit_method(irori_core::FpsLimitMethod::Late, cx);
@@ -4088,13 +4550,16 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         });
         // Enabling Gamescope hides MangoHud-only Early/Late row.
         view.update(cx, |v, cx| {
-            if let Some(gs) = v
-                .perf_studio
-                .as_mut()
-                .and_then(|s| s.game_settings.as_mut())
-            {
-                gs.gamescope.enabled = Some(true);
-            }
+            v.tuning_view().update(cx, |t, cx| {
+                if let Some(gs) = t
+                    .perf_studio
+                    .as_mut()
+                    .and_then(|s| s.game_settings.as_mut())
+                {
+                    gs.gamescope.enabled = Some(true);
+                }
+                cx.notify();
+            });
             cx.notify();
         });
         let gs_perf_rows = cx.read(|cx| {
@@ -4102,11 +4567,11 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
                 .options_perf_rows(super::OptionsTab::Performance, &win_game, cx)
         });
         assert!(
-            !gs_perf_rows.contains(&super::perf_studio::PerfRow::FpsLimitMethod),
+            !gs_perf_rows.contains(&irori_ui_bigpicture::types::PerfRow::FpsLimitMethod),
             "Early/Late must hide when Gamescope is enabled"
         );
         assert!(
-            !gs_perf_rows.contains(&super::perf_studio::PerfRow::HudPosition),
+            !gs_perf_rows.contains(&irori_ui_bigpicture::types::PerfRow::HudPosition),
             "Position lives inside Customize HUD and must not duplicate in Performance -> Overlay"
         );
     }
@@ -4114,8 +4579,8 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     // Preset picker opens in 2-column mode with live preview on the right and renders cleanly.
     view.update(cx, |v, cx| {
         v.open_picker(
-            super::picker::PickerKind::PerfChoice {
-                row: super::picker::PerfChoiceRow::HudPreset,
+            irori_ui_bigpicture::types::PickerKind::PerfChoice {
+                row: irori_ui_bigpicture::types::PerfChoiceRow::HudPreset,
             },
             cx,
         );
@@ -4126,13 +4591,16 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     // Unavailable AMD Anti-Lag emits a transient toast instead of sticking a red banner,
     // and tab switches / re-entering Options clear any lingering perf status banner.
     view.update(cx, |v, cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.mesa_anti_lag_available = false;
-            st.status_msg = None;
-            st.pending_toast = None;
-        }
-        v.perf_studio_apply_row(super::perf_studio::PerfRow::AmdAntiLag, 1, cx);
-        let st = v.perf_studio.as_ref().unwrap();
+        v.tuning_view().update(cx, |t, _| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.mesa_anti_lag_available = false;
+                st.status_msg = None;
+                st.pending_toast = None;
+            }
+        });
+        v.perf_studio_apply_row(irori_ui_bigpicture::types::PerfRow::AmdAntiLag, 1, cx);
+        let tv = v.tuning_view();
+        let st = tv.read(cx).perf_studio.as_ref().unwrap();
         assert!(
             st.status_msg.is_none(),
             "unavailable toggle must not pin a persistent red banner"
@@ -4144,7 +4612,13 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     });
     draw(cx);
     cx.read(|cx| {
-        let st = view.read(cx).perf_studio.as_ref().unwrap();
+        let st = view
+            .read(cx)
+            .tuning_view()
+            .read(cx)
+            .perf_studio
+            .as_ref()
+            .unwrap();
         assert!(st.status_msg.is_none());
         assert!(
             st.pending_toast.is_none(),
@@ -4152,14 +4626,18 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         );
     });
     view.update(cx, |v, cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.status_msg = Some((gpui_kit::SharedString::new_static("stale"), true));
-        }
+        v.tuning_view().update(cx, |t, _| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.status_msg = Some((gpui_kit::SharedString::new_static("stale"), true));
+            }
+        });
         v.set_options_tab(super::OptionsTab::PostFx, cx);
     });
     cx.read(|cx| {
         assert!(
             view.read(cx)
+                .tuning_view()
+                .read(cx)
                 .perf_studio
                 .as_ref()
                 .unwrap()
@@ -4169,19 +4647,23 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         );
     });
     view.update(cx, |v, cx| {
-        if let Some(st) = v.perf_studio.as_mut() {
-            st.status_msg = Some((gpui_kit::SharedString::new_static("stale"), true));
-        }
+        v.tuning_view().update(cx, |t, _| {
+            if let Some(st) = t.perf_studio.as_mut() {
+                st.status_msg = Some((gpui_kit::SharedString::new_static("stale"), true));
+            }
+        });
         v.ensure_game_perf_state(
             alpha_id.clone(),
             "Alpha".into(),
-            super::perf_studio::PerfTab::Hud,
+            irori_ui_bigpicture::types::PerfTab::Hud,
             cx,
         );
     });
     cx.read(|cx| {
         assert!(
             view.read(cx)
+                .tuning_view()
+                .read(cx)
                 .perf_studio
                 .as_ref()
                 .unwrap()
@@ -4211,10 +4693,11 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
     cx.read(|cx| {
         let v = view.read(cx);
         assert_eq!(v.overlay, Some(Overlay::Picker));
-        let picker = v.picker.as_ref().unwrap();
+        let tv = v.tuning_view();
+        let picker = tv.read(cx).picker.as_ref().unwrap();
         assert_eq!(
             picker.kind,
-            super::picker::PickerKind::SwitchRunningGame {
+            irori_ui_bigpicture::types::PickerKind::SwitchRunningGame {
                 running: charlie.clone(),
                 next: alpha_id.clone(),
                 platform: None,
@@ -4507,15 +4990,17 @@ fn with_reduced_motion_the_splash_leaves_at_once(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
-    use crate::quick_access::{QuickRow, QuickTab};
+    use irori_bp_overlay::quick_access::{QuickRow, QuickTab};
     use irori_core::big_picture_prefs::LaunchSplashLayout;
     // It saves settings.json, which the other tests read.
     let (_settings, handle, view) = open_exclusive_settings(cx);
     // With the other rows on how Big Picture looks, not under Audio.
-    view.update(cx, |v, _| v.quick_tab = QuickTab::Audio);
+    view.update(cx, |v, cx| {
+        v.qa().update(cx, |q, _| q.tab = QuickTab::Audio)
+    });
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
     assert!(!rows.contains(&QuickRow::LaunchSplash));
-    view.update(cx, |v, _| v.quick_tab = QuickTab::Menu);
+    view.update(cx, |v, cx| v.qa().update(cx, |q, _| q.tab = QuickTab::Menu));
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
     let size = rows
         .iter()
@@ -4561,11 +5046,17 @@ fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.read(|cx| {
-        let kind = view.read(cx).picker.as_ref().map(|p| p.kind.clone());
+        let kind = view
+            .read(cx)
+            .tuning_view()
+            .read(cx)
+            .picker
+            .as_ref()
+            .map(|p| p.kind.clone());
         assert_eq!(
             kind,
-            Some(super::picker::PickerKind::QuickChoice {
-                row: super::picker::QuickChoiceRow::LaunchSplash,
+            Some(irori_ui_bigpicture::types::PickerKind::QuickChoice {
+                row: irori_ui_bigpicture::types::QuickChoiceRow::LaunchSplash,
             })
         );
     });
@@ -4603,8 +5094,8 @@ fn back_on_home_never_exits_big_picture_and_system_sheets_and_game_osk_render(
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 }));
         assert_eq!(
-            view.read(cx).quick_tab,
-            crate::quick_access::QuickTab::System
+            view.read(cx).quick_tab(cx),
+            irori_bp_overlay::quick_access::QuickTab::System
         );
     });
 
@@ -4614,8 +5105,8 @@ fn back_on_home_never_exits_big_picture_and_system_sheets_and_game_osk_render(
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).quick_tab,
-            crate::quick_access::QuickTab::System
+            view.read(cx).quick_tab(cx),
+            irori_bp_overlay::quick_access::QuickTab::System
         )
     });
 
@@ -4625,8 +5116,8 @@ fn back_on_home_never_exits_big_picture_and_system_sheets_and_game_osk_render(
     cx.dispatch_action(handle, gamepad::Back);
     cx.read(|cx| {
         assert_eq!(
-            view.read(cx).quick_tab,
-            crate::quick_access::QuickTab::System
+            view.read(cx).quick_tab(cx),
+            irori_bp_overlay::quick_access::QuickTab::System
         )
     });
 
@@ -4637,34 +5128,45 @@ fn back_on_home_never_exits_big_picture_and_system_sheets_and_game_osk_render(
     cx.dispatch_action(handle, gamepad::Menu); // toggle Press Enter off
     draw(cx);
     cx.read(|cx| {
-        let v = view.read(cx);
-        assert_eq!(v.system_hub.game_osk_buffer, "q");
-        assert!(!v.system_hub.game_osk_press_enter);
+        let tv = view.read(cx).tuning_view();
+        let sh = &tv.read(cx).system_hub;
+        assert_eq!(sh.game_osk_buffer, "q");
+        assert!(!sh.game_osk_press_enter);
     });
     // Repeat compose OSK chord request toggles the open GameOsk closed instead of wiping text.
-    cx.update(crate::overlay::request_compose_osk);
+    cx.update(irori_ui_bigpicture::overlay_state::request_compose_osk);
     draw(cx);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, None));
 
     // Wi-Fi password OSK: pressing Up from row 0 must stay on the prompt without submitting.
     view.update(cx, |v, cx| {
         v.open_wifi_sheet(cx);
-        v.system_hub.wifi_prompt_ssid = Some("HomeFiber_5G".into());
-        v.system_hub.wifi_osk = Some(crate::osk::OskState::for_password());
+        v.tuning_view().update(cx, |t, cx| {
+            t.system_hub.wifi_prompt_ssid = Some("HomeFiber_5G".into());
+            t.system_hub.wifi_osk = Some(crate::osk::OskState::for_password());
+            cx.notify();
+        });
         cx.notify();
     });
     cx.dispatch_action(handle, gamepad::Up);
     draw(cx);
     cx.read(|cx| {
-        let v = view.read(cx);
-        assert_eq!(
-            v.system_hub.wifi_prompt_ssid.as_deref(),
-            Some("HomeFiber_5G")
-        );
-        assert!(v.system_hub.wifi_connecting.is_none());
+        let tv = view.read(cx).tuning_view();
+        let sh = &tv.read(cx).system_hub;
+        assert_eq!(sh.wifi_prompt_ssid.as_deref(), Some("HomeFiber_5G"));
+        assert!(sh.wifi_connecting.is_none());
     });
     cx.dispatch_action(handle, gamepad::Back);
-    cx.read(|cx| assert_eq!(view.read(cx).system_hub.wifi_prompt_ssid, None));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx)
+                .tuning_view()
+                .read(cx)
+                .system_hub
+                .wifi_prompt_ssid,
+            None
+        )
+    });
 }
 
 #[gpui_kit::test]
@@ -4724,13 +5226,19 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
                 cx,
             );
             assert_eq!(
-                v.picker.as_ref().map(|p| p.kind.clone()),
-                Some(super::picker::PickerKind::GameControllerProfile {
-                    id: alpha_id.clone()
-                })
+                v.tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .map(|p| p.kind.clone()),
+                Some(
+                    irori_ui_bigpicture::types::PickerKind::GameControllerProfile {
+                        id: alpha_id.clone()
+                    }
+                )
             );
             v.apply_picker_selection(
-                super::picker::PickerKind::GameControllerProfile {
+                irori_ui_bigpicture::types::PickerKind::GameControllerProfile {
                     id: alpha_id.clone(),
                 },
                 1,
@@ -4757,13 +5265,17 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
                 cx,
             );
             assert_eq!(
-                v.picker.as_ref().map(|p| p.kind.clone()),
-                Some(super::picker::PickerKind::ControllerPreset {
+                v.tuning_view()
+                    .read(cx)
+                    .picker
+                    .as_ref()
+                    .map(|p| p.kind.clone()),
+                Some(irori_ui_bigpicture::types::PickerKind::ControllerPreset {
                     id: alpha_id.clone()
                 })
             );
             v.apply_picker_selection(
-                super::picker::PickerKind::ControllerPreset {
+                irori_ui_bigpicture::types::PickerKind::ControllerPreset {
                     id: alpha_id.clone(),
                 },
                 1,
@@ -4801,15 +5313,15 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
     // Quick Access -> Controllers tab exposes GameRemapProfile when viewing a game with override.
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |v, cx| {
-            v.open_quick_access(crate::quick_access::QuickTab::Controllers, cx);
+            v.open_quick_access(irori_bp_overlay::quick_access::QuickTab::Controllers, cx);
         });
     })
     .unwrap();
     cx.read(|cx| {
         let rows = view.read(cx).quick_rows(cx);
-        assert!(rows.contains(&crate::quick_access::QuickRow::GameRemapProfile));
+        assert!(rows.contains(&irori_bp_overlay::quick_access::QuickRow::GameRemapProfile));
         assert_eq!(
-            rows.contains(&crate::quick_access::QuickRow::VirtualXboxPad),
+            rows.contains(&irori_bp_overlay::quick_access::QuickRow::VirtualXboxPad),
             cfg!(target_os = "linux")
         );
     });
@@ -4817,7 +5329,7 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| {
                 v.apply_picker_selection(
-                    super::picker::PickerKind::VirtualXboxPad {
+                    irori_ui_bigpicture::types::PickerKind::VirtualXboxPad {
                         id: alpha_id.clone(),
                     },
                     1,
@@ -4859,7 +5371,7 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {
             v.apply_picker_selection(
-                super::picker::PickerKind::ScControllerProfile {
+                irori_ui_bigpicture::types::PickerKind::ScControllerProfile {
                     id: alpha_id.clone(),
                 },
                 2,

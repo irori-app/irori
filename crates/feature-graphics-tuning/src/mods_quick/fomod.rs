@@ -6,8 +6,8 @@ use std::rc::Rc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Window};
-use irori_services::FomodPrompt;
-use irori_ui::components::fomod::{FomodCallbacks, FomodLabels, open_fomod_dialog as open_shared};
+use irori_services_mods::FomodPrompt;
+use irori_ui::components::fomod::{FomodCallbacks, FomodLabels, open_fomod_dialog_any};
 use irori_ui::i18n::{t, t_args};
 
 /// Open the multi-step FOMOD installer wizard in a centered dialog.
@@ -46,5 +46,5 @@ pub(super) fn open_fomod_dialog(prompt: FomodPrompt, window: &mut Window, cx: &m
             window.push_notification(Notification::error(format!("{err:#}")), cx);
         }),
     };
-    open_shared("mq-fomod", prompt, labels, callbacks, window, cx);
+    open_fomod_dialog_any("mq-fomod", Box::new(prompt), labels, callbacks, window, cx);
 }

@@ -162,8 +162,8 @@ impl AccountsView {
                                 debug_id: Some("launcher-xbox-friends".into()),
                                 icon: Some(IconName::Users),
                                 on_click: Some(Box::new(|_, window, cx| {
-                                    crate::friends::open_friends_dialog(
-                                        crate::friends::FriendsSource::Xbox,
+                                    irori_ui::hooks::open_friends_dialog(
+                                        irori_ui::hooks::FriendsSourceKind::Xbox,
                                         window,
                                         cx,
                                     )

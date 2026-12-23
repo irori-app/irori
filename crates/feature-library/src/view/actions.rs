@@ -90,7 +90,7 @@ impl LibraryView {
             }
             GameCommand::Edit => dialogs::edit_game::open_edit_game_dialog(&id, window, cx),
             GameCommand::DownloadMetadata => {
-                dialogs::metadata_fetch::open_metadata_fetch_dialog(&id, window, cx)
+                irori_ui::import_dialogs::open_metadata_fetch_dialog(&id, window, cx)
             }
             GameCommand::RemoveFromRecent => {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
@@ -203,7 +203,7 @@ impl LibraryView {
             GameCommand::Uninstall => cx.emit(LibraryEvent::RequestUninstall(id)),
             GameCommand::Locate => cx.emit(LibraryEvent::RequestLocate(id)),
             GameCommand::PlayAsPcGame => {
-                dialogs::sideload::open_play_as_pc_game_dialog(&id, window, cx)
+                irori_ui::import_dialogs::open_play_as_pc_game_dialog(&id, window, cx)
             }
             GameCommand::SyncRomm => super::helpers::sync_romm(window, cx),
             GameCommand::RemoveFromLibrary => self.remove_single_game(&game, window, cx),

@@ -50,7 +50,7 @@ const ART_WIDTH: u32 = 480;
 /// in, so HiDPI screens show it 1:1 and others halve it smoothly. Windows
 /// shows the wide banner as it is.
 #[cfg(not(windows))]
-const ART_FIT: Option<u32> = Some(crate::art::NOTIFICATION_FIT_SIZE);
+const ART_FIT: Option<u32> = Some(irori_services::art_cache::paths::NOTIFICATION_FIT_SIZE);
 #[cfg(windows)]
 const ART_FIT: Option<u32> = None;
 

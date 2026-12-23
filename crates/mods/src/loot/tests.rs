@@ -1,6 +1,7 @@
 use super::*;
 
 /// A Skyrim SE plugin: a `TES4` header record naming its masters.
+#[cfg(feature = "loot")]
 fn plugin(masters: &[&str]) -> Vec<u8> {
     fn field(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
         out.extend_from_slice(kind);
@@ -22,6 +23,7 @@ fn plugin(masters: &[&str]) -> Vec<u8> {
     out
 }
 
+#[cfg(feature = "loot")]
 #[test]
 fn a_plugin_loads_after_its_master() -> Result<()> {
     let tmp = tempfile::tempdir()?;

@@ -150,7 +150,7 @@ impl LibraryView {
                                 IconName::Plus,
                                 c.primary,
                                 "library.header.add_game",
-                                dialogs::sideload::open_add_game_dialog,
+                                irori_ui::import_dialogs::open_add_game_dialog,
                             ),
                             (
                                 IconName::Sparkles,

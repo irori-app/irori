@@ -398,8 +398,7 @@ impl Backend {
         let settings = self.settings.game(id);
         let prefix = irori_runtime::prefix_path(&app, &settings, &game);
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
-        self.maybe_auto_snapshot_before_tools(&prefix, "winetricks")
-            .await;
+        self.before_prefix_tool_hook(&prefix, "winetricks").await;
         let target = Target {
             id,
             game: &game,
@@ -432,8 +431,7 @@ impl Backend {
         }
         let steam_dir = irori_runtime::locations::steam_path(&self.settings.app());
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
-        self.maybe_auto_snapshot_before_tools(&prefix, "protontricks")
-            .await;
+        self.before_prefix_tool_hook(&prefix, "protontricks").await;
         let ctx = self.op_context(id, CancellationToken::new());
         irori_runtime::protontricks::run(&steam_dir, &id.app_name, &verbs, &ctx)
             .await?
@@ -485,8 +483,7 @@ impl Backend {
             let installed_before = irori_runtime::tools::read_winetricks_log(&prefix).await;
             let missing = irori_core::prefix_profiles::missing_verbs(&wanted, &installed_before);
             if !missing.is_empty() && !ctx.cancel.is_cancelled() {
-                self.maybe_auto_snapshot_before_tools(&prefix, "protontricks")
-                    .await;
+                self.before_prefix_tool_hook(&prefix, "protontricks").await;
             }
             let missing_set: std::collections::HashSet<String> =
                 missing.iter().map(|v| v.to_ascii_lowercase()).collect();
@@ -566,8 +563,7 @@ impl Backend {
         let settings = self.settings.game(id);
         let prefix = irori_runtime::prefix_path(&app, &settings, &game);
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
-        self.maybe_auto_snapshot_before_tools(&prefix, "winetricks")
-            .await;
+        self.before_prefix_tool_hook(&prefix, "winetricks").await;
         let target = Target {
             id,
             game: &game,

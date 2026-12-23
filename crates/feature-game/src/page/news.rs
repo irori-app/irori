@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_core::util::unix_now;
-use irori_services::{GameNewsResult, NewsKind, SteamNewsItem};
+use irori_services_discover::{DiscoverServiceExt as _, GameNewsResult, NewsKind, SteamNewsItem};
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};

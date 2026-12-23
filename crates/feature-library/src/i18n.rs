@@ -170,6 +170,7 @@ mod tests {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         sources(&manifest.join("src"), &mut files);
+        sources(&manifest.join("../feature-import-dialogs/src"), &mut files);
         sources(&manifest.join("../feature-stats/src"), &mut files);
         sources(&manifest.join("../ui/src"), &mut files);
         let mut used = BTreeSet::new();

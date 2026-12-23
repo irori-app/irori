@@ -383,7 +383,8 @@ mod tests {
         WindowBounds, WindowOptions, px, size,
     };
     use irori_core::{BackupSchedule, Paths};
-    use irori_services::{Backend, Backup, BackupParts, PathCheck, PathKind};
+    use irori_services::Backend;
+    use irori_services_backups::{Backup, BackupParts, PathCheck, PathKind};
     use serde_json::json;
 
     use crate::backup::{BackupPanel, BackupTab};

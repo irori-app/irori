@@ -13,7 +13,7 @@ use gpui_kit::{
     Styled as _, div, px,
 };
 use irori_core::settings::OverlayChordAction;
-use irori_services::ShortcutState;
+use irori_services_media_tuning::ShortcutState;
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};

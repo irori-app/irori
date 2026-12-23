@@ -11,7 +11,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, rems,
 };
-use irori_services::hex_patch::AspectBase;
+use irori_services_media_tuning::hex_patch::AspectBase;
 use irori_ui::UiColors;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};

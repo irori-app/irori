@@ -23,8 +23,8 @@ use super::overlay::step_index;
 use super::row_helpers::{bp_muted, bp_v_box};
 use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
+use irori_ui::gamepad::GamepadInput;
 
 fn marker_file() -> PathBuf {
     Paths::get().state_dir().join("bigpicture-welcome-done")

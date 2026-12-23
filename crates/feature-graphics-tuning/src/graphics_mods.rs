@@ -19,7 +19,7 @@ use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use irori_reshade::shader_packs::{SHADER_PACKS, ShaderPackId};
 use irori_reshade::{GraphicsMod, RemoveReport, ReshadeError, Step};
-use irori_services::supports_reshade;
+use irori_services_media_tuning::supports_reshade;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, DisclosureRow, Pill, PillTone, RowClickFn, SettingRow, ToggleFn,
     divided_stack,

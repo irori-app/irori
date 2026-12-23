@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 use irori_mods::ModSource;
 use irori_mods::thunderstore::{Community, PackageSummary};
-use irori_services::InstallOutcome;
+use irori_services_mods::{InstallOutcome, ModsServiceExt as _};
 use irori_ui::backend;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};

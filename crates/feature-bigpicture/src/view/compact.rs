@@ -20,10 +20,10 @@ use super::glyphs::{active_kind, glyph};
 use super::home::{InfoStyle, spring_scroll_y};
 use super::tile::CoverSlot;
 use super::{BigPictureView, Colors};
-use crate::gamepad::GamepadInput;
 use crate::layout::home::{LIST_ROW, SHELF_CHIPS};
 use crate::layout::{Metrics, end_scroll, list_scroll, strip_start};
 use crate::theme::CoverShape;
+use irori_ui::gamepad::GamepadInput;
 
 /// Shelf chips shown before the focused one when there are many.
 const CHIPS_BEFORE: usize = 2;

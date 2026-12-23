@@ -628,7 +628,7 @@ impl Backend {
         }
     }
 
-    pub(crate) fn prefix_lock(&self, prefix: &Path) -> Arc<tokio::sync::Mutex<()>> {
+    pub fn prefix_lock(&self, prefix: &Path) -> Arc<tokio::sync::Mutex<()>> {
         let key = std::fs::canonicalize(prefix).unwrap_or_else(|_| prefix.to_path_buf());
         self.prefix_locks
             .lock()

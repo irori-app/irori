@@ -57,7 +57,7 @@ fn format_last_synced(raw: Option<&str>) -> SharedString {
         return t("manage.romm.never_synced");
     };
     let then = u64::try_from(dt.timestamp().max(0)).unwrap_or(0);
-    crate::format::relative_time(then, irori_core::util::unix_now())
+    irori_ui::format::relative_time(then, irori_core::util::unix_now())
 }
 
 impl RommDetailPanel {

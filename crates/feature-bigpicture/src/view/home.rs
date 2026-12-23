@@ -26,7 +26,6 @@ use irori_ui::motion::rise_in;
 use super::glyphs::{active_kind, glyph};
 use super::row_helpers::bp_dot;
 use super::{BigPictureView, Colors, HomeFocus, uses_shelf_rail};
-use crate::gamepad::GamepadInput;
 use crate::layout::home::RAIL_GAP;
 use crate::layout::{
     FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start, strip_tiles,
@@ -35,6 +34,7 @@ use crate::model::GameState;
 use crate::text::{self, status_with_percent, store_name};
 use crate::theme::CoverShape;
 use crate::view::tile::{Cover, CoverSlot};
+use irori_ui::gamepad::GamepadInput;
 
 /// Spring that moves shelves and the grid: critically damped, a little
 /// slower than focus feedback so the motion reads as travel.

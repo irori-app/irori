@@ -1,6 +1,7 @@
 //! Async mutations, dialogs, archive install, and Undo toast handlers for
 //! [`ModsQuickPanel`].
 
+use irori_services_mods::ModsServiceExt as _;
 use std::fmt::Display;
 use std::path::PathBuf;
 
@@ -10,7 +11,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, ExternalPaths, PathPromptOptions, Window};
-use irori_services::{InstallOutcome, ModDeployMethod, RemovedModUndo};
+use irori_services_mods::ModDeployMethod;
+use irori_services_mods::{InstallOutcome, RemovedModUndo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::toast::Toast;
 use irori_ui::{BackendTask, backend, run};

@@ -3,6 +3,7 @@
 //! integration` disclosure, actionable Helper executable warning, and pinned
 //! Apply/Discard save bar.
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
@@ -28,7 +29,7 @@ use irori_reshade::optiscaler::{
 };
 use irori_reshade::optiscaler_keys::vk_display_name;
 use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, ReshadeError, Step};
-use irori_services::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
+use irori_services_media_tuning::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
 use irori_ui::UiColors;
 use irori_ui::components::{
     CapsuleBtn, HeroStatusCard, Pill, PillTone, SectionCard, SettingRow, divided_stack,

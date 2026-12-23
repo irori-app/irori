@@ -4,6 +4,7 @@
 //! local archive install (`.zip`/`.7z`/`.rar` + drag-and-drop + FOMOD wizard),
 //! Play Vanilla, and collapsed Deployment & Tools controls.
 
+use irori_services_mods::ModsServiceExt as _;
 mod actions;
 mod fomod;
 mod loot;
@@ -24,7 +25,8 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window,
 };
 use irori_core::{Event, GameId};
-use irori_services::{ModsView, StoreModSource, StoreModUpdateInfo};
+use irori_services_mods::ModsView;
+use irori_services_mods::{StoreModSource, StoreModUpdateInfo};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::i18n::t;
 use irori_ui::{backend, run};

@@ -4,6 +4,7 @@
 //! native Linux OpenGL legacy wrapper visibility and Steam Launch Options
 //! snippet generation).
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod helpers;
 mod missing_banner;
 mod position_grid;

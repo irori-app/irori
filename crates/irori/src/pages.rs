@@ -28,8 +28,8 @@ impl gpui_kit::Render for UnavailableFeatureView {
 #[derive(Default)]
 pub struct Pages {
     current: Option<(Route, AnyView)>,
-    downloads: Option<Entity<irori_manage::DownloadsView>>,
-    downloads_memory: Option<irori_manage::DownloadsMemory>,
+    downloads: Option<Entity<irori_downloads::DownloadsView>>,
+    downloads_memory: Option<irori_downloads::DownloadsMemory>,
     stores: Option<Entity<irori_manage::StoresView>>,
     stores_memory: Option<irori_manage::StoresMemory>,
     settings: Option<Entity<irori_settings::SettingsView>>,
@@ -84,7 +84,11 @@ fn eviction_plan(active: PageBucket, settings_busy: bool, downloads_busy: bool) 
 }
 
 fn settings_busy(settings: &Entity<irori_settings::SettingsView>, cx: &App) -> bool {
-    settings.read(cx).has_active_work(cx) || irori_manage::has_active_engine_ops(cx)
+    #[cfg(feature = "feature-emulators")]
+    let engine_ops = irori_emulators::has_active_engine_ops(cx);
+    #[cfg(not(feature = "feature-emulators"))]
+    let engine_ops = false;
+    settings.read(cx).has_active_work(cx) || engine_ops
 }
 
 fn clear_media_caches(window: &mut Window, cx: &mut App) {
@@ -102,7 +106,8 @@ fn clear_steam_and_anticheat() {
 }
 
 fn clear_store_auxiliary_caches(window: &mut Window, cx: &mut App) {
-    irori_manage::clear_deals_cache(cx);
+    #[cfg(feature = "feature-discover")]
+    irori_discover::clear_deals_cache(cx);
     #[cfg(feature = "store-recomp")]
     if let Some(recomp) = crate::stores::RECOMP.get() {
         recomp.clear_catalog_cache();
@@ -236,7 +241,8 @@ impl Pages {
         {
             library.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
         }
-        irori_manage::clear_deals_cache(cx);
+        #[cfg(feature = "feature-discover")]
+        irori_discover::clear_deals_cache(cx);
         #[cfg(feature = "store-steam")]
         if let Some(steam) = crate::stores::STEAM.get() {
             steam.clear_details_cache();
@@ -333,8 +339,9 @@ impl Pages {
                 }
                 None => {
                     let memory = self.downloads_memory;
-                    let view = cx
-                        .new(|cx| irori_manage::DownloadsView::new_with_memory(memory, window, cx));
+                    let view = cx.new(|cx| {
+                        irori_downloads::DownloadsView::new_with_memory(memory, window, cx)
+                    });
                     self.downloads = Some(view.clone());
                     view.into()
                 }
@@ -395,7 +402,7 @@ impl Pages {
                 }
             }
             Route::Onboarding => cx
-                .new(|cx| irori_manage::OnboardingView::new(window, cx))
+                .new(|cx| irori_onboarding::OnboardingView::new(window, cx))
                 .into(),
             Route::BigPicture => cx
                 .new(|cx| irori_bigpicture::BigPictureView::new(window, cx))
@@ -516,6 +523,8 @@ mod tests {
         let (_backend, _store) = crate::shell::title_bar_tests::start(cx);
         cx.update(|cx| {
             irori_manage::init(cx);
+            irori_downloads::init(cx);
+            irori_onboarding::init(cx);
             irori_settings::init(cx);
             irori_library::init(cx);
             #[cfg(feature = "feature-stats")]

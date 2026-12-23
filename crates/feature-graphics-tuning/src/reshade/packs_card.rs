@@ -1,5 +1,6 @@
 //! Curated 1-click ReShade shader packs card + `Open Shaders Directory` inside `ReshadePanel`.
 
+use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, Context, Window};

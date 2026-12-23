@@ -1,6 +1,7 @@
 //! What Big Picture asks the backend to do: game commands, favourites and
 //! hidden games, and the quick menu's entries. Failures become notifications.
 
+use irori_services_mods::ModsServiceExt as _;
 mod menu;
 
 use std::sync::Arc;
@@ -41,17 +42,13 @@ impl BigPictureView {
         if let Some(img) = self.active_picture.take() {
             irori_ui::art::drop_image_asset_in(img, window_handle, cx);
         }
-        self.system_hub.revert_unconfirmed_display_mode(cx);
+        if let Some(tuning) = self.tuning.as_ref() {
+            tuning.cleanup_on_release(cx);
+        }
         if let Some(intro) = self.intro.take() {
             intro.cleanup(cx);
         }
         super::restore_minimized_on_blur(cx);
-        if self.system_hub.bt_scanning {
-            self.system_hub.bt_scanning = false;
-            let b = irori_ui::backend(cx);
-            irori_ui::run(cx, async move { b.bluetooth_set_discovery(false).await }).detach();
-        }
-        self.system_hub.clear_wifi_prompt();
     }
 
     pub(super) fn game_state(game: &GameInfo, cx: &App) -> GameState {
@@ -104,7 +101,7 @@ impl BigPictureView {
                 });
             if let Some(running) = other_running {
                 self.open_picker(
-                    super::picker::PickerKind::SwitchRunningGame {
+                    super::PickerKind::SwitchRunningGame {
                         running,
                         next: id,
                         platform,
@@ -584,44 +581,44 @@ impl BigPictureView {
         self.intro = None;
         self.menu_guard_until =
             Some(std::time::Instant::now() + std::time::Duration::from_millis(900));
-        if crate::overlay::take_pending_compose_osk(cx) {
-            self.close_all_modals();
+        if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {
+            self.close_all_modals(cx);
             self.open_game_osk_modal(cx);
             self.focus.focus(window, cx);
             return;
         }
         #[cfg(any(target_os = "linux", test))]
-        match crate::overlay::take_pending_bp_dest(cx) {
-            Some(crate::overlay::PendingBpDest::Home) => {
+        match irori_ui_bigpicture::overlay_state::take_pending_bp_dest(cx) {
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Home) => {
                 self.page = None;
-                self.close_all_modals();
+                self.close_all_modals(cx);
                 self.set_tab(super::Tab::Home, cx);
                 self.focus.focus(window, cx);
                 return;
             }
-            Some(crate::overlay::PendingBpDest::Library) => {
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Library) => {
                 self.page = None;
-                self.close_all_modals();
+                self.close_all_modals(cx);
                 self.set_tab(super::Tab::Library, cx);
                 self.focus.focus(window, cx);
                 return;
             }
-            Some(crate::overlay::PendingBpDest::Mods) => {
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Mods) => {
                 self.page = None;
-                self.close_all_modals();
+                self.close_all_modals(cx);
                 self.open_mod_store(None, cx);
                 self.focus.focus(window, cx);
                 return;
             }
-            Some(crate::overlay::PendingBpDest::QuickAccess) | None => {}
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess) | None => {}
         }
-        if let Some(running_id) = crate::overlay::running_game(cx)
+        if let Some(running_id) = irori_ui_bigpicture::overlay_state::running_game(cx)
             .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
         {
             self.return_home_for_running_game(running_id, cx);
         } else {
             self.page = None;
-            self.close_all_modals();
+            self.close_all_modals(cx);
             self.tab = super::Tab::Home;
             self.home_focus = super::HomeFocus::Games;
             self.after_focus_change(cx);

@@ -12,19 +12,19 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameInfo;
-use irori_services::{GameNewsResult, NewsKind, SteamNewsItem};
+use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 
 use super::SUBVIEW_MAX_W;
 use super::overview::format_news_timestamp;
 use super::preview::{card_box, rail_bg as page_rail_bg, rail_game_card, split_subview};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::view::chrome::{active_kind, glyph};
 use crate::view::row_helpers::{bp_divider, bp_empty_state, bp_h_box, bp_muted_xs, bp_v_box};
 use crate::view::tab_rail::{bp_filter_pill, bp_modal_surface, bp_pill};
 use crate::view::{BigPictureView, Colors, NewsFilter, NewsFocus, PageView};
+use irori_ui::gamepad::GamepadInput;
 
 /// Vertical scroll step in pixels when scrolling an article with D-pad Up/Down.
 const READER_SCROLL_STEP_PX: f32 = 160.0;

@@ -29,8 +29,8 @@ use super::super::glyphs::{active_kind, glyph};
 use super::super::{BigPictureView, Colors};
 use super::motion::{self, Span};
 use super::{LaunchSplash, status_line};
-use crate::gamepad::GamepadInput;
 use crate::text::store_name;
+use irori_ui::gamepad::GamepadInput;
 
 /// Sizes of one layout, in rem.
 struct Frame {

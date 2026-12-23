@@ -1,51 +1,27 @@
 //! GPUI `ArtStore` scheduling for validated physical-media cutouts (cartridges
 //! and discs) shown behind emulated game logos.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use super::cache::BurstGuard;
-use super::scheduler::{ArtPriority, ArtScheduler, JobKey};
-use super::{Art, ArtStore, DECODES, art_store, bucket, digest, original};
-use crate::state::backend;
-use anyhow::Result;
 use gpui_kit::{App, Context, Img, SharedString, img};
-use irori_core::Paths;
+use irori_services::art_cache::paths::{bucket, digest};
 pub use irori_services::art_cache::physical::{
     validate_and_trim_cutout, validate_manual_physical_source,
 };
+use irori_services::art_cache::pipeline;
+
+use super::cache::BurstGuard;
+use super::scheduler::{ArtPriority, JobKey};
+use super::{Art, ArtStore, acquire_download, art_store};
+use crate::state::backend;
 
 /// Maximum LaunchBox/override candidates walked per game.
 const MAX_CANDIDATES: usize = 4;
 
-pub(crate) fn physical_thumb_path(url: &str, width: u32) -> PathBuf {
-    Paths::get()
-        .images_dir()
-        .join("thumbs")
-        .join(format!("{}-physical-{width}.png", digest(url)))
-}
-
-async fn produce_physical(
-    url: &str,
-    width: u32,
-    out: PathBuf,
-    scheduler: ArtScheduler,
-    job_id: u64,
-) -> Result<PathBuf> {
-    let source = original(url, &scheduler, job_id).await?;
-    let _decode = DECODES.clone().acquire_owned().await?;
-    irori_core::task::spawn_blocking(move || {
-        irori_services::art_cache::physical::write_physical_cutout(&source, width, &out)?;
-        Ok(out)
-    })
-    .await?
-}
-
 impl ArtStore {
     /// Resolve the first valid transparent physical-media cutout among up to
-    /// [`MAX_CANDIDATES`] `candidates` at `width` physical pixels. Opaque or
-    /// invalid candidates are cached as rejected so subsequent renders advance
-    /// automatically to the next candidate or fall back cleanly to `Art::Missing`.
+    /// [`MAX_CANDIDATES`] `candidates` at `width` physical pixels off the UI
+    /// thread. Opaque or invalid candidates are cached as rejected so
+    /// subsequent renders advance automatically to the next candidate or fall
+    /// back cleanly to `Art::Missing`.
     pub fn get_physical(
         &mut self,
         candidates: &[String],
@@ -69,19 +45,16 @@ impl ArtStore {
                 return Art::Loading;
             }
             irori_services::art_cache::note_used(&digest(url));
-            let thumb = physical_thumb_path(url, width);
-            if thumb.is_file() {
-                let p: Arc<Path> = thumb.into();
-                self.physical_ready.insert(key, p.clone());
-                return Art::Ready(p);
-            }
             self.physical_pending.insert(key.clone());
             let scheduler = self.scheduler.clone();
             let job_id = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 0);
             let url_owned = url.clone();
             let job = backend(cx).spawn(async move {
-                let res =
-                    produce_physical(&url_owned, width, thumb, scheduler.clone(), job_id).await;
+                let sched_dl = scheduler.clone();
+                let res = pipeline::resolve_physical(&url_owned, width, move || async move {
+                    acquire_download(&sched_dl, job_id).await
+                })
+                .await;
                 scheduler.complete_without_download(job_id);
                 res
             });
@@ -94,8 +67,8 @@ impl ArtStore {
                         && store.cover_pending.is_empty()
                         && store.physical_pending.is_empty();
                     match result {
-                        Ok(path) => {
-                            store.physical_ready.insert(key, path.into());
+                        Ok(done) => {
+                            store.physical_ready.insert(key, done.path.into());
                         }
                         Err(e) => {
                             tracing::debug!("physical media {}: {e:#}", key.0);

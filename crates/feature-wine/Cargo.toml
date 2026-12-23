@@ -1,0 +1,25 @@
+[package]
+name = "irori-wine"
+description = "Irori Wine, Proton, and prefix manager screen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-services.workspace = true
+irori-runtime.workspace = true
+irori-ui.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+tempfile = "3"
+
+[lints]
+workspace = true

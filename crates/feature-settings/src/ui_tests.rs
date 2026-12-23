@@ -737,8 +737,8 @@ fn settings_subtabs_switch_and_draw(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_quick_launcher_row_shows_each_way_to_open_it(cx: &mut TestAppContext) {
-    use irori_services::QuickLaunchShortcut;
-    use irori_services::replay::bindings::{Binding, Compositor, Program};
+    use irori_services_media_tuning::QuickLaunchShortcut;
+    use irori_services_media_tuning::replay::bindings::{Binding, Compositor, Program};
 
     use crate::quick_launch::QuickLaunchPanel;
 

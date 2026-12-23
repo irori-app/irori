@@ -1,46 +1,23 @@
-//! Aspect-aware `ObjectFit::Cover` thumbnail sizing and resolution for [`ArtStore`].
-//!
-//! `ArtStore` caches thumbnails by physical width bucket while preserving the
-//! source image's aspect ratio. When a wide image (such as a `3.1:1` Steam hero
-//! or `16:9` fallback) fills a taller container with `ObjectFit::Cover`, GPU
-//! rendering scales the image to match the container's height. Requesting only
-//! the container's width produces an under-resolved thumbnail that blurs on
-//! narrow windows; this module computes the width needed to satisfy both
-//! container axes without upscaling.
+//! Aspect-aware `ObjectFit::Cover` thumbnail sizing and scheduling for
+//! [`ArtStore`]. Disk probing, download, and resizing run off the UI thread in
+//! [`irori_services::art_cache::pipeline::resolve_cover`].
 
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
 use gpui_kit::{App, Context, SharedString};
+use irori_services::art_cache::paths::{BUCKETS, bucket, cover_required_width, digest};
+use irori_services::art_cache::pipeline;
 
 use super::cache::BurstGuard;
-use super::scheduler::{ArtPriority, ArtScheduler, JobKey, is_job_cancelled};
-use super::{
-    Art, ArtKey, ArtStore, BUCKETS, DECODES, art_store, aspect_of, bucket, digest, local_path,
-    original, original_path, produce, resize, thumb_path, try_passthrough,
-};
+use super::scheduler::{ArtPriority, JobKey, is_job_cancelled};
+use super::{Art, ArtKey, ArtStore, acquire_download, art_store};
 use crate::state::backend;
 
 /// Settle delay before flushing newly discovered aspect ratios to disk.
 const ASPECT_SAVE_DELAY: Duration = Duration::from_secs(2);
-
-const LEGACY_STEAM_ASSETS_PREFIX: &str =
-    "https://shared.cloudflare.steamstatic.com/store_item_assets/";
-const DIRECT_STEAM_ASSETS_PREFIX: &str = "https://shared.steamstatic.com/store_item_assets/";
-
-/// Rewrite legacy Steam CDN asset URLs that now return a slow HTTP 301
-/// redirect to `shared.steamstatic.com`, while callers keep the original URL
-/// as the on-disk cache key so previously cached files remain valid.
-pub(super) fn download_url(url: &str) -> Cow<'_, str> {
-    match url.strip_prefix(LEGACY_STEAM_ASSETS_PREFIX) {
-        Some(rest) => Cow::Owned(format!("{DIRECT_STEAM_ASSETS_PREFIX}{rest}")),
-        None => Cow::Borrowed(url),
-    }
-}
 
 /// Warm the disk cache and in-memory cover lookup for `url` without mounting
 /// an image element yet (used to prefetch adjacent Big Picture hero backdrops).
@@ -51,230 +28,6 @@ pub fn prefetch_cover(url: &str, box_w: u32, box_h: u32, keep_alpha: bool, cx: &
     art_store(cx).update(cx, |s, cx| {
         drop(s.get_cover_with_priority(url, box_w, box_h, keep_alpha, ArtPriority::Prefetch, cx));
     });
-}
-
-/// Minimum physical thumbnail width needed so an image with `aspect`
-/// (`height / width`) fills a `box_w × box_h` container under `ObjectFit::Cover`
-/// without upscaling either axis, clamped to the largest supported bucket.
-pub(crate) fn cover_required_width(box_w: u32, box_h: u32, aspect: f32) -> u32 {
-    let max_bucket = *BUCKETS.last().unwrap_or(&3840);
-    if !aspect.is_finite() || aspect <= 0.0 || box_h == 0 {
-        return box_w.min(max_bucket);
-    }
-    let by_height = (box_h as f32 / aspect).ceil();
-    let by_height = if by_height.is_finite() && by_height > 0.0 {
-        by_height.min(max_bucket as f32) as u32
-    } else {
-        0
-    };
-    box_w.max(by_height).min(max_bucket)
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct CoverProduced {
-    pub(crate) path: PathBuf,
-    pub(crate) width: u32,
-    pub(crate) aspect: Option<f32>,
-    pub(crate) from_disk: bool,
-}
-
-enum DiskProbe {
-    Hit {
-        path: PathBuf,
-        width: u32,
-        aspect: f32,
-    },
-    Aspect(f32),
-    Miss,
-}
-
-fn read_existing_aspect(url: &str, keep_alpha: bool) -> Option<f32> {
-    if let Some(p) = local_path(url) {
-        if irori_services::screenshots::is_video(&p) {
-            return None;
-        }
-        return image::image_dimensions(&p)
-            .ok()
-            .and_then(|(w, h)| aspect_of(w, h));
-    }
-    let orig = original_path(url);
-    if orig.is_file()
-        && let Some(aspect) = image::image_dimensions(&orig)
-            .ok()
-            .and_then(|(w, h)| aspect_of(w, h))
-    {
-        return Some(aspect);
-    }
-    let key_digest = digest(url);
-    let thumbs_dir = irori_core::Paths::get().images_dir().join("thumbs");
-    let ext = if keep_alpha { "png" } else { "jpg" };
-    BUCKETS
-        .iter()
-        .rev()
-        .copied()
-        .map(|b| thumbs_dir.join(format!("{key_digest}-{b}.{ext}")))
-        .find(|p| p.is_file())
-        .and_then(|p| image::image_dimensions(&p).ok())
-        .and_then(|(w, h)| aspect_of(w, h))
-}
-
-fn probe_disk_cover(url: &str, box_w: u32, box_h: u32, keep_alpha: bool) -> DiskProbe {
-    let Some(aspect) = read_existing_aspect(url, keep_alpha) else {
-        return DiskProbe::Miss;
-    };
-    let width = bucket(cover_required_width(box_w, box_h, aspect));
-    let thumb = thumb_path(url, width, keep_alpha);
-    if thumb.is_file() {
-        DiskProbe::Hit {
-            path: thumb,
-            width,
-            aspect,
-        }
-    } else {
-        DiskProbe::Aspect(aspect)
-    }
-}
-
-enum CoverAfterDownload {
-    Ready(CoverProduced),
-    NeedsResize {
-        thumb: PathBuf,
-        width: u32,
-        aspect: Option<f32>,
-    },
-}
-
-/// Inspect a freshly downloaded (or local) source once on the blocking pool,
-/// resolving the height-sufficient bucket and completing zero-decode passthrough
-/// in the same hop so only downscaled images need a second blocking call.
-fn prepare_downloaded_cover(
-    url: &str,
-    source: &Path,
-    box_w: u32,
-    box_h: u32,
-    keep_alpha: bool,
-) -> Result<CoverAfterDownload> {
-    let aspect = image::image_dimensions(source)
-        .ok()
-        .and_then(|(w, h)| aspect_of(w, h));
-    let required = aspect.map_or(box_w, |a| cover_required_width(box_w, box_h, a));
-    let width = bucket(required);
-    let thumb = thumb_path(url, width, keep_alpha);
-    if thumb.is_file() {
-        return Ok(CoverAfterDownload::Ready(CoverProduced {
-            path: thumb,
-            width,
-            aspect,
-            from_disk: true,
-        }));
-    }
-    if try_passthrough(source, width, keep_alpha, &thumb)? {
-        return Ok(CoverAfterDownload::Ready(CoverProduced {
-            path: thumb,
-            width,
-            aspect,
-            from_disk: false,
-        }));
-    }
-    Ok(CoverAfterDownload::NeedsResize {
-        thumb,
-        width,
-        aspect,
-    })
-}
-
-/// Resolve the exact `ObjectFit::Cover` bucket for `url` inside `box_w × box_h`
-/// off the UI thread, reusing an existing disk thumbnail without decoding when
-/// already present and producing only the height-sufficient bucket otherwise.
-pub(crate) async fn produce_cover(
-    url: &str,
-    box_w: u32,
-    box_h: u32,
-    keep_alpha: bool,
-    scheduler: ArtScheduler,
-    job_id: u64,
-) -> Result<CoverProduced> {
-    if let Some(local) = local_path(url).filter(|p| irori_core::util::is_svg_path(p)) {
-        let check = local.clone();
-        anyhow::ensure!(
-            irori_core::task::spawn_blocking(move || {
-                irori_core::util::validate_local_svg(&check, super::produce::MAX_LOCAL_SVG_BYTES)
-            })
-            .await?,
-            "invalid or oversized local svg: {}",
-            local.display()
-        );
-        scheduler.complete_without_download(job_id);
-        return Ok(CoverProduced {
-            path: local,
-            width: bucket(box_w),
-            aspect: Some(1.0),
-            from_disk: true,
-        });
-    }
-    let probe_url = url.to_string();
-    let probe = irori_core::task::spawn_blocking(move || {
-        probe_disk_cover(&probe_url, box_w, box_h, keep_alpha)
-    })
-    .await?;
-
-    match probe {
-        DiskProbe::Hit {
-            path,
-            width,
-            aspect,
-        } => {
-            scheduler.complete_without_download(job_id);
-            Ok(CoverProduced {
-                path,
-                width,
-                aspect: Some(aspect),
-                from_disk: true,
-            })
-        }
-        DiskProbe::Aspect(aspect) => {
-            let width = bucket(cover_required_width(box_w, box_h, aspect));
-            let thumb = thumb_path(url, width, keep_alpha);
-            let path = produce(url, width, keep_alpha, thumb, scheduler.clone(), job_id).await?;
-            scheduler.complete_without_download(job_id);
-            Ok(CoverProduced {
-                path,
-                width,
-                aspect: Some(aspect),
-                from_disk: false,
-            })
-        }
-        DiskProbe::Miss => {
-            let source = original(url, &scheduler, job_id).await?;
-            scheduler.complete_without_download(job_id);
-            let prep_url = url.to_string();
-            let prep_src = source.clone();
-            let prepared = irori_core::task::spawn_blocking(move || {
-                prepare_downloaded_cover(&prep_url, &prep_src, box_w, box_h, keep_alpha)
-            })
-            .await??;
-            match prepared {
-                CoverAfterDownload::Ready(done) => Ok(done),
-                CoverAfterDownload::NeedsResize {
-                    thumb,
-                    width,
-                    aspect,
-                } => {
-                    let _decode = DECODES.clone().acquire_owned().await?;
-                    let path = irori_core::task::spawn_blocking(move || {
-                        resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
-                    })
-                    .await??;
-                    Ok(CoverProduced {
-                        path,
-                        width,
-                        aspect,
-                        from_disk: false,
-                    })
-                }
-            }
-        }
-    }
 }
 
 impl ArtStore {
@@ -365,7 +118,7 @@ impl ArtStore {
         }));
     }
 
-    /// Art for `url` sized to fill a `box_w × box_h` physical-pixel container
+    /// Art for `url` sized to fill a `box_w x box_h` physical-pixel container
     /// under `ObjectFit::Cover` without upscaling either axis.
     pub fn get_cover(
         &mut self,
@@ -430,7 +183,14 @@ impl ArtStore {
         let job_id = scheduler.register(job_key, priority, render_gen);
         let url_owned = cover_key.0.to_string();
         let job = b.spawn(async move {
-            produce_cover(&url_owned, box_w, box_h, keep_alpha, scheduler, job_id).await
+            let sched_dl = scheduler.clone();
+            let res =
+                pipeline::resolve_cover(&url_owned, box_w, box_h, keep_alpha, move || async move {
+                    acquire_download(&sched_dl, job_id).await
+                })
+                .await;
+            scheduler.complete_without_download(job_id);
+            res
         });
         let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
@@ -522,14 +282,17 @@ impl ArtStore {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
     use irori_core::Paths;
     use irori_services::Backend;
+    use irori_services::art_cache::paths::{download_url, thumb_path};
 
     use super::*;
     use crate::art::art_store;
+    use crate::art::scheduler::ArtScheduler;
 
     static TEST_PATHS_ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
 
@@ -559,35 +322,26 @@ mod tests {
     #[test]
     fn cover_required_width_scales_wide_art_for_container_height() {
         let hero_aspect = 1240.0 / 3840.0;
-        // Narrow Continue Playing card (236x162) with 3.1:1 Steam hero must
-        // request width >= 502 (bucket 720 -> 720x232), never bucket 240 (240x77).
         let narrow = cover_required_width(236, 162, hero_aspect);
         assert_eq!(narrow, 502);
         assert_eq!(bucket(narrow), 720);
 
-        // Wide Continue Playing card (356x171) stays in the exact same 720 bucket.
         let wide = cover_required_width(356, 171, hero_aspect);
         assert_eq!(wide, 530);
         assert_eq!(bucket(wide), 720);
 
-        // 16:9 hero in 236x162 needs 288 -> bucket 320 (320x180 >= 162).
         assert_eq!(cover_required_width(236, 162, 9.0 / 16.0), 288);
         assert_eq!(bucket(cover_required_width(236, 162, 9.0 / 16.0)), 320);
 
-        // Favourites portrait card (FAVOURITE_REM = 8.0 -> 144x216) with 16:9
-        // or 3.1:1 fallback art must scale by height instead of bucket 160.
         assert_eq!(bucket(cover_required_width(144, 216, 9.0 / 16.0)), 480);
         assert_eq!(bucket(cover_required_width(144, 216, hero_aspect)), 720);
 
-        // Portrait grid cover (198x297) with 16:9 fallback vs standard 2:3 art.
         assert_eq!(bucket(cover_required_width(198, 297, 9.0 / 16.0)), 720);
         assert_eq!(cover_required_width(198, 297, 1.5), 198);
         assert_eq!(bucket(cover_required_width(198, 297, 1.5)), 240);
 
-        // Banner cover (234x109) falling back to 3.1:1 hero needs bucket 480.
         assert_eq!(bucket(cover_required_width(234, 109, hero_aspect)), 480);
 
-        // Edge cases stay bounded within BUCKETS.
         assert_eq!(cover_required_width(240, 160, 0.0), 240);
         assert_eq!(cover_required_width(240, 160, -1.0), 240);
         assert_eq!(cover_required_width(240, 160, f32::NAN), 240);
@@ -608,8 +362,15 @@ mod tests {
         let scheduler = ArtScheduler::new(2);
 
         let j1 = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 1);
+        let s1 = scheduler.clone();
         let narrow = rt
-            .block_on(produce_cover(&url, 236, 162, false, scheduler.clone(), j1))
+            .block_on(pipeline::resolve_cover(
+                &url,
+                236,
+                162,
+                false,
+                move || async move { acquire_download(&s1, j1).await },
+            ))
             .expect("produce narrow hero cover");
         assert_eq!(narrow.width, 720);
         assert!(!narrow.from_disk);
@@ -617,19 +378,30 @@ mod tests {
         assert_eq!(w, 720);
         assert!(h >= 162, "expected thumb height >= 162, got {h}");
 
-        // Widening the card to 356x171 hits the exact same 720 disk thumbnail.
         let j2 = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 1);
+        let s2 = scheduler.clone();
         let wide = rt
-            .block_on(produce_cover(&url, 356, 171, false, scheduler.clone(), j2))
+            .block_on(pipeline::resolve_cover(
+                &url,
+                356,
+                171,
+                false,
+                move || async move { acquire_download(&s2, j2).await },
+            ))
             .expect("reuse wide hero cover");
         assert_eq!(wide.width, 720);
         assert!(wide.from_disk);
         assert_eq!(wide.path, narrow.path);
 
-        // A Favourites portrait card (144x216) using the same wide hero also hits 720 (h >= 216).
         let j3 = scheduler.register(JobKey::Ambient, ArtPriority::Visible, 1);
         let fav = rt
-            .block_on(produce_cover(&url, 144, 216, false, scheduler, j3))
+            .block_on(pipeline::resolve_cover(
+                &url,
+                144,
+                216,
+                false,
+                move || async move { acquire_download(&scheduler, j3).await },
+            ))
             .expect("reuse hero cover for favourites portrait");
         assert_eq!(fav.width, 720);
         assert!(fav.from_disk);
@@ -637,7 +409,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn get_cover_hits_disk_synchronously_when_aspect_index_is_hydrated(
+    fn get_cover_resolves_cached_disk_thumb_asynchronously_without_fade_when_aspect_hydrated(
         cx: &mut gpui_kit::TestAppContext,
     ) {
         ensure_test_paths();
@@ -657,13 +429,40 @@ mod tests {
 
         let mut hydrated = HashMap::new();
         hydrated.insert(digest(url), 1240.0 / 3840.0);
-        let state = cx.update(|cx| {
+        let first = cx.update(|cx| {
             art_store(cx).update(cx, |s, cx| {
                 s.hydrate_aspects(hydrated);
                 s.get_cover(url, 236, 162, false, cx)
             })
         });
-        assert_eq!(state, Art::Ready(thumb.into()));
+        assert_eq!(
+            first,
+            Art::Loading,
+            "first call must probe disk asynchronously without UI-thread I/O"
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let ready = loop {
+            let state = cx.update(|cx| {
+                art_store(cx).update(cx, |s, cx| s.get_cover(url, 236, 162, false, cx))
+            });
+            match state {
+                Art::Ready(path) => break path,
+                Art::Loading => {
+                    assert!(Instant::now() < deadline, "hydrated get_cover timed out");
+                    cx.run_until_parked();
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Art::Missing => panic!("expected cached thumb to resolve, got Missing"),
+            }
+        };
+        assert_eq!(ready, thumb.into());
+        let fresh =
+            cx.update(|cx| art_store(cx).update(cx, |s, _| s.is_fresh_cover(url, 236, 162, false)));
+        assert!(
+            !fresh,
+            "disk cache hit must not mark the cover fresh (no arrival fade)"
+        );
     }
 
     #[gpui_kit::test]
@@ -706,12 +505,10 @@ mod tests {
             "expected -720.jpg bucket for 3.1:1 hero in 236x162 card, got {file_name}"
         );
 
-        // Resizing wider reuses the exact same 720 bucket synchronously.
         let wide_state = cx
             .update(|cx| art_store(cx).update(cx, |s, cx| s.get_cover(&url, 356, 171, false, cx)));
         assert_eq!(wide_state, Art::Ready(ready_path));
 
-        // Missing file caches failure, and retry_failed / clear_volatile reset it.
         let missing = root.join("does-not-exist-cover.jpg");
         let missing_url = missing.to_string_lossy().to_string();
         let deadline = Instant::now() + Duration::from_secs(10);
