@@ -94,7 +94,7 @@ fn data_url(bytes: &[u8]) -> Option<String> {
 fn read_images(input: &CardInput) -> (Option<String>, Vec<Option<String>>) {
     let read = |p: &Option<PathBuf>| {
         p.as_ref()
-            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|p| irori_ui::platform::fs_util::read_bytes_optional(p))
             .and_then(|b| data_url(&b))
     };
     (

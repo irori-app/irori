@@ -189,13 +189,7 @@ fn is_wine_builtin_dir(lower_name: &str) -> bool {
 }
 
 fn direct_subdirs(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
-        .map(|e| e.path())
-        .collect()
+    irori_ui::platform::fs_util::direct_subdirs(dir)
 }
 
 fn snapshot_subdirs(dir: &Path) -> HashSet<PathBuf> {
@@ -206,7 +200,7 @@ fn snapshot_subdirs(dir: &Path) -> HashSet<PathBuf> {
 }
 
 fn canonical_or_self(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    irori_ui::platform::fs_util::canonical_or_self(path)
 }
 
 fn new_nonempty_subdirs(dir: &Path, existing: &HashSet<PathBuf>) -> Vec<PathBuf> {
@@ -340,10 +334,7 @@ pub(super) fn uses_target_exe_fallback(runner: Runner) -> bool {
 }
 
 fn has_any_entry(dir: &Path) -> bool {
-    std::fs::read_dir(dir)
-        .ok()
-        .and_then(|mut it| it.next())
-        .is_some()
+    irori_ui::platform::fs_util::dir_has_any_entry(dir)
 }
 
 fn has_gog_product_info(dir: &Path, app_name: &str) -> bool {

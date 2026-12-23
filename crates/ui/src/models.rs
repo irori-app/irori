@@ -226,10 +226,8 @@ fn is_local_art_url(url: &str) -> bool {
     url.starts_with("file://") || std::path::Path::new(url).is_absolute()
 }
 
-fn load_local_media_art(url: &str) -> Option<Arc<gpui_kit::Image>> {
-    let path = url.strip_prefix("file://").unwrap_or(url);
-    let raw = std::fs::read(path).ok()?;
-    let decoded = image::load_from_memory(&raw).ok()?;
+fn decode_local_media_art(raw: &[u8]) -> Option<Arc<gpui_kit::Image>> {
+    let decoded = image::load_from_memory(raw).ok()?;
     let thumb = decoded.thumbnail(128, 128).to_rgb8();
     let mut out = Vec::new();
     let mut cursor = std::io::Cursor::new(&mut out);
@@ -262,8 +260,16 @@ fn sync_now_playing_local_art(
         return;
     };
     entity.update(cx, |np, _| np.local_art_key = Some((url.clone(), rev)));
-    let load_url = url.clone();
-    let job = b.spawn_blocking(move || load_local_media_art(&load_url));
+    let path = url.strip_prefix("file://").unwrap_or(&url).to_string();
+    let b_decode = b.clone();
+    let job = b.spawn(async move {
+        let raw = tokio::fs::read(&path).await.ok()?;
+        b_decode
+            .spawn_blocking(move || decode_local_media_art(&raw))
+            .await
+            .ok()
+            .flatten()
+    });
     let entity = entity.clone();
     cx.spawn(async move |cx| {
         let loaded = job.await.ok().flatten();

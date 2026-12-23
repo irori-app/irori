@@ -223,22 +223,10 @@ pub struct LogSeveritySummary {
 /// launch headers, Wine `fixme:` noise, and [`super::known_harmless`] lines so
 /// sidebar badges match the top verdict).
 pub fn summarize_log_file(path: &Path) -> LogSeveritySummary {
-    use std::io::{Read as _, Seek as _, SeekFrom};
-    let Ok(mut file) = std::fs::File::open(path) else {
+    let Some((buf, truncated)) = irori_platform::fs_util::read_file_tail(path, TAIL_BYTES) else {
         return LogSeveritySummary::default();
     };
-    let Ok(meta) = file.metadata() else {
-        return LogSeveritySummary::default();
-    };
-    let start = meta.len().saturating_sub(TAIL_BYTES);
-    if file.seek(SeekFrom::Start(start)).is_err() {
-        return LogSeveritySummary::default();
-    }
-    let mut buf = Vec::with_capacity((meta.len() - start).min(TAIL_BYTES) as usize);
-    if file.read_to_end(&mut buf).is_err() {
-        return LogSeveritySummary::default();
-    }
-    let text = decode_tail(&buf, start > 0);
+    let text = decode_tail(&buf, truncated);
     let parsed: Vec<ParsedLine> = text
         .lines()
         .enumerate()

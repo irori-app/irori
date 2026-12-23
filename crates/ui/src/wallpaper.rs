@@ -60,7 +60,7 @@ pub(crate) fn resolve(setting: &str) -> Option<PathBuf> {
 
 /// The colours file's contents, if it can be read.
 pub(crate) fn read(file: &Path) -> Option<String> {
-    std::fs::read_to_string(file).ok()
+    irori_platform::desktop_theme::read_text_file(file)
 }
 
 /// What a colours file holds: a theme for one mode or both.

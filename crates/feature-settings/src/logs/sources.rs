@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{Hsla, SharedString};
@@ -149,24 +148,10 @@ pub(super) fn scan_sources(
     }
 
     let games_dir = logs_dir.join("games");
-    if let Ok(entries) = std::fs::read_dir(&games_dir) {
-        let mut files: Vec<(SystemTime, PathBuf)> = entries
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let p = e.path();
-                if p.extension().and_then(|s| s.to_str()) != Some("log") {
-                    return None;
-                }
-                let mtime = e
-                    .metadata()
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                Some((mtime, p))
-            })
-            .collect();
-        irori_core::util::sort_by_key(&mut files, |b| std::cmp::Reverse(b.0));
-        for (ix, (_, path)) in files.into_iter().take(MAX_RECENT_GAME_LOGS).enumerate() {
+    let recent_logs =
+        irori_ui::platform::fs_util::list_recent_log_files(&games_dir, MAX_RECENT_GAME_LOGS);
+    if !recent_logs.is_empty() {
+        for (ix, path) in recent_logs.into_iter().enumerate() {
             let (id, title, is_install) = if let Some((id, title, is_install)) = game_map.get(&path)
             {
                 (Some(id.clone()), title.clone(), *is_install)

@@ -47,7 +47,7 @@ pub(super) fn detect_emulated_path(
     path: &Path,
     emulation: Option<&std::sync::Arc<dyn irori_ui::store_ports::emulation::EmulationPort>>,
 ) -> Option<&'static irori_engines::System> {
-    if std::fs::metadata(path).ok()?.is_dir() {
+    if irori_ui::platform::fs_util::is_existing_dir(path)? {
         for sys in irori_engines::systems::all() {
             if sys
                 .folder_main

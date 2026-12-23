@@ -152,38 +152,9 @@ pub(crate) fn list_dir_entries(
     dir: &Path,
     extensions: Option<&[&str]>,
 ) -> Result<(DirEntryList, DirEntryList), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut dirs: DirEntryList = Vec::new();
-    let mut files: DirEntryList = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        if path.is_dir() {
-            dirs.push((name, path));
-        } else if let Some(exts) = extensions
-            && path.is_file()
-        {
-            let lower = name.to_ascii_lowercase();
-            let matches = exts.iter().any(|ext| {
-                if ext.starts_with('.') {
-                    lower.ends_with(ext)
-                } else {
-                    path.extension()
-                        .and_then(|x| x.to_str())
-                        .is_some_and(|x| x.eq_ignore_ascii_case(ext))
-                }
-            });
-            if matches {
-                files.push((name, path));
-            }
-        }
-    }
-    dirs.sort_by_key(|(name, _)| name.to_ascii_lowercase());
-    files.sort_by_key(|(name, _)| name.to_ascii_lowercase());
-    Ok((dirs, files))
+    let listed = irori_ui::platform::fs_util::list_visible_entries(dir, extensions)
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok((listed.dirs, listed.files))
 }
 
 /// Read visible subdirectories of `dir`, sorted case-insensitively. Blocking.

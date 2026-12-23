@@ -28,9 +28,7 @@ fn current_dirs() -> Vec<PathBuf> {
 
 /// The active theme's palette file, if this machine runs Omarchy.
 pub(crate) fn read() -> Option<String> {
-    current_dirs()
-        .iter()
-        .find_map(|dir| std::fs::read_to_string(dir.join("theme/colors.toml")).ok())
+    irori_platform::desktop_theme::read_first_in_dirs(&current_dirs(), "theme/colors.toml")
 }
 
 /// Watch for theme switches. Omarchy swaps the whole theme folder, so the

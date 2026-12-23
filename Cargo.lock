@@ -6874,6 +6874,7 @@ dependencies = [
  "irori-engines",
  "irori-extras",
  "irori-gamepad",
+ "irori-platform",
  "irori-runtime",
  "irori-services",
  "irori-ui-kit",

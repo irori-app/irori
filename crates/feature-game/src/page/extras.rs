@@ -234,9 +234,13 @@ impl GamePage {
                     .ghost()
                     .small()
                     .label(t("game.extras.open_folder"))
-                    .on_click(move |_, _, cx| {
-                        let _ = std::fs::create_dir_all(&open);
-                        cx.open_url(&format!("file://{}", open.display()));
+                    .on_click(move |_, window, cx| {
+                        irori_ui::log_viewer::open_folder_async(
+                            open.clone(),
+                            t("game.ops.open_failed"),
+                            window,
+                            cx,
+                        );
                     }),
             )
             .child(

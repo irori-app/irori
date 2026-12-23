@@ -167,7 +167,17 @@ impl CrashReportSheet {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let raw = std::fs::read_to_string(&path)?;
+                    let raw =
+                        match irori_ui::platform::fs_util::read_string_bounded(&path, u64::MAX) {
+                            irori_ui::platform::fs_util::BoundedRead::Ok(raw) => raw,
+                            irori_ui::platform::fs_util::BoundedRead::NotFound => {
+                                return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+                            }
+                            irori_ui::platform::fs_util::BoundedRead::TooLarge => {
+                                return Err(std::io::Error::other("crash report too large"));
+                            }
+                            irori_ui::platform::fs_util::BoundedRead::Err(e) => return Err(e),
+                        };
                     let redacted = redact_home_paths(&raw, home.as_deref());
                     Ok::<_, std::io::Error>((
                         CrashBuffer::from_text(raw),

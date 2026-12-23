@@ -237,7 +237,7 @@ impl LutrisDialog {
                 let task = irori_ui::run(cx, async move {
                     let shown = p.display().to_string();
                     let raw = b
-                        .spawn_blocking(move || std::fs::read_to_string(&p))
+                        .spawn_blocking(move || irori_ui::platform::fs_util::read_to_string(&p))
                         .await?
                         .map_err(|e| anyhow::anyhow!("{shown}: {e}"))?;
                     Ok(Script::parse_all(&raw)?)

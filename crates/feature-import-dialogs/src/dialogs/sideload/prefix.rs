@@ -85,7 +85,7 @@ pub(crate) fn detect_portable_executable(games_dir: &Path, title: &str) -> Porta
                 && (wanted.contains(&name) || name.contains(&wanted));
             let is_tool = is_secondary_tool(&name, &wanted);
             let is_64 = path.to_string_lossy().to_ascii_lowercase().contains("64");
-            let size_mb = std::fs::metadata(&path).map_or(0, |m| m.len()) / (1 << 20);
+            let size_mb = irori_ui::platform::fs_util::file_len_or_zero(&path) / (1 << 20);
             (
                 path,
                 is_tool,
@@ -122,28 +122,16 @@ pub(crate) fn detect_portable_executable(games_dir: &Path, title: &str) -> Porta
     PortableExeMatch::Ambiguous(pool.into_iter().map(|x| x.0).collect())
 }
 
-fn collect_portable_exes(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, usize)>) {
-    if depth > MAX_SCAN_DEPTH {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten().take(MAX_DIR_ENTRIES) {
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if kind.is_symlink() {
-            continue;
-        }
-        let path = entry.path();
-        let lower = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if kind.is_dir() && !is_ignored_dir(&lower) {
-            collect_portable_exes(&path, depth + 1, out);
-        } else if kind.is_file() && lower.ends_with(".exe") && !is_ignored_exe(&lower) {
-            out.push((path, depth));
-        }
-    }
+fn collect_portable_exes(dir: &Path, _depth: usize, out: &mut Vec<(PathBuf, usize)>) {
+    out.extend(
+        irori_ui::platform::fs_util::collect_files_recursive_filtered(
+            dir,
+            MAX_SCAN_DEPTH,
+            MAX_DIR_ENTRIES,
+            &is_ignored_dir,
+            &|lower| lower.ends_with(".exe") && !is_ignored_exe(lower),
+        ),
+    );
 }
 
 fn is_ignored_exe(lower_name: &str) -> bool {

@@ -118,42 +118,44 @@ fn file_of(dir: &Path, id: &str) -> Option<PathBuf> {
 
 /// Read a theme file of at most [`MAX_FILE_BYTES`].
 pub fn read_file(path: &Path) -> Result<Theme> {
-    let size = std::fs::metadata(path)
-        .with_context(|| t("bigpicture.theme.error.read"))?
-        .len();
-    if size > MAX_FILE_BYTES {
-        return Err(ThemeError::TooLarge.into());
-    }
-    let text = std::fs::read_to_string(path).with_context(|| t("bigpicture.theme.error.read"))?;
+    use irori_ui::platform::fs_util::BoundedRead;
+    let text = match irori_ui::platform::fs_util::read_string_bounded(path, MAX_FILE_BYTES) {
+        BoundedRead::Ok(text) => text,
+        BoundedRead::TooLarge => return Err(ThemeError::TooLarge.into()),
+        BoundedRead::NotFound => {
+            return Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+                .with_context(|| t("bigpicture.theme.error.read"));
+        }
+        BoundedRead::Err(e) => {
+            return Err(e).with_context(|| t("bigpicture.theme.error.read"));
+        }
+    };
     Ok(Theme::from_json(&text)?)
 }
 
 /// Every readable theme in `dir`, by name. A file that doesn't read is
 /// left out (and logged), so one broken file never hides the others.
 pub fn load(dir: &Path) -> Vec<UserTheme> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut out: Vec<UserTheme> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let id = name.strip_suffix(EXTENSION)?;
-            if !is_valid_id(id) || is_legacy_mine_id(id) || !entry.file_type().ok()?.is_file() {
-                return None;
-            }
-            match read_file(&entry.path()) {
-                Ok(theme) => Some(UserTheme {
-                    id: id.to_owned(),
-                    theme,
-                }),
-                Err(e) => {
-                    tracing::warn!("Big Picture theme {name}: {e:#}");
-                    None
+    let mut out: Vec<UserTheme> =
+        irori_ui::platform::fs_util::list_regular_files_with_suffix(dir, EXTENSION)
+            .into_iter()
+            .filter_map(|(name, path)| {
+                let id = name.strip_suffix(EXTENSION)?;
+                if !is_valid_id(id) || is_legacy_mine_id(id) {
+                    return None;
                 }
-            }
-        })
-        .collect();
+                match read_file(&path) {
+                    Ok(theme) => Some(UserTheme {
+                        id: id.to_owned(),
+                        theme,
+                    }),
+                    Err(e) => {
+                        tracing::warn!("Big Picture theme {name}: {e:#}");
+                        None
+                    }
+                }
+            })
+            .collect();
     irori_core::util::sort_by(&mut out, |a, b| {
         a.theme
             .name
@@ -175,12 +177,8 @@ pub fn save(dir: &Path, id: &str, theme: &Theme) -> Result<()> {
 /// Remove the user's theme `id`: its one file, nothing else.
 pub fn delete(dir: &Path, id: &str) -> Result<()> {
     let path = file_of(dir, id).context("invalid theme id")?;
-    match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(e).with_context(|| t("bigpicture.theme.error.delete"))
-        }
-        _ => Ok(()),
-    }
+    irori_ui::platform::fs_util::remove_file_if_exists(&path)
+        .with_context(|| t("bigpicture.theme.error.delete"))
 }
 
 /// Read the theme file at `path` and keep a copy among the user's themes,

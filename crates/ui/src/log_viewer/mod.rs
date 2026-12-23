@@ -7,6 +7,7 @@
 //! 1-click Diagnostics card for games.
 
 mod actions;
+pub use actions::open_folder_async;
 mod diagnostic;
 mod rows;
 mod toolbar;

@@ -28,15 +28,12 @@ pub(super) fn resolve_directory_path(raw: &str) -> Option<PathBuf> {
 /// Open Irori's settings directory in the system file manager, creating it if
 /// needed.
 pub(crate) fn open_config_folder(window: &mut Window, cx: &mut App) {
-    let dir = Paths::get().config.clone();
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        window.push_notification(
-            Notification::error(format!("{e}")).title(t("settings.error.config_folder")),
-            cx,
-        );
-        return;
-    }
-    cx.open_with_system(&dir);
+    irori_ui::log_viewer::open_folder_async(
+        Paths::get().config.clone(),
+        t("settings.error.config_folder"),
+        window,
+        cx,
+    );
 }
 
 /// Open an already-configured directory in the system file manager, notifying
