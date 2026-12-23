@@ -581,7 +581,7 @@
   "settings.field.default_steam_path.tip": "Permet à Irori de détecter vos jeux Steam installés, réutiliser les versions Proton de Steam et enregistrer des raccourcis non-Steam.",
   "settings.field.default_wine_prefix_dir.label": "Dossier des préfixes Wine",
   "settings.field.default_wine_prefix_dir.tip": "Chaque jeu Windows sous Linux ou macOS reçoit ici son propre lecteur C: simulé pour ses réglages et sauvegardes locales. Cela affecte les prochaines installations.",
-  "settings.field.descriptor_heap.label": "Descriptor heap DX12",
+  "settings.field.descriptor_heap.label": "Tas de descripteurs DX12",
   "settings.field.descriptor_heap.tip": "Optimisation expérimentale de VKD3D-Proton améliorant l’efficacité de DirectX 12 sur les pilotes récents. Désactivez-la si un jeu plante ou affiche des artefacts.",
   "settings.field.disable_playtime_sync.label": "Synchroniser le temps de jeu",
   "settings.field.disable_playtime_sync.tip": "Envoie vos heures jouées à Epic ou GOG après une session. Désactivez cette option pour conserver le temps de jeu uniquement sur cet ordinateur.",
