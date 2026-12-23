@@ -6,19 +6,16 @@ use gpui_kit::{
     App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     StatefulInteractiveElement as _, Styled as _, div, rems,
 };
+use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui::models;
+use irori_ui_bigpicture::types::{FilePickerMode, SteamSyncStatus};
 
-use super::super::media_activity::MediaActivityTab;
-use super::super::mod_store::{ModSourceTab, ModStoreFocus};
-use super::super::perf_studio::steam_sync::SteamSyncStatus;
-use super::super::picker::PickerKind;
 use super::super::welcome::WelcomeStep;
 use super::super::{
     BigPictureView, Colors, HomeFocus, LibraryFocus, Overlay, PageView, Tab, uses_shelf_rail,
 };
 use super::{Hint, active_kind, glyph};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::model::{Chip, GameAction, main_action};
 use crate::osk::OskLayer;
@@ -31,9 +28,6 @@ impl BigPictureView {
         let pair = |a: GamepadInput, b: GamepadInput, key: &str| (vec![a, b], t(key));
         let select = || one(Confirm, "bigpicture.hint.select");
         let back = || one(Back, "bigpicture.hint.back");
-        let close = || one(Back, "bigpicture.hint.close");
-        let cancel = || one(Back, "bigpicture.hint.cancel");
-        let switch_tab = || pair(PrevPage, NextPage, "bigpicture.hint.switch_tab");
         let choose = || pair(Up, Down, "bigpicture.hint.choose");
         let main_hint = |out: &mut Vec<Hint>, game: Option<&irori_core::GameInfo>| {
             if let Some(game) = game {
@@ -83,105 +77,7 @@ impl BigPictureView {
             return vec![one(Confirm, "bigpicture.hint.done")];
         }
         if let Some(overlay) = &self.overlay {
-            return match overlay {
-                Overlay::Uninstall { .. }
-                | Overlay::DeleteTheme { .. }
-                | Overlay::Power { .. }
-                | Overlay::PowerMenu { .. } => vec![select(), cancel()],
-                Overlay::ChooseExecutable { .. } => vec![choose(), select(), cancel()],
-                Overlay::InstallSheet { .. }
-                | Overlay::ManageGame { .. }
-                | Overlay::TransferSheet => vec![select(), close()],
-                Overlay::FilePicker => self.file_picker_hints(),
-                Overlay::ModStore => match self.mod_store.as_ref() {
-                    None => vec![close()],
-                    Some(ms) if ms.detail.is_some() || ms.confirm_remove.is_some() => {
-                        vec![select(), back()]
-                    }
-                    Some(ms) if ms.focus == ModStoreFocus::Games => vec![
-                        one(Confirm, "bigpicture.mods.browse_mods"),
-                        one(Search, "bigpicture.mods.filter_games"),
-                        switch_tab(),
-                        close(),
-                    ],
-                    Some(ms) => {
-                        let (confirm_key, alt_key) = if ms.tab == ModSourceTab::Installed {
-                            ("bigpicture.mods.toggle_hint", "bigpicture.mods.remove")
-                        } else {
-                            ("bigpicture.hint.details", "bigpicture.action.install")
-                        };
-                        let back_hint = if ms.opened_from_menu {
-                            one(Back, "bigpicture.mods.change_game")
-                        } else {
-                            close()
-                        };
-                        vec![
-                            one(Confirm, confirm_key),
-                            one(Alt, alt_key),
-                            one(Search, "bigpicture.hint.search"),
-                            switch_tab(),
-                            back_hint,
-                        ]
-                    }
-                },
-                Overlay::MediaActivity => match self.media_activity.as_ref() {
-                    None => vec![close()],
-                    Some(st) if st.lightbox.is_some() => vec![
-                        pair(Left, Right, "bigpicture.activity.hint.step"),
-                        one(Alt, "bigpicture.activity.open_game"),
-                        back(),
-                    ],
-                    Some(st) if st.note_reader.is_some() => {
-                        vec![one(Confirm, "bigpicture.activity.open_game"), back()]
-                    }
-                    Some(st) => {
-                        let mut out = match st.tab {
-                            MediaActivityTab::Activity => vec![
-                                one(Confirm, "bigpicture.activity.open_game"),
-                                one(Alt, "bigpicture.activity.hint.period"),
-                                one(Search, "bigpicture.activity.hint.filter"),
-                            ],
-                            MediaActivityTab::Media => vec![
-                                one(Confirm, "bigpicture.activity.hint.view"),
-                                one(Alt, "bigpicture.activity.hint.filter"),
-                                one(Search, "bigpicture.mods.filter_games"),
-                            ],
-                            MediaActivityTab::Achievements => {
-                                vec![one(Confirm, "bigpicture.activity.open_game")]
-                            }
-                            MediaActivityTab::JournalBacklog => {
-                                vec![select(), one(Alt, "bigpicture.activity.hint.filter")]
-                            }
-                        };
-                        out.extend([switch_tab(), close()]);
-                        out
-                    }
-                },
-                Overlay::PerfStudio => {
-                    let mut out = vec![select()];
-                    if self
-                        .perf_studio
-                        .as_ref()
-                        .is_some_and(|s| s.candidate_game.is_some())
-                    {
-                        out.push(one(Search, "bigpicture.perf.scope"));
-                    }
-                    out.extend([switch_tab(), close()]);
-                    out
-                }
-                Overlay::HudCustomizer => vec![
-                    select(),
-                    pair(PrevPage, NextPage, "bigpicture.perf.preset"),
-                    one(Alt, "bigpicture.perf.reset"),
-                    one(Back, "bigpicture.hint.done"),
-                ],
-                Overlay::Picker => self.picker_hints(),
-                Overlay::DisplaySheet
-                | Overlay::WifiSheet
-                | Overlay::BluetoothSheet
-                | Overlay::GameOsk => self.system_sheet_hints(overlay),
-                Overlay::Menu { ix } => self.quick_menu_hints(*ix, cx),
-            };
+            return self.overlay_hints(overlay, cx);
         }
         if let Some(editor) = &self.look.editor {
             let mut out = vec![choose(), select()];
@@ -201,69 +97,10 @@ impl BigPictureView {
             }
             return out;
         }
-        let mut out = Vec::new();
         if let Some(page) = &self.page {
-            if page.screenshot_lightbox.is_some() {
-                return vec![
-                    pair(Left, Right, "bigpicture.activity.hint.step"),
-                    pair(PrevPage, NextPage, "bigpicture.activity.hint.step"),
-                    close(),
-                ];
-            }
-            return match page.view {
-                PageView::Hero => {
-                    let mut out = vec![select()];
-                    if let Some(game) = self.page_game(cx) {
-                        main_hint(&mut out, Some(&game));
-                        if main_action(Self::game_state(&game, cx)) == GameAction::Play {
-                            out.push(one(Search, "bigpicture.action.play_with_log"));
-                        }
-                    }
-                    if self.log.is_some() {
-                        out.push(pair(PrevPage, NextPage, "bigpicture.hint.scroll_log"));
-                    }
-                    out.extend([back(), one(Menu, "bigpicture.hint.menu")]);
-                    out
-                }
-                PageView::Options => {
-                    let mut out = vec![select()];
-                    if page.opt_tab.is_perf() {
-                        out.push(one(Alt, "bigpicture.perf.reset"));
-                    }
-                    let needs_restart = self.enhancer_restart_needed
-                        && self
-                            .page_game(cx)
-                            .is_some_and(|g| Self::game_state(&g, cx).playing);
-                    if needs_restart {
-                        out.push(one(Search, "bigpicture.quick.save_and_restart"));
-                    } else if let Some(SteamSyncStatus::OutOfSync {
-                        can_close_steam, ..
-                    }) = self.perf_studio.as_ref().map(|s| &s.steam_sync)
-                    {
-                        out.push(one(
-                            Search,
-                            if !can_close_steam {
-                                "bigpicture.perf.steam_copy_btn"
-                            } else {
-                                "bigpicture.perf.steam_apply_btn"
-                            },
-                        ));
-                    }
-                    out.extend([switch_tab(), back()]);
-                    out
-                }
-                PageView::Achievements => vec![
-                    select(),
-                    pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
-                    back(),
-                ],
-                PageView::News => vec![
-                    pair(Left, Right, "bigpicture.news.hint_switch"),
-                    pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
-                    back(),
-                ],
-            };
+            return self.page_hints(page, &main_hint, cx);
         }
+        let mut out = Vec::new();
         let on_shelf_rail = self.tab == Tab::Home
             && uses_shelf_rail(self.look.layout())
             && self.home_focus == HomeFocus::ShelfBar;
@@ -295,6 +132,132 @@ impl BigPictureView {
         }
         out.push(one(Menu, "bigpicture.hint.menu"));
         out
+    }
+
+    fn overlay_hints(&self, overlay: &Overlay, cx: &App) -> Vec<Hint> {
+        use GamepadInput::*;
+        let one = |input: GamepadInput, key: &str| (vec![input], t(key));
+        let pair = |a: GamepadInput, b: GamepadInput, key: &str| (vec![a, b], t(key));
+        let select = || one(Confirm, "bigpicture.hint.select");
+        let close = || one(Back, "bigpicture.hint.close");
+        let cancel = || one(Back, "bigpicture.hint.cancel");
+        let choose = || pair(Up, Down, "bigpicture.hint.choose");
+        match overlay {
+            Overlay::Uninstall { .. }
+            | Overlay::DeleteTheme { .. }
+            | Overlay::Power { .. }
+            | Overlay::PowerMenu { .. } => vec![select(), cancel()],
+            Overlay::ChooseExecutable { .. } => vec![choose(), select(), cancel()],
+            Overlay::InstallSheet { .. } | Overlay::ManageGame { .. } => vec![select(), close()],
+            Overlay::FilePicker => self.file_picker_hints(),
+            Overlay::Menu { ix } => {
+                let _g = self.enter_bridge_read(cx);
+                self.quick_access
+                    .as_ref()
+                    .map(|qa| qa.hints(*ix, cx))
+                    .unwrap_or_else(|| vec![select(), close()])
+            }
+            Overlay::TransferSheet | Overlay::ModStore | Overlay::MediaActivity => {
+                let _g = self.enter_bridge_read(cx);
+                self.store
+                    .as_ref()
+                    .and_then(|s| s.hints(overlay, cx))
+                    .unwrap_or_else(|| vec![close()])
+            }
+            Overlay::PerfStudio
+            | Overlay::HudCustomizer
+            | Overlay::Picker
+            | Overlay::DisplaySheet
+            | Overlay::WifiSheet
+            | Overlay::BluetoothSheet
+            | Overlay::GameOsk => {
+                let _g = self.enter_bridge_read(cx);
+                self.tuning
+                    .as_ref()
+                    .and_then(|t| t.hints(overlay, cx))
+                    .unwrap_or_else(|| vec![close()])
+            }
+        }
+    }
+
+    fn page_hints(
+        &self,
+        page: &super::super::GamePage,
+        main_hint: &impl Fn(&mut Vec<Hint>, Option<&irori_core::GameInfo>),
+        cx: &App,
+    ) -> Vec<Hint> {
+        use GamepadInput::*;
+        let one = |input: GamepadInput, key: &str| (vec![input], t(key));
+        let pair = |a: GamepadInput, b: GamepadInput, key: &str| (vec![a, b], t(key));
+        let select = || one(Confirm, "bigpicture.hint.select");
+        let back = || one(Back, "bigpicture.hint.back");
+        let close = || one(Back, "bigpicture.hint.close");
+        let switch_tab = || pair(PrevPage, NextPage, "bigpicture.hint.switch_tab");
+
+        if page.screenshot_lightbox.is_some() {
+            return vec![
+                pair(Left, Right, "bigpicture.activity.hint.step"),
+                pair(PrevPage, NextPage, "bigpicture.activity.hint.step"),
+                close(),
+            ];
+        }
+        match page.view {
+            PageView::Hero => {
+                let mut out = vec![select()];
+                if let Some(game) = self.page_game(cx) {
+                    main_hint(&mut out, Some(&game));
+                    if main_action(Self::game_state(&game, cx)) == GameAction::Play {
+                        out.push(one(Search, "bigpicture.action.play_with_log"));
+                    }
+                }
+                if self.log.is_some() {
+                    out.push(pair(PrevPage, NextPage, "bigpicture.hint.scroll_log"));
+                }
+                out.extend([back(), one(Menu, "bigpicture.hint.menu")]);
+                out
+            }
+            PageView::Options => {
+                let mut out = vec![select()];
+                if page.opt_tab.is_perf() {
+                    out.push(one(Alt, "bigpicture.perf.reset"));
+                }
+                let needs_restart = self.enhancer_restart_needed
+                    && self
+                        .page_game(cx)
+                        .is_some_and(|g| Self::game_state(&g, cx).playing);
+                if needs_restart {
+                    out.push(one(Search, "bigpicture.quick.save_and_restart"));
+                } else if let Some(SteamSyncStatus::OutOfSync {
+                    can_close_steam, ..
+                }) = self
+                    .tuning
+                    .as_ref()
+                    .and_then(|t| t.page_perf_snapshot(cx))
+                    .map(|s| s.steam_sync)
+                {
+                    out.push(one(
+                        Search,
+                        if !can_close_steam {
+                            "bigpicture.perf.steam_copy_btn"
+                        } else {
+                            "bigpicture.perf.steam_apply_btn"
+                        },
+                    ));
+                }
+                out.extend([switch_tab(), back()]);
+                out
+            }
+            PageView::Achievements => vec![
+                select(),
+                pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
+                back(),
+            ],
+            PageView::News => vec![
+                pair(Left, Right, "bigpicture.news.hint_switch"),
+                pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
+                back(),
+            ],
+        }
     }
 
     pub(crate) fn render_hints(
@@ -361,7 +324,6 @@ impl BigPictureView {
     }
 
     fn file_picker_hints(&self) -> Vec<Hint> {
-        use crate::view::file_picker::FilePickerMode;
         use GamepadInput::*;
         let one = |k, key| (vec![k], t(key));
         let select = one(Confirm, "bigpicture.hint.select");
@@ -372,193 +334,6 @@ impl BigPictureView {
                 vec![select, one(Alt, "bigpicture.picker.save_here"), back]
             }
             _ => vec![select, one(Alt, "bigpicture.picker.select_folder"), back],
-        }
-    }
-
-    fn picker_hints(&self) -> Vec<Hint> {
-        use GamepadInput::*;
-        let one = |k, key| (vec![k], t(key));
-        let pair = |a, b, key| (vec![a, b], t(key));
-        let select = one(Confirm, "bigpicture.hint.select");
-        let cancel = one(Back, "bigpicture.hint.cancel");
-        match self.picker.as_ref().map(|p| &p.kind) {
-            Some(PickerKind::Slider { .. }) => {
-                vec![pair(Left, Right, "bigpicture.hint.change"), select, cancel]
-            }
-            Some(PickerKind::RestoreConfirm { .. }) => vec![select, cancel],
-            _ => vec![pair(Up, Down, "bigpicture.hint.choose"), select, cancel],
-        }
-    }
-
-    fn quick_menu_hints(&self, ix: usize, cx: &App) -> Vec<Hint> {
-        use GamepadInput::*;
-        let one = |k, key| (vec![k], t(key));
-        let pair = |a, b, key| (vec![a, b], t(key));
-        let rows = self.quick_rows(cx);
-        let focused_row = rows.get(ix.min(rows.len().saturating_sub(1)));
-        if let Some(crate::quick_access::QuickRow::OpenWindowRow(win)) = focused_row
-            && self.system_hub.confirm_close_window.as_ref() == Some(&win.id)
-        {
-            return vec![
-                one(Confirm, "bigpicture.hint.close"),
-                one(Back, "bigpicture.hint.cancel"),
-            ];
-        }
-        let mut out = vec![one(Confirm, "bigpicture.hint.select")];
-        if focused_row.is_some_and(|r| r.has_value()) {
-            out.push(pair(Left, Right, "bigpicture.hint.change"));
-        }
-        if matches!(
-            focused_row,
-            Some(crate::quick_access::QuickRow::OpenWindowRow(_))
-        ) {
-            out.push(one(Alt, "bigpicture.quick.close_window"));
-        }
-        out.extend([
-            pair(PrevPage, NextPage, "bigpicture.hint.switch_tab"),
-            one(Back, "bigpicture.hint.close"),
-        ]);
-        out
-    }
-
-    fn system_sheet_hints(&self, overlay: &Overlay) -> Vec<Hint> {
-        use GamepadInput::*;
-        let one = |k, key| (vec![k], t(key));
-        let select = || one(Confirm, "bigpicture.hint.select");
-        let back = || one(Back, "bigpicture.hint.back");
-        let close = || one(Back, "bigpicture.hint.close");
-        let cancel = || one(Back, "bigpicture.hint.cancel");
-        match overlay {
-            Overlay::DisplaySheet => {
-                let mut out = vec![select(), one(Alt, "bigpicture.bluetooth.refresh")];
-                let show_end_session = (irori_core::platform::in_gamescope_session()
-                    || self.system_hub.display_saved_next_session)
-                    && self.power.contains(&irori_services::PowerAction::LogOut);
-                if show_end_session {
-                    out.push(one(Search, "bigpicture.menu.log_out"));
-                }
-                out.push(back());
-                out
-            }
-            Overlay::WifiSheet => {
-                if self.system_hub.wifi_prompt_ssid.is_some() {
-                    return vec![
-                        select(),
-                        one(Alt, "bigpicture.osk.backspace"),
-                        one(Search, "bigpicture.osk.space"),
-                        one(
-                            Menu,
-                            if self.system_hub.wifi_show_password {
-                                "bigpicture.wifi.hide_password"
-                            } else {
-                                "bigpicture.wifi.show_password"
-                            },
-                        ),
-                        cancel(),
-                    ];
-                }
-                if self.system_hub.confirm_forget_wifi.is_some() {
-                    return vec![one(Confirm, "bigpicture.wifi.forget"), cancel()];
-                }
-                let nets = &self.system_hub.wifi.networks;
-                let focused = nets.get(self.system_hub.sheet_ix.min(nets.len().saturating_sub(1)));
-                let mut out = Vec::new();
-                if let Some(net) = focused {
-                    out.push(one(
-                        Confirm,
-                        if net.connected {
-                            "bigpicture.wifi.disconnect"
-                        } else {
-                            "bigpicture.wifi.connect"
-                        },
-                    ));
-                    if net.known {
-                        out.push(one(Alt, "bigpicture.wifi.forget"));
-                    }
-                } else {
-                    out.push(select());
-                }
-                out.push(one(NextPage, "bigpicture.wifi.scan"));
-                out.push(one(
-                    Search,
-                    if self.system_hub.wifi.enabled {
-                        "bigpicture.wifi.turn_off"
-                    } else {
-                        "bigpicture.wifi.turn_on"
-                    },
-                ));
-                out.push(back());
-                out
-            }
-            Overlay::BluetoothSheet => {
-                if let Some(ref confirm) = self.system_hub.bt_confirm {
-                    let key = match confirm {
-                        super::super::system_hub::BtConfirm::Disconnect { .. } => {
-                            "bigpicture.bluetooth.disconnect"
-                        }
-                        super::super::system_hub::BtConfirm::Remove { .. } => {
-                            "bigpicture.bluetooth.remove"
-                        }
-                        super::super::system_hub::BtConfirm::TurnOff => {
-                            "bigpicture.bluetooth.turn_off"
-                        }
-                    };
-                    return vec![one(Confirm, key), cancel()];
-                }
-                let bt = &self.system_hub.bluetooth;
-                let inline = bt.can_manage_inline;
-                let total = bt.devices.len() + usize::from(!inline);
-                let focused_dev = bt
-                    .devices
-                    .get(self.system_hub.sheet_ix.min(total.saturating_sub(1)));
-                let confirm_key = match focused_dev {
-                    Some(dev) if inline && dev.connected => "bigpicture.bluetooth.disconnect",
-                    Some(dev) if inline && dev.paired => "bigpicture.bluetooth.connect",
-                    Some(_) if inline => "bigpicture.bluetooth.pair",
-                    _ => "bigpicture.hint.select",
-                };
-                let mut out = vec![one(Confirm, confirm_key)];
-                if inline && focused_dev.is_some_and(|d| d.paired) {
-                    out.push(one(Alt, "bigpicture.bluetooth.remove"));
-                }
-                out.push(one(
-                    NextPage,
-                    if !inline {
-                        "bigpicture.bluetooth.refresh"
-                    } else if self.system_hub.bt_scanning {
-                        "bigpicture.bluetooth.stop_scan"
-                    } else {
-                        "bigpicture.bluetooth.scan"
-                    },
-                ));
-                if inline {
-                    out.push(one(
-                        Search,
-                        if bt.powered {
-                            "bigpicture.bluetooth.turn_off"
-                        } else {
-                            "bigpicture.bluetooth.turn_on"
-                        },
-                    ));
-                }
-                out.push(back());
-                out
-            }
-            Overlay::GameOsk => vec![
-                select(),
-                one(Alt, "bigpicture.osk.backspace"),
-                one(Search, "bigpicture.osk.space"),
-                one(
-                    Menu,
-                    if self.system_hub.game_osk_press_enter {
-                        "bigpicture.game_osk.press_enter_on"
-                    } else {
-                        "bigpicture.game_osk.press_enter_off"
-                    },
-                ),
-                close(),
-            ],
-            _ => Vec::new(),
         }
     }
 }

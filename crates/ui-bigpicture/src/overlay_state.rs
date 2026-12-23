@@ -1,0 +1,238 @@
+//! Cross-satellite overlay coordination state (`PendingBpDest`, in-game return
+//! and Compose OSK flags, `running_game`, `mark_moment`, `next_output`).
+
+use gpui_kit::{App, Global};
+use irori_core::GameId;
+
+/// Destination tab/view when promoting from the in-game overlay drawer to full
+/// Big Picture.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingBpDest {
+    QuickAccess,
+    Home,
+    Library,
+    Mods,
+}
+
+#[derive(Default)]
+struct SharedOverlayFlags {
+    pending_ingame_return: bool,
+    pending_compose_osk: bool,
+    #[cfg(any(target_os = "linux", test))]
+    pending_bp_dest: Option<PendingBpDest>,
+}
+
+impl Global for SharedOverlayFlags {}
+
+fn flags(cx: &mut App) -> &mut SharedOverlayFlags {
+    cx.default_global::<SharedOverlayFlags>()
+}
+
+pub fn set_pending_ingame_return(value: bool, cx: &mut App) {
+    flags(cx).pending_ingame_return = value;
+}
+
+pub fn take_pending_ingame_return(cx: &mut App) -> bool {
+    cx.has_global::<SharedOverlayFlags>()
+        && std::mem::take(&mut cx.global_mut::<SharedOverlayFlags>().pending_ingame_return)
+}
+
+pub fn request_compose_osk(cx: &mut App) {
+    flags(cx).pending_compose_osk = true;
+}
+
+pub fn take_pending_compose_osk(cx: &mut App) -> bool {
+    cx.has_global::<SharedOverlayFlags>()
+        && std::mem::take(&mut cx.global_mut::<SharedOverlayFlags>().pending_compose_osk)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub fn set_pending_bp_dest(dest: Option<PendingBpDest>, cx: &mut App) {
+    flags(cx).pending_bp_dest = dest;
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub fn take_pending_bp_dest(cx: &mut App) -> Option<PendingBpDest> {
+    cx.has_global::<SharedOverlayFlags>()
+        .then(|| cx.global_mut::<SharedOverlayFlags>().pending_bp_dest.take())
+        .flatten()
+}
+
+pub fn overlay_prefs(cx: &App) -> irori_core::settings::OverlayPrefs {
+    cx.try_global::<irori_ui::Models>()
+        .map(|m| m.settings.read(cx).app.overlay.clone())
+        .unwrap_or_default()
+}
+
+/// The running game Irori started most recently.
+pub fn running_game(cx: &App) -> Option<GameId> {
+    let models = cx.try_global::<irori_ui::Models>()?;
+    let backend = irori_ui::backend(cx);
+    models
+        .statuses
+        .read(cx)
+        .playing()
+        .min_by_key(|id| backend.playing_for(id).unwrap_or_default())
+        .cloned()
+}
+
+/// Mark this moment of `game` (capture screenshot + journal note) and emit a notice.
+pub fn mark_moment(game: GameId, cx: &App) {
+    use irori_core::{Notice, NoticeLevel};
+    let backend = irori_ui::backend(cx);
+    let b = backend.clone();
+    backend.spawn(async move {
+        let marked = b.mark_moment(&game).await;
+        let title = marked.title.as_str();
+        let notice = match &marked.capture {
+            Ok(_) => Notice::new(NoticeLevel::Success, format!("Moment of {title} marked")).keys(
+                "bigpicture.overlay.moment_marked",
+                Some("bigpicture.overlay.moment_marked_message"),
+                &[("title", title)],
+            ),
+            Err(e) => Notice::new(
+                NoticeLevel::Warning,
+                format!("Moment of {title} marked without a screenshot"),
+            )
+            .message(e.clone())
+            .keys(
+                "bigpicture.overlay.moment_no_screenshot",
+                None,
+                &[("title", title)],
+            ),
+        };
+        b.bus.notice(notice.game(game));
+    });
+}
+
+/// The sound output `step` places from the current one, wrapping around;
+/// `None` with fewer than two.
+pub fn next_output(
+    outputs: &[irori_services::audio::AudioOutput],
+    step: i32,
+) -> Option<&irori_services::audio::AudioOutput> {
+    if outputs.len() < 2 {
+        return None;
+    }
+    let len = outputs.len() as i32;
+    let now = outputs.iter().position(|o| o.current).unwrap_or(0) as i32;
+    outputs.get((now + step).rem_euclid(len) as usize)
+}
+
+/// Queue an `AppSettings` mutation off the UI thread.
+pub fn update_app_settings(
+    mutate: impl FnOnce(&mut irori_core::AppSettings) + Send + 'static,
+    cx: &App,
+) {
+    let b = irori_ui::backend(cx);
+    irori_ui::state::enqueue(cx, async move {
+        b.settings.update_app(mutate);
+    });
+}
+
+/// `(total_active, store_paused, all_paused)` across store and web queues.
+pub fn downloads_pause_state(cx: &App) -> (usize, bool, bool) {
+    let dl = irori_ui::models(cx).downloads.read(cx);
+    let (queue, web) = (&dl.queue, &dl.web);
+    let total = queue.active.len() + web.active.len();
+    let store_paused = queue.paused
+        || queue
+            .current()
+            .is_some_and(|c| c.state == irori_services::DownloadState::Paused);
+    let web_paused = web.paused
+        || (!web.active.is_empty()
+            && web
+                .active
+                .iter()
+                .all(|w| w.state == irori_services::WebDownloadState::Paused));
+    let all_paused = total > 0
+        && (queue.active.is_empty() || store_paused)
+        && (web.active.is_empty() || web_paused);
+    (total, store_paused, all_paused)
+}
+
+/// Short summary string of active store/web/local downloads for Big Picture
+/// chrome and Quick Access.
+pub fn downloads_summary(cx: &App) -> Option<gpui_kit::SharedString> {
+    use gpui_kit::SharedString;
+    use irori_ui::i18n::t_args;
+
+    let (dl_active, store_paused, all_paused) = downloads_pause_state(cx);
+    let m = irori_ui::models(cx);
+    let dl = m.downloads.read(cx);
+    let local_active = dl.local_tasks.active.len();
+    let total_active = dl_active + local_active;
+    if total_active == 0 {
+        return None;
+    }
+    if all_paused && local_active == 0 {
+        return Some(t_args(
+            "bigpicture.downloads.paused",
+            &[("count", total_active.to_string().as_str())],
+        ));
+    }
+    let (queue, web) = (&dl.queue, &dl.web);
+    let store_current = queue.current();
+    let web_running = (!web.paused)
+        .then(|| {
+            web.active.iter().find(|w| w.state.is_busy()).or_else(|| {
+                web.active
+                    .iter()
+                    .find(|w| w.state != irori_services::WebDownloadState::Paused)
+            })
+        })
+        .flatten();
+    let local_current = dl.local_tasks.current();
+    let waiting = total_active.saturating_sub(1);
+    let (title, pct) = if let Some(cur) = store_current.filter(|_| !store_paused) {
+        let pct = m
+            .statuses
+            .read(cx)
+            .get(&cur.id)
+            .and_then(|s| s.progress)
+            .and_then(|p| p.percent)
+            .map(|p| format!("{p:.0}"));
+        (cur.title.clone(), pct)
+    } else if let Some(w) = web_running {
+        (
+            w.title.clone(),
+            w.progress_percent().map(|p| format!("{p:.0}")),
+        )
+    } else if let Some(lt) = local_current {
+        (lt.title.clone(), lt.percent.map(|p| p.to_string()))
+    } else {
+        let title = store_current
+            .map(|c| c.title.clone())
+            .or_else(|| web.active.first().map(|w| w.title.clone()))?;
+        (title, None)
+    };
+    let count = waiting.to_string();
+    let (k_q, k_pq) = if waiting == 1 {
+        (
+            "bigpicture.downloads.queued_one",
+            "bigpicture.downloads.progress_queued_one",
+        )
+    } else {
+        (
+            "bigpicture.downloads.queued_other",
+            "bigpicture.downloads.progress_queued_other",
+        )
+    };
+    Some(match (pct, waiting) {
+        (None, 0) => SharedString::from(title),
+        (Some(p), 0) => t_args(
+            "bigpicture.downloads.progress",
+            &[("title", title.as_str()), ("percent", p.as_str())],
+        ),
+        (None, _) => t_args(k_q, &[("title", title.as_str()), ("count", count.as_str())]),
+        (Some(p), _) => t_args(
+            k_pq,
+            &[
+                ("title", title.as_str()),
+                ("percent", p.as_str()),
+                ("count", count.as_str()),
+            ],
+        ),
+    })
+}

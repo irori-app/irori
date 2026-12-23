@@ -19,7 +19,7 @@ Every extensibility mechanism in Irori obeys five hard constraints:
 
 ## 2. Unified Declarative Theme and Layout Packs
 
-Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/appearance.rs`) and Big Picture themes (`crates/feature-bigpicture/src/theme/mod.rs` and `crates/feature-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
+Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/appearance.rs`) and Big Picture themes (`crates/ui-bigpicture/src/theme/mod.rs` and `crates/ui-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
 
 ### 2.1 Package Layout and Manifest (`manifest_version: 1`)
 
@@ -183,7 +183,7 @@ Extensions never construct GPUI elements directly. Instead, UI slot hooks return
 | `game_card_badge` | Library grid/list card overlay | `badge`, `icon`, `text` (max 1 badge per extension) |
 | `game_page_section` | Game detail page (`crates/feature-game`) | `card`, `row`, `column`, `heading`, `text`, `badge`, `metric`, `progress`, `button`, `link` |
 | `sidebar_page` | Standalone extension page registered in navigation | `card`, `row`, `column`, `grid`, `heading`, `text`, `badge`, `input`, `toggle`, `button`, `list` |
-| `bigpicture_shelf` | Big Picture home rail (`crates/feature-bigpicture/src/layout/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
+| `bigpicture_shelf` | Big Picture home rail (`crates/ui-bigpicture/src/layout/mod.rs`) | Shelf title + ordered list of existing `GameId` entries with optional short subtitle badges |
 
 Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over JSON-RPC (`ui.action`) to the owning extension, which returns updated declarative state. Every rendered widget inherits the active Irori theme, contrast guarantees, keyboard focus zones (`crates/ui-kit/src/focus_zones.rs`), and gamepad navigation automatically.
 

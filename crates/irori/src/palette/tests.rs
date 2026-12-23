@@ -1136,6 +1136,11 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
         irori_manage::init(cx);
         irori_downloads::init(cx);
         irori_onboarding::init(cx);
+        irori_bp_overlay::quick_access::install_hooks(cx);
+        #[cfg(feature = "feature-bp-tuning")]
+        irori_bp_tuning::init(cx);
+        #[cfg(feature = "feature-bp-store")]
+        irori_bp_store::init(cx);
         irori_bigpicture::init(cx);
         crate::actions::bind_keys(cx);
     });

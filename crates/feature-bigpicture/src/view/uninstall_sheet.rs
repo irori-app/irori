@@ -13,8 +13,8 @@ use irori_ui::i18n::{t, t_args};
 use super::row_helpers::bp_centered_overlay;
 use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors, Overlay};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
+use irori_ui::gamepad::GamepadInput;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UninstallOption {

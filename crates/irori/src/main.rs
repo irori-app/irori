@@ -357,7 +357,7 @@ fn main() -> Result<()> {
             move || _ = ql_tx.unbounded_send(ShellCommand::QuickLaunch),
             cx,
         );
-        irori_bigpicture::overlay::install_show_irori(move |cx| open_main_window(&overlay, cx), cx);
+        irori_bp_overlay::overlay::install_show_irori(move |cx| open_main_window(&overlay, cx), cx);
         irori_ui::system_notify::install(
             move |route, cx| {
                 open_main_window(&open, cx);
@@ -448,30 +448,31 @@ fn start_background_services(backend: &Backend) {
 }
 
 fn init_features(cx: &mut gpui_kit::App) {
+    macro_rules! opt {
+        ($f:literal, $call:expr) => {
+            #[cfg(feature = $f)]
+            $call;
+        };
+    }
+    irori_bp_overlay::init(cx);
+    opt!("feature-bp-tuning", irori_bp_tuning::init(cx));
+    opt!("feature-bp-store", irori_bp_store::init(cx));
     irori_bigpicture::init(cx);
     irori_library::init(cx);
     irori_import_dialogs::init(cx);
     irori_ui::import_dialogs::install(stores::import_dialog_hooks(), cx);
-    #[cfg(feature = "feature-stats")]
-    irori_stats::init();
+    opt!("feature-stats", irori_stats::init());
     irori_manage::init(cx);
     irori_downloads::init(cx);
     irori_onboarding::init(cx);
-    #[cfg(feature = "feature-mods")]
-    irori_feature_mods::init(cx);
-    #[cfg(feature = "feature-discover")]
-    irori_discover::init(cx);
-    #[cfg(feature = "feature-emulators")]
-    irori_emulators::init(cx);
-    #[cfg(feature = "feature-wine")]
-    irori_wine::init(cx);
+    opt!("feature-mods", irori_feature_mods::init(cx));
+    opt!("feature-discover", irori_discover::init(cx));
+    opt!("feature-emulators", irori_emulators::init(cx));
+    opt!("feature-wine", irori_wine::init(cx));
     irori_settings::init(cx);
-    #[cfg(feature = "feature-hud")]
-    irori_hud::init(cx);
-    #[cfg(feature = "feature-graphics-tuning")]
-    irori_graphics_tuning::init(cx);
-    #[cfg(feature = "feature-controller")]
-    irori_controller::init(cx);
+    opt!("feature-hud", irori_hud::init(cx));
+    opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
+    opt!("feature-controller", irori_controller::init(cx));
     irori_game::init(cx);
 }
 

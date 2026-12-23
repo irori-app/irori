@@ -13,6 +13,8 @@ path = "src/main.rs"
 
 [features]
 default = [
+    "feature-bp-store",
+    "feature-bp-tuning",
     "feature-controller",
     "feature-discover",
     "feature-emulators",
@@ -39,12 +41,14 @@ default = [
     "store-xbox",
     "store-zoom",
 ]
+feature-bp-store = ["dep:irori-bp-store", "services-backups"]
+feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning"]
 feature-controller = ["dep:irori-controller", "services-media-tuning"]
 feature-discover = ["dep:irori-discover", "services-discover"]
 feature-emulators = ["dep:irori-emulators"]
 feature-graphics-tuning = ["dep:irori-graphics-tuning", "services-media-tuning"]
 feature-hud = ["dep:irori-hud", "services-media-tuning"]
-feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot"]
+feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot", "irori-bp-store?/feature-mods"]
 feature-stats = ["dep:irori-stats"]
 feature-wine = ["dep:irori-wine"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
@@ -109,6 +113,9 @@ irori-hud = { workspace = true, optional = true }
 irori-graphics-tuning = { workspace = true, optional = true }
 irori-controller = { workspace = true, optional = true }
 irori-bigpicture.workspace = true
+irori-bp-overlay.workspace = true
+irori-bp-store = { workspace = true, optional = true }
+irori-bp-tuning = { workspace = true, optional = true }
 irori-library.workspace = true
 irori-stats = { workspace = true, optional = true }
 irori-game.workspace = true

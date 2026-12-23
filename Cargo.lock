@@ -5167,6 +5167,9 @@ dependencies = [
  "irori-amazon",
  "irori-backups-ui",
  "irori-bigpicture",
+ "irori-bp-overlay",
+ "irori-bp-store",
+ "irori-bp-tuning",
  "irori-controller",
  "irori-core",
  "irori-discover",
@@ -5329,12 +5332,14 @@ name = "irori-bigpicture"
 version = "1.6.8"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "chrono",
  "futures",
  "gpui-kit",
  "gpui-pre",
  "image",
+ "irori-bp-overlay",
+ "irori-bp-store",
+ "irori-bp-tuning",
  "irori-core",
  "irori-engines",
  "irori-services",
@@ -5343,18 +5348,70 @@ dependencies = [
  "irori-services-media-tuning",
  "irori-services-mods",
  "irori-ui",
- "once_cell",
+ "irori-ui-bigpicture",
  "parking_lot",
- "raw-window-handle",
  "regex",
- "serde",
- "serde_json",
  "tempfile",
  "tokio",
  "tracing",
- "which 8.0.7",
+]
+
+[[package]]
+name = "irori-bp-overlay"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "parking_lot",
+ "raw-window-handle",
+ "tempfile",
+ "tokio",
+ "tracing",
  "windows-sys 0.61.2",
- "zstd",
+]
+
+[[package]]
+name = "irori-bp-store"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-backups",
+ "irori-services-mods",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "irori-bp-tuning"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-services",
+ "irori-services-media-tuning",
+ "irori-ui",
+ "irori-ui-bigpicture",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -6841,7 +6898,34 @@ dependencies = [
  "wayland-protocols",
  "which 8.0.7",
  "windows 0.62.2",
+ "windows-sys 0.61.2",
  "x11rb",
+ "zstd",
+]
+
+[[package]]
+name = "irori-ui-bigpicture"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-engines",
+ "irori-reshade",
+ "irori-services",
+ "irori-ui",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.7",
  "zstd",
 ]
 

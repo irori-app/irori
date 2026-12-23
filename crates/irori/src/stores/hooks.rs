@@ -68,7 +68,7 @@ pub fn hooks() -> Hooks {
             open: Arc::new(irori_manage::open_steam_library_dialog),
             dismiss: Arc::new(irori_manage::dismiss_steam_client_library_hint),
         }),
-        show_unlocks: Some(Arc::new(irori_bigpicture::overlay::show_unlocks)),
+        show_unlocks: Some(Arc::new(irori_bp_overlay::overlay::show_unlocks)),
         uninstall: viewer_guard(irori_game::open_uninstall_dialog),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_onboarding::found_sources_view)),
