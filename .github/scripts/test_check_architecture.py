@@ -873,6 +873,72 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("crates/feature-bp-store/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
             self.assertIn("crates/ext-host/src/main.rs: must declare `#![forbid(unsafe_code)]`", joined)
 
+    def test_strict_downward_ratchet_flags_baseline_slack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui", "irori-ui")
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "services", "irori-services")
+            _write(root / VIEW_IO_BASELINE_REL, json.dumps({"crates/ui/src/a.rs": 2}))
+            _write(root / LINT_SUPPRESSIONS_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
+            _write(root / SILENT_DISCARD_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
+            _write(root / CRATE_LOC_BASELINE_REL, json.dumps({"crates/core": CRATE_LOC_CEILING + 5000}))
+            _write(root / SERVICES_API_BASELINE_REL, json.dumps({"crates/services": 100}))
+
+            _write(root / "crates/ui/src/a.rs", 'pub fn f() { let _x = std::fs::metadata("a"); }\n')
+            _write(
+                root / "crates/core/src/a.rs",
+                '#[allow(dead_code, reason = "legacy")]\n'
+                "pub fn f() { let _ = work(); }\n"
+                + ("pub const X: usize = 1;\n" * (CRATE_LOC_CEILING + 100)),
+            )
+            _write(
+                root / "crates/services/src/lib.rs",
+                "//! Services.\n#![forbid(unsafe_code)]\n"
+                + "".join(f"pub fn f{i}() {{}}\n" for i in range(90)),
+            )
+
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui/src/a.rs` dropped to 1 direct IO call(s) (baseline 2)", joined)
+            self.assertIn("crates/core/src/a.rs` dropped to 1 production #[allow]/#[expect]", joined)
+            self.assertIn("crates/core/src/a.rs` dropped to 1 production `let _ =` discard(s)", joined)
+            self.assertIn("`crates/core` dropped by more than 5%", joined)
+            self.assertIn("`crates/services` dropped by more than 5% to 90 `pub fn` items (baseline 100)", joined)
+            self.assertIn("python3 .github/scripts/check_architecture.py --update-baselines", joined)
+
+            # Tightening clears all strict-ratchet errors.
+            tighten_baselines(root)
+            self.assertEqual(check_repo(root), [])
+
+    def test_enforces_codeowners_crate_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "core", "irori-core")
+            _write_crate(root, "feature-library", "irori-library")
+            _write_crate(root, "platform", "irori-platform")
+            _write(
+                root / ".github/CODEOWNERS",
+                "* @owner\n"
+                "/crates/* @owner\n"
+                "/crates/core/ @owner\n"
+                "/crates/feature-*/ @owner\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("active crate `crates/platform/` has no ownership rule beyond the fallback `*`", joined)
+            self.assertNotIn("crates/core", joined)
+            self.assertNotIn("crates/feature-library", joined)
+
+            _write(
+                root / ".github/CODEOWNERS",
+                "* @owner\n"
+                "/crates/core/ @owner\n"
+                "/crates/feature-*/ @owner\n"
+                "/crates/platform/ @owner\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,15 +2,18 @@
 
 An open-source GOG Galaxy communication service by Paweł Lidwin, vendored from
 <https://github.com/imLinguin/comet> at
-`46c91529a07ab4d4ab0397429dc07d4f2f66431a` (comet 0.4.1, reviewed). It is Apache-2.0
+`46c91529a07ab4d4ab0397429dc07d4f2f66431a` (comet 0.4.1, reviewed: 2026-12-23). It is Apache-2.0
 (`LICENSE-APACHE`). The protocol definitions in `proto/` are from
 <https://github.com/Yepoleb/gog_protocols> at
 `923e8a0008603365d29002db611559190da5bf99` (CC0, `proto/LICENSE`).
 
-Irori hosts this as a library through `crates/gog-galaxy`. Upstream is a program a
-user starts on purpose; here it listens on a port every local program can reach, and
-a panic takes down the whole app because release builds abort on panic. That is why
-this fork exists. Keep it small, so that upstream changes still apply.
+Irori runs this crate inside the isolated helper worker process
+`irori --galaxy-service`, hosted by `crates/gog-galaxy` (`host` feature linked
+only in `crates/irori`, communicating with `GogStore` over private NDJSON stdio
+pipes via `crates/helper-ipc`). Because the service still listens on a local
+port that any local program can reach and release builds abort on panic, this
+fork keeps strict input validation, client allowlisting, and panic-free error
+handling. Keep diffs small so upstream fixes remain easy to port.
 
 ## What differs from upstream
 

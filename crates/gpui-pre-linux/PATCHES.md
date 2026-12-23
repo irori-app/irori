@@ -1,5 +1,7 @@
 # gpui-pre-linux, patched
 
+reviewed: 2026-12-23
+
 GPUI's Linux backend, copied unchanged from crates.io's `gpui-pre-linux` 0.3.9
 (Apache-2.0, `LICENSE-APACHE`) and used through `[patch.crates-io]` in the root
 `Cargo.toml`. The commit that added it holds the crate as published, so `git log`

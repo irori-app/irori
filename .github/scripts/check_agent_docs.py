@@ -116,6 +116,8 @@ APPROVED_DOCS_MD = frozenset({
     "docs/BENCHMARKS.md",
 })
 
+APPROVED_ADR_RE = re.compile(r"^docs/adr/[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
+
 DISALLOWED_BLOAT_DOCS = (
     "DESIGN.md",
     "MAINTAINERS.md",
@@ -1876,9 +1878,9 @@ def check_repo(root: Path) -> list[str]:
     doc_md_files: list[Path] = []
     for doc_file in doc_md_candidates:
         rel_doc = doc_file.relative_to(root).as_posix()
-        if rel_doc not in APPROVED_DOCS_MD:
+        if rel_doc not in APPROVED_DOCS_MD and not APPROVED_ADR_RE.match(rel_doc):
             problems.append(
-                f"{rel_doc}: unapproved Markdown file under docs/ (allowed: {', '.join(sorted(APPROVED_DOCS_MD))}); consolidate agent rules in AGENTS.md"
+                f"{rel_doc}: unapproved Markdown file under docs/ (allowed: {', '.join(sorted(APPROVED_DOCS_MD))}, or docs/adr/NNNN-slug.md); consolidate agent rules in AGENTS.md"
             )
             continue
         if doc_file.is_symlink():

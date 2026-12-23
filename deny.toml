@@ -8,13 +8,13 @@ no-default-features = false
 [advisories]
 version = 2
 ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 Marvin Attack; blocked by bergshamra-keys 0.8.0, kryptering 0.5.0, irori-amazon-api, and irori-msstore-api requiring ^0.9" },
-    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 timing variability; blocked by elliptic-curve 0.13.8 requiring ^0.5" },
-    { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys 0.37.0 local WAL CVE; blocked by sqlx-sqlite 0.9.0 in vendored crates/comet and rusqlite 0.39" },
-    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained notice; pulled transitively by gpui-kit, gpui-base, crates/comet, and Xbox/MSStore crates" },
-    { id = "RUSTSEC-2026-0594", reason = "cookie 0.18.2 PrivateJar nonce reuse after fork(); Irori does not use PrivateJar across fork() and reqwest 0.12 / wry 0.53 require ^0.18 with no 0.18.3 released yet" },
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend bug; Irori does not compile with AVX-512 target features, x25519-dalek 2.0.1 pins ^4 with no 4.x fix yet, and 5.0.0 is dev-only in irori-msstore-api" },
-    { id = "RUSTSEC-2026-0717", reason = "tao 0.34.8 null X11 display handle deref when no display is reachable; tao is only used by out-of-process irori-sign-in (paired with wry 0.53) during interactive login when a display is active; upgrading to tao 0.37 requires a separate wry upgrade" },
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 Marvin Attack; blocked by bergshamra-keys 0.8.0, kryptering 0.5.0, irori-amazon-api, and irori-msstore-api requiring ^0.9 (reviewed: 2026-12-23)" },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 timing variability; blocked by elliptic-curve 0.13.8 requiring ^0.5 (reviewed: 2026-12-23)" },
+    { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys 0.37.0 local WAL CVE; blocked by sqlx-sqlite 0.9.0 in vendored crates/comet and rusqlite 0.39 (reviewed: 2026-12-23)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained notice; pulled transitively by gpui-kit, gpui-base, crates/comet, and Xbox/MSStore crates (reviewed: 2026-12-23)" },
+    { id = "RUSTSEC-2026-0594", reason = "cookie 0.18.2 PrivateJar nonce reuse after fork(); Irori does not use PrivateJar across fork() and reqwest 0.12 / wry 0.53 require ^0.18 with no 0.18.3 released yet (reviewed: 2026-12-23)" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend bug; Irori does not compile with AVX-512 target features, x25519-dalek 2.0.1 pins ^4 with no 4.x fix yet, and 5.0.0 is dev-only in irori-msstore-api (reviewed: 2026-12-23)" },
+    { id = "RUSTSEC-2026-0717", reason = "tao 0.34.8 null X11 display handle deref when no display is reachable; tao is only used by out-of-process irori-sign-in (paired with wry 0.53) during interactive login when a display is active; upgrading to tao 0.37 requires a separate wry upgrade (reviewed: 2026-12-23)" },
 ]
 
 [licenses]
