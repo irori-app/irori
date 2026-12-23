@@ -48,8 +48,8 @@ use irori_ui::store_ports::launchers::{
 use irori_ui::{backend, models};
 
 use crate::common::{
-    backend_op, capsule_input, card, heading_xs, info_tip, muted_sm, muted_xs, notify_error,
-    notify_success, row_between, wrapped_tooltip,
+    capsule_input, card, heading_xs, info_tip, muted_sm, muted_xs, notify_error, notify_success,
+    row_between, wrapped_tooltip,
 };
 
 pub(crate) fn about_launcher(launcher: Launcher) -> SharedString {
@@ -591,19 +591,9 @@ mod cards;
 mod prefix;
 mod render;
 
-pub(crate) fn ensure_third_party_launchers_enabled(cx: &mut App) {
-    set_third_party_launchers_enabled(true, cx);
-}
-
-pub(crate) fn set_third_party_launchers_enabled(enabled: bool, cx: &mut App) {
-    if models(cx).settings.read(cx).app.third_party_launchers != enabled {
-        backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.third_party_launchers = enabled);
-            b.bus
-                .emit(irori_core::Event::LibraryChanged(Runner::Launchers));
-        });
-    }
-}
+pub(crate) use irori_ui::store_cards::{
+    ensure_third_party_launchers_enabled, set_third_party_launchers_enabled,
+};
 
 fn installed_only_tooltip(launcher: Launcher) -> Option<SharedString> {
     match launcher {

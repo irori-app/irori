@@ -58,7 +58,9 @@ pub(crate) fn install(shell: ShellAccess, cx: &mut App) {
 /// the desktop through the replay buffer's shortcut session (portal, X11
 /// grab, or compositor lines; `irori_services::replay::shortcut`); macOS
 /// and Windows register Ctrl+Alt+K themselves (`native`).
+#[cfg(feature = "services-media-tuning")]
 pub(crate) fn follow_shortcut(open: impl Fn() + Send + Sync + 'static, cx: &mut App) {
+    use irori_services_media_tuning::MediaTuningServiceExt as _;
     let b = irori_ui::backend(cx);
     b.on_quick_launch_shortcut(open);
     let settings = irori_ui::models(cx).settings.clone();
@@ -82,14 +84,17 @@ pub(crate) fn follow_shortcut(open: impl Fn() + Send + Sync + 'static, cx: &mut 
     native::follow(settings, cx);
 }
 
+#[cfg(not(feature = "services-media-tuning"))]
+pub(crate) fn follow_shortcut(_open: impl Fn() + Send + Sync + 'static, _cx: &mut App) {}
+
 /// macOS and Windows: Irori takes Ctrl+Alt+K (⌃⌥K) itself, with the
 /// in-game overlay's hot key registration, while the setting is on.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(all(feature = "services-media-tuning", any(target_os = "macos", windows)))]
 mod native {
     use futures::StreamExt as _;
     use gpui_kit::{App, Entity, Global};
-    use irori_bigpicture::overlay::{GlobalShortcut, QUICK_LAUNCH_LABEL, register_quick_launch};
-    use irori_services::QuickLaunchShortcut;
+    use irori_bp_overlay::overlay::{GlobalShortcut, QUICK_LAUNCH_LABEL, register_quick_launch};
+    use irori_services_media_tuning::{MediaTuningServiceExt as _, QuickLaunchShortcut};
 
     struct Held(Option<GlobalShortcut>);
     impl Global for Held {}
@@ -252,7 +257,7 @@ fn open(cx: &mut App) {
             // forward too; the panel takes the keyboard without it.
             // Windows keeps the foreground for the program in front unless
             // Irori asks for it.
-            irori_bigpicture::overlay::take_foreground(handle, cx);
+            irori_bp_overlay::overlay::take_foreground(handle, cx);
             if cx.has_global::<Launcher>() {
                 cx.global_mut::<Launcher>().window = Some(handle);
             }
@@ -290,7 +295,7 @@ pub(crate) fn run(target: PaletteTarget, cx: &mut App) {
         PaletteTarget::Favourite(id, on) => b.userdata.set_favourite(&id, on),
         PaletteTarget::Hide(id, on) => b.userdata.set_hidden(&id, on),
         PaletteTarget::PlayStatus(id, status) => irori_ui::play_status::set(&id, status, cx),
-        PaletteTarget::SaveClip => b.save_clip(),
+        PaletteTarget::SaveClip => crate::save_clip(&b),
         PaletteTarget::Refresh => irori_ui::models::refresh_library(false, cx),
         // These tell how they went in a window: the main one when it is
         // open, without bringing it up.

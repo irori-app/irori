@@ -121,6 +121,91 @@ impl RenderOnce for CapsuleBtn {
     }
 }
 
+/// Fluent ergonomic extension helpers shared across settings and tuning panels
+/// for configuring [`CapsuleBtn`] instances.
+pub trait CapsuleBtnExt: Sized {
+    fn btn_icon(self, icon: IconName) -> Self;
+    fn xs(self) -> Self;
+    fn md(self) -> Self;
+    fn tip(self, tip: SharedString) -> Self;
+    fn tip_a11y(self, tip: SharedString) -> Self;
+    fn debug(self, id: impl Into<SharedString>) -> Self;
+    fn off(self, disabled: bool) -> Self;
+    fn busy(self, loading: bool) -> Self;
+    fn on_press(self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
+    fn with_icon(self, icon: IconName) -> Self;
+    fn with_disabled(self, disabled: bool) -> Self;
+    fn with_loading(self, loading: bool) -> Self;
+    fn with_debug(self, selector: &'static str) -> Self;
+    fn with_tip(self, tooltip: SharedString) -> Self;
+    fn on_click_fn(self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
+}
+
+impl CapsuleBtnExt for CapsuleBtn {
+    fn btn_icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    fn xs(mut self) -> Self {
+        self.size = Size::XSmall;
+        self
+    }
+    fn md(mut self) -> Self {
+        self.size = Size::Medium;
+        self
+    }
+    fn tip(mut self, tip: SharedString) -> Self {
+        self.tooltip = Some(tip);
+        self
+    }
+    fn tip_a11y(mut self, tip: SharedString) -> Self {
+        self.tooltip = Some(tip.clone());
+        self.a11y_label = Some(tip);
+        self
+    }
+    fn debug(mut self, id: impl Into<SharedString>) -> Self {
+        self.debug_id = Some(id.into());
+        self
+    }
+    fn off(mut self, disabled: bool) -> Self {
+        self.disabled |= disabled;
+        self
+    }
+    fn busy(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self.disabled |= loading;
+        self
+    }
+    fn on_press(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Box::new(f));
+        self
+    }
+    fn with_icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    fn with_disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+    fn with_loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+    fn with_debug(mut self, selector: &'static str) -> Self {
+        self.debug_id = Some(SharedString::new_static(selector));
+        self
+    }
+    fn with_tip(mut self, tooltip: SharedString) -> Self {
+        self.tooltip = Some(tooltip);
+        self
+    }
+    fn on_click_fn(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Box::new(f));
+        self
+    }
+}
+
 /// Concise [`CapsuleBtn`] builder (default `Size::Small`).
 pub fn cap_btn(
     id: impl Into<ElementId>,

@@ -98,11 +98,17 @@ impl GameSettingsView {
         let settings_model = models(cx).settings.clone();
         self._subscriptions
             .push(cx.observe(&settings_model, |_, _, cx| cx.notify()));
-        self._subscriptions.push(
-            cx.observe_in(&self.mods_quick, window, |this, _, window, cx| {
-                this.refresh_steam_extras(window, cx);
-            }),
-        );
+        if let Some(mq) = &self.mods_quick {
+            let weak = cx.entity().downgrade();
+            let sub = (mq.observe_in)(
+                std::rc::Rc::new(move |window, cx| {
+                    drop(weak.update(cx, |this, cx| this.refresh_steam_extras(window, cx)));
+                }),
+                window,
+                cx,
+            );
+            self._subscriptions.push(sub);
+        }
         if let Some(panel) = self.form.read(cx).steam_launch_panel() {
             self._subscriptions.push(cx.subscribe(
                 &panel,

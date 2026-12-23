@@ -10,9 +10,11 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-services.workspace = true
+irori-services-backups.workspace = true
+irori-services-media-tuning.workspace = true
+irori-services-mods.workspace = true
 irori-ui.workspace = true
 irori-runtime.workspace = true
-irori-reshade.workspace = true
 irori-extras.workspace = true
 gpui-kit.workspace = true
 image.workspace = true

@@ -1,5 +1,6 @@
 //! Async file I/O helpers and notification reporting for [`BackupPanel`].
 
+use irori_services_backups::BackupsServiceExt as _;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::WindowExt as _;

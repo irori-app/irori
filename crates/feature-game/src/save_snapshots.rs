@@ -1,5 +1,5 @@
 //! "Earlier saves" in a game's cloud-saves sheet: the snapshots Irori took
-//! before syncs that could replace the saves (`irori_services::save_snapshots`),
+//! before syncs that could replace the saves (`irori_services_backups::save_snapshots`),
 //! each restorable after a confirmation that names the game and the day.
 
 use std::rc::Rc;
@@ -11,7 +11,8 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_core::util::format_bytes;
-use irori_services::save_snapshots::SaveSnapshot;
+use irori_services_backups::BackupsServiceExt as _;
+use irori_services_backups::save_snapshots::SaveSnapshot;
 use irori_ui::backend;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ConfirmModalSpec, inline_empty_state, open_confirm_modal,

@@ -8,19 +8,20 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, div, relative,
-    rems,
+    AnyElement, App, Context, ElementId, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, relative, rems,
 };
 use irori_core::CopyMode;
 use irori_core::util::format_bytes;
-use irori_services::backup_schedule::local_time;
-use irori_services::sync::copies::{CopyKind, CopySize, CopyStatus};
+use irori_services_backups::BackupsServiceExt as _;
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::sync::copies::{CopyKind, CopySize, CopyStatus};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{UiColors, backend};
 
 use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, group_panel};
 
-use super::{SyncPanel, SyncPanelEvent, kind_label, section_header};
+use super::{SyncPanel, SyncPanelEvent};
 
 const COPY_MODES: [CopyMode; 3] = [CopyMode::Off, CopyMode::Manual, CopyMode::Automatic];
 
@@ -58,7 +59,7 @@ impl SyncPanel {
         let c = UiColors::of(cx);
         let statuses = backend(cx).cloud_copies_status();
         let any_on = statuses.iter().any(|s| s.mode != CopyMode::Off);
-        let ludusavi_missing = matches!(self.ludusavi.read(cx).info(), Some(None));
+        let ludusavi_missing = matches!(self.ludusavi.info(cx), Some(None));
 
         let header = section_header(
             t("settings.sync.copies.title"),
@@ -236,9 +237,58 @@ impl SyncPanel {
     }
 }
 
+pub(super) fn section_header(
+    title: SharedString,
+    tip_id: &'static str,
+    tip: SharedString,
+    action: AnyElement,
+    cx: &App,
+) -> gpui_kit::Div {
+    h_flex()
+        .w_full()
+        .pt_4()
+        .pb_1()
+        .gap_2()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .child(
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(irori_ui::style::caption(title, cx))
+                .child(irori_ui::tooltip::info_tip(tip_id, tip, cx)),
+        )
+        .child(action)
+}
+
+/// An operating system's name, as its maker writes it.
+pub(super) fn os_name(os: &str) -> &str {
+    match os {
+        "linux" => "Linux",
+        "windows" => "Windows",
+        "macos" => "macOS",
+        other => other,
+    }
+}
+
+/// "3 changes from other computers" and the like.
+pub(super) fn counted(one: &str, other: &str, count: usize) -> SharedString {
+    let n = count.to_string();
+    t_args(if count == 1 { one } else { other }, &[("count", &n)])
+}
+
+pub(super) fn kind_label(kind: CopyKind) -> SharedString {
+    t(match kind {
+        CopyKind::Backups => "settings.sync.copies.backups",
+        CopyKind::Saves => "settings.sync.copies.saves",
+        CopyKind::Screenshots => "settings.sync.copies.screenshots",
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use irori_services::sync::copies::{CopyKind, CopySize};
+    use irori_services_backups::sync::copies::{CopyKind, CopySize};
 
     use super::size_text;
 

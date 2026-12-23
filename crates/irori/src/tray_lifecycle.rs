@@ -103,7 +103,7 @@ pub(crate) fn start_tray(
                             let h = handle.clone();
                             b.spawn(async move { tray::set_icon(&h, desired, rev).await });
                         }
-                        let replay = b.replay().is_some();
+                        let replay = crate::active_replay_title(&b).is_some();
                         let (h, b_work) = (handle.clone(), b.clone());
                         b.spawn(async move {
                             let (recent, favorites) = irori_core::task::spawn_blocking(move || {
@@ -166,7 +166,7 @@ fn watch_replay_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
     let last = std::rc::Rc::new(std::cell::Cell::new(false));
     cx.observe(&statuses, move |_, cx| {
         let b = irori_ui::backend(cx);
-        let replay = b.replay().is_some();
+        let replay = crate::active_replay_title(&b).is_some();
         if last.replace(replay) != replay
             && let Some(h) = app.lock().tray.clone()
         {

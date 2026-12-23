@@ -183,7 +183,8 @@ pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
 /// rests in the system tray.
 fn clear_caches_for_tray(cx: &mut App) {
     irori_ui::ambient_media::suspend_all(cx);
-    irori_manage::clear_deals_cache(cx);
+    #[cfg(feature = "feature-discover")]
+    irori_discover::clear_deals_cache(cx);
     irori_ui::models::clear_volatile_caches(cx);
     irori_settings::clear_winetricks_cache();
     irori_ui::backend(cx).clear_volatile_caches();

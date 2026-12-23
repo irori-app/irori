@@ -3,6 +3,8 @@
 //! studio controller chord preview card.
 
 mod preview;
+#[cfg(test)]
+mod ui_tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,29 +21,25 @@ use gpui_kit::{
 };
 use irori_core::overlay_support::{Os, Support};
 use irori_core::settings::{OverlayChordAction, OverlayPrefs};
-use irori_services::ShortcutState;
+use irori_services_media_tuning::{MediaTuningServiceExt as _, ShortcutState};
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{CapsuleBtn, SectionCard, label_with_tooltip};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, SectionCard, label_with_tooltip};
+use irori_ui::controller_ui::overlay_shortcuts::{
+    chord_action_label, open_big_picture_description, overlay_trigger_description,
+    render_open_big_picture_dropdown, render_overlay_trigger_dropdown,
+    render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
+    render_volume_indicator_toggle, render_volume_step_pills,
+};
+use irori_ui::controller_ui::{
+    CONTROLLER_MAX_WIDTH_REM, ControllerStripSpec, RefreshCallback, active_controller,
+    connected_controllers, render_controller_strip, render_text_keycap, selected_controller_model,
+};
 use irori_ui::gamepad::bindings::ButtonMap;
 use irori_ui::gamepad::drawing::{Colours, Shape};
 use irori_ui::gamepad::{self, ControllerKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
 use irori_ui::{UiColors, backend, models};
-
-use crate::controller_map::CONTROLLER_MAX_WIDTH_REM;
-use crate::controller_map::overlay_shortcuts::{
-    chord_action_label, open_big_picture_description, overlay_trigger_description,
-    render_open_big_picture_dropdown, render_overlay_trigger_dropdown,
-    render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
-    render_volume_indicator_toggle, render_volume_step_pills,
-};
-use crate::controller_map::render_text_keycap;
-use crate::controllers::{
-    ControllerStripSpec, active_controller, connected_controllers, render_controller_strip,
-    selected_controller_model,
-};
-use crate::graphics_mods::CapsuleBtnExt as _;
 
 use preview::{HoveredShortcutRow, PreviewInput};
 
@@ -635,7 +633,7 @@ impl Render for OverlayPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let controllers = connected_controllers(cx);
         let entity = cx.entity().downgrade();
-        let on_refresh: crate::controllers::RefreshCallback = std::rc::Rc::new(move |cx| {
+        let on_refresh: RefreshCallback = std::rc::Rc::new(move |cx| {
             if let Err(err) = entity.update(cx, |_, cx| cx.notify()) {
                 tracing::debug!(?err, "overlay panel dropped before refresh notify");
             }

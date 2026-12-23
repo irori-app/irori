@@ -122,6 +122,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         None
     };
     let backend = Backend::start_headless(crate::stores::build)?;
+    crate::register_service_satellites(&backend);
     let rt = backend.runtime();
     rt.block_on(async {
         wait_for_stores(&backend).await;
@@ -191,21 +192,23 @@ pub fn run(args: &[String]) -> Result<i32> {
                     list(&backend, opts.installed)
                 }
             }
+            #[cfg(feature = "services-media-tuning")]
             "sunshine-sync" => {
-                let report = if args.iter().any(|a| a == "--remove") {
+                use irori_services_media_tuning::MediaTuningServiceExt as _;
+                let r = if args.iter().any(|a| a == "--remove") {
                     Box::pin(backend.remove_from_sunshine()).await?
                 } else {
                     Box::pin(backend.sync_sunshine()).await?
                 };
                 println!(
                     "Sunshine: {} added, {} updated, {} removed",
-                    report.added, report.updated, report.removed
+                    r.added, r.updated, r.removed
                 );
-                for line in &report.failed {
-                    eprintln!("  {line}");
-                }
-                Ok(i32::from(!report.failed.is_empty()))
+                r.failed.iter().for_each(|line| eprintln!("  {line}"));
+                Ok(i32::from(!r.failed.is_empty()))
             }
+            #[cfg(not(feature = "services-media-tuning"))]
+            "sunshine-sync" => bail!("Sunshine sync is not compiled in this build"),
             "steam-shortcuts" => Box::pin(steam_shortcuts(&backend, &args[1..])).await,
             "info" => Box::pin(info(&backend, &args[1..])).await,
             "playtime" => Box::pin(playtime(&backend, &args[1..])).await,
@@ -394,7 +397,7 @@ async fn import_heroic(backend: &Backend) -> Result<i32> {
         store.init().await?;
     }
     let mut summary = irori_ui::hooks::ImportSummary::default();
-    Box::pin(crate::import::apply_launcher_data(
+    Box::pin(irori_import_dialogs::heroic_import::apply_launcher_data(
         backend,
         &dir,
         &mut summary,

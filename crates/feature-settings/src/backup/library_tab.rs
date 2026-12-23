@@ -14,8 +14,8 @@ use gpui_kit::{
     Styled as _, div,
 };
 use irori_core::{BackupPrefs, BackupSchedule, MAX_PREFIX_SNAPSHOTS};
-use irori_services::BackupParts;
-use irori_services::backup_schedule::local_time;
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::{BackupParts, BackupsServiceExt as _};
 use irori_ui::UiColors;
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, SectionCard, SettingRow};

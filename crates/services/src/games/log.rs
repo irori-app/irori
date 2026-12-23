@@ -132,7 +132,7 @@ fn loggable_settings<T: serde::Serialize>(settings: &T) -> String {
     value.to_string()
 }
 
-pub(crate) fn append_log(path: &Path, text: &str) {
+pub fn append_log(path: &Path, text: &str) {
     use std::io::Write as _;
     if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
         let _ = f.write_all(text.as_bytes());

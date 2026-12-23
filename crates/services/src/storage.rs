@@ -617,7 +617,7 @@ impl Measurer {
 
 /// Where `path` really is, following links (a games folder linked to another
 /// disk counts for that disk).
-pub(crate) fn resolve(path: &Path) -> PathBuf {
+pub fn resolve(path: &Path) -> PathBuf {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     // Windows canonical paths are verbatim (`\\?\C:\…`); drives mount at `C:\`.
     if cfg!(windows)

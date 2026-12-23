@@ -1,0 +1,123 @@
+//! Extension manifest schema and default-deny capability model for
+//! `irori-ext-host` (see `docs/EXTENSIONS.md` Section 3.2).
+
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+/// Supported extension manifest version.
+pub const SUPPORTED_MANIFEST_VERSION: u32 = 1;
+/// Supported extension API version.
+pub const SUPPORTED_API_VERSION: &str = "1";
+
+/// Declarative UI slot kinds an extension may request permission to render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiSlotKind {
+    GameCardBadge,
+    GamePageSection,
+    SidebarPage,
+    BigpictureShelf,
+}
+
+/// Default-deny capability set declared in `extension.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionPermissions {
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    #[serde(default)]
+    pub library_read: bool,
+    #[serde(default)]
+    pub metadata_write: bool,
+    #[serde(default)]
+    pub pre_launch_hook: bool,
+    #[serde(default)]
+    pub ui_slots: Vec<UiSlotKind>,
+}
+
+/// Parsed `extension.json` manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionManifest {
+    pub manifest_version: u32,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub api_version: String,
+    pub entry: String,
+    #[serde(default)]
+    pub permissions: ExtensionPermissions,
+}
+
+impl ExtensionManifest {
+    /// Validate manifest version, API version, identifier syntax, and host allowlist.
+    pub fn validate(&self) -> Result<()> {
+        if self.manifest_version != SUPPORTED_MANIFEST_VERSION {
+            bail!(
+                "unsupported extension manifest_version {} (expected {SUPPORTED_MANIFEST_VERSION})",
+                self.manifest_version
+            );
+        }
+        if self.api_version != SUPPORTED_API_VERSION {
+            bail!(
+                "unsupported extension api_version '{}' (expected '{SUPPORTED_API_VERSION}')",
+                self.api_version
+            );
+        }
+        if self.id.trim().is_empty()
+            || !self
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        {
+            bail!("invalid extension id '{}'", self.id);
+        }
+        if self.name.trim().is_empty() {
+            bail!("extension manifest is missing a name");
+        }
+        for host in &self.permissions.hosts {
+            if !host.starts_with("https://") {
+                bail!("extension host permission '{host}' must use https://");
+            }
+        }
+        Ok(())
+    }
+
+    /// Enforce default-deny permissions before invoking `hook`.
+    pub fn authorize_hook(&self, hook: &str, requested_slot: Option<UiSlotKind>) -> Result<()> {
+        match hook {
+            "metadata.resolve" | "collection.filter" => {
+                if !self.permissions.library_read {
+                    bail!(
+                        "extension '{}' lacks 'library_read' permission for '{hook}'",
+                        self.id
+                    );
+                }
+            }
+            "artwork.search" | "feed.items" => {
+                if self.permissions.hosts.is_empty() {
+                    bail!(
+                        "extension '{}' lacks 'hosts' permission for '{hook}'",
+                        self.id
+                    );
+                }
+            }
+            "launch.before" => {
+                if !self.permissions.pre_launch_hook {
+                    bail!("extension '{}' lacks 'pre_launch_hook' permission", self.id);
+                }
+            }
+            "ui.slot" | "ui.action" => {
+                let Some(slot) = requested_slot else {
+                    bail!("'{hook}' requires a valid 'slot' parameter");
+                };
+                if !self.permissions.ui_slots.contains(&slot) {
+                    bail!(
+                        "extension '{}' lacks ui_slots permission for '{slot:?}'",
+                        self.id
+                    );
+                }
+            }
+            other => bail!("unknown extension hook '{other}'"),
+        }
+        Ok(())
+    }
+}

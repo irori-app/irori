@@ -333,9 +333,9 @@ fn web_debrid_panel_switches_providers_and_toggles_key_editor(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn sunshine_panel_renders_cleanly_at_desktop_and_narrow_viewports(cx: &mut TestAppContext) {
     let _guard = crate::lock_test_settings();
-    let flatpak_status = irori_services::SunshineStatus {
-        install: Some(irori_services::SunshineInstall {
-            host: irori_services::StreamHost::Sunshine,
+    let flatpak_status = irori_services_media_tuning::SunshineStatus {
+        install: Some(irori_services_media_tuning::SunshineInstall {
+            host: irori_services_media_tuning::StreamHost::Sunshine,
             config_dir: std::path::PathBuf::from(
                 "/home/ana/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine",
             ),

@@ -42,22 +42,25 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 
 Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 
-1. Foundation: `crates/secrets` (`irori-secrets`) and `crates/core` (`irori-core`) have zero workspace
-   deps; `crates/depot` (`irori-depot`) depends only on `irori-core`.
+1. Foundation: `crates/secrets` (`irori-secrets`), `crates/core` (`irori-core`), and
+   `crates/helper-ipc` (`irori-helper-ipc`) have zero workspace deps; `crates/depot` (`irori-depot`)
+   depends only on `irori-core`.
 2. Protocol, archive, and companion crates:
    `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,romm,gog-galaxy,launchers}`
    never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates.
 3. Domain and runtime engines:
-   `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
+   `crates/{runtime,engines,extensions,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
    never depend on `crates/store-*` or UI crates.
 4. Store adapters and backend facade: `crates/store-*` implement `irori_core::Store`;
-   `crates/services` (`irori-services`) has zero compile-time `crates/store-*` deps
+   `crates/services` (`irori-services`) and its optional extension satellites
+   `crates/services-{backups,mods,discover,media-tuning}` have zero compile-time `crates/store-*` deps
    (`DynStore = Arc<dyn Store>`). `MultiAccountStore` wrapping lives only in
    `crates/irori/src/stores.rs`.
 5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
-   zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
-   `crates/feature-{library,stats,game,manage,settings,bigpicture}`, shell `crates/irori` (`irori`), and
-   helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay strictly
+   zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`), `crates/ui-bigpicture`
+   (`irori-ui-bigpicture`, Layer 5b Big Picture UI foundation),
+   `crates/feature-{backups-ui,library,import-dialogs,stats,game,manage,downloads,onboarding,mods,discover,emulators,wine,settings,hud,graphics-tuning,controller,bp-overlay,bp-tuning,bp-store,bigpicture}`, shell `crates/irori` (`irori`), and
+   standalone helpers `crates/sign-in` (`irori-sign-in`, zero workspace deps) and `crates/ext-host` (`irori-ext-host`, `irori-helper-ipc` only). Feature crates stay strictly
    independent and have zero `crates/store-*` or protocol deps (enforced at zero by
    `check_architecture.py` via `.github/scripts/feature_store_deps_baseline.json`); store-specific
    UI flows use narrow capability ports in `crates/ui/src/store_ports/` wired in
@@ -71,7 +74,7 @@ Always-on rules:
   `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`,
   `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`,
   `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
-  to the 9 OS FFI crates (`crates/{core,feature-bigpicture,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/services` enforces `#![forbid(unsafe_code)]`.
+  to the 9 OS FFI crates (`crates/{core,feature-bp-overlay,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/services`, `crates/services-*`, `crates/ui-bigpicture`, `crates/feature-bigpicture`, `crates/feature-bp-tuning`, and `crates/feature-bp-store` enforce `#![forbid(unsafe_code)]`.
 - Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked `[i]`, and raw UTF-8 byte slicing
   (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
   `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.

@@ -10,9 +10,12 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::json_store;
+#[cfg(feature = "loot")]
 use libloot::{Game as LootGame, GameType};
 
-use crate::bethesda::{self, Game, Places, is_plugin};
+#[cfg(feature = "loot")]
+use crate::bethesda::{self, is_plugin};
+use crate::bethesda::{Game, Places};
 
 /// Masterlist branch matching the libloot version.
 const BRANCH: &str = "v0.29";
@@ -42,6 +45,7 @@ fn repository(game: Game) -> &'static str {
     }
 }
 
+#[cfg(feature = "loot")]
 fn game_type(game: Game) -> GameType {
     match game {
         Game::Oblivion => GameType::Oblivion,
@@ -154,6 +158,7 @@ pub fn mods_by_plugin_position(mods: &[(String, Option<usize>)]) -> Vec<String> 
         .collect()
 }
 
+#[cfg(feature = "loot")]
 fn file_name(path: &Path) -> Option<&str> {
     path.file_name().and_then(|n| n.to_str())
 }
@@ -161,6 +166,7 @@ fn file_name(path: &Path) -> Option<&str> {
 /// Sort the mods' plugins as LOOT would, and return their names in load
 /// order. `mods` are the plugin files of the enabled mods in their current
 /// load order. Blocking, and reads every plugin of the game.
+#[cfg(feature = "loot")]
 pub fn sort(
     game: Game,
     game_dir: &Path,
@@ -221,6 +227,20 @@ pub fn sort(
     let names: Vec<&str> = all.iter().filter_map(|p| file_name(p)).collect();
     let sorted = loot.sort_plugins(&names).context("sorting the plugins")?;
     Ok(sorted.into_iter().filter(|n| provided(n)).collect())
+}
+
+/// Fallback when compiled without the `loot` (`libloot`) feature.
+#[cfg(not(feature = "loot"))]
+pub fn sort(
+    _game: Game,
+    _game_dir: &Path,
+    _data_dir: &Path,
+    _places: &Places,
+    _edition: Option<&str>,
+    _mods: &[PathBuf],
+    _masterlist: &Masterlist,
+) -> Result<Vec<String>> {
+    bail!("LOOT plugin sorting is disabled in this build (compiled without the `loot` feature)")
 }
 
 #[cfg(test)]

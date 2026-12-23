@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig, ThemeMode, ThemeRegistry};
+use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, SharedString, Task, Window, WindowAppearance, px};
 use irori_core::ThemeHudColors;
 use irori_core::settings::{ThemePreference, UiPrefs};
@@ -41,56 +41,13 @@ use tokio::runtime::Runtime;
 use crate::desktop_accent::{Accent, ContrastColors, SystemColors};
 pub use crate::desktop_theme::Desktop;
 use crate::desktop_theme::{DesktopThemes, Frost, accented, high_contrast, system_accented};
-use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible, legible_towards};
+use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
 use crate::{appearance, cosmic, desktop_accent, kde, omarchy, wallpaper};
 
 pub const DEFAULT_DARK: &str = "Irori Night";
 pub const DEFAULT_LIGHT: &str = "Irori Day";
 
-/// Snapshot of the most-used theme colors plus WCAG-checked semantic text inks.
-/// Replaces repeated 10-16 line `let theme = cx.theme(); ...` blocks in `render*`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct UiColors {
-    pub fg: Hsla,
-    pub muted: Hsla,
-    pub bg: Hsla,
-    pub secondary: Hsla,
-    pub muted_bg: Hsla,
-    pub border: Hsla,
-    pub hairline: Hsla,
-    pub primary: Hsla,
-    pub info: Hsla,
-    pub success: Hsla,
-    pub warning: Hsla,
-    pub danger: Hsla,
-    pub warn_fg: Hsla,
-    pub success_fg: Hsla,
-    pub danger_fg: Hsla,
-}
-
-impl UiColors {
-    pub fn of(cx: &App) -> Self {
-        let t = cx.theme();
-        let surfaces = [t.background, t.secondary];
-        Self {
-            fg: t.foreground,
-            muted: t.muted_foreground,
-            bg: t.background,
-            secondary: t.secondary,
-            muted_bg: t.muted,
-            border: t.border,
-            hairline: crate::surface::hairline_color(cx),
-            primary: t.primary,
-            info: t.info,
-            success: t.success,
-            warning: t.warning,
-            danger: t.danger,
-            warn_fg: legible(t.warning, &surfaces, TEXT_CONTRAST, cx),
-            success_fg: legible(t.success, &surfaces, TEXT_CONTRAST, cx),
-            danger_fg: legible(t.danger, &surfaces, TEXT_CONTRAST, cx),
-        }
-    }
-}
+pub use irori_ui_kit::style::UiColors;
 
 const BUNDLE_MAGIC: &[u8; 4] = b"IRB1";
 
@@ -1127,8 +1084,12 @@ fn pair(prefs: &UiPrefs, cx: &App) -> (Option<Rc<ThemeConfig>>, Option<Rc<ThemeC
         }
         None => (light, dark),
     };
-    // The user's appearance file has the last word.
-    match cx.try_global::<appearance::Override>() {
+    // The user's appearance file has the last word unless safe mode suppresses add-ons.
+    let suppressed = crate::state::try_backend(cx).is_some_and(|b| b.ext_host.is_suppressed());
+    match (!suppressed)
+        .then(|| cx.try_global::<appearance::Override>())
+        .flatten()
+    {
         Some(o) => {
             let over =
                 |theme: Option<Rc<ThemeConfig>>| theme.map(|t| Rc::new(o.appearance.over(&t)));
@@ -1153,6 +1114,18 @@ fn showing_accent<'a>(prefs: &UiPrefs, cx: &'a App) -> Option<&'a DesktopAccent>
 /// Cheap to call often: it does nothing when the result would not change, and
 /// only rescales when just the interface size did.
 pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
+    let suppressed = crate::state::try_backend(cx).is_some_and(|b| b.ext_host.is_suppressed());
+    let safe_prefs;
+    let prefs = if suppressed {
+        safe_prefs = UiPrefs {
+            theme_name: String::new(),
+            theme: ThemePreference::System,
+            ..prefs.clone()
+        };
+        &safe_prefs
+    } else {
+        prefs
+    };
     let high_contrast = high_contrast_theme(cx);
     let is_dark = match prefs.theme {
         // The system's high-contrast theme comes in one mode.
@@ -1195,10 +1168,13 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
             .accent_rgb()
             .filter(|_| high_contrast_theme(cx).is_none()),
         font_family: font_family.clone(),
-        appearance: cx
-            .try_global::<appearance::Override>()
-            .filter(|_| high_contrast_theme(cx).is_none())
-            .map_or(0, |o| o.revision),
+        appearance: if suppressed {
+            0
+        } else {
+            cx.try_global::<appearance::Override>()
+                .filter(|_| high_contrast_theme(cx).is_none())
+                .map_or(0, |o| o.revision)
+        },
     };
     let previous = cx.try_global::<Applied>().cloned();
     if previous.as_ref() == Some(&next) {

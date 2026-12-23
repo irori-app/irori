@@ -31,6 +31,10 @@ pub struct Cli {
     pub quick_launch: bool,
     pub open_launcher: Option<String>,
     pub stores_tab: Option<String>,
+    /// Start in safe mode: builtin theme/layout only, `irori-ext-host` suppressed.
+    pub safe_mode: bool,
+    /// Addon pack or extension reference from an `irori://addon/...` deep link.
+    pub addon: Option<String>,
     pub version: bool,
     pub help: bool,
 }
@@ -55,6 +59,7 @@ impl Cli {
                 "--screenshot" => cli.screenshot = true,
                 "--quick-launch" => cli.quick_launch = true,
                 "--open-launcher" => cli.open_launcher = it.next().filter(|id| is_slug(id)),
+                "--safe-mode" => cli.safe_mode = true,
                 "--version" | "-V" => cli.version = true,
                 "--help" | "-h" => cli.help = true,
                 s if s.starts_with("nxm://") => cli.nxm = Some(s.to_string()),
@@ -150,6 +155,18 @@ impl Cli {
             "wine" => self.route = Some(Route::WineManager),
             "emulators" => self.route = Some(Route::Emulators),
             "lutris" => self.lutris = first_slug(),
+            "addon" => {
+                let addon_ref = url
+                    .path_segments()
+                    .map(|s| {
+                        s.filter(|p| !p.is_empty())
+                            .map(decode)
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    })
+                    .filter(|s| !s.is_empty() && !s.contains(".."));
+                self.addon = addon_ref;
+            }
             "settings" => {
                 let section = url
                     .path_segments()
@@ -186,6 +203,7 @@ impl Cli {
             || self.big_picture
             || self.quick_launch
             || self.open_launcher.is_some()
+            || self.addon.is_some()
             || self.capture()
     }
 
@@ -327,6 +345,7 @@ Options:
                                 of its own), or close it; bind it to a key
       --open-launcher <id>      Open a third-party launcher set up in Irori
                                 (battlenet, ea, ubisoft, rockstar)
+      --safe-mode               Use builtin theme/layout and disable extensions for this session
   -V, --version                 Print the version
   -h, --help                    Print this help
 
@@ -588,5 +607,14 @@ mod tests {
         assert_eq!(slug(&["irori://lutris/..%2Fetc"]), None);
         assert_eq!(slug(&["lutris:"]), None);
         assert_eq!(slug(&["irori://lutris"]), None);
+    }
+
+    #[test]
+    fn safe_mode_and_addon_deep_link_parse_cleanly() {
+        assert!(parse(&["--safe-mode"]).safe_mode);
+        let addon = parse(&["irori://addon/community.midnight-shelf"]);
+        assert_eq!(addon.addon.as_deref(), Some("community.midnight-shelf"));
+        assert!(addon.has_request());
+        assert_eq!(parse(&["irori://addon/..%2Fescape"]).addon, None);
     }
 }

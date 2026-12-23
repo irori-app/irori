@@ -27,11 +27,7 @@ pub(crate) fn carry_over_playtime(new: &mut PlaytimeRecord, old: PlaytimeRecord)
 }
 
 /// Merge a backup's playtime fields into `c` at `seconds` (widest first/last span and max play count).
-pub(crate) fn merge_backup_playtime_record(
-    c: &mut PlaytimeRecord,
-    b: &PlaytimeRecord,
-    seconds: u64,
-) {
+pub fn merge_backup_playtime_record(c: &mut PlaytimeRecord, b: &PlaytimeRecord, seconds: u64) {
     c.total_minutes = seconds / 60;
     c.extra_seconds = seconds % 60;
     c.last_played = c.last_played.clone().max(b.last_played.clone());

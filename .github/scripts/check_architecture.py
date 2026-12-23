@@ -29,6 +29,8 @@ Checks performed:
 9. ``libmimalloc-sys`` ABI audit check ensuring ``Cargo.lock`` matches the
    audited version in ``crates/irori/src/allocator.rs`` while hardcoded
    ``MI_OPTION_*`` indices remain present.
+10. Crate-root ``#![forbid(unsafe_code)]`` enforcement for the crates
+    contracted in ``SECURITY.md`` and ``AGENTS.md``.
 """
 
 from __future__ import annotations
@@ -52,7 +54,23 @@ CRATE_LOC_CEILING = 25_000
 SERVICES_API_BASELINE_REL = ".github/scripts/services_api_baseline.json"
 ALLOCATOR_REL = "crates/irori/src/allocator.rs"
 
-LAYER_1_ZERO = frozenset({"crates/core", "crates/secrets"})
+FORBID_UNSAFE_CRATES = frozenset({
+    "crates/ext-host",
+    "crates/extensions",
+    "crates/feature-bigpicture",
+    "crates/feature-bp-store",
+    "crates/feature-bp-tuning",
+    "crates/helper-ipc",
+    "crates/services",
+    "crates/services-backups",
+    "crates/services-discover",
+    "crates/services-media-tuning",
+    "crates/services-mods",
+    "crates/ui-bigpicture",
+})
+FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
+
+LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/secrets"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
@@ -74,6 +92,7 @@ LAYER_2_PROTOCOL = frozenset({
 LAYER_3_DOMAIN = frozenset({
     "crates/app-update",
     "crates/engines",
+    "crates/extensions",
     "crates/extras",
     "crates/file-achievements",
     "crates/gamepad",
@@ -90,10 +109,27 @@ LAYER_3_DOMAIN = frozenset({
     "crates/web-downloads",
     "crates/windows-sandbox",
 })
-LAYER_4_SERVICES = frozenset({"crates/services"})
+LAYER_4_SERVICES = frozenset({
+    "crates/services",
+    "crates/services-backups",
+    "crates/services-discover",
+    "crates/services-media-tuning",
+    "crates/services-mods",
+})
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
 LAYER_5_UI = frozenset({"crates/ui"})
-LAYER_5_STANDALONE = frozenset({"crates/session", "crates/sign-in"})
+LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
+ALLOWED_UI_BP_CONSUMERS = frozenset({
+    "crates/feature-bigpicture",
+    "crates/feature-bp-overlay",
+    "crates/feature-bp-tuning",
+    "crates/feature-bp-store",
+    "crates/irori",
+})
+LAYER_5_STANDALONE = frozenset({"crates/ext-host", "crates/session", "crates/sign-in"})
+ALLOWED_STANDALONE_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
+    "crates/ext-host": frozenset({"irori-helper-ipc"}),
+}
 LAYER_5_SHELL = frozenset({"crates/irori"})
 
 # Pure UI primitives crate may only depend on `gpui-kit` at runtime/build time.
@@ -198,10 +234,21 @@ def check_five_layer_dag(
     feature_rels = {r for r in pkgs if r.startswith("crates/feature-")}
     store_pkgs = {pkgs[r] for r in store_rels}
     domain_pkgs = {pkgs[r] for r in pkgs if r in LAYER_3_DOMAIN}
+    services_pkgs = {pkgs[r] for r in pkgs if r in LAYER_4_SERVICES}
+    ui_bp_pkgs = {pkgs[r] for r in pkgs if r in LAYER_5_UI_BP}
+    standalone_pkgs = {pkgs[r] for r in pkgs if r in LAYER_5_STANDALONE}
+    shell_pkgs = {pkgs[r] for r in pkgs if r in LAYER_5_SHELL}
+    feature_pkgs = {pkgs[r] for r in feature_rels}
     ui_pkgs = {
         pkgs[r]
         for r in pkgs
-        if r in LAYER_5_UI_KIT | LAYER_5_UI | feature_rels | LAYER_5_STANDALONE | LAYER_5_SHELL
+        if r
+        in LAYER_5_UI_KIT
+        | LAYER_5_UI
+        | LAYER_5_UI_BP
+        | feature_rels
+        | LAYER_5_STANDALONE
+        | LAYER_5_SHELL
     }
     known_fixed = (
         LAYER_1_ZERO
@@ -211,6 +258,7 @@ def check_five_layer_dag(
         | LAYER_4_SERVICES
         | LAYER_5_UI_KIT
         | LAYER_5_UI
+        | LAYER_5_UI_BP
         | LAYER_5_STANDALONE
         | LAYER_5_SHELL
     )
@@ -233,13 +281,13 @@ def check_five_layer_dag(
                     f"{rel}/Cargo.toml: depot may only depend on irori-core (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_2_PROTOCOL:
-            bad = wd & ({"irori-core", "irori-services"} | domain_pkgs | store_pkgs | ui_pkgs)
+            bad = wd & ({"irori-core"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: protocol crate must not depend on core/domain/store/services/UI (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_3_DOMAIN:
-            bad = wd & ({"irori-services"} | store_pkgs | ui_pkgs)
+            bad = wd & (services_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: domain crate must not depend on store/services/UI (found: {', '.join(sorted(bad))})"
@@ -263,6 +311,24 @@ def check_five_layer_dag(
                 problems.append(
                     f"{rel}/Cargo.toml: feature crates must stay independent (found: {', '.join(sorted(bad))})"
                 )
+            if rel not in ALLOWED_UI_BP_CONSUMERS:
+                bad_bp = wd & ui_bp_pkgs
+                if bad_bp:
+                    problems.append(
+                        f"{rel}/Cargo.toml: only Big Picture crates and irori shell may depend on {', '.join(sorted(bad_bp))}"
+                    )
+        elif rel in LAYER_5_UI_BP:
+            bad = wd & (store_pkgs | feature_pkgs | standalone_pkgs | shell_pkgs)
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: Big Picture UI foundation must not depend on store-*/feature-*/standalone/shell crates (found: {', '.join(sorted(bad))})"
+                )
+        elif rel in LAYER_5_UI:
+            bad = wd & (store_pkgs | feature_pkgs | ui_bp_pkgs | standalone_pkgs | shell_pkgs)
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: shared UI bridge must not depend on store-*/feature-*/ui-bigpicture/standalone/shell crates (found: {', '.join(sorted(bad))})"
+                )
         elif rel in LAYER_5_UI_KIT:
             if wd:
                 problems.append(
@@ -273,10 +339,18 @@ def check_five_layer_dag(
                 problems.append(
                     f"{rel}/Cargo.toml: pure UI kit crate may only depend on {', '.join(sorted(ALLOWED_UI_KIT_DEPS))} (found: {', '.join(sorted(bad_ext))})"
                 )
-        elif rel in LAYER_5_STANDALONE and wd:
-            problems.append(
-                f"{rel}/Cargo.toml: standalone helper crate must have zero workspace deps (found: {', '.join(sorted(wd))})"
-            )
+        elif rel in LAYER_5_STANDALONE:
+            allowed_ws = ALLOWED_STANDALONE_WORKSPACE_DEPS.get(rel, frozenset())
+            bad = wd - allowed_ws
+            if bad:
+                if not allowed_ws:
+                    problems.append(
+                        f"{rel}/Cargo.toml: standalone helper crate must have zero workspace deps (found: {', '.join(sorted(bad))})"
+                    )
+                else:
+                    problems.append(
+                        f"{rel}/Cargo.toml: standalone helper crate may only depend on {', '.join(sorted(allowed_ws))} (found: {', '.join(sorted(bad))})"
+                    )
 
 
 def _iter_dep_specs(manifest: dict):
@@ -443,7 +517,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():
@@ -1217,6 +1291,36 @@ def check_mimalloc_abi_version(root: Path, problems: list[str]) -> None:
         )
 
 
+def check_forbid_unsafe_crates(
+    root: Path, pkgs: dict[str, str], problems: list[str]
+) -> None:
+    """Verify crates contracted in SECURITY.md/AGENTS.md declare `#![forbid(unsafe_code)]`."""
+    for rel in sorted(FORBID_UNSAFE_CRATES):
+        if rel not in pkgs:
+            continue
+        entrypoints = [
+            p
+            for p in (root / rel / "src" / "lib.rs", root / rel / "src" / "main.rs")
+            if p.is_file()
+        ]
+        if not entrypoints:
+            problems.append(
+                f"{rel}: expected crate entrypoint (src/lib.rs or src/main.rs) declaring `#![forbid(unsafe_code)]`"
+            )
+            continue
+        for entry in entrypoints:
+            try:
+                src = entry.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                problems.append(f"{entry.relative_to(root).as_posix()}: failed to read ({exc})")
+                continue
+            top_level = _strip_comments_and_strings(src).split("{", 1)[0]
+            if not FORBID_UNSAFE_RE.search(top_level):
+                problems.append(
+                    f"{entry.relative_to(root).as_posix()}: must declare `#![forbid(unsafe_code)]` per SECURITY.md and AGENTS.md"
+                )
+
+
 def check_repo(root: Path) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
@@ -1235,6 +1339,7 @@ def check_repo(root: Path) -> list[str]:
     check_crate_loc_ratchet(root, excluded, problems)
     check_services_api_ratchet(root, problems)
     check_mimalloc_abi_version(root, problems)
+    check_forbid_unsafe_crates(root, pkgs, problems)
     return problems
 
 

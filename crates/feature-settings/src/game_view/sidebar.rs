@@ -10,12 +10,12 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, rems,
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
+use irori_ui::hooks::FrameGenDot;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use super::changed_index::GameChangedIndex;
 use super::{GameSection, GameSettingsView};
-use crate::frame_gen::FrameGenDot;
 use crate::widgets::{
     HighlightChangedBtnSpec, NavStatus, highlight_changed_button, nav_button,
     nav_button_with_status, sidebar_section_label,
@@ -175,13 +175,12 @@ impl GameSettingsView {
         match section {
             GameSection::OptiScaler => {
                 let opti = self.form.read(cx).optiscaler_panel()?;
-                let panel = opti.read(cx);
-                if let Some(engine) = panel.has_frame_gen_conflict(cx) {
+                if let Some(engine) = (opti.has_frame_gen_conflict)(cx) {
                     Some(NavStatus::WarningIcon(t_args(
                         "settings.optiscaler.fg_conflict",
                         &[("engine", engine.as_ref())],
                     )))
-                } else if panel.is_installed_and_enabled() {
+                } else if (opti.is_installed_and_enabled)(cx) {
                     Some(NavStatus::ActiveIcon(t(
                         "settings.optiscaler.status.active",
                     )))
@@ -191,13 +190,12 @@ impl GameSettingsView {
             }
             GameSection::FrameGen => {
                 let fg = self.frame_gen.as_ref()?;
-                let panel = fg.read(cx);
-                match panel.sidebar_dot(cx)? {
+                match (fg.sidebar_dot)(cx)? {
                     FrameGenDot::Active => Some(NavStatus::ActiveIcon(t(
                         "settings.optiscaler.status.active",
                     ))),
                     FrameGenDot::Warning => {
-                        Some(NavStatus::WarningIcon(panel.sidebar_warning_tooltip(cx)))
+                        Some(NavStatus::WarningIcon((fg.sidebar_warning_tooltip)(cx)))
                     }
                 }
             }

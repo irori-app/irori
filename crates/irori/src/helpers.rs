@@ -2,32 +2,80 @@
 //! elevated Windows helpers, or self-update installation.
 
 pub(crate) fn maybe_run(args: &[String]) {
-    // Started by the login dialog to show a store's sign-in page.
+    let first = args.first().map(String::as_str);
+    let rest = || args.iter().skip(1).cloned();
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    if args.first().map(String::as_str) == Some(irori_sign_in::SIGN_IN_FLAG) {
-        std::process::exit(i32::from(irori_sign_in::main(args.iter().skip(1).cloned())));
+    if first == Some(irori_sign_in::SIGN_IN_FLAG) {
+        std::process::exit(i32::from(irori_sign_in::main(rest())));
     }
-    // Started as administrator to hide a graphics card from a game
-    // (`irori_services::gpu_hide`): it does that and nothing else.
     #[cfg(target_os = "windows")]
-    if args.first().map(String::as_str) == Some(irori_services::gpu_hide::HELPER_FLAG) {
-        std::process::exit(irori_services::gpu_hide::helper_main(
-            args.iter().skip(1).cloned(),
-        ));
+    if first == Some(irori_services::gpu_hide::HELPER_FLAG) {
+        std::process::exit(irori_services::gpu_hide::helper_main(rest()));
     }
-    // Started as administrator for Windows sandbox setup, scoped ACLs,
-    // outbound firewall rules, or teardown (`irori_services::windows_sandbox`).
     #[cfg(target_os = "windows")]
-    if args.first().map(String::as_str) == Some(irori_services::windows_sandbox::HELPER_FLAG) {
-        std::process::exit(irori_services::windows_sandbox::helper_main(
-            args.iter().skip(1).cloned(),
-        ));
+    if first == Some(irori_services::windows_sandbox::HELPER_FLAG) {
+        std::process::exit(irori_services::windows_sandbox::helper_main(rest()));
     }
-    // Started by "Restart to update" to put the downloaded update in once
-    // the Irori that started it has quit (`irori_services::self_update`).
-    if args.first().map(String::as_str) == Some(irori_services::self_update::HELPER_FLAG) {
-        std::process::exit(irori_services::self_update::helper_main(
-            args.iter().skip(1).cloned(),
-        ));
+    #[cfg(feature = "store-gog")]
+    if first == Some(irori_gog_galaxy::HELPER_FLAG) {
+        std::process::exit(irori_gog_galaxy::helper_main());
+    }
+    if first == Some(irori_services::self_update::HELPER_FLAG) {
+        std::process::exit(irori_services::self_update::helper_main(rest()));
     }
 }
+
+pub(crate) fn apply_boot_safety(
+    safe_mode: bool,
+    backend: &irori_services::Backend,
+    cx: &mut gpui_kit::App,
+) {
+    let prefs = backend.settings.app().ui.clone();
+    let pack = (!prefs.theme_name.trim().is_empty()).then_some(prefs.theme_name.as_str());
+    let state_dir = irori_core::Paths::get().state_dir();
+    match irori_extensions::BootSentinel::check_and_arm(&state_dir, safe_mode, pack, &[]) {
+        Ok(d) if d.suppress_addons() => {
+            backend.ext_host.set_suppressed(true);
+            tracing::warn!(?d, "safe recovery mode: packs and extensions suppressed");
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("boot sentinel check failed: {e:#}"),
+    }
+    irori_ui::theme::apply(&prefs, None, cx);
+    cx.defer(move |_| irori_extensions::BootSentinel::clear_after_first_frame(&state_dir));
+}
+
+pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
+    log_filter_from(default, std::env::var("IRORI_LOG").ok().as_deref())
+}
+
+/// Build the tracing filter while stripping `comet` / `comet::*` directives from
+/// `IRORI_LOG` so nested targets cannot bypass `comet=off` and leak GOG tokens.
+fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvFilter {
+    use tracing_subscriber::EnvFilter;
+    let sanitized = env.map(|raw| {
+        raw.split(',')
+            .map(str::trim)
+            .filter(|part| {
+                let head = part.split_once('=').map_or(*part, |(t, _)| t);
+                let target = head.split_once('[').map_or(head, |(t, _)| t).trim();
+                !part.is_empty() && target != "comet" && !target.starts_with("comet::")
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    });
+    let mut filter = sanitized
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .and_then(|s| EnvFilter::try_new(s).ok())
+        .unwrap_or_else(|| {
+            EnvFilter::new(default).add_directive("zbus::proxy=error".parse().unwrap_or_default())
+        });
+    if let Ok(d) = "comet=off".parse() {
+        filter = filter.add_directive(d);
+    }
+    filter
+}
+
+#[cfg(test)]
+mod tests;

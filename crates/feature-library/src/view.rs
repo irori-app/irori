@@ -698,7 +698,7 @@ impl LibraryView {
         if path.is_dir() && !bundle {
             crate::dialogs::folder::open_add_dropped_folder_dialog(path, window, cx);
         } else {
-            crate::dialogs::sideload::open_add_dropped_file_dialog(path, window, cx);
+            irori_ui::import_dialogs::open_add_dropped_file_dialog(path, window, cx);
         }
     }
 

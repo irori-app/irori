@@ -1,0 +1,305 @@
+//! GPUI regression tests for [`crate::controller_map::ButtonMapPanel`] and
+//! [`crate::replay::ReplayPanel`].
+
+use std::sync::OnceLock;
+
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Bounds, Context, Entity, IntoElement, Modifiers,
+    ParentElement as _, Pixels, Render, Styled as _, TestAppContext, VisualTestContext, Window,
+    WindowBounds, WindowOptions, div, px, size,
+};
+use irori_core::Paths;
+use irori_core::controller_prefs::{ConfirmButton, GlyphStyle};
+use irori_services::Backend;
+use irori_services_media_tuning::ShortcutState;
+use irori_ui::gamepad::{self, ControllerInfo, ControllerKind, LivePadSnapshot, PadButton};
+
+use crate::controller_map::{ButtonMapPanel, wizard};
+use crate::replay::ReplayPanel;
+
+fn ensure_test_paths() {
+    static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let root = tempfile::tempdir().expect("temp dir").keep();
+        Paths::init(Paths::under(&root));
+        root
+    });
+}
+
+fn open_at<V: Render>(
+    width: f32,
+    height: f32,
+    cx: &mut TestAppContext,
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
+) -> (AnyWindowHandle, Entity<V>) {
+    ensure_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    backend
+        .settings
+        .update_app(|a| *a = irori_core::AppSettings::default());
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        crate::init(cx);
+        cx.set_reduce_motion(true);
+    });
+    let opened = cx.update(|cx| {
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(width), px(height)),
+                cx,
+            ))),
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(opts, cx, |window, cx| cx.new(|cx| build(window, cx)))
+            .expect("open window")
+    });
+    cx.run_until_parked();
+    opened
+}
+
+fn draw_twice(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    for _ in 0..2 {
+        vcx.update(|window, cx| {
+            window.activate_window();
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+}
+
+fn assert_bounds_in_viewport(
+    label: &str,
+    bounds: Bounds<Pixels>,
+    viewport_w: f32,
+    viewport_h: f32,
+) {
+    assert!(
+        bounds.size.width > px(0.) && bounds.size.height > px(0.),
+        "{label} had zero size: {bounds:?}"
+    );
+    assert!(
+        bounds.left() >= px(-1.0) && bounds.right() <= px(viewport_w + 1.0),
+        "{label} clipped horizontally at {viewport_w}x{viewport_h}: {bounds:?}"
+    );
+    assert!(
+        bounds.top() >= px(-1.0) && bounds.bottom() <= px(viewport_h + 1.0),
+        "{label} clipped vertically at {viewport_w}x{viewport_h}: {bounds:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn controller_map_overview_and_games_migrated_dropdowns_render_and_persist(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+
+    let (h_ov, _ov) = open_at(1280., 800., cx, ButtonMapPanel::new_overview);
+    let mut vcx_ov = VisualTestContext::from_window(h_ov, cx);
+    draw_twice(&mut vcx_ov);
+    for sel in ["overview-stage-card", "overview-stage-footer"] {
+        let b = vcx_ov
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("{sel} missing"));
+        assert_bounds_in_viewport(sel, b, 1280., 800.);
+    }
+    vcx_ov.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|a| {
+            a.controller.confirm_button = ConfirmButton::East;
+            a.controller.glyphs = GlyphStyle::Nintendo;
+        });
+    });
+    draw_twice(&mut vcx_ov);
+    vcx_ov.read(|cx| {
+        let c = &irori_ui::backend(cx).settings.app().controller;
+        assert_eq!(c.confirm_button, ConfirmButton::East);
+        assert_eq!(c.glyphs, GlyphStyle::Nintendo);
+    });
+    drop(vcx_ov);
+
+    let (h_gm, _gm) = open_at(1280., 800., cx, ButtonMapPanel::new_games);
+    let mut vcx_gm = VisualTestContext::from_window(h_gm, cx);
+    draw_twice(&mut vcx_gm);
+    let dropdown = vcx_gm
+        .debug_bounds("controller-game-profile-select")
+        .expect("controller-game-profile-select missing");
+    let new_btn = vcx_gm
+        .debug_bounds("controller-profile-new")
+        .expect("controller-profile-new missing");
+    assert_bounds_in_viewport("controller-game-profile-select", dropdown, 1280., 800.);
+    assert_bounds_in_viewport("controller-profile-new", new_btn, 1280., 800.);
+
+    vcx_gm.simulate_click(new_btn.center(), Modifiers::default());
+    draw_twice(&mut vcx_gm);
+}
+
+#[gpui_kit::test]
+fn controller_map_test_tab_trigger_tracker_and_reset_flow(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, panel) = open_at(1280., 800., cx, ButtonMapPanel::new_test);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        panel.update(cx, |p, cx| p.set_telemetry_active(true, cx));
+    });
+    draw_twice(&mut vcx);
+
+    vcx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.absorb_calibrate_for_test(
+                &LivePadSnapshot {
+                    left_trigger: 0.55,
+                    right_trigger: 0.60,
+                    pressed_mask: gamepad::telemetry::button_bit(PadButton::South),
+                    ..Default::default()
+                },
+                cx,
+            );
+        });
+    });
+    draw_twice(&mut vcx);
+    vcx.read(|cx| {
+        let p = panel.read(cx);
+        assert!(!p.calibrate_triggers_full_travel_for_test());
+        assert!((p.calibrate_left_trigger_peak_for_test() - 0.55).abs() < 1e-4);
+        assert_eq!(p.calibrate_tested_count_for_test(), 1);
+    });
+
+    vcx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.absorb_calibrate_for_test(
+                &LivePadSnapshot {
+                    left_trigger: 1.0,
+                    right_trigger: 1.0,
+                    pressed_mask: gamepad::telemetry::button_bit(PadButton::East),
+                    ..Default::default()
+                },
+                cx,
+            );
+            p.absorb_calibrate_for_test(
+                &LivePadSnapshot {
+                    left_trigger: 0.0,
+                    right_trigger: 0.0,
+                    ..Default::default()
+                },
+                cx,
+            );
+        });
+    });
+    draw_twice(&mut vcx);
+    vcx.read(|cx| {
+        let p = panel.read(cx);
+        assert!(p.calibrate_triggers_full_travel_for_test());
+        assert!((p.calibrate_left_trigger_peak_for_test() - 1.0).abs() < 1e-4);
+        assert_eq!(p.calibrate_tested_count_for_test(), 2);
+    });
+
+    vcx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.reset_calibrate_for_test(cx);
+            p.set_telemetry_active(false, cx);
+        });
+    });
+    draw_twice(&mut vcx);
+    vcx.read(|cx| {
+        let p = panel.read(cx);
+        assert!(!p.calibrate_triggers_full_travel_for_test());
+        assert_eq!(p.calibrate_tested_count_for_test(), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn controller_map_calibration_wizard_opens_renders_and_closes_on_escape(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    struct Host {
+        panel: Entity<ButtonMapPanel>,
+    }
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.panel.clone())
+        }
+    }
+
+    for (w, h) in [(960., 600.), (1280., 800.)] {
+        let (handle, _host) = open_at(w, h, cx, |window, cx| {
+            let panel = cx.new(|cx| ButtonMapPanel::new_overview(window, cx));
+            Host { panel }
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let pad = ControllerInfo::new("Test Pad", ControllerKind::Xbox, Some(0x045e), Some(0x0b12));
+        let _wizard = vcx.update(|window, cx| {
+            wizard::open_calibration_wizard_for_profile(pad, None, window, cx)
+        });
+        draw_twice(&mut vcx);
+        assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(vcx.read(gamepad::is_capturing));
+
+        vcx.simulate_keystrokes("escape");
+        draw_twice(&mut vcx);
+        assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(!vcx.read(gamepad::is_capturing));
+    }
+}
+
+#[gpui_kit::test]
+fn the_replay_panel_shows_each_way_to_get_the_shortcuts(cx: &mut TestAppContext) {
+    use irori_services_media_tuning::replay::bindings::{Binding, Compositor, Program};
+
+    let _guard = crate::lock_test_settings();
+    let (handle, panel) = open_at(1024., 768., cx, |window, cx| {
+        ReplayPanel::new(None, window, cx)
+    });
+    let sway = Binding::new(Some(Compositor::Sway), &Program(vec!["irori".into()]));
+    let states = [
+        ShortcutState::Off,
+        ShortcutState::Portal {
+            clip: Some("Alt+F10".into()),
+            screenshot: None,
+        },
+        ShortcutState::Portal {
+            clip: Some(String::new()),
+            screenshot: Some("Alt+F12".into()),
+        },
+        ShortcutState::Grabbed {
+            clip: "Alt+F10".into(),
+            screenshot: "Alt+F12".into(),
+        },
+        ShortcutState::Commands(sway.clone()),
+        ShortcutState::Commands(Binding::new(None, &Program(vec!["irori".into()]))),
+        ShortcutState::Unavailable,
+    ];
+    for state in states {
+        cx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| p.set_shortcut(state, cx));
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+    }
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.set_shortcut(ShortcutState::Off, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+        assert!(!irori_ui::backend(cx).settings.app().game.replay.enabled);
+    })
+    .unwrap();
+    assert!(
+        vcx.debug_bounds("replay-shortcut-setup").is_some(),
+        "shortcuts section must stay visible when replay buffer is disabled"
+    );
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.copy_binding(sway.lines.clone(), window, cx))
+    })
+    .unwrap();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()),
+        Some(
+            "bindsym Mod1+F10 exec irori --save-clip\nbindsym Mod1+F12 exec irori --screenshot"
+                .to_string()
+        )
+    );
+}

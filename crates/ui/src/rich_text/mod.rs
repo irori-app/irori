@@ -2,7 +2,6 @@
 //! Markdown, native inline image blocks, and playable video cards for GPUI.
 
 mod bbcode;
-mod detect;
 mod headings;
 mod html;
 mod news_video;
@@ -17,6 +16,7 @@ pub use headings::{NewsHeading, estimate_read_minutes, extract_headings};
 pub use html::{
     prepare_html_news, prepare_html_news_cached, prepare_markdown, rich_text, rich_text_keyed,
 };
+pub use irori_ui_kit::rich_text_detect as detect;
 pub use news_video::{NewsVideoHost, NewsVideoPlayer, NewsVideoSource};
 pub use news_view::{HeadingAnchorScroll, render_news_blocks, render_news_blocks_with_anchors};
 

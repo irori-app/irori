@@ -1,24 +1,27 @@
 //! Account card classification, status badges, store icons, and summary helpers.
 
-use std::collections::BTreeMap;
-
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
     Window, div,
 };
 use irori_core::{Runner, StoreAccount};
+use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
+pub(crate) use irori_ui::manage_common::shorten_home_path;
+#[cfg(test)]
+pub(crate) use irori_ui::store_cards::store_enabled;
+pub(crate) use irori_ui::store_cards::{
+    AccountSection, StoreCard, classify_card, set_store_enabled, store_cards, store_icon,
+};
 use irori_ui::theme::UiColors;
-use irori_ui::{backend, models};
 
 use crate::common::{notify_error, notify_success};
 use crate::login::open_login_dialog;
 use crate::stores::website_url_and_blurb;
 
-use super::ACCOUNT_STORES;
 use super::importers::ExternalLauncher;
 
 /// Which item in the Stores Hub left rail is currently selected in the right
@@ -94,17 +97,6 @@ pub(crate) fn reordered_after_shift(
     reordered_after_drop(full, visible, runner, visible[to_ix])
 }
 
-/// Format `path` with a leading `~/` when it sits under the user's home folder.
-pub(crate) fn shorten_home_path(path: &std::path::Path) -> String {
-    let home = irori_runtime::locations::home();
-    if !home.as_os_str().is_empty()
-        && let Ok(rel) = path.strip_prefix(&home)
-    {
-        return format!("~/{}", rel.display());
-    }
-    path.display().to_string()
-}
-
 /// Theme-harmonized accent token for a store's atmospheric hero banner & logo
 /// medallion (always uses `cx.theme().*` tokens so contrast holds on every theme).
 pub(super) fn store_accent(runner: Runner, cx: &App) -> gpui_kit::Hsla {
@@ -119,44 +111,6 @@ pub(super) fn store_accent(runner: Runner, cx: &App) -> gpui_kit::Hsla {
         | Runner::Itch
         | Runner::GameJolt => theme.primary,
         _ => theme.primary,
-    }
-}
-
-/// Visual section a store card belongs to on the Accounts page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AccountSection {
-    Connected,
-    Available,
-    Inactive,
-}
-
-/// Group a store card by whether it is active/connected, ready to set up, or
-/// turned off.
-pub(crate) fn classify_card(card: &StoreCard) -> AccountSection {
-    if card.disabled {
-        AccountSection::Inactive
-    } else if card.local {
-        if (card.steam_local
-            && (card.user.is_some()
-                || card
-                    .steam_client
-                    .as_ref()
-                    .is_some_and(|client| client.steam_found)))
-            || card.accounts.iter().any(|a| a.signed_in)
-            || card.expired.is_some()
-        {
-            AccountSection::Connected
-        } else {
-            AccountSection::Available
-        }
-    } else if card.user.is_some()
-        || card.accounts.iter().any(|a| a.signed_in)
-        || card.expired.is_some()
-        || card.xbox_live_connected
-    {
-        AccountSection::Connected
-    } else {
-        AccountSection::Available
     }
 }
 
@@ -271,91 +225,12 @@ pub(super) fn status_pill(label: SharedString, tone: StatusTone, cx: &App) -> Di
         .child(label)
 }
 
-/// Icon used for a store across the management screens: its mark where
-/// Irori has one (`irori_ui::components::StoreLogo`), else a generic icon.
-pub(crate) fn store_icon(runner: Runner) -> Icon {
-    irori_ui::components::runner_icon(
-        runner,
-        match runner {
-            Runner::Legendary => IconName::Gamepad2,
-            Runner::Gog => IconName::Store,
-            Runner::Nile => IconName::ShoppingBag,
-            Runner::Zoom => IconName::Package,
-            Runner::Itch => IconName::Gem,
-            Runner::GameJolt => IconName::Zap,
-            Runner::Xbox => IconName::GamepadDirectional,
-            Runner::Steam => IconName::Joystick,
-            Runner::Sideload => IconName::FolderOpen,
-            Runner::Emulation => IconName::Gamepad,
-            Runner::Launchers => IconName::Rocket,
-            Runner::Recomp => IconName::Cpu,
-            Runner::Psn => IconName::Gamepad2,
-        },
-    )
-}
-
 /// Whether a store is opt-in (turned on or off rather than shown or hidden).
 pub(super) fn store_is_opt_in(runner: Runner) -> bool {
     matches!(
         runner,
         Runner::Zoom | Runner::Itch | Runner::GameJolt | Runner::Xbox | Runner::Psn
     )
-}
-
-/// Whether an opt-in store is turned on (stores without a switch always are).
-pub(crate) fn store_enabled(app: &irori_core::AppSettings, runner: Runner) -> bool {
-    match runner {
-        Runner::Zoom => app.zoom_platform,
-        Runner::Itch => app.itch_io,
-        Runner::GameJolt => app.game_jolt,
-        Runner::Xbox => app.xbox,
-        Runner::Psn => app.psn,
-        _ => true,
-    }
-}
-
-pub(crate) fn set_store_enabled(app: &mut irori_core::AppSettings, runner: Runner, on: bool) {
-    match runner {
-        Runner::Zoom => app.zoom_platform = on,
-        Runner::Itch => app.itch_io = on,
-        Runner::GameJolt => app.game_jolt = on,
-        Runner::Xbox => app.xbox = on,
-        Runner::Psn => app.psn = on,
-        _ => {}
-    }
-}
-
-/// What a store card shows; derived from the models when they change.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StoreCard {
-    pub runner: Runner,
-    pub user: Option<String>,
-    pub games: usize,
-    pub installed: usize,
-    /// The store (ZOOM Platform, itch.io, Xbox) is turned off in the settings.
-    pub disabled: bool,
-    /// Steam: whether local detection on this computer is enabled (`iroriSteamLocal`).
-    pub steam_local: bool,
-    /// The store refused the saved login, with its reason.
-    pub expired: Option<String>,
-    /// The store reads games installed on this computer; it has no login.
-    pub local: bool,
-    /// Every account of a store with accounts.
-    pub accounts: Vec<StoreAccount>,
-    /// Another account can log in beside the signed-in ones.
-    pub can_add: bool,
-    /// Steam without a signed-in account: reading its library from the
-    /// Steam client ([`crate::steam_library`]).
-    pub steam_client: Option<irori_ui::store_ports::steam::ClientLibraryState>,
-    /// Steam: full explanation of games hidden in Steam (shown in tooltip).
-    pub steam_hidden: Option<SharedString>,
-    /// Steam: compact header chip label for games hidden in Steam.
-    pub steam_hidden_chip: Option<SharedString>,
-    /// Steam: the shortcut changes waiting for Steam to close.
-    pub steam_waiting: Option<SharedString>,
-    /// Linux Xbox: whether the optional Xbox Live account (playtime,
-    /// achievements, friends) is signed in or expired.
-    pub xbox_live_connected: bool,
 }
 
 /// Enable local Steam detection in one click and scan for installed games.
@@ -387,70 +262,6 @@ pub(crate) fn connect_steam_one_click(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-/// Cards for the stores this build has, in display order.
-pub(crate) fn store_cards(cx: &App) -> Vec<StoreCard> {
-    let b = backend(cx);
-    let m = models(cx);
-    let accounts = m.accounts.read(cx);
-    let library = m.library.read(cx);
-    let app = &m.settings.read(cx).app;
-    let mut counts: BTreeMap<Runner, usize> = BTreeMap::new();
-    let mut installed_counts: BTreeMap<Runner, usize> = BTreeMap::new();
-    for g in library.snapshot.all_games() {
-        *counts.entry(g.runner()).or_default() += 1;
-        if g.is_installed {
-            *installed_counts.entry(g.runner()).or_default() += 1;
-        }
-    }
-    ACCOUNT_STORES
-        .iter()
-        .filter(|r| b.store(**r).is_some())
-        .map(|&runner| {
-            let steam_hidden_state =
-                (runner == Runner::Steam).then(|| crate::steam_library::steam_hidden_games(cx));
-            let steam_hidden_state = steam_hidden_state.flatten();
-            StoreCard {
-                runner,
-                user: accounts.user(runner).map(|u| {
-                    let name = u.display_name.trim();
-                    if name.is_empty() {
-                        t("manage.accounts.signed_in").to_string()
-                    } else {
-                        name.to_string()
-                    }
-                }),
-                games: counts.get(&runner).copied().unwrap_or(0),
-                installed: installed_counts.get(&runner).copied().unwrap_or(0),
-                disabled: !store_enabled(app, runner),
-                steam_local: app.steam_local,
-                expired: accounts.login_expired(runner).map(str::to_string),
-                local: !runner.has_account(),
-                accounts: accounts.accounts(runner).to_vec(),
-                can_add: b.store(runner).is_some_and(|s| s.can_add_account()),
-                steam_client: (runner == Runner::Steam)
-                    .then(|| crate::steam_library::steam_client_library_state(cx))
-                    .flatten()
-                    .filter(|s| !s.signed_in),
-                steam_hidden: steam_hidden_state.as_ref().and_then(|s| {
-                    crate::steam_library::hidden_games_text(s, library.snapshot.hidden_locked)
-                }),
-                steam_hidden_chip: steam_hidden_state.as_ref().and_then(|s| {
-                    crate::steam_library::hidden_games_chip(s, library.snapshot.hidden_locked)
-                }),
-                steam_waiting: (runner == Runner::Steam)
-                    .then(|| steam_waiting_text(b.steam_shortcuts_waiting()))
-                    .flatten(),
-                xbox_live_connected: cfg!(target_os = "linux")
-                    && runner == Runner::Xbox
-                    && crate::launchers::launchers_store(cx).is_some_and(|s| {
-                        let st = s.xbox_account_status();
-                        st.gamertag.is_some() || st.expired.is_some()
-                    }),
-            }
-        })
-        .collect()
-}
-
 /// Consolidated summary text for the page header (e.g. `3 stores · 1,521 games`).
 pub(crate) fn connected_summary_text(cards: &[StoreCard]) -> Option<SharedString> {
     let mut stores = 0usize;
@@ -476,19 +287,6 @@ pub(crate) fn connected_summary_text(cards: &[StoreCard]) -> Option<SharedString
         "manage.accounts.summary",
         &[("stores", &stores_label), ("games", &games_label)],
     ))
-}
-
-/// What the Steam card says about shortcut changes waiting for Steam to
-/// close; nothing when none wait.
-pub(crate) fn steam_waiting_text(waiting: usize) -> Option<SharedString> {
-    match waiting {
-        0 => None,
-        1 => Some(t("manage.steam_shortcuts.waiting_one")),
-        n => Some(t_args(
-            "manage.steam_shortcuts.waiting_other",
-            &[("count", &n.to_string())],
-        )),
-    }
 }
 
 /// An account's name, or a stand-in when the store gave none.

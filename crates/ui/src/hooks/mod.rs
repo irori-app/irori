@@ -4,26 +4,50 @@
 
 use gpui_kit::{App, Global};
 
+pub mod backups;
 mod dialogs;
+pub mod fomod;
 mod imports;
+pub mod manage;
 mod media;
 #[cfg(test)]
 mod tests;
+pub mod tuning;
 mod types;
 mod views;
 
+pub use backups::{BackupsHooks, SaveBackupsPanelHandle, SyncSavesCallback};
 pub use dialogs::{
     add_to_library, before_launch, dismiss_steam_library_hint, download_launchbox, install_game,
     open_add_emulated_game, open_aurelia_login, open_diagnostics, open_emulation_setup,
     open_getting_started, open_nexus_window, open_steam_library_hint, play_game, prepare_game,
     resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
 };
+pub use fomod::{
+    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, OpenFomodDialogFn,
+    open_fomod_dialog_any,
+};
 pub use imports::{
     apply_steam_launch, bottles_detected, faugus_detected, heroic_detected, import_from_bottles,
     import_from_faugus, import_from_heroic, import_from_lutris, import_from_playnite,
     import_steam_collections, lutris_detected, romm_configured, steam_launch_state, sync_romm,
 };
+pub use manage::{
+    CacheableTabHandle, DealsTabHandle, FriendsSourceKind, GameWindowCallback, ModStoreTabHandle,
+    OnAppDone, OnScummvmDone, RenderHubActionsFn, clear_deals_cache, deals_tab, has_discover,
+    has_mod_store, has_recomps, mod_store_tab, news_tab, open_friends_dialog, open_login_dialog,
+    open_rom_sources_dialog, open_scummvm_import_dialog, open_steam_library_dialog, recomps_tab,
+    request_store_launcher, request_store_runner, request_store_xbox_app, request_stores_tab,
+    start_scummvm_import_with_toast,
+};
 pub use media::{download_media_for_game, open_scrape_dialog};
+pub use tuning::{
+    ActivatableViewHandle, ButtonMapMode, ControllerTestHandle, FrameGenDot, FrameGenHandle,
+    HudPanelHandle, HudPanelScope, OpenFpsCapCb, OptiLane, OptiscalerHandle, RenodxHandle,
+    ReshadeHandle, VkBasaltHandle, button_map_panel, controller_test_panel, controllers_panel,
+    drop_frame_gen_cached_logos, frame_gen_panel, hex_patches_panel, hud_panel, mods_quick_panel,
+    optiscaler_panel, renodx_panel, replay_panel, reshade_panel, vkbasalt_panel,
+};
 pub use types::{
     CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,
     NexusWindowEvent, RommSyncSummary, SteamCollectionsImportSummary, SteamLaunchState,
@@ -37,11 +61,15 @@ pub use views::{
 };
 
 use types::{
-    AddEmulatedGameFn, ApplySteamLaunchFn, BeforeLaunchFn, EmulatedLibraryFn, GameFn, GamePanelFn,
-    GameSettingsFn, GameViewFn, GamesFn, ImportFn, LutrisFn, OpenFn, OpenLibraryWithStatusFn,
-    OpenNexusWindowFn, PathFn, ResolveLaunchErrorFn, RommConfiguredFn, SectionViewFn,
+    ActivatablePanelFn, AddEmulatedGameFn, AppCallbackFn, ApplySteamLaunchFn, BeforeLaunchFn,
+    ButtonMapPanelFn, CacheableTabFn, ControllerTestPanelFn, DealsTabFn, EmulatedLibraryFn,
+    FrameGenPanelFn, FriendsDialogFn, GameFn, GamePanelFn, GameSettingsFn, GameViewFn, GamesFn,
+    HudPanelFn, ImportFn, LauncherKindAppFn, LutrisFn, ModStoreTabFn, OpenFn,
+    OpenLibraryWithStatusFn, OpenNexusWindowFn, OptiscalerPanelFn, PathFn, RenodxPanelFn,
+    ReplayPanelFn, ReshadePanelFn, ResolveLaunchErrorFn, RommConfiguredFn, RunnerAppFn,
+    RunnerWindowFn, ScummvmDialogFn, ScummvmToastFn, SectionViewFn, StaticStrAppFn,
     SteamCollectionsImportFn, SteamLaunchStateFn, StorePageFn, SyncRommFn, UnlocksFn, ViewFn,
-    ViewTabFn,
+    ViewTabFn, VkBasaltPanelFn,
 };
 
 #[derive(Clone, Default)]
@@ -137,6 +165,43 @@ pub struct Hooks {
     /// Import Steam favourites and manual collections from Steam's local data
     /// or client library into Irori.
     pub import_steam_collections: Option<SteamCollectionsImportFn>,
+    /// Phase 2 tuning satellite panel factories (`feature-hud`,
+    /// `feature-graphics-tuning`, `feature-controller`).
+    pub hud_panel: Option<HudPanelFn>,
+    pub controllers_panel: Option<ViewFn>,
+    pub button_map_panel: Option<ButtonMapPanelFn>,
+    pub controller_test_panel: Option<ControllerTestPanelFn>,
+    pub replay_panel: Option<ReplayPanelFn>,
+    pub optiscaler_panel: Option<OptiscalerPanelFn>,
+    pub reshade_panel: Option<ReshadePanelFn>,
+    pub renodx_panel: Option<RenodxPanelFn>,
+    pub frame_gen_panel: Option<FrameGenPanelFn>,
+    pub vkbasalt_panel: Option<VkBasaltPanelFn>,
+    pub hex_patches_panel: Option<ActivatablePanelFn>,
+    pub mods_quick_panel: Option<ActivatablePanelFn>,
+    pub drop_frame_gen_cached_logos: Option<OpenFn>,
+    /// Phase 3 management satellite handles and cross-feature hooks
+    /// (`feature-downloads`, `feature-onboarding`, `feature-mods`,
+    /// `feature-discover`, `feature-emulators`, `feature-wine`).
+    pub deals_tab: Option<DealsTabFn>,
+    pub clear_deals_cache: Option<AppCallbackFn>,
+    pub news_tab: Option<CacheableTabFn>,
+    pub recomps_tab: Option<CacheableTabFn>,
+    pub mod_store_tab: Option<ModStoreTabFn>,
+    pub open_friends_dialog: Option<FriendsDialogFn>,
+    pub open_rom_sources_dialog: Option<OpenFn>,
+    pub open_scummvm_import_dialog: Option<ScummvmDialogFn>,
+    pub start_scummvm_import_with_toast: Option<ScummvmToastFn>,
+    pub request_store_runner: Option<RunnerAppFn>,
+    pub request_store_launcher: Option<LauncherKindAppFn>,
+    pub request_store_xbox_app: Option<AppCallbackFn>,
+    pub request_stores_tab: Option<StaticStrAppFn>,
+    pub open_steam_library_dialog: Option<OpenFn>,
+    pub open_login_dialog: Option<RunnerWindowFn>,
+    /// Phase 4B backups UI hooks (`feature-backups-ui`) and FOMOD wizard hook
+    /// (`feature-mods`), decoupling `irori-ui` from all `services-*` crates.
+    pub backups: BackupsHooks,
+    pub open_fomod_dialog: Option<OpenFomodDialogFn>,
 }
 
 impl Global for Hooks {}

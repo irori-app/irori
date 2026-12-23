@@ -14,15 +14,20 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Entity, Global, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, rems,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, rems,
 };
 use irori_ui::backend;
 use irori_ui::hooks::SteamCollectionsImportSummary;
 use irori_ui::i18n::{t, t_args};
+#[cfg(test)]
+pub(crate) use irori_ui::store_cards::hidden_games_text;
+pub use irori_ui::store_cards::steam_client_library_state;
+pub(crate) use irori_ui::store_cards::{SteamLibraryOps, steam_library_ops};
+#[cfg(test)]
+use irori_ui::store_ports::steam::SteamHiddenGames;
 use irori_ui::store_ports::steam::{
-    ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamCollectionsInfo,
-    SteamHiddenGames, SteamPort,
+    ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamCollectionsInfo, SteamPort,
 };
 use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
 use irori_ui::surface::icon_halo;
@@ -35,42 +40,6 @@ use crate::common::{info_tip, notify_error, notify_success};
 mod dialog;
 pub use dialog::open_steam_library_dialog;
 
-/// Whether a read of the Steam client or a Steam collections import/removal
-/// runs, plus selection state for the Steam collections popovers; views observe it.
-#[derive(Default)]
-pub(crate) struct SteamLibraryOps {
-    pub reading: bool,
-    pub importing_collections: bool,
-    pub removing_collections: bool,
-    pub sync_snapshot_loaded: bool,
-    pub sync_snapshot_loading: bool,
-    pub sync_snapshot: irori_ui::deals_steam_hooks::SteamCollectionsSyncSnapshot,
-    pub import_initialized: bool,
-    pub import_favs: bool,
-    pub import_cols: std::collections::BTreeSet<String>,
-    pub remove_favs: bool,
-    pub remove_cols: std::collections::BTreeSet<String>,
-}
-
-impl SteamLibraryOps {
-    pub(crate) fn apply_sync_snapshot(
-        &mut self,
-        snap: irori_ui::deals_steam_hooks::SteamCollectionsSyncSnapshot,
-    ) {
-        self.remove_cols = snap
-            .imported_collections
-            .iter()
-            .map(|(n, _)| n.clone())
-            .collect();
-        self.remove_favs = false;
-        self.sync_snapshot = snap;
-        self.import_initialized = false;
-    }
-}
-
-struct OpsHandle(Entity<SteamLibraryOps>);
-impl Global for OpsHandle {}
-
 /// Give the management screens the Steam capability port, for reading the
 /// library from the Steam client.
 pub fn install_steam_library_store(store: Arc<dyn SteamPort>, cx: &mut App) {
@@ -79,26 +48,6 @@ pub fn install_steam_library_store(store: Arc<dyn SteamPort>, cx: &mut App) {
 
 pub(crate) fn steam_store(cx: &App) -> Option<Arc<dyn SteamPort>> {
     irori_ui::store_ports::steam_port(cx)
-}
-
-pub(crate) fn steam_library_ops(cx: &mut App) -> Entity<SteamLibraryOps> {
-    if let Some(h) = cx.try_global::<OpsHandle>() {
-        return h.0.clone();
-    }
-    let e = cx.new(|_| SteamLibraryOps::default());
-    cx.set_global(OpsHandle(e.clone()));
-    e
-}
-
-/// Where reading the Steam client stands; `None` without the Steam store.
-pub fn steam_client_library_state(cx: &App) -> Option<ClientLibraryState> {
-    steam_store(cx).map(|s| s.client_library_state())
-}
-
-/// What Irori knows about the games hidden in Steam; `None` without the
-/// Steam store.
-pub fn steam_hidden_games(cx: &App) -> Option<SteamHiddenGames> {
-    steam_store(cx).map(|s| s.hidden_games())
 }
 
 /// Summary of Steam's local favourites and manual collections; `None` without
@@ -220,45 +169,6 @@ pub fn import_steam_collections(window: &mut Window, cx: &mut App) {
         });
     })
     .detach();
-}
-
-/// What the Steam card says about the games hidden in Steam: how many stay
-/// hidden here, or why Irori can't see them. `None` when there is nothing
-/// to say (no Steam here, or nothing hidden), and no count while hidden
-/// games are `locked` behind their PIN.
-pub(crate) fn hidden_games_text(state: &SteamHiddenGames, locked: bool) -> Option<SharedString> {
-    if !state.steam_found {
-        return None;
-    }
-    Some(match (state.known, state.signed_in, state.count) {
-        (false, true, _) => t("manage.steam_hidden.unknown_account"),
-        (false, false, _) => t("manage.steam_hidden.unknown_local"),
-        (true, _, 0) => return None,
-        (true, _, _) if locked => return None,
-        (true, _, 1) => t("manage.steam_hidden.count_one"),
-        (true, _, n) => t_args(
-            "manage.steam_hidden.count_other",
-            &[("count", &n.to_string())],
-        ),
-    })
-}
-
-/// Compact badge text for the Steam header summarizing games hidden in Steam;
-/// full explanation stays in [`hidden_games_text`] for its tooltip.
-pub(crate) fn hidden_games_chip(state: &SteamHiddenGames, locked: bool) -> Option<SharedString> {
-    if !state.steam_found {
-        return None;
-    }
-    Some(match (state.known, state.count) {
-        (false, _) => t("manage.steam_hidden.chip_unknown"),
-        (true, 0) => return None,
-        (true, _) if locked => return None,
-        (true, 1) => t("manage.steam_hidden.chip_one"),
-        (true, n) => t_args(
-            "manage.steam_hidden.chip_other",
-            &[("count", &n.to_string())],
-        ),
-    })
 }
 
 /// Whether the library should suggest reading the Steam client.
@@ -464,7 +374,7 @@ pub(crate) fn error_text(error: &ClientLibraryError) -> SharedString {
 /// What the Steam card says about reading the client, for `state`.
 pub(crate) fn status_text(state: &ClientLibraryState, now: u64) -> SharedString {
     if let Some(at) = state.read_at {
-        let when = crate::format::relative_time(at, now);
+        let when = irori_ui::format::relative_time(at, now);
         return match state.games {
             1 => t_args("manage.steam_library.games_one", &[("when", &when)]),
             n => t_args(

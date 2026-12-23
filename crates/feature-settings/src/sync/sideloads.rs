@@ -15,7 +15,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{GameId, InstallPlatform};
-use irori_services::RemoteSideload;
+use irori_services_backups::{BackupsServiceExt as _, RemoteSideload};
 use irori_ui::components::{Pill, PillTone, pill_div};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;

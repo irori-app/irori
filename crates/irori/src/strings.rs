@@ -63,34 +63,32 @@ mod tests {
         let en = CATALOGS.decode("en").expect("en catalog");
         let re = regex::Regex::new(r#""(shell\.[a-z0-9_.]+)""#).expect("regex");
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut dirs = vec![
-            manifest.join("src"),
-            manifest.join("../services/src"),
-            manifest.join("../store-emulation/src"),
-            manifest.join("../store-launchers/src"),
-            manifest.join("../ui/src"),
-        ];
+        let mut dirs: Vec<_> = concat!(
+            "src ../services/src ../services-backups/src ../services-discover/src ",
+            "../services-media-tuning/src ../services-mods/src ../store-emulation/src ",
+            "../store-launchers/src ../ui/src ../feature-backups-ui/src"
+        )
+        .split_whitespace()
+        .map(|p| manifest.join(p))
+        .collect();
         let mut used = BTreeSet::new();
         while let Some(d) = dirs.pop() {
             for entry in std::fs::read_dir(&d).expect("read src dir").flatten() {
                 let path = entry.path();
                 if path.is_dir() {
                     dirs.push(path);
-                    continue;
-                }
-                if path.extension().is_none_or(|e| e != "rs") {
-                    continue;
-                }
-                let src = std::fs::read_to_string(&path).expect("read source");
-                for cap in re.captures_iter(&src) {
-                    // Keys passed to `item(...)` and `keys(...)` are literals too.
-                    assert!(
-                        en.contains_key(&cap[1]),
-                        "{} uses unknown key {}",
-                        path.display(),
-                        &cap[1]
-                    );
-                    used.insert(cap[1].to_string());
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let src = std::fs::read_to_string(&path).expect("read source");
+                    for cap in re.captures_iter(&src) {
+                        // Keys passed to `item(...)` and `keys(...)` are literals too.
+                        assert!(
+                            en.contains_key(&cap[1]),
+                            "{} uses unknown key {}",
+                            path.display(),
+                            &cap[1]
+                        );
+                        used.insert(cap[1].to_string());
+                    }
                 }
             }
         }

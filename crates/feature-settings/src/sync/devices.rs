@@ -9,9 +9,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Anchor, Context, IntoElement, ParentElement as _, Styled as _, div};
-use irori_services::SyncDevice;
-use irori_services::backup_schedule::local_time;
-use irori_services::sync::copies::CopyKind;
+use irori_services_backups::SyncDevice;
+use irori_services_backups::backup_schedule::local_time;
+use irori_services_backups::sync::copies::CopyKind;
 use irori_ui::UiColors;
 use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
@@ -261,8 +261,9 @@ mod tests {
         component::WindowExt as _,
     };
     use irori_core::{Paths, SyncMode};
-    use irori_services::{Backend, SyncDevice};
-    use irori_ui::save_backups::LudusaviPanel;
+    use irori_services::Backend;
+    use irori_services_backups::SyncDevice;
+    use irori_ui::save_backups::ludusavi_panel;
 
     use super::SyncPanel;
 
@@ -289,7 +290,7 @@ mod tests {
         });
         let (handle, panel) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                let ludusavi = cx.new(|cx| LudusaviPanel::new(window, cx).status_only(true));
+                let ludusavi = ludusavi_panel(true, window, cx);
                 cx.new(|cx| SyncPanel::new(ludusavi, window, cx))
             })
             .expect("open window")
@@ -335,7 +336,7 @@ mod tests {
             panel.update(cx, |p, cx| {
                 p.bringing = Some((
                     "deck-1".into(),
-                    irori_services::sync::copies::CopyKind::Saves,
+                    irori_services_backups::sync::copies::CopyKind::Saves,
                 ));
                 p.retranslate_inputs(window, cx);
                 p.set_mode(SyncMode::Rclone, window, cx);
@@ -351,7 +352,7 @@ mod tests {
             panel.update(cx, |p, cx| {
                 p.set_mode(SyncMode::Folder, window, cx);
                 p.status.remote_sideloads = vec![
-                    irori_services::RemoteSideload {
+                    irori_services_backups::RemoteSideload {
                         app_name: "sid1".into(),
                         title: "Hollow Knight".into(),
                         platform: irori_core::InstallPlatform::Windows,
@@ -362,7 +363,7 @@ mod tests {
                         updated: "2026-12-20T12:00:00Z".into(),
                         entry: Default::default(),
                     },
-                    irori_services::RemoteSideload {
+                    irori_services_backups::RemoteSideload {
                         app_name: "sid2".into(),
                         title: "Celeste".into(),
                         platform: irori_core::InstallPlatform::Linux,
@@ -376,7 +377,7 @@ mod tests {
                 ];
                 p.status.dismissed_sideload_count = 1;
                 p.added_sideloads = vec![(
-                    irori_services::RemoteSideload {
+                    irori_services_backups::RemoteSideload {
                         app_name: "sid3".into(),
                         title: "Balatro".into(),
                         platform: irori_core::InstallPlatform::Windows,
@@ -413,13 +414,15 @@ mod tests {
 
         // GameSetting conflict formats in plain language without raw JSON keys.
         let conflict_line = vcx.read(|cx| {
-            panel.read(cx).conflict_text(&irori_services::SyncConflict {
-                field: irori_services::sync::ConflictField::GameSetting,
-                subject: "gog:hades".into(),
-                category: None,
-                device: "Steam Deck".into(),
-                at: "2026-12-20T12:00:00Z".into(),
-            })
+            panel
+                .read(cx)
+                .conflict_text(&irori_services_backups::SyncConflict {
+                    field: irori_services_backups::sync::ConflictField::GameSetting,
+                    subject: "gog:hades".into(),
+                    category: None,
+                    device: "Steam Deck".into(),
+                    at: "2026-12-20T12:00:00Z".into(),
+                })
         });
         assert!(conflict_line.contains("Steam Deck"));
         assert!(!conflict_line.contains("enviromentOptions"));

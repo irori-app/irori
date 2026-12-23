@@ -5,7 +5,6 @@
 
 mod backdrop;
 mod brand;
-mod capsule_controls;
 mod clip;
 pub mod color_wheel;
 mod cover;
@@ -19,20 +18,21 @@ mod store_logo;
 mod system_logo;
 
 pub use irori_ui_kit::components::{
-    action_button, dialog_helpers, form_controls, layout, modal_shell, pill, section_card,
-    setting_row, status_card,
+    action_button, capsule_controls, dialog_controls, dialog_helpers, ext_slot, form_controls,
+    layout, modal_shell, pill, section_card, setting_row, status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
 pub use action_button::{
-    CapsuleBtn, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn, tonal_secondary_btn,
+    CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
+    tonal_secondary_btn,
 };
 pub use backdrop::{
     ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
 };
 pub use brand::{BrandMark, BrandWordmark, PROTONDB_SVG, clear_wordmark_cache, protondb_icon};
 pub use capsule_controls::{
-    capsule_input, capsule_select, responsive_page_header, status_banner_card,
+    capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
 };
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
@@ -52,7 +52,7 @@ pub use dialog_helpers::{
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
 pub use fomod::{
-    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog,
+    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, open_fomod_dialog_any,
 };
 pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,

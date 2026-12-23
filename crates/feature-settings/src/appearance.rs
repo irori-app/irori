@@ -14,8 +14,8 @@ use std::rc::Rc;
 
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Hsla, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div,
 };
 use irori_core::settings::UiPrefs;
 use irori_ui::i18n::t;
@@ -70,11 +70,7 @@ pub(super) fn ui_prefs(cx: &App) -> UiPrefs {
 }
 
 /// `#rrggbb` of a colour.
-pub(crate) fn hex(color: Hsla) -> String {
-    let rgb = color.to_rgb();
-    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-    format!("#{:02x}{:02x}{:02x}", byte(rgb.r), byte(rgb.g), byte(rgb.b))
-}
+pub(crate) use irori_ui::appearance::hex;
 
 /// A font family in the picker, drawn in itself.
 #[derive(Clone)]
@@ -200,7 +196,7 @@ mod tests {
     #[test]
     fn hex_round_trips_through_the_settings_value() {
         for rgb in FEATURED_ACCENTS {
-            let color: Hsla = gpui_kit::rgb(rgb).into();
+            let color: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
             let prefs = UiPrefs {
                 accent_color: hex(color),
                 ..UiPrefs::default()

@@ -16,18 +16,17 @@ use irori_ui::i18n::{t, t_args};
 
 use super::super::preview::{rail_game_card, raw_install_size};
 use super::conflict_message;
-use crate::gamepad::GamepadInput;
 use crate::model::GameState;
 use crate::view::glyphs::{active_kind, glyph};
-use crate::view::perf_studio::actions::PerfSnapshot;
-use crate::view::perf_studio::rows::vsync_label;
-use crate::view::perf_studio::steam_sync::SteamSyncStatus;
-use crate::view::perf_studio::{
-    FrameGenMethod, OptiFsr4Mode, active_frame_gen_method, active_opti_fsr4, perf_conflicts,
-};
 use crate::view::row_helpers::{bp_chip, bp_dot, bp_h_box, bp_muted_xs, bp_trunc, bp_v_box};
 use crate::view::tab_rail::{bp_bordered_pill, bp_section_cap, bp_status_banner};
 use crate::view::{BigPictureView, Colors, OptionsFocus, OptionsTab};
+use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::hooks::PagePerfSnapshot;
+use irori_ui_bigpicture::types::{
+    FrameGenMethod, OptiFsr4Mode, PerfSnapshot, SteamSyncStatus, active_frame_gen_method,
+    active_opti_fsr4, frame_gen_method_label, vsync_label,
+};
 
 struct PerfSummaryFlags {
     fg_method: FrameGenMethod,
@@ -37,11 +36,11 @@ struct PerfSummaryFlags {
 }
 
 fn perf_flags(
-    view: &BigPictureView,
+    page_snap: Option<&PagePerfSnapshot>,
     snap: &PerfSnapshot,
     allow_unknown_enabled: bool,
 ) -> PerfSummaryFlags {
-    let opti_active = view.perf_studio.as_ref().is_some_and(|s| {
+    let opti_active = page_snap.is_some_and(|s| {
         s.optiscaler_installed == Some(true)
             && if allow_unknown_enabled {
                 s.optiscaler_enabled != Some(false)
@@ -49,10 +48,7 @@ fn perf_flags(
                 s.optiscaler_enabled == Some(true)
             }
     });
-    let opti_anr_fg = view
-        .perf_studio
-        .as_ref()
-        .is_some_and(|s| s.optiscaler_anr_fg);
+    let opti_anr_fg = page_snap.is_some_and(|s| s.optiscaler_anr_fg);
     let fg_out = snap.optiscaler.fg_output.trim();
     let optifg_active = opti_active
         && (opti_anr_fg
@@ -111,6 +107,7 @@ pub(super) struct OptionsRailArgs<'a> {
     pub(super) active_tab: OptionsTab,
     pub(super) focus: OptionsFocus,
     pub(super) active_overlay: bool,
+    pub(super) page_snap: Option<&'a PagePerfSnapshot>,
     pub(super) snap: &'a PerfSnapshot,
     pub(super) ludusavi_missing: bool,
     pub(super) override_count: usize,
@@ -165,6 +162,7 @@ impl BigPictureView {
             active_tab,
             focus,
             active_overlay,
+            page_snap,
             snap,
             ludusavi_missing,
             override_count,
@@ -248,7 +246,7 @@ impl BigPictureView {
             bp_chip(text, bg, fg).font_bold().into_any_element()
         };
 
-        let flags = perf_flags(self, snap, false);
+        let flags = perf_flags(page_snap, snap, false);
         let saves_badge = ludusavi_missing.then(|| bp_dot(0.5, c.danger).into_any_element());
         let controller_badge = self
             .controller_rail_label(game, cx)
@@ -359,12 +357,12 @@ impl BigPictureView {
         game: &Arc<GameInfo>,
         state: GameState,
         active_tab: OptionsTab,
-        snap: &PerfSnapshot,
+        (page_snap, snap): (Option<&PagePerfSnapshot>, &PerfSnapshot),
         (c, row_bg): (Colors, Hsla),
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let kind = active_kind(cx);
-        let flags = perf_flags(self, snap, true);
+        let flags = perf_flags(page_snap, snap, true);
         let restart_banner = (state.playing && self.enhancer_restart_needed).then(|| {
             clickable_action_banner(
                 "bp-opt-restart-banner",
@@ -377,13 +375,17 @@ impl BigPictureView {
                 glyph(GamepadInput::Search, kind, c, cx),
                 c,
                 Box::new(cx.listener(|this, _, window, cx| {
-                    this.perf_studio_restart_game(cx);
+                    this.with_bridge(Some(window), cx, |this, _, cx| {
+                        if let Some(t) = this.tuning.as_ref() {
+                            t.restart_game_for_perf(cx);
+                        }
+                    });
                     this.focus.focus(window, cx);
                 })),
             )
         });
 
-        let steam_banner = self.perf_studio.as_ref().and_then(|st| {
+        let steam_banner = page_snap.and_then(|st| {
             let SteamSyncStatus::OutOfSync {
                 can_close_steam, ..
             } = st.steam_sync
@@ -439,9 +441,7 @@ impl BigPictureView {
                     }
                 }
                 if flags.fg_method != FrameGenMethod::Off {
-                    chips.push(crate::view::perf_studio::frame_gen_method_label(
-                        flags.fg_method,
-                    ));
+                    chips.push(frame_gen_method_label(flags.fg_method));
                 }
                 if flags.optifg_active {
                     chips.push(SharedString::new_static("OptiFG"));
@@ -472,16 +472,15 @@ impl BigPictureView {
 
         let conflicts_banner = active_tab
             .is_perf()
-            .then_some(self.perf_studio.as_ref())
+            .then_some(page_snap)
             .flatten()
             .and_then(|st| {
-                let conflicts = perf_conflicts(snap, st);
-                (!conflicts.is_empty()).then(|| {
+                (!st.conflicts.is_empty()).then(|| {
                     v_flex()
                         .w_full()
                         .flex_shrink_0()
                         .gap_1p5()
-                        .children(conflicts.into_iter().map(|conflict| {
+                        .children(st.conflicts.iter().copied().map(|conflict| {
                             bp_status_banner(
                                 IconName::TriangleAlert,
                                 c.danger,
@@ -494,32 +493,29 @@ impl BigPictureView {
                 })
             });
 
-        let perf_status_banner = active_tab
-            .perf_tab()
-            .and(self.perf_studio.as_ref())
-            .and_then(|st| {
-                if let Some(label) = st.busy_label.clone() {
-                    Some(
-                        bp_h_box(0.75, c.primary.opacity(0.14), c.primary.opacity(0.38))
-                            .flex_shrink_0()
-                            .px_3p5()
-                            .py_2()
-                            .gap_2p5()
-                            .child(Spinner::new())
-                            .child(bp_trunc(label, c.foreground).text_sm().font_semibold())
-                            .into_any_element(),
-                    )
-                } else {
-                    st.status_msg.clone().map(|(msg, is_err)| {
-                        let (icon, accent) = if is_err {
-                            (IconName::TriangleAlert, c.danger)
-                        } else {
-                            (IconName::Check, c.green)
-                        };
-                        bp_status_banner(icon, accent, msg, None, c).into_any_element()
-                    })
-                }
-            });
+        let perf_status_banner = active_tab.perf_tab().and(page_snap).and_then(|st| {
+            if let Some(label) = st.busy_label.clone() {
+                Some(
+                    bp_h_box(0.75, c.primary.opacity(0.14), c.primary.opacity(0.38))
+                        .flex_shrink_0()
+                        .px_3p5()
+                        .py_2()
+                        .gap_2p5()
+                        .child(Spinner::new())
+                        .child(bp_trunc(label, c.foreground).text_sm().font_semibold())
+                        .into_any_element(),
+                )
+            } else {
+                st.status_msg.clone().map(|(msg, is_err)| {
+                    let (icon, accent) = if is_err {
+                        (IconName::TriangleAlert, c.danger)
+                    } else {
+                        (IconName::Check, c.green)
+                    };
+                    bp_status_banner(icon, accent, msg, None, c).into_any_element()
+                })
+            }
+        });
 
         [
             active_stack_bar,

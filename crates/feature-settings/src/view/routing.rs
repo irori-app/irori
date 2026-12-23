@@ -74,8 +74,9 @@ impl SettingsView {
             }
             if target == SettingsSection::PerformanceHud {
                 self.open(target, false, window, cx);
-                let hud = self.ensure_hud(window, cx);
-                hud.update(cx, |h, cx| h.set_tab_by_id(sub, cx));
+                if let Some(hud) = self.ensure_hud(window, cx) {
+                    (hud.set_tab_by_id)(sub, cx);
+                }
                 return;
             }
             self.apply_subtab_id(target, sub, window, cx);

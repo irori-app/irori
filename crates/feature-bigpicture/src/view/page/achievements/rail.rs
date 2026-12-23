@@ -22,12 +22,12 @@ use super::super::preview::{
     AchIconStyle, ach_icon_box, rail_bg as page_rail_bg, rail_game_card, split_subview, trunc,
 };
 use super::cache::RarityTier;
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::text;
 use crate::view::row_helpers::{bp_h_box, bp_muted_xs, bp_subtext, bp_tag, bp_v_box};
 use crate::view::tab_rail::{bp_progress_bar, bp_section_cap};
 use crate::view::{AchFocus, BigPictureView, Colors, PageView};
+use irori_ui::gamepad::GamepadInput;
 
 impl BigPictureView {
     pub(crate) fn achievements_input(

@@ -230,7 +230,7 @@ impl super::AccountsView {
         cx.notify();
         if launcher == ExternalLauncher::Scummvm {
             let v = cx.entity().downgrade();
-            crate::scummvm_import::start_scummvm_import_with_toast(
+            irori_ui::hooks::start_scummvm_import_with_toast(
                 Box::new(move |cx| {
                     if let Err(e) = v.update(cx, |t, cx| {
                         t.importing.remove(&ExternalLauncher::Scummvm);

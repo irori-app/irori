@@ -45,7 +45,10 @@ class SignPathTests(unittest.TestCase):
         self.assertEqual(on_disk, slugs())
 
     def test_executables_sign_both_programs(self):
-        self.assertEqual(signed_paths("executables"), ["irori.exe", "irori-sign-in.exe"])
+        self.assertEqual(
+            signed_paths("executables"),
+            ["irori.exe", "irori-sign-in.exe", "irori-ext-host.exe"],
+        )
 
     def test_installer_matches_each_setup_and_nothing_else(self):
         (pattern,) = signed_paths("installer")

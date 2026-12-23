@@ -4,6 +4,7 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, Styled as _, div};
 use irori_core::SyncMode;
+use irori_services_backups::BackupsServiceExt as _;
 use irori_ui::backend;
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;
@@ -50,7 +51,7 @@ impl BackupPanel {
         let b = backend(cx);
         let app = b.settings.app();
 
-        let saves_alert = matches!(self.ludusavi.read(cx).info(), Some(None)).then_some(warning);
+        let saves_alert = matches!(self.ludusavi.info(cx), Some(None)).then_some(warning);
         let library_alert = b.backup_status().last_error.is_some().then_some(danger);
         let sync_summary = self.sync.read(cx).summary(cx);
         let sync_alert = if sync_summary.mode == SyncMode::Off {

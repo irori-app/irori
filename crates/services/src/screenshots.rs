@@ -115,7 +115,7 @@ pub fn folders(app: &AppSettings, game_of: impl Fn(&str) -> Option<String>) -> V
         clips: false,
     }));
     out.extend(clip_folders(
-        &crate::replay::clips_root(&app.game.replay),
+        &crate::capture::clips_root(&app.game.replay),
         game_of,
     ));
     out

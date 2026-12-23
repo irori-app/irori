@@ -9,7 +9,21 @@ use super::commands::{arg_cmd, cmd};
 use super::entry::Entry;
 use super::score::EntryKind;
 use super::view::Row;
-use super::{LibraryCommands, Palette, PaletteTarget, kw, settings, viewer};
+use super::{LibraryCommands, Palette, PaletteTarget, settings, viewer};
+
+fn friends_availability(_cx: &App) -> (bool, bool) {
+    #[cfg(feature = "feature-discover")]
+    {
+        (
+            irori_discover::steam_friends_available(_cx),
+            irori_discover::xbox_friends_available(_cx),
+        )
+    }
+    #[cfg(not(feature = "feature-discover"))]
+    {
+        (false, false)
+    }
+}
 
 /// The command rows, for the palette opening now: the open game's, then the
 /// pages and the commands the library and the accounts offer.
@@ -46,7 +60,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             .then(|| irori_ui::hidden_lock::pin_set(cx)),
     };
     let sync = models(cx).settings.read(cx).app.sync.mode != irori_core::SyncMode::Off;
-    let replay = irori_ui::backend(cx).replay().map(|r| r.title);
+    let replay = crate::active_replay_title(&irori_ui::backend(cx));
     let open_game = open.as_ref().map(|(g, _, _)| g.clone());
     let syncable = open_game
         .as_ref()
@@ -60,10 +74,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         library,
         sync,
         &irori_manage::store_window_stores(cx),
-        (
-            irori_manage::steam_friends_available(cx),
-            irori_manage::xbox_friends_available(cx),
-        ),
+        friends_availability(cx),
         &mut targets,
     );
     use IconName as I;
@@ -153,7 +164,8 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         );
     }
     append_picked_and_artwork_commands(&mut b, cx);
-    for engine in irori_manage::openable_engines(cx) {
+    #[cfg(feature = "feature-emulators")]
+    for engine in irori_emulators::openable_engines(cx) {
         b.push(
             arg_cmd(
                 "shell.palette.open_engine",
@@ -161,7 +173,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
                 "shell.palette.open_engine_keywords",
                 I::Joystick,
             )
-            .keywords(kw("shell.nav.emulators")),
+            .keywords(super::kw("shell.nav.emulators")),
             P::OpenEngine(engine.id, engine.name),
         );
     }
@@ -245,11 +257,11 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
     for (entry, target) in viewer::mode_entries(cx) {
         b.push(entry, target);
     }
-    for (label, icon, command) in irori_manage::download_commands(cx) {
+    for (label, icon, command) in irori_downloads::download_commands(cx) {
         b.push(
             Entry::new()
                 .label(label)
-                .keywords([irori_manage::download_command_keywords()])
+                .keywords([irori_downloads::download_command_keywords()])
                 .icon(icon),
             P::Downloads(command),
         );
