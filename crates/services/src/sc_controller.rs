@@ -6,9 +6,11 @@
 //! external process from Irori (GPL-3.0-or-later) and performs zero I/O on
 //! non-Linux hosts or when the socket is absent.
 
+#[cfg(any(target_os = "linux", test))]
 use std::collections::BTreeSet;
 #[cfg(target_os = "linux")]
 use std::path::Path;
+#[cfg(any(target_os = "linux", test))]
 use std::path::PathBuf;
 
 /// Discovery snapshot for an external Linux SC Controller installation.
@@ -22,6 +24,7 @@ pub struct ScControllerStatus {
 
 /// Validate an SC Controller profile name (rejecting empty values, leading `-`,
 /// control characters, and path separators/traversal).
+#[cfg(any(target_os = "linux", test))]
 fn is_valid_profile_name(name: &str) -> bool {
     let trimmed = name.trim();
     if trimmed.is_empty()
@@ -40,6 +43,7 @@ fn is_valid_profile_name(name: &str) -> bool {
 
 /// Extract a profile name or full `.sccprofile` path from an `scc-daemon`
 /// status line (`Current profile: <path>` or `Profile: <path>`).
+#[cfg(any(target_os = "linux", test))]
 fn parse_current_profile_line(line: &str) -> Option<String> {
     let trimmed = line.trim();
     let rest = trimmed
@@ -55,6 +59,7 @@ fn parse_current_profile_line(line: &str) -> Option<String> {
 
 /// List valid `.sccprofile` profile names across `dirs`, deduplicated and
 /// sorted case-insensitively.
+#[cfg(any(target_os = "linux", test))]
 fn list_profiles_in_dirs(dirs: &[PathBuf]) -> Vec<String> {
     let mut seen_lower = BTreeSet::new();
     let mut names = Vec::new();
@@ -94,6 +99,7 @@ fn list_profiles_in_dirs(dirs: &[PathBuf]) -> Vec<String> {
 
 /// Resolve a validated profile name to an existing `.sccprofile` path inside
 /// `dirs`, checking earlier directories first.
+#[cfg(any(target_os = "linux", test))]
 fn resolve_profile_path_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     if !is_valid_profile_name(name) {
         return None;

@@ -56,11 +56,13 @@ pub fn detect_install_plan() -> &'static Option<MangoHudInstallPlan> {
 }
 
 /// Build the user-facing Flatpak install command for `branch`.
+#[cfg(any(target_os = "linux", test))]
 fn flatpak_install_command(branch: &str) -> String {
     format!("flatpak install flathub {FLATPAK_MANGOHUD_EXTENSION}//{branch}")
 }
 
 /// Static package-manager command to install MangoHud on a native Linux distro.
+#[cfg(any(target_os = "linux", test))]
 fn native_install_command(pm: SystemPackageManager, has_multilib: bool) -> &'static str {
     match pm {
         SystemPackageManager::Pacman if has_multilib => {
