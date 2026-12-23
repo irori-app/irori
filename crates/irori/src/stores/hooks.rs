@@ -68,7 +68,7 @@ pub fn hooks() -> Hooks {
             open: Arc::new(irori_manage::open_steam_library_dialog),
             dismiss: Arc::new(irori_manage::dismiss_steam_client_library_hint),
         }),
-        show_unlocks: Some(Arc::new(irori_bigpicture::overlay::show_unlocks)),
+        show_unlocks: Some(Arc::new(irori_bp_overlay::overlay::show_unlocks)),
         uninstall: viewer_guard(irori_game::open_uninstall_dialog),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_onboarding::found_sources_view)),
@@ -81,6 +81,7 @@ pub fn hooks() -> Hooks {
         install: Some(Arc::new(crate::shell::install_game)),
         open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
         prepare_game: viewer_guard(|id, w, cx| irori_game::ops::prepare_game(&id, w, cx).detach()),
+        #[cfg(feature = "feature-mods")]
         open_mod_store: Some(Arc::new(|id, _, cx| {
             irori_manage::request_mod_store(Some(id), cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);
@@ -94,10 +95,14 @@ pub fn hooks() -> Hooks {
             irori_ui::navigate(irori_ui::Route::Stores, cx);
         })),
         open_aurelia_login: Some(Arc::new(irori_manage::open_aurelia_login_dialog)),
-        add_to_library: Some(Arc::new(irori_library::open_sideload_dialog_for_path)),
+        add_to_library: Some(Arc::new(
+            irori_import_dialogs::open_sideload_dialog_for_path,
+        )),
         open_emulated_library: Some(Arc::new(irori_library::open_emulated)),
         open_library_with_status: Some(Arc::new(irori_library::open_with_status)),
-        open_add_emulated_game: Some(Arc::new(irori_library::open_add_emulated_game_dialog)),
+        open_add_emulated_game: Some(Arc::new(
+            irori_import_dialogs::open_add_emulated_game_dialog,
+        )),
         #[cfg(feature = "store-emulation")]
         romm_configured: Some(Arc::new(|_| {
             SETTINGS.get().is_some_and(|s| s().romm)
@@ -299,5 +304,19 @@ pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHook
             cx.background_executor()
                 .spawn(async move { task.await.unwrap_or_default() })
         })),
+    }
+}
+
+pub fn import_dialog_hooks() -> irori_ui::import_dialogs::ImportDialogHooks {
+    irori_ui::import_dialogs::ImportDialogHooks {
+        open_add_game: Some(Arc::new(irori_import_dialogs::open_add_game_dialog)),
+        open_add_dropped_file: Some(Arc::new(irori_import_dialogs::open_add_dropped_file_dialog)),
+        open_edit_app: Some(Arc::new(irori_import_dialogs::open_edit_app_dialog)),
+        open_play_as_pc_game: Some(Arc::new(irori_import_dialogs::open_play_as_pc_game_dialog)),
+        open_metadata_fetch: Some(Arc::new(irori_import_dialogs::open_metadata_fetch_dialog)),
+        open_add_folder: Some(Arc::new(irori_library::open_add_folder_dialog)),
+        open_add_dropped_folder: Some(Arc::new(irori_library::open_add_dropped_folder_dialog)),
+        embed_art_picker: Some(Arc::new(irori_import_dialogs::embed_art_picker_view)),
+        embed_metadata_fetcher: Some(Arc::new(irori_import_dialogs::embed_metadata_fetcher_view)),
     }
 }

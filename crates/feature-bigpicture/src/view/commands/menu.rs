@@ -12,9 +12,9 @@ use irori_core::{GameId, GameInfo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::super::picker::{PickerKind, QuickChoiceRow};
-use super::super::{BigPictureView, Overlay, page};
+use super::super::{BigPictureView, Overlay, PickerKind, page};
 use crate::model::{MenuItem, menu_items};
+use irori_ui_bigpicture::types::QuickChoiceRow;
 
 async fn load_sc_controller_status(
     b: irori_services::Backend,
@@ -120,7 +120,7 @@ impl BigPictureView {
                 };
                 self.open_picker(PickerKind::QuickChoice { row }, cx);
             }
-            MenuItem::Themes => self.open_editor(window, cx),
+            MenuItem::Themes => self.open_editor(cx),
             MenuItem::ToggleFullscreen => window.toggle_fullscreen(),
             MenuItem::SetUpEmulation => {
                 self.overlay = None;

@@ -10,10 +10,10 @@ use super::{
     ControlDisplay, OptionItem, RowView, options_perf_section, perf_row_icon, perf_row_subtitle,
 };
 use crate::model::{GameAction, GameState};
-use crate::view::perf_studio::PerfRow;
-use crate::view::perf_studio::rows::RowControl;
-use crate::view::picker::{SyncMethod, controller_profile_display_name, save_interval_label};
 use crate::view::{BigPictureView, OptionsTab};
+use irori_ui_bigpicture::types::{
+    PerfRow, RowControl, SyncMethod, controller_profile_display_name, save_interval_label,
+};
 
 fn row(
     icon: IconName,
@@ -199,9 +199,9 @@ impl BigPictureView {
                     Some(false) => t("bigpicture.toggle.off"),
                 };
                 let status = self
-                    .system_hub
-                    .uinput_status
-                    .clone()
+                    .tuning
+                    .as_ref()
+                    .and_then(|t| t.system_hub_snapshot(cx).uinput_status)
                     .unwrap_or_else(|| irori_ui::backend(cx).uinput_status());
                 let sub = match status {
                     irori_ui::gamepad::UinputStatus::MissingDevice => {
@@ -247,19 +247,16 @@ impl BigPictureView {
         tab: OptionsTab,
         cx: &App,
     ) -> RowView {
-        let snap = self.perf_snapshot(cx);
-        let (label, ctrl) = self.perf_row_meta(perf_row, &snap);
+        let page_snap = self.tuning.as_ref().and_then(|t| t.page_perf_snapshot(cx));
+        let (label, ctrl, row_busy) = self
+            .tuning
+            .as_ref()
+            .and_then(|t| t.page_perf_row_meta(perf_row, cx))
+            .unwrap_or_else(|| (SharedString::default(), RowControl::Toggle(false), false));
         let prev_perf = match prev {
             Some(OptionItem::Perf(r)) => Some(r),
             _ => None,
         };
-        let row_busy = self.perf_studio.as_ref().is_some_and(|s| match perf_row {
-            PerfRow::ShaderPack(pack) => s.busy_pack == Some(*pack),
-            PerfRow::FgInstall(kind) => s.busy_fg == Some(*kind),
-            PerfRow::OptiInstall => s.opti_busy,
-            PerfRow::HudCustomize => false,
-            _ => s.busy_label.is_some(),
-        });
         let control = match (perf_row, ctrl) {
             (PerfRow::HudCustomize, RowControl::Action { label, .. }) => {
                 ControlDisplay::ModalLink(label)
@@ -277,9 +274,12 @@ impl BigPictureView {
             },
         };
         let subtitle = if matches!(perf_row, PerfRow::FpsLimit) && cfg!(target_os = "linux") {
-            if snap.gamescope.is_enabled() {
+            if page_snap
+                .as_ref()
+                .is_some_and(|s| s.snap.gamescope.is_enabled())
+            {
                 Some(t("bigpicture.perf.fps_gamescope_desc"))
-            } else if crate::view::perf_studio::has_mangohud_bin() {
+            } else if self.tuning.as_ref().is_some_and(|t| t.has_mangohud_bin()) {
                 Some(t("bigpicture.perf.fps_live_desc"))
             } else {
                 perf_row_subtitle(perf_row)

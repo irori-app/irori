@@ -193,7 +193,7 @@ impl CategoriesDialog {
         let (pin_cat, del_cat, was_pinned) =
             (entry.category.clone(), entry.category.clone(), entry.pinned);
         let music_btn =
-            super::media_picker::category_music_button(&entry.name, entry.category.clone(), cx);
+            super::category_music::category_music_button(&entry.name, entry.category.clone(), cx);
         let edit = match &entry.category {
             CategoryRef::Manual(name) => {
                 let name = name.clone();

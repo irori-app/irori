@@ -16,13 +16,14 @@ use gpui_kit::{
 };
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
 
 pub(super) use super::glyphs::{active_kind, glyph};
 use super::row_helpers::{bp_dot, bp_tint};
 use super::{BigPictureView, Colors, PageView, Tab, clock_text};
-use crate::gamepad::{self, BatteryExt as _, ControllerKindExt as _, GamepadInput};
 use crate::layout::Metrics;
+use irori_ui::gamepad::{self, GamepadInput};
+use irori_ui_bigpicture::gamepad_ext::{BatteryExt as _, ControllerKindExt as _};
+use irori_ui_bigpicture::quick_types::QuickTab;
 
 /// A hint: the buttons (one, or a pair such as LB RB) and what they do.
 pub(super) type Hint = (Vec<GamepadInput>, SharedString);
@@ -30,103 +31,17 @@ pub(super) type Hint = (Vec<GamepadInput>, SharedString);
 impl BigPictureView {
     /// `(total_active, store_paused, all_paused)` across store and web queues.
     pub(super) fn downloads_pause_state(cx: &App) -> (usize, bool, bool) {
-        let dl = models(cx).downloads.read(cx);
-        let (queue, web) = (&dl.queue, &dl.web);
-        let total = queue.active.len() + web.active.len();
-        let store_paused = queue.paused
-            || queue
-                .current()
-                .is_some_and(|c| c.state == irori_services::DownloadState::Paused);
-        let web_paused = web.paused
-            || (!web.active.is_empty()
-                && web
-                    .active
-                    .iter()
-                    .all(|w| w.state == irori_services::WebDownloadState::Paused));
-        let all_paused = total > 0
-            && (queue.active.is_empty() || store_paused)
-            && (web.active.is_empty() || web_paused);
-        (total, store_paused, all_paused)
+        irori_ui_bigpicture::overlay_state::downloads_pause_state(cx)
     }
 
     pub(crate) fn downloads_summary(cx: &App) -> Option<SharedString> {
-        let (dl_active, store_paused, all_paused) = Self::downloads_pause_state(cx);
-        let m = models(cx);
-        let dl = m.downloads.read(cx);
-        let local_active = dl.local_tasks.active.len();
-        let total_active = dl_active + local_active;
-        if total_active == 0 {
-            return None;
-        }
-        if all_paused && local_active == 0 {
-            return Some(t_args(
-                "bigpicture.downloads.paused",
-                &[("count", total_active.to_string().as_str())],
-            ));
-        }
-        let (queue, web) = (&dl.queue, &dl.web);
-        let store_current = queue.current();
-        let web_running = (!web.paused)
-            .then(|| {
-                web.active.iter().find(|w| w.state.is_busy()).or_else(|| {
-                    web.active
-                        .iter()
-                        .find(|w| w.state != irori_services::WebDownloadState::Paused)
-                })
-            })
-            .flatten();
-        let local_current = dl.local_tasks.current();
-        let waiting = total_active.saturating_sub(1);
-        let (title, pct) = if let Some(cur) = store_current.filter(|_| !store_paused) {
-            let pct = m
-                .statuses
-                .read(cx)
-                .get(&cur.id)
-                .and_then(|s| s.progress)
-                .and_then(|p| p.percent)
-                .map(|p| format!("{p:.0}"));
-            (cur.title.clone(), pct)
-        } else if let Some(w) = web_running {
-            (
-                w.title.clone(),
-                w.progress_percent().map(|p| format!("{p:.0}")),
-            )
-        } else if let Some(lt) = local_current {
-            (lt.title.clone(), lt.percent.map(|p| p.to_string()))
-        } else {
-            let title = store_current
-                .map(|c| c.title.clone())
-                .or_else(|| web.active.first().map(|w| w.title.clone()))?;
-            (title, None)
-        };
-        let count = waiting.to_string();
-        let (k_q, k_pq) = if waiting == 1 {
-            (
-                "bigpicture.downloads.queued_one",
-                "bigpicture.downloads.progress_queued_one",
-            )
-        } else {
-            (
-                "bigpicture.downloads.queued_other",
-                "bigpicture.downloads.progress_queued_other",
-            )
-        };
-        Some(match (pct, waiting) {
-            (None, 0) => SharedString::from(title),
-            (Some(p), 0) => t_args(
-                "bigpicture.downloads.progress",
-                &[("title", title.as_str()), ("percent", p.as_str())],
-            ),
-            (None, _) => t_args(k_q, &[("title", title.as_str()), ("count", count.as_str())]),
-            (Some(p), _) => t_args(
-                k_pq,
-                &[
-                    ("title", title.as_str()),
-                    ("percent", p.as_str()),
-                    ("count", count.as_str()),
-                ],
-            ),
-        })
+        irori_ui_bigpicture::overlay_state::downloads_summary(cx)
+    }
+
+    fn toggle_offline_mode(&self, cx: &mut Context<Self>) {
+        let b = irori_ui::backend(cx);
+        b.set_working_offline(!b.working_offline());
+        cx.notify();
     }
 
     fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
@@ -170,6 +85,32 @@ impl BigPictureView {
             .into_any_element()
     }
 
+    fn top_bar_crumbs(&self, cx: &App) -> Vec<(SharedString, bool, bool)> {
+        self.page
+            .as_ref()
+            .map(|p| {
+                let sub_label: Option<SharedString> = match p.view {
+                    PageView::Hero => None,
+                    PageView::Options => Some(t("bigpicture.page.options")),
+                    PageView::Achievements => Some(t("bigpicture.page.tab.achievements")),
+                    PageView::News => Some(t("bigpicture.news.title")),
+                };
+                let mut out = vec![(self.tab.label(), false, false)];
+                if let Some(g) = self.page_game(cx) {
+                    out.push((
+                        SharedString::from(g.title.clone()),
+                        sub_label.is_none(),
+                        true,
+                    ));
+                }
+                if let Some(sub) = sub_label {
+                    out.push((sub, true, false));
+                }
+                out
+            })
+            .unwrap_or_default()
+    }
+
     pub(super) fn render_top_bar(
         &self,
         c: Colors,
@@ -188,7 +129,16 @@ impl BigPictureView {
         let running = backend.running_games();
         let offline = !backend.is_online() || backend.working_offline();
 
-        let media_pill = self.render_top_media_pill(c, capsule_bg, capsule_border, cx);
+        let media_pill = irori_ui_bigpicture::media::render_top_media_pill(
+            c,
+            capsule_bg,
+            capsule_border,
+            Box::new(cx.listener(|this, _, window, cx| {
+                this.open_quick_access(QuickTab::Audio, cx);
+                this.focus.focus(window, cx);
+            })),
+            cx,
+        );
 
         let top_pill = |id: &'static str,
                         aria: SharedString,
@@ -270,30 +220,7 @@ impl BigPictureView {
                 this.focus.focus(window, cx);
             }));
 
-        let crumbs: Vec<(SharedString, bool, bool)> = self
-            .page
-            .as_ref()
-            .map(|p| {
-                let sub_label: Option<SharedString> = match p.view {
-                    PageView::Hero => None,
-                    PageView::Options => Some(t("bigpicture.page.options")),
-                    PageView::Achievements => Some(t("bigpicture.page.tab.achievements")),
-                    PageView::News => Some(t("bigpicture.news.title")),
-                };
-                let mut out = vec![(self.tab.label(), false, false)];
-                if let Some(g) = self.page_game(cx) {
-                    out.push((
-                        SharedString::from(g.title.clone()),
-                        sub_label.is_none(),
-                        true,
-                    ));
-                }
-                if let Some(sub) = sub_label {
-                    out.push((sub, true, false));
-                }
-                out
-            })
-            .unwrap_or_default();
+        let crumbs = self.top_bar_crumbs(cx);
 
         h_flex()
             .w_full()
@@ -318,7 +245,9 @@ impl BigPictureView {
                                 .label(t("bigpicture.hint.back"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.overlay = None;
-                                    this.picker = None;
+                                    if let Some(t) = this.tuning.as_ref() {
+                                        t.clear_picker(cx);
+                                    }
                                     let cur_view = this.page.as_ref().map(|p| p.view);
                                     if cur_view == Some(PageView::Options) {
                                         this.options_try_exit(cx);
@@ -328,7 +257,9 @@ impl BigPictureView {
                                         p.view = PageView::Hero;
                                     } else {
                                         this.page = None;
-                                        this.perf_studio = None;
+                                        if let Some(t) = this.tuning.as_ref() {
+                                            t.clear_perf_studio(cx);
+                                        }
                                     }
                                     this.after_focus_change(cx);
                                     this.focus.focus(window, cx);

@@ -17,14 +17,13 @@ use irori_ui::i18n::{t, t_args};
 
 use super::home::spring_scroll_y;
 use super::overlay::step_index;
-use super::picker::PickerKind;
 use super::row_helpers::{bp_dot, bp_trunc};
 use super::tab_rail::bp_modal_surface;
-use super::{BigPictureView, Colors, Overlay, Tab};
-use crate::gamepad::GamepadInput;
+use super::{BigPictureView, Colors, Overlay, PickerKind, Tab};
 use crate::layout::{HomeLayout, Metrics, list_scroll};
 use crate::theme::store::{self, ThemeRef};
 use crate::theme::{Rgb, ShelfKind, Theme, ThemeError, gallery};
+use irori_ui::gamepad::GamepadInput;
 
 /// Width of the editor sheet, in rem.
 const SHEET_W: f32 = 30.0;
@@ -271,7 +270,7 @@ impl BigPictureView {
     }
 
     /// Open the Appearance editor over Home, starting from the current settings.
-    pub(super) fn open_editor(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_editor(&mut self, cx: &mut Context<Self>) {
         let base = self
             .look
             .find(&self.look.active)

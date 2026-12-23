@@ -28,8 +28,8 @@ use irori_ui::models;
 
 use self::assets::{IntroAssets, WORDMARK_ASPECT};
 use super::BigPictureView;
-use crate::gamepad::GamepadInput;
 use crate::nav_sound::{self, IntroAudioHandle};
+use irori_ui::gamepad::GamepadInput;
 
 /// Short pure-black lead-in so Wayland/X11 fullscreen transitions settle while
 /// PNG textures and cold audio prepare off the UI thread.
@@ -125,7 +125,7 @@ pub(super) fn is_skip_gamepad_input(input: GamepadInput) -> bool {
 /// modifier chords, and OS/HID Home keys emitted by controller Guide buttons.
 pub(super) fn is_skip_key(event: &KeyDownEvent) -> bool {
     let m = event.keystroke.modifiers;
-    if crate::gamepad::is_synthesizing()
+    if irori_ui_bigpicture::gamepad_ext::is_synthesizing()
         || event.is_held
         || m.control
         || m.alt
@@ -379,7 +379,7 @@ impl BigPictureView {
         if is_skip_key(event) {
             self.try_skip_intro(cx);
         }
-        if !crate::gamepad::is_synthesizing() {
+        if !irori_ui_bigpicture::gamepad_ext::is_synthesizing() {
             cx.stop_propagation();
         }
     }

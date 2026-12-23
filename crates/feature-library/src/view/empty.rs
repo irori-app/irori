@@ -57,7 +57,7 @@ impl LibraryView {
                         .rounded_full()
                         .icon(IconName::Plus)
                         .label(t("library.header.add_game"))
-                        .on_click(|_, w, cx| dialogs::sideload::open_add_game_dialog(w, cx)),
+                        .on_click(|_, w, cx| irori_ui::import_dialogs::open_add_game_dialog(w, cx)),
                 )
                 .child(
                     Button::new("empty-folder")
@@ -174,7 +174,7 @@ impl LibraryView {
                             "empty-add",
                             IconName::Plus,
                             "library.header.add_game",
-                            dialogs::sideload::open_add_game_dialog,
+                            irori_ui::import_dialogs::open_add_game_dialog,
                         ))
                         .child(outline_btn(
                             "empty-emulation",

@@ -30,6 +30,7 @@ use crate::shell::title_bar_tests::{lock_tour_test, start};
 use crate::sidebar::{self, COLLAPSED_REM, NARROW_WINDOW_REM, NavItem, WIDTH_REM};
 
 fn init_shell_features(cx: &mut App) {
+    irori_bigpicture::enable_test_mode();
     irori_library::init(cx);
     #[cfg(feature = "feature-stats")]
     irori_stats::init();
@@ -37,6 +38,11 @@ fn init_shell_features(cx: &mut App) {
     irori_manage::init(cx);
     irori_downloads::init(cx);
     irori_onboarding::init(cx);
+    irori_bp_overlay::quick_access::install_hooks(cx);
+    #[cfg(feature = "feature-bp-tuning")]
+    irori_bp_tuning::init(cx);
+    #[cfg(feature = "feature-bp-store")]
+    irori_bp_store::init(cx);
     irori_bigpicture::init(cx);
     crate::actions::bind_keys(cx);
 }

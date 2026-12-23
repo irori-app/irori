@@ -19,10 +19,12 @@ libfuzzer-sys = "0.4"
 gpui-kit = "=0.8.0"
 irori-core = { path = "../crates/core" }
 irori-extras = { path = "../crates/extras" }
+irori-helper-ipc = { path = "../crates/helper-ipc" }
 irori-scripts = { path = "../crates/scripts" }
 irori-troubleshoot = { path = "../crates/troubleshoot" }
 irori-ui = { path = "../crates/ui" }
 irori-web-downloads = { path = "../crates/web-downloads" }
+serde_json = "1"
 
 [[bin]]
 name = "pe_parse"
@@ -62,6 +64,13 @@ bench = false
 [[bin]]
 name = "playnite_litedb"
 path = "fuzz_targets/playnite_litedb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "helper_ipc"
+path = "fuzz_targets/helper_ipc.rs"
 test = false
 doc = false
 bench = false

@@ -7,8 +7,9 @@ if [ "$(uname -s)" != "Linux" ]; then
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFIX="${PREFIX:-$HOME/.local}"
-cargo build --release --manifest-path "$ROOT/Cargo.toml" -p irori
+cargo build --release --manifest-path "$ROOT/Cargo.toml" -p irori -p irori-ext-host
 install -Dm755 "$ROOT/target/release/irori" "$PREFIX/bin/irori"
+install -Dm755 "$ROOT/target/release/irori-ext-host" "$PREFIX/bin/irori-ext-host"
 # The sign-in window needs WebKitGTK; without it, store logins use the browser.
 if cargo build --release --manifest-path "$ROOT/Cargo.toml" -p irori-sign-in; then
     install -Dm755 "$ROOT/target/release/irori-sign-in" "$PREFIX/bin/irori-sign-in"

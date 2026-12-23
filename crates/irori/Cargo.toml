@@ -13,6 +13,8 @@ path = "src/main.rs"
 
 [features]
 default = [
+    "feature-bp-store",
+    "feature-bp-tuning",
     "feature-controller",
     "feature-discover",
     "feature-emulators",
@@ -39,12 +41,14 @@ default = [
     "store-xbox",
     "store-zoom",
 ]
+feature-bp-store = ["dep:irori-bp-store", "services-backups"]
+feature-bp-tuning = ["dep:irori-bp-tuning", "services-media-tuning"]
 feature-controller = ["dep:irori-controller", "services-media-tuning"]
 feature-discover = ["dep:irori-discover", "services-discover"]
 feature-emulators = ["dep:irori-emulators"]
 feature-graphics-tuning = ["dep:irori-graphics-tuning", "services-media-tuning"]
 feature-hud = ["dep:irori-hud", "services-media-tuning"]
-feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot"]
+feature-mods = ["dep:irori-feature-mods", "services-mods", "irori-services-mods/loot", "irori-bp-store?/feature-mods"]
 feature-stats = ["dep:irori-stats"]
 feature-wine = ["dep:irori-wine"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
@@ -56,7 +60,7 @@ store-amazon = ["dep:irori-amazon"]
 store-emulation = ["dep:irori-emulation"]
 store-epic = ["dep:irori-epic"]
 store-gamejolt = ["dep:irori-gamejolt"]
-store-gog = ["dep:irori-gog"]
+store-gog = ["dep:irori-gog", "dep:irori-gog-galaxy"]
 store-itch = ["dep:irori-itch"]
 store-launchers = ["dep:irori-launchers"]
 store-psn = ["dep:irori-psn"]
@@ -70,6 +74,7 @@ mimalloc = { workspace = true, optional = true }
 libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"], optional = true }
 dirs.workspace = true
 irori-core.workspace = true
+irori-extensions.workspace = true
 irori-secrets.workspace = true
 irori-services.workspace = true
 irori-services-backups = { workspace = true, optional = true }
@@ -77,11 +82,13 @@ irori-services-discover = { workspace = true, optional = true }
 irori-services-media-tuning = { workspace = true, optional = true }
 irori-services-mods = { workspace = true, optional = true }
 irori-ui.workspace = true
+irori-import-dialogs.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true
 irori-engines.workspace = true
 irori-epic = { workspace = true, optional = true }
 irori-gog = { workspace = true, optional = true }
+irori-gog-galaxy = { workspace = true, features = ["host"], optional = true }
 irori-amazon = { workspace = true, optional = true }
 irori-zoom = { workspace = true, optional = true }
 irori-sideload.workspace = true
@@ -106,6 +113,9 @@ irori-hud = { workspace = true, optional = true }
 irori-graphics-tuning = { workspace = true, optional = true }
 irori-controller = { workspace = true, optional = true }
 irori-bigpicture.workspace = true
+irori-bp-overlay.workspace = true
+irori-bp-store = { workspace = true, optional = true }
+irori-bp-tuning = { workspace = true, optional = true }
 irori-library.workspace = true
 irori-stats = { workspace = true, optional = true }
 irori-game.workspace = true
@@ -129,6 +139,7 @@ resvg = { version = "0.46", default-features = false, features = ["text", "syste
 zstd.workspace = true
 
 [dev-dependencies]
+irori-helper-ipc.workspace = true
 tempfile = "3"
 regex.workspace = true
 # `gpui-kit/test-support` cannot be enabled: its weak `gpui-fast?/…` features pull
@@ -187,6 +198,7 @@ recommends = "irori-sign-in, aria2"
 suggests = "irori-session, wine, umu-launcher, gamemode, mangohud"
 assets = [
     ["target/release/irori", "usr/bin/", "755"],
+    ["target/release/irori-ext-host", "usr/bin/", "755"],
     ["../../packaging/app.irori.Irori.desktop", "usr/share/applications/", "644"],
     ["../../packaging/app.irori.Irori.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../packaging/linux/app.irori.Irori.metainfo.xml", "usr/share/metainfo/", "644"],
@@ -197,6 +209,7 @@ summary = "Every game you own, around one fire"
 url = "https://irori.app"
 assets = [
     { source = "target/release/irori", dest = "/usr/bin/irori", mode = "755" },
+    { source = "target/release/irori-ext-host", dest = "/usr/bin/irori-ext-host", mode = "755" },
     { source = "packaging/app.irori.Irori.desktop", dest = "/usr/share/applications/app.irori.Irori.desktop", mode = "644" },
     { source = "packaging/app.irori.Irori.svg", dest = "/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg", mode = "644" },
     { source = "packaging/linux/app.irori.Irori.metainfo.xml", dest = "/usr/share/metainfo/app.irori.Irori.metainfo.xml", mode = "644" },

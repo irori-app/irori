@@ -51,6 +51,8 @@ tempfile = "3"
 sysinfo.workspace = true
 # The accent, high contrast and transparency effects, at the version GPUI builds.
 windows = { version = "0.62", features = ["Foundation", "UI_ViewManagement"] }
+# Navigation sound playback (PlaySoundW); already in the lockfile.
+windows-sys = { version = "0.61", features = ["Win32_Media_Audio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The accent, highlight colour and display options, at the versions GPUI builds.

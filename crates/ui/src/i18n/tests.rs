@@ -301,6 +301,7 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
         manifest.join("src"),
         manifest.join("../irori/src"),
         manifest.join("../feature-backups-ui/src"),
+        manifest.join("../feature-import-dialogs/src"),
         manifest.join("../feature-library/src"),
         manifest.join("../feature-game/src"),
         manifest.join("../feature-settings/src"),

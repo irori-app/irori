@@ -397,7 +397,7 @@ async fn import_heroic(backend: &Backend) -> Result<i32> {
         store.init().await?;
     }
     let mut summary = irori_ui::hooks::ImportSummary::default();
-    Box::pin(crate::import::apply_launcher_data(
+    Box::pin(irori_import_dialogs::heroic_import::apply_launcher_data(
         backend,
         &dir,
         &mut summary,

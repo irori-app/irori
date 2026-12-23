@@ -669,7 +669,7 @@ impl GogStore {
         let mut guard = self.galaxy.lock().await;
         let g = &mut *guard;
         g.sessions.insert(app_name.to_string());
-        if g.service.is_none() {
+        if g.service.as_ref().is_none_or(|s| !s.is_alive()) {
             g.service = self.start_galaxy(app_name).await;
             if let Some(service) = &g.service {
                 self.follow_unlocks(service.unlocks());
@@ -753,7 +753,8 @@ impl GogStore {
     /// unlocks are reported as they happen.
     pub(crate) async fn galaxy_reports(&self, app_name: &str) -> bool {
         let g = self.galaxy.lock().await;
-        g.service.is_some() && g.clients.values().any(|a| a == app_name)
+        g.service.as_ref().is_some_and(|s| s.is_alive())
+            && g.clients.values().any(|a| a == app_name)
     }
 
     /// End a game session; the service stops with the last one.

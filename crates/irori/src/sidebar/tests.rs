@@ -35,6 +35,21 @@ fn routes_with_inner_nav_collapse_outer_sidebar() {
     assert!(!route_has_inner_nav(&Route::Downloads));
 }
 
+#[cfg(feature = "feature-stats")]
+#[test]
+fn collapsed_stats_shortcut_matches_go_stats_binding() {
+    let expected = if cfg!(target_os = "macos") {
+        "⌘6"
+    } else {
+        "Ctrl+6"
+    };
+    assert_eq!(
+        super::route_shortcut(&Route::Stats),
+        Some(expected),
+        "Route::Stats tooltip shortcut must match Ctrl+6 / ⌘6 in actions.rs"
+    );
+}
+
 struct SidebarHarness {
     collapsed: bool,
     saved_views: Entity<SavedViewsNav>,

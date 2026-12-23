@@ -293,25 +293,15 @@ pub struct Inner {
     /// Started for tests ([`Backend::start_for_tests`]): nothing reaches the
     /// network, the desktop or the system's settings.
     isolated: bool,
-    /// Signaled once startup `adopt_sessions` has completed.
     sessions_adopted_tx: tokio::sync::watch::Sender<bool>,
-    /// Typed extension state and lifecycle hooks registered by service satellites.
     extensions: extensions::ExtensionHost,
-    /// The queue was paused by [`Backend::pause_downloads_while_offline`].
     auto_paused: AtomicBool,
-    /// Web downloads were paused by [`Backend::pause_downloads_while_offline`].
     web_auto_paused: AtomicBool,
-    /// The computer is kept awake for downloads after the screen was turned
-    /// off (`screen.rs`).
     screen_off_hold: AtomicBool,
-    /// Steam shortcut changes waiting, as last told to the Steam card.
     steam_shortcuts_shown: std::sync::atomic::AtomicUsize,
     presence: discord::Presence,
-    /// Event-driven system media player state (MPRIS / SMTC + ytm-rs).
     now_playing: Arc<now_playing::NowPlayingService>,
-    /// Built-in loopback-only Cemuhook DSU UDP motion server.
     dsu: dsu::DsuService,
-    /// Stores whose saved login was refused, with the store's reason.
     expired_logins: RwLock<BTreeMap<Runner, String>>,
     /// Already notified this session that Aurelia needs a Steam login during
     /// background update checks, so periodic checks do not repeat toasts.
@@ -370,8 +360,9 @@ pub struct Inner {
     last_client_rescan_at: std::sync::atomic::AtomicU64,
     /// Stores with a recent external client action and its unix timestamp.
     recent_client_actions: Mutex<BTreeMap<Runner, u64>>,
-    /// State tracked across Linux `PrepareForSleep` suspend/resume cycles.
     sleep_state: Mutex<sleep_watch::SleepResumeState>,
+    pub ext_host: irori_extensions::ExtHostManager,
+    pub packs: irori_extensions::PacksService,
 }
 
 impl Deref for Backend {
@@ -525,6 +516,8 @@ impl Backend {
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
             recent_client_actions: Mutex::new(BTreeMap::new()),
             sleep_state: Mutex::new(sleep_watch::SleepResumeState::default()),
+            ext_host: irori_extensions::ExtHostManager::new(),
+            packs: irori_extensions::PacksService::new(irori_core::Paths::get().data.join("packs")),
             bus,
         }));
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
@@ -726,6 +719,7 @@ impl Backend {
         self.cancel_torrent_preview();
         self.pause_web_downloads_for_shutdown();
         self.aria2.shutdown().await;
+        self.ext_host.shutdown().await;
         for hook in self.extensions.launch_hooks() {
             hook.on_shutdown(self);
         }

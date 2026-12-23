@@ -470,6 +470,10 @@ install_user_tarball() {
     mkdir -p "$install_dir" "$bin_dir" "$icon_dir"
 
     install -m755 "$TMP_DIR/unpacked/Irori/irori" "$install_dir/irori"
+    if [ -f "$TMP_DIR/unpacked/Irori/irori-ext-host" ]; then
+        install -m755 "$TMP_DIR/unpacked/Irori/irori-ext-host" "$install_dir/irori-ext-host"
+        ln -sf "$install_dir/irori-ext-host" "$bin_dir/irori-ext-host"
+    fi
     if [ -f "$TMP_DIR/unpacked/Irori/irori-sign-in" ]; then
         install -m755 "$TMP_DIR/unpacked/Irori/irori-sign-in" "$install_dir/irori-sign-in"
         ln -sf "$install_dir/irori-sign-in" "$bin_dir/irori-sign-in"
@@ -564,6 +568,7 @@ uninstall_irori() {
         "$USER_PREFIX/bin/Irori.AppImage" \
         "$USER_PREFIX/bin/Irori.AppImage.irori-old" \
         "$USER_PREFIX/bin/irori" \
+        "$USER_PREFIX/bin/irori-ext-host" \
         "$USER_PREFIX/bin/irori-sign-in" \
         "$USER_PREFIX/share/applications/app.irori.Irori.desktop" \
         "$USER_PREFIX/share/applications/irori.desktop" \

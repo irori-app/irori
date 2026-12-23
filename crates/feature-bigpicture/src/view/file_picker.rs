@@ -15,7 +15,6 @@ use gpui_kit::{
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
     rems,
 };
-use irori_core::{GameId, InstallPlatform};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
@@ -23,83 +22,14 @@ use super::overlay::step_index;
 use super::row_helpers::{bp_centered_overlay, bp_h_box, bp_muted_xs, bp_trunc};
 use super::tab_rail::bp_sheet_box;
 use super::{BigPictureView, Colors, Overlay};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
+use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::quick_types::QuickTab;
+pub(crate) use irori_ui_bigpicture::types::{FilePickerMode, FilePickerTarget};
 
 mod drives;
 pub(crate) use drives::DriveChoice;
 pub(super) use drives::{configured_install_folders, probe_drive_choices};
-
-/// Selection mode of the 10-foot [`FilePickerState`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FilePickerMode {
-    /// Pick an existing folder.
-    Directory,
-    /// Pick an existing file matching one of `extensions` (lowercase suffixes with leading dot).
-    OpenFile { extensions: &'static [&'static str] },
-    /// Choose a destination folder and editable filename (with OSK support).
-    SaveFile {
-        filename: String,
-        extension: &'static str,
-    },
-}
-
-/// What happens when the user confirms a folder or file in the 10-foot picker.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FilePickerTarget {
-    /// Custom destination folder for the currently open 10-foot Install Sheet.
-    InstallDir,
-    /// Move an installed game to the selected base folder.
-    MoveInstall(GameId),
-    /// Import an already-installed game from the selected folder.
-    ImportGame(GameId, InstallPlatform),
-    /// Export per-game settings JSON to the chosen save file path.
-    ExportGameSettings(GameId),
-    /// Import per-game settings JSON from the chosen file path.
-    ImportGameSettings(GameId),
-    /// Back up a Wine/Proton prefix to the chosen `.tar.zst` save file path.
-    BackupPrefix {
-        prefix: PathBuf,
-        skip_install_dirs: bool,
-        skip_caches: bool,
-        stop_running: bool,
-    },
-    /// Choose a `.tar.zst` archive to restore for `GameId`.
-    RestorePrefixArchive(GameId),
-    /// Choose a custom destination folder when restoring `archive` for `GameId`.
-    RestorePrefixDest { id: GameId, archive: PathBuf },
-    /// Pick a local preview video file for `GameId`.
-    PreviewVideo(GameId),
-    /// Pick a local theme music file for `GameId`.
-    ThemeMusic(GameId),
-    /// Pick a single audio file or folder for a collection.
-    CollectionMusic(irori_services::CategoryRef),
-    /// Pick a single audio file or folder for library-wide music.
-    LibraryMusic,
-}
-
-impl FilePickerTarget {
-    fn allows_folder(&self) -> bool {
-        !matches!(self, Self::PreviewVideo(_))
-    }
-
-    fn is_audio_folder(&self) -> bool {
-        matches!(
-            self,
-            Self::ThemeMusic(_) | Self::CollectionMusic(_) | Self::LibraryMusic
-        )
-    }
-
-    fn file_extensions(&self) -> &'static [&'static str] {
-        match self {
-            Self::PreviewVideo(_) => irori_core::settings::VIDEO_EXTENSIONS,
-            Self::ThemeMusic(_) | Self::CollectionMusic(_) | Self::LibraryMusic => {
-                irori_core::settings::AUDIO_EXTENSIONS
-            }
-            _ => &[],
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickerRow {
@@ -448,7 +378,7 @@ impl BigPictureView {
                 GamepadInput::Back => {
                     let target = fp.target.clone();
                     self.file_picker = None;
-                    self.restore_picker_parent(target);
+                    self.restore_picker_parent(target, cx);
                 }
                 _ => {}
             }
@@ -456,13 +386,13 @@ impl BigPictureView {
         cx.notify();
     }
 
-    fn restore_picker_parent(&mut self, target: FilePickerTarget) {
+    fn restore_picker_parent(&mut self, target: FilePickerTarget, cx: &mut Context<Self>) {
         self.overlay = match target {
             FilePickerTarget::InstallDir if self.install_sheet.is_some() => {
                 Some(Overlay::InstallSheet { ix: 0 })
             }
             FilePickerTarget::BackupPrefix { .. } | FilePickerTarget::RestorePrefixDest { .. }
-                if self.transfer_sheet.is_some() =>
+                if self.store.as_ref().is_some_and(|s| s.is_transfer_open(cx)) =>
             {
                 Some(Overlay::TransferSheet)
             }
@@ -470,7 +400,9 @@ impl BigPictureView {
                 Some(Overlay::ManageGame { id, ix: 0 })
             }
             FilePickerTarget::CollectionMusic(_) | FilePickerTarget::LibraryMusic => {
-                self.quick_tab = crate::quick_access::QuickTab::Audio;
+                if let Some(qa) = self.quick_access.as_ref() {
+                    qa.set_tab(QuickTab::Audio, cx);
+                }
                 Some(Overlay::Menu { ix: 0 })
             }
             _ => None,
@@ -480,7 +412,7 @@ impl BigPictureView {
     fn clear_file_picker_target(&mut self, target: FilePickerTarget, cx: &mut Context<Self>) {
         self.file_picker = None;
         self.clear_media_picker_target(&target, cx);
-        self.restore_picker_parent(target);
+        self.restore_picker_parent(target, cx);
         cx.notify();
     }
 
@@ -550,42 +482,13 @@ impl BigPictureView {
                 self.overlay = None;
                 self.import_game_folder(id, chosen, platform, window, cx);
             }
-            FilePickerTarget::ExportGameSettings(id) => {
+            target @ (FilePickerTarget::ExportGameSettings(_)
+            | FilePickerTarget::ImportGameSettings(_)
+            | FilePickerTarget::BackupPrefix { .. }
+            | FilePickerTarget::RestorePrefixArchive(_)
+            | FilePickerTarget::RestorePrefixDest { .. }) => {
                 self.overlay = None;
-                self.run_bp_export_settings(id, chosen, window, cx);
-            }
-            FilePickerTarget::ImportGameSettings(id) => {
-                self.overlay = None;
-                self.run_bp_import_settings_file(id, chosen, window, cx);
-            }
-            FilePickerTarget::BackupPrefix {
-                prefix,
-                skip_install_dirs,
-                skip_caches,
-                stop_running,
-            } => {
-                self.transfer_sheet = None;
-                self.overlay = None;
-                self.run_bp_start_prefix_backup(
-                    irori_services_backups::PrefixBackupRequest {
-                        prefix,
-                        dest_archive: chosen,
-                        options: irori_services_backups::PrefixBackupOptions {
-                            skip_install_dirs,
-                            skip_caches,
-                            ..Default::default()
-                        },
-                        stop_running,
-                    },
-                    window,
-                    cx,
-                );
-            }
-            FilePickerTarget::RestorePrefixArchive(id) => {
-                self.open_bp_restore_prefix_preview(id, chosen, None, window, cx);
-            }
-            FilePickerTarget::RestorePrefixDest { id, archive } => {
-                self.update_bp_restore_prefix_dest(id, archive, chosen, window, cx);
+                self.handle_store_file_picker_result(target, chosen, window, cx);
             }
             target @ (FilePickerTarget::PreviewVideo(_)
             | FilePickerTarget::ThemeMusic(_)
