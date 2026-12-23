@@ -52,7 +52,7 @@ CRATE_LOC_CEILING = 25_000
 SERVICES_API_BASELINE_REL = ".github/scripts/services_api_baseline.json"
 ALLOCATOR_REL = "crates/irori/src/allocator.rs"
 
-LAYER_1_ZERO = frozenset({"crates/core", "crates/secrets"})
+LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/secrets"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
@@ -74,6 +74,7 @@ LAYER_2_PROTOCOL = frozenset({
 LAYER_3_DOMAIN = frozenset({
     "crates/app-update",
     "crates/engines",
+    "crates/extensions",
     "crates/extras",
     "crates/file-achievements",
     "crates/gamepad",
@@ -99,7 +100,10 @@ LAYER_4_SERVICES = frozenset({
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
 LAYER_5_UI = frozenset({"crates/ui"})
-LAYER_5_STANDALONE = frozenset({"crates/session", "crates/sign-in"})
+LAYER_5_STANDALONE = frozenset({"crates/ext-host", "crates/session", "crates/sign-in"})
+ALLOWED_STANDALONE_WORKSPACE_DEPS: dict[str, frozenset[str]] = {
+    "crates/ext-host": frozenset({"irori-helper-ipc"}),
+}
 LAYER_5_SHELL = frozenset({"crates/irori"})
 
 # Pure UI primitives crate may only depend on `gpui-kit` at runtime/build time.
@@ -280,10 +284,18 @@ def check_five_layer_dag(
                 problems.append(
                     f"{rel}/Cargo.toml: pure UI kit crate may only depend on {', '.join(sorted(ALLOWED_UI_KIT_DEPS))} (found: {', '.join(sorted(bad_ext))})"
                 )
-        elif rel in LAYER_5_STANDALONE and wd:
-            problems.append(
-                f"{rel}/Cargo.toml: standalone helper crate must have zero workspace deps (found: {', '.join(sorted(wd))})"
-            )
+        elif rel in LAYER_5_STANDALONE:
+            allowed_ws = ALLOWED_STANDALONE_WORKSPACE_DEPS.get(rel, frozenset())
+            bad = wd - allowed_ws
+            if bad:
+                if not allowed_ws:
+                    problems.append(
+                        f"{rel}/Cargo.toml: standalone helper crate must have zero workspace deps (found: {', '.join(sorted(bad))})"
+                    )
+                else:
+                    problems.append(
+                        f"{rel}/Cargo.toml: standalone helper crate may only depend on {', '.join(sorted(allowed_ws))} (found: {', '.join(sorted(bad))})"
+                    )
 
 
 def _iter_dep_specs(manifest: dict):

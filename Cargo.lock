@@ -2894,7 +2894,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4630,6 +4630,8 @@ version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash 0.2.0",
 ]
 
@@ -5173,13 +5175,17 @@ dependencies = [
  "irori-emulators",
  "irori-engines",
  "irori-epic",
+ "irori-extensions",
  "irori-extras",
  "irori-feature-mods",
  "irori-game",
  "irori-gamejolt",
  "irori-gog",
+ "irori-gog-galaxy",
  "irori-graphics-tuning",
+ "irori-helper-ipc",
  "irori-hud",
+ "irori-import-dialogs",
  "irori-itch",
  "irori-launchers",
  "irori-library",
@@ -5608,6 +5614,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-ext-host"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "irori-helper-ipc",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "winresource",
+]
+
+[[package]]
+name = "irori-extensions"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "irori-core",
+ "irori-helper-ipc",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "zip",
+]
+
+[[package]]
 name = "irori-extras"
 version = "1.6.8"
 dependencies = [
@@ -5825,10 +5863,13 @@ version = "1.6.8"
 dependencies = [
  "anyhow",
  "comet",
+ "irori-helper-ipc",
  "reqwest",
+ "serde",
  "tokio",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5852,6 +5893,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-helper-ipc"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "irori-hud"
 version = "1.6.8"
 dependencies = [
@@ -5866,6 +5918,28 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-import-dialogs"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core",
+ "irori-emulation",
+ "irori-engines",
+ "irori-extras",
+ "irori-runtime",
+ "irori-scripts",
+ "irori-services",
+ "irori-sideload",
+ "irori-ui",
+ "parking_lot",
+ "serde_json",
  "tracing",
 ]
 
@@ -5962,10 +6036,7 @@ dependencies = [
  "irori-emulation",
  "irori-engines",
  "irori-extras",
- "irori-runtime",
- "irori-scripts",
  "irori-services",
- "irori-sideload",
  "irori-ui",
  "parking_lot",
  "regex",
@@ -6416,6 +6487,7 @@ dependencies = [
  "irori-core",
  "irori-depot",
  "irori-engines",
+ "irori-extensions",
  "irori-extras",
  "irori-file-achievements",
  "irori-gamepad",
@@ -6942,7 +7014,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9976,7 +10048,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10371,6 +10443,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relative-path"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efd67dfe9799ae99114bb9b722150079d2b907a178d66492f4402df6b84f4d68"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10546,6 +10627,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "rquickjs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a4dcc7db1e888829a16605ecec1c3a9a77aced8f768f2edd8206aabfeeef5eb"
+dependencies = [
+ "rquickjs-core",
+]
+
+[[package]]
+name = "rquickjs-core"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e1d41096cc0f517c0549e590c4aeca7ddde905b5e8db4a30b184210378f5bc5"
+dependencies = [
+ "hashbrown 0.17.1",
+ "relative-path",
+ "rquickjs-sys",
+]
+
+[[package]]
+name = "rquickjs-sys"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -10762,7 +10872,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10828,7 +10938,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -12189,10 +12299,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.5",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13692,7 +13802,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -15039,9 +15149,9 @@ dependencies = [
  "indexmap",
  "libc",
  "memchr",
- "nix 0.31.4",
+ "nix 0.32.0",
  "typed-path",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zeroize",
  "zopfli",
 ]

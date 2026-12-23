@@ -8,8 +8,8 @@ use irori_ui::hooks::ImportSummary;
 use once_cell::sync::OnceCell;
 
 mod hooks;
-pub(crate) use hooks::deals_steam_hooks;
 pub use hooks::hooks;
+pub(crate) use hooks::{deals_steam_hooks, import_dialog_hooks};
 
 type StoreNew<S> = fn(EventBus, SettingsFn) -> Arc<S>;
 
@@ -476,7 +476,7 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
                 tracing::warn!("re-initialising {}: {e:#}", store.runner().store_name());
             }
         }
-        Box::pin(crate::import::apply_launcher_data(
+        Box::pin(irori_import_dialogs::heroic_import::apply_launcher_data(
             &backend,
             &dir,
             &mut summary,

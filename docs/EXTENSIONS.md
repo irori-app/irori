@@ -189,17 +189,16 @@ Interactive nodes (`button`, `toggle`, `input`) emit typed action IDs back over 
 
 ## 4. Phased Delivery Roadmap
 
-### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode`
+### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode` (Implemented)
 
-- Add `manifest_version: 1` pack loader, contrast validator, archive/fs guards, and unified Desktop + Big Picture token mapper in `crates/ui` and `crates/feature-bigpicture`.
-- Add boot sentinel and `--safe-mode` flag in `crates/irori/src/cli.rs` and `crates/irori/src/main.rs`.
-- Add `irori://addon/...` preview and install dialog with zero external runtime dependencies.
+- `manifest_version: 1` pack loader, WCAG contrast validator, `archive_guard`/`fs_guard` extraction, and boot-sentinel safe-mode recovery live in `crates/extensions/src/{packs,boot_sentinel}.rs` (wired onto `Backend::packs` in `crates/services`).
+- `--safe-mode` and `irori://addon/...` deep-link handling live in `crates/irori/src/{cli.rs,helpers.rs,main.rs}` with first-frame sentinel clearing.
 
-### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots)
+### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots, Implemented)
 
-- Add the standalone `irori-ext-host` binary crate (Layer 5, zero `gpui` deps) embedding QuickJS behind length-prefixed JSON-RPC 2.0 stdio transport.
-- Implement lazy process supervision, per-extension memory/timeout limits, and the crash kill-switch in `crates/services`.
-- Enable read-only hooks (`metadata.resolve`, `artwork.search`, `collection.filter`) and declarative `irori-ui-kit` rendering for `game_card_badge`, `game_page_section`, and `bigpicture_shelf`.
+- Standalone `crates/ext-host` (`irori-ext-host`, Layer 5, `#![forbid(unsafe_code)]`, zero `gpui` deps) embeds QuickJS (`rquickjs` with pre-generated bindings) over length-prefixed JSON-RPC 2.0 stdio transport via `crates/helper-ipc`.
+- Lazy process supervision, per-extension memory/timeout limits, mediated `https`-only host-allowlist fetch, and the 3-failures-in-60s crash kill-switch live in `crates/extensions/src/ext_host.rs` (wired onto `Backend::ext_host` in `crates/services`).
+- Declarative slot validation (`game_card_badge`, `game_page_section`, `bigpicture_shelf`) lives in `crates/extensions/src/ui_slot.rs` and native `irori-ui-kit` rendering in `crates/ui-kit/src/components/ext_slot.rs`.
 
 ### Step C: Curated Index, Capability-Gated Writes, and Extension `DynStore` Bridges
 

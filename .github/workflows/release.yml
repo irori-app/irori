@@ -113,8 +113,8 @@ jobs:
           sudo mkswap "$swap"
           sudo swapon "$swap"
           free -h
-      - name: Build sign-in and session helper binaries
-        run: cargo build --locked --release -p irori-sign-in -p irori-session
+      - name: Build sign-in, extension host, and session helper binaries
+        run: cargo build --locked --release -p irori-sign-in -p irori-session -p irori-ext-host
       - name: Build PGO-optimized irori binary
         run: |
           # Instrumented fat-LTO IR peaks higher than 16 GiB RAM on 16 GiB Linux runners;
@@ -539,7 +539,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build release binaries
-        run: cargo build --locked --release -p irori -p irori-sign-in
+        run: cargo build --locked --release -p irori -p irori-sign-in -p irori-ext-host
       - name: Restore cached aria2c binary
         id: aria2-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -709,7 +709,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build release binaries
-        run: cargo build --locked --release -p irori -p irori-sign-in
+        run: cargo build --locked --release -p irori -p irori-sign-in -p irori-ext-host
       - name: Upload the executables for signing
         if: env.SIGNED == 'true'
         id: unsigned
@@ -719,6 +719,7 @@ jobs:
           path: |
             target/release/irori.exe
             target/release/irori-sign-in.exe
+            target/release/irori-ext-host.exe
       - name: Sign the executables
         if: env.SIGNED == 'true'
         uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
@@ -737,7 +738,7 @@ jobs:
         shell: pwsh
         run: |
           $allowTest = $env:SIGNPATH_TEST_CERTIFICATE -eq 'true'
-          foreach ($name in @('irori.exe', 'irori-sign-in.exe')) {
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe')) {
             $path = Join-Path 'target\release' $name
             $sig = Get-AuthenticodeSignature $path
             $isTestChain = $allowTest -and $sig.Status -eq 'UnknownError' -and $null -ne $sig.SignerCertificate
@@ -756,7 +757,7 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'portable'
           Expand-Archive $zip.FullName -DestinationPath $root
           $app = Join-Path $root 'Irori-portable'
-          $files = @('irori.exe', 'irori-sign-in.exe', 'vcruntime140.dll', 'portable')
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'vcruntime140.dll', 'portable')
           # Only x64 programs import vcruntime140_1.dll.
           if ('${{ matrix.arch }}' -eq 'x64') { $files += 'vcruntime140_1.dll' }
           foreach ($name in $files) {
@@ -821,7 +822,7 @@ jobs:
           $process = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Setup exited with $($process.ExitCode)" }
           $app = Join-Path $env:LOCALAPPDATA 'Programs\Irori'
-          $files = @('irori.exe', 'irori-sign-in.exe', 'vcruntime140.dll', 'irori.ico')
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe', 'vcruntime140.dll', 'irori.ico')
           if ('${{ matrix.arch }}' -eq 'x64') { $files += 'vcruntime140_1.dll' }
           foreach ($name in $files) {
             if (!(Test-Path (Join-Path $app $name))) { throw "Missing installed file: $name" }
@@ -830,7 +831,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'version.txt'
           $process = Start-Process (Join-Path $app 'irori.exe') -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $out
           if ($process.ExitCode -ne 0 -or (Get-Content $out -Raw) -notmatch '^irori [0-9]+\.[0-9]+\.[0-9]+') { throw 'Irori failed to start' }
-          foreach ($name in @('irori.exe', 'irori-sign-in.exe')) {
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe', 'irori-ext-host.exe')) {
             $info = (Get-Item (Join-Path $app $name)).VersionInfo
             if ($info.ProductName -ne 'Irori' -or $info.FileVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') { throw "$name has no embedded version details" }
           }

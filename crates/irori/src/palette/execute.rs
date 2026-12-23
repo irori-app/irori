@@ -22,7 +22,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);
         }),
         P::ToggleFullscreen => window.toggle_fullscreen(),
-        P::AddGame => window.defer(cx, irori_library::open_add_game_dialog),
+        P::AddGame => window.defer(cx, irori_import_dialogs::open_add_game_dialog),
         P::ManageCategories => window.defer(cx, |w, cx| {
             irori_library::open_categories_dialog(None, w, cx)
         }),
@@ -66,7 +66,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_discover::open_friends_dialog(irori_discover::FriendsSource::Xbox, window, cx);
         }
         P::OpenStore(runner) => irori_manage::open_store_in_browser(runner, cx),
-        P::LutrisScript => irori_library::open_lutris_installer(None, window, cx),
+        P::LutrisScript => irori_import_dialogs::open_lutris_installer(None, window, cx),
         P::SteamClientLibrary => irori_manage::open_steam_library_dialog(window, cx),
         P::ImportSteamCollections => irori_manage::import_steam_collections(window, cx),
         P::SteamSilentLaunch(on) => {
@@ -139,7 +139,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             window.defer(cx, move |w, cx| irori_game::open_playtime_dialog(id, w, cx))
         }
         P::InstallCopy(id) => window.defer(cx, move |w, cx| irori_game::ops::install(&id, w, cx)),
-        P::PlayAsPcGame(id) => irori_library::open_play_as_pc_game_dialog(&id, window, cx),
+        P::PlayAsPcGame(id) => irori_import_dialogs::open_play_as_pc_game_dialog(&id, window, cx),
         P::AddToSteam(id) => irori_game::ops::add_shortcuts(&id, true, window, cx).detach(),
         P::RemoveFromSteam(id) => irori_game::ops::remove_from_steam(&id, window, cx).detach(),
         P::GroupByStatus(on) => {

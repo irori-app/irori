@@ -38,7 +38,7 @@ impl Render for AddFolderDialog {
                 t("library.folder.add_single"),
                 |_, w, cx| {
                     w.close_dialog(cx);
-                    crate::dialogs::sideload::open_add_game_dialog(w, cx);
+                    irori_ui::import_dialogs::open_add_game_dialog(w, cx);
                 },
             )
             .with_icon(IconName::Plus)

@@ -64,6 +64,7 @@ class LinuxPackagingTests(unittest.TestCase):
         self.binaries = self.root / "built binaries"
         write_elf(self.binaries / "irori", ["libxkbcommon.so.0", "libc.so.6"])
         write_elf(self.binaries / "irori-sign-in", ["libwebkit2gtk-4.1.so.0", "libgtk-3.so.0", "libc.so.6"])
+        write_elf(self.binaries / "irori-ext-host", ["libc.so.6"])
         write_elf(self.binaries / "irori-session", ["libc.so.6"])
         self.tool = self.root / "appimagetool"
         self.tool.write_text("")
@@ -131,7 +132,7 @@ class LinuxPackagingTests(unittest.TestCase):
         wanted = set(re.findall(r"\bIrori/([\w.-]+)", spec))
         pkgbuild = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "0" * 64)
         wanted |= set(re.findall(r"install -Dm\d+ ([\w.-]+) ", pkgbuild))
-        self.assertGreaterEqual(wanted, {"irori", "irori-sign-in", "irori-session",
+        self.assertGreaterEqual(wanted, {"irori", "irori-sign-in", "irori-ext-host", "irori-session",
                                          "app.irori.Irori.desktop", "irori-session.desktop", "app.irori.Irori.svg",
                                          "app.irori.Irori.metainfo.xml", "LICENSE"})
         for name in wanted:
@@ -152,7 +153,7 @@ class LinuxPackagingTests(unittest.TestCase):
         appimage = output / f"Irori-{self.version()}-x86_64.AppImage"
         self.assertTrue(appimage.is_file())
         self.assertTrue(os.access(appimage, os.X_OK))
-        for name in ("usr/bin/irori", "usr/bin/irori-sign-in", "usr/share/applications/app.irori.Irori.desktop",
+        for name in ("usr/bin/irori", "usr/bin/irori-sign-in", "usr/bin/irori-ext-host", "usr/share/applications/app.irori.Irori.desktop",
                      "usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg",
                      "usr/share/metainfo/app.irori.Irori.metainfo.xml", "usr/share/doc/irori/LICENSE",
                      "app.irori.Irori.desktop", "app.irori.Irori.svg", ".DirIcon", "AppRun"):
@@ -224,6 +225,7 @@ class LinuxPackagingTests(unittest.TestCase):
     def test_arm64_packages_are_named_for_their_architecture(self):
         write_elf(self.binaries / "irori", ["libxkbcommon.so.0", "libc.so.6"], machine=package.ELF_AARCH64)
         write_elf(self.binaries / "irori-sign-in", ["libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(self.binaries / "irori-ext-host", ["libc.so.6"], machine=package.ELF_AARCH64)
         write_elf(self.binaries / "irori-session", ["libc.so.6"], machine=package.ELF_AARCH64)
         tarball, seen = self.build_appimage()
         output = self.root / "output"
@@ -339,7 +341,7 @@ class WindowsPackagingTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.binaries = self.root / "built binaries"
         self.runtime = self.root / "redistributable files"
-        for name in ("irori.exe", "irori-sign-in.exe"):
+        for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe"):
             write_pe(self.binaries / name)
         for name in package.WINDOWS_CRT_FILES:
             write_pe(self.runtime / name)
@@ -350,7 +352,7 @@ class WindowsPackagingTests(unittest.TestCase):
     def test_windows_archive_contains_runtime_next_to_both_executables(self):
         archive = package.package("windows", self.binaries, self.root / "output")
         with zipfile.ZipFile(archive) as zipped:
-            for name in ("irori.exe", "irori-sign-in.exe", "vcruntime140.dll", "vcruntime140_1.dll", "install.ps1"):
+            for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "vcruntime140.dll", "vcruntime140_1.dll", "install.ps1"):
                 self.assertIn("Irori/" + name, zipped.namelist())
             self.assertEqual(zipped.read("Irori/vcruntime140.dll"), (self.runtime / "vcruntime140.dll").read_bytes())
 
@@ -370,7 +372,7 @@ class WindowsPackagingTests(unittest.TestCase):
         portable = next(output.glob("Irori-*-windows-portable.zip"))
         with zipfile.ZipFile(portable) as zipped:
             names = zipped.namelist()
-            for name in ("irori.exe", "irori-sign-in.exe", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
+            for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
                 self.assertIn("Irori-portable/" + name, names)
             self.assertIn("leaves the rest of Windows alone", zipped.read("Irori-portable/portable").decode())
             self.assertNotIn("Irori-portable/install.ps1", names)
@@ -415,7 +417,7 @@ class WindowsPackagingTests(unittest.TestCase):
                 self.assertNotIn(f"{folder}/vcruntime140_1.dll", names)
 
     def test_arm64_application_cannot_be_bundled_with_x64_runtime(self):
-        for name in ("irori.exe", "irori-sign-in.exe"):
+        for name in ("irori.exe", "irori-sign-in.exe", "irori-ext-host.exe"):
             write_pe(self.binaries / name, package.PE_ARM64)
         with self.assertRaisesRegex(ValueError, "is x64, but the package is arm64"):
             package.package("windows", self.binaries, self.root / "output")

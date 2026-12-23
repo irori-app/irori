@@ -22,7 +22,6 @@ mod external_launch;
 mod headless;
 mod helpers;
 mod icons;
-mod import;
 mod instance;
 mod launcher_sync;
 mod lutris;
@@ -300,7 +299,7 @@ fn main() -> Result<()> {
         irori_ui::i18n::register(strings::CATALOGS);
         irori_ui::hooks::install(stores::hooks(), cx);
         irori_ui::deals_steam_hooks::install(stores::deals_steam_hooks(), cx);
-        irori_ui::art_picker::install(irori_library::open_art_picker_dialog, cx);
+        irori_ui::art_picker::install(irori_import_dialogs::open_art_picker_dialog, cx);
         irori_ui::art::set_burst_drain_hook(|cx| {
             cx.defer(crate::tray_hide::schedule_art_burst_reclaim);
         });
@@ -327,8 +326,7 @@ fn main() -> Result<()> {
             })
             .detach();
         }
-        let prefs = backend.settings.app().ui.clone();
-        irori_ui::theme::apply(&prefs, None, cx);
+        helpers::apply_boot_safety(cli.safe_mode, &backend, cx);
 
         start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));
@@ -452,6 +450,8 @@ fn start_background_services(backend: &Backend) {
 fn init_features(cx: &mut gpui_kit::App) {
     irori_bigpicture::init(cx);
     irori_library::init(cx);
+    irori_import_dialogs::init(cx);
+    irori_ui::import_dialogs::install(stores::import_dialog_hooks(), cx);
     #[cfg(feature = "feature-stats")]
     irori_stats::init();
     irori_manage::init(cx);
@@ -692,7 +692,7 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
     if let Some(slug) = cli.lutris.clone() {
         open_deferred_dialog(app, cx, move |w, cx| {
-            irori_library::open_lutris_installer(Some(slug), w, cx)
+            irori_import_dialogs::open_lutris_installer(Some(slug), w, cx)
         });
     }
     if let Some(link) = cli.nxm.clone() {
@@ -720,6 +720,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
     if let Some(id) = &cli.open_launcher {
         open_launcher(id, app, cx);
+    }
+    if cli.addon.is_some() {
+        open_route(app, Route::Settings("appearance".into()), cx);
     }
     if let Some(id) = &cli.launch {
         if cli.launch_from_link {

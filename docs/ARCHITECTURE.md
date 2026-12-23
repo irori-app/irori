@@ -9,6 +9,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | Directory | Package | Structural responsibility |
 | --- | --- | --- |
 | `crates/core` | `irori-core` | Domain types, settings schema (`settings.rs` + `settings/`), `Store` trait, `EventBus`, `Paths`, `process`, `http`/`net`, `json_store`, `archive_guard`, `fs_guard`, `store_helpers` |
+| `crates/helper-ipc` | `irori-helper-ipc` | `#![forbid(unsafe_code)]` bounded NDJSON and `Content-Length` JSON-RPC 2.0 stdio framing plus helper supervision (`spawn_piped_helper`, `drain_bounded_stderr`, `KillSwitch`) |
 | `crates/secrets` | `irori-secrets` | AES-256-GCM credential envelopes keyed in the OS keyring (`keyring-core`) with `0600` atomic fallback |
 | `crates/depot` | `irori-depot` | Parallel chunked HTTP transfer engine with resume checkpoints, delta patching, digest verification, unified archive extraction (`archive.rs`), and offline `test-server` |
 | `crates/epic` | `irori-epic-api` | Epic Games Store protocol client (auth, catalog, chunk manifests, cloud saves, launch parameters) |
@@ -24,10 +25,11 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/recomp` | `irori-recomp-api` | PC recompilations catalog protocol (`pc-catalog.json` parser, competing-port grouping, `recomplauncher.json` schema, asset matcher) |
 | `crates/psn` | `irori-psn-api` | PlayStation Network unofficial API client (NPSSO OAuth exchange, token refresh, played titles, playtime, play counts) |
 | `crates/romm` | `irori-romm-api` | RomM self-hosted ROM manager protocol client (Bearer token auth, paginated platform/ROM sync, resumable downloads, optional TOFU TLS pinning) |
-| `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around vendored `crates/comet` for active GOG sessions |
+| `crates/gog-galaxy` | `irori-gog-galaxy` | Out-of-process `irori --galaxy-service` client/host wrapper isolating vendored `crates/comet` (client default-features off; `host` feature linked only in `irori`) |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
 | `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
+| `crates/extensions` | `irori-extensions` | `#![forbid(unsafe_code)]` unified declarative packs (`manifest_version: 1`, `archive_guard`/`fs_guard`, WCAG contrast), boot-sentinel safe-mode recovery, declarative UI slot validation, and lazy `irori-ext-host` supervisor |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
 | `crates/mods` | `irori-mods` | Per-game mod storage, load order, link/overlay deployment, cross-drive NTFS mirror (`mirror.rs`), FOMOD, Thunderstore/GameBanana/Nexus clients |
 | `crates/reshade` | `irori-reshade` | Bounded PE header/API detection and journaled ReShade, RenoDX, and OptiScaler installation and removal |
@@ -64,7 +66,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
 | `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, and domain components (re-exports `irori-ui-kit`) |
 | `crates/feature-backups-ui` | `irori-backups-ui` | Save-backup panels (`SaveBackupsPanel`, `LudusaviPanel`), saves submenu, and Wine/Proton prefix backup/restore/snapshot dialogs wired through `irori_ui::hooks::BackupsHooks` |
-| `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, sideload and Lutris dialogs |
+| `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, categories, and per-game editing |
+| `crates/feature-import-dialogs` | `irori-import-dialogs` | Sideload/emulator add-game dialog, Lutris script installer, Playnite-style metadata fetcher, online art picker (`ART_PICKER_CONTEXT`), and Heroic launcher-data import |
 | `crates/feature-stats` | `irori-stats` | Optional Activity hub (`StatsView`), playtime analytics, backlog goals, memories, and Year in Review (`YearReviewView`) |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
 | `crates/feature-manage` | `irori-manage` | Stores & Accounts hub (`stores.rs`), connected accounts, sign-in helper flows, third-party Windows launchers, Steam client library, and Xbox offline play |
@@ -81,6 +84,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), window-level controller input routing (`gamepad/`), and in-game layer-shell/popup overlay (`overlay/`) |
 | `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), `store_ports/` wiring, optional `store-*` Cargo features (`store-sideload` always on), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
+| `crates/ext-host` | `irori-ext-host` | Standalone `#![forbid(unsafe_code)]` QuickJS extension worker binary (length-prefixed JSON-RPC 2.0 over stdio, zero GPUI, lazily spawned on demand) |
 | `crates/session` | `irori-session` | Zero-dependency standalone Linux Wayland gaming session launcher (`kwin_wayland`, `sway`, `gamescope`), packaged as an optional Linux subpackage |
 
 ### Excluded Vendored Crates and Fuzz Workspace
@@ -111,6 +115,7 @@ flowchart TD
     subgraph Foundation["1. Foundation and transfer"]
         Secrets["irori-secrets (crates/secrets)"]
         Core["irori-core (crates/core)"]
+        HelperIpc["irori-helper-ipc (crates/helper-ipc)"]
         Depot["irori-depot (crates/depot)"]
     end
 
@@ -135,6 +140,7 @@ flowchart TD
     subgraph Domain["3. Runtime and domain engines"]
         Runtime["irori-runtime (crates/runtime)"]
         Engines["irori-engines (crates/engines)"]
+        Extensions["irori-extensions (crates/extensions)"]
         Scripts["irori-scripts (crates/scripts)"]
         Mods["irori-mods (crates/mods)"]
         Reshade["irori-reshade (crates/reshade)"]
@@ -181,6 +187,7 @@ flowchart TD
         Ui["irori-ui (crates/ui)"]
         FeatBackupsUi["irori-backups-ui (crates/feature-backups-ui)"]
         FeatLib["irori-library (crates/feature-library)"]
+        FeatImportDialogs["irori-import-dialogs (crates/feature-import-dialogs)"]
         FeatStats["irori-stats (crates/feature-stats)"]
         FeatGame["irori-game (crates/feature-game)"]
         FeatManage["irori-manage (crates/feature-manage)"]
@@ -197,10 +204,24 @@ flowchart TD
         FeatController["irori-controller (crates/feature-controller)"]
         AppBin["irori (crates/irori)"]
         SignInBin["irori-sign-in (crates/sign-in)"]
+        ExtHostBin["irori-ext-host (crates/ext-host)"]
         SessionBin["irori-session (crates/session)"]
     end
 
     Core --> Depot
+    HelperIpc --> GogGalaxy
+    HelperIpc --> Extensions
+    HelperIpc --> ExtHostBin
+    GogGalaxy --> AppBin
+    Extensions --> AppBin
+    Ui --> FeatImportDialogs
+    Core --> FeatImportDialogs
+    Services --> FeatImportDialogs
+    Runtime --> FeatImportDialogs
+    Engines --> FeatImportDialogs
+    Extras --> FeatImportDialogs
+    Scripts --> FeatImportDialogs
+    FeatImportDialogs --> AppBin
     Secrets --> GogApi
     Depot --> EpicApi
     Depot --> GogApi

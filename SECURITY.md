@@ -111,7 +111,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 74 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services` and its four `irori-services-*` satellites enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 78 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bigpicture`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its four `irori-services-*` satellites, `irori-helper-ipc`, `irori-extensions`, and `irori-ext-host` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -128,6 +128,8 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/depot` (`crates/depot/src/lib.rs`)
 - `crates/engines` (`crates/engines/src/lib.rs`)
 - `crates/epic` (`crates/epic/src/lib.rs`)
+- `crates/ext-host` (`crates/ext-host/src/main.rs`)
+- `crates/extensions` (`crates/extensions/src/lib.rs`)
 - `crates/extras` (`crates/extras/src/lib.rs`)
 - `crates/feature-backups-ui` (`crates/feature-backups-ui/src/lib.rs`)
 - `crates/feature-controller` (`crates/feature-controller/src/lib.rs`)
@@ -137,6 +139,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/feature-game` (`crates/feature-game/src/lib.rs`)
 - `crates/feature-graphics-tuning` (`crates/feature-graphics-tuning/src/lib.rs`)
 - `crates/feature-hud` (`crates/feature-hud/src/lib.rs`)
+- `crates/feature-import-dialogs` (`crates/feature-import-dialogs/src/lib.rs`)
 - `crates/feature-library` (`crates/feature-library/src/lib.rs`)
 - `crates/feature-manage` (`crates/feature-manage/src/lib.rs`)
 - `crates/feature-mods` (`crates/feature-mods/src/lib.rs`)
@@ -148,6 +151,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/gamejolt` (`crates/gamejolt/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
+- `crates/helper-ipc` (`crates/helper-ipc/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
 - `crates/ludusavi` (`crates/ludusavi/src/lib.rs`)

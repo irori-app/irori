@@ -42,13 +42,14 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 
 Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 
-1. Foundation: `crates/secrets` (`irori-secrets`) and `crates/core` (`irori-core`) have zero workspace
-   deps; `crates/depot` (`irori-depot`) depends only on `irori-core`.
+1. Foundation: `crates/secrets` (`irori-secrets`), `crates/core` (`irori-core`), and
+   `crates/helper-ipc` (`irori-helper-ipc`) have zero workspace deps; `crates/depot` (`irori-depot`)
+   depends only on `irori-core`.
 2. Protocol, archive, and companion crates:
    `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,romm,gog-galaxy,launchers}`
    never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates.
 3. Domain and runtime engines:
-   `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
+   `crates/{runtime,engines,extensions,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
    never depend on `crates/store-*` or UI crates.
 4. Store adapters and backend facade: `crates/store-*` implement `irori_core::Store`;
    `crates/services` (`irori-services`) and its optional extension satellites
@@ -57,8 +58,8 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    `crates/irori/src/stores.rs`.
 5. UI primitives, bridge, features, and binaries: `crates/ui-kit` (`irori-ui-kit`, `gpui-kit` only,
    zero workspace deps), `crates/ui` (`irori-ui`, re-exports `irori-ui-kit`),
-   `crates/feature-{backups-ui,library,stats,game,manage,downloads,onboarding,mods,discover,emulators,wine,settings,hud,graphics-tuning,controller,bigpicture}`, shell `crates/irori` (`irori`), and
-   helper `crates/sign-in` (`irori-sign-in`, zero workspace deps). Feature crates stay strictly
+   `crates/feature-{backups-ui,library,import-dialogs,stats,game,manage,downloads,onboarding,mods,discover,emulators,wine,settings,hud,graphics-tuning,controller,bigpicture}`, shell `crates/irori` (`irori`), and
+   standalone helpers `crates/sign-in` (`irori-sign-in`, zero workspace deps) and `crates/ext-host` (`irori-ext-host`, `irori-helper-ipc` only). Feature crates stay strictly
    independent and have zero `crates/store-*` or protocol deps (enforced at zero by
    `check_architecture.py` via `.github/scripts/feature_store_deps_baseline.json`); store-specific
    UI flows use narrow capability ports in `crates/ui/src/store_ports/` wired in

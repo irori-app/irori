@@ -3,10 +3,10 @@
   "crates/extras": 34127,
   "crates/feature-bigpicture": 61600,
   "crates/feature-game": 35861,
-  "crates/feature-library": 61470,
+  "crates/feature-library": 42854,
   "crates/feature-settings": 53947,
-  "crates/irori": 26288,
+  "crates/irori": 26279,
   "crates/runtime": 28102,
-  "crates/services": 59142,
-  "crates/ui": 47975
+  "crates/services": 59136,
+  "crates/ui": 47873
 }

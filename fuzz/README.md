@@ -12,6 +12,7 @@ This isolated Cargo workspace (excluded from the root workspace in `Cargo.toml`)
 | `rich_text_html` | `irori_ui::rich_text::{prepare_markdown, prepare_html_news}` | Arbitrary store HTML/BBCode/Markdown announcements never panic |
 | `archive_guard` | `irori_core::archive_guard::relative_entry_path` | Arbitrary archive entry paths never panic and never return absolute or `..` segments |
 | `playnite_litedb` | `irori_extras::playnite::litedb::LiteDb::from_bytes` | Corrupted or cyclic LiteDB 4 files never panic or loop infinitely |
+| `helper_ipc` | `irori_helper_ipc::{ndjson::parse_ndjson_frame, content_length_rpc::parse_content_length_frame}` | Malformed or oversized NDJSON and Content-Length JSON-RPC 2.0 frames never panic or allocate unboundedly |
 
 ## Running locally
 

@@ -1,10 +1,13 @@
 //! Backend-free, non-generic GPUI components shared across Irori.
 
 pub mod action_button;
+pub mod capsule_controls;
 pub mod capsule_tabs;
+pub mod dialog_controls;
 pub mod dialog_helpers;
 pub mod drag;
 pub mod empty;
+pub mod ext_slot;
 pub mod form_controls;
 pub mod layout;
 pub mod modal_shell;
@@ -19,6 +22,9 @@ pub use action_button::{
     CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
     tonal_secondary_btn,
 };
+pub use capsule_controls::{
+    capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
+};
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
@@ -26,6 +32,7 @@ pub use dialog_helpers::{
 };
 pub use drag::DraggedItem;
 pub use empty::EmptyState;
+pub use ext_slot::{ExtSlotActionFn, ExtSlotWidget, render_ext_slot_widget, slot_pill_tone};
 pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
     segmented_track, select_row, switch_row, tonal_pill_surface,

@@ -23,6 +23,12 @@ pub(crate) fn maybe_run(args: &[String]) {
             args.iter().skip(1).cloned(),
         ));
     }
+    // Started by GogStore to isolate GOG Galaxy's `comet` daemon in a child
+    // process (`irori_gog_galaxy::host`).
+    #[cfg(feature = "store-gog")]
+    if args.first().map(String::as_str) == Some(irori_gog_galaxy::HELPER_FLAG) {
+        std::process::exit(irori_gog_galaxy::helper_main());
+    }
     // Started by "Restart to update" to put the downloaded update in once
     // the Irori that started it has quit (`irori_services::self_update`).
     if args.first().map(String::as_str) == Some(irori_services::self_update::HELPER_FLAG) {
@@ -30,4 +36,29 @@ pub(crate) fn maybe_run(args: &[String]) {
             args.iter().skip(1).cloned(),
         ));
     }
+}
+
+pub(crate) fn apply_boot_safety(
+    safe_mode: bool,
+    backend: &irori_services::Backend,
+    cx: &mut gpui_kit::App,
+) {
+    let mut prefs = backend.settings.app().ui.clone();
+    let custom_pack = (!prefs.theme_name.trim().is_empty()).then_some(prefs.theme_name.as_str());
+    let state_dir = irori_core::Paths::get().state_dir();
+    match irori_extensions::BootSentinel::check_and_arm(&state_dir, safe_mode, custom_pack, &[]) {
+        Ok(decision) if decision.suppress_addons() => {
+            backend.ext_host.set_suppressed(true);
+            prefs.theme_name.clear();
+            prefs.theme = irori_core::ThemePreference::System;
+            tracing::warn!(
+                ?decision,
+                "safe recovery mode: user packs and extensions suppressed"
+            );
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("boot sentinel check failed: {e:#}"),
+    }
+    irori_ui::theme::apply(&prefs, None, cx);
+    cx.defer(move |_| irori_extensions::BootSentinel::clear_after_first_frame(&state_dir));
 }

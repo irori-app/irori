@@ -5,7 +5,6 @@
 
 mod backdrop;
 mod brand;
-mod capsule_controls;
 mod clip;
 pub mod color_wheel;
 mod cover;
@@ -19,8 +18,8 @@ mod store_logo;
 mod system_logo;
 
 pub use irori_ui_kit::components::{
-    action_button, dialog_helpers, form_controls, layout, modal_shell, pill, section_card,
-    setting_row, status_card,
+    action_button, capsule_controls, dialog_controls, dialog_helpers, ext_slot, form_controls,
+    layout, modal_shell, pill, section_card, setting_row, status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
@@ -33,7 +32,7 @@ pub use backdrop::{
 };
 pub use brand::{BrandMark, BrandWordmark, PROTONDB_SVG, clear_wordmark_cache, protondb_icon};
 pub use capsule_controls::{
-    capsule_input, capsule_select, responsive_page_header, status_banner_card,
+    capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
 };
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
