@@ -25,16 +25,6 @@ pub(crate) fn maybe_run(args: &[String]) {
     }
 }
 
-pub(crate) fn apply_theme(
-    prefs: &irori_core::settings::UiPrefs,
-    window: Option<&mut gpui_kit::Window>,
-    cx: &mut gpui_kit::App,
-) {
-    let suppressed = irori_ui::backend(cx).ext_host.is_suppressed();
-    let eff = irori_extensions::BootSentinel::effective_ui_prefs(suppressed, prefs.clone());
-    irori_ui::theme::apply(&eff, window, cx);
-}
-
 pub(crate) fn apply_boot_safety(
     safe_mode: bool,
     backend: &irori_services::Backend,
@@ -46,14 +36,46 @@ pub(crate) fn apply_boot_safety(
     match irori_extensions::BootSentinel::check_and_arm(&state_dir, safe_mode, pack, &[]) {
         Ok(d) if d.suppress_addons() => {
             backend.ext_host.set_suppressed(true);
-            tracing::warn!(
-                ?d,
-                "safe recovery mode: user packs and extensions suppressed"
-            );
+            tracing::warn!(?d, "safe recovery mode: packs and extensions suppressed");
         }
         Ok(_) => {}
         Err(e) => tracing::warn!("boot sentinel check failed: {e:#}"),
     }
-    apply_theme(&prefs, None, cx);
+    irori_ui::theme::apply(&prefs, None, cx);
     cx.defer(move |_| irori_extensions::BootSentinel::clear_after_first_frame(&state_dir));
 }
+
+pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
+    log_filter_from(default, std::env::var("IRORI_LOG").ok().as_deref())
+}
+
+/// Build the tracing filter while stripping `comet` / `comet::*` directives from
+/// `IRORI_LOG` so nested targets cannot bypass `comet=off` and leak GOG tokens.
+fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvFilter {
+    use tracing_subscriber::EnvFilter;
+    let sanitized = env.map(|raw| {
+        raw.split(',')
+            .map(str::trim)
+            .filter(|part| {
+                let head = part.split_once('=').map_or(*part, |(t, _)| t);
+                let target = head.split_once('[').map_or(head, |(t, _)| t).trim();
+                !part.is_empty() && target != "comet" && !target.starts_with("comet::")
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    });
+    let mut filter = sanitized
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .and_then(|s| EnvFilter::try_new(s).ok())
+        .unwrap_or_else(|| {
+            EnvFilter::new(default).add_directive("zbus::proxy=error".parse().unwrap_or_default())
+        });
+    if let Ok(d) = "comet=off".parse() {
+        filter = filter.add_directive(d);
+    }
+    filter
+}
+
+#[cfg(test)]
+mod tests;
