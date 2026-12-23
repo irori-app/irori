@@ -1084,8 +1084,12 @@ fn pair(prefs: &UiPrefs, cx: &App) -> (Option<Rc<ThemeConfig>>, Option<Rc<ThemeC
         }
         None => (light, dark),
     };
-    // The user's appearance file has the last word.
-    match cx.try_global::<appearance::Override>() {
+    // The user's appearance file has the last word unless safe mode suppresses add-ons.
+    let suppressed = crate::state::try_backend(cx).is_some_and(|b| b.ext_host.is_suppressed());
+    match (!suppressed)
+        .then(|| cx.try_global::<appearance::Override>())
+        .flatten()
+    {
         Some(o) => {
             let over =
                 |theme: Option<Rc<ThemeConfig>>| theme.map(|t| Rc::new(o.appearance.over(&t)));
@@ -1110,6 +1114,18 @@ fn showing_accent<'a>(prefs: &UiPrefs, cx: &'a App) -> Option<&'a DesktopAccent>
 /// Cheap to call often: it does nothing when the result would not change, and
 /// only rescales when just the interface size did.
 pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
+    let suppressed = crate::state::try_backend(cx).is_some_and(|b| b.ext_host.is_suppressed());
+    let safe_prefs;
+    let prefs = if suppressed {
+        safe_prefs = UiPrefs {
+            theme_name: String::new(),
+            theme: ThemePreference::System,
+            ..prefs.clone()
+        };
+        &safe_prefs
+    } else {
+        prefs
+    };
     let high_contrast = high_contrast_theme(cx);
     let is_dark = match prefs.theme {
         // The system's high-contrast theme comes in one mode.
@@ -1152,10 +1168,13 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
             .accent_rgb()
             .filter(|_| high_contrast_theme(cx).is_none()),
         font_family: font_family.clone(),
-        appearance: cx
-            .try_global::<appearance::Override>()
-            .filter(|_| high_contrast_theme(cx).is_none())
-            .map_or(0, |o| o.revision),
+        appearance: if suppressed {
+            0
+        } else {
+            cx.try_global::<appearance::Override>()
+                .filter(|_| high_contrast_theme(cx).is_none())
+                .map_or(0, |o| o.revision)
+        },
     };
     let previous = cx.try_global::<Applied>().cloned();
     if previous.as_ref() == Some(&next) {

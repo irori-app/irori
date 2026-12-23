@@ -171,7 +171,10 @@ impl BigPictureView {
 
         let blocking_overlay = self.overlay.is_some()
             && !matches!(self.overlay, Some(Overlay::Menu { .. }))
-            || self.picker.is_some()
+            || self
+                .tuning
+                .as_ref()
+                .is_some_and(|t| t.picker_ix(cx).is_some())
             || self.look.editor.is_some();
         if blocking_overlay {
             ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));

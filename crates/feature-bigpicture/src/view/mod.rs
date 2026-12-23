@@ -22,8 +22,8 @@ mod commands;
 mod compact;
 mod editor;
 pub(crate) mod file_picker;
-pub(crate) mod glyphs;
 mod home;
+mod host_bridge;
 mod idle;
 mod input;
 mod install_sheet;
@@ -33,24 +33,15 @@ mod library;
 mod log;
 mod look;
 mod manage_sheet;
-pub(crate) mod media_activity;
-mod mod_store;
-mod mod_store_detail;
 mod osk;
 mod overlay;
 mod page;
 mod page_actions;
-pub(crate) mod perf_studio;
-pub(crate) mod picker;
 mod power_menu;
-pub(crate) mod row_helpers;
 mod sound;
 mod spotlight;
 mod system;
-pub(crate) mod system_hub;
-pub(crate) mod tab_rail;
 mod tile;
-mod transfer_sheet;
 mod uninstall_sheet;
 mod wall;
 mod welcome;
@@ -76,11 +67,15 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, InstallPlatform};
 use irori_ui::art::{BIG_PICTURE_IMAGE_BUDGET_BYTES as TILE_BUDGET, LruImageCache, art_store};
+use irori_ui::gamepad::{self, GamepadInput};
 use irori_ui::i18n::t;
 use irori_ui::models;
+pub(crate) use irori_ui_bigpicture::types::{
+    HomeFocus, OptionsTab, Overlay, PerfTab, PickerKind, Tab, clock_text,
+};
+pub(crate) use irori_ui_bigpicture::{glyphs, row_helpers, tab_rail};
 pub(crate) use look::{Colors, Look};
 
-use crate::gamepad::{self, GamepadInput};
 use crate::grid::FocusGrid;
 use crate::layout::wheel::WheelTravel;
 use crate::layout::{HomeLayout, Metrics};
@@ -99,25 +94,6 @@ const IMAGE_CACHE: usize = 64;
 const HERO_IMAGE_CACHE: usize = 4;
 /// Byte budget for crisp hero backdrops (current + previous + 1 warm 3840x1240).
 const HERO_IMAGE_BUDGET_BYTES: usize = 64 * 1024 * 1024;
-
-/// Big Picture's top-level tabs, switched with the shoulder buttons.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Tab {
-    #[default]
-    Home,
-    Library,
-}
-
-impl Tab {
-    pub(crate) const ALL: [Tab; 2] = [Tab::Home, Tab::Library];
-
-    pub(crate) fn label(self) -> SharedString {
-        t(match self {
-            Tab::Home => "bigpicture.tab.home",
-            Tab::Library => "bigpicture.tab.library",
-        })
-    }
-}
 
 /// Active screen inside an open Game Page.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -140,54 +116,6 @@ pub(crate) enum HeroZone {
     NewsCard,
     Related,
     Details,
-}
-
-/// Navigation section in [`PageView::Options`]'s left rail.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum OptionsTab {
-    #[default]
-    Manage,
-    Compatibility,
-    Saves,
-    Controller,
-    Performance,
-    DisplayScaling,
-    FrameGen,
-    PostFx,
-}
-
-impl OptionsTab {
-    pub(crate) const ALL: [Self; 8] = [
-        Self::Manage,
-        Self::Compatibility,
-        Self::Saves,
-        Self::Controller,
-        Self::Performance,
-        Self::DisplayScaling,
-        Self::FrameGen,
-        Self::PostFx,
-    ];
-
-    pub(crate) fn step(self, delta: isize) -> Self {
-        row_helpers::cycle_slice(&Self::ALL, self, delta)
-    }
-
-    pub(crate) fn is_perf(self) -> bool {
-        matches!(
-            self,
-            Self::Performance | Self::DisplayScaling | Self::FrameGen | Self::PostFx
-        )
-    }
-
-    pub(crate) fn perf_tab(self) -> Option<perf_studio::PerfTab> {
-        match self {
-            Self::Performance => Some(perf_studio::PerfTab::Hud),
-            Self::DisplayScaling => Some(perf_studio::PerfTab::Upscaling),
-            Self::FrameGen => Some(perf_studio::PerfTab::FrameGen),
-            Self::PostFx => Some(perf_studio::PerfTab::PostFx),
-            Self::Manage | Self::Compatibility | Self::Saves | Self::Controller => None,
-        }
-    }
 }
 
 /// Focus side inside [`PageView::Options`].
@@ -426,86 +354,6 @@ impl GamePage {
     }
 }
 
-/// What covers the screen above the tabs and pages.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Overlay {
-    Menu {
-        ix: usize,
-    },
-    /// 10-foot Install options sheet (drive, platform, language, DLCs).
-    InstallSheet {
-        ix: usize,
-    },
-    /// 10-foot Manage Game sheet (Play status, Repair, Move, Import, Diagnostics, Mods).
-    ManageGame {
-        id: GameId,
-        ix: usize,
-    },
-    /// Controller-driven 10-foot folder and drive picker.
-    FilePicker,
-    /// 10-foot settings transfer and Wine/Proton prefix backup/restore sheet.
-    TransferSheet,
-    /// Native 10-foot Mod Store & Steam Workshop browser.
-    ModStore,
-    /// Native 10-foot Media & Activity hub (stats, captures, achievements, journal).
-    MediaActivity,
-    /// Large 10-foot Performance Studio modal (HUD, Frame Gen, Post-FX, Upscaling, System).
-    PerfStudio,
-    /// Dedicated 2-column MangoHud customizer modal with pinned live preview.
-    HudCustomizer,
-    /// Centered translucent modal picker (Status, Compatibility tool, Sync, FPS limit,
-    /// Save backup interval, Restore backup list & confirmation).
-    Picker,
-    /// "Uninstall “…”?" with Cancel (0), Uninstall (1), and RemoveArgs options (2..).
-    Uninstall {
-        id: GameId,
-        choice: usize,
-    },
-    /// "Delete the theme “…”?" over the editor, the same way.
-    DeleteTheme {
-        id: String,
-        choice: usize,
-    },
-    /// Steam-style centered Power menu (Sleep, Power off, Restart, Minimize, Exit, Quit, Cancel).
-    PowerMenu {
-        ix: usize,
-    },
-    /// 10-foot Display selector sheet.
-    DisplaySheet,
-    /// 10-foot Wi-Fi sheet with docked masked OSK.
-    WifiSheet,
-    /// 10-foot Bluetooth sheet with paired/nearby devices and battery pills.
-    BluetoothSheet,
-    /// Compose & Send in-game OSK modal.
-    GameOsk,
-    /// "Power off this computer?" and the like, the same way.
-    Power {
-        action: irori_services::PowerAction,
-        choice: usize,
-    },
-    /// Ranked executable picker when a game's executable is missing or
-    /// ambiguous (or when switching manually with a controller).
-    ChooseExecutable {
-        id: GameId,
-        title: String,
-        candidates: Vec<irori_core::ExecutableCandidate>,
-        loading: bool,
-        ix: usize,
-        /// `Some(verbose)` to immediately relaunch once the user picks one.
-        retry_verbose: Option<bool>,
-    },
-}
-
-/// Where Home's focus is for single-strip layouts (`Cinema`, `Spotlight`,
-/// `Carousel`): on the games strip, or on the horizontal shelf/collection bar
-/// above it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum HomeFocus {
-    #[default]
-    Games,
-    ShelfBar,
-}
-
 /// Whether `layout` uses the horizontal shelf/collection rail navigated by
 /// pressing Up from the games strip and Left/Right along the rail.
 pub(super) fn uses_shelf_rail(layout: HomeLayout) -> bool {
@@ -566,21 +414,14 @@ pub struct BigPictureView {
     log: Option<log::LogPanel>,
     log_filter: log::LogFilter,
     pub(crate) overlay: Option<Overlay>,
-    pub(crate) quick_tab: crate::quick_access::QuickTab,
     pub(crate) uninstall_opts: irori_core::RemoveArgs,
     pub(crate) install_sheet: Option<install_sheet::InstallSheetState>,
     pub(crate) file_picker: Option<file_picker::FilePickerState>,
-    pub(crate) transfer_sheet: Option<transfer_sheet::TransferSheetState>,
-    pub(crate) transfer_task: Option<Task<()>>,
-    pub(crate) transfer_scroll: gpui_kit::ScrollHandle,
     pub(crate) manage_scroll: gpui_kit::ScrollHandle,
-    pub(crate) mod_store: Option<mod_store::ModStoreState>,
-    pub(crate) media_activity: Option<media_activity::MediaActivityState>,
-    pub(crate) last_mod_store_game: Option<GameId>,
-    pub(crate) perf_studio: Option<perf_studio::PerfStudioState>,
-    pub(crate) hud_customizer: Option<perf_studio::hud_customizer::HudCustomizerState>,
-    pub(crate) picker: Option<picker::PickerState>,
-    pub(crate) system_hub: system_hub::SystemHubState,
+    pub(crate) quick_access: Option<Box<dyn irori_ui_bigpicture::hooks::QuickAccessController>>,
+    pub(crate) tuning: Option<Box<dyn irori_ui_bigpicture::hooks::BpTuningController>>,
+    pub(crate) store: Option<Box<dyn irori_ui_bigpicture::hooks::BpStoreController>>,
+    pub(super) bridge: Rc<std::cell::RefCell<host_bridge::BpBridge>>,
     applied_zoom: Option<f32>,
     last_viewport_h: f32,
     rows: Vec<Row>,
@@ -621,7 +462,6 @@ pub struct BigPictureView {
     hero_gen: u64,
     hero_task: Option<Task<()>>,
     _clock_task: Task<()>,
-    _resume_task: Task<()>,
     /// The idle screen and its timer.
     idle: idle::Idle,
     /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
@@ -638,7 +478,7 @@ pub struct BigPictureView {
     adding_roms: bool,
     /// Linux `EVIOCGRAB` lease held while Big Picture is focused over a running
     /// game, coordinated through `InGameInputRouter`.
-    pub(crate) bg_grab: Option<crate::gamepad::InputLease>,
+    pub(crate) bg_grab: Option<irori_ui::gamepad::InputLease>,
     /// True after a next-launch enhancer (LSFG/AFMF/vkBasalt) was changed while
     /// a game is running, surfacing 1-click Save & Restart in Quick Access.
     pub(crate) enhancer_restart_needed: bool,
@@ -665,12 +505,6 @@ pub struct BigPictureView {
 type ShowKey = (u64, usize, usize);
 
 use sound::{NavKey, NavSnap, PageNavKey, resolve_nav_cue};
-
-/// The current time in the interface language's usual clock format.
-pub(crate) fn clock_text() -> SharedString {
-    let now = chrono::Local::now();
-    crate::text::clock(now.hour(), now.minute())
-}
 
 impl BigPictureView {
     /// Build the view, enter fullscreen (remembering the previous state)
@@ -812,6 +646,12 @@ impl BigPictureView {
         let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| this.cleanup_on_release(window_handle, cx))
             .detach();
+        let host_bridge::MountedSatellites {
+            quick_access,
+            tuning,
+            store,
+            bridge,
+        } = Self::mount_satellites(window, cx);
         let mut this = Self {
             focus,
             look,
@@ -821,24 +661,17 @@ impl BigPictureView {
             log: None,
             log_filter,
             overlay: None,
-            quick_tab: crate::quick_access::QuickTab::Menu,
             uninstall_opts: irori_core::RemoveArgs {
                 delete_files: true,
                 ..Default::default()
             },
             install_sheet: None,
             file_picker: None,
-            transfer_sheet: None,
-            transfer_task: None,
-            transfer_scroll: gpui_kit::ScrollHandle::new(),
             manage_scroll: gpui_kit::ScrollHandle::new(),
-            mod_store: None,
-            media_activity: None,
-            last_mod_store_game: None,
-            perf_studio: None,
-            hud_customizer: None,
-            picker: None,
-            system_hub: system_hub::SystemHubState::default(),
+            quick_access,
+            tuning,
+            store,
+            bridge,
             applied_zoom: Some(initial_zoom),
             last_viewport_h: initial_h,
             rows: Vec::new(),
@@ -886,7 +719,6 @@ impl BigPictureView {
             hero_gen: 0,
             hero_task: None,
             _clock_task: clock_task,
-            _resume_task: Self::spawn_resume_task(cx),
             idle: idle::Idle::new(),
             intro: None,
             launch_splash: None,
@@ -967,19 +799,9 @@ impl BigPictureView {
         }
     }
 
-    fn close_all_modals(&mut self) {
-        self.overlay = None;
-        self.picker = None;
-        self.hud_customizer = None;
-        self.perf_studio = None;
+    fn close_all_modals(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_transient_overlays(cx);
         self.install_sheet = None;
-        self.file_picker = None;
-        self.transfer_sheet = None;
-        self.transfer_task = None;
-        self.mod_store = None;
-        self.media_activity = None;
-        self.system_hub.clear_wifi_prompt();
-        self.system_hub.confirm_close_window = None;
     }
 
     fn focus_game_in_rows(&mut self, id: &GameId) -> bool {
@@ -1010,7 +832,7 @@ impl BigPictureView {
 
     pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
         self.page = None;
-        self.close_all_modals();
+        self.close_all_modals(cx);
         self.tab = Tab::Home;
         self.home_focus = HomeFocus::Games;
         self.refresh(cx);
@@ -1357,7 +1179,10 @@ impl BigPictureView {
             window.is_window_active() && !irori_ui::backend(cx).running_games().is_empty();
         if should_grab {
             if self.bg_grab.is_none() {
-                self.bg_grab = crate::gamepad::start_grab(cx);
+                self.bg_grab = irori_ui_bigpicture::hooks::bp_hooks(cx)
+                    .start_grab
+                    .as_ref()
+                    .and_then(|f| f(cx));
             }
         } else if self.bg_grab.is_some() {
             self.bg_grab = None;
@@ -1376,7 +1201,7 @@ impl BigPictureView {
         let Some(id) = irori_ui::backend(cx).running_games().into_iter().next() else {
             return;
         };
-        self.close_all_modals();
+        self.close_all_modals(cx);
         self.bg_grab = None;
         self.resume_running_game(id, window, cx);
         cx.notify();
@@ -1401,9 +1226,9 @@ impl Focusable for BigPictureView {
 
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if crate::overlay::take_pending_ingame_return(cx) {
+        if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
             self.apply_pending_ingame_return(window, cx);
-        } else if crate::overlay::take_pending_compose_osk(cx) {
+        } else if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {
             self.intro = None;
             if self.overlay == Some(Overlay::GameOsk) {
                 self.overlay = None;
@@ -1415,11 +1240,7 @@ impl Render for BigPictureView {
         self.sync_zoom(window, cx);
         self.sync_background_grab(window, cx);
         self.sync_ambient(window, cx);
-        if let Some((msg, is_err)) = self
-            .perf_studio
-            .as_mut()
-            .and_then(|st| st.pending_toast.take())
-        {
+        if let Some((msg, is_err)) = self.tuning.as_ref().and_then(|t| t.take_pending_toast(cx)) {
             use gpui_kit::component::WindowExt as _;
             use gpui_kit::component::notification::Notification;
             let toast = if is_err {
@@ -1521,10 +1342,12 @@ impl Render for BigPictureView {
             .child(
                 root_div
                     .capture_key_down(|event, _, _| {
-                        if !gamepad::is_synthesizing()
+                        if !irori_ui_bigpicture::gamepad_ext::is_synthesizing()
                             && !event.keystroke.key.eq_ignore_ascii_case("f24")
                         {
-                            gamepad::set_last_input_source(gamepad::InputSource::Keyboard);
+                            irori_ui_bigpicture::gamepad_ext::set_last_input_source(
+                                gamepad::InputSource::Keyboard,
+                            );
                         }
                     })
                     .on_scroll_wheel(

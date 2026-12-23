@@ -15,12 +15,12 @@ use irori_ui::i18n::{t, t_args};
 use super::super::HltbSummary;
 use super::super::preview::{AchIconStyle, ach_icon_box, card_box, trunc};
 use super::overview_screenshots;
-use crate::gamepad::GamepadInput;
 use crate::text;
 use crate::view::glyphs::{active_kind, glyph};
 use crate::view::row_helpers::{bp_dot, bp_h_box, bp_muted_xs, bp_subtext};
 use crate::view::tab_rail::{bp_icon_cap, bp_neutral_pill, bp_progress_bar};
 use crate::view::{BigPictureView, Colors};
+use irori_ui::gamepad::GamepadInput;
 
 fn fmt_hours(hours: f32) -> String {
     if hours >= 10.0 || (hours - hours.round()).abs() < 0.05 {

@@ -68,7 +68,7 @@ pub fn hooks() -> Hooks {
             open: Arc::new(irori_manage::open_steam_library_dialog),
             dismiss: Arc::new(irori_manage::dismiss_steam_client_library_hint),
         }),
-        show_unlocks: Some(Arc::new(irori_bigpicture::overlay::show_unlocks)),
+        show_unlocks: Some(Arc::new(irori_bp_overlay::overlay::show_unlocks)),
         uninstall: viewer_guard(irori_game::open_uninstall_dialog),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_onboarding::found_sources_view)),
@@ -81,6 +81,7 @@ pub fn hooks() -> Hooks {
         install: Some(Arc::new(crate::shell::install_game)),
         open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
         prepare_game: viewer_guard(|id, w, cx| irori_game::ops::prepare_game(&id, w, cx).detach()),
+        #[cfg(feature = "feature-mods")]
         open_mod_store: Some(Arc::new(|id, _, cx| {
             irori_manage::request_mod_store(Some(id), cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);

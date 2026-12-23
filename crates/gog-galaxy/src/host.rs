@@ -14,7 +14,7 @@ use comet::api::gog::overlay::OverlayPeerMessage;
 use comet::api::notification_pusher::{NotificationPusherClient, PusherEvent};
 use comet::api::structs::{Token, UserInfo};
 use comet::constants;
-use irori_helper_ipc::ndjson::{read_ndjson, write_ndjson};
+use irori_helper_ipc::ndjson::{read_ndjson, read_ndjson_into, write_ndjson};
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, broadcast, watch};
@@ -132,9 +132,10 @@ where
 
     write_ndjson(&mut writer, &HostEvent::Ready { port: bound_port }).await?;
 
+    let mut cmd_buf = Vec::new();
     loop {
         tokio::select! {
-            cmd = read_ndjson::<_, HostCommand>(&mut reader, MAX_LINE_BYTES) => {
+            cmd = read_ndjson_into::<_, HostCommand>(&mut reader, &mut cmd_buf, MAX_LINE_BYTES) => {
                 match cmd {
                     Ok(Some(HostCommand::AllowClient { client_id })) => {
                         allowed_clients.lock().await.insert(client_id);
@@ -304,13 +305,62 @@ fn spawn_accept_loop(ctx: AcceptContext) {
     });
 }
 
+/// Strip any `comet` or `comet::*` directive from a user-supplied `IRORI_LOG`
+/// filter string so a more-specific target (like `comet::api::gog::users=trace`)
+/// can never override `comet=off` by longest-prefix precedence.
+fn strip_comet_directives(raw: &str) -> String {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|part| {
+            if part.is_empty() {
+                return false;
+            }
+            let target = part
+                .split_once('=')
+                .map_or(*part, |(t, _)| t)
+                .split_once('[')
+                .map_or_else(
+                    || part.split_once('=').map_or(*part, |(t, _)| t),
+                    |(t, _)| t,
+                )
+                .trim();
+            target != "comet" && !target.starts_with("comet::")
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Build the `tracing` filter for `--galaxy-service`: honors `IRORI_LOG`
+/// (defaulting to `info`) and always disables `comet` and all `comet::*` log
+/// targets because `comet` logs reqwest errors with full token-refresh URLs
+/// containing the GOG `refresh_token` and `client_secret`.
+fn helper_log_filter_from(env: Option<&str>) -> tracing_subscriber::EnvFilter {
+    let sanitized = env.map(strip_comet_directives);
+    let mut filter = sanitized
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .and_then(|s| tracing_subscriber::EnvFilter::try_new(s).ok())
+        .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("info"));
+    if let Ok(directive) = "comet=off".parse() {
+        filter = filter.add_directive(directive);
+    }
+    filter
+}
+
+fn helper_log_filter() -> tracing_subscriber::EnvFilter {
+    let env = std::env::var("IRORI_LOG").ok();
+    helper_log_filter_from(env.as_deref())
+}
+
 /// Entrypoint invoked by `irori --galaxy-service`.
 ///
 /// Logs strictly to `stderr` so `stdout` carries only NDJSON protocol frames,
-/// and ends with `rt.shutdown_background()` so blocking `stdin` reads or stray
-/// comet tasks can never stall exit.
+/// keeps `comet=off` so GOG refresh tokens can never appear in logs, and ends
+/// with `rt.shutdown_background()` so blocking `stdin` reads or stray comet
+/// tasks can never stall exit.
 pub fn helper_main() -> i32 {
     if tracing_subscriber::fmt()
+        .with_env_filter(helper_log_filter())
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .try_init()
@@ -431,5 +481,45 @@ mod tests {
             .expect("host must exit promptly on stdin EOF")
             .unwrap()
             .unwrap();
+    }
+
+    #[test]
+    fn helper_log_filter_always_disables_comet_target() {
+        use tracing_subscriber::Layer as _;
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        // Even when IRORI_LOG explicitly enables trace logging for comet or
+        // a nested comet submodule, `comet=off` must win so refresh-token URLs
+        // can never reach stderr.
+        let filter = helper_log_filter_from(Some("debug,comet=trace,comet::api::gog::users=trace"));
+        let directive_str = filter.to_string();
+        assert!(
+            directive_str.contains("comet=off"),
+            "filter must force comet=off, got: {directive_str}"
+        );
+        let default_filter = helper_log_filter_from(None);
+        assert!(
+            default_filter.to_string().contains("comet=off"),
+            "default filter must force comet=off, got: {default_filter}"
+        );
+
+        let subscriber = tracing_subscriber::registry().with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::sink)
+                .with_filter(filter),
+        );
+        let _guard = tracing::subscriber::set_default(subscriber);
+        assert!(
+            !tracing::enabled!(target: "comet::api::gog::users", tracing::Level::ERROR),
+            "comet ERROR events must be suppressed even with nested IRORI_LOG target"
+        );
+        assert!(
+            !tracing::enabled!(target: "comet::api::gog::users", tracing::Level::TRACE),
+            "comet TRACE events must be suppressed even with nested IRORI_LOG target"
+        );
+        assert!(
+            tracing::enabled!(target: "irori_gog_galaxy::host", tracing::Level::INFO),
+            "host INFO events remain enabled"
+        );
     }
 }

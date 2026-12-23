@@ -191,7 +191,7 @@ impl BigPictureView {
 
     /// Give the keyboard (or controller OSK) to the log's filter field.
     pub(super) fn open_log_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.last_input_source == crate::gamepad::InputSource::Controller {
+        if self.last_input_source == irori_ui::gamepad::InputSource::Controller {
             self.log_filter.editing = false;
             self.log_filter.osk = Some(crate::osk::OskState::default());
         } else {

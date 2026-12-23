@@ -1,0 +1,44 @@
+//! Big Picture in-game overlay, global hotkeys, controller input router, hold
+//! hint, and 5-tab Quick Access drawer (`irori-bp-overlay`).
+//!
+//! Isolates the OS FFI overlay hotkeys (`RegisterHotKey`, Carbon global
+//! hotkeys) and Win32 foreground/fullscreen queries (`SHQueryUserNotificationState`,
+//! `AllowSetForegroundWindow`) out of `irori-bigpicture` core.
+
+pub mod gamepad;
+pub mod overlay;
+pub mod quick_access;
+
+use gpui_kit::App;
+
+/// Register translations, controller routing, in-game overlay hotkeys, and the
+/// Quick Access drawer hook factory with `irori-ui-bigpicture`.
+pub fn init(cx: &mut App) {
+    irori_ui_bigpicture::register_catalogs();
+    gamepad::install(cx);
+    overlay::install(cx);
+    quick_access::install_hooks(cx);
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::sync::{Arc, Once};
+
+    use irori_core::{DynStore, Paths};
+    use irori_services::Backend;
+
+    pub(crate) fn start_backend() -> Backend {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            let root =
+                std::env::temp_dir().join(format!("irori-bp-overlay-test-{}", std::process::id()));
+            Paths::init(Paths::under(&root));
+        });
+        Backend::start_for_tests(|_, _| Vec::<DynStore>::new())
+            .unwrap_or_else(|e| panic!("backend starts: {e:#}"))
+    }
+
+    pub(crate) fn _keep_arc_used() -> Arc<()> {
+        Arc::new(())
+    }
+}

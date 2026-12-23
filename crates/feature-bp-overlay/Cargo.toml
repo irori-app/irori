@@ -1,0 +1,46 @@
+[package]
+name = "irori-bp-overlay"
+description = "Big Picture in-game overlay, global hotkeys, controller input router, hold hint, and Quick Access drawer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-services.workspace = true
+irori-services-media-tuning.workspace = true
+irori-ui.workspace = true
+irori-ui-bigpicture.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# The in-game overlay's keyboard shortcut (RegisterHotKey), its check for a
+# game in exclusive fullscreen, and taking/giving back the foreground; already
+# in the lockfile.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# The overlay's window handle (HWND), at the version GPUI uses.
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+tempfile = "3"
+# `gpui-kit/test-support` must not be enabled (it pulls the optional GPUI Fast
+# crates into resolution). GPUI's own test support exposes `TestAppContext` and
+# `#[gpui_kit::test]` through `gpui_kit::*` by feature unification.
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+
+[lints]
+workspace = true

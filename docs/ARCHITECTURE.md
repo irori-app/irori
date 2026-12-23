@@ -64,7 +64,8 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/services-discover` | `irori-services-discover` | `#![forbid(unsafe_code)]` optional (`services-discover`, default-on) `DiscoverServiceExt` satellite: ITAD wishlist/deal alerts, Steam news, and upcoming release feeds |
 | `crates/services-media-tuning` | `irori-services-media-tuning` | `#![forbid(unsafe_code)]` optional (`services-media-tuning`, default-on) `MediaTuningServiceExt` satellite: OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, RTSS HUD/limiter, Sunshine/Apollo sync, and replay capture |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
-| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, and domain components (re-exports `irori-ui-kit`) |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (Windows `PlaySoundW` FFI), and domain components (re-exports `irori-ui-kit`) |
+| `crates/ui-bigpicture` | `irori-ui-bigpicture` | `#![forbid(unsafe_code)]` Layer 5b Big Picture shared UI foundation: themes (`theme/`), responsive layout (`layout/`), headless model (`model.rs`), navigation sounds (`nav_sound.rs`), OSK, glyphs, row helpers, tab rail, `hooks` (`BpHost`, `BpOverlayHandle`, `BpTuningHandle`, `BpStoreHandle`), and shared types (`types.rs`) |
 | `crates/feature-backups-ui` | `irori-backups-ui` | Save-backup panels (`SaveBackupsPanel`, `LudusaviPanel`), saves submenu, and Wine/Proton prefix backup/restore/snapshot dialogs wired through `irori_ui::hooks::BackupsHooks` |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, categories, and per-game editing |
 | `crates/feature-import-dialogs` | `irori-import-dialogs` | Sideload/emulator add-game dialog, Lutris script installer, Playnite-style metadata fetcher, online art picker (`ART_PICKER_CONTEXT`), and Heroic launcher-data import |
@@ -81,7 +82,10 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-hud` | `irori-hud` | Optional (`feature-hud`, default-on): Split Studio Performance HUD panel (`hud/panel.rs`) for MangoHud, Metal HUD, and RTSS |
 | `crates/feature-graphics-tuning` | `irori-graphics-tuning` | Optional (`feature-graphics-tuning`, default-on): per-game OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels |
 | `crates/feature-controller` | `irori-controller` | Optional (`feature-controller`, default-on): Controller Hub (`controller_map.rs`, `controllers.rs`), live calibration tester, and Instant Replay settings (`replay.rs`) |
-| `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), window-level controller input routing (`gamepad/`), and in-game layer-shell/popup overlay (`overlay/`) |
+| `crates/feature-bp-overlay` | `irori-bp-overlay` | Mandatory Big Picture overlay satellite: window-level controller input routing (`gamepad/`), in-game layer-shell/popup overlay (`overlay/`, owns overlay OS FFI `unsafe` blocks), and Quick Access sidebar (`quick_access/`) |
+| `crates/feature-bp-tuning` | `irori-bp-tuning` | `#![forbid(unsafe_code)]` optional (`feature-bp-tuning`, default-on) Big Picture tuning satellite: Performance Studio (`perf_studio/`), System Hub (`system_hub/`), and modal picker (`picker/`) |
+| `crates/feature-bp-store` | `irori-bp-store` | `#![forbid(unsafe_code)]` optional (`feature-bp-store`, default-on; optional `feature-mods`) Big Picture content satellite: Mod Store (`mod_store/`, `mod_store_detail.rs`), Media & Activity (`media_activity/`), and Transfer sheet (`transfer_sheet/`) |
+| `crates/feature-bigpicture` | `irori-bigpicture` | `#![forbid(unsafe_code)]` 10-foot Big Picture shell core (`view/`, intro, home shelves, game page, power menu, and re-entrancy-safe `BpBridge` coordinating mounted satellites) |
 | `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), `store_ports/` wiring, optional `store-*` Cargo features (`store-sideload` always on), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
 | `crates/ext-host` | `irori-ext-host` | Standalone `#![forbid(unsafe_code)]` QuickJS extension worker binary (length-prefixed JSON-RPC 2.0 over stdio, zero GPUI, lazily spawned on demand) |
@@ -185,6 +189,7 @@ flowchart TD
     subgraph UiAndBinaries["5. Shared UI, feature crates, and binaries"]
         UiKit["irori-ui-kit (crates/ui-kit)"]
         Ui["irori-ui (crates/ui)"]
+        UiBp["irori-ui-bigpicture (crates/ui-bigpicture)"]
         FeatBackupsUi["irori-backups-ui (crates/feature-backups-ui)"]
         FeatLib["irori-library (crates/feature-library)"]
         FeatImportDialogs["irori-import-dialogs (crates/feature-import-dialogs)"]
@@ -197,6 +202,9 @@ flowchart TD
         FeatDiscover["irori-discover (crates/feature-discover)"]
         FeatEmulators["irori-emulators (crates/feature-emulators)"]
         FeatWine["irori-wine (crates/feature-wine)"]
+        FeatBpOverlay["irori-bp-overlay (crates/feature-bp-overlay)"]
+        FeatBpTuning["irori-bp-tuning (crates/feature-bp-tuning)"]
+        FeatBpStore["irori-bp-store (crates/feature-bp-store)"]
         FeatBp["irori-bigpicture (crates/feature-bigpicture)"]
         FeatSettings["irori-settings (crates/feature-settings)"]
         FeatHud["irori-hud (crates/feature-hud)"]
@@ -268,12 +276,36 @@ flowchart TD
     Services --> SvcDiscover
     Services --> SvcMediaTuning
     UiKit --> Ui
+    Ui --> UiBp
     Services --> Ui
+    Services --> UiBp
     Core --> Ui
+    Core --> UiBp
     Runtime --> Ui
     Engines --> Ui
+    Engines --> UiBp
     Extras --> Ui
     Gamepad --> Ui
+    Reshade --> UiBp
+
+    UiBp --> FeatBpOverlay
+    UiBp --> FeatBpTuning
+    UiBp --> FeatBpStore
+    UiBp --> FeatBp
+    Ui -- "models + focus_zones + hooks" --> FeatBpOverlay
+    Ui -- "models + focus_zones + hooks" --> FeatBpTuning
+    Ui -- "models + focus_zones + hooks" --> FeatBpStore
+    Core --> FeatBpOverlay
+    Core --> FeatBpTuning
+    Core --> FeatBpStore
+    Services --> FeatBpOverlay
+    Services --> FeatBpTuning
+    Services --> FeatBpStore
+    SvcMediaTuning --> FeatBpOverlay
+    SvcMediaTuning --> FeatBpTuning
+    SvcMods --> FeatBpStore
+    SvcMods --> FeatBp
+    SvcBackups --> FeatBpStore
 
     Ui -- "models + focus_zones + hooks" --> FeatBackupsUi
     Core --> FeatBackupsUi
@@ -286,12 +318,10 @@ flowchart TD
     SvcDiscover --> FeatBp
     SvcDiscover --> FeatDiscover
     SvcDiscover --> FeatGame
-    SvcMediaTuning --> FeatBp
     SvcMediaTuning --> FeatController
     SvcMediaTuning --> FeatGfxTuning
     SvcMediaTuning --> FeatHud
     SvcMediaTuning --> FeatSettings
-    SvcMods --> FeatBp
     SvcMods --> FeatMods
     SvcMods --> FeatGame
     SvcMods --> FeatGfxTuning
@@ -375,6 +405,9 @@ flowchart TD
     FeatDiscover --> AppBin
     FeatEmulators --> AppBin
     FeatWine --> AppBin
+    FeatBpOverlay --> AppBin
+    FeatBpTuning --> AppBin
+    FeatBpStore --> AppBin
     FeatBp --> AppBin
     FeatSettings --> AppBin
     FeatHud --> AppBin

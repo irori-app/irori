@@ -62,7 +62,7 @@ Defined in `crates/irori/src/actions.rs` (on macOS `Ctrl` maps to `Cmd` via `pri
 | Zoom in / out / reset | `ctrl-=`, `ctrl--`, `ctrl-0` | `cmd-=`, `cmd--`, `cmd-0` |
 | Quit | `ctrl-q` | `cmd-q` |
 
-Gamepad and keyboard focus zones are coordinated through `crates/ui-kit/src/focus_zones.rs` (re-exported as `irori_ui::focus_zones`; `ZoneSlot::{Sidebar,SubNav,Content}`, `PrevTab`/`NextTab` on `LB`/`RB`). Never bind `F24` (`crates/feature-bigpicture/src/gamepad/pointer.rs`).
+Gamepad and keyboard focus zones are coordinated through `crates/ui-kit/src/focus_zones.rs` (re-exported as `irori_ui::focus_zones`; `ZoneSlot::{Sidebar,SubNav,Content}`, `PrevTab`/`NextTab` on `LB`/`RB`). Never bind `F24` (`crates/feature-bp-overlay/src/gamepad/pointer.rs`).
 
 ## Localization Catalogs
 

@@ -76,6 +76,15 @@ pub fn slot_pill_tone(tone: Option<&str>) -> PillTone {
     }
 }
 
+/// Normalize a progress ratio into `[0.0, 1.0]`, clamping non-finite values to `0.0`.
+pub fn normalized_progress(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// Render a validated declarative [`ExtSlotWidget`] tree into native GPUI elements.
 pub fn render_ext_slot_widget(
     ext_id: &str,
@@ -83,16 +92,24 @@ pub fn render_ext_slot_widget(
     on_action: Option<ExtSlotActionFn>,
     cx: &App,
 ) -> AnyElement {
-    render_node(ext_id, widget, 0, &on_action, cx)
+    let mut next_id = 0usize;
+    render_node(ext_id, widget, &mut next_id, &on_action, cx)
+}
+
+fn next_node_id(counter: &mut usize) -> usize {
+    let id = *counter;
+    *counter = counter.wrapping_add(1);
+    id
 }
 
 fn render_node(
     ext_id: &str,
     widget: &ExtSlotWidget,
-    index: usize,
+    counter: &mut usize,
     on_action: &Option<ExtSlotActionFn>,
     cx: &App,
 ) -> AnyElement {
+    let index = next_node_id(counter);
     let theme = cx.theme();
     match widget {
         ExtSlotWidget::Badge { label, tone } => {
@@ -120,7 +137,7 @@ fn render_node(
             )
             .into_any_element(),
         ExtSlotWidget::Progress { label, value } => {
-            let pct = value.clamp(0.0, 1.0);
+            let pct = normalized_progress(*value);
             let mut col = v_flex().w_full().gap(px(4.));
             if let Some(l) = label {
                 col = col.child(muted_xs(l.clone(), cx));
@@ -181,30 +198,29 @@ fn render_node(
             }
             let rows = children
                 .iter()
-                .enumerate()
-                .map(|(i, child)| render_node(ext_id, child, index * 31 + i + 1, on_action, cx))
+                .map(|child| render_node(ext_id, child, counter, on_action, cx))
                 .collect();
             card.rows(rows).into_any_element()
         }
-        ExtSlotWidget::Row { children } => {
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(8.))
-                .children(children.iter().enumerate().map(|(i, child)| {
-                    render_node(ext_id, child, index * 31 + i + 1, on_action, cx)
-                }))
-                .into_any_element()
-        }
-        ExtSlotWidget::Column { children } => {
-            v_flex()
-                .w_full()
-                .gap(px(6.))
-                .children(children.iter().enumerate().map(|(i, child)| {
-                    render_node(ext_id, child, index * 31 + i + 1, on_action, cx)
-                }))
-                .into_any_element()
-        }
+        ExtSlotWidget::Row { children } => h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .children(
+                children
+                    .iter()
+                    .map(|child| render_node(ext_id, child, counter, on_action, cx)),
+            )
+            .into_any_element(),
+        ExtSlotWidget::Column { children } => v_flex()
+            .w_full()
+            .gap(px(6.))
+            .children(
+                children
+                    .iter()
+                    .map(|child| render_node(ext_id, child, counter, on_action, cx)),
+            )
+            .into_any_element(),
     }
 }
 
@@ -218,5 +234,26 @@ mod tests {
         assert_eq!(slot_pill_tone(Some("success")), PillTone::Success);
         assert_eq!(slot_pill_tone(Some("danger")), PillTone::Danger);
         assert_eq!(slot_pill_tone(None), PillTone::Neutral);
+    }
+
+    #[test]
+    fn normalized_progress_guards_non_finite_and_out_of_bounds_values() {
+        assert_eq!(normalized_progress(f32::NAN), 0.0);
+        assert_eq!(normalized_progress(f32::INFINITY), 0.0);
+        assert_eq!(normalized_progress(f32::NEG_INFINITY), 0.0);
+        assert_eq!(normalized_progress(-0.25), 0.0);
+        assert_eq!(normalized_progress(1.75), 1.0);
+        assert_eq!(normalized_progress(0.4), 0.4);
+    }
+
+    #[test]
+    fn node_ids_are_monotonic_and_overflow_safe() {
+        let mut counter = 0usize;
+        let ids: Vec<usize> = (0..128).map(|_| next_node_id(&mut counter)).collect();
+        let unique: std::collections::HashSet<usize> = ids.iter().copied().collect();
+        assert_eq!(unique.len(), 128);
+        let mut near_max = usize::MAX;
+        assert_eq!(next_node_id(&mut near_max), usize::MAX);
+        assert_eq!(next_node_id(&mut near_max), 0);
     }
 }

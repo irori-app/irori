@@ -1,10 +1,6 @@
 //! Curated Appearance editor draft logic: `Layout`, `Colour scheme`, `Accent`,
 //! `Background`, `Home shelves` (5 primary shelves), and `Reset to defaults`.
 
-use gpui_kit::SharedString;
-use gpui_kit::assets::IconName;
-use irori_ui::i18n::t;
-
 use crate::theme::{Background, Rgb, ShelfKind, Theme};
 
 /// Default dark background used when synthesizing a gradient for a scheme whose
@@ -62,51 +58,7 @@ pub(in crate::view) fn apply_appearance_overrides(
     base
 }
 
-/// A row in the Appearance editor sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EditorRow {
-    Layout,
-    Theme,
-    Accent,
-    Backdrop,
-    HomeShelves,
-    Reset,
-    Delete,
-}
-
-impl EditorRow {
-    pub(super) fn id(self) -> SharedString {
-        match self {
-            EditorRow::HomeShelves => "bp-editor-home-shelves".into(),
-            other => format!("bp-editor-{other:?}").to_lowercase().into(),
-        }
-    }
-
-    pub(in crate::view) fn label(self) -> SharedString {
-        t(match self {
-            EditorRow::Layout => "bigpicture.editor.layout",
-            EditorRow::Theme => "bigpicture.editor.colour_scheme",
-            EditorRow::Accent => "bigpicture.editor.accent",
-            EditorRow::Backdrop => "bigpicture.editor.backdrop",
-            EditorRow::HomeShelves => "bigpicture.editor.home_shelves",
-            EditorRow::Reset => "bigpicture.editor.reset_defaults",
-            EditorRow::Delete => "bigpicture.editor.delete",
-        })
-    }
-
-    /// Whether activating this row opens the centered selector picker modal.
-    pub(super) fn is_picker(self) -> bool {
-        !matches!(self, EditorRow::Reset | EditorRow::Delete)
-    }
-
-    pub(super) fn icon(self) -> Option<IconName> {
-        match self {
-            EditorRow::Reset => Some(IconName::RotateCcw),
-            EditorRow::Delete => Some(IconName::Trash),
-            _ => None,
-        }
-    }
-}
+pub(crate) use irori_ui_bigpicture::types::EditorRow;
 
 /// Apply one of the curated backdrop kinds (`"art"`, `"gradient"`, `"solid"`).
 pub(super) fn set_draft_backdrop(theme: &mut Theme, kind: &str) {

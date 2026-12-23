@@ -19,12 +19,14 @@ use irori_ui::i18n::{t, t_args};
 
 use super::{
     AchFocus, BigPictureView, Colors, HeroZone, HomeFocus, LibraryFocus, NewsFocus, OptionsFocus,
-    OptionsTab, Overlay, PageView, Tab, perf_studio, welcome,
+    OptionsTab, Overlay, PageView, PerfTab, PickerKind, Tab, welcome,
 };
-use crate::gamepad::GamepadInput;
 use crate::grid::FocusGrid;
 use crate::model::MenuItem;
-use crate::overlay::model::next_output;
+use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::overlay_state::next_output;
+use irori_ui_bigpicture::quick_types::QuickTab;
+use irori_ui_bigpicture::types::QuickChoiceRow;
 
 /// Page focus snapshot inside [`NavKey`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +50,7 @@ pub(super) struct PageNavKey {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct NavKey {
     pub(super) tab: Tab,
-    pub(super) quick_tab: crate::quick_access::QuickTab,
+    pub(super) quick_tab: QuickTab,
     pub(super) page: Option<PageNavKey>,
     pub(super) flags: (bool, bool, bool),
     pub(super) overlay: Option<Overlay>,
@@ -69,7 +71,7 @@ pub(super) struct NavSnap {
     pub(super) osk_or_search: bool,
     pub(super) has_overlay: bool,
     pub(super) overlay_is_modal: bool,
-    pub(super) perf_tab: Option<perf_studio::PerfTab>,
+    pub(super) perf_tab: Option<PerfTab>,
 }
 
 /// Choose the tactile sound for a gamepad/keyboard input by comparing state
@@ -192,8 +194,8 @@ impl BigPictureView {
     pub(crate) fn open_audio_output_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.outputs, Outputs::Ready(list) if list.len() > 1) {
             self.open_picker(
-                super::picker::PickerKind::QuickChoice {
-                    row: super::picker::QuickChoiceRow::AudioOutput,
+                PickerKind::QuickChoice {
+                    row: QuickChoiceRow::AudioOutput,
                 },
                 cx,
             );
@@ -346,7 +348,7 @@ mod tests {
     fn switches_where_the_overlay_does() {
         assert_eq!(
             SWITCHES_OUTPUT,
-            crate::overlay::support::Support::current().available,
+            irori_core::overlay_support::Support::current().available,
             "Big Picture offers the overlay's output switching on the same systems"
         );
     }

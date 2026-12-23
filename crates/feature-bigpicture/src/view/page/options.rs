@@ -7,13 +7,11 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::{GameId, GameInfo, Runner};
+use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
+use irori_ui_bigpicture::types::{PerfConflict, PerfRow, PerfTab, PickerKind, SteamSyncStatus};
 
-use crate::gamepad::GamepadInput;
 use crate::model::GameState;
-use crate::view::perf_studio::steam_sync::SteamSyncStatus;
-use crate::view::perf_studio::{PerfConflict, PerfRow, PerfScope, PerfTab};
-use crate::view::picker::PickerKind;
 use crate::view::{BigPictureView, OptionsFocus, OptionsTab, PageView};
 
 /// Interactive row inside `PageView::Options`.
@@ -93,47 +91,6 @@ pub(super) struct RowView {
     pub(super) subtitle: Option<SharedString>,
     pub(super) control: ControlDisplay,
     section: Option<SharedString>,
-}
-
-impl OptionsTab {
-    pub(crate) fn label(self) -> SharedString {
-        t(match self {
-            Self::Manage => "bigpicture.options.tab.manage",
-            Self::Compatibility => "bigpicture.options.tab.compatibility",
-            Self::Saves => "bigpicture.options.tab.saves",
-            Self::Controller => "bigpicture.options.tab.controller",
-            Self::Performance => "bigpicture.perf.title",
-            Self::DisplayScaling => "bigpicture.options.tab.display_scaling",
-            Self::FrameGen => "bigpicture.perf.tab.framegen",
-            Self::PostFx => "bigpicture.perf.tab.postfx",
-        })
-    }
-
-    pub(crate) fn category_tag(self) -> SharedString {
-        t(match self {
-            Self::Manage => "bigpicture.options.tag.manage",
-            Self::Compatibility => "bigpicture.options.tag.compatibility",
-            Self::Saves => "bigpicture.options.tag.saves",
-            Self::Controller => "bigpicture.options.tag.controller",
-            Self::Performance => "bigpicture.options.tag.performance",
-            Self::DisplayScaling => "bigpicture.options.tag.upscaling",
-            Self::FrameGen => "bigpicture.options.tag.framegen",
-            Self::PostFx => "bigpicture.options.tag.postfx",
-        })
-    }
-
-    pub(crate) fn icon(self) -> IconName {
-        match self {
-            Self::Manage => IconName::SlidersHorizontal,
-            Self::Compatibility => IconName::Cpu,
-            Self::Saves => IconName::Cloud,
-            Self::Controller => IconName::Gamepad2,
-            Self::Performance => IconName::Gauge,
-            Self::DisplayScaling => IconName::Maximize2,
-            Self::FrameGen => IconName::Layers,
-            Self::PostFx => IconName::Palette,
-        }
-    }
 }
 
 pub(super) fn options_perf_section(
@@ -321,27 +278,18 @@ impl BigPictureView {
         tab: PerfTab,
         cx: &mut Context<Self>,
     ) {
-        if let Some(st) = self.perf_studio.as_mut()
-            && st.scope.game_id() == Some(&id)
-        {
-            st.tab = tab;
-            st.status_msg = None;
-            return;
-        }
-        let scope = PerfScope::Game(id.clone(), title.clone());
-        self.spawn_perf_studio_state(tab, scope, Some((id.clone(), title)), Some(id), cx);
+        self.with_bridge(None, cx, |this, _, cx| {
+            if let Some(tuning) = this.tuning.as_ref() {
+                tuning.ensure_page_perf_studio(id, title, tab, cx);
+            }
+        });
     }
 
     pub(crate) fn set_options_tab(&mut self, tab: OptionsTab, cx: &mut Context<Self>) {
-        if let Some(perf_tab) = tab.perf_tab() {
-            if let Some(st) = self.perf_studio.as_mut() {
-                st.tab = perf_tab;
-                st.status_msg = None;
-            } else if let Some(game) = self.page_game(cx) {
-                self.ensure_game_perf_state(game.id(), game.title.clone(), perf_tab, cx);
-            }
-        } else if let Some(st) = self.perf_studio.as_mut() {
-            st.status_msg = None;
+        if let Some(perf_tab) = tab.perf_tab()
+            && let Some(game) = self.page_game(cx)
+        {
+            self.ensure_game_perf_state(game.id(), game.title.clone(), perf_tab, cx);
         }
         if let Some(page) = self.page.as_mut() {
             page.opt_tab = tab;
@@ -469,7 +417,10 @@ impl BigPictureView {
             | OptionsTab::DisplayScaling
             | OptionsTab::FrameGen
             | OptionsTab::PostFx => self
-                .options_perf_rows(tab, game, cx)
+                .tuning
+                .as_ref()
+                .map(|t| t.options_perf_rows(tab, game, cx))
+                .unwrap_or_default()
                 .into_iter()
                 .map(OptionItem::Perf)
                 .collect(),
@@ -479,9 +430,9 @@ impl BigPictureView {
     /// Close `PageView::Options` back to `PageView::Hero`, prompting first if
     /// Steam Launch Options are out of sync and Steam can be synced here.
     pub(crate) fn options_try_exit(&mut self, cx: &mut Context<Self>) {
-        if let Some(st) = self.perf_studio.as_ref()
+        if let Some(snap) = self.tuning.as_ref().and_then(|t| t.page_perf_snapshot(cx))
             && matches!(
-                st.steam_sync,
+                snap.steam_sync,
                 SteamSyncStatus::OutOfSync {
                     can_close_steam: true,
                     ..
@@ -505,22 +456,38 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         if self.page_state(game, cx).playing && self.enhancer_restart_needed {
-            self.perf_studio_restart_game(cx);
+            self.with_bridge(None, cx, |this, _, cx| {
+                if let Some(t) = this.tuning.as_ref() {
+                    t.restart_game_for_perf(cx);
+                }
+            });
             return;
         }
         let Some(SteamSyncStatus::OutOfSync {
             steam_running,
             can_close_steam,
-        }) = self.perf_studio.as_ref().map(|s| s.steam_sync.clone())
+        }) = self
+            .tuning
+            .as_ref()
+            .and_then(|t| t.page_perf_snapshot(cx))
+            .map(|s| s.steam_sync)
         else {
             return;
         };
         if !can_close_steam {
-            self.copy_steam_launch_options(cx);
+            self.with_bridge(None, cx, |this, _, cx| {
+                if let Some(t) = this.tuning.as_ref() {
+                    t.copy_steam_launch_options(cx);
+                }
+            });
         } else if steam_running {
             self.open_picker(PickerKind::SteamApplyConfirm { exit_after: false }, cx);
         } else {
-            self.trigger_perf_steam_apply(true, cx);
+            self.with_bridge(None, cx, |this, _, cx| {
+                if let Some(t) = this.tuning.as_ref() {
+                    t.trigger_perf_steam_apply(true, cx);
+                }
+            });
         }
     }
 
@@ -556,8 +523,9 @@ impl BigPictureView {
         if input == GamepadInput::Search {
             let has_banner = (state.playing && self.enhancer_restart_needed)
                 || self
-                    .perf_studio
+                    .tuning
                     .as_ref()
+                    .and_then(|t| t.page_perf_snapshot(cx))
                     .is_some_and(|s| s.steam_sync.is_out_of_sync());
             if has_banner {
                 self.options_trigger_primary_banner(game, cx);
@@ -565,7 +533,11 @@ impl BigPictureView {
             return;
         }
         if input == GamepadInput::Alt && tab.is_perf() {
-            self.reset_options_perf_tab(tab, cx);
+            self.with_bridge(None, cx, |this, _, cx| {
+                if let Some(t) = this.tuning.as_ref() {
+                    t.reset_options_perf_tab(tab, cx);
+                }
+            });
             return;
         }
 

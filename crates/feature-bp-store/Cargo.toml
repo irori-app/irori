@@ -1,0 +1,32 @@
+[package]
+name = "irori-bp-store"
+description = "Big Picture Mod Store, Media & Activity hub, and Settings/Prefix Transfer sheet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["feature-mods"]
+feature-mods = ["dep:irori-services-mods"]
+
+[dependencies]
+irori-core.workspace = true
+irori-services.workspace = true
+irori-services-backups.workspace = true
+irori-services-mods = { workspace = true, optional = true }
+irori-ui.workspace = true
+irori-ui-bigpicture.workspace = true
+gpui-kit.workspace = true
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+
+[lints]
+workspace = true

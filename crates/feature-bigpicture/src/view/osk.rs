@@ -16,11 +16,11 @@ use irori_ui::motion::rise_in;
 
 use super::row_helpers::{bp_chip, bp_h_box, bp_tag, bp_v_box};
 use super::{BigPictureView, Colors, LibraryFocus, Tab};
-use crate::gamepad::{ControllerKind, GamepadInput};
 use crate::layout::{CHIPS, Metrics};
 use crate::model::Chip;
 use crate::nav_sound::Cue;
 use crate::osk::{OskKey, OskLayer, OskOutcome, OskState};
+use irori_ui::gamepad::{ControllerKind, GamepadInput};
 
 /// Which input owns the currently open virtual keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,9 +28,6 @@ pub(super) enum OskTarget {
     Home,
     Library,
     LogFilter,
-    ModStoreGames,
-    ModStoreMods,
-    MediaActivityGames,
     FilePickerSaveName,
 }
 
@@ -158,10 +155,6 @@ impl BigPictureView {
             OskTarget::Home => Some(&mut self.home_search.osk),
             OskTarget::Library => Some(&mut self.library.osk),
             OskTarget::LogFilter => Some(&mut self.log_filter.osk),
-            OskTarget::ModStoreGames | OskTarget::ModStoreMods => {
-                self.mod_store.as_mut().map(|ms| &mut ms.osk)
-            }
-            OskTarget::MediaActivityGames => self.media_activity.as_mut().map(|st| &mut st.osk),
             OskTarget::FilePickerSaveName => self.file_picker.as_mut().map(|fp| &mut fp.osk),
         }
     }
@@ -172,22 +165,6 @@ impl BigPictureView {
             && let Some(osk) = self.file_picker.as_ref().and_then(|fp| fp.osk)
         {
             return Some((OskTarget::FilePickerSaveName, osk));
-        }
-        if self.overlay == Some(super::Overlay::MediaActivity)
-            && let Some(osk) = self.media_activity.as_ref().and_then(|st| st.osk)
-        {
-            return Some((OskTarget::MediaActivityGames, osk));
-        }
-        if self.overlay == Some(super::Overlay::ModStore)
-            && let Some(ms) = self.mod_store.as_ref()
-            && let Some(osk) = ms.osk
-        {
-            let target = if ms.osk_for_games {
-                OskTarget::ModStoreGames
-            } else {
-                OskTarget::ModStoreMods
-            };
-            return Some((target, osk));
         }
         if self.page.is_some() {
             return self.log_filter.osk.map(|o| (OskTarget::LogFilter, o));
@@ -226,21 +203,6 @@ impl BigPictureView {
                 } else {
                     LibraryFocus::Grid
                 };
-            }
-            OskTarget::ModStoreGames | OskTarget::ModStoreMods => {
-                if target == OskTarget::ModStoreGames
-                    && let Some(ms) = &mut self.mod_store
-                {
-                    let visible = ms.filtered_game_indices().len();
-                    ms.game_ix = ms.game_ix.min(visible.saturating_sub(1));
-                }
-                self.reload_mod_store(cx);
-            }
-            OskTarget::MediaActivityGames => {
-                if let Some(st) = &mut self.media_activity {
-                    st.ix = 0;
-                    st.scroll.scroll_to_item(0);
-                }
             }
             _ => {}
         }
@@ -281,18 +243,6 @@ impl BigPictureView {
             return input.read(cx).value().to_string();
         }
         match target {
-            OskTarget::ModStoreGames => self
-                .mod_store
-                .as_ref()
-                .map_or_else(String::new, |ms| ms.game_query.clone()),
-            OskTarget::ModStoreMods => self
-                .mod_store
-                .as_ref()
-                .map_or_else(String::new, |ms| ms.query.clone()),
-            OskTarget::MediaActivityGames => self
-                .media_activity
-                .as_ref()
-                .map_or_else(String::new, |st| st.media_query.clone()),
             OskTarget::FilePickerSaveName => self
                 .file_picker
                 .as_ref()
@@ -333,27 +283,12 @@ impl BigPictureView {
                     } else if target == OskTarget::Library {
                         self.refresh(cx);
                     }
-                } else if target == OskTarget::ModStoreGames {
-                    if let Some(ms) = &mut self.mod_store {
-                        ms.game_query = query;
-                        ms.game_ix = 0;
-                        ms.games_scroll.scroll_to_item(0);
-                    }
-                } else if target == OskTarget::ModStoreMods {
-                    if let Some(ms) = &mut self.mod_store {
-                        ms.query = query;
-                    }
-                } else if target == OskTarget::FilePickerSaveName {
-                    if let Some(fp) = &mut self.file_picker
-                        && let super::file_picker::FilePickerMode::SaveFile { filename, .. } =
-                            &mut fp.mode
-                    {
-                        *filename = query;
-                    }
-                } else if let Some(st) = &mut self.media_activity {
-                    st.media_query = query;
-                    st.ix = 0;
-                    st.scroll.scroll_to_item(0);
+                } else if target == OskTarget::FilePickerSaveName
+                    && let Some(fp) = &mut self.file_picker
+                    && let super::file_picker::FilePickerMode::SaveFile { filename, .. } =
+                        &mut fp.mode
+                {
+                    *filename = query;
                 }
                 self.after_focus_change(cx);
             }
@@ -370,11 +305,7 @@ impl BigPictureView {
         }
     }
 
-    fn osk_matches_and_placeholder(
-        &self,
-        target: OskTarget,
-        cx: &Context<Self>,
-    ) -> (Option<usize>, SharedString) {
+    fn osk_matches_and_placeholder(&self, target: OskTarget) -> (Option<usize>, SharedString) {
         match target {
             OskTarget::Home => (
                 Some(self.home_search.games.len()),
@@ -387,17 +318,6 @@ impl BigPictureView {
                 t("bigpicture.search.placeholder"),
             ),
             OskTarget::LogFilter => (None, t("bigpicture.log.filter_placeholder")),
-            OskTarget::ModStoreGames => (
-                self.mod_store
-                    .as_ref()
-                    .map(|ms| ms.filtered_game_indices().len()),
-                t("bigpicture.mods.filter_games"),
-            ),
-            OskTarget::ModStoreMods => (None, t("bigpicture.mods.search_placeholder")),
-            OskTarget::MediaActivityGames => (
-                Some(self.media_activity_item_count(cx)),
-                t("bigpicture.mods.filter_games"),
-            ),
             OskTarget::FilePickerSaveName => (None, t("bigpicture.picker.filename_placeholder")),
         }
     }
@@ -410,7 +330,7 @@ impl BigPictureView {
     ) -> Option<AnyElement> {
         let (target, osk) = self.active_osk()?;
         let query = self.osk_query(target, cx);
-        let (matches, placeholder) = self.osk_matches_and_placeholder(target, cx);
+        let (matches, placeholder) = self.osk_matches_and_placeholder(target);
         let key_h = if m.compact { 2.45 } else { 2.9 };
         let kind = super::glyphs::active_kind(cx);
         let row_els = osk.rows().iter().enumerate().map(|(ri, row)| {

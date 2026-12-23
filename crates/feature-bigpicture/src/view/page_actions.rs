@@ -10,13 +10,12 @@ use irori_ui::models;
 use super::page::{
     HeroBarButton, hero_bar_buttons, hero_description, hero_tags, overview_screenshots,
 };
-use super::picker::PickerKind;
 use super::{
     AchFocus, AchievementFilter, AchievementSort, BigPictureView, GamePage, HERO_DELAY, HeroZone,
-    NewsFilter, NewsFocus, OptionsFocus, OptionsTab, PageView, page,
+    NewsFilter, NewsFocus, OptionsFocus, OptionsTab, PageView, PickerKind, page,
 };
-use crate::gamepad::GamepadInput;
 use crate::model::{GameAction, cover_action, disabled_reason, main_action};
+use irori_ui::gamepad::GamepadInput;
 
 impl BigPictureView {
     pub(super) fn open_page(&mut self, id: GameId, cx: &mut Context<Self>) {
@@ -201,7 +200,9 @@ impl BigPictureView {
                 self.show_log = false;
             } else {
                 self.page = None;
-                self.perf_studio = None;
+                if let Some(t) = self.tuning.as_ref() {
+                    t.clear_perf_studio(cx);
+                }
             }
             self.after_focus_change(cx);
             return;

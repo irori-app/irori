@@ -645,4 +645,48 @@ fn ui_colors_matches_theme_tokens_and_meets_wcag_contrast(cx: &mut TestAppContex
     }
 }
 
+#[gpui_kit::test]
+fn apply_enforces_safe_mode_suppression_across_direct_calls_and_reapply(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| vec![]).expect("isolated backend");
+    backend.ext_host.set_suppressed(true);
+    backend.settings.update_app(|s| {
+        s.ui.theme = ThemePreference::Dark;
+        s.ui.theme_name = "Catppuccin Mocha".into();
+    });
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install(cx);
+        crate::state::AppState::install(backend.clone(), cx);
+        let mut custom = prefs(ThemePreference::Dark, "Catppuccin Mocha");
+        custom.font_size = 16.0;
+        apply(&custom, None, cx);
+    });
+
+    cx.read(|cx| {
+        let applied = cx.global::<Applied>();
+        assert_eq!(
+            applied.dark.as_ref(),
+            DEFAULT_DARK,
+            "safe mode must suppress non-default theme_name even on direct irori_ui::theme::apply"
+        );
+        assert_eq!(
+            applied.light.as_ref(),
+            DEFAULT_LIGHT,
+            "safe mode must keep builtin light theme"
+        );
+    });
+
+    // Triggering `reapply(cx)` (as desktop/wallpaper watchers do) must also keep safe mode active.
+    cx.update(reapply);
+    cx.read(|cx| {
+        let applied = cx.global::<Applied>();
+        assert_eq!(applied.dark.as_ref(), DEFAULT_DARK);
+        assert_eq!(applied.light.as_ref(), DEFAULT_LIGHT);
+    });
+}
+
 mod desktop;

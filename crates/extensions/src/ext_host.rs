@@ -29,8 +29,12 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use url::Url;
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(6);
+const MAX_HOOK_TIMEOUT_MS: u64 = 30_000;
+const RPC_TIMEOUT_HEADROOM: Duration = Duration::from_secs(1);
 const KILL_SWITCH_THRESHOLD: usize = 3;
 const KILL_SWITCH_WINDOW: Duration = Duration::from_secs(60);
+/// Maximum response body accepted by [`ExtHostManager::mediated_get`] (4 MiB).
+pub const MAX_MEDIATED_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[cfg(windows)]
 const EXT_HOST_BIN_NAME: &str = "irori-ext-host.exe";
@@ -191,23 +195,19 @@ impl ExtHostManager {
         let Some(host) = guard.as_mut() else {
             bail!("extension host failed to initialize");
         };
-        let res = rpc_call(
-            host,
-            "load_extension",
-            json!({ "manifest": manifest, "source": source }),
-        )
-        .await;
+        let res = rpc_call(host, "load_extension", build_load_params(manifest, source)).await;
         match res {
             Ok(_) => {
                 host.loaded.insert(manifest.id.clone());
                 Ok(())
             }
-            Err(err) => {
+            Err(fail) => {
                 self.record_failure(&manifest.id);
-                if host.loaded.is_empty() {
+                let transport_broken = fail.is_transport();
+                if transport_broken || host.loaded.is_empty() {
                     *guard = None;
                 }
-                Err(err)
+                Err(fail.into_error())
             }
         }
     }
@@ -219,11 +219,22 @@ impl ExtHostManager {
         let Some(host) = guard.as_mut() else {
             return Ok(());
         };
-        if let Err(e) = rpc_call(host, "unload_extension", json!({ "id": id })).await {
-            tracing::warn!(ext_id = id, "unload_extension RPC failed: {e:#}");
-        }
+        let transport_broken = match rpc_call(host, "unload_extension", json!({ "id": id })).await {
+            Ok(_) => false,
+            Err(fail) => {
+                let broken = fail.is_transport();
+                tracing::warn!(
+                    ext_id = id,
+                    "unload_extension RPC failed: {:#}",
+                    fail.into_error()
+                );
+                broken
+            }
+        };
         host.loaded.remove(id);
-        if host.loaded.is_empty() {
+        if transport_broken {
+            *guard = None;
+        } else if host.loaded.is_empty() {
             shutdown_running(host).await;
             *guard = None;
         }
@@ -233,6 +244,21 @@ impl ExtHostManager {
     /// Invoke a hook on a loaded extension; tracks crashes/timeouts against the
     /// per-extension 3-failures-in-60s kill-switch.
     pub async fn invoke_hook(&self, id: &str, hook: &str, payload: Value) -> Result<Value> {
+        self.invoke_hook_with_options(id, hook, payload, None, None)
+            .await
+    }
+
+    /// Invoke a hook on a loaded extension with optional declarative UI `slot`
+    /// (`game_card_badge`, `game_page_section`, `sidebar_page`, `bigpicture_shelf`)
+    /// and custom `timeout_ms` deadline.
+    pub async fn invoke_hook_with_options(
+        &self,
+        id: &str,
+        hook: &str,
+        payload: Value,
+        slot: Option<&str>,
+        timeout_ms: Option<u64>,
+    ) -> Result<Value> {
         if self.is_suppressed() {
             bail!("extensions are suppressed in safe mode");
         }
@@ -243,17 +269,20 @@ impl ExtHostManager {
         let Some(host) = guard.as_mut() else {
             bail!("extension host is not running");
         };
-        let result = rpc_call(
-            host,
-            "hook.invoke",
-            json!({ "id": id, "hook": hook, "payload": payload }),
-        )
-        .await;
-        match result {
+        let params = build_invoke_params(id, hook, payload, slot, timeout_ms);
+        match rpc_call_with_timeout(host, "hook.invoke", params, rpc_timeout_for(timeout_ms)).await
+        {
             Ok(value) => Ok(value),
-            Err(err) => {
+            Err(fail) => {
                 let tripped = self.record_failure(id);
-                if tripped {
+                let transport_broken = fail.is_transport();
+                if transport_broken {
+                    tracing::warn!(
+                        ext_id = id,
+                        "resetting irori-ext-host after transport/timeout failure"
+                    );
+                    *guard = None;
+                } else if tripped {
                     tracing::warn!(
                         ext_id = id,
                         "auto-disabling extension after repeated timeouts or crashes"
@@ -262,9 +291,21 @@ impl ExtHostManager {
                     if host.loaded.is_empty() {
                         shutdown_running(host).await;
                         *guard = None;
+                    } else if let Err(uerr) =
+                        rpc_call(host, "unload_extension", json!({ "id": id })).await
+                    {
+                        let unload_broken = uerr.is_transport();
+                        tracing::warn!(
+                            ext_id = id,
+                            "unload_extension after kill-switch failed: {:#}",
+                            uerr.into_error()
+                        );
+                        if unload_broken {
+                            *guard = None;
+                        }
                     }
                 }
-                Err(err)
+                Err(fail.into_error())
             }
         }
     }
@@ -292,6 +333,11 @@ impl ExtHostManager {
         if parsed.scheme() != "https" {
             return Err(MediatedFetchError::NonHttpsScheme);
         }
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(MediatedFetchError::InvalidUrl(
+                "credentials in URL are not permitted".into(),
+            ));
+        }
         let Some(req_host) = parsed.host_str() else {
             return Err(MediatedFetchError::InvalidUrl("missing host".into()));
         };
@@ -311,23 +357,41 @@ impl ExtHostManager {
     }
 
     /// Perform a mediated HTTP GET through `irori_core::http::no_redirect_client()`,
-    /// stripping ambient cookies/credentials and obeying offline mode + allowlist.
+    /// stripping ambient cookies/credentials, stripping URLs from transport errors,
+    /// capping response size at [`MAX_MEDIATED_BODY_BYTES`], and obeying offline
+    /// mode + allowlist.
     pub async fn mediated_get(
         allowed_hosts: &[String],
         offline_mode: bool,
         raw_url: &str,
     ) -> Result<String> {
         let url = Self::validate_mediated_url(allowed_hosts, offline_mode, raw_url)?;
-        let resp = irori_core::http::no_redirect_client()
+        let mut resp = irori_core::http::no_redirect_client()
             .get(url)
             .send()
             .await
+            .map_err(|e| e.without_url())
             .context("mediated extension HTTP request failed")?;
         let status = resp.status();
         if !status.is_success() {
             bail!("mediated HTTP request returned status {status}");
         }
-        resp.text().await.context("read mediated HTTP body")
+        if resp
+            .content_length()
+            .is_some_and(|len| len > MAX_MEDIATED_BODY_BYTES as u64)
+        {
+            bail!("mediated HTTP response exceeded {MAX_MEDIATED_BODY_BYTES} byte limit");
+        }
+        let mut buf = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| e.without_url())
+            .context("read mediated HTTP body")?
+        {
+            append_bounded_body(&mut buf, &chunk, MAX_MEDIATED_BODY_BYTES)?;
+        }
+        String::from_utf8(buf).context("mediated HTTP response is not valid UTF-8")
     }
 
     fn record_failure(&self, id: &str) -> bool {
@@ -375,25 +439,139 @@ impl ExtHostManager {
     }
 }
 
-async fn rpc_call(host: &mut RunningHost, method: &str, params: Value) -> Result<Value> {
-    let id = host.next_id;
-    host.next_id = host.next_id.saturating_add(1);
+enum RpcFailure {
+    Remote(anyhow::Error),
+    Transport(anyhow::Error),
+}
+
+impl RpcFailure {
+    fn is_transport(&self) -> bool {
+        matches!(self, Self::Transport(_))
+    }
+
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::Remote(e) | Self::Transport(e) => e,
+        }
+    }
+}
+
+fn append_bounded_body(buf: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
+    if buf.len().saturating_add(chunk.len()) > limit {
+        bail!("mediated HTTP response exceeded {limit} byte limit");
+    }
+    buf.extend_from_slice(chunk);
+    Ok(())
+}
+
+fn build_load_params(manifest: &ExtensionManifest, bundle: &str) -> Value {
+    json!({ "manifest": manifest, "bundle": bundle })
+}
+
+fn build_invoke_params(
+    id: &str,
+    hook: &str,
+    payload: Value,
+    slot: Option<&str>,
+    timeout_ms: Option<u64>,
+) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert("id".into(), Value::from(id));
+    map.insert("hook".into(), Value::from(hook));
+    map.insert("payload".into(), payload);
+    if let Some(slot) = slot {
+        map.insert("slot".into(), Value::from(slot));
+    }
+    if let Some(timeout_ms) = timeout_ms {
+        map.insert("timeout_ms".into(), Value::from(timeout_ms));
+    }
+    Value::Object(map)
+}
+
+fn rpc_timeout_for(timeout_ms: Option<u64>) -> Duration {
+    timeout_ms
+        .map(|ms| {
+            Duration::from_millis(ms.min(MAX_HOOK_TIMEOUT_MS)).saturating_add(RPC_TIMEOUT_HEADROOM)
+        })
+        .unwrap_or(RPC_TIMEOUT)
+}
+
+async fn rpc_call_streams<W, R>(
+    writer: &mut W,
+    reader: &mut R,
+    id: u64,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+) -> std::result::Result<Value, RpcFailure>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+    R: tokio::io::AsyncBufRead + Unpin,
+{
     let req = RpcRequest::new(id, method, params);
-    let bytes = serde_json::to_vec(&req)?;
-    tokio::time::timeout(RPC_TIMEOUT, async {
-        write_frame(&mut host.stdin, &bytes).await?;
-        let frame = read_frame(&mut host.stdout, DEFAULT_MAX_FRAME_BYTES)
-            .await?
-            .context("extension host closed stdout unexpectedly")?;
-        let resp: RpcResponse =
-            serde_json::from_slice(&frame).context("decode extension host JSON-RPC response")?;
+    let bytes = serde_json::to_vec(&req).map_err(|e| RpcFailure::Remote(e.into()))?;
+    if bytes.len() > DEFAULT_MAX_FRAME_BYTES {
+        return Err(RpcFailure::Remote(anyhow::anyhow!(
+            "extension host RPC request ({} bytes) exceeded maximum {DEFAULT_MAX_FRAME_BYTES} byte frame limit",
+            bytes.len()
+        )));
+    }
+    tokio::time::timeout(timeout, async {
+        write_frame(writer, &bytes)
+            .await
+            .map_err(RpcFailure::Transport)?;
+        let frame = read_frame(reader, DEFAULT_MAX_FRAME_BYTES)
+            .await
+            .map_err(RpcFailure::Transport)?
+            .context("extension host closed stdout unexpectedly")
+            .map_err(RpcFailure::Transport)?;
+        let resp: RpcResponse = serde_json::from_slice(&frame)
+            .context("decode extension host JSON-RPC response")
+            .map_err(RpcFailure::Transport)?;
+        if resp.id != id {
+            return Err(RpcFailure::Transport(anyhow::anyhow!(
+                "extension host RPC response id mismatch: expected {id}, got {}",
+                resp.id
+            )));
+        }
         if let Some(err) = resp.error {
-            bail!("extension host RPC error ({}): {}", err.code, err.message);
+            return Err(RpcFailure::Remote(anyhow::anyhow!(
+                "extension host RPC error ({}): {}",
+                err.code,
+                err.message
+            )));
         }
         Ok(resp.result.unwrap_or(Value::Null))
     })
     .await
-    .context("extension host RPC timed out")?
+    .map_err(|_| RpcFailure::Transport(anyhow::anyhow!("extension host RPC timed out")))?
+}
+
+async fn rpc_call_with_timeout(
+    host: &mut RunningHost,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+) -> std::result::Result<Value, RpcFailure> {
+    let id = host.next_id;
+    host.next_id = host.next_id.saturating_add(1);
+    rpc_call_streams(
+        &mut host.stdin,
+        &mut host.stdout,
+        id,
+        method,
+        params,
+        timeout,
+    )
+    .await
+}
+
+async fn rpc_call(
+    host: &mut RunningHost,
+    method: &str,
+    params: Value,
+) -> std::result::Result<Value, RpcFailure> {
+    rpc_call_with_timeout(host, method, params, RPC_TIMEOUT).await
 }
 
 async fn shutdown_running(host: &mut RunningHost) {
@@ -411,51 +589,4 @@ async fn shutdown_running(host: &mut RunningHost) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn lazy_manager_spawns_nothing_when_idle_and_shuts_down_cleanly() {
-        let mgr = ExtHostManager::new();
-        assert!(!mgr.is_running().await);
-        mgr.shutdown().await;
-        assert!(!mgr.is_running().await);
-    }
-
-    #[test]
-    fn mediated_url_enforces_https_allowlist_and_offline_mode() {
-        let hosts = vec!["https://api.example.org".to_string()];
-        assert!(
-            ExtHostManager::validate_mediated_url(&hosts, false, "https://api.example.org/v1/game")
-                .is_ok()
-        );
-        assert_eq!(
-            ExtHostManager::validate_mediated_url(&hosts, true, "https://api.example.org/v1/game"),
-            Err(MediatedFetchError::OfflineMode)
-        );
-        assert_eq!(
-            ExtHostManager::validate_mediated_url(&hosts, false, "http://api.example.org/v1/game"),
-            Err(MediatedFetchError::NonHttpsScheme)
-        );
-        assert_eq!(
-            ExtHostManager::validate_mediated_url(&hosts, false, "https://evil.example.org/v1"),
-            Err(MediatedFetchError::HostNotAllowed(
-                "evil.example.org".into()
-            ))
-        );
-    }
-
-    #[test]
-    fn kill_switch_auto_disables_after_three_failures_and_supports_reset() {
-        let mgr = ExtHostManager::new();
-        assert!(!mgr.record_failure("community.flaky"));
-        assert!(!mgr.record_failure("community.flaky"));
-        assert!(mgr.record_failure("community.flaky"));
-        assert_eq!(
-            mgr.auto_disabled_extensions(),
-            vec!["community.flaky".to_string()]
-        );
-        mgr.reset_kill_switch("community.flaky");
-        assert!(mgr.auto_disabled_extensions().is_empty());
-    }
-}
+mod tests;

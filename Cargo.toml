@@ -69,6 +69,7 @@ irori-services-media-tuning = { path = "crates/services-media-tuning" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
+irori-ui-bigpicture = { path = "crates/ui-bigpicture" }
 irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }
 irori-stats = { path = "crates/feature-stats" }
@@ -86,6 +87,9 @@ irori-emulators = { path = "crates/feature-emulators" }
 irori-wine = { path = "crates/feature-wine" }
 irori-backups-ui = { path = "crates/feature-backups-ui" }
 irori-bigpicture = { path = "crates/feature-bigpicture" }
+irori-bp-overlay = { path = "crates/feature-bp-overlay" }
+irori-bp-tuning = { path = "crates/feature-bp-tuning" }
+irori-bp-store = { path = "crates/feature-bp-store", default-features = false }
 irori-scripts = { path = "crates/scripts" }
 irori-mods = { path = "crates/mods", default-features = false }
 irori-reshade = { path = "crates/reshade" }

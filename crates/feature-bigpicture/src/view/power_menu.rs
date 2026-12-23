@@ -19,9 +19,9 @@ use irori_ui::motion::rise_in;
 use super::row_helpers::{bp_h_box, bp_muted, bp_tag, bp_tint, bp_v_box};
 use super::tab_rail::bp_modal_surface;
 use super::{BigPictureView, Colors, Overlay, clock_text};
-use crate::gamepad::GamepadInput;
 use crate::layout::Metrics;
 use crate::model::{MenuItem, power_label};
+use irori_ui::gamepad::GamepadInput;
 
 /// Preferred display order of OS power actions.
 const POWER_ORDER: [PowerAction; 4] = [

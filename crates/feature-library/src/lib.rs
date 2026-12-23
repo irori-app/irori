@@ -503,17 +503,13 @@ pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
 
 /// Navigate to the Library screen filtered to a single play status.
 pub fn open_with_status(status: irori_services::EffectiveStatus, cx: &mut App) {
-    if let Some(filters) = active_filters(cx) {
-        filters.update(cx, |m, cx| {
-            m.update(
-                |f| {
-                    f.clear_all();
-                    f.statuses = [status].into();
-                },
-                cx,
-            )
-        });
-    }
+    filters_panel::change_filters(
+        move |f| {
+            f.clear_all();
+            f.statuses = [status].into();
+        },
+        cx,
+    );
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 

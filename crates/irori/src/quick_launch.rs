@@ -93,7 +93,7 @@ pub(crate) fn follow_shortcut(_open: impl Fn() + Send + Sync + 'static, _cx: &mu
 mod native {
     use futures::StreamExt as _;
     use gpui_kit::{App, Entity, Global};
-    use irori_bigpicture::overlay::{GlobalShortcut, QUICK_LAUNCH_LABEL, register_quick_launch};
+    use irori_bp_overlay::overlay::{GlobalShortcut, QUICK_LAUNCH_LABEL, register_quick_launch};
     use irori_services_media_tuning::{MediaTuningServiceExt as _, QuickLaunchShortcut};
 
     struct Held(Option<GlobalShortcut>);
@@ -257,7 +257,7 @@ fn open(cx: &mut App) {
             // forward too; the panel takes the keyboard without it.
             // Windows keeps the foreground for the program in front unless
             // Irori asks for it.
-            irori_bigpicture::overlay::take_foreground(handle, cx);
+            irori_bp_overlay::overlay::take_foreground(handle, cx);
             if cx.has_global::<Launcher>() {
                 cx.global_mut::<Launcher>().window = Some(handle);
             }

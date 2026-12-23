@@ -164,23 +164,21 @@ pub(crate) fn register_service_satellites(_backend: &Backend) {
     irori_services_media_tuning::register(_backend);
 }
 
-#[cfg(feature = "services-media-tuning")]
-pub(crate) fn save_clip(backend: &Backend) {
-    use irori_services_media_tuning::MediaTuningServiceExt as _;
-    backend.save_clip();
+pub(crate) fn save_clip(_backend: &Backend) {
+    #[cfg(feature = "services-media-tuning")]
+    {
+        use irori_services_media_tuning::MediaTuningServiceExt as _;
+        _backend.save_clip();
+    }
 }
 
-#[cfg(not(feature = "services-media-tuning"))]
-pub(crate) fn save_clip(_backend: &Backend) {}
-
-#[cfg(feature = "services-media-tuning")]
-pub(crate) fn active_replay_title(backend: &Backend) -> Option<String> {
-    use irori_services_media_tuning::MediaTuningServiceExt as _;
-    backend.replay().map(|r| r.title)
-}
-
-#[cfg(not(feature = "services-media-tuning"))]
 pub(crate) fn active_replay_title(_backend: &Backend) -> Option<String> {
+    #[cfg(feature = "services-media-tuning")]
+    {
+        use irori_services_media_tuning::MediaTuningServiceExt as _;
+        _backend.replay().map(|r| r.title)
+    }
+    #[cfg(not(feature = "services-media-tuning"))]
     None
 }
 
@@ -357,7 +355,7 @@ fn main() -> Result<()> {
             move || _ = ql_tx.unbounded_send(ShellCommand::QuickLaunch),
             cx,
         );
-        irori_bigpicture::overlay::install_show_irori(move |cx| open_main_window(&overlay, cx), cx);
+        irori_bp_overlay::overlay::install_show_irori(move |cx| open_main_window(&overlay, cx), cx);
         irori_ui::system_notify::install(
             move |route, cx| {
                 open_main_window(&open, cx);
@@ -448,30 +446,31 @@ fn start_background_services(backend: &Backend) {
 }
 
 fn init_features(cx: &mut gpui_kit::App) {
+    macro_rules! opt {
+        ($f:literal, $call:expr) => {
+            #[cfg(feature = $f)]
+            $call;
+        };
+    }
+    irori_bp_overlay::init(cx);
+    opt!("feature-bp-tuning", irori_bp_tuning::init(cx));
+    opt!("feature-bp-store", irori_bp_store::init(cx));
     irori_bigpicture::init(cx);
     irori_library::init(cx);
     irori_import_dialogs::init(cx);
     irori_ui::import_dialogs::install(stores::import_dialog_hooks(), cx);
-    #[cfg(feature = "feature-stats")]
-    irori_stats::init();
+    opt!("feature-stats", irori_stats::init());
     irori_manage::init(cx);
     irori_downloads::init(cx);
     irori_onboarding::init(cx);
-    #[cfg(feature = "feature-mods")]
-    irori_feature_mods::init(cx);
-    #[cfg(feature = "feature-discover")]
-    irori_discover::init(cx);
-    #[cfg(feature = "feature-emulators")]
-    irori_emulators::init(cx);
-    #[cfg(feature = "feature-wine")]
-    irori_wine::init(cx);
+    opt!("feature-mods", irori_feature_mods::init(cx));
+    opt!("feature-discover", irori_discover::init(cx));
+    opt!("feature-emulators", irori_emulators::init(cx));
+    opt!("feature-wine", irori_wine::init(cx));
     irori_settings::init(cx);
-    #[cfg(feature = "feature-hud")]
-    irori_hud::init(cx);
-    #[cfg(feature = "feature-graphics-tuning")]
-    irori_graphics_tuning::init(cx);
-    #[cfg(feature = "feature-controller")]
-    irori_controller::init(cx);
+    opt!("feature-hud", irori_hud::init(cx));
+    opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
+    opt!("feature-controller", irori_controller::init(cx));
     irori_game::init(cx);
 }
 
@@ -514,7 +513,7 @@ struct AppHandles {
 fn init_logging(gui: bool) {
     use tracing_subscriber::prelude::*;
     let default = if gui { "info" } else { "warn" };
-    let filter = log_filter(default);
+    let filter = helpers::log_filter(default);
     restrict_logs_dir();
     let file = gui
         .then(|| {
@@ -538,26 +537,6 @@ fn init_logging(gui: bool) {
             .init(),
         None => registry.init(),
     }
-}
-
-fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
-    let mut filter =
-        tracing_subscriber::EnvFilter::try_from_env("IRORI_LOG").unwrap_or_else(|_| {
-            let mut base = tracing_subscriber::EnvFilter::new(default);
-            // ashpd creates short-lived portal Request/Session proxies whose
-            // default zbus GetAll property cache races object lifetime and logs
-            // harmless UnknownMethod warnings.
-            if let Ok(directive) = "zbus::proxy=error".parse() {
-                base = base.add_directive(directive);
-            }
-            base
-        });
-    // comet logs network errors with their address, and the address of a
-    // token refresh holds the GOG refresh token. Logs get shared.
-    if let Ok(directive) = "comet=off".parse() {
-        filter = filter.add_directive(directive);
-    }
-    filter
 }
 
 /// Logs can hold paths and account names: only the user may enter the folder.
