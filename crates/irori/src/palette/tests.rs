@@ -1131,6 +1131,7 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
         s.ui.font_size = irori_core::settings::UiPrefs::default().font_size;
     });
     cx.update(|cx| {
+        irori_bigpicture::enable_test_mode();
         irori_library::init(cx);
         irori_game::init(cx);
         irori_manage::init(cx);

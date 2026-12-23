@@ -10,6 +10,8 @@ mod view;
 
 use gpui_kit::App;
 
+#[doc(hidden)]
+pub use irori_ui_bigpicture::enable_test_mode;
 pub use irori_ui_bigpicture::{
     CATALOGS, CONTEXT, CloseSearch, FocusGrid, GridMove, SEARCH_CONTEXT, ToggleAmbientMute,
     bind_keys, exit_big_picture, nav_sound, register_catalogs, show_game, toggle_big_picture,

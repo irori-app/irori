@@ -30,6 +30,7 @@ use crate::shell::title_bar_tests::{lock_tour_test, start};
 use crate::sidebar::{self, COLLAPSED_REM, NARROW_WINDOW_REM, NavItem, WIDTH_REM};
 
 fn init_shell_features(cx: &mut App) {
+    irori_bigpicture::enable_test_mode();
     irori_library::init(cx);
     #[cfg(feature = "feature-stats")]
     irori_stats::init();

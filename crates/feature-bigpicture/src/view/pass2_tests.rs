@@ -284,6 +284,7 @@ fn open_at_size(
     };
     cx.executor().allow_parking();
     cx.update(|cx| {
+        irori_ui_bigpicture::enable_test_mode();
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
         irori_bp_overlay::quick_access::install_hooks(cx);
