@@ -280,8 +280,12 @@ mod tests {
     #[test]
     fn quick_tab_steps_around_in_both_directions() {
         assert_eq!(QuickTab::Menu.step(1), QuickTab::Performance);
-        assert_eq!(QuickTab::Menu.step(-1), QuickTab::System);
+        assert_eq!(QuickTab::Performance.step(1), QuickTab::Audio);
+        assert_eq!(QuickTab::Audio.step(1), QuickTab::Controllers);
+        assert_eq!(QuickTab::Controllers.step(1), QuickTab::System);
         assert_eq!(QuickTab::System.step(1), QuickTab::Menu);
+        assert_eq!(QuickTab::Menu.step(-1), QuickTab::System);
+        assert_eq!(QuickTab::System.step(-1), QuickTab::Controllers);
     }
 
     #[test]

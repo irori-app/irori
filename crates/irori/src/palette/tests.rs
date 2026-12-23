@@ -365,6 +365,46 @@ fn a_games_actions_follow_what_it_is_doing() {
     );
 }
 
+#[test]
+fn palette_commands_match_compiled_optional_features() {
+    let mut targets = Vec::new();
+    let library = LibraryCommands {
+        grouped: None,
+        grouped_by_mode: None,
+        grouped_by_genre: None,
+        grouped_by_category: None,
+        grouping: None,
+        categories: &[],
+        views: &[],
+        layout: LibraryLayout::Grid,
+        install: None,
+        favourites: None,
+        hidden: None,
+        hidden_pin: None,
+    };
+    let items = Palette::items(None, None, library, true, &[], (false, false), &mut targets);
+    let has_emulators = items.iter().any(|entry| {
+        let label = entry.label.as_ref();
+        label == t("shell.palette.find_roms").as_ref()
+            || label == t("shell.palette.set_up_emulation").as_ref()
+            || label == t("shell.palette.add_emulator").as_ref()
+    });
+    assert_eq!(
+        has_emulators,
+        cfg!(feature = "feature-emulators"),
+        "emulator palette commands must only be listed when feature-emulators is enabled"
+    );
+    let has_backups = items.iter().any(|entry| {
+        let label = entry.label.as_ref();
+        label == t("shell.palette.back_up").as_ref() || label == t("shell.palette.sync").as_ref()
+    });
+    assert_eq!(
+        has_backups,
+        cfg!(feature = "services-backups"),
+        "backup/sync palette commands must only be listed when services-backups is enabled"
+    );
+}
+
 /// The palette drawn over a real backend, typed into as a user would.
 mod ui {
     use super::super::score::GroupKind;

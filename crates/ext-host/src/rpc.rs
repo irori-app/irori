@@ -2,7 +2,8 @@
 
 use anyhow::Result;
 use irori_helper_ipc::content_length_rpc::{
-    DEFAULT_MAX_FRAME_BYTES, RpcRequest, RpcResponse, read_json_frame, write_json_frame,
+    DEFAULT_MAX_FRAME_BYTES, RpcRequest, RpcResponse, read_json_frame, write_frame,
+    write_json_frame,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -51,9 +52,22 @@ where
         read_json_frame::<_, RpcRequest>(&mut reader, DEFAULT_MAX_FRAME_BYTES).await?
     {
         let id = req.id.clone().unwrap_or(Value::Null);
-        let (response, stop) = dispatch(&mut registry, req, id);
+        let (response, stop) = dispatch(&mut registry, req, id.clone());
         if let Some(resp) = response {
-            write_json_frame(&mut writer, &resp, DEFAULT_MAX_FRAME_BYTES).await?;
+            let payload = serde_json::to_vec(&resp)?;
+            if payload.len() > DEFAULT_MAX_FRAME_BYTES {
+                let err_resp = RpcResponse::err(
+                    id,
+                    ERR_EXECUTION_FAILED,
+                    format!(
+                        "extension response ({} bytes) exceeded maximum {DEFAULT_MAX_FRAME_BYTES} byte frame limit",
+                        payload.len()
+                    ),
+                );
+                write_json_frame(&mut writer, &err_resp, DEFAULT_MAX_FRAME_BYTES).await?;
+            } else {
+                write_frame(&mut writer, &payload).await?;
+            }
         }
         if stop {
             break;
@@ -207,6 +221,78 @@ mod tests {
                     .unwrap();
                 assert_eq!(resp3.result, Some(json!({ "stopped": true })));
 
+                server.await.unwrap().unwrap();
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn oversized_hook_response_returns_rpc_error_and_keeps_worker_alive() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let (mut client_tx, host_rx) = tokio::io::duplex(64 * 1024);
+                let (host_tx, client_rx) = tokio::io::duplex(64 * 1024);
+                let server =
+                    tokio::task::spawn_local(async move { run_stdio_loop(host_rx, host_tx).await });
+                let mut reader = BufReader::new(client_rx);
+
+                let load = RpcRequest::new(
+                    1,
+                    "load_extension",
+                    json!({
+                        "manifest": {
+                            "manifest_version": 1,
+                            "id": "community.huge",
+                            "name": "Huge",
+                            "version": "1.0.0",
+                            "api_version": "1",
+                            "entry": "index.js",
+                            "permissions": { "library_read": true }
+                        },
+                        "bundle": "irori.registerHook('metadata.resolve', () => ({ blob: 'x'.repeat(2500000) }));"
+                    }),
+                );
+                write_json_frame(&mut client_tx, &load, DEFAULT_MAX_FRAME_BYTES)
+                    .await
+                    .unwrap();
+                let resp1: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(resp1.result, Some(json!({ "loaded": true })));
+
+                let invoke = RpcRequest::new(
+                    2,
+                    "hook.invoke",
+                    json!({
+                        "id": "community.huge",
+                        "hook": "metadata.resolve",
+                        "payload": {}
+                    }),
+                );
+                write_json_frame(&mut client_tx, &invoke, DEFAULT_MAX_FRAME_BYTES)
+                    .await
+                    .unwrap();
+                let resp2: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
+                    .await
+                    .unwrap()
+                    .expect("oversized response must return an RPC error instead of closing stdout");
+                assert_eq!(resp2.id, json!(2));
+                assert!(resp2.error.is_some(), "expected RPC error, got {resp2:?}");
+
+                // Worker must remain healthy for subsequent requests from other extensions.
+                let ping = RpcRequest::new(3, "ping", json!({}));
+                write_json_frame(&mut client_tx, &ping, DEFAULT_MAX_FRAME_BYTES)
+                    .await
+                    .unwrap();
+                let resp3: RpcResponse = read_json_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
+                    .await
+                    .unwrap()
+                    .expect("worker must stay alive after oversized hook response");
+                assert_eq!(resp3.result, Some(json!({ "ok": true, "loaded": 1 })));
+
+                drop(client_tx);
                 server.await.unwrap().unwrap();
             })
             .await;

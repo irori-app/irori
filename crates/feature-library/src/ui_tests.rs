@@ -5138,3 +5138,42 @@ fn edit_tabs_overflow_delete_removes_collection(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
+
+#[gpui_kit::test]
+fn open_with_status_before_library_mount_applies_filter_on_first_mount(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    // Call Backlog -> Library status jump before LibraryView has ever mounted.
+    cx.update(|cx| {
+        assert!(crate::active_filters(cx).is_none());
+        crate::open_with_status(irori_services::EffectiveStatus::PlanToPlay, cx);
+    });
+    let (_window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1200.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("library window opens");
+    cx.run_until_parked();
+    let statuses = cx.read(|cx| {
+        crate::active_filters(cx)
+            .expect("filters active after mount")
+            .read(cx)
+            .filter()
+            .statuses
+            .clone()
+    });
+    assert_eq!(
+        statuses,
+        [irori_services::EffectiveStatus::PlanToPlay].into(),
+        "open_with_status queued before LibraryView mount must apply on first mount"
+    );
+}

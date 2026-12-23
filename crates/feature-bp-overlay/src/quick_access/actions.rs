@@ -109,6 +109,22 @@ pub(crate) fn build_system_rows(
     rows
 }
 
+/// Picker-backed Quick Access rows that fall back cleanly to inline cycling
+/// (`change_quick_row`) when `feature-bp-tuning` is not compiled/mounted.
+fn falls_back_to_inline_step_without_tuning(row: &QuickRow) -> bool {
+    matches!(
+        row,
+        QuickRow::AudioNavSounds
+            | QuickRow::AudioStartupIntro
+            | QuickRow::LaunchSplash
+            | QuickRow::GlyphStyle
+            | QuickRow::ConfirmButton
+            | QuickRow::GameRemapProfile
+            | QuickRow::AudioOutput
+            | QuickRow::MediaVolume
+    )
+}
+
 impl QuickAccessDrawer {
     /// Open the right-hand Quick Access drawer on `tab`.
     pub(crate) fn open_quick_access(&mut self, tab: QuickTab, cx: &mut Context<Self>) {
@@ -269,6 +285,10 @@ impl QuickAccessDrawer {
         cx: &mut Context<Self>,
     ) {
         let snap = self.host.read_snapshot(cx);
+        if !snap.has_bp_tuning && falls_back_to_inline_step_without_tuning(&row) {
+            self.change_quick_row(row, 1, window, cx);
+            return;
+        }
         match row {
             QuickRow::NavHome | QuickRow::NavLibrary => {
                 let tab = if row == QuickRow::NavHome {
@@ -700,75 +720,4 @@ impl QuickAccessDrawer {
 }
 
 #[cfg(test)]
-mod tests {
-    use irori_core::Runner;
-
-    use super::*;
-
-    #[test]
-    fn menu_rows_order_now_playing_and_gate_game_mode_actions() {
-        let game = GameId::new(Runner::Gog, "123");
-        let empty_pids = HashSet::new();
-        let desktop = build_menu_rows(
-            std::slice::from_ref(&game),
-            &[],
-            &empty_pids,
-            &[],
-            false,
-            Vec::new(),
-            false,
-        );
-        assert_eq!(desktop[0], QuickRow::ResumeGame(game.clone()));
-        assert_eq!(desktop[1], QuickRow::OpenGameOsk);
-        assert_eq!(desktop[2], QuickRow::StopGame(game.clone()));
-        assert!(!desktop.contains(&QuickRow::SaveClip));
-        assert!(!desktop.contains(&QuickRow::MarkMoment));
-
-        let deck = build_menu_rows(
-            std::slice::from_ref(&game),
-            &[],
-            &empty_pids,
-            &[],
-            false,
-            Vec::new(),
-            true,
-        );
-        assert_eq!(deck[0], QuickRow::ResumeGame(game.clone()));
-        assert_eq!(deck[1], QuickRow::OpenGameOsk);
-        assert_eq!(deck[2], QuickRow::SaveClip);
-        assert_eq!(deck[3], QuickRow::MarkMoment);
-        assert_eq!(deck[4], QuickRow::StopGame(game));
-    }
-
-    #[test]
-    fn system_rows_filter_steam_owned_controls_and_missing_brightness() {
-        assert_eq!(
-            build_system_rows(true, true, false),
-            vec![
-                QuickRow::UnlockKeyring,
-                QuickRow::Brightness,
-                QuickRow::OpenWifi,
-                QuickRow::OpenBluetooth,
-                QuickRow::OpenDisplay,
-                QuickRow::OfflineMode,
-            ]
-        );
-        assert_eq!(
-            build_system_rows(false, false, false),
-            vec![
-                QuickRow::OpenWifi,
-                QuickRow::OpenBluetooth,
-                QuickRow::OpenDisplay,
-                QuickRow::OfflineMode,
-            ]
-        );
-        assert_eq!(
-            build_system_rows(true, true, true),
-            vec![QuickRow::UnlockKeyring, QuickRow::OfflineMode]
-        );
-        assert_eq!(
-            build_system_rows(false, true, true),
-            vec![QuickRow::OfflineMode]
-        );
-    }
-}
+mod tests;

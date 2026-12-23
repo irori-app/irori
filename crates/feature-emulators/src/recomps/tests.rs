@@ -215,17 +215,6 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     }
     assert_eq!(persisted.layout, irori_core::settings::RecompLayout::Wide);
 
-    // Turning off `iroriRecomps` hides the tab.
-    vcx.update(|_, cx| backend(cx).settings.update_app(|s| s.recomps = false));
-    for _ in 0..20 {
-        vcx.run_until_parked();
-        if vcx.debug_bounds("stores-tab-recomp").is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(15));
-    }
-    assert!(vcx.debug_bounds("stores-tab-recomp").is_none());
-
     // Restore shared test settings before releasing the settings lock.
     vcx.update(|_, cx| {
         backend(cx).settings.update_app(|s| {

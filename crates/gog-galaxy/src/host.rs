@@ -305,13 +305,34 @@ fn spawn_accept_loop(ctx: AcceptContext) {
     });
 }
 
+/// Build the `tracing` filter for `--galaxy-service`: honors `IRORI_LOG`
+/// (defaulting to `info`) and always disables `comet` log targets because
+/// `comet` logs reqwest errors with full token-refresh URLs containing the
+/// GOG `refresh_token` and `client_secret`.
+fn helper_log_filter_from(env: Option<&str>) -> tracing_subscriber::EnvFilter {
+    let mut filter = env
+        .and_then(|s| tracing_subscriber::EnvFilter::try_new(s).ok())
+        .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("info"));
+    if let Ok(directive) = "comet=off".parse() {
+        filter = filter.add_directive(directive);
+    }
+    filter
+}
+
+fn helper_log_filter() -> tracing_subscriber::EnvFilter {
+    let env = std::env::var("IRORI_LOG").ok();
+    helper_log_filter_from(env.as_deref())
+}
+
 /// Entrypoint invoked by `irori --galaxy-service`.
 ///
 /// Logs strictly to `stderr` so `stdout` carries only NDJSON protocol frames,
-/// and ends with `rt.shutdown_background()` so blocking `stdin` reads or stray
-/// comet tasks can never stall exit.
+/// keeps `comet=off` so GOG refresh tokens can never appear in logs, and ends
+/// with `rt.shutdown_background()` so blocking `stdin` reads or stray comet
+/// tasks can never stall exit.
 pub fn helper_main() -> i32 {
     if tracing_subscriber::fmt()
+        .with_env_filter(helper_log_filter())
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .try_init()
@@ -432,5 +453,40 @@ mod tests {
             .expect("host must exit promptly on stdin EOF")
             .unwrap()
             .unwrap();
+    }
+
+    #[test]
+    fn helper_log_filter_always_disables_comet_target() {
+        use tracing_subscriber::Layer as _;
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        // Even when IRORI_LOG explicitly enables trace logging for comet,
+        // `comet=off` must win so refresh-token URLs can never reach stderr.
+        let filter = helper_log_filter_from(Some("debug,comet=trace"));
+        let directive_str = filter.to_string();
+        assert!(
+            directive_str.contains("comet=off"),
+            "filter must force comet=off, got: {directive_str}"
+        );
+        let default_filter = helper_log_filter_from(None);
+        assert!(
+            default_filter.to_string().contains("comet=off"),
+            "default filter must force comet=off, got: {default_filter}"
+        );
+
+        let subscriber = tracing_subscriber::registry().with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::sink)
+                .with_filter(filter),
+        );
+        let _guard = tracing::subscriber::set_default(subscriber);
+        assert!(
+            !tracing::enabled!(target: "comet::api::gog::users", tracing::Level::ERROR),
+            "comet ERROR events must be suppressed"
+        );
+        assert!(
+            tracing::enabled!(target: "irori_gog_galaxy::host", tracing::Level::INFO),
+            "host INFO events remain enabled"
+        );
     }
 }

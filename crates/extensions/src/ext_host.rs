@@ -29,8 +29,12 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use url::Url;
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(6);
+const MAX_HOOK_TIMEOUT_MS: u64 = 30_000;
+const RPC_TIMEOUT_HEADROOM: Duration = Duration::from_secs(1);
 const KILL_SWITCH_THRESHOLD: usize = 3;
 const KILL_SWITCH_WINDOW: Duration = Duration::from_secs(60);
+/// Maximum response body accepted by [`ExtHostManager::mediated_get`] (4 MiB).
+pub const MAX_MEDIATED_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[cfg(windows)]
 const EXT_HOST_BIN_NAME: &str = "irori-ext-host.exe";
@@ -266,7 +270,8 @@ impl ExtHostManager {
             bail!("extension host is not running");
         };
         let params = build_invoke_params(id, hook, payload, slot, timeout_ms);
-        match rpc_call(host, "hook.invoke", params).await {
+        match rpc_call_with_timeout(host, "hook.invoke", params, rpc_timeout_for(timeout_ms)).await
+        {
             Ok(value) => Ok(value),
             Err(fail) => {
                 let tripped = self.record_failure(id);
@@ -352,23 +357,41 @@ impl ExtHostManager {
     }
 
     /// Perform a mediated HTTP GET through `irori_core::http::no_redirect_client()`,
-    /// stripping ambient cookies/credentials and obeying offline mode + allowlist.
+    /// stripping ambient cookies/credentials, stripping URLs from transport errors,
+    /// capping response size at [`MAX_MEDIATED_BODY_BYTES`], and obeying offline
+    /// mode + allowlist.
     pub async fn mediated_get(
         allowed_hosts: &[String],
         offline_mode: bool,
         raw_url: &str,
     ) -> Result<String> {
         let url = Self::validate_mediated_url(allowed_hosts, offline_mode, raw_url)?;
-        let resp = irori_core::http::no_redirect_client()
+        let mut resp = irori_core::http::no_redirect_client()
             .get(url)
             .send()
             .await
+            .map_err(|e| e.without_url())
             .context("mediated extension HTTP request failed")?;
         let status = resp.status();
         if !status.is_success() {
             bail!("mediated HTTP request returned status {status}");
         }
-        resp.text().await.context("read mediated HTTP body")
+        if resp
+            .content_length()
+            .is_some_and(|len| len > MAX_MEDIATED_BODY_BYTES as u64)
+        {
+            bail!("mediated HTTP response exceeded {MAX_MEDIATED_BODY_BYTES} byte limit");
+        }
+        let mut buf = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| e.without_url())
+            .context("read mediated HTTP body")?
+        {
+            append_bounded_body(&mut buf, &chunk, MAX_MEDIATED_BODY_BYTES)?;
+        }
+        String::from_utf8(buf).context("mediated HTTP response is not valid UTF-8")
     }
 
     fn record_failure(&self, id: &str) -> bool {
@@ -433,6 +456,14 @@ impl RpcFailure {
     }
 }
 
+fn append_bounded_body(buf: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
+    if buf.len().saturating_add(chunk.len()) > limit {
+        bail!("mediated HTTP response exceeded {limit} byte limit");
+    }
+    buf.extend_from_slice(chunk);
+    Ok(())
+}
+
 fn build_load_params(manifest: &ExtensionManifest, bundle: &str) -> Value {
     json!({ "manifest": manifest, "bundle": bundle })
 }
@@ -457,12 +488,21 @@ fn build_invoke_params(
     Value::Object(map)
 }
 
+fn rpc_timeout_for(timeout_ms: Option<u64>) -> Duration {
+    timeout_ms
+        .map(|ms| {
+            Duration::from_millis(ms.min(MAX_HOOK_TIMEOUT_MS)).saturating_add(RPC_TIMEOUT_HEADROOM)
+        })
+        .unwrap_or(RPC_TIMEOUT)
+}
+
 async fn rpc_call_streams<W, R>(
     writer: &mut W,
     reader: &mut R,
     id: u64,
     method: &str,
     params: Value,
+    timeout: Duration,
 ) -> std::result::Result<Value, RpcFailure>
 where
     W: tokio::io::AsyncWrite + Unpin,
@@ -470,7 +510,7 @@ where
 {
     let req = RpcRequest::new(id, method, params);
     let bytes = serde_json::to_vec(&req).map_err(|e| RpcFailure::Remote(e.into()))?;
-    tokio::time::timeout(RPC_TIMEOUT, async {
+    tokio::time::timeout(timeout, async {
         write_frame(writer, &bytes)
             .await
             .map_err(RpcFailure::Transport)?;
@@ -501,14 +541,31 @@ where
     .map_err(|_| RpcFailure::Transport(anyhow::anyhow!("extension host RPC timed out")))?
 }
 
+async fn rpc_call_with_timeout(
+    host: &mut RunningHost,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+) -> std::result::Result<Value, RpcFailure> {
+    let id = host.next_id;
+    host.next_id = host.next_id.saturating_add(1);
+    rpc_call_streams(
+        &mut host.stdin,
+        &mut host.stdout,
+        id,
+        method,
+        params,
+        timeout,
+    )
+    .await
+}
+
 async fn rpc_call(
     host: &mut RunningHost,
     method: &str,
     params: Value,
 ) -> std::result::Result<Value, RpcFailure> {
-    let id = host.next_id;
-    host.next_id = host.next_id.saturating_add(1);
-    rpc_call_streams(&mut host.stdin, &mut host.stdout, id, method, params).await
+    rpc_call_with_timeout(host, method, params, RPC_TIMEOUT).await
 }
 
 async fn shutdown_running(host: &mut RunningHost) {
@@ -613,9 +670,16 @@ mod tests {
             let bytes = serde_json::to_vec(&wrong).unwrap();
             write_frame(&mut server_tx, &bytes).await.unwrap();
         });
-        let err = rpc_call_streams(&mut client_tx, &mut client_reader, 1, "ping", json!({}))
-            .await
-            .unwrap_err();
+        let err = rpc_call_streams(
+            &mut client_tx,
+            &mut client_reader,
+            1,
+            "ping",
+            json!({}),
+            RPC_TIMEOUT,
+        )
+        .await
+        .unwrap_err();
         assert!(err.is_transport());
         assert!(err.into_error().to_string().contains("mismatch"));
         server.await.unwrap();
@@ -633,5 +697,56 @@ mod tests {
         );
         mgr.reset_kill_switch("community.flaky");
         assert!(mgr.auto_disabled_extensions().is_empty());
+    }
+
+    #[test]
+    fn mediated_body_cap_rejects_oversized_chunks() {
+        let mut buf = Vec::new();
+        append_bounded_body(&mut buf, b"hello", 8).unwrap();
+        append_bounded_body(&mut buf, b"123", 8).unwrap();
+        assert_eq!(buf, b"hello123");
+        let err = append_bounded_body(&mut buf, b"!", 8).unwrap_err();
+        assert!(err.to_string().contains("exceeded 8 byte limit"));
+        assert_eq!(buf.len(), 8);
+    }
+
+    #[test]
+    fn rpc_timeout_for_honors_custom_timeout_and_clamps_to_sandbox_cap() {
+        assert_eq!(rpc_timeout_for(None), RPC_TIMEOUT);
+        assert_eq!(rpc_timeout_for(Some(150)), Duration::from_millis(1_150));
+        assert_eq!(rpc_timeout_for(Some(15_000)), Duration::from_secs(16));
+        assert_eq!(rpc_timeout_for(Some(99_000)), Duration::from_secs(31));
+    }
+
+    #[tokio::test]
+    async fn rpc_call_streams_honors_custom_timeout_duration() {
+        let (mut client_tx, mut server_rx) = tokio::io::duplex(4096);
+        let (_server_tx, client_rx) = tokio::io::duplex(4096);
+        let mut client_reader = BufReader::new(client_rx);
+        let server = tokio::spawn(async move {
+            let mut reader = BufReader::new(&mut server_rx);
+            let _req = read_frame(&mut reader, DEFAULT_MAX_FRAME_BYTES)
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        });
+        let start = Instant::now();
+        let err = rpc_call_streams(
+            &mut client_tx,
+            &mut client_reader,
+            1,
+            "hook.invoke",
+            json!({}),
+            Duration::from_millis(40),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.is_transport());
+        assert!(err.into_error().to_string().contains("timed out"));
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "custom timeout should fire well before default 6s RPC_TIMEOUT"
+        );
+        server.abort();
     }
 }

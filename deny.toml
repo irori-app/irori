@@ -14,6 +14,7 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained notice; pulled transitively by gpui-kit, gpui-base, crates/comet, and Xbox/MSStore crates" },
     { id = "RUSTSEC-2026-0594", reason = "cookie 0.18.2 PrivateJar nonce reuse after fork(); Irori does not use PrivateJar across fork() and reqwest 0.12 / wry 0.53 require ^0.18 with no 0.18.3 released yet" },
     { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend bug; Irori does not compile with AVX-512 target features, x25519-dalek 2.0.1 pins ^4 with no 4.x fix yet, and 5.0.0 is dev-only in irori-msstore-api" },
+    { id = "RUSTSEC-2026-0717", reason = "tao 0.34.8 null X11 display handle deref when no display is reachable; tao is only used by out-of-process irori-sign-in (paired with wry 0.53) during interactive login when a display is active; upgrading to tao 0.37 requires a separate wry upgrade" },
 ]
 
 [licenses]

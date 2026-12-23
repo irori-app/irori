@@ -40,7 +40,9 @@ pub(super) fn shortcut(target: &PaletteTarget) -> Option<(Box<dyn Action>, Optio
         P::Route(Route::Stores) => shell(Box::new(GoStores)),
         #[cfg(feature = "feature-stats")]
         P::Route(Route::Stats) => shell(Box::new(GoStats)),
+        #[cfg(feature = "feature-wine")]
         P::Route(Route::WineManager) => shell(Box::new(GoWine)),
+        #[cfg(feature = "feature-emulators")]
         P::Route(Route::Emulators) => shell(Box::new(GoEmulators)),
         P::Route(Route::Settings(sec)) if sec.as_ref() == "general" => shell(Box::new(GoSettings)),
         P::Route(Route::BigPicture) => shell(Box::new(EnterBigPicture)),
