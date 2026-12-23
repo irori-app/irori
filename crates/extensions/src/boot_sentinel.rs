@@ -104,6 +104,19 @@ impl BootSentinel {
         Ok(BootDecision::NormalArmed)
     }
 
+    /// Strip custom user theme packs when `--safe-mode` or crash auto-recovery is
+    /// active so subsequent settings or OS appearance refreshes do not re-apply them.
+    pub fn effective_ui_prefs(
+        suppressed: bool,
+        mut prefs: irori_core::settings::UiPrefs,
+    ) -> irori_core::settings::UiPrefs {
+        if suppressed {
+            prefs.theme_name.clear();
+            prefs.theme = irori_core::ThemePreference::System;
+        }
+        prefs
+    }
+
     /// Remove the boot sentinel once the first frame finishes rendering.
     pub fn clear_after_first_frame(state_dir: &Path) {
         let path = Self::sentinel_path(state_dir);
@@ -168,5 +181,21 @@ mod tests {
         assert_eq!(third, BootDecision::NormalArmed);
         BootSentinel::clear_after_first_frame(dir.path());
         assert!(!BootSentinel::sentinel_path(dir.path()).exists());
+    }
+
+    #[test]
+    fn effective_ui_prefs_strips_custom_theme_only_when_suppressed() {
+        let prefs = irori_core::settings::UiPrefs {
+            theme_name: "Tokyo Storm".into(),
+            theme: irori_core::ThemePreference::Dark,
+            ..Default::default()
+        };
+        let normal = BootSentinel::effective_ui_prefs(false, prefs.clone());
+        assert_eq!(normal.theme_name, "Tokyo Storm");
+        assert_eq!(normal.theme, irori_core::ThemePreference::Dark);
+
+        let safe = BootSentinel::effective_ui_prefs(true, prefs);
+        assert!(safe.theme_name.is_empty());
+        assert_eq!(safe.theme, irori_core::ThemePreference::System);
     }
 }

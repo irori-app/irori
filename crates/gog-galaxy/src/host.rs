@@ -14,7 +14,7 @@ use comet::api::gog::overlay::OverlayPeerMessage;
 use comet::api::notification_pusher::{NotificationPusherClient, PusherEvent};
 use comet::api::structs::{Token, UserInfo};
 use comet::constants;
-use irori_helper_ipc::ndjson::{read_ndjson, write_ndjson};
+use irori_helper_ipc::ndjson::{read_ndjson, read_ndjson_into, write_ndjson};
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, broadcast, watch};
@@ -132,9 +132,10 @@ where
 
     write_ndjson(&mut writer, &HostEvent::Ready { port: bound_port }).await?;
 
+    let mut cmd_buf = Vec::new();
     loop {
         tokio::select! {
-            cmd = read_ndjson::<_, HostCommand>(&mut reader, MAX_LINE_BYTES) => {
+            cmd = read_ndjson_into::<_, HostCommand>(&mut reader, &mut cmd_buf, MAX_LINE_BYTES) => {
                 match cmd {
                     Ok(Some(HostCommand::AllowClient { client_id })) => {
                         allowed_clients.lock().await.insert(client_id);

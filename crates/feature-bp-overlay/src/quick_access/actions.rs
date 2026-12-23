@@ -126,7 +126,7 @@ impl QuickAccessDrawer {
 
     pub(crate) fn quick_rows(&self, snap: &BpHostSnapshot, cx: &App) -> Vec<QuickRow> {
         let running = irori_ui::backend(cx).running_games();
-        match self.tab {
+        let rows = match self.tab {
             QuickTab::Menu => {
                 let running_pids = irori_ui::backend(cx).running_game_pids();
                 let lib = models(cx).library.read(cx);
@@ -256,7 +256,10 @@ impl QuickAccessDrawer {
                 snap.system_hub.brightness_pct.is_some(),
                 irori_core::platform::in_steam_game_mode(),
             ),
-        }
+        };
+        rows.into_iter()
+            .filter(|r| r.is_supported(snap.has_bp_tuning, snap.has_bp_store, snap.has_mod_store))
+            .collect()
     }
 
     pub(crate) fn activate_quick_row(

@@ -1,5 +1,5 @@
 //! In-game overlay subsystem:
-//! - Interactive Linux Wayland `wlr-layer-shell` Quick Access drawer ([`drawer`])
+//! - Interactive Linux Wayland `wlr-layer-shell` Quick Access drawer (`drawer`)
 //!   with `KeyboardInteractivity::None` by default and single-owner `EVIOCGRAB`
 //!   isolation via `InGameInputRouter`.
 //! - Passive in-game HUD toasts (achievement unlocks and volume indicator),

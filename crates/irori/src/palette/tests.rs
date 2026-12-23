@@ -229,9 +229,10 @@ fn installed_windows_games_offer_reshade_and_renodx() {
                 .any(|(_, target)| matches!(target, PaletteTarget::Optiscaler(_))),
         )
     };
+    let expected_graphics = cfg!(feature = "feature-graphics-tuning");
     assert_eq!(
         offers(&game(true, irori_core::InstallPlatform::Windows)),
-        (true, true)
+        (expected_graphics, expected_graphics)
     );
     assert_eq!(
         offers(&game(true, irori_core::InstallPlatform::Linux)),

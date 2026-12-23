@@ -203,7 +203,6 @@ impl BigPictureView {
                     self.confirm_ludusavi_restore(id, backup_ix, w, cx);
                 }
             }
-            BpHostAction::RefreshPageExtras(_) | BpHostAction::SetGamePlayStatus { .. } => {}
             BpHostAction::ApplyEditorChoice { row, ix } => self.editor_apply_choice(row, ix, cx),
             BpHostAction::ApplyInstallChoice { row, ix } => self.apply_install_choice(row, ix, cx),
             BpHostAction::OpenTransferCopySettings(id) => {

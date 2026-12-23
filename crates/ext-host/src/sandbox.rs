@@ -150,7 +150,8 @@ impl ExtensionRegistry {
                         return "null";
                     }}
                     const out = fn({payload_json});
-                    return JSON.stringify(out === undefined ? null : out);
+                    const encoded = JSON.stringify(out === undefined ? null : out);
+                    return encoded === undefined ? "null" : encoded;
                 }})()"#
             );
             ctx.eval::<String, _>(script)

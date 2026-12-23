@@ -266,7 +266,7 @@ impl AppShell {
                 // Settings notify for every change; re-theme only when the
                 // appearance preferences did.
                 if this.applied_ui.as_ref() != Some(&prefs) {
-                    irori_ui::theme::apply(&prefs, Some(window), cx);
+                    crate::helpers::apply_theme(&prefs, Some(window), cx);
                     this.applied_ui = Some(prefs);
                 }
                 this.sync_glass(window, cx);
@@ -292,7 +292,7 @@ impl AppShell {
             // "Follow system" follows the system while Irori runs, too.
             cx.observe_window_appearance(window, |_, window, cx| {
                 let prefs = models(cx).settings.read(cx).app.ui.clone();
-                irori_ui::theme::apply(&prefs, Some(window), cx);
+                crate::helpers::apply_theme(&prefs, Some(window), cx);
             }),
             // Catch up on external client installs (such as Steam) when returning
             // to Irori after an Install, Uninstall, or Verify handoff.

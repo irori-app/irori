@@ -83,8 +83,23 @@ pub fn uninstall_pack_dir(packs_root: &Path, pack_dir: &Path) -> Result<()> {
 }
 
 fn remove_confined(packs_root: &Path, target: &Path) -> Result<()> {
-    let root_canon = std::fs::canonicalize(packs_root).unwrap_or_else(|_| packs_root.to_path_buf());
-    let target_canon = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+    let meta = match std::fs::symlink_metadata(target) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(e).with_context(|| format!("inspect pack dir {}", target.display()));
+        }
+    };
+    if meta.file_type().is_symlink() {
+        bail!(
+            "refusing to remove symlinked pack path {}",
+            target.display()
+        );
+    }
+    let root_canon = std::fs::canonicalize(packs_root)
+        .with_context(|| format!("canonicalize packs root {}", packs_root.display()))?;
+    let target_canon = std::fs::canonicalize(target)
+        .with_context(|| format!("canonicalize pack target {}", target.display()))?;
     if !target_canon.starts_with(&root_canon) || target_canon == root_canon {
         bail!(
             "refusing to remove {} outside packs root {}",
@@ -305,5 +320,15 @@ mod tests {
             ],
         );
         assert!(install_pack_archive(&low_contrast_zip, &packs_root).is_err());
+
+        // Confined uninstall refuses escaping paths and removes valid packs cleanly.
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let escaped = packs_root.join("community.midnight/../../outside");
+        assert!(uninstall_pack_dir(&packs_root, &escaped).is_err());
+        assert!(outside.is_dir());
+        assert!(uninstall_pack_dir(&packs_root, &packs_root).is_err());
+        uninstall_pack_dir(&packs_root, &installed.dir).unwrap();
+        assert!(!installed.dir.exists());
     }
 }

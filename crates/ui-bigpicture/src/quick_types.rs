@@ -245,6 +245,34 @@ pub fn step_remap_profile(
     ids.get(next).cloned().flatten()
 }
 
+impl QuickRow {
+    /// Whether this row's backing Big Picture satellite is compiled and mounted.
+    pub fn is_supported(
+        &self,
+        has_bp_tuning: bool,
+        has_bp_store: bool,
+        has_mod_store: bool,
+    ) -> bool {
+        match self {
+            Self::OpenGameOsk
+            | Self::OpenPerfHud
+            | Self::OpenPerfFrameGen
+            | Self::OpenPerfPostFx
+            | Self::OpenPerfUpscaling
+            | Self::OpenPerfSystem
+            | Self::ConfigureDsuEmulators
+            | Self::UnlockKeyring
+            | Self::Brightness
+            | Self::OpenWifi
+            | Self::OpenBluetooth
+            | Self::OpenDisplay => has_bp_tuning,
+            Self::NavMediaActivity => has_bp_store,
+            Self::NavMods => has_mod_store,
+            _ => true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn bg_fps_cap_and_hud_mode_step_cleanly() {
+    fn performance_enhancers_and_glyph_cycles_wrap_cleanly() {
         assert_eq!(step_bg_fps_cap(0, 1), 10);
         assert_eq!(step_bg_fps_cap(30, 1), 0);
         assert_eq!(step_bg_fps_cap(10, -1), 0);
@@ -269,5 +297,39 @@ mod tests {
             toggle_hud_mode(irori_core::GlobalHudMode::IroriProfile),
             irori_core::GlobalHudMode::Off
         );
+        assert_eq!(step_glyph_style(GlyphStyle::Auto, 1), GlyphStyle::Xbox);
+        assert_eq!(step_glyph_style(GlyphStyle::Auto, -1), GlyphStyle::Nintendo);
+        assert_eq!(
+            step_confirm_button(ConfirmButton::Auto, 1),
+            ConfirmButton::South
+        );
+        assert_eq!(
+            step_confirm_button(ConfirmButton::East, 1),
+            ConfirmButton::Auto
+        );
+        let profiles = vec![GameRemapProfile {
+            id: "souls".into(),
+            name: "Souls".into(),
+            remaps: Default::default(),
+        }];
+        assert_eq!(
+            step_remap_profile(None, &profiles, 1).as_deref(),
+            Some("souls")
+        );
+        assert_eq!(step_remap_profile(Some("souls"), &profiles, 1), None);
+    }
+
+    #[test]
+    fn quick_row_hides_disabled_satellite_entries() {
+        assert!(QuickRow::NavHome.is_supported(false, false, false));
+        assert!(QuickRow::OfflineMode.is_supported(false, false, false));
+        assert!(!QuickRow::OpenPerfHud.is_supported(false, true, true));
+        assert!(QuickRow::OpenPerfHud.is_supported(true, false, false));
+        assert!(!QuickRow::OpenWifi.is_supported(false, true, true));
+        assert!(!QuickRow::OpenGameOsk.is_supported(false, true, true));
+        assert!(!QuickRow::NavMediaActivity.is_supported(true, false, false));
+        assert!(QuickRow::NavMediaActivity.is_supported(false, true, false));
+        assert!(!QuickRow::NavMods.is_supported(true, true, false));
+        assert!(QuickRow::NavMods.is_supported(false, false, true));
     }
 }

@@ -185,11 +185,6 @@ pub enum BpHostAction {
     ClearBgGrab,
     ExitPageOptionsToHero,
     OpenPowerConfirm(irori_services::PowerAction),
-    RefreshPageExtras(GameId),
-    SetGamePlayStatus {
-        id: GameId,
-        status: Option<irori_services::PlayStatus>,
-    },
     ApplyEditorChoice {
         row: EditorRow,
         ix: usize,
