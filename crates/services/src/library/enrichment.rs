@@ -98,7 +98,7 @@ pub struct GameEnrichment {
 
 impl GameEnrichment {
     /// Whether no overlay field is populated.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.store_tags.is_none()
             && self.release_date.is_none()
             && self.rating.is_none()
@@ -109,7 +109,7 @@ impl GameEnrichment {
     }
 
     /// Apply this overlay onto a cloned [`GameInfo`].
-    pub fn apply_to(&self, game: &mut GameInfo) {
+    fn apply_to(&self, game: &mut GameInfo) {
         if let Some(tags) = &self.store_tags {
             game.store_tags = tags.to_vec();
         }

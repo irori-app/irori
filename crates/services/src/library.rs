@@ -58,7 +58,7 @@ impl LibrarySnapshot {
     }
 
     /// A snapshot of `grouped` entries with pre-built metadata overlays.
-    pub fn with_enrichment(
+    fn with_enrichment(
         revision: u64,
         grouped: crate::copies::Grouped,
         owners: HashMap<GameId, Vec<String>>,
@@ -138,7 +138,7 @@ impl LibrarySnapshot {
     }
 
     /// Drop the cached search index; the next search rebuilds it on demand.
-    pub fn clear_search_index(&self) {
+    pub(crate) fn clear_search_index(&self) {
         *self.search.write() = None;
     }
 

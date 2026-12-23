@@ -98,7 +98,7 @@ pub fn known_length(path: &Path) -> Option<Duration> {
 
 /// The poster of the clip at `path`, made now when it isn't there yet.
 /// Fails when the computer has no ffmpeg or it can't read the clip.
-pub async fn poster(path: &Path) -> Result<PathBuf> {
+pub(crate) async fn poster(path: &Path) -> Result<PathBuf> {
     let clip = path.to_path_buf();
     let (size, modified) = irori_core::task::spawn_blocking({
         let clip = clip.clone();
@@ -186,7 +186,7 @@ async fn probe_length(ffmpeg: &super::ffmpeg::Ffmpeg, clip: &Path) -> Option<Dur
 }
 
 /// The `Duration:` ffmpeg prints for its input (`00:01:23.45`).
-pub fn parse_length(text: &str) -> Option<Duration> {
+pub(crate) fn parse_length(text: &str) -> Option<Duration> {
     let value = text
         .lines()
         .find_map(|l| l.trim_start().strip_prefix("Duration:"))?

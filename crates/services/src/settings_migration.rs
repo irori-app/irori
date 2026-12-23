@@ -28,7 +28,7 @@ struct Done {
 
 /// Rewrite the game settings under `games` (`<runner>/<app>.json`) for the
 /// merge, against `defaults`, unless `record` says it was done.
-pub fn migrate_game_lists(games: &Path, record: &Path, defaults: &GameSettings) {
+pub(crate) fn migrate_game_lists(games: &Path, record: &Path, defaults: &GameSettings) {
     let mut done: Done = json_store::read_or_default(record);
     if done.merged_game_lists {
         return;

@@ -40,7 +40,7 @@ impl Backend {
     }
 
     /// Re-check whether the LaunchBox index exists on disk off the UI thread.
-    pub fn refresh_launchbox_ready_async(&self) {
+    pub(crate) fn refresh_launchbox_ready_async(&self) {
         if self.isolated {
             return;
         }

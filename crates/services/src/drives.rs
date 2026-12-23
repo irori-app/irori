@@ -133,7 +133,7 @@ pub fn drive_label(path: &Path) -> String {
 /// - POSIX mounts: `<mount> · <name>` when `name` is distinct from the mount's
 ///   basename, or `<mount>` otherwise (for example `/ · Reletech P400 EVO 2TB`,
 ///   `/mnt/Asgard`, `/mnt/nvme2 · Asgard`, `/ · Macintosh HD`).
-pub fn format_disk_label(mount: &Path, volume_name: Option<&str>) -> String {
+pub(crate) fn format_disk_label(mount: &Path, volume_name: Option<&str>) -> String {
     let raw = mount.to_string_lossy();
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -377,7 +377,7 @@ fn resolve_disk_space_raw(path: &Path, disks: &[SystemDisk]) -> Option<(u64, u64
 }
 
 /// Resolve `(free, total)` bytes for `path` against a `SystemDisk` slice.
-pub(crate) fn resolve_disk_space(path: &Path, disks: &[SystemDisk]) -> Option<(u64, u64)> {
+fn resolve_disk_space(path: &Path, disks: &[SystemDisk]) -> Option<(u64, u64)> {
     let resolved = canonical_existing_or_self(path);
     resolve_disk_space_raw(&resolved, disks).or_else(|| resolve_disk_space_raw(path, disks))
 }

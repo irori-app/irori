@@ -133,7 +133,7 @@ impl Backend {
 
     /// Parse and import an Obtainium/Irori JSON catalog (full catalog v2,
     /// manifest array, or single manifest), never overwriting official IDs.
-    pub async fn import_engine_catalog_json(
+    async fn import_engine_catalog_json(
         &self,
         raw: String,
         on_conflict: ConflictPolicy,
@@ -151,7 +151,7 @@ impl Backend {
 
     /// Export user-added emulators (and optionally installed emulators) as a
     /// shareable schema-v2 JSON catalog string.
-    pub async fn export_engine_catalog_json(&self, include_all_installed: bool) -> Result<String> {
+    async fn export_engine_catalog_json(&self, include_all_installed: bool) -> Result<String> {
         self.spawn_blocking(move || {
             let catalog = catalog_sources::export_user_catalog(include_all_installed);
             serde_json::to_string_pretty(&catalog).context("serializing catalog JSON")
@@ -375,7 +375,8 @@ impl Backend {
     }
 
     /// Clear the saved portable emulators root folder (`iroriEmulatorsFolder`).
-    pub async fn clear_emulators_folder(&self) -> Result<()> {
+    #[cfg(test)]
+    async fn clear_emulators_folder(&self) -> Result<()> {
         let s = self.settings.clone();
         self.spawn_blocking(move || s.update_app(|a| a.emulators_folder.clear()))
             .await

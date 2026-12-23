@@ -120,7 +120,7 @@ fn validate_local_path(path: &Path, video: bool) -> Result<()> {
 }
 
 /// Whether `path` is a supported audio file inside a folder playlist.
-pub async fn list_audio_folder(dir: PathBuf) -> Vec<PathBuf> {
+pub(crate) async fn list_audio_folder(dir: PathBuf) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
         return out;
@@ -152,7 +152,7 @@ pub async fn list_audio_folder(dir: PathBuf) -> Vec<PathBuf> {
 }
 
 /// Probe a local video, audio file, or audio folder off the UI thread.
-pub async fn probe(path: PathBuf) -> MediaProbe {
+pub(crate) async fn probe(path: PathBuf) -> MediaProbe {
     let Ok(meta) = tokio::fs::metadata(&path).await else {
         return MediaProbe::default();
     };
@@ -507,7 +507,7 @@ pub(super) fn build_args(
 }
 
 /// Start playing a local video and/or audio request via `ffmpeg`.
-pub async fn play(ffmpeg: Arc<Ffmpeg>, request: LocalMediaRequest) -> Result<LocalMedia> {
+pub(crate) async fn play(ffmpeg: Arc<Ffmpeg>, request: LocalMediaRequest) -> Result<LocalMedia> {
     if request.video_path.is_none() && request.audio_path.is_none() {
         bail!("LocalMediaRequest needs video_path or audio_path");
     }

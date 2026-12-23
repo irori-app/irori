@@ -37,7 +37,7 @@ pub(crate) struct PostProcessOutcome {
 }
 
 /// Classify a file path as an extractable archive format, if supported.
-pub(crate) fn classify_archive(path: &Path) -> Option<ArchiveFormat> {
+fn classify_archive(path: &Path) -> Option<ArchiveFormat> {
     if !path.is_file() {
         return None;
     }
@@ -60,7 +60,7 @@ pub(crate) fn classify_archive(path: &Path) -> Option<ArchiveFormat> {
 /// Strip archive extensions, version tags (`v1.38`), and platform/packaging tags
 /// (`win64`, `portable`, `setup`, …) to obtain a clean game title suitable for
 /// install folder naming and Steam cover art lookup.
-pub fn clean_game_title(raw: &str) -> String {
+pub(crate) fn clean_game_title(raw: &str) -> String {
     let mut name = raw.trim().to_string();
     let lower = name.to_ascii_lowercase();
     for ext in [
@@ -221,11 +221,7 @@ fn is_release_tag(token: &str) -> bool {
 }
 
 /// Pre-check available disk space before unpacking `archive` into `dest_parent`.
-pub(crate) fn check_extract_space(
-    archive: &Path,
-    format: ArchiveFormat,
-    dest_parent: &Path,
-) -> Result<()> {
+fn check_extract_space(archive: &Path, format: ArchiveFormat, dest_parent: &Path) -> Result<()> {
     let needed = estimate_unpacked_bytes(archive, format);
     if needed == 0 {
         return Ok(());
@@ -269,7 +265,7 @@ pub(crate) fn is_password_error(err: &anyhow::Error) -> bool {
 
 /// Locate a Windows setup program (`Inno`, `NSIS`, or `MSI`) directly at `path`
 /// or up to two folder levels inside `path`.
-pub(crate) fn find_setup(path: &Path) -> Option<(PathBuf, Setup)> {
+fn find_setup(path: &Path) -> Option<(PathBuf, Setup)> {
     if path.is_file() {
         let name = path.file_name()?.to_string_lossy();
         return setup::detect(path, &name).map(|kind| (path.to_path_buf(), kind));
@@ -494,7 +490,7 @@ pub(crate) async fn run_post_process(
 
 /// User-facing status note when a `.rar` archive finishes downloading but no
 /// RAR extractor (`unrar`, `7z`, or `bsdtar`) is installed on this machine.
-pub(crate) fn missing_rar_tool_note(seven_zip_cmd: Option<&str>) -> String {
+fn missing_rar_tool_note(seven_zip_cmd: Option<&str>) -> String {
     match seven_zip_cmd.map(str::trim).filter(|cmd| !cmd.is_empty()) {
         Some(cmd) => format!("Requires manual extraction · Install 7-Zip: {cmd}"),
         None => "Requires manual extraction · Install 7-Zip or unrar".into(),

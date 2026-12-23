@@ -87,7 +87,7 @@ pub fn group(
 }
 
 /// [`group`] reading enriched release dates from `enrichment` without cloning `GameInfo`.
-pub fn group_with_enrichment(
+pub(crate) fn group_with_enrichment(
     games: Vec<Arc<GameInfo>>,
     user: &UserData,
     enabled: bool,
@@ -221,7 +221,7 @@ pub struct Candidate {
 /// those apps, not DLC, not in the entry already and not kept apart by the
 /// user. Each other entry is offered once, by the first of its copies
 /// (`entry_of` names a game's entry).
-pub fn possible(
+pub(crate) fn possible(
     group: &[GameId],
     apps: &[u32],
     candidates: impl IntoIterator<Item = Candidate>,

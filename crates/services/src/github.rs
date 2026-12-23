@@ -37,7 +37,7 @@ fn secret_file() -> PathBuf {
 impl Backend {
     /// Load any saved GitHub API token from `irori_secrets` into
     /// `irori_core::github_releases`. Returns whether a token is saved.
-    pub async fn load_github_api_token(&self) -> bool {
+    async fn load_github_api_token(&self) -> bool {
         if let Some(loaded) = *self.github.saved.read() {
             return loaded;
         }
@@ -71,7 +71,7 @@ impl Backend {
     /// Preload the GitHub API token in the background strictly when
     /// `<config>/github.json` already exists, avoiding OS keyring prompts on
     /// fresh setups and performing zero network requests on startup.
-    pub(crate) async fn preload_github_token(&self) {
+    async fn preload_github_token(&self) {
         let has_file = irori_core::task::spawn_blocking(|| secret_file().exists())
             .await
             .unwrap_or(false);

@@ -73,12 +73,12 @@ static STREAM_CACHE: Lazy<Mutex<HashMap<String, (ResolvedStream, Instant)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Where Irori stores a user-installed managed `yt-dlp` binary.
-pub fn managed_dir() -> PathBuf {
+pub(crate) fn managed_dir() -> PathBuf {
     Paths::get().tools_dir().join("yt-dlp")
 }
 
 /// Official `yt-dlp` standalone release asset name for `(os, arch)`.
-pub fn asset_name(os: &str, arch: &str) -> Option<&'static str> {
+fn asset_name(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("linux", "x86_64") => Some("yt-dlp_linux"),
         ("linux", "aarch64") => Some("yt-dlp_linux_aarch64"),
@@ -91,7 +91,7 @@ pub fn asset_name(os: &str, arch: &str) -> Option<&'static str> {
 }
 
 /// Validate a YouTube video identifier (6 to 20 URL-safe characters).
-pub fn is_valid_video_id(id: &str) -> bool {
+fn is_valid_video_id(id: &str) -> bool {
     (6..=20).contains(&id.len())
         && id
             .bytes()
@@ -100,7 +100,7 @@ pub fn is_valid_video_id(id: &str) -> bool {
 
 /// Extract validated `https://` video (and optional separate DASH audio) URLs
 /// from `yt-dlp -g` stdout.
-pub fn parse_resolved_stream(stdout: &str) -> Option<ResolvedStream> {
+fn parse_resolved_stream(stdout: &str) -> Option<ResolvedStream> {
     let mut urls = stdout
         .lines()
         .map(str::trim)
@@ -175,7 +175,7 @@ async fn locate() -> Option<(PathBuf, bool)> {
 
 /// Download `asset` from `base`, verify it against `SHA2-256SUMS`, and save it
 /// atomically as `dest/<yt-dlp>`. Leaves nothing behind on error or mismatch.
-pub async fn install_from(
+async fn install_from(
     base: &str,
     asset: &str,
     dest: &Path,
@@ -231,7 +231,7 @@ fn finalize_binary(staged: &Path, program: &Path) -> Result<()> {
 
 /// Download and verify the official `yt-dlp` binary for this system into
 /// [`managed_dir`].
-pub async fn install_managed(cancel: &CancellationToken) -> Result<PathBuf> {
+pub(crate) async fn install_managed(cancel: &CancellationToken) -> Result<PathBuf> {
     let asset = asset_name(std::env::consts::OS, std::env::consts::ARCH)
         .context("No standalone yt-dlp release is available for this platform")?;
     install_from(RELEASE_BASE, asset, &managed_dir(), cancel).await
@@ -265,7 +265,7 @@ fn store_cached_stream(video_id: &str, stream: ResolvedStream) {
 
 /// Drop any cached stream URLs for `video_id` (used on manual retry after a
 /// 403 or expired signature).
-pub fn invalidate_cache(video_id: &str) {
+pub(crate) fn invalidate_cache(video_id: &str) {
     STREAM_CACHE.lock().remove(video_id);
 }
 
@@ -314,7 +314,7 @@ async fn run_ytdlp(
 
 /// Resolve direct `https://` video (and optional audio) stream URLs for
 /// `video_id` using `yt-dlp`.
-pub async fn resolve_youtube_stream(video_id: &str) -> Result<ResolvedStream> {
+pub(crate) async fn resolve_youtube_stream(video_id: &str) -> Result<ResolvedStream> {
     if !is_valid_video_id(video_id) {
         return Err(YtDlpError::InvalidVideoId.into());
     }

@@ -9,7 +9,7 @@
 use irori_web_downloads::http_probe;
 pub use irori_web_downloads::{aria2, aria2_download, debrid, model, torrent_meta};
 mod debrid_runner;
-pub mod post_process;
+pub(crate) mod post_process;
 mod setup_cleanup;
 mod worker;
 
@@ -489,7 +489,7 @@ impl Backend {
     }
 
     /// Pause the entire web download queue (user-initiated).
-    pub fn pause_web_downloads(&self) {
+    pub(crate) fn pause_web_downloads(&self) {
         self.pause_web_downloads_inner(true);
     }
 
@@ -548,7 +548,7 @@ impl Backend {
     }
 
     /// Resume the web download queue (user-initiated: clears `user_paused`).
-    pub fn resume_web_downloads(&self) {
+    pub(crate) fn resume_web_downloads(&self) {
         self.resume_web_downloads_inner(true);
     }
 

@@ -225,7 +225,7 @@ pub(crate) struct ExtensionHost {
 }
 
 impl ExtensionHost {
-    pub(crate) fn register_extension<T: Send + Sync + 'static>(&self, ext: Arc<T>) {
+    pub fn register_extension<T: Send + Sync + 'static>(&self, ext: Arc<T>) {
         self.extensions.write().insert(TypeId::of::<T>(), ext);
     }
 
@@ -237,10 +237,7 @@ impl ExtensionHost {
             .and_then(|any| any.downcast::<T>().ok())
     }
 
-    pub(crate) fn get_or_init_extension<T: Send + Sync + 'static>(
-        &self,
-        init: impl FnOnce() -> T,
-    ) -> Arc<T> {
+    fn get_or_init_extension<T: Send + Sync + 'static>(&self, init: impl FnOnce() -> T) -> Arc<T> {
         if let Some(existing) = self.extension::<T>() {
             return existing;
         }
@@ -257,7 +254,7 @@ impl ExtensionHost {
         created
     }
 
-    pub(crate) fn register_launch_hook(&self, hook: Arc<dyn LaunchHook>) {
+    fn register_launch_hook(&self, hook: Arc<dyn LaunchHook>) {
         self.launch_hooks.write().push(hook);
     }
 
@@ -265,7 +262,7 @@ impl ExtensionHost {
         self.launch_hooks.read().clone()
     }
 
-    pub(crate) fn register_periodic_task(&self, task: Arc<dyn PeriodicTask>) {
+    fn register_periodic_task(&self, task: Arc<dyn PeriodicTask>) {
         self.periodic_tasks.write().push(task);
     }
 
@@ -273,7 +270,7 @@ impl ExtensionHost {
         self.periodic_tasks.read().clone()
     }
 
-    pub(crate) fn register_keyring_unlock_hook(&self, hook: Arc<dyn KeyringUnlockHook>) {
+    fn register_keyring_unlock_hook(&self, hook: Arc<dyn KeyringUnlockHook>) {
         self.keyring_hooks.write().push(hook);
     }
 
@@ -281,15 +278,15 @@ impl ExtensionHost {
         self.keyring_hooks.read().clone()
     }
 
-    pub(crate) fn register_tuning_sync_hook(&self, hook: Arc<dyn TuningSyncHook>) {
+    fn register_tuning_sync_hook(&self, hook: Arc<dyn TuningSyncHook>) {
         self.tuning_hooks.write().push(hook);
     }
 
-    pub(crate) fn tuning_sync_hooks(&self) -> Vec<Arc<dyn TuningSyncHook>> {
+    fn tuning_sync_hooks(&self) -> Vec<Arc<dyn TuningSyncHook>> {
         self.tuning_hooks.read().clone()
     }
 
-    pub(crate) fn register_save_snapshot_hook(&self, hook: Arc<dyn SaveSnapshotHook>) {
+    fn register_save_snapshot_hook(&self, hook: Arc<dyn SaveSnapshotHook>) {
         *self.save_snapshot_hook.write() = Some(hook);
     }
 

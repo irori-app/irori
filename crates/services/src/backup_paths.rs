@@ -284,7 +284,7 @@ pub fn drop_foreign(map: &mut Map<String, Value>, game: bool, windows: bool) -> 
 }
 
 /// Whether RFC 3339 time `a` is after `b`; unreadable times are never later.
-pub fn later(a: &str, b: &str) -> bool {
+pub(crate) fn later(a: &str, b: &str) -> bool {
     let parse = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
     match (parse(a), parse(b)) {
         (Some(a), Some(b)) => a > b,

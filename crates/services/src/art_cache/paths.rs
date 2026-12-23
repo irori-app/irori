@@ -69,7 +69,7 @@ pub fn download_url(url: &str) -> Cow<'_, str> {
 }
 
 /// A local file referenced by a URL-ish string, if it is one.
-pub fn local_path(url: &str) -> Option<PathBuf> {
+pub(crate) fn local_path(url: &str) -> Option<PathBuf> {
     if let Some(p) = url.strip_prefix("file://") {
         return Some(PathBuf::from(p));
     }
@@ -78,7 +78,7 @@ pub fn local_path(url: &str) -> Option<PathBuf> {
 }
 
 /// On-disk path of the downloaded original for `url`.
-pub fn original_path(url: &str) -> PathBuf {
+pub(crate) fn original_path(url: &str) -> PathBuf {
     Paths::get().art_original(url)
 }
 
@@ -110,13 +110,13 @@ pub fn ambient_paths(url: &str, blur: AmbientBlur) -> (PathBuf, PathBuf) {
 }
 
 /// Path of the fitted square PNG derived from `thumb`, if `thumb` has a UTF-8 stem.
-pub fn fitted_path(thumb: &Path, size: u32) -> Option<PathBuf> {
+pub(crate) fn fitted_path(thumb: &Path, size: u32) -> Option<PathBuf> {
     let stem = thumb.file_stem().and_then(|s| s.to_str())?;
     Some(thumb.with_file_name(format!("{stem}-notify{size}.png")))
 }
 
 /// Every file the art cache may keep for `url`.
-pub fn cached_files(url: &str) -> Vec<PathBuf> {
+fn cached_files(url: &str) -> Vec<PathBuf> {
     let key_digest = digest(url);
     let dir = Paths::get().images_dir().join("thumbs");
     let suffixes = [

@@ -91,7 +91,7 @@ pub struct ExeStartDirInput {
 /// 3. The game's install folder.
 /// 4. For Windows games running under Wine/Proton, the prefix's `drive_c`
 ///    (falling back to the prefix root if `drive_c` is not initialized yet).
-pub fn resolve_exe_start_dir(input: &ExeStartDirInput) -> Option<PathBuf> {
+fn resolve_exe_start_dir(input: &ExeStartDirInput) -> Option<PathBuf> {
     if let Some(dir) = resolve_exe_parent(&input.target_exe, input.install_path.as_deref()) {
         return Some(dir);
     }
@@ -158,7 +158,7 @@ fn existing_prefix_start_dir(prefix: &Path) -> Option<PathBuf> {
 
 /// Bounded scan of launchable executables inside `install_dir`, filtering out
 /// installers, redistributables, and crash handlers.
-pub fn scan_game_executables(
+fn scan_game_executables(
     install_dir: &Path,
     store_exe: Option<&Path>,
     platform: InstallPlatform,

@@ -25,7 +25,7 @@ use crate::storage::resolve;
 /// Steam's own Proton prefixes and a third-party launcher's in the
 /// launcher's, so neither is offered. Reads no files, so screens may ask
 /// while they draw.
-pub fn opens_windows_files(game: &GameInfo) -> bool {
+fn opens_windows_files(game: &GameInfo) -> bool {
     opens_windows_files_on(HostPlatform::current(), game)
 }
 
@@ -51,7 +51,7 @@ impl Backend {
     /// Open a Windows file in the game's Wine prefix, from the file's own
     /// folder: run a program, installer or batch file, or import a registry
     /// file. Returns once it has started.
-    pub async fn open_windows_file(&self, id: &GameId, file: &Path) -> Result<()> {
+    pub(crate) async fn open_windows_file(&self, id: &GameId, file: &Path) -> Result<()> {
         let argv = irori_runtime::windows_file::command(file)
             .context("Irori opens only .exe, .msi, .bat, .cmd and .reg files")?;
         ensure!(
@@ -73,7 +73,7 @@ impl Backend {
     /// it. Links Irori opens itself, web pages and files are refused
     /// ([`irori_runtime::windows_uri::is_forwarded_uri`]). Returns once it
     /// has started.
-    pub async fn open_windows_uri(&self, id: &GameId, uri: &str) -> Result<()> {
+    async fn open_windows_uri(&self, id: &GameId, uri: &str) -> Result<()> {
         ensure!(
             irori_runtime::windows_uri::is_forwarded_uri(uri),
             "Irori doesn't open this kind of link in a Wine prefix"

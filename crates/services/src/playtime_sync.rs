@@ -78,7 +78,7 @@ impl UserDataService {
     /// Take a store's play counts (launches reported by the store, by app name)
     /// into account, keeping the larger count per game and ignoring DLC.
     /// Writes only when at least one count grew; returns how many did.
-    pub fn merge_store_play_count(
+    fn merge_store_play_count(
         &self,
         runner: Runner,
         games: &[Arc<GameInfo>],
@@ -107,7 +107,7 @@ pub struct PlaytimeSyncReport {
 
 impl PlaytimeSyncReport {
     /// Whether any playtime field changed for any game.
-    pub fn changed(self) -> bool {
+    pub(crate) fn changed(self) -> bool {
         self.playtime_games > 0 || self.last_played_games > 0 || self.play_count_games > 0
     }
 

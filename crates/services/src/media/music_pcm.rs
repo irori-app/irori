@@ -76,7 +76,7 @@ impl Drop for MusicStream {
 /// on stdout. Only local files are permitted (`-protocol_whitelist file` +
 /// `file:` prefix), preventing filenames starting with `-` or remote schemes
 /// from being interpreted as flags or URLs.
-pub fn decode_args(song: &Path, start: Duration, loop_single: bool) -> Vec<OsString> {
+fn decode_args(song: &Path, start: Duration, loop_single: bool) -> Vec<OsString> {
     let mut input = OsString::from("file:");
     input.push(song);
     let mut args: Vec<OsString> = [
@@ -120,7 +120,7 @@ pub struct Envelope {
 }
 
 impl Envelope {
-    pub fn new(volume: f32) -> Self {
+    pub(crate) fn new(volume: f32) -> Self {
         let volume = volume.clamp(0.0, 1.0);
         Self {
             volume,
@@ -130,19 +130,19 @@ impl Envelope {
         }
     }
 
-    pub fn set_on(&mut self, on: bool) {
+    fn set_on(&mut self, on: bool) {
         self.on = on;
     }
 
-    pub fn set_volume(&mut self, volume: f32) {
+    fn set_volume(&mut self, volume: f32) {
         self.target = volume.clamp(0.0, 1.0);
     }
 
-    pub fn silent(&self) -> bool {
+    pub(crate) fn silent(&self) -> bool {
         !self.on && self.level <= 0.0
     }
 
-    pub fn apply(&mut self, samples: &mut [i16]) {
+    pub(crate) fn apply(&mut self, samples: &mut [i16]) {
         let rise = 1.0 / frames(FADE_IN);
         let fall = 1.0 / frames(FADE_OUT);
         let glide = 1.0 / frames(VOLUME_GLIDE);
@@ -170,14 +170,14 @@ fn scaled(sample: i16, gain: f32) -> i16 {
 }
 
 /// Parse little-endian 16-bit samples from `bytes`, ignoring any trailing odd byte.
-pub fn samples(bytes: &[u8]) -> Vec<i16> {
+fn samples(bytes: &[u8]) -> Vec<i16> {
     let (pairs, _) = bytes.as_chunks::<2>();
     pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect()
 }
 
 /// Start playing `track` through the PCM envelope engine on `rt`, safe to call
 /// from any thread (including the GPUI UI thread outside a Tokio runtime).
-pub fn play_on(
+pub(crate) fn play_on(
     rt: &tokio::runtime::Handle,
     track: PathBuf,
     start: Duration,
@@ -371,7 +371,7 @@ async fn log_errors(stderr: impl tokio::io::AsyncRead + Unpin, what: &str) {
 
 /// Arguments for the Linux/macOS `ffmpeg` stdin audio sink.
 #[cfg(any(not(windows), test))]
-pub(crate) fn output_play_args(device: &str) -> Vec<OsString> {
+fn output_play_args(device: &str) -> Vec<OsString> {
     const PULSE_BUFFER_MS: &str = "200";
     let rate = RATE.to_string();
     let channels = CHANNELS.to_string();

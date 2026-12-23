@@ -25,7 +25,7 @@ pub struct SleepResumeState {
 /// Never pauses games when the opt-in preference is off, when the game is
 /// online/multiplayer, when active anti-cheat is detected, or when an external
 /// launcher owns the process tree (`delegated_launch`).
-pub fn should_pause_game_on_sleep(
+fn should_pause_game_on_sleep(
     pause_pref: bool,
     is_online_mode: bool,
     has_anticheat: bool,
@@ -36,7 +36,7 @@ pub fn should_pause_game_on_sleep(
 
 /// Inspect cached metadata for `game` to decide whether it is an online or
 /// anti-cheat title that must never receive `SIGSTOP`.
-pub fn game_is_online_or_anticheat(game: Option<&GameInfo>) -> (bool, bool) {
+fn game_is_online_or_anticheat(game: Option<&GameInfo>) -> (bool, bool) {
     let Some(info) = game else {
         return (false, false);
     };
@@ -52,7 +52,7 @@ pub fn game_is_online_or_anticheat(game: Option<&GameInfo>) -> (bool, bool) {
 
 impl SleepResumeState {
     /// Record entering suspend; returns `false` if already suspending.
-    pub fn begin_suspend(&mut self) -> bool {
+    fn begin_suspend(&mut self) -> bool {
         if self.suspending {
             return false;
         }
@@ -61,7 +61,7 @@ impl SleepResumeState {
     }
 
     /// Record exiting suspend and return `(paused_games, muted_games)` to restore.
-    pub fn finish_resume(&mut self) -> (Vec<(GameId, u32)>, Vec<GameId>) {
+    fn finish_resume(&mut self) -> (Vec<(GameId, u32)>, Vec<GameId>) {
         self.suspending = false;
         let paused = std::mem::take(&mut self.paused_games);
         let muted = std::mem::take(&mut self.muted_games);
@@ -89,7 +89,7 @@ impl Backend {
     }
 
     /// Process one `PrepareForSleep(suspending)` transition.
-    pub async fn handle_prepare_for_sleep(&self, suspending: bool) {
+    async fn handle_prepare_for_sleep(&self, suspending: bool) {
         if suspending {
             self.on_system_suspending().await;
         } else {

@@ -40,7 +40,7 @@ fn file() -> PathBuf {
 }
 
 /// Add a session to the history.
-pub fn append(session: &Session) -> Result<()> {
+pub(crate) fn append(session: &Session) -> Result<()> {
     let _held = STATS_WRITE.lock();
     append_to(&file(), session)?;
     let current = stats();
@@ -74,7 +74,7 @@ pub fn replace_all(list: &[Session]) -> Result<()> {
 /// Give the sessions of the game `from` to the game `to` (keys of
 /// [`irori_core::GameId`]), for one game that now has another library entry.
 /// Leaves the file alone when `from` has none.
-pub fn move_game(from: &str, to: &str) -> Result<()> {
+pub(crate) fn move_game(from: &str, to: &str) -> Result<()> {
     let mut list = read_all();
     if rekey(&mut list, from, to) {
         replace_all(&list)?;
@@ -105,7 +105,7 @@ pub struct Plays {
 
 impl Plays {
     /// The average session in whole minutes; `None` before the first.
-    pub fn average_minutes(&self) -> Option<u64> {
+    pub(crate) fn average_minutes(&self) -> Option<u64> {
         (self.count > 0).then(|| self.seconds / u64::from(self.count) / 60)
     }
 }
@@ -123,7 +123,7 @@ pub struct SessionStats {
 
 impl SessionStats {
     /// The stats of `list`, as read.
-    pub fn from_sessions(list: &[Session]) -> Self {
+    pub(crate) fn from_sessions(list: &[Session]) -> Self {
         let mut stats = SessionStats {
             loaded: true,
             ..Default::default()
@@ -173,7 +173,7 @@ pub fn stats() -> Arc<SessionStats> {
 
 /// Read the history into [`stats`]. Blocking: call it off the UI thread
 /// and the async runtime.
-pub fn load_stats() {
+pub(crate) fn load_stats() {
     let _held = STATS_WRITE.lock();
     publish(SessionStats::from_sessions(&read_all()));
 }

@@ -120,7 +120,8 @@ impl<S: Store> MultiAccountStore<S> {
 
     /// Like [`MultiAccountStore::new`], keeping extra accounts in
     /// `<config_root>/accounts/<slot>` and `<cache_root>/<slot>` (tests).
-    pub fn with_roots(
+    #[cfg(test)]
+    pub(crate) fn with_roots(
         main: Arc<S>,
         bus: EventBus,
         make: MakeSlot<S>,

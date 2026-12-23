@@ -9,17 +9,17 @@
 
 #![forbid(unsafe_code)]
 
-pub mod accounts;
+mod accounts;
 pub mod achievements;
 pub use irori_app_update::app_update;
 pub mod art_cache;
-pub mod artwork_fill;
+mod artwork_fill;
 pub mod audio;
 mod background;
 mod background_game;
 pub mod backup_paths;
 pub mod bluetooth;
-pub mod brightness;
+mod brightness;
 pub mod capture;
 pub mod category_file;
 pub mod copies;
@@ -30,7 +30,7 @@ mod download_power;
 mod download_space;
 mod downloads;
 pub mod drives;
-pub mod dsu;
+mod dsu;
 pub mod duplicates;
 pub mod engine_health;
 mod engines;
@@ -48,7 +48,7 @@ pub mod games;
 pub mod gamescope_atoms;
 mod github;
 pub mod gpu_hide;
-pub mod gpu_preference;
+mod gpu_preference;
 pub mod hidden_lock;
 mod hooks;
 pub mod how_it_starts;
@@ -84,14 +84,14 @@ pub mod scripts;
 pub mod search;
 pub use irori_app_update::self_update;
 pub mod sessions;
-pub mod settings;
+mod settings;
 pub mod settings_migration;
-pub mod sleep_watch;
+mod sleep_watch;
 pub mod smart_categories;
-pub mod status;
+mod status;
 pub mod steam_launch_compose;
-pub mod steam_link;
-pub mod steam_overlay;
+mod steam_link;
+mod steam_overlay;
 pub mod steam_reception;
 mod steam_shortcuts;
 mod steam_tags;
@@ -102,9 +102,9 @@ pub mod text_inject;
 pub use irori_platform::trash;
 pub mod troubleshoot;
 pub mod updates;
-pub mod user_actions;
+mod user_actions;
 pub mod userdata;
-pub mod userdata_collections;
+mod userdata_collections;
 pub mod vkbasalt;
 mod vndb;
 pub mod web_downloads;
@@ -132,7 +132,7 @@ pub use achievements::{
 pub use app_update::{AppUpdateStatus, InstallKind, Release, SelfInstall, SystemPackageManager};
 pub use artwork_fill::{
     ArtworkFillKind, ArtworkFillProgress, ArtworkFillReport, ArtworkFillState, ArtworkFillSummary,
-    ArtworkUndoEntry, has_missing_artwork, missing_art_slots,
+    ArtworkUndoEntry, has_missing_artwork,
 };
 pub use audio::{GameAudio, Volume, VolumeTarget};
 pub use backup_paths::Remap;
@@ -140,8 +140,7 @@ pub use download_power::{DOWNLOADS_FINISHED_NOTICE, POWER_COUNTDOWN, PowerCountd
 pub use download_space::QueueDisk;
 pub use downloads::{DownloadItem, DownloadKind, DownloadQueueSnapshot, DownloadState};
 pub use drives::{
-    DetectedDrive, InstallDriveProbe, detect_extra_drives, drive_label, format_disk_label,
-    probe_install_drives,
+    DetectedDrive, InstallDriveProbe, detect_extra_drives, drive_label, probe_install_drives,
 };
 pub use engines::EngineStatus;
 pub use extensions::{
@@ -151,8 +150,7 @@ pub use files::{FileDownload, FileState, key_of as file_download_key};
 pub use game_settings_io::*;
 pub use games::{
     ExeStartDirInput, FirstLaunchOffer, GameExecutableCandidate, LaunchCancelled, LaunchParams,
-    MoveReport, PrefixChoice, RunningGame, SAVE_SYNC_TIMEOUT, StreamClient, resolve_exe_start_dir,
-    resolve_game_exe_path, scan_game_executables,
+    MoveReport, PrefixChoice, RunningGame, SAVE_SYNC_TIMEOUT, StreamClient, resolve_game_exe_path,
 };
 pub use igdb::IgdbStatus;
 pub use installer_run::{InstallerFailure, analyze_installer_failure};
@@ -174,10 +172,9 @@ pub use sessions::Session;
 pub use settings::SettingsService;
 pub use smart_categories::{
     AchievementStatus, CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule,
-    SmartCategory, is_retroachievements_supported_system,
+    SmartCategory,
 };
 pub use status::StatusRegistry;
-pub use steam_launch_compose::compose_steam_launch_line;
 pub use steam_link::{STEAM_NONE, SteamAppMetadata, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
@@ -190,7 +187,7 @@ pub use web_downloads::{
     TorrentFileEntry, TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind,
     WebDownloadRequest, WebDownloadSnapshot, WebDownloadState, WebDownloadTransport,
 };
-pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
+pub use windows_files::can_open_windows_files_by_default;
 pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
 
 /// Whether a store's library refresh reads only this computer while Irori
@@ -921,7 +918,7 @@ impl Backend {
 
     /// Update the anticheat and known-fixes databases when their published
     /// checksums change (at most once per 24 hours when both cache files exist).
-    pub async fn refresh_compat_data(&self) {
+    pub(crate) async fn refresh_compat_data(&self) {
         if cfg!(windows) || self.working_offline() {
             return;
         }
@@ -1042,7 +1039,7 @@ impl Backend {
         }
     }
 
-    pub async fn check_connectivity(&self) -> bool {
+    pub(crate) async fn check_connectivity(&self) -> bool {
         let ok = match decided_online(self.settings.app().network_mode) {
             Some(ok) => ok,
             None if self.isolated => return self.is_online_now(),

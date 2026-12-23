@@ -47,7 +47,7 @@ pub struct FieldRules {
 }
 
 /// How a value is matched: case, outer and doubled spaces ignored.
-pub fn rule_key(value: &str) -> String {
+fn rule_key(value: &str) -> String {
     value
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -121,7 +121,7 @@ impl FieldRules {
     }
 
     /// Whether [`Self::apply`] would modify `game`'s genres, developer, or publisher.
-    pub fn would_apply(&self, game: &GameInfo) -> bool {
+    pub(crate) fn would_apply(&self, game: &GameInfo) -> bool {
         if self.is_empty() {
             return false;
         }

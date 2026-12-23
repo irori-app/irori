@@ -10,7 +10,7 @@
 //! read counts as *unknown* when the category is evaluated ([`eval`]).
 
 mod achievements;
-pub mod eval;
+pub(crate) mod eval;
 #[cfg(test)]
 mod tests;
 
@@ -22,9 +22,12 @@ use serde_json::{Map, Value};
 
 use crate::play_status::EffectiveStatus;
 
-pub use achievements::{AchievementStatus, is_retroachievements_supported_system};
+pub use achievements::AchievementStatus;
+use achievements::is_retroachievements_supported_system;
+#[cfg(test)]
+use eval::days_ago;
 pub use eval::{
-    CategoryIndex, HltbTimes, IndexKey, Inputs, Truth, count_matches, days_ago, matches_rules_only,
+    CategoryIndex, HltbTimes, IndexKey, Inputs, Truth, count_matches, matches_rules_only,
     rule_matches,
 };
 
@@ -674,7 +677,7 @@ impl SmartCategory {
     }
 
     /// This category with the pin, colour and icon of `look`, keeping the rest.
-    pub fn with_look(&self, look: CategoryLook) -> Self {
+    pub(crate) fn with_look(&self, look: CategoryLook) -> Self {
         let mut next = self.clone();
         if let Some(Value::Object(raw)) = &mut next.unreadable {
             // Even an entry this version can't read keeps its look in step.

@@ -20,7 +20,7 @@ impl Backend {
 
     /// Ask the desktop to minimize or park the running game `id`'s window
     /// without closing or freezing the game.
-    pub async fn minimize_game_window(&self, id: &GameId) -> Result<Minimized> {
+    pub(crate) async fn minimize_game_window(&self, id: &GameId) -> Result<Minimized> {
         let game = self
             .game_process(id)
             .ok_or_else(|| anyhow::anyhow!("The game isn't running"))?;

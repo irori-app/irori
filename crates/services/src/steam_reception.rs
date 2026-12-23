@@ -42,7 +42,7 @@ static KNOWN: Lazy<Mutex<HashMap<u32, (Instant, SteamReception)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Drop cached Steam review/player-count responses and reclaim map capacity.
-pub fn clear_cache() {
+pub(crate) fn clear_cache() {
     let mut map = KNOWN.lock();
     map.clear();
     map.shrink_to_fit();

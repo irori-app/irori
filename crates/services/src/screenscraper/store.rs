@@ -44,7 +44,7 @@ pub struct ScreenScraperEntry {
 }
 
 impl ScreenScraperEntry {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.video.is_none()
             && self.cover.is_none()
             && self.logo.is_none()
@@ -63,11 +63,11 @@ pub struct ScreenScraperIndex {
     pub games: BTreeMap<String, ScreenScraperEntry>,
 }
 
-pub fn root() -> PathBuf {
+pub(crate) fn root() -> PathBuf {
     Paths::get().screenscraper_media_dir()
 }
 
-pub fn sanitize_segment(raw: &str) -> String {
+fn sanitize_segment(raw: &str) -> String {
     let mut out: String = raw
         .chars()
         .map(|c| {
@@ -84,11 +84,11 @@ pub fn sanitize_segment(raw: &str) -> String {
     out
 }
 
-pub fn game_dir_rel(id: &GameId) -> PathBuf {
+pub(crate) fn game_dir_rel(id: &GameId) -> PathBuf {
     PathBuf::from(sanitize_segment(id.runner.id())).join(sanitize_segment(&id.app_name))
 }
 
-pub fn resolve_rel(rel: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_rel(rel: &str) -> Option<PathBuf> {
     let p = Path::new(rel);
     if p.is_absolute()
         || p.components()
@@ -99,17 +99,17 @@ pub fn resolve_rel(rel: &str) -> Option<PathBuf> {
     Some(root().join(p))
 }
 
-pub fn load_index() -> ScreenScraperIndex {
+pub(crate) fn load_index() -> ScreenScraperIndex {
     json_store::read_or_default(&root().join(INDEX_FILE))
 }
 
-pub fn save_index(index: &ScreenScraperIndex) -> Result<()> {
+pub(crate) fn save_index(index: &ScreenScraperIndex) -> Result<()> {
     let dir = root();
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     json_store::write(&dir.join(INDEX_FILE), index).context("writing ScreenScraper index")
 }
 
-pub fn total_bytes() -> u64 {
+pub(crate) fn total_bytes() -> u64 {
     fn walk(dir: &Path) -> u64 {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return 0;
@@ -126,7 +126,7 @@ pub fn total_bytes() -> u64 {
     walk(&root())
 }
 
-pub fn remove_game_dir(id: &GameId, app: &AppSettings) -> Result<()> {
+pub(crate) fn remove_game_dir(id: &GameId, app: &AppSettings) -> Result<()> {
     let dir = root().join(game_dir_rel(id));
     if dir.exists() {
         fs_guard::remove_guarded_dir_all(&dir, app)
@@ -135,7 +135,7 @@ pub fn remove_game_dir(id: &GameId, app: &AppSettings) -> Result<()> {
     Ok(())
 }
 
-pub fn clear_all(app: &AppSettings) -> Result<()> {
+pub(crate) fn clear_all(app: &AppSettings) -> Result<()> {
     let dir = root();
     if dir.exists() {
         fs_guard::remove_guarded_dir_all(&dir, app)

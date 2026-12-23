@@ -71,7 +71,7 @@ impl ScreenshotIndex {
     /// before any was taken. A game's captures can be spread over Steam's
     /// folder, the desktop's and the replay buffer's; the one most of them
     /// are in is where the user looks for the rest.
-    pub fn folder_of(&self, keys: &[String]) -> Option<PathBuf> {
+    pub(crate) fn folder_of(&self, keys: &[String]) -> Option<PathBuf> {
         // Shots are newest first, so the first folder seen of a count wins.
         let mut counts: Vec<(&Path, usize)> = Vec::new();
         for shot in self.shots.iter().filter(|s| keys.contains(&s.game)) {

@@ -102,7 +102,7 @@ pub struct CopySourceGame {
 }
 
 /// Whether `game` runs through Wine/Proton on `host`.
-pub(crate) fn game_uses_wine(game: &GameInfo, host: HostPlatform) -> bool {
+fn game_uses_wine(game: &GameInfo, host: HostPlatform) -> bool {
     if matches!(game.runner(), Runner::Steam | Runner::Emulation) || game.browser_url.is_some() {
         return false;
     }
@@ -125,7 +125,7 @@ pub(crate) fn game_uses_wine(game: &GameInfo, host: HostPlatform) -> bool {
 /// 1. Native `irori-game-settings` export files.
 /// 2. Full `irori-backup` files containing exactly one `game_settings` entry.
 /// 3. Raw `GameSettingsOverrides` JSON objects (such as a `GamesConfig/<id>.json` file).
-pub fn parse_game_settings_json(text: &str) -> Result<GameSettingsExport> {
+pub(crate) fn parse_game_settings_json(text: &str) -> Result<GameSettingsExport> {
     let raw: Value =
         irori_core::json_store::from_str(text).context("This file is not valid JSON")?;
     let Some(obj) = raw.as_object() else {
@@ -344,7 +344,7 @@ pub(crate) fn build_import_plan(input: ImportPlanInput<'_>) -> GameSettingsImpor
 
 impl Backend {
     /// Build a standalone export of one game's settings overrides.
-    pub fn export_game_settings(&self, id: &GameId) -> GameSettingsExport {
+    fn export_game_settings(&self, id: &GameId) -> GameSettingsExport {
         let overrides = self.settings.overrides(id);
         let title = self.game(id).map(|g| g.title.clone());
         GameSettingsExport {

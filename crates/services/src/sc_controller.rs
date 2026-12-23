@@ -22,7 +22,7 @@ pub struct ScControllerStatus {
 
 /// Validate an SC Controller profile name (rejecting empty values, leading `-`,
 /// control characters, and path separators/traversal).
-pub fn is_valid_profile_name(name: &str) -> bool {
+fn is_valid_profile_name(name: &str) -> bool {
     let trimmed = name.trim();
     if trimmed.is_empty()
         || trimmed != name
@@ -40,7 +40,7 @@ pub fn is_valid_profile_name(name: &str) -> bool {
 
 /// Extract a profile name or full `.sccprofile` path from an `scc-daemon`
 /// status line (`Current profile: <path>` or `Profile: <path>`).
-pub fn parse_current_profile_line(line: &str) -> Option<String> {
+fn parse_current_profile_line(line: &str) -> Option<String> {
     let trimmed = line.trim();
     let rest = trimmed
         .strip_prefix("Current profile:")
@@ -55,7 +55,7 @@ pub fn parse_current_profile_line(line: &str) -> Option<String> {
 
 /// List valid `.sccprofile` profile names across `dirs`, deduplicated and
 /// sorted case-insensitively.
-pub fn list_profiles_in_dirs(dirs: &[PathBuf]) -> Vec<String> {
+fn list_profiles_in_dirs(dirs: &[PathBuf]) -> Vec<String> {
     let mut seen_lower = BTreeSet::new();
     let mut names = Vec::new();
     for dir in dirs {
@@ -94,7 +94,7 @@ pub fn list_profiles_in_dirs(dirs: &[PathBuf]) -> Vec<String> {
 
 /// Resolve a validated profile name to an existing `.sccprofile` path inside
 /// `dirs`, checking earlier directories first.
-pub fn resolve_profile_path_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+fn resolve_profile_path_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     if !is_valid_profile_name(name) {
         return None;
     }
@@ -222,7 +222,7 @@ async fn exchange_profile_command(
 
 impl ScControllerSession {
     /// Apply an optional SC Controller profile unless `isolated` is true.
-    pub async fn apply_for(isolated: bool, profile_name: Option<&str>) -> Option<Self> {
+    pub(crate) async fn apply_for(isolated: bool, profile_name: Option<&str>) -> Option<Self> {
         if isolated {
             return None;
         }
@@ -230,7 +230,7 @@ impl ScControllerSession {
     }
 
     /// Restore an optional SC Controller session if one was applied.
-    pub async fn restore_opt(session: Option<Self>) {
+    pub(crate) async fn restore_opt(session: Option<Self>) {
         if let Some(scc) = session {
             scc.restore().await;
         }
@@ -239,7 +239,7 @@ impl ScControllerSession {
     /// Apply an optional SC Controller profile before/on game launch.
     /// Logs a warning and returns `None` on any error without blocking launch.
     #[cfg(target_os = "linux")]
-    pub async fn apply(profile_name: Option<&str>) -> Option<Self> {
+    pub(crate) async fn apply(profile_name: Option<&str>) -> Option<Self> {
         let name = profile_name.map(str::trim).filter(|s| !s.is_empty())?;
         if !is_valid_profile_name(name) {
             tracing::warn!(
@@ -260,7 +260,7 @@ impl ScControllerSession {
 
     /// Apply an optional SC Controller profile (no-op on non-Linux hosts).
     #[cfg(not(target_os = "linux"))]
-    pub async fn apply(_profile_name: Option<&str>) -> Option<Self> {
+    pub(crate) async fn apply(_profile_name: Option<&str>) -> Option<Self> {
         None
     }
 
@@ -290,7 +290,7 @@ impl ScControllerSession {
     }
 
     /// Restore the profile that was active before this game session started.
-    pub async fn restore(self) {
+    pub(crate) async fn restore(self) {
         #[cfg(target_os = "linux")]
         {
             let Some(previous) = self.previous_profile else {

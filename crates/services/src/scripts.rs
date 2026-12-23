@@ -12,11 +12,13 @@
 mod host;
 mod plan;
 
+#[cfg(test)]
+use plan::reg_text;
 pub use plan::{
     InstallFromStore, ScriptGame, ScriptLibraryEntry, adopt_install_home, autosetup_store_name,
-    free_space, pick_wine, reg_text, runner_supported, script_context, script_game, script_record,
-    uses_wine,
+    free_space, runner_supported, script_context, script_game,
 };
+use plan::{pick_wine, uses_wine};
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;

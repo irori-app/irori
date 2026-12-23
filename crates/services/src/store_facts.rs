@@ -216,7 +216,7 @@ impl StoreFactsGuard<'_> {
 }
 
 impl StoreFactsService {
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         let known = load_known();
         let hltb = HltbTimes {
             revision: 0,
@@ -234,7 +234,7 @@ impl StoreFactsService {
     }
 
     /// The HowLongToBeat main-story times known so far.
-    pub fn hltb_times(&self) -> HltbTimes {
+    pub(crate) fn hltb_times(&self) -> HltbTimes {
         self.hltb.read().clone()
     }
 
@@ -246,7 +246,7 @@ impl StoreFactsService {
     /// Add what was learned to a library entry: ratings of boards its own
     /// data doesn't name, game modes when its data has none (the store
     /// page's, else the wiki's), and a critics' score when it has none.
-    pub fn complete(&self, game: &mut GameInfo) {
+    pub(crate) fn complete(&self, game: &mut GameInfo) {
         let known = self.known.read();
         let Some(learned) = known.get(&game.id().key()) else {
             return;

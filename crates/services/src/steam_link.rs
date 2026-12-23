@@ -158,7 +158,7 @@ impl SteamLinksGuard<'_> {
 }
 
 impl SteamLinkService {
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         Self {
             links: RwLock::new(json_store::read_or_default(&file())),
             busy: AtomicBool::new(false),
@@ -185,7 +185,7 @@ impl SteamLinkService {
     }
 
     /// The game's Steam app, from what is known.
-    pub fn linked(&self, game: &GameInfo) -> SteamLink {
+    pub(crate) fn linked(&self, game: &GameInfo) -> SteamLink {
         if game.runner() == Runner::Steam {
             return game
                 .app_name
@@ -198,7 +198,7 @@ impl SteamLinkService {
 
     /// What was found for a game of another store, whatever the user chose:
     /// the wikis' app, else the app of its exact title.
-    pub fn found(&self, game: &GameInfo) -> SteamLink {
+    pub(crate) fn found(&self, game: &GameInfo) -> SteamLink {
         let key = game.id().key();
         self.read().found_with_key(&key, game)
     }
@@ -216,7 +216,7 @@ impl SteamLinkService {
 
     /// Copy the user's choice for `key` (empty for none). Returns whether
     /// it changed.
-    pub fn note_choice(&self, key: &str, choice: &str) -> bool {
+    pub(crate) fn note_choice(&self, key: &str, choice: &str) -> bool {
         let choice = choice.trim();
         self.change(|l| {
             if choice.is_empty() {
@@ -230,13 +230,13 @@ impl SteamLinkService {
         })
     }
 
-    pub fn seeded(&self) -> bool {
+    fn seeded(&self) -> bool {
         self.links.read().seeded
     }
 
     /// Copy every game's choice at once (`choices`: key and choice).
     /// Returns whether a choice was new.
-    pub fn seed(&self, choices: Vec<(String, String)>) -> bool {
+    pub(crate) fn seed(&self, choices: Vec<(String, String)>) -> bool {
         let mut added = false;
         self.change(|l| {
             for (key, choice) in choices {
@@ -252,7 +252,7 @@ impl SteamLinkService {
     }
 
     /// Remember the app the wikis name for `key`. Returns whether it changed.
-    pub fn note_wiki(&self, key: &str, app: Option<u32>) -> bool {
+    pub(crate) fn note_wiki(&self, key: &str, app: Option<u32>) -> bool {
         self.change(|l| match app {
             Some(id) => l.wiki.insert(key.to_owned(), id) != Some(id),
             None => l.wiki.remove(key).is_some(),

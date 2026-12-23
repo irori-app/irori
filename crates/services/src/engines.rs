@@ -180,7 +180,7 @@ impl Backend {
 
     /// Downloadable versions of `engine`, with an explicit [`irori_core::github_releases::CheckKind`] for
     /// GitHub's shared API rate-limit budget.
-    pub async fn engine_releases_with_kind(
+    pub(crate) async fn engine_releases_with_kind(
         &self,
         engine: &str,
         refresh: bool,
@@ -552,7 +552,7 @@ impl Backend {
     }
 
     /// Index every configured BIOS folder (shared + per-system).
-    pub async fn rescan_all_bios(&self) -> Result<BiosIndex> {
+    async fn rescan_all_bios(&self) -> Result<BiosIndex> {
         let roots = self.configured_bios_roots();
         self.rescan_bios_roots(roots).await
     }

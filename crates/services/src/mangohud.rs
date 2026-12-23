@@ -334,7 +334,7 @@ impl Backend {
     /// in place and mirror the updated base config into any running game
     /// sessions sourced from `conf_name`. Serialized per `conf_name` so
     /// concurrent writes never interleave on disk.
-    pub async fn sync_live_mangohud(&self, sync: LiveMangoHudSync) -> Result<()> {
+    pub(crate) async fn sync_live_mangohud(&self, sync: LiveMangoHudSync) -> Result<()> {
         let presets_changed = {
             let lock = self.mangohud_sync.lock_handle(&sync.conf_name);
             let _guard = lock.lock().await;
