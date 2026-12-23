@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use irori_core::{GameId, GameInfo, InstallPlatform};
+use irori_platform::prefix_diff;
 use serde::{Deserialize, Serialize};
+
+pub use prefix_diff::{PrefixDirSnapshot, has_gog_product_info, normalize_detected_install_folder};
 
 /// Platform of a sideloaded app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

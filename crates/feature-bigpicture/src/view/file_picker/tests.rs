@@ -1,33 +1,38 @@
 use super::*;
 
-#[test]
-fn list_subdirs_skips_hidden_and_files_and_sorts() {
+#[tokio::test]
+async fn list_subdirs_skips_hidden_and_files_and_sorts() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir(dir.path().join("Zeta")).unwrap();
     std::fs::create_dir(dir.path().join("alpha")).unwrap();
     std::fs::create_dir(dir.path().join(".hidden")).unwrap();
     std::fs::write(dir.path().join("file.txt"), "hi").unwrap();
     let names: Vec<String> = list_subdirs(dir.path())
+        .await
         .into_iter()
         .map(|(n, _)| n)
         .collect();
     assert_eq!(names, vec!["alpha", "Zeta"]);
 }
 
-#[test]
-fn list_dir_entries_filters_files_by_extension() {
+#[tokio::test]
+async fn list_dir_entries_filters_files_by_extension() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir(dir.path().join("Backups")).unwrap();
     std::fs::write(dir.path().join("game.json"), "{}").unwrap();
     std::fs::write(dir.path().join("prefix.tar.zst"), "zst").unwrap();
     std::fs::write(dir.path().join("notes.txt"), "hi").unwrap();
-    let (dirs, json_files) = list_dir_entries(dir.path(), Some(&[".json"])).expect("read temp dir");
+    let (dirs, json_files) = list_dir_entries(dir.path(), Some(&[".json"]))
+        .await
+        .expect("read temp dir");
     assert_eq!(dirs.len(), 1);
     assert_eq!(
         json_files.into_iter().map(|(n, _)| n).collect::<Vec<_>>(),
         vec!["game.json"]
     );
-    let (_, zst_files) = list_dir_entries(dir.path(), Some(&[".tar.zst"])).expect("read temp dir");
+    let (_, zst_files) = list_dir_entries(dir.path(), Some(&[".tar.zst"]))
+        .await
+        .expect("read temp dir");
     assert_eq!(
         zst_files.into_iter().map(|(n, _)| n).collect::<Vec<_>>(),
         vec!["prefix.tar.zst"]

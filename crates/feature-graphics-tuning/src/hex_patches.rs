@@ -403,9 +403,9 @@ impl HexPatchesPanel {
                 return;
             };
             let check = b
-                .spawn_blocking(move || {
-                    let canon_root = std::fs::canonicalize(&root).ok()?;
-                    let canon_path = std::fs::canonicalize(&path).ok()?;
+                .spawn(async move {
+                    let canon_root = tokio::fs::canonicalize(&root).await.ok()?;
+                    let canon_path = tokio::fs::canonicalize(&path).await.ok()?;
                     canon_path.starts_with(&canon_root).then_some(canon_path)
                 })
                 .await

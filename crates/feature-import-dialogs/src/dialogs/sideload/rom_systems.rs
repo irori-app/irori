@@ -47,30 +47,9 @@ pub(super) fn detect_emulated_path(
     path: &Path,
     emulation: Option<&std::sync::Arc<dyn irori_ui::store_ports::emulation::EmulationPort>>,
 ) -> Option<&'static irori_engines::System> {
-    if std::fs::metadata(path).ok()?.is_dir() {
-        for sys in irori_engines::systems::all() {
-            if sys
-                .folder_main
-                .iter()
-                .chain(&sys.folder_title)
-                .any(|rel| path.join(rel).is_file())
-            {
-                return Some(sys);
-            }
-        }
-        return emulation
-            .is_some_and(|e| e.has_dos_program(path))
-            .then(|| irori_engines::systems::get("dos"))
-            .flatten();
-    }
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    const NON_ROM: &[&str] = &[
-        "exe", "com", "bat", "cmd", "ps1", "vbs", "sh", "appimage", "msi", "lnk", "desktop", "app",
-    ];
-    if NON_ROM.contains(&ext.as_str()) {
-        return None;
-    }
-    irori_engines::systems::detect(path, None)
+    irori_engines::systems::detect_picked_path(path, |dir| {
+        emulation.is_some_and(|e| e.has_dos_program(dir))
+    })
 }
 
 fn wildcard_matches_ci(pattern: &str, name: &str) -> bool {

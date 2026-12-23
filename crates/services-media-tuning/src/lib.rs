@@ -23,6 +23,7 @@ pub mod vkbasalt_packs;
 
 pub use ext::MediaTuningServiceExt;
 pub use hooks::register;
+pub use irori_platform::process_util::spawn_vkcube_preview;
 pub use irori_reshade::ExistingDllKind;
 pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_taken_name};
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};

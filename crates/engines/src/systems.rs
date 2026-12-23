@@ -632,6 +632,37 @@ pub fn title_of_param_json(text: &str) -> Option<String> {
         .or_else(|| langs.values().filter(|v| v.is_object()).find_map(title_in))
 }
 
+/// Detect which emulated system a user-picked file or folder belongs to,
+/// excluding plain host executables. `is_dos_folder` lets callers plug in
+/// DOS-folder detection for directories that lack a console marker file.
+/// Blocking; call off the UI thread.
+pub fn detect_picked_path(
+    path: &Path,
+    is_dos_folder: impl FnOnce(&Path) -> bool,
+) -> Option<&'static System> {
+    if std::fs::metadata(path).ok()?.is_dir() {
+        for sys in all() {
+            if sys
+                .folder_main
+                .iter()
+                .chain(&sys.folder_title)
+                .any(|rel| path.join(rel).is_file())
+            {
+                return Some(sys);
+            }
+        }
+        return is_dos_folder(path).then(|| get("dos")).flatten();
+    }
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    const NON_ROM: &[&str] = &[
+        "exe", "com", "bat", "cmd", "ps1", "vbs", "sh", "appimage", "msi", "lnk", "desktop", "app",
+    ];
+    if NON_ROM.contains(&ext.as_str()) {
+        return None;
+    }
+    detect(path, None)
+}
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

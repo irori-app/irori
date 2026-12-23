@@ -4,14 +4,13 @@
 //! files). Every setting saves directly to `UiPrefs` without cloning theme
 //! files on disk.
 
-use anyhow::Result;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    Window, div, rems,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, rems,
 };
 use irori_ui::i18n::{t, t_args};
 
@@ -220,19 +219,6 @@ impl Editor {
     }
 }
 
-/// Run blocking file work on the backend's blocking pool.
-fn blocking<T: Send + 'static>(
-    cx: &App,
-    f: impl FnOnce() -> Result<T> + Send + 'static,
-) -> Task<Result<T>> {
-    let handle = irori_ui::backend(cx).spawn_blocking(f);
-    cx.background_executor().spawn(async move {
-        handle
-            .await
-            .map_err(|e| anyhow::anyhow!("task failed: {e}"))?
-    })
-}
-
 fn update_ui_prefs(cx: &App, f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static) {
     let b = irori_ui::backend(cx);
     irori_ui::state::run_infallible(
@@ -255,7 +241,10 @@ fn notify_error(window: &mut Window, title: SharedString, e: &anyhow::Error, cx:
 impl BigPictureView {
     /// Read genuine external user themes from disk, then apply overrides.
     pub(super) fn load_user_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let task = blocking(cx, || Ok(store::load(&store::themes_dir())));
+        let task = irori_ui::run(
+            cx,
+            async move { Ok(store::load(&store::themes_dir()).await) },
+        );
         cx.spawn_in(window, async move |this, cx| {
             let themes = task.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
@@ -477,7 +466,10 @@ impl BigPictureView {
             self.look.resolve();
             update_ui_prefs(cx, move |ui| ui.big_picture_theme = default.setting());
         }
-        let task = blocking(cx, move || store::delete(&store::themes_dir(), &id));
+        let task = irori_ui::run(
+            cx,
+            async move { store::delete(&store::themes_dir(), &id).await },
+        );
         cx.spawn_in(window, async move |_, cx| {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {

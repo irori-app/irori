@@ -222,20 +222,20 @@ pub struct LogSeveritySummary {
 /// Count real lines, warnings and errors in the tail of `path` (ignoring
 /// launch headers, Wine `fixme:` noise, and [`super::known_harmless`] lines so
 /// sidebar badges match the top verdict).
-pub fn summarize_log_file(path: &Path) -> LogSeveritySummary {
-    use std::io::{Read as _, Seek as _, SeekFrom};
-    let Ok(mut file) = std::fs::File::open(path) else {
+pub async fn summarize_log_file(path: &Path) -> LogSeveritySummary {
+    use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, SeekFrom};
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
         return LogSeveritySummary::default();
     };
-    let Ok(meta) = file.metadata() else {
+    let Ok(meta) = file.metadata().await else {
         return LogSeveritySummary::default();
     };
     let start = meta.len().saturating_sub(TAIL_BYTES);
-    if file.seek(SeekFrom::Start(start)).is_err() {
+    if file.seek(SeekFrom::Start(start)).await.is_err() {
         return LogSeveritySummary::default();
     }
     let mut buf = Vec::with_capacity((meta.len() - start).min(TAIL_BYTES) as usize);
-    if file.read_to_end(&mut buf).is_err() {
+    if file.read_to_end(&mut buf).await.is_err() {
         return LogSeveritySummary::default();
     }
     let text = decode_tail(&buf, start > 0);

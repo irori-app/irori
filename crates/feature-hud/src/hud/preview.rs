@@ -4,7 +4,6 @@ mod cache;
 mod draw;
 
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::notification::Notification;
@@ -73,23 +72,14 @@ async fn spawn_vkcube(
     conf_body: String,
     presets_body: String,
 ) -> Result<tokio::process::Child, String> {
-    irori_runtime::hud::write_config_live(&presets_path, &presets_body)
-        .await
-        .map_err(|e| e.to_string())?;
-    irori_runtime::hud::write_config_live(&conf_path, &conf_body)
-        .await
-        .map_err(|e| e.to_string())?;
-    tokio::process::Command::new(&vkcube_path)
-        .env("MANGOHUD", "1")
-        .env("MANGOHUD_CONFIGFILE", &conf_path)
-        .env("MANGOHUD_PRESETSFILE", &presets_path)
-        .env_remove("MANGOHUD_CONFIG")
-        .env_remove("DISABLE_MANGOHUD")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())
+    irori_services_media_tuning::spawn_vkcube_preview(
+        &vkcube_path,
+        &conf_path,
+        &presets_path,
+        &conf_body,
+        &presets_body,
+    )
+    .await
 }
 
 struct RunningPreview {

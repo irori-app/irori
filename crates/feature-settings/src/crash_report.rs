@@ -163,18 +163,22 @@ impl CrashReportSheet {
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (path, home) = (self.path.clone(), current_home_dir());
+        let task = irori_ui::run(cx, async move {
+            let raw = match tokio::fs::read_to_string(&path).await {
+                Ok(raw) => raw,
+                Err(e) => return Ok(Err(e)),
+            };
+            let redacted = redact_home_paths(&raw, home.as_deref());
+            Ok(Ok((
+                CrashBuffer::from_text(raw),
+                CrashBuffer::from_text(redacted),
+            )))
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let raw = std::fs::read_to_string(&path)?;
-                    let redacted = redact_home_paths(&raw, home.as_deref());
-                    Ok::<_, std::io::Error>((
-                        CrashBuffer::from_text(raw),
-                        CrashBuffer::from_text(redacted),
-                    ))
-                })
-                .await;
+            let result = match task.await {
+                Ok(inner) => inner,
+                Err(e) => Err(std::io::Error::other(format!("{e:#}"))),
+            };
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok((raw, redacted)) => {

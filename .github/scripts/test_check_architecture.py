@@ -212,34 +212,29 @@ class CheckArchitectureTests(unittest.TestCase):
             _write_root(root)
             _write_crate(root, "ui", "irori-ui")
             _write(
+                root / "crates/ui/src/clean.rs",
+                "pub fn f() {}\n"
+                "#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::fs::metadata(\"/tmp\"); }\n}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Any direct IO in UI/feature crates and any recreated baseline file must fail.
+            _write(
                 root / VIEW_IO_BASELINE_REL,
                 json.dumps({"crates/ui/src/legacy.rs": 1}),
             )
             _write(
                 root / "crates/ui/src/legacy.rs",
-                "pub fn f() { let _meta = std::fs::metadata(\"/tmp\"); }\n"
-                "#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::fs::metadata(\"/tmp\"); }\n}\n",
-            )
-            self.assertEqual(check_repo(root), [])
-
-            # Exceeding baseline and adding IO to a new file both fail.
-            _write(
-                root / "crates/ui/src/legacy.rs",
-                "pub fn f() {\n    let _a = std::fs::metadata(\"a\");\n    let _b = std::fs::metadata(\"b\");\n}\n",
+                "pub fn f() { let _meta = std::fs::metadata(\"/tmp\"); }\n",
             )
             _write(
                 root / "crates/ui/src/new_view.rs",
                 "pub fn g() { let _c = Command::new(\"ls\"); }\n",
             )
             joined = "\n".join(check_repo(root))
-            self.assertIn("exceeds baseline 1", joined)
+            self.assertIn("view IO baseline was retired at 0", joined)
+            self.assertIn("crates/ui/src/legacy.rs: introduces 1 direct std::fs/Command/reqwest", joined)
             self.assertIn("crates/ui/src/new_view.rs: introduces 1 direct std::fs/Command/reqwest", joined)
-
-            # Dropping to 0 requires removing stale baseline entry.
-            (root / "crates/ui/src/new_view.rs").unlink()
-            _write(root / "crates/ui/src/legacy.rs", "pub fn f() {}\n")
-            joined = "\n".join(check_repo(root))
-            self.assertIn("now has 0 direct IO calls", joined)
 
     def test_view_io_ratchet_counts_std_fs_imports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -262,6 +257,24 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("crates/feature-game/src/plain.rs: introduces 1 direct", joined)
             self.assertIn("crates/feature-game/src/grouped.rs: introduces 1 direct", joined)
             self.assertNotIn("async_only.rs", joined)
+
+    def test_view_io_blocks_fs_util_and_platform_reexport_loopholes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui", "irori-ui")
+            _write_crate(root, "feature-game", "irori-game")
+            _write(
+                root / "crates/ui/src/lib.rs",
+                "pub use irori_platform as platform;\n",
+            )
+            _write(
+                root / "crates/feature-game/src/bypass.rs",
+                "pub fn f(p: &std::path::Path) { let _ = irori_ui::platform::fs_util::read_to_string(p); }\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui/src/lib.rs: introduces 1 direct", joined)
+            self.assertIn("crates/feature-game/src/bypass.rs: introduces 1 direct", joined)
 
     def test_view_io_ratchet_counts_code_after_test_module(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -587,18 +600,6 @@ class CheckArchitectureTests(unittest.TestCase):
                 deps='[dependencies]\nirori-epic = { path = "../store-epic" }\n',
             )
             _write(
-                root / VIEW_IO_BASELINE_REL,
-                json.dumps(
-                    {
-                        "crates/feature-game/src/a.rs": 3,
-                        "crates/feature-game/src/gone.rs": 2,
-                    },
-                    indent=2,
-                    sort_keys=True,
-                )
-                + "\n",
-            )
-            _write(
                 root / SILENT_DISCARD_BASELINE_REL,
                 json.dumps({"crates/core/src/a.rs": 2}, indent=2, sort_keys=True) + "\n",
             )
@@ -628,11 +629,6 @@ class CheckArchitectureTests(unittest.TestCase):
                 + "\n",
             )
 
-            # `feature-game/src/a.rs` dropped from 3 -> 1 view IO calls, `gone.rs` removed.
-            _write(
-                root / "crates/feature-game/src/a.rs",
-                "pub fn f() { let _x = std::fs::read(\"a\"); }\n",
-            )
             # `core/src/a.rs` has 3 silent discards (exceeds baseline 2 -> must NOT be raised!),
             # 1 lint suppression (dropped 2 -> 1), `big` at 210 lines (220 -> 210), `shrunk` <= 200.
             _write(
@@ -653,16 +649,11 @@ class CheckArchitectureTests(unittest.TestCase):
             )
 
             changed = tighten_baselines(root)
-            self.assertEqual(changed.get(VIEW_IO_BASELINE_REL), 2)
             self.assertEqual(changed.get(LINT_SUPPRESSIONS_BASELINE_REL), 1)
             self.assertEqual(changed.get(LARGE_FN_BASELINE_REL), 2)
             self.assertEqual(changed.get(FEATURE_STORE_DEPS_BASELINE_REL), 2)
             self.assertNotIn(SILENT_DISCARD_BASELINE_REL, changed)
 
-            self.assertEqual(
-                json.loads((root / VIEW_IO_BASELINE_REL).read_text(encoding="utf-8")),
-                {"crates/feature-game/src/a.rs": 1},
-            )
             self.assertEqual(
                 json.loads((root / LINT_SUPPRESSIONS_BASELINE_REL).read_text(encoding="utf-8")),
                 {"crates/core/src/a.rs": 1},
@@ -877,16 +868,13 @@ class CheckArchitectureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_root(root)
-            _write_crate(root, "ui", "irori-ui")
             _write_crate(root, "core", "irori-core")
             _write_crate(root, "services", "irori-services")
-            _write(root / VIEW_IO_BASELINE_REL, json.dumps({"crates/ui/src/a.rs": 2}))
             _write(root / LINT_SUPPRESSIONS_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
             _write(root / SILENT_DISCARD_BASELINE_REL, json.dumps({"crates/core/src/a.rs": 2}))
             _write(root / CRATE_LOC_BASELINE_REL, json.dumps({"crates/core": CRATE_LOC_CEILING + 5000}))
             _write(root / SERVICES_API_BASELINE_REL, json.dumps({"crates/services": 100}))
 
-            _write(root / "crates/ui/src/a.rs", 'pub fn f() { let _x = std::fs::metadata("a"); }\n')
             _write(
                 root / "crates/core/src/a.rs",
                 '#[allow(dead_code, reason = "legacy")]\n'
@@ -900,7 +888,6 @@ class CheckArchitectureTests(unittest.TestCase):
             )
 
             joined = "\n".join(check_repo(root))
-            self.assertIn("crates/ui/src/a.rs` dropped to 1 direct IO call(s) (baseline 2)", joined)
             self.assertIn("crates/core/src/a.rs` dropped to 1 production #[allow]/#[expect]", joined)
             self.assertIn("crates/core/src/a.rs` dropped to 1 production `let _ =` discard(s)", joined)
             self.assertIn("`crates/core` dropped by more than 5%", joined)

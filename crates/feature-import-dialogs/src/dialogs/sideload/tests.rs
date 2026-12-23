@@ -366,8 +366,8 @@ impl Drop for TestDir {
     }
 }
 
-#[test]
-fn portable_exe_detector_picks_main_exe_and_skips_redistributables() {
+#[tokio::test]
+async fn portable_exe_detector_picks_main_exe_and_skips_redistributables() {
     use super::prefix::{PortableExeMatch, detect_portable_executable};
 
     let dir = TestDir::new("redist");
@@ -389,27 +389,27 @@ fn portable_exe_detector_picks_main_exe_and_skips_redistributables() {
     touch("DirectX_Redist.exe");
     touch("_CommonRedist/vcredist/2019/VC_redist.x64.exe");
     assert_eq!(
-        detect_portable_executable(root, "Hollow Knight"),
+        detect_portable_executable(root, "Hollow Knight").await,
         PortableExeMatch::None
     );
 
     // Adding the real game exe picks it cleanly despite all redistributables.
     let game = touch("HollowKnight.exe");
     assert_eq!(
-        detect_portable_executable(root, "Hollow Knight"),
+        detect_portable_executable(root, "Hollow Knight").await,
         PortableExeMatch::Found(game.clone())
     );
 
     // A secondary config tool does not make the main game exe ambiguous.
     touch("HollowKnightConfig.exe");
     assert_eq!(
-        detect_portable_executable(root, "Hollow Knight"),
+        detect_portable_executable(root, "Hollow Knight").await,
         PortableExeMatch::Found(game)
     );
 }
 
-#[test]
-fn portable_exe_detector_uses_title_match_and_flags_ambiguous_multi_exe() {
+#[tokio::test]
+async fn portable_exe_detector_uses_title_match_and_flags_ambiguous_multi_exe() {
     use super::prefix::{PortableExeMatch, detect_portable_executable};
 
     let dir = TestDir::new("ambiguous");
@@ -426,13 +426,13 @@ fn portable_exe_detector_uses_title_match_and_flags_ambiguous_multi_exe() {
 
     // Unique exact title match wins automatically.
     assert_eq!(
-        detect_portable_executable(root, "Chrono Trigger"),
+        detect_portable_executable(root, "Chrono Trigger").await,
         PortableExeMatch::Found(main_exe.clone())
     );
 
     // When neither exe uniquely matches the title, report Ambiguous so the UI opens the picker.
     assert_eq!(
-        detect_portable_executable(root, "Retro Collection"),
+        detect_portable_executable(root, "Retro Collection").await,
         PortableExeMatch::Ambiguous(vec![bonus_exe, main_exe])
     );
 }

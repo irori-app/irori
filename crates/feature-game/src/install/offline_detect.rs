@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use irori_core::{GameId, HostPlatform, InstallPlatform, Runner};
 use irori_ui::store_ports::sideload::{
-    DetectionOutcome, InstalledCandidate, PrefixSnapshot, SideloadPort,
+    DetectionOutcome, InstalledCandidate, PrefixDirSnapshot, PrefixSnapshot, SideloadPort,
+    has_gog_product_info, normalize_detected_install_folder,
 };
 
 const TAR_EXTS: &[&str] = &[
@@ -32,8 +33,7 @@ const TAR_EXTS: &[&str] = &[
 #[derive(Debug, Default, Clone)]
 pub(super) struct OfflineSnapshot {
     prefix: PrefixSnapshot,
-    prefix_game_dirs: HashSet<PathBuf>,
-    container_dirs: HashSet<PathBuf>,
+    dirs: PrefixDirSnapshot,
 }
 
 /// Context of an offline installer started from [`super::InstallSheet`].
@@ -137,83 +137,9 @@ impl OfflineSnapshot {
             prefix: sideload
                 .map(|s| s.capture_prefix_snapshot(prefix, None))
                 .unwrap_or_default(),
-            prefix_game_dirs: prefix_container_roots(prefix)
-                .into_iter()
-                .flat_map(|root| snapshot_subdirs(&root))
-                .collect(),
-            container_dirs: container_dir.map(snapshot_subdirs).unwrap_or_default(),
+            dirs: PrefixDirSnapshot::capture(prefix, container_dir),
         }
     }
-}
-
-fn wine_root(prefix: &Path) -> Option<PathBuf> {
-    if prefix.join("drive_c").is_dir() {
-        Some(prefix.to_path_buf())
-    } else {
-        let pfx = prefix.join("pfx");
-        pfx.join("drive_c").is_dir().then_some(pfx)
-    }
-}
-
-fn prefix_container_roots(prefix: &Path) -> Vec<PathBuf> {
-    let Some(root) = wine_root(prefix) else {
-        return Vec::new();
-    };
-    direct_subdirs(&root.join("drive_c"))
-        .into_iter()
-        .filter(|p| {
-            matches!(
-                folder_name(p).to_ascii_lowercase().as_str(),
-                "gog games" | "games" | "program files" | "program files (x86)"
-            )
-        })
-        .collect()
-}
-
-fn is_wine_builtin_dir(lower_name: &str) -> bool {
-    matches!(
-        lower_name,
-        "common files"
-            | "internet explorer"
-            | "windows media player"
-            | "windows mail"
-            | "windows nt"
-            | "windows defender"
-            | "windows photo viewer"
-            | "windows portable devices"
-            | "windows sidebar"
-            | "msbuild"
-            | "reference assemblies"
-            | "wine"
-    )
-}
-
-fn direct_subdirs(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
-        .map(|e| e.path())
-        .collect()
-}
-
-fn snapshot_subdirs(dir: &Path) -> HashSet<PathBuf> {
-    direct_subdirs(dir)
-        .into_iter()
-        .map(|p| canonical_or_self(&p))
-        .collect()
-}
-
-fn canonical_or_self(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
-fn new_nonempty_subdirs(dir: &Path, existing: &HashSet<PathBuf>) -> Vec<PathBuf> {
-    direct_subdirs(dir)
-        .into_iter()
-        .filter(|p| !existing.contains(&canonical_or_self(p)) && has_any_entry(p))
-        .collect()
 }
 
 fn sort_by_title(dirs: &mut [PathBuf], wanted: &str) {
@@ -235,9 +161,14 @@ pub(super) fn detect_installed_folders(
     let mut installs = Vec::new();
     let mut seen = HashSet::new();
     let mut push_unique = |mut entry: DetectedInstall| {
-        entry.folder =
-            normalize_install_folder(entry.folder, id, &run.prefix, run.container_dir.as_deref());
-        if entry.folder.is_dir() && seen.insert(canonical_or_self(&entry.folder)) {
+        if let Some((folder, key)) = normalize_detected_install_folder(
+            entry.folder,
+            id,
+            &run.prefix,
+            run.container_dir.as_deref(),
+        ) && seen.insert(key)
+        {
+            entry.folder = folder;
             installs.push(entry);
         }
     };
@@ -269,18 +200,14 @@ pub(super) fn detect_installed_folders(
     }
 
     let wanted = squash(title);
-    let mut new_prefix_dirs: Vec<PathBuf> = prefix_container_roots(&run.prefix)
-        .into_iter()
-        .flat_map(|root| new_nonempty_subdirs(&root, &run.snapshot.prefix_game_dirs))
-        .filter(|p| !is_wine_builtin_dir(&folder_name(p).to_ascii_lowercase()))
-        .collect();
+    let mut new_prefix_dirs = run.snapshot.dirs.new_prefix_game_dirs(&run.prefix);
     sort_by_title(&mut new_prefix_dirs, &wanted);
     for dir in new_prefix_dirs {
         push_unique(DetectedInstall::from_folder(dir));
     }
 
-    if let Some(container) = run.container_dir.as_deref().filter(|d| d.is_dir()) {
-        let mut new_dirs = new_nonempty_subdirs(container, &run.snapshot.container_dirs);
+    if let Some(container) = run.container_dir.as_deref() {
+        let mut new_dirs = run.snapshot.dirs.new_container_dirs(container);
         sort_by_title(&mut new_dirs, &wanted);
         for dir in new_dirs {
             let best = sideload.and_then(|port| {
@@ -337,75 +264,6 @@ pub(super) fn uses_target_exe_fallback(runner: Runner) -> bool {
         runner,
         Runner::Zoom | Runner::Itch | Runner::GameJolt | Runner::Recomp
     )
-}
-
-fn has_any_entry(dir: &Path) -> bool {
-    std::fs::read_dir(dir)
-        .ok()
-        .and_then(|mut it| it.next())
-        .is_some()
-}
-
-fn has_gog_product_info(dir: &Path, app_name: &str) -> bool {
-    let info = format!("goggame-{app_name}.info");
-    dir.join(&info).is_file()
-        || dir.join("game").join(&info).is_file()
-        || dir.join("Contents/Resources").join(&info).is_file()
-}
-
-/// Promote a detected runtime/binary subfolder (`DOSBOX/`, `ScummVM/`, `bin/`,
-/// etc.) back up to its enclosing game directory so store importers see the
-/// game root (`goggame-*.info`, DOSBox `.conf` files, game assets).
-fn normalize_install_folder(
-    mut folder: PathBuf,
-    id: &GameId,
-    prefix: &Path,
-    container_dir: Option<&Path>,
-) -> PathBuf {
-    let is_stop_root = |p: &Path| {
-        let canon = canonical_or_self(p);
-        canon == canonical_or_self(prefix)
-            || container_dir.is_some_and(|c| canon == canonical_or_self(c))
-            || matches!(
-                folder_name(p).to_ascii_lowercase().as_str(),
-                "drive_c"
-                    | "games"
-                    | "gog games"
-                    | "program files"
-                    | "program files (x86)"
-                    | "users"
-            )
-    };
-
-    if id.runner == Runner::Gog && !has_gog_product_info(&folder, &id.app_name) {
-        let mut cursor = folder.as_path();
-        for _ in 0..3 {
-            let Some(parent) = cursor.parent().filter(|p| !is_stop_root(p)) else {
-                break;
-            };
-            if has_gog_product_info(parent, &id.app_name) {
-                return parent.to_path_buf();
-            }
-            cursor = parent;
-        }
-    }
-
-    for _ in 0..2 {
-        let runtime_sub = matches!(
-            folder_name(&folder).to_ascii_lowercase().as_str(),
-            "dosbox" | "scummvm" | "bin" | "bin64" | "bin32" | "win64" | "win32" | "x64" | "x86"
-        );
-        let Some(parent) = runtime_sub
-            .then(|| folder.parent())
-            .flatten()
-            .filter(|p| !is_stop_root(p))
-        else {
-            break;
-        };
-        folder = parent.to_path_buf();
-    }
-
-    folder
 }
 
 pub(super) fn folder_name(path: &Path) -> String {

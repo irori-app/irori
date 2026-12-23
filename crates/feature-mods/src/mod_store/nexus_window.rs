@@ -3,7 +3,6 @@
 use irori_services_mods::ModsServiceExt as _;
 use std::future::Future;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result, bail};
@@ -325,7 +324,7 @@ fn open_window_inner(
                             continue;
                         };
                         let Some(job) = active_job.lock().ok().and_then(|g| g.clone()) else {
-                            let _ = std::fs::remove_file(&path);
+                            spawn_remove_unowned_download(&b, path);
                             continue;
                         };
                         let (b_inst, job_name) = (b.clone(), job.mod_name.clone());
@@ -414,6 +413,16 @@ fn open_window_inner(
         .detach();
 
     Some(pointer_sink)
+}
+
+fn spawn_remove_unowned_download(b: &irori_services::Backend, path: PathBuf) {
+    b.spawn(async move {
+        if let Err(e) = tokio::fs::remove_file(&path).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!("removing unowned nexus download {}: {e}", path.display());
+        }
+    });
 }
 
 fn handle_install_result(
@@ -526,18 +535,10 @@ async fn run_helper(
     mut commands: mpsc::UnboundedReceiver<WindowCommand>,
     events: mpsc::UnboundedSender<HelperEvent>,
 ) -> Result<()> {
-    let mut command = tokio::process::Command::new(&helper.program);
-    irori_core::process::hide_console(command.as_std_mut());
-    let mut child = command
-        .args(helper.args)
-        .arg(STORE_FLAG)
-        .args(&args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .with_context(|| format!("starting {}", helper.program.display()))?;
+    let mut child = helper.spawn(
+        std::iter::once(STORE_FLAG).chain(args.iter().map(String::as_str)),
+        true,
+    )?;
     let mut stdin = child
         .stdin
         .take()

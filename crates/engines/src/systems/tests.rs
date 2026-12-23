@@ -769,3 +769,22 @@ fn pce_supports_hucards_supergrafx_and_defaults_to_mednafen_pce() {
     let core_ids: Vec<&str> = ra.cores_for("pce").iter().map(|c| c.id.as_str()).collect();
     assert_eq!(core_ids, ["mednafen_pce", "mednafen_pce_fast"]);
 }
+
+#[test]
+fn detect_picked_path_handles_missing_non_rom_and_dos_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(detect_picked_path(&dir.path().join("missing.sfc"), |_| false).is_none());
+
+    let exe = dir.path().join("game.exe");
+    std::fs::write(&exe, b"MZ").unwrap();
+    assert!(detect_picked_path(&exe, |_| false).is_none());
+
+    let rom = dir.path().join("ChronoTrigger.sfc");
+    std::fs::write(&rom, b"rom").unwrap();
+    assert_eq!(detect_picked_path(&rom, |_| false).unwrap().id, "snes");
+
+    let dos_dir = dir.path().join("doom");
+    std::fs::create_dir(&dos_dir).unwrap();
+    assert!(detect_picked_path(&dos_dir, |_| false).is_none());
+    assert_eq!(detect_picked_path(&dos_dir, |_| true).unwrap().id, "dos");
+}

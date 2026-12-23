@@ -14,9 +14,11 @@ Checks performed:
    ``crates/irori`` must never link ``webkit2gtk`` or ``gtk`` directly.
 3. Orphan ``en.json`` localization key detection across the 7 UI crates (with
    explicit allowlist for verified dynamic ``format!`` prefixes).
-4. Sync IO / subprocess / HTTP ratchet (``std::fs`` paths and imports,
-   ``Command::new``, ``reqwest::``) on production code in ``crates/ui/src/`` and
-   ``crates/feature-*/src/`` backed by ``.github/scripts/view_io_baseline.json``.
+4. Absolute ban on direct sync IO / subprocess / HTTP calls (``std::fs`` paths
+   and imports, ``Command::new``, ``reqwest::``) in production code under
+   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-bigpicture/src/``,
+   and ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
+   removed and rejected if recreated).
 5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
    and ``cfg_attr`` equivalents outside test items) across all active crates
    backed by ``.github/scripts/lint_suppressions_baseline.json``.
@@ -163,6 +165,11 @@ DISALLOWED_VIEW_IO_PATTERNS = (
     re.compile(r"\bstd::fs\b"),
     # `use std::{fs, io};`
     re.compile(r"\buse\s+std::\{[^}]*\bfs\b"),
+    # Prevent generic sync-FS wrapper modules or blanket platform re-exports from
+    # acting as an escape hatch for UI/feature crates.
+    re.compile(r"\bfs_util::"),
+    re.compile(r"\buse\s+[^;]*\bfs_util\b"),
+    re.compile(r"\bpub\s+use\s+irori_platform\b"),
     re.compile(r"\bCommand::new\b"),
     re.compile(r"\breqwest::"),
 )
@@ -537,49 +544,21 @@ def _collect_view_io(root: Path) -> dict[str, int]:
 
 
 def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
-    """Block new ``std::fs::``, ``Command::new``, or ``reqwest::`` in ``crates/ui`` and ``crates/feature-*``."""
+    """Forbid ``std::fs::``, ``Command::new``, or ``reqwest::`` in UI and feature crates."""
     baseline_path = root / VIEW_IO_BASELINE_REL
-    baseline: dict[str, int] = {}
-    if baseline_path.is_file():
-        try:
-            raw = json.loads(baseline_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            problems.append(f"{VIEW_IO_BASELINE_REL}: failed to parse JSON ({exc})")
-            return
-        if isinstance(raw, dict):
-            baseline = {str(k): int(v) for k, v in raw.items()}
+    if baseline_path.exists():
+        problems.append(
+            f"{VIEW_IO_BASELINE_REL}: view IO baseline was retired at 0; remove this file instead of grandfathering UI/feature IO"
+        )
 
     if not (root / "crates").is_dir():
         return
 
     observed = _collect_view_io(root)
-
     for rel, hits in sorted(observed.items()):
-        limit = baseline.get(rel, 0)
-        if hits > limit:
-            if limit == 0:
-                problems.append(
-                    f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; dispatch IO off the GPUI thread via irori_ui::run"
-                )
-            else:
-                problems.append(
-                    f"{rel}: {hits} direct std::fs/Command/reqwest call(s) exceeds baseline {limit} in {VIEW_IO_BASELINE_REL}"
-                )
-
-    for rel, limit in sorted(baseline.items()):
-        obs = observed.get(rel, 0)
-        if not (root / rel).is_file():
-            problems.append(
-                f"{VIEW_IO_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
-            )
-        elif obs == 0:
-            problems.append(
-                f"{VIEW_IO_BASELINE_REL}: `{rel}` now has 0 direct IO calls (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
-            )
-        elif obs < limit:
-            problems.append(
-                f"{VIEW_IO_BASELINE_REL}: `{rel}` dropped to {obs} direct IO call(s) (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
-            )
+        problems.append(
+            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
+        )
 
 
 CFG_TEST_ATTR_RE = re.compile(
@@ -1495,7 +1474,6 @@ def tighten_baselines(root: Path) -> dict[str, int]:
     }
     results: dict[str, int] = {}
     int_ratchets = (
-        (VIEW_IO_BASELINE_REL, _collect_view_io(root)),
         (LINT_SUPPRESSIONS_BASELINE_REL, _collect_lint_suppressions(root, excluded)),
         (LARGE_FN_BASELINE_REL, _collect_large_fns(root, excluded)),
         (SILENT_DISCARD_BASELINE_REL, _collect_silent_discards(root, excluded)),

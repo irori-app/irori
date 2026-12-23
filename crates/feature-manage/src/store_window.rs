@@ -7,7 +7,6 @@
 //! page opens in the browser.
 
 use std::collections::HashMap;
-use std::process::Stdio;
 
 use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
@@ -155,19 +154,10 @@ async fn show(
     mut pages: mpsc::UnboundedReceiver<String>,
     external: mpsc::UnboundedSender<String>,
 ) -> Result<()> {
-    let mut command = tokio::process::Command::new(&helper.program);
-    // `irori-sign-in` is a console program; its output comes through pipes.
-    irori_core::process::hide_console(command.as_std_mut());
-    command
-        .args(helper.args)
-        .arg(STORE_FLAG)
-        .args(&args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let mut child = irori_core::process::spawn_command(&mut command)
-        .with_context(|| format!("starting {}", helper.program.display()))?;
+    let mut child = helper.spawn(
+        std::iter::once(STORE_FLAG).chain(args.iter().map(String::as_str)),
+        true,
+    )?;
     let mut stdin = child.stdin.take().context("no input to the store window")?;
     let mut out = BufReader::new(
         child

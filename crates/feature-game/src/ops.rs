@@ -361,17 +361,7 @@ fn reveals_instead(path: &Path) -> bool {
 /// application bundle on macOS is shown in Finder rather than started.
 pub(crate) fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     let opened = if reveals_instead(&path) {
-        std::process::Command::new("open")
-            .arg("-R")
-            .arg(&path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|mut child| {
-                // `open` returns at once; reap it so no zombie stays behind.
-                std::thread::spawn(move || child.wait());
-            })
+        irori_ui::file_picker::reveal_in_finder(&path)
     } else {
         open::that_detached(&path)
     };

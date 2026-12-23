@@ -82,19 +82,11 @@ pub(crate) struct Files {
 /// The newest version of a setting. The schema moves with COSMIC, and only the
 /// newest is kept up to date: an older folder may hold a theme long replaced.
 fn latest_version(roots: &[PathBuf], id: &str) -> Option<u32> {
-    roots
-        .iter()
-        .filter_map(|root| std::fs::read_dir(root.join(id)).ok())
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_str()?.strip_prefix('v')?.parse().ok())
-        .max()
+    irori_platform::desktop_theme::cosmic_latest_version(roots, id)
 }
 
 fn read_field(roots: &[PathBuf], id: &str, version: u32, field: &str) -> Option<String> {
-    roots.iter().find_map(|root| {
-        std::fs::read_to_string(root.join(id).join(format!("v{version}")).join(field)).ok()
-    })
+    irori_platform::desktop_theme::cosmic_read_field(roots, id, version, field)
 }
 
 fn read_theme(roots: &[PathBuf], id: &str) -> ThemeFiles {

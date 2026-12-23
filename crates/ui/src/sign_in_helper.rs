@@ -2,6 +2,7 @@
 //! self-hosted `--sign-in-window` on macOS and Windows), shared across
 //! `feature-manage` (store logins) and `feature-mods` (Nexus companion window).
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// The helper's file name.
@@ -20,6 +21,27 @@ pub struct Helper {
     pub program: PathBuf,
     /// Arguments before the window's own.
     pub args: &'static [&'static str],
+}
+
+impl Helper {
+    /// Start this helper binary with `extra_args` appended after [`Self::args`].
+    pub fn spawn<I, S>(
+        &self,
+        extra_args: I,
+        pipe_stdin: bool,
+    ) -> anyhow::Result<tokio::process::Child>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        let all_args: Vec<OsString> = self
+            .args
+            .iter()
+            .map(OsString::from)
+            .chain(extra_args.into_iter().map(Into::into))
+            .collect();
+        irori_platform::process_util::spawn_sign_in_helper(&self.program, &all_args, pipe_stdin)
+    }
 }
 
 /// The helper installed next to Irori or on `PATH`; otherwise, on macOS and

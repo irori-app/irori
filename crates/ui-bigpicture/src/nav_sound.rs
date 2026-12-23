@@ -442,16 +442,7 @@ async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Recei
     let Some(program) = player() else {
         return;
     };
-    let mut cmd = tokio::process::Command::new(program);
-    if program.file_name().is_some_and(|name| name == "aplay") {
-        cmd.arg("-q");
-    }
-    cmd.arg(path)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true);
-    let mut child = match cmd.spawn() {
+    let mut child = match irori_ui::audio::spawn_audio_player(program, path) {
         Ok(child) => child,
         Err(e) => {
             tracing::debug!("startup intro audio spawn: {e:#}");

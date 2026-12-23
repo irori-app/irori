@@ -6,7 +6,6 @@
 //! browser.
 
 use std::path::PathBuf;
-use std::process::Stdio;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
@@ -144,18 +143,7 @@ pub(super) async fn sign_in_gamejolt(
 
 /// Run the window with `args` after the helper's own.
 async fn run(helper: Helper, args: &[&str], cancel: CancellationToken) -> Result<WindowOutcome> {
-    let mut command = tokio::process::Command::new(&helper.program);
-    // `irori-sign-in` is a console program; its output comes through pipes.
-    irori_core::process::hide_console(command.as_std_mut());
-    let mut child = command
-        .args(helper.args)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .with_context(|| format!("starting {}", helper.program.display()))?;
+    let mut child = helper.spawn(args.iter().copied(), false)?;
     let mut stdout = child
         .stdout
         .take()
