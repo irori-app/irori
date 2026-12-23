@@ -5,6 +5,8 @@
 //! Optional satellite crate mounted by `BigPictureView` via
 //! `irori_ui_bigpicture::hooks::BpHooks` under the `feature-bp-tuning` feature.
 
+#![forbid(unsafe_code)]
+
 #[doc(hidden)]
 pub mod perf_studio;
 #[doc(hidden)]

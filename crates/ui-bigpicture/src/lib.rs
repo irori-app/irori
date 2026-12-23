@@ -6,6 +6,8 @@
 //! by `irori-bigpicture` core and its three satellite crates
 //! (`irori-bp-overlay`, `irori-bp-tuning`, `irori-bp-store`). Zero `unsafe`.
 
+#![forbid(unsafe_code)]
+
 pub mod colors;
 pub mod display_modes;
 pub mod gamepad_ext;

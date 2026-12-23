@@ -29,6 +29,8 @@ Checks performed:
 9. ``libmimalloc-sys`` ABI audit check ensuring ``Cargo.lock`` matches the
    audited version in ``crates/irori/src/allocator.rs`` while hardcoded
    ``MI_OPTION_*`` indices remain present.
+10. Crate-root ``#![forbid(unsafe_code)]`` enforcement for the crates
+    contracted in ``SECURITY.md`` and ``AGENTS.md``.
 """
 
 from __future__ import annotations
@@ -51,6 +53,22 @@ CRATE_LOC_BASELINE_REL = ".github/scripts/crate_loc_baseline.json"
 CRATE_LOC_CEILING = 25_000
 SERVICES_API_BASELINE_REL = ".github/scripts/services_api_baseline.json"
 ALLOCATOR_REL = "crates/irori/src/allocator.rs"
+
+FORBID_UNSAFE_CRATES = frozenset({
+    "crates/ext-host",
+    "crates/extensions",
+    "crates/feature-bigpicture",
+    "crates/feature-bp-store",
+    "crates/feature-bp-tuning",
+    "crates/helper-ipc",
+    "crates/services",
+    "crates/services-backups",
+    "crates/services-discover",
+    "crates/services-media-tuning",
+    "crates/services-mods",
+    "crates/ui-bigpicture",
+})
+FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
 LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/secrets"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
@@ -1273,6 +1291,36 @@ def check_mimalloc_abi_version(root: Path, problems: list[str]) -> None:
         )
 
 
+def check_forbid_unsafe_crates(
+    root: Path, pkgs: dict[str, str], problems: list[str]
+) -> None:
+    """Verify crates contracted in SECURITY.md/AGENTS.md declare `#![forbid(unsafe_code)]`."""
+    for rel in sorted(FORBID_UNSAFE_CRATES):
+        if rel not in pkgs:
+            continue
+        entrypoints = [
+            p
+            for p in (root / rel / "src" / "lib.rs", root / rel / "src" / "main.rs")
+            if p.is_file()
+        ]
+        if not entrypoints:
+            problems.append(
+                f"{rel}: expected crate entrypoint (src/lib.rs or src/main.rs) declaring `#![forbid(unsafe_code)]`"
+            )
+            continue
+        for entry in entrypoints:
+            try:
+                src = entry.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                problems.append(f"{entry.relative_to(root).as_posix()}: failed to read ({exc})")
+                continue
+            top_level = _strip_comments_and_strings(src).split("{", 1)[0]
+            if not FORBID_UNSAFE_RE.search(top_level):
+                problems.append(
+                    f"{entry.relative_to(root).as_posix()}: must declare `#![forbid(unsafe_code)]` per SECURITY.md and AGENTS.md"
+                )
+
+
 def check_repo(root: Path) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
@@ -1291,6 +1339,7 @@ def check_repo(root: Path) -> list[str]:
     check_crate_loc_ratchet(root, excluded, problems)
     check_services_api_ratchet(root, problems)
     check_mimalloc_abi_version(root, problems)
+    check_forbid_unsafe_crates(root, pkgs, problems)
     return problems
 
 

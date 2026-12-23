@@ -14,6 +14,7 @@ from check_architecture import (  # noqa: E402
     CRATE_LOC_BASELINE_REL,
     CRATE_LOC_CEILING,
     FEATURE_STORE_DEPS_BASELINE_REL,
+    FORBID_UNSAFE_CRATES,
     LARGE_FN_BASELINE_REL,
     LINT_SUPPRESSIONS_BASELINE_REL,
     SERVICES_API_BASELINE_REL,
@@ -42,7 +43,10 @@ def _write_crate(root: Path, name_dir: str, pkg: str, deps: str = "") -> None:
     if deps:
         body += f"\n{deps}\n"
     _write(root / "crates" / name_dir / "Cargo.toml", body)
-    _write(root / "crates" / name_dir / "src" / "lib.rs", "//! Crate.\n")
+    lib_src = "//! Crate.\n"
+    if f"crates/{name_dir}" in FORBID_UNSAFE_CRATES:
+        lib_src += "\n#![forbid(unsafe_code)]\n"
+    _write(root / "crates" / name_dir / "src" / "lib.rs", lib_src)
 
 
 class CheckArchitectureTests(unittest.TestCase):
@@ -791,6 +795,7 @@ class CheckArchitectureTests(unittest.TestCase):
             _write(
                 root / "crates/services/src/lib.rs",
                 "//! Services.\n"
+                "#![forbid(unsafe_code)]\n"
                 "pub fn one() {}\n"
                 "pub async fn two() {}\n"
                 "pub(crate) fn internal() {}\n"
@@ -817,12 +822,56 @@ class CheckArchitectureTests(unittest.TestCase):
 
             # Dropping to 1 tightens downward.
             (root / "crates/services/src/extra.rs").unlink()
-            _write(root / "crates/services/src/lib.rs", "//! Services.\npub fn one() {}\n")
+            _write(
+                root / "crates/services/src/lib.rs",
+                "//! Services.\n#![forbid(unsafe_code)]\npub fn one() {}\n",
+            )
             self.assertEqual(tighten_baselines(root), {SERVICES_API_BASELINE_REL: 1})
             self.assertEqual(
                 json.loads((root / SERVICES_API_BASELINE_REL).read_text(encoding="utf-8")),
                 {"crates/services": 1},
             )
+
+    def test_enforces_forbid_unsafe_crates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui-bigpicture", "irori-ui-bigpicture")
+            _write_crate(root, "feature-bigpicture", "irori-bigpicture")
+            _write_crate(root, "feature-bp-tuning", "irori-bp-tuning")
+            _write_crate(root, "feature-bp-store", "irori-bp-store")
+            _write(
+                root / "crates/ext-host/Cargo.toml",
+                '[package]\nname = "irori-ext-host"\nversion = "0.1.0"\nedition = "2024"\n',
+            )
+            _write(
+                root / "crates/ext-host/src/main.rs",
+                "//! Host.\n\n#![forbid(unsafe_code)]\n\nfn main() {}\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Missing, commented-out, string-literal, and nested inner attributes all fail.
+            _write(root / "crates/ui-bigpicture/src/lib.rs", "//! BP UI.\n")
+            _write(
+                root / "crates/feature-bigpicture/src/lib.rs",
+                "//! BP.\n// #![forbid(unsafe_code)]\n",
+            )
+            _write(
+                root / "crates/feature-bp-tuning/src/lib.rs",
+                '//! Tuning.\npub const S: &str = "#![forbid(unsafe_code)]";\n',
+            )
+            _write(
+                root / "crates/feature-bp-store/src/lib.rs",
+                "//! Store.\nmod inner {\n    #![forbid(unsafe_code)]\n}\n",
+            )
+            _write(root / "crates/ext-host/src/main.rs", "//! Host.\nfn main() {}\n")
+
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui-bigpicture/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/feature-bigpicture/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/feature-bp-tuning/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/feature-bp-store/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
+            self.assertIn("crates/ext-host/src/main.rs: must declare `#![forbid(unsafe_code)]`", joined)
 
 
 if __name__ == "__main__":
