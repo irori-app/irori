@@ -1,5 +1,5 @@
 //! Poster frames and lengths of the user's clips, made with ffmpeg when the
-//! computer has it ([`super::ffmpeg`]). A clip's poster is a representative
+//! computer has it (`super::ffmpeg`). A clip's poster is a representative
 //! keyframe from about two thirds in (ffmpeg's `thumbnail` filter picks the
 //! frame closest to the average of a few, which passes over black and faded
 //! frames), so it shows the play rather than a loading screen.

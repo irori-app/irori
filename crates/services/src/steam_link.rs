@@ -546,7 +546,7 @@ impl Backend {
     }
 
     /// Games that may be other copies of `id`'s entry: linked to the same
-    /// Steam app as one of its copies, yet left apart ([`crate::copies::possible`]).
+    /// Steam app as one of its copies, yet left apart (`crate::copies::possible`).
     /// Reads memory only.
     pub fn possible_copies(&self, id: &GameId) -> Vec<Arc<GameInfo>> {
         let library = self.library();

@@ -15,7 +15,7 @@
 //!
 //! Games Irori leaves apart that are linked to the same Steam app (another
 //! edition, a remaster sold under the same app) are offered as *possible
-//! copies* ([`possible`]); the user links them or keeps them apart, which
+//! copies* (`possible`); the user links them or keeps them apart, which
 //! stands like a separation.
 
 use std::collections::HashMap;

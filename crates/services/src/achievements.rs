@@ -77,7 +77,7 @@ pub struct GameAchievements {
     /// The rarest unlock.
     pub rarest: Option<Unlock>,
     /// Every unlock ever answered, newest first (undated ones last). Only
-    /// grows: see [`GameAchievements::keep_history`].
+    /// grows: see `GameAchievements::keep_history`.
     pub history: Vec<Unlock>,
 }
 

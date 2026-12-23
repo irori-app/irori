@@ -10,7 +10,7 @@
 //!
 //! Measuring walks folders, so it runs on a blocking thread, and each folder's
 //! size is cached in `<cache>/storage.json` with the folder's modified time. A
-//! folder measured within [`SIZE_MAX_AGE`] whose modified time is unchanged is
+//! folder measured within `SIZE_MAX_AGE` whose modified time is unchanged is
 //! not walked again unless the user asks for a rescan.
 //!
 //! A cleanup deletes only items the report offers at that moment (the report

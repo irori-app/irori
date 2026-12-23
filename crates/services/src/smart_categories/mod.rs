@@ -7,7 +7,7 @@
 //! fields this version doesn't know stay in it (`extra` maps, unknown rules,
 //! and the whole entry when it can't be read at all), so saving it again or
 //! syncing it never strips what a newer Irori wrote. What this version can't
-//! read counts as *unknown* when the category is evaluated ([`eval`]).
+//! read counts as *unknown* when the category is evaluated (`eval`).
 
 mod achievements;
 pub(crate) mod eval;

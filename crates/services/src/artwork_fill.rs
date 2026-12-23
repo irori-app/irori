@@ -52,7 +52,7 @@ pub struct ArtworkFillSummary {
     pub undone: bool,
 }
 
-/// Live UI-observable state of [`ArtworkFillCoordinator`].
+/// Live UI-observable state of `ArtworkFillCoordinator`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum ArtworkFillState {
     #[default]
@@ -67,7 +67,7 @@ pub enum ArtworkFillState {
     Finished(ArtworkFillSummary),
 }
 
-/// Live progress tick emitted by [`Backend::find_missing_artwork`].
+/// Live progress tick emitted by `Backend::find_missing_artwork`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArtworkFillProgress {
     pub completed: usize,
@@ -83,7 +83,7 @@ pub struct ArtworkUndoEntry {
     pub previous: LearnedArtSnapshot,
 }
 
-/// Detailed return value of [`Backend::find_missing_artwork`].
+/// Detailed return value of `Backend::find_missing_artwork`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtworkFillReport {
     pub attempted: usize,

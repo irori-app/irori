@@ -5,7 +5,7 @@
 //! its `latest` release keeps stable file names, so nothing is looked up
 //! through GitHub's API, and it publishes `checksums.sha256`, which the
 //! download must match before anything is unpacked. Only `ffmpeg.exe` is
-//! taken out of the archive, into [`super::ffmpeg::managed_dir`].
+//! taken out of the archive, into `super::ffmpeg::managed_dir`.
 
 use std::path::{Path, PathBuf};
 

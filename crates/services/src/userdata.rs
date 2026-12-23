@@ -6,8 +6,8 @@
 //! A game owned on several stores is one library entry, but each copy keeps
 //! its own values. Favourite, hidden, play status and rating describe the
 //! game rather than the copy, so setting one writes every copy of the entry
-//! ([`UserDataService::set_copy_groups`]), and combining copies shares the
-//! values they had ([`UserData::share_between`]): whichever copy is the
+//! (`UserDataService::set_copy_groups`), and combining copies shares the
+//! values they had (`UserData::share_between`): whichever copy is the
 //! default shows the same. Categories, playtime, journal notes and
 //! overrides stay per copy.
 

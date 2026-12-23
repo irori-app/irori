@@ -154,7 +154,7 @@ impl Backend {
     }
 
     /// Open a Windows file in `prefix`. When an installed Windows game managed
-    /// by Irori uses `prefix`, delegates to [`Backend::open_windows_file`] so
+    /// by Irori uses `prefix`, delegates to `Backend::open_windows_file` so
     /// the run uses that game's settings, logs and running-state tracking.
     /// Otherwise runs with the third-party launcher's or former game's Wine
     /// build, falling back to the global default Wine build.
@@ -184,7 +184,7 @@ impl Backend {
     }
 
     /// Open a forwarded link (`ddnet:…`) in `prefix`. Delegates to
-    /// [`Backend::open_windows_uri`] when an installed game managed by Irori
+    /// `Backend::open_windows_uri` when an installed game managed by Irori
     /// uses `prefix`, otherwise runs with the launcher's, former game's, or
     /// default Wine build.
     pub async fn open_windows_uri_in_prefix(&self, prefix: &Path, uri: &str) -> Result<()> {

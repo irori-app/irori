@@ -1,4 +1,4 @@
-//! Trailers played through the computer's ffmpeg ([`super::ffmpeg`]): it
+//! Trailers played through the computer's ffmpeg (`super::ffmpeg`): it
 //! reads the store's file or stream at its own pace (`-re`), scales each
 //! frame to the size the page draws it at, and writes raw BGRA frames to a
 //! pipe, which [`Trailer`] hands to the game page. With sound on, the same

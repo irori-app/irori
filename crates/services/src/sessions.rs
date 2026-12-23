@@ -3,7 +3,7 @@
 //! totals in `library.json` stay the source of truth for playtime.
 //!
 //! How often and how long each game was played ([`SessionStats`]) is read
-//! from the history once ([`load_stats`], off the UI thread) and then kept
+//! from the history once (`load_stats`, off the UI thread) and then kept
 //! in step by every append and replace, so sorting and smart categories
 //! read it from memory.
 
@@ -166,7 +166,7 @@ fn publish(mut stats: SessionStats) {
 }
 
 /// The stats as last read or kept; empty and not `loaded` until
-/// [`load_stats`] ran. Reads nothing from disk.
+/// `load_stats` ran. Reads nothing from disk.
 pub fn stats() -> Arc<SessionStats> {
     STATS.read().clone()
 }

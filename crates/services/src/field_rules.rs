@@ -35,7 +35,7 @@ impl Field {
     }
 }
 
-/// Every rule, by field and the value it replaces (as [`rule_key`] folds
+/// Every rule, by field and the value it replaces (as `rule_key` folds
 /// it); the replacement, empty for "remove".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
