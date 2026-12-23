@@ -69,7 +69,8 @@ impl Backend {
     }
 
     /// Most recent [`PrepareReport`] recorded for `id` this session.
-    pub fn last_prepare_report(&self, id: &GameId) -> Option<PrepareReport> {
+    #[cfg(test)]
+    pub(crate) fn last_prepare_report(&self, id: &GameId) -> Option<PrepareReport> {
         self.last_prepare_reports.lock().get(id).cloned()
     }
 

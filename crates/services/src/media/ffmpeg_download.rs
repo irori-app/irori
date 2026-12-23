@@ -5,7 +5,7 @@
 //! its `latest` release keeps stable file names, so nothing is looked up
 //! through GitHub's API, and it publishes `checksums.sha256`, which the
 //! download must match before anything is unpacked. Only `ffmpeg.exe` is
-//! taken out of the archive, into [`super::ffmpeg::managed_dir`].
+//! taken out of the archive, into `super::ffmpeg::managed_dir`.
 
 use std::path::{Path, PathBuf};
 
@@ -22,7 +22,7 @@ pub const SOURCE_PAGE: &str = "https://github.com/BtbN/FFmpeg-Builds";
 
 /// The archive for a Windows computer of `arch` (Rust's names), if the
 /// project builds one.
-pub fn archive_name(arch: &str) -> Option<&'static str> {
+fn archive_name(arch: &str) -> Option<&'static str> {
     match arch {
         "x86_64" => Some("ffmpeg-master-latest-win64-lgpl.zip"),
         "aarch64" => Some("ffmpeg-master-latest-winarm64-lgpl.zip"),
@@ -45,7 +45,7 @@ pub struct Offer {
 }
 
 /// The download for this computer from `base` ([`SOURCE`]), with its size.
-pub async fn offer(base: &str) -> Result<Offer> {
+pub(crate) async fn offer(base: &str) -> Result<Offer> {
     let file = archive_name(std::env::consts::ARCH)
         .context("There is no ffmpeg build for this kind of computer")?;
     let url = format!("{}/{file}", base.trim_end_matches('/'));

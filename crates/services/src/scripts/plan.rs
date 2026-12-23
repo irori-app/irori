@@ -20,7 +20,7 @@ use super::WinePick;
 /// The build for a script asking for `requested`: the same or a close
 /// build from `available`, else `default`, else the recommended one.
 /// CrossOver builds are left out: they run bottles, not the script's prefix.
-pub fn pick_wine(
+pub(crate) fn pick_wine(
     requested: Option<&str>,
     available: &[WineInstallation],
     default: Option<&WineInstallation>,
@@ -63,7 +63,7 @@ pub fn pick_wine(
 }
 
 /// Whether `script` runs anything with Wine.
-pub fn uses_wine(script: &Script) -> bool {
+pub(crate) fn uses_wine(script: &Script) -> bool {
     use irori_scripts::{Command, Task};
     script.info.runner == "wine"
         || script.steps.iter().any(|s| {
@@ -140,7 +140,7 @@ pub struct ScriptGame {
 }
 
 /// The `iroriLutrisScript` record of an install.
-pub fn script_record(record: &ScriptRecord) -> LutrisScriptRecord {
+fn script_record(record: &ScriptRecord) -> LutrisScriptRecord {
     LutrisScriptRecord {
         slug: record.slug.clone(),
         installer_slug: record.installer_slug.clone(),
@@ -320,7 +320,7 @@ pub async fn adopt_install_home(slug: &str, id: &GameId) -> Result<()> {
 }
 
 /// The `.reg` file text (without encoding) that sets one value.
-pub fn reg_text(request: &RegistryRequest) -> Result<String> {
+pub(crate) fn reg_text(request: &RegistryRequest) -> Result<String> {
     let path = request.path.trim().trim_matches(['[', ']', '\\']);
     anyhow::ensure!(
         path.to_ascii_uppercase().starts_with("HKEY_") && !path.contains(['\n', '\r', ']']),

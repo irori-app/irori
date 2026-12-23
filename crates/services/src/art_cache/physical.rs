@@ -68,7 +68,7 @@ pub fn validate_and_trim_cutout(bytes: &[u8], max_w: u32, max_h: u32) -> Result<
 
 /// Read `source`, validate and trim it as a transparent cutout fitting `width`,
 /// and write the result atomically as PNG to `out`. Blocking.
-pub fn write_physical_cutout(source: &Path, width: u32, out: &Path) -> Result<()> {
+pub(crate) fn write_physical_cutout(source: &Path, width: u32, out: &Path) -> Result<()> {
     let meta = std::fs::metadata(source)
         .with_context(|| format!("reading metadata for {}", source.display()))?;
     if meta.len() == 0 || meta.len() > MAX_PHYSICAL_BYTES as u64 {

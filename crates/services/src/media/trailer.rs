@@ -1,4 +1,4 @@
-//! Trailers played through the computer's ffmpeg ([`super::ffmpeg`]): it
+//! Trailers played through the computer's ffmpeg (`super::ffmpeg`): it
 //! reads the store's file or stream at its own pace (`-re`), scales each
 //! frame to the size the page draws it at, and writes raw BGRA frames to a
 //! pipe, which [`Trailer`] hands to the game page. With sound on, the same
@@ -87,7 +87,7 @@ impl Drop for TrailerStop {
 }
 
 /// The frame size for a stage `width` wide: even, 16:9, within bounds.
-pub fn frame_size(width: u32) -> (u32, u32) {
+pub(crate) fn frame_size(width: u32) -> (u32, u32) {
     let w = width.clamp(MIN_WIDTH, MAX_WIDTH) & !1;
     let h = (w * 9 / 16) & !1;
     (w, h)
@@ -97,11 +97,8 @@ pub fn frame_size(width: u32) -> (u32, u32) {
 /// sound through `audio` (an output device) when the request has a volume.
 /// Only network protocols are allowed, so an address from a store page
 /// can't make ffmpeg read a file of this computer.
-pub fn trailer_args(
-    request: &TrailerRequest,
-    size: (u32, u32),
-    audio: Option<&str>,
-) -> Vec<OsString> {
+#[cfg(test)]
+fn trailer_args(request: &TrailerRequest, size: (u32, u32), audio: Option<&str>) -> Vec<OsString> {
     args_with(request, size, audio, PROTOCOLS)
 }
 

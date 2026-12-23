@@ -46,7 +46,7 @@ fn secret_file() -> PathBuf {
 impl Backend {
     /// Load and return the saved SteamGridDB API key, migrating any legacy key
     /// stored in `settings.json` into `irori_secrets`.
-    pub async fn steamgrid_api_key(&self) -> Option<ApiKey> {
+    async fn steamgrid_api_key(&self) -> Option<ApiKey> {
         if let Some(loaded) = self.steamgrid.cached.read().clone() {
             return loaded;
         }

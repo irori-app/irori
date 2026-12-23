@@ -77,12 +77,12 @@ pub struct GameAchievements {
     /// The rarest unlock.
     pub rarest: Option<Unlock>,
     /// Every unlock ever answered, newest first (undated ones last). Only
-    /// grows: see [`GameAchievements::keep_history`].
+    /// grows: see `GameAchievements::keep_history`.
     pub history: Vec<Unlock>,
 }
 
 impl GameAchievements {
-    pub fn from_list(list: &[Achievement]) -> Self {
+    pub(crate) fn from_list(list: &[Achievement]) -> Self {
         let unlock = |a: &Achievement| Unlock {
             id: a.id.clone(),
             name: a.name.clone(),
@@ -142,18 +142,18 @@ impl GameAchievements {
         }
     }
 
-    pub fn is_perfect(&self) -> bool {
+    pub(crate) fn is_perfect(&self) -> bool {
         self.total > 0 && self.unlocked == self.total
     }
 
-    pub fn is_mastered(&self) -> bool {
+    pub(crate) fn is_mastered(&self) -> bool {
         self.mastered || (self.total > 0 && self.hardcore == self.total)
     }
 
     /// Keep what `before` knew that this answer doesn't: unlocks it leaves
     /// out stay in the history (and count as seen), and an unlock keeps the
     /// earliest time either gave it. Names and icons follow this answer.
-    pub fn keep_history(&mut self, before: &GameAchievements) {
+    pub(crate) fn keep_history(&mut self, before: &GameAchievements) {
         // Totals written before the history was kept have only the latest.
         let earlier = if before.history.is_empty() {
             &before.recent
@@ -349,7 +349,10 @@ impl AchievementStore {
 }
 
 /// Achievements of `list` unlocked that `before` didn't have.
-pub fn new_unlocks<'a>(before: &GameAchievements, list: &'a [Achievement]) -> Vec<&'a Achievement> {
+pub(crate) fn new_unlocks<'a>(
+    before: &GameAchievements,
+    list: &'a [Achievement],
+) -> Vec<&'a Achievement> {
     list.iter()
         .filter(|a| a.is_unlocked() && !before.unlocked_ids.contains(&a.id))
         .collect()

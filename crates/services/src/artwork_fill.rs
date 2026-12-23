@@ -52,7 +52,7 @@ pub struct ArtworkFillSummary {
     pub undone: bool,
 }
 
-/// Live UI-observable state of [`ArtworkFillCoordinator`].
+/// Live UI-observable state of `ArtworkFillCoordinator`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum ArtworkFillState {
     #[default]
@@ -67,7 +67,7 @@ pub enum ArtworkFillState {
     Finished(ArtworkFillSummary),
 }
 
-/// Live progress tick emitted by [`Backend::find_missing_artwork`].
+/// Live progress tick emitted by `Backend::find_missing_artwork`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArtworkFillProgress {
     pub completed: usize,
@@ -83,7 +83,7 @@ pub struct ArtworkUndoEntry {
     pub previous: LearnedArtSnapshot,
 }
 
-/// Detailed return value of [`Backend::find_missing_artwork`].
+/// Detailed return value of `Backend::find_missing_artwork`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtworkFillReport {
     pub attempted: usize,
@@ -159,7 +159,7 @@ fn is_local_runner(runner: Runner) -> bool {
 
 /// Which of the 6 canonical artwork slots (`[Cover, Square, Wide, Background,
 /// Logo, Icon]`) are currently empty and not explicitly cleared by the user.
-pub fn missing_art_slots(game: &GameInfo, overrides: Option<&GameOverrides>) -> [bool; 6] {
+fn missing_art_slots(game: &GameInfo, overrides: Option<&GameOverrides>) -> [bool; 6] {
     let cleared = overrides.map(|o| &o.cleared_art);
     let needs = |slot: ArtSlotKind| {
         slot_value(game, slot).is_none() && cleared.is_none_or(|c| !c.contains(&slot))
@@ -493,7 +493,7 @@ impl Backend {
 
     /// Look up missing artwork slots for `ids` with bounded concurrency, polite
     /// spacing, cancellation, and negative-result persistence.
-    pub async fn find_missing_artwork<F>(
+    pub(crate) async fn find_missing_artwork<F>(
         &self,
         ids: &[GameId],
         force_retry: bool,

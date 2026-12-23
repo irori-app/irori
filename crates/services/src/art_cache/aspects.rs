@@ -35,7 +35,7 @@ fn sanitize(raw: HashMap<String, f32>) -> HashMap<String, f32> {
 
 /// Load persisted aspect ratios from `images_dir/aspects.json`, returning an
 /// empty map when missing or unreadable.
-pub fn load_aspects_from(images_dir: &Path) -> HashMap<String, f32> {
+fn load_aspects_from(images_dir: &Path) -> HashMap<String, f32> {
     let path = aspects_path_in(images_dir);
     let raw: HashMap<String, f32> = irori_core::json_store::read_or_default(&path);
     sanitize(raw)
@@ -47,7 +47,7 @@ pub fn load_aspects() -> HashMap<String, f32> {
 }
 
 /// Atomically persist `aspects` under `images_dir/aspects.json`.
-pub fn save_aspects_to(images_dir: &Path, aspects: &HashMap<String, f32>) -> Result<()> {
+fn save_aspects_to(images_dir: &Path, aspects: &HashMap<String, f32>) -> Result<()> {
     let clean = sanitize(aspects.clone());
     let path = aspects_path_in(images_dir);
     irori_core::json_store::write_compact(&path, &clean)

@@ -56,7 +56,7 @@ fn file_url(path: &Path) -> String {
 }
 
 impl ProgramIcons {
-    pub fn load() -> Self {
+    pub(crate) fn load() -> Self {
         Self::under(
             Paths::get().cache.clone(),
             irori_extras::program_icon::png_of,
@@ -83,7 +83,7 @@ impl ProgramIcons {
     }
 
     /// Whether [`Self::complete`] would modify `game`.
-    pub fn would_complete(&self, key: &str, game: &GameInfo) -> bool {
+    pub(crate) fn would_complete(&self, key: &str, game: &GameInfo) -> bool {
         if !wants_icon(game) {
             return false;
         }
@@ -98,7 +98,7 @@ impl ProgramIcons {
 
     /// Give a game without cover art the icon its program was found to
     /// have, when it still starts that program. Reads no file.
-    pub fn complete(&self, game: &mut GameInfo) {
+    pub(crate) fn complete(&self, game: &mut GameInfo) {
         if !wants_icon(game) {
             return;
         }
@@ -117,7 +117,7 @@ impl ProgramIcons {
     /// Read the icons of the games without cover art whose program is new
     /// or changed since it was last read. Blocking: run it on a blocking
     /// thread. Returns whether anything changed. One round runs at a time.
-    pub fn refresh(&self, games: &[Arc<GameInfo>]) -> bool {
+    pub(crate) fn refresh(&self, games: &[Arc<GameInfo>]) -> bool {
         let wanted: Vec<(String, PathBuf)> = games
             .iter()
             .filter(|g| wants_icon(g))

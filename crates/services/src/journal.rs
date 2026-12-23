@@ -22,7 +22,7 @@ use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 /// Notes of every game: `GameId::key()` → local calendar day → that day's
-/// notes, in [`order`].
+/// notes, in `order`.
 pub type Journal = BTreeMap<String, BTreeMap<NaiveDate, Vec<JournalEntry>>>;
 
 /// The journal as Irori kept it before several notes a day: one note per
@@ -297,7 +297,7 @@ fn day_mirror(notes: &[JournalEntry]) -> Option<JournalEntry> {
     (!entry.is_empty()).then_some(entry)
 }
 
-/// The journal as an older Irori reads it (see [`day_mirror`]).
+/// The journal as an older Irori reads it (see `day_mirror`).
 pub fn mirror(journal: &Journal) -> LegacyJournal {
     journal
         .iter()

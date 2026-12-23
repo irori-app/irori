@@ -33,7 +33,7 @@ pub struct Ffmpeg {
 impl Ffmpeg {
     /// A command running ffmpeg with `args`. A host ffmpeg ends with its
     /// `flatpak-spawn`, so stopping the command stops it.
-    pub fn command<I, S>(&self, args: I) -> CommandSpec
+    pub(crate) fn command<I, S>(&self, args: I) -> CommandSpec
     where
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
@@ -48,7 +48,7 @@ impl Ffmpeg {
 
     /// Whether Irori can play decoded audio with this ffmpeg (directly via an
     /// ffmpeg muxer on Linux/macOS, or via the Windows WASAPI PCM sink).
-    pub fn supports_sound(&self) -> bool {
+    pub(crate) fn supports_sound(&self) -> bool {
         self.audio_output.is_some() || cfg!(windows)
     }
 }
@@ -68,7 +68,7 @@ fn extra_dirs() -> Vec<PathBuf> {
 }
 
 /// Where a downloaded ffmpeg is kept.
-pub fn managed_dir() -> PathBuf {
+pub(crate) fn managed_dir() -> PathBuf {
     Paths::get().tools_dir().join("ffmpeg")
 }
 
@@ -82,7 +82,7 @@ fn is_rule(line: &str) -> bool {
 /// The output devices of `ffmpeg -devices` that play sound, by preference
 /// on this system: PulseAudio (PipeWire answers it too), then ALSA, on
 /// Linux; AudioToolbox on macOS.
-pub fn audio_output(devices: &str) -> Option<String> {
+pub(crate) fn audio_output(devices: &str) -> Option<String> {
     let muxers: Vec<&str> = devices
         .lines()
         .skip_while(|l| !is_rule(l))
@@ -165,7 +165,7 @@ async fn locate() -> Option<Ffmpeg> {
 }
 
 /// This computer's ffmpeg, looked for once per run.
-pub async fn find() -> Option<Arc<Ffmpeg>> {
+pub(crate) async fn find() -> Option<Arc<Ffmpeg>> {
     let mut found = FOUND.lock().await;
     if let Some(known) = &*found {
         return known.clone();
@@ -185,7 +185,7 @@ pub async fn find() -> Option<Arc<Ffmpeg>> {
 }
 
 /// Look for ffmpeg again (the user installed it meanwhile).
-pub async fn find_again() -> Option<Arc<Ffmpeg>> {
+pub(crate) async fn find_again() -> Option<Arc<Ffmpeg>> {
     *FOUND.lock().await = None;
     find().await
 }

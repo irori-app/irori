@@ -28,10 +28,7 @@ mod watch_start;
 #[cfg(any(windows, test))]
 pub(crate) use irori_platform::windows_elevate;
 
-pub use executables::{
-    ExeStartDirInput, GameExecutableCandidate, resolve_exe_start_dir, resolve_game_exe_path,
-    scan_game_executables,
-};
+pub use executables::{ExeStartDirInput, GameExecutableCandidate, resolve_game_exe_path};
 use lifecycle::titles_in_prefix;
 pub use log::append_log;
 pub(crate) use log::write_log_header;
@@ -366,7 +363,8 @@ impl Backend {
 
     /// The process (and process group) Irori started for a running game.
     /// For a game another program owns, the command that handed it over.
-    pub fn running_pid(&self, id: &GameId) -> Option<u32> {
+    #[cfg(all(test, unix))]
+    pub(crate) fn running_pid(&self, id: &GameId) -> Option<u32> {
         self.running.lock().get(id).map(|r| r.pid)
     }
 

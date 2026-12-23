@@ -84,7 +84,7 @@ fn apply_legacy_migrations(raw: &Value, app: &mut AppSettings) {
 }
 
 impl SettingsService {
-    pub fn load(bus: EventBus) -> Self {
+    pub(crate) fn load(bus: EventBus) -> Self {
         let path = Paths::get().settings_file();
         let onboarding_done = Paths::get().state_dir().join("onboarding-done");
         let fresh_install = !path.exists() && !onboarding_done.exists();
@@ -142,7 +142,7 @@ impl SettingsService {
     }
 
     /// Make these settings drive the process-wide network policy from now on.
-    pub fn drive_network_policy(&self) {
+    pub(crate) fn drive_network_policy(&self) {
         self.network_policy
             .store(true, std::sync::atomic::Ordering::Relaxed);
         self.apply_network_policy(&self.app());
@@ -259,7 +259,7 @@ impl SettingsService {
 
     /// Drop the game's own prefix after that prefix was deleted, so a
     /// reinstall offers the defaults' prefix instead of a missing folder.
-    pub fn forget_prefix(&self, id: &GameId) {
+    pub(crate) fn forget_prefix(&self, id: &GameId) {
         if self.overrides(id).is_overridden("winePrefix") {
             self.set_game_value(id, "winePrefix", None);
         }

@@ -116,7 +116,7 @@ pub fn read_aspect(path: &Path) -> Option<f32> {
 /// The original of `url` on disk, downloading it on first use. A local clip's
 /// original is its poster frame. Calls `acquire_download` only when a network
 /// fetch is needed and drops the returned guard as soon as the bytes are saved.
-pub async fn original<F, Fut, G>(url: &str, acquire_download: F) -> Result<PathBuf>
+pub(crate) async fn original<F, Fut, G>(url: &str, acquire_download: F) -> Result<PathBuf>
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<G>>,

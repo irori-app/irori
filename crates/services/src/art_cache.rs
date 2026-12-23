@@ -212,7 +212,7 @@ pub fn trim(images: &Path, limit: u64, keep: &HashSet<String>) -> TrimReport {
 }
 
 /// The cap in bytes, `None` for no cap.
-pub fn limit_bytes(mib: u32) -> Option<u64> {
+fn limit_bytes(mib: u32) -> Option<u64> {
     (mib > 0).then(|| u64::from(mib) * 1024 * 1024)
 }
 

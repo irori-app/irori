@@ -108,7 +108,7 @@ impl LibraryFilter {
     }
 
     /// [`LibraryFilter::apply`] counting plays from `plays`.
-    pub fn apply_with(
+    pub(crate) fn apply_with(
         &self,
         library: &LibrarySnapshot,
         user: &UserData,

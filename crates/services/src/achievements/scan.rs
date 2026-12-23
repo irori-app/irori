@@ -77,7 +77,7 @@ impl Backend {
     /// Ask the stores for the achievements of `ids` so totals cover games not
     /// opened yet. Stores that implement [`irori_core::Store::achievement_summaries`]
     /// (such as RetroAchievements batch completion progress) are queried once
-    /// per store before falling back to per-game [`Self::fetch_achievements`]
+    /// per store before falling back to per-game `Self::fetch_achievements`
     /// for remaining games. Returns how many games have achievements.
     pub async fn scan_achievements(&self, ids: Vec<GameId>) -> usize {
         let language = self.settings.app().ui_language.clone();

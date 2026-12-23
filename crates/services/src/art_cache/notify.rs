@@ -18,7 +18,7 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// A copy of the thumbnail at `thumb` fitted in a `size`-pixel square, as a
 /// PNG beside it (`<thumb>-notify<size>.png`, cleaned up with its art).
-pub fn fit_for_notification(thumb: &Path, size: u32) -> Result<PathBuf> {
+pub(crate) fn fit_for_notification(thumb: &Path, size: u32) -> Result<PathBuf> {
     let out = fitted_path(thumb, size).context("thumbnail has no file name")?;
     if out.is_file() {
         return Ok(out);
@@ -72,7 +72,7 @@ pub fn fit_for_notification(thumb: &Path, size: u32) -> Result<PathBuf> {
 }
 
 /// Fit `thumb` into a `size`-pixel square, falling back to `thumb` on failure.
-pub fn fit_or_fallback(thumb: PathBuf, size: u32) -> PathBuf {
+fn fit_or_fallback(thumb: PathBuf, size: u32) -> PathBuf {
     match fit_for_notification(&thumb, size) {
         Ok(path) => path,
         Err(e) => {

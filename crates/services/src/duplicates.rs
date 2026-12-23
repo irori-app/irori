@@ -4,7 +4,7 @@
 //! the other's folder, the same Wine prefix, the same title) and
 //! [`Backend::merge_duplicate`] keeps one with what the user kept about
 //! both: playtime, sessions, play status, journal, rating, categories and
-//! favourite ([`crate::userdata::UserData::carry_over`]). The other leaves
+//! favourite (`crate::userdata::UserData::carry_over`). The other leaves
 //! the library; its files stay. "Keep both" is remembered on this computer
 //! (`state/duplicates.json`).
 

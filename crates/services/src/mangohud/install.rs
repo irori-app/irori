@@ -56,12 +56,14 @@ pub fn detect_install_plan() -> &'static Option<MangoHudInstallPlan> {
 }
 
 /// Build the user-facing Flatpak install command for `branch`.
-pub fn flatpak_install_command(branch: &str) -> String {
+#[cfg(any(target_os = "linux", test))]
+fn flatpak_install_command(branch: &str) -> String {
     format!("flatpak install flathub {FLATPAK_MANGOHUD_EXTENSION}//{branch}")
 }
 
 /// Static package-manager command to install MangoHud on a native Linux distro.
-pub fn native_install_command(pm: SystemPackageManager, has_multilib: bool) -> &'static str {
+#[cfg(any(target_os = "linux", test))]
+fn native_install_command(pm: SystemPackageManager, has_multilib: bool) -> &'static str {
     match pm {
         SystemPackageManager::Pacman if has_multilib => {
             "sudo pacman -S --needed mangohud lib32-mangohud"
@@ -74,7 +76,7 @@ pub fn native_install_command(pm: SystemPackageManager, has_multilib: bool) -> &
 }
 
 /// Validate `branch` (`YY.MM` digits) and build the full Flatpak extension ref.
-pub fn flatpak_extension_ref(branch: &str) -> Result<String> {
+fn flatpak_extension_ref(branch: &str) -> Result<String> {
     let valid = extract_freedesktop_branch(branch).filter(|b| b == branch);
     let Some(clean) = valid else {
         bail!("Invalid Flatpak runtime branch: {branch}");
@@ -84,7 +86,7 @@ pub fn flatpak_extension_ref(branch: &str) -> Result<String> {
 
 /// Extract a Freedesktop `YY.MM` runtime branch (stripping suffixes such as
 /// `-extra`) from an extension `version=` or `runtime=` field.
-pub(crate) fn extract_freedesktop_branch(raw: &str) -> Option<String> {
+fn extract_freedesktop_branch(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     let base = trimmed.split('-').next()?;
     let (major, minor) = base.split_once('.')?;
@@ -162,7 +164,7 @@ pub(crate) fn parse_flatpak_info(content: &str) -> (String, bool) {
 
 /// Whether `/etc/pacman.conf` has an uncommented `[multilib]` repository section.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn pacman_has_multilib(pacman_conf: &str) -> bool {
+fn pacman_has_multilib(pacman_conf: &str) -> bool {
     pacman_conf.lines().any(|line| {
         let trimmed = line.trim();
         !trimmed.starts_with('#') && trimmed == "[multilib]"
@@ -171,7 +173,7 @@ pub(crate) fn pacman_has_multilib(pacman_conf: &str) -> bool {
 
 /// Pure planner used by [`detect_install_plan_uncached`] and unit tests.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn build_install_plan(
+fn build_install_plan(
     is_flatpak: bool,
     flatpak_info: Option<&str>,
     is_ostree: bool,

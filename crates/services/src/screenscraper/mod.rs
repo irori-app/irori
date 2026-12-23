@@ -3,7 +3,7 @@
 //! index, and non-destructive queued batch downloader.
 
 mod runner;
-pub mod store;
+pub(crate) mod store;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
@@ -161,7 +161,7 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub(crate) fn set_progress(&self, next: ScrapeProgress) {
+    fn set_progress(&self, next: ScrapeProgress) {
         *self.progress.write() = next;
     }
 
@@ -207,7 +207,7 @@ impl Backend {
     }
 
     /// Load any saved custom runtime developer key once per process.
-    pub(crate) async fn ensure_screenscraper_dev_loaded(&self) {
+    async fn ensure_screenscraper_dev_loaded(&self) {
         if self.isolated || self.screenscraper.dev_loaded.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -323,7 +323,7 @@ impl Backend {
             .update_app(|s| s.screenscraper.enabled = false);
     }
 
-    pub fn screenscraper_entry(&self, id: &GameId) -> Option<ScreenScraperEntry> {
+    pub(crate) fn screenscraper_entry(&self, id: &GameId) -> Option<ScreenScraperEntry> {
         let idx = self.screenscraper.ensure_index();
         idx.games.get(&id.key()).cloned()
     }

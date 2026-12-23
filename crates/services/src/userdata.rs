@@ -6,8 +6,8 @@
 //! A game owned on several stores is one library entry, but each copy keeps
 //! its own values. Favourite, hidden, play status and rating describe the
 //! game rather than the copy, so setting one writes every copy of the entry
-//! ([`UserDataService::set_copy_groups`]), and combining copies shares the
-//! values they had ([`UserData::share_between`]): whichever copy is the
+//! (`UserDataService::set_copy_groups`), and combining copies shares the
+//! values they had (`UserData::share_between`): whichever copy is the
 //! default shows the same. Categories, playtime, journal notes and
 //! overrides stay per copy.
 
@@ -279,7 +279,7 @@ impl UserData {
     /// art, date added, play status, rating and journal. What `to` already
     /// has wins; playtime adds up. Copy links stay with `from`, as they
     /// name the entries the user combined.
-    pub fn carry_over(&mut self, from: &str, to: &str) {
+    pub(crate) fn carry_over(&mut self, from: &str, to: &str) {
         if from == to {
             return;
         }
@@ -347,7 +347,7 @@ impl UserData {
     /// one-note-a-day journal becomes whole-day notes, and a day an older
     /// Irori edited is kept beside the notes ([`journal::read`]). The
     /// older key then holds the mirror of the notes again.
-    pub fn migrate(&mut self) {
+    pub(crate) fn migrate(&mut self) {
         let legacy = std::mem::take(&mut self.legacy_journal);
         let notes = std::mem::take(&mut self.journal);
         self.journal = journal::read(notes, legacy);
@@ -358,7 +358,7 @@ impl UserData {
     /// first) the same favourite, hidden flag, play status and rating: any
     /// copy's favourite or hidden flag, the status set last, the first
     /// rating.
-    pub fn share_between(&mut self, keys: &[String]) {
+    pub(crate) fn share_between(&mut self, keys: &[String]) {
         for set in [
             &mut self.favourites,
             &mut self.hidden,

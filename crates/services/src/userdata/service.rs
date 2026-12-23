@@ -52,7 +52,7 @@ pub(super) fn file() -> PathBuf {
 }
 
 impl UserDataService {
-    pub fn load(bus: EventBus) -> Self {
+    pub(crate) fn load(bus: EventBus) -> Self {
         Self {
             data: RwLock::new(Arc::new({
                 let mut data: UserData = json_store::read_or_default(&file());
@@ -67,7 +67,7 @@ impl UserDataService {
     /// Follow how the library groups copies (each group the copies of one
     /// entry), so a favourite, hidden flag, play status or rating set on
     /// one copy is set on all of them.
-    pub fn set_copy_groups(&self, groups: &[Arc<[GameId]>]) {
+    pub(crate) fn set_copy_groups(&self, groups: &[Arc<[GameId]>]) {
         let mut map = HashMap::new();
         for group in groups {
             let keys: Arc<[String]> = group.iter().map(GameId::key).collect();
@@ -660,7 +660,7 @@ impl UserDataService {
     ///
     /// Only the store's games count (see [`split_store_playtime`]); records
     /// an earlier sync kept for its DLC are removed.
-    pub fn merge_store_playtime(
+    pub(crate) fn merge_store_playtime(
         &self,
         runner: irori_core::Runner,
         games: &[Arc<GameInfo>],
@@ -695,7 +695,7 @@ impl UserDataService {
     /// store's, so a game played outside Irori sorts as recently played and
     /// re-enters Recent if previously dismissed. Only the store's games (not
     /// DLC) count. Writes only when a time moved forward; returns how many did.
-    pub fn merge_store_last_played(
+    pub(crate) fn merge_store_last_played(
         &self,
         runner: irori_core::Runner,
         games: &[Arc<GameInfo>],
@@ -725,7 +725,7 @@ impl UserDataService {
     /// stores report, writing only when something changed.
     /// Synchronise `first_seen` and store-hidden flags with `games`, returning
     /// `(newly_seen_keys, had_existing_first_seen)`.
-    pub fn sync_library(&self, games: &[Arc<GameInfo>]) -> (Vec<String>, bool) {
+    pub(crate) fn sync_library(&self, games: &[Arc<GameInfo>]) -> (Vec<String>, bool) {
         let snap = self.snapshot();
         let had_existing = !snap.first_seen.is_empty();
         let plan = LibrarySync::plan(&snap, games);
@@ -739,7 +739,7 @@ impl UserDataService {
     }
 
     /// Move what the user keeps about `from` to `to` ([`UserData::carry_over`]).
-    pub fn carry_over(&self, from: &GameId, to: &GameId) {
+    pub(crate) fn carry_over(&self, from: &GameId, to: &GameId) {
         let (from_key, to_key) = (from.key(), to.key());
         self.update(Some(to), |d| d.carry_over(&from_key, &to_key));
     }

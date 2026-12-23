@@ -52,7 +52,7 @@ pub struct CategoriesImport {
 }
 
 /// The user's categories as a file.
-pub fn categories_file(user: &UserData) -> CategoriesFile {
+fn categories_file(user: &UserData) -> CategoriesFile {
     CategoriesFile {
         format: FORMAT.into(),
         version: VERSION,

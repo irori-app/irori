@@ -1,4 +1,4 @@
-//! Discord Rich Presence: "Playing <game>" while a game Irori started runs,
+//! Discord Rich Presence: "Playing \<game\>" while a game Irori started runs,
 //! through Discord's local IPC socket (`discord-ipc-N`; the
 //! `discord-rich-presence` crate finds it in `XDG_RUNTIME_DIR` and the
 //! Flatpak and Snap folders, or as the Windows named pipe).

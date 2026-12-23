@@ -3,15 +3,15 @@
 //! frames and lengths of the user's clips, and trailers played through the
 //! computer's own ffmpeg.
 
-pub mod ffmpeg;
+pub(crate) mod ffmpeg;
 pub mod ffmpeg_download;
-pub mod music_pcm;
+pub(crate) mod music_pcm;
 pub mod posters;
-pub mod preview;
+pub(crate) mod preview;
 pub(crate) mod steam;
 pub mod trailer;
 pub mod win_audio;
-pub mod ytdlp;
+pub(crate) mod ytdlp;
 
 use anyhow::{Context as _, Result};
 use irori_core::process::CancellationToken;
