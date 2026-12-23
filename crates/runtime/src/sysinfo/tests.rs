@@ -25,6 +25,9 @@ fn os_release() {
     ));
     assert_eq!(os.name, "Arch");
     assert_eq!(os.version.as_deref(), Some("1 x"));
+    let os = parse_os_release(Some("NAME=\"SteamOS\"\nVERSION_ID=3.6\n"));
+    assert_eq!(os.name, "SteamOS");
+    assert_eq!(os.version.as_deref(), Some("3.6"));
     assert_eq!(parse_os_release(None).name, "Unknown Linux Distribution");
 }
 
@@ -98,6 +101,7 @@ fn versions_and_format() {
     };
     let text = format(&info);
     assert!(text.starts_with("CPU: 4x CPU\nMemory: 0 B (used: 0 B)\nGPUs:\n"));
+    assert!(text.contains(&format!("({})", std::env::consts::OS)));
     assert!(text.contains("The current system is not a Steam Deck"));
     assert!(text.contains("We are not running inside a Flatpak container"));
 }

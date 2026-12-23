@@ -111,6 +111,7 @@ impl AboutSystemPanel {
     pub(super) fn copy_sysinfo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(info) = &self.info else { return };
         let mut text = sysinfo::format(info);
+        irori_services::DiagnosticEnv::current().annotate_sysinfo(&mut text, &info.software.irori);
         if let Some(displays) = &self.displays {
             text.push('\n');
             text.push_str(&irori_services::displays::format(displays));

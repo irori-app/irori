@@ -4,4 +4,5 @@
 //! self-updater.
 
 pub mod app_update;
+pub mod env_info;
 pub mod self_update;

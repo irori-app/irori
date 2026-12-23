@@ -532,6 +532,8 @@ impl AppUpdater {
             let mut guard = self.kind.write();
             if *guard == InstallKind::Flatpak {
                 *guard = InstallKind::FlatpakBundle;
+                crate::env_info::mark_flatpak_bundle();
+                tracing::info!("Install format: Flatpak (bundle)");
                 changed = true;
             }
         }

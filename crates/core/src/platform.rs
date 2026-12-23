@@ -342,6 +342,36 @@ pub fn null_device() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
 }
 
+/// Read the first available Linux `os-release` file (checking Flatpak host
+/// paths before container paths).
+pub fn read_linux_os_release() -> Option<String> {
+    [
+        "/run/host/os-release",
+        "/run/host/etc/os-release",
+        "/etc/os-release",
+        "/usr/lib/os-release",
+    ]
+    .iter()
+    .find_map(|p| std::fs::read_to_string(p).ok())
+}
+
+/// Detect the active Linux desktop environment and display session type
+/// (`wayland` / `x11`) from standard XDG and display environment variables.
+pub fn detect_linux_desktop_env() -> (Option<String>, Option<String>) {
+    let non_empty = |k: &str| std::env::var(k).ok().filter(|s| !s.trim().is_empty());
+    let desktop = [
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_DESKTOP",
+        "DESKTOP_SESSION",
+    ]
+    .into_iter()
+    .find_map(non_empty);
+    let session = non_empty("XDG_SESSION_TYPE")
+        .or_else(|| non_empty("WAYLAND_DISPLAY").map(|_| "wayland".into()))
+        .or_else(|| non_empty("DISPLAY").map(|_| "x11".into()));
+    (desktop, session)
+}
+
 /// Resolve a macOS app bundle to its declared executable, preserving process
 /// tracking, arguments and environment rather than detaching via `open -a`.
 pub fn bundle_executable(bundle: &Path) -> anyhow::Result<PathBuf> {

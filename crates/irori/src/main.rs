@@ -251,8 +251,7 @@ fn main() -> Result<()> {
         return Ok(());
     };
     init_logging(true);
-    crash::install();
-    tracing::info!("Irori {} starting", env!("CARGO_PKG_VERSION"));
+    crash::install_and_log_startup();
     irori_core::relocation::relocate_current();
     limit_malloc_arenas();
     irori_secrets::use_os_keyring();

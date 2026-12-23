@@ -167,8 +167,13 @@ impl LogViewer {
         let path = self.path.clone();
         let home = self.home_dir.clone();
         let task = crate::run(cx, async move {
+            let truncated = tokio::fs::metadata(&path)
+                .await
+                .is_ok_and(|m| m.len() > log_uploads::MAX_UPLOAD_BYTES);
             let raw = log_uploads::read_tail(&path, log_uploads::MAX_UPLOAD_BYTES).await?;
-            let content = redact_home_paths(&raw, home.as_deref());
+            let redacted = redact_home_paths(&raw, home.as_deref());
+            let content =
+                irori_services::DiagnosticEnv::current().ensure_upload_header(&redacted, truncated);
             log_uploads::upload_text(&content, name.as_ref()).await
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -262,6 +267,7 @@ impl LogViewer {
             })
             .unwrap_or_default();
         let report = build_issue_bundle(
+            &irori_services::DiagnosticEnv::current(),
             title.as_deref(),
             self.launch_summary.runtime.as_deref(),
             &findings,
