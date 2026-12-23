@@ -36,6 +36,7 @@ Checks performed:
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -53,6 +54,9 @@ CRATE_LOC_BASELINE_REL = ".github/scripts/crate_loc_baseline.json"
 CRATE_LOC_CEILING = 25_000
 SERVICES_API_BASELINE_REL = ".github/scripts/services_api_baseline.json"
 ALLOCATOR_REL = "crates/irori/src/allocator.rs"
+CODEOWNERS_REL = ".github/CODEOWNERS"
+STRICT_RATIO_SLACK = 0.05
+UPDATE_BASELINES_HINT = "python3 .github/scripts/check_architecture.py --update-baselines"
 
 FORBID_UNSAFE_CRATES = frozenset({
     "crates/ext-host",
@@ -563,13 +567,18 @@ def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
                 )
 
     for rel, limit in sorted(baseline.items()):
+        obs = observed.get(rel, 0)
         if not (root / rel).is_file():
             problems.append(
-                f"{VIEW_IO_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+                f"{VIEW_IO_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
-        elif observed.get(rel, 0) == 0:
+        elif obs == 0:
             problems.append(
-                f"{VIEW_IO_BASELINE_REL}: `{rel}` now has 0 direct IO calls (baseline {limit}); remove it from the baseline"
+                f"{VIEW_IO_BASELINE_REL}: `{rel}` now has 0 direct IO calls (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs < limit:
+            problems.append(
+                f"{VIEW_IO_BASELINE_REL}: `{rel}` dropped to {obs} direct IO call(s) (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
             )
 
 
@@ -817,13 +826,18 @@ def check_lint_suppression_ratchet(
                 )
 
     for rel, limit in sorted(baseline.items()):
+        obs = observed.get(rel, 0)
         if not (root / rel).is_file():
             problems.append(
-                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
-        elif observed.get(rel, 0) == 0:
+        elif obs == 0:
             problems.append(
-                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` now has 0 production #[allow]/#[expect] attributes (baseline {limit}); remove it from the baseline"
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` now has 0 production #[allow]/#[expect] attributes (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs < limit:
+            problems.append(
+                f"{LINT_SUPPRESSIONS_BASELINE_REL}: `{rel}` dropped to {obs} production #[allow]/#[expect] attribute(s) (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
             )
 
 
@@ -1122,13 +1136,18 @@ def check_silent_discard_ratchet(
                 )
 
     for rel, limit in sorted(baseline.items()):
+        obs = observed.get(rel, 0)
         if not (root / rel).is_file():
             problems.append(
-                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline"
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
-        elif observed.get(rel, 0) == 0:
+        elif obs == 0:
             problems.append(
-                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` now has 0 production `let _ =` discards (baseline {limit}); remove it from the baseline"
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` now has 0 production `let _ =` discards (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif obs < limit:
+            problems.append(
+                f"{SILENT_DISCARD_BASELINE_REL}: `{rel}` dropped to {obs} production `let _ =` discard(s) (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
             )
 
 
@@ -1187,13 +1206,18 @@ def check_crate_loc_ratchet(
             )
 
     for rel_crate, limit in sorted(baseline.items()):
+        obs = observed.get(rel_crate)
         if not (root / rel_crate / "src").is_dir():
             problems.append(
-                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline"
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
-        elif rel_crate not in observed:
+        elif obs is None:
             problems.append(
-                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` is now <= {CRATE_LOC_CEILING} lines (baseline {limit}); remove it from the baseline"
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` is now <= {CRATE_LOC_CEILING} lines (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
+            problems.append(
+                f"{CRATE_LOC_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} lines (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
             )
 
 
@@ -1235,13 +1259,18 @@ def check_services_api_ratchet(root: Path, problems: list[str]) -> None:
             )
 
     for rel_crate, limit in sorted(baseline.items()):
+        obs = observed.get(rel_crate, 0)
         if not (root / rel_crate / "src").is_dir():
             problems.append(
-                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline"
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` no longer exists; remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
             )
-        elif observed.get(rel_crate, 0) == 0:
+        elif obs == 0:
             problems.append(
-                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` now has 0 production `pub fn` items (baseline {limit}); remove it from the baseline"
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` now has 0 production `pub fn` items (baseline {limit}); remove it from the baseline via `{UPDATE_BASELINES_HINT}`"
+            )
+        elif limit > 0 and (limit - obs) > limit * STRICT_RATIO_SLACK:
+            problems.append(
+                f"{SERVICES_API_BASELINE_REL}: `{rel_crate}` dropped by more than 5% to {obs} `pub fn` items (baseline {limit}); tighten the baseline via `{UPDATE_BASELINES_HINT}`"
             )
 
 
@@ -1321,6 +1350,61 @@ def check_forbid_unsafe_crates(
                 )
 
 
+def _codeowners_rule_matches_crate(pattern: str, rel_crate: str) -> bool:
+    """Return True when a non-fallback CODEOWNERS ``pattern`` matches ``rel_crate``."""
+    norm = pattern.strip().replace("\\", "/")
+    if not norm or norm in ("*", "/*", "**", "/**", "/crates", "/crates/", "/crates/*", "/crates/*/"):
+        return False
+    anchored = norm.startswith("/")
+    stripped = norm.lstrip("/")
+    dir_only = stripped.endswith("/")
+    clean = stripped.rstrip("/")
+    if not clean:
+        return False
+    # Check exact or glob match against `crates/<name>` (and subpath sample `crates/<name>/Cargo.toml`).
+    if anchored:
+        if fnmatch.fnmatchcase(rel_crate, clean):
+            return True
+        if dir_only and fnmatch.fnmatchcase(f"{rel_crate}/", f"{clean}/"):
+            return True
+        return False
+    if fnmatch.fnmatchcase(rel_crate, clean):
+        return True
+    if "/" not in clean and fnmatch.fnmatchcase(rel_crate.split("/", 1)[-1], clean):
+        return True
+    return False
+
+
+def check_codeowners_crate_coverage(
+    root: Path, pkgs: dict[str, str], problems: list[str]
+) -> None:
+    """Ensure every active crate directory under ``crates/`` matches a non-fallback CODEOWNERS rule."""
+    codeowners_path = root / CODEOWNERS_REL
+    if not codeowners_path.is_file() or not pkgs:
+        return
+    try:
+        lines = codeowners_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        problems.append(f"{CODEOWNERS_REL}: failed to read ({exc})")
+        return
+
+    patterns: list[str] = []
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        patterns.append(parts[0])
+
+    for rel_crate in sorted(pkgs):
+        if not any(_codeowners_rule_matches_crate(pat, rel_crate) for pat in patterns):
+            problems.append(
+                f"{CODEOWNERS_REL}: active crate `{rel_crate}/` has no ownership rule beyond the fallback `*`; add a crate or layer rule"
+            )
+
+
 def check_repo(root: Path) -> list[str]:
     problems: list[str] = []
     pkgs, deps_map, manifests, root_toml = _load_active_crates(root, problems)
@@ -1340,6 +1424,7 @@ def check_repo(root: Path) -> list[str]:
     check_services_api_ratchet(root, problems)
     check_mimalloc_abi_version(root, problems)
     check_forbid_unsafe_crates(root, pkgs, problems)
+    check_codeowners_crate_coverage(root, pkgs, problems)
     return problems
 
 

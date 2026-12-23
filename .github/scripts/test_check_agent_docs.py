@@ -859,6 +859,28 @@ class CheckAgentDocsTests(unittest.TestCase):
             self.assertIn("fuzz/Cargo.toml: [[bin]] 'ghost' references missing file 'fuzz/fuzz_targets/ghost.rs'", joined)
             self.assertIn("fuzz/Cargo.toml: fuzz target 'fuzz/fuzz_targets/unlisted.rs' is not registered as a [[bin]] entry", joined)
 
+    def test_allows_numbered_adrs_and_enforces_prose_hygiene(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(
+                root / "docs/adr/0001-sample-decision.md",
+                "# ADR-0001: Sample\n\nUses `crates/alpha/src/lib.rs`.\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(
+                root / "docs/adr/bad-name.md",
+                "# Unnumbered ADR\n",
+            )
+            _write(
+                root / "docs/adr/0002-bad-prose.md",
+                "# ADR-0002: Bad prose\n\nUses em dash \u2014 disallowed.\n",
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("docs/adr/bad-name.md: unapproved Markdown file under docs/", joined)
+            self.assertIn("docs/adr/0002-bad-prose.md:3: em/en dashes", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

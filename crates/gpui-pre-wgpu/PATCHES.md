@@ -1,5 +1,7 @@
 # gpui-pre-wgpu, patched
 
+reviewed: 2026-12-23
+
 GPUI's cross-platform `wgpu` renderer, copied unchanged from crates.io's `gpui-pre-wgpu` 0.3.9
 (a snapshot of Zed's `gpui_wgpu` at `93d745668805029476e6d7fbb19652116fed51de`,
 Apache-2.0, `LICENSE-APACHE`) and used through `[patch.crates-io]` in the root

@@ -1,5 +1,7 @@
 # gilrs, patched
 
+reviewed: 2026-12-23
+
 Copied unchanged from crates.io's `gilrs` 0.11.2 (dual Apache-2.0/MIT, used
 here under MIT, `LICENSE-MIT`; its `Cargo.lock` and `CHANGELOG.md` left out)
 and wired through `[patch.crates-io]` in the root `Cargo.toml`. It stays out of

@@ -33,6 +33,8 @@ jobs:
         run: python .github/scripts/check_security_domains.py
       - name: Executable architecture check
         run: python .github/scripts/check_architecture.py
+      - name: Vendored forks and advisory review metadata
+        run: python .github/scripts/check_vendored_and_advisories.py
       - name: Branch, title, base, body, and Rust diff size
         # Passed through the environment, never interpolated into the script:
         # titles, branch names, bodies, and labels are untrusted input.

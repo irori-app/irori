@@ -31,6 +31,7 @@ jobs:
       nix_changed: ${{ steps.filter.outputs.nix_changed }}
       nix_macos_changed: ${{ steps.filter.outputs.nix_macos_changed }}
       nix_lint_changed: ${{ steps.filter.outputs.nix_lint_changed }}
+      feature_matrix_changed: ${{ steps.filter.outputs.feature_matrix_changed }}
     steps:
       - name: Checkout git history for path classification
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -52,6 +53,7 @@ jobs:
             echo "nix_changed=true" >> "$GITHUB_OUTPUT"
             echo "nix_macos_changed=true" >> "$GITHUB_OUTPUT"
             echo "nix_lint_changed=true" >> "$GITHUB_OUTPUT"
+            echo "feature_matrix_changed=true" >> "$GITHUB_OUTPUT"
             echo "code_changed=true"
             echo "packaging_changed=true"
             echo "cargo_scope_args=--workspace"
@@ -59,6 +61,7 @@ jobs:
             echo "nix_changed=true"
             echo "nix_macos_changed=true"
             echo "nix_lint_changed=true"
+            echo "feature_matrix_changed=true"
           else
             python3 .github/scripts/ci_changes.py
           fi
@@ -272,8 +275,11 @@ jobs:
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
         env:
           CARGO_SCOPE_ARGS: ${{ needs.changes.outputs.cargo_scope_args }}
+          FEATURE_MATRIX_CHANGED: ${{ needs.changes.outputs.feature_matrix_changed }}
         run: |
-          if [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori "* ]]; then
+          if [ "$FEATURE_MATRIX_CHANGED" = "true" ]; then
+            python3 .github/scripts/check_feature_matrix.py --mode pr --profile ci
+          elif [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori "* ]]; then
             cargo check --locked -p irori --no-default-features --profile ci
           fi
           if [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori-services "* ]]; then
@@ -410,6 +416,9 @@ jobs:
       - name: Typecheck cargo-fuzz targets (Linux)
         if: runner.os == 'Linux'
         run: cargo check --manifest-path fuzz/Cargo.toml --bins
+      - name: Full optional feature matrix (Linux scheduled)
+        if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: python3 .github/scripts/check_feature_matrix.py --mode full --profile ci
       - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
       - name: Tests (Linux display)
         if: runner.os == 'Linux'
