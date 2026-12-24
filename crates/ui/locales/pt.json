@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN dos jogos ocultos",
   "ui.hidden_lock.confirm_pin": "Repita o novo PIN",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "Com um PIN, os jogos ocultos ficam fora da biblioteca, do Big Picture, da pesquisa, das estatísticas e da linha de comandos até o introduzir. Não cifra nada.",
+  "ui.hidden_lock.description": "Com um PIN, os jogos ocultos ficam fora da biblioteca, do Big Screen, da pesquisa, das estatísticas e da linha de comandos até o introduzir. Não cifra nada.",
   "ui.hidden_lock.new_pin": "Novo PIN",
   "ui.hidden_lock.pin_rule": "Um PIN tem de {count} a 32 algarismos",
   "ui.hidden_lock.pins_differ": "Os dois PIN são diferentes",

@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN pentru jocurile ascunse",
   "ui.hidden_lock.confirm_pin": "Repetă PIN-ul nou",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "Cu un PIN, jocurile ascunse nu apar în bibliotecă, Big Picture, căutare, statistici sau linia de comandă până îl introduci. Nu criptează nimic.",
+  "ui.hidden_lock.description": "Cu un PIN, jocurile ascunse nu apar în bibliotecă, Big Screen, căutare, statistici sau linia de comandă până îl introduci. Nu criptează nimic.",
   "ui.hidden_lock.new_pin": "PIN nou",
   "ui.hidden_lock.pin_rule": "Un PIN are între {count} și 32 de cifre",
   "ui.hidden_lock.pins_differ": "Cele două PIN-uri diferă",

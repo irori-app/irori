@@ -288,7 +288,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "general/app",
         SettingsSection::General,
         "settings.subtab.general.app",
-        "app basics language window tray minimize autostart startup quick launch big picture console tv couch fullscreen scale sounds idle screensaver",
+        "app basics language window tray minimize autostart startup quick launch big screen big picture console tv couch fullscreen scale sounds idle screensaver",
     );
     push(
         "general/library",
@@ -362,7 +362,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "controller/overlay",
         SettingsSection::Controller,
         "settings.subtab.controller.overlay",
-        "shortcuts in-game overlay big picture open with hold start select guide chord switch screenshot volume indicator moment clip",
+        "shortcuts in-game overlay big screen big picture open with hold start select guide chord switch screenshot volume indicator moment clip",
     );
     push(
         "backup/saves",

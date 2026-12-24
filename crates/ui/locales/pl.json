@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN ukrytych gier",
   "ui.hidden_lock.confirm_pin": "Powtórz nowy PIN",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "Z kodem PIN ukryte gry nie pojawiają się w bibliotece, Big Picture, wyszukiwaniu, statystykach ani wierszu poleceń, dopóki go nie wpiszesz. Nic nie jest szyfrowane.",
+  "ui.hidden_lock.description": "Z kodem PIN ukryte gry nie pojawiają się w bibliotece, Big Screen, wyszukiwaniu, statystykach ani wierszu poleceń, dopóki go nie wpiszesz. Nic nie jest szyfrowane.",
   "ui.hidden_lock.new_pin": "Nowy PIN",
   "ui.hidden_lock.pin_rule": "PIN ma od {count} do 32 cyfr",
   "ui.hidden_lock.pins_differ": "Oba kody PIN się różnią",

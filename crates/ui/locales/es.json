@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN de los juegos ocultos",
   "ui.hidden_lock.confirm_pin": "Repite el PIN nuevo",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "Con un PIN, los juegos ocultos no aparecen en la biblioteca, Big Picture, la búsqueda, las estadísticas ni la línea de comandos hasta que lo introduzcas. No cifra nada.",
+  "ui.hidden_lock.description": "Con un PIN, los juegos ocultos no aparecen en la biblioteca, Big Screen, la búsqueda, las estadísticas ni la línea de comandos hasta que lo introduzcas. No cifra nada.",
   "ui.hidden_lock.new_pin": "PIN nuevo",
   "ui.hidden_lock.pin_rule": "Un PIN tiene de {count} a 32 dígitos",
   "ui.hidden_lock.pins_differ": "Los dos PIN no coinciden",

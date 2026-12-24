@@ -269,7 +269,7 @@
   "library.edit.reset": "Use store details",
   "library.edit.select_image": "Select image",
   "library.edit.square_hint": "Used where no cover exists.",
-  "library.edit.wide_hint": "Landscape cover for banner tiles and Big Picture.",
+  "library.edit.wide_hint": "Landscape cover for banner tiles and Big Screen.",
   "library.edit.title": "Edit details",
   "library.empty.description": "Refresh to fetch your games, or add a game that is not from a store.",
   "library.empty.log_in": "Log in to a store",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Media",
   "library.media.badge_folder": "Folder",
   "library.media.collection_music": "Collection music",
-  "library.media.desktop_video_note": "Automatic video previews are configured in Big Picture.",
+  "library.media.desktop_video_note": "Automatic video previews are configured in Big Screen.",
   "library.media.drop_audio_hint": "Drop audio or a folder",
   "library.media.drop_video_hint": "Drop a video or click File",
   "library.media.empty_folder": "No audio tracks",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Choose a preview video",
   "library.media.play": "Play",
   "library.media.preview_video": "Preview video",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "Both",
   "library.media.scope.desktop": "Desktop",
   "library.media.scope.off": "Off",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "No installed Microsoft Store app matches your search.",
   "library.sideload.ms_store.search": "Search Microsoft Store apps…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Hide from Big Picture Home",
-  "library.edit.hide_from_home_help": "Keep this game out of Big Picture Home shelves while keeping it visible in Library."
+  "library.edit.hide_from_home": "Hide from Big Screen Home",
+  "library.edit.hide_from_home_help": "Keep this game out of Big Screen Home shelves while keeping it visible in Library."
 }

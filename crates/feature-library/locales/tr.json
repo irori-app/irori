@@ -269,7 +269,7 @@
   "library.edit.reset": "Mağaza bilgilerini kullan",
   "library.edit.select_image": "Görsel seç",
   "library.edit.square_hint": "Kapak olmadığında kullanılır.",
-  "library.edit.wide_hint": "Afiş kutucukları ve Big Picture için yatay kapak.",
+  "library.edit.wide_hint": "Afiş kutucukları ve Big Screen için yatay kapak.",
   "library.edit.title": "Ayrıntıları düzenle",
   "library.empty.description": "Oyunlarınızı getirmek için yenileyin ya da bir mağazadan olmayan bir oyun ekleyin.",
   "library.empty.log_in": "Bir mağazada oturum aç",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Medya",
   "library.media.badge_folder": "Klasör",
   "library.media.collection_music": "Koleksiyon müziği",
-  "library.media.desktop_video_note": "Otomatik video önizlemeleri Big Picture modunda ayarlanır.",
+  "library.media.desktop_video_note": "Otomatik video önizlemeleri Big Screen modunda ayarlanır.",
   "library.media.drop_audio_hint": "Ses dosyası veya klasör bırakın",
   "library.media.drop_video_hint": "Video bırakın veya Dosya'ya tıklayın",
   "library.media.empty_folder": "Ses parçası yok",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Önizleme videosu seç",
   "library.media.play": "Oynat",
   "library.media.preview_video": "Önizleme videosu",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "İkisi de",
   "library.media.scope.desktop": "Masaüstü",
   "library.media.scope.off": "Kapalı",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "Aramanızla eşleşen kurulu bir Microsoft Store uygulaması yok.",
   "library.sideload.ms_store.search": "Microsoft Store uygulamalarında ara…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Big Picture ana sayfasından gizle",
-  "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Picture ana sayfası raflarından gizler."
+  "library.edit.hide_from_home": "Big Screen ana sayfasından gizle",
+  "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Screen ana sayfası raflarından gizler."
 }

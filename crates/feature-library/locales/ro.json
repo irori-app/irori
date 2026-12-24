@@ -269,7 +269,7 @@
   "library.edit.reset": "Folosește detaliile magazinului",
   "library.edit.select_image": "Selectează imaginea",
   "library.edit.square_hint": "Folosită când nu există copertă.",
-  "library.edit.wide_hint": "Copertă peisaj pentru dale banner și Big Picture.",
+  "library.edit.wide_hint": "Copertă peisaj pentru dale banner și Big Screen.",
   "library.edit.title": "Editează detaliile",
   "library.empty.description": "Reîmprospătează pentru a-ți aduce jocurile sau adaugă un joc care nu provine dintr-un magazin.",
   "library.empty.log_in": "Conectează-te la un magazin",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Media",
   "library.media.badge_folder": "Dosar",
   "library.media.collection_music": "Muzica colecției",
-  "library.media.desktop_video_note": "Previzualizările video automate se configurează în Big Picture.",
+  "library.media.desktop_video_note": "Previzualizările video automate se configurează în Big Screen.",
   "library.media.drop_audio_hint": "Trage un fișier audio sau un folder",
   "library.media.drop_video_hint": "Trage un video sau apasă Fișier",
   "library.media.empty_folder": "Nicio piesă audio",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Alege un video de previzualizare",
   "library.media.play": "Redă",
   "library.media.preview_video": "Video de previzualizare",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "Ambele",
   "library.media.scope.desktop": "Desktop",
   "library.media.scope.off": "Oprit",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "Nicio aplicație Microsoft Store instalată nu corespunde căutării.",
   "library.sideload.ms_store.search": "Caută aplicații Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Ascunde de pe ecranul principal Big Picture",
-  "library.edit.hide_from_home_help": "Elimină acest joc de pe ecranul principal Big Picture, păstrându-l vizibil în bibliotecă."
+  "library.edit.hide_from_home": "Ascunde de pe ecranul principal Big Screen",
+  "library.edit.hide_from_home_help": "Elimină acest joc de pe ecranul principal Big Screen, păstrându-l vizibil în bibliotecă."
 }

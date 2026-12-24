@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN pro skryté hry",
   "ui.hidden_lock.confirm_pin": "Nový PIN znovu",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "S PINem zůstanou skryté hry mimo knihovnu, Big Picture, hledání, statistiky a příkazový řádek, dokud ho nezadáte. Nic se nešifruje.",
+  "ui.hidden_lock.description": "S PINem zůstanou skryté hry mimo knihovnu, Big Screen, hledání, statistiky a příkazový řádek, dokud ho nezadáte. Nic se nešifruje.",
   "ui.hidden_lock.new_pin": "Nový PIN",
   "ui.hidden_lock.pin_rule": "PIN má {count} až 32 číslic",
   "ui.hidden_lock.pins_differ": "Oba PINy se liší",

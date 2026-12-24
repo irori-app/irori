@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "Pincode voor verborgen games",
   "ui.hidden_lock.confirm_pin": "Nieuwe pincode nogmaals",
   "ui.hidden_lock.current_pin": "Pincode",
-  "ui.hidden_lock.description": "Met een pincode blijven verborgen games buiten de bibliotheek, Big Picture, zoeken, statistieken en de opdrachtregel tot je hem invoert. Er wordt niets versleuteld.",
+  "ui.hidden_lock.description": "Met een pincode blijven verborgen games buiten de bibliotheek, Big Screen, zoeken, statistieken en de opdrachtregel tot je hem invoert. Er wordt niets versleuteld.",
   "ui.hidden_lock.new_pin": "Nieuwe pincode",
   "ui.hidden_lock.pin_rule": "Een pincode heeft {count} tot 32 cijfers",
   "ui.hidden_lock.pins_differ": "De twee pincodes verschillen",

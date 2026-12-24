@@ -269,7 +269,7 @@
   "library.edit.reset": "使用商店資訊",
   "library.edit.select_image": "選擇圖片",
   "library.edit.square_hint": "在沒有封面時使用。",
-  "library.edit.wide_hint": "用於橫幅圖磚與 Big Picture 的橫向封面。",
+  "library.edit.wide_hint": "用於橫幅圖磚與 Big Screen 的橫向封面。",
   "library.edit.title": "編輯詳細資料",
   "library.empty.description": "重新整理以取得你的遊戲，或新增不是來自商店的遊戲。",
   "library.empty.log_in": "登入商店",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "沒有符合搜尋條件的已安裝 Microsoft Store 應用程式。",
   "library.sideload.ms_store.search": "搜尋 Microsoft Store 應用程式…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "從 Big Picture 首頁隱藏",
-  "library.edit.hide_from_home_help": "將此遊戲從 Big Picture 首頁書架隱藏，同時保留在遊戲庫中可見。"
+  "library.edit.hide_from_home": "從 Big Screen 首頁隱藏",
+  "library.edit.hide_from_home_help": "將此遊戲從 Big Screen 首頁書架隱藏，同時保留在遊戲庫中可見。"
 }

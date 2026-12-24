@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN dei giochi nascosti",
   "ui.hidden_lock.confirm_pin": "Ripeti il nuovo PIN",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "Con un PIN, i giochi nascosti restano fuori da libreria, Big Picture, ricerca, statistiche e riga di comando finché non lo inserisci. Non cripta nulla.",
+  "ui.hidden_lock.description": "Con un PIN, i giochi nascosti restano fuori da libreria, Big Screen, ricerca, statistiche e riga di comando finché non lo inserisci. Non cripta nulla.",
   "ui.hidden_lock.new_pin": "Nuovo PIN",
   "ui.hidden_lock.pin_rule": "Un PIN ha da {count} a 32 cifre",
   "ui.hidden_lock.pins_differ": "I due PIN non coincidono",

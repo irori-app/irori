@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN-код прихованих ігор",
   "ui.hidden_lock.confirm_pin": "Повторіть новий PIN-код",
   "ui.hidden_lock.current_pin": "PIN-код",
-  "ui.hidden_lock.description": "З PIN-кодом приховані ігри не видно в бібліотеці, Big Picture, пошуку, статистиці й командному рядку, доки його не введуть. Нічого не шифрується.",
+  "ui.hidden_lock.description": "З PIN-кодом приховані ігри не видно в бібліотеці, Big Screen, пошуку, статистиці й командному рядку, доки його не введуть. Нічого не шифрується.",
   "ui.hidden_lock.new_pin": "Новий PIN-код",
   "ui.hidden_lock.pin_rule": "PIN-код містить від {count} до 32 цифр",
   "ui.hidden_lock.pins_differ": "PIN-коди не збігаються",

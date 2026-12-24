@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "隐藏游戏的 PIN",
   "ui.hidden_lock.confirm_pin": "再次输入新 PIN",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "设置 PIN 后，在输入前隐藏的游戏不会出现在库、Big Picture、搜索、统计和命令行中。不会加密任何内容。",
+  "ui.hidden_lock.description": "设置 PIN 后，在输入前隐藏的游戏不会出现在库、Big Screen、搜索、统计和命令行中。不会加密任何内容。",
   "ui.hidden_lock.new_pin": "新 PIN",
   "ui.hidden_lock.pin_rule": "PIN 为 {count} 到 32 位数字",
   "ui.hidden_lock.pins_differ": "两次输入的 PIN 不一致",

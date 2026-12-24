@@ -269,7 +269,7 @@
   "library.edit.reset": "Použít údaje z obchodu",
   "library.edit.select_image": "Vybrat obrázek",
   "library.edit.square_hint": "Použije se tam, kde chybí obal.",
-  "library.edit.wide_hint": "Obal na šířku pro bannerové dlaždice a Big Picture.",
+  "library.edit.wide_hint": "Obal na šířku pro bannerové dlaždice a Big Screen.",
   "library.edit.title": "Upravit údaje",
   "library.empty.description": "Obnovte knihovnu a načtěte své hry, nebo přidejte hru, která není z obchodu.",
   "library.empty.log_in": "Přihlásit se do obchodu",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Média",
   "library.media.badge_folder": "Složka",
   "library.media.collection_music": "Hudba kolekce",
-  "library.media.desktop_video_note": "Automatické video ukázky se nastavují v režimu Big Picture.",
+  "library.media.desktop_video_note": "Automatické video ukázky se nastavují v režimu Big Screen.",
   "library.media.drop_audio_hint": "Přetáhněte zvuk nebo složku",
   "library.media.drop_video_hint": "Přetáhněte video nebo klikněte na Soubor",
   "library.media.empty_folder": "Žádné zvukové stopy",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Vybrat ukázkové video",
   "library.media.play": "Přehrát",
   "library.media.preview_video": "Ukázkové video",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "Obojí",
   "library.media.scope.desktop": "Plocha",
   "library.media.scope.off": "Vypnuto",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "Hledání neodpovídá žádná nainstalovaná aplikace z Microsoft Store.",
   "library.sideload.ms_store.search": "Hledat aplikace z Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Skrýt z domovské obrazovky Big Picture",
-  "library.edit.hide_from_home_help": "Skryje hru z polic na domovské obrazovce Big Picture, ale ponechá ji viditelnou v knihovně."
+  "library.edit.hide_from_home": "Skrýt z domovské obrazovky Big Screen",
+  "library.edit.hide_from_home_help": "Skryje hru z polic na domovské obrazovce Big Screen, ale ponechá ji viditelnou v knihovně."
 }
