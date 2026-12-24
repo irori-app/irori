@@ -46,6 +46,13 @@ impl Render for ModStoreSection {
             ));
         }
 
+        if let Some(banner) = self.render_bulk_progress_banner(cx) {
+            right = right.child(banner);
+        }
+        if let Some(banner) = self.render_bulk_failure_banner(cx) {
+            right = right.child(banner);
+        }
+
         if let Some(prog) = &self.nexus_download_progress {
             right = right.child(ui::nexus_download_banner(prog, cx));
         } else if let Some((mod_name, _)) = &self.waiting_nxm {
@@ -113,11 +120,40 @@ impl Render for ModStoreSection {
             .items_stretch()
             .gap_3p5()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape"
-                    && this.detail_page.is_some()
-                    && !window.has_active_dialog(cx)
+                if window.has_active_dialog(cx) {
+                    return;
+                }
+                let key = event.keystroke.key.as_str();
+                let mods = event.keystroke.modifiers;
+                if key == "escape" {
+                    if this.detail_page.is_some() {
+                        this.close_detail_page(cx);
+                    } else if this.sub_view == ModStoreSubView::Catalog
+                        && this.selection.is_active()
+                    {
+                        this.selection.end();
+                        cx.notify();
+                    } else if this.sub_view == ModStoreSubView::Installed
+                        && this.installed_selection.is_active()
+                    {
+                        this.installed_selection.end();
+                        cx.notify();
+                    }
+                } else if key.eq_ignore_ascii_case("a")
+                    && (mods.control || mods.platform)
+                    && !mods.alt
+                    && !mods.shift
                 {
-                    this.close_detail_page(cx);
+                    if this.sub_view == ModStoreSubView::Catalog
+                        && this.detail_page.is_none()
+                        && this.selection.is_active()
+                    {
+                        this.select_all_eligible(window, cx);
+                    } else if this.sub_view == ModStoreSubView::Installed
+                        && this.installed_selection.is_active()
+                    {
+                        this.select_all_installed(cx);
+                    }
                 }
             }))
             .on_drop(cx.listener(Self::on_paths_dropped))

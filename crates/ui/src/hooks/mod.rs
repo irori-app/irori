@@ -24,8 +24,8 @@ pub use dialogs::{
     resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
 };
 pub use fomod::{
-    FomodCallbacks, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn, OpenFomodDialogFn,
-    open_fomod_dialog_any,
+    FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn,
+    OpenFomodDialogFn, open_fomod_dialog_any,
 };
 pub use imports::{
     apply_steam_launch, bottles_detected, faugus_detected, heroic_detected, import_from_bottles,

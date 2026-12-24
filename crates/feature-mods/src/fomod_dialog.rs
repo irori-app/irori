@@ -1,8 +1,11 @@
 //! Non-generic interactive FOMOD installer wizard shared by the Mod Store,
 //! Game Settings quick-mods panel, and the Game Page mods tab.
 
-use irori_services_mods::ModsServiceExt as _;
 use std::any::Any;
+use std::cell::Cell;
+use std::rc::Rc;
+
+use irori_services_mods::ModsServiceExt as _;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -24,9 +27,9 @@ use irori_services_mods::FomodPrompt;
 use irori_services_mods::mod_fomod::{Choices, GroupKind, ModuleConfig, PluginType};
 use irori_ui::art::{LruImageCache, try_art_store};
 use irori_ui::components::{
-    CAPSULE_RADIUS, FomodCallbacks, FomodLabels, Pill, PillTone, art_img_path, clamped_modal_width,
-    physical_width, pill_div,
+    CAPSULE_RADIUS, Pill, PillTone, art_img_path, clamped_modal_width, physical_width, pill_div,
 };
+use irori_ui::hooks::{FomodCallbacks, FomodClosedFn, FomodLabels};
 use irori_ui::style::max_h_scroll;
 use irori_ui::surface::{hairline_color, hover_wash, icon_halo, surface_inset};
 use irori_ui::{backend, run};
@@ -51,19 +54,37 @@ pub fn open_fomod_dialog(
     id_prefix: &'static str,
     prompt: FomodPrompt,
     labels: FomodLabels,
-    callbacks: FomodCallbacks,
+    mut callbacks: FomodCallbacks,
     window: &mut Window,
     cx: &mut App,
 ) {
     let token = prompt.token;
     let title: SharedString = prompt.mod_name.clone().into();
     let width = clamped_modal_width(50.0, window);
+    let closed_once = Rc::new(Cell::new(false));
+    let fire_closed: Option<FomodClosedFn> = callbacks.on_closed.take().map(|cb| {
+        let guard = closed_once.clone();
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            if !guard.replace(true) {
+                let cb = cb.clone();
+                window.defer(cx, move |w, cx| cb(w, cx));
+            }
+        }) as FomodClosedFn
+    });
+    let on_dialog_close = fire_closed.clone();
+    callbacks.on_closed = fire_closed;
     let wizard = cx.new(|cx| FomodWizard::new(id_prefix, prompt, labels, callbacks, cx));
     window.open_dialog(cx, move |dialog, _, _| {
+        let on_dialog_close = on_dialog_close.clone();
         dialog
             .title(title.clone())
             .w(width)
-            .on_close(move |_, _, cx| backend(cx).cancel_fomod(token))
+            .on_close(move |_, window, cx| {
+                backend(cx).cancel_fomod(token);
+                if let Some(cb) = &on_dialog_close {
+                    cb(window, cx);
+                }
+            })
             .child(wizard.clone())
     });
 }
@@ -218,6 +239,7 @@ impl FomodWizard {
         let (token, choices) = (self.prompt.token, self.choices.clone());
         let on_installed = self.callbacks.on_installed.clone();
         let on_error = self.callbacks.on_error.clone();
+        let on_closed = self.callbacks.on_closed.clone();
         let task = run(cx, async move { b.finish_fomod(token, choices).await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -225,8 +247,11 @@ impl FomodWizard {
                 this.installing = false;
                 match result {
                     Ok(name) => {
-                        window.close_dialog(cx);
                         on_installed(name, window, cx);
+                        window.close_dialog(cx);
+                        if let Some(cb) = &on_closed {
+                            cb(window, cx);
+                        }
                     }
                     Err(e) => on_error(e, window, cx),
                 }
@@ -565,6 +590,7 @@ mod tests {
         FomodCallbacks {
             on_installed: Rc::new(|_, _, _| {}),
             on_error: Rc::new(|_, _, _| {}),
+            on_closed: None,
         }
     }
 
@@ -691,5 +717,66 @@ mod tests {
             let _ = w.draw(cx);
         });
         vcx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn fomod_dialog_on_closed_fires_once_when_dismissed(cx: &mut TestAppContext) {
+        static TEST_ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let root = TEST_ROOT.get_or_init(|| tempfile::tempdir().expect("temp dir"));
+        let _ = irori_core::Paths::init(irori_core::Paths::under(root.path()));
+        cx.executor().allow_parking();
+        cx.update(gpui_kit::init);
+        let backend =
+            irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend starts");
+        cx.update(|cx| irori_ui::init(backend, cx));
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(900.), px(700.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        struct RootHost;
+        impl Render for RootHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full()
+            }
+        }
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                let host = cx.new(|_| RootHost);
+                cx.new(|cx| gpui_kit::component::Root::new(host, window, cx))
+            })
+            .expect("open fomod dialog test window")
+        });
+        let closed_count = Rc::new(Cell::new(0usize));
+        let count_cb = closed_count.clone();
+        let mut callbacks = test_callbacks();
+        callbacks.on_closed = Some(Rc::new(move |_, _| {
+            count_cb.set(count_cb.get() + 1);
+        }));
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            open_fomod_dialog(
+                "test-close-fomod",
+                sample_prompt(),
+                test_labels(),
+                callbacks,
+                window,
+                cx,
+            );
+            window.refresh();
+            let _ = window.draw(cx);
+            assert!(window.has_active_dialog(cx));
+        });
+        vcx.simulate_keystrokes("escape");
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+            assert!(!window.has_active_dialog(cx));
+        });
+        vcx.run_until_parked();
+        assert_eq!(closed_count.get(), 1);
     }
 }

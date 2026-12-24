@@ -2,6 +2,8 @@
 //! installer, load-order controls, per-file conflict exclusion, per-mod Config
 //! Editor shortcut, update checks, and dependency-checked removal with Undo.
 
+pub(super) mod bulk_remove;
+
 use irori_services_mods::ModsServiceExt as _;
 mod drag;
 mod row;
@@ -112,19 +114,27 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if window.has_active_dialog(cx) || self.is_selected_running(cx) {
+        if window.has_active_dialog(cx)
+            || self.is_selected_running(cx)
+            || self.bulk.is_some()
+            || !self.selected_game_info().is_some_and(|g| g.is_installed)
+        {
             return;
         }
-        let archive = paths.paths().iter().find(|p| {
-            p.is_file()
-                && p.extension().is_some_and(|e| {
-                    e.eq_ignore_ascii_case("zip")
-                        || e.eq_ignore_ascii_case("7z")
-                        || e.eq_ignore_ascii_case("rar")
-                })
-        });
-        if let Some(path) = archive {
-            self.install_local_archive(path.clone(), window, cx);
+        let archives: Vec<PathBuf> = paths
+            .paths()
+            .iter()
+            .filter(|p| p.is_file() && irori_services_mods::mod_batch::is_archive_path(p))
+            .cloned()
+            .collect();
+        match archives.len() {
+            0 => {}
+            1 => {
+                if let Some(path) = archives.into_iter().next() {
+                    self.install_local_archive(path, window, cx);
+                }
+            }
+            _ => self.request_bulk_install_archives(archives, window, cx),
         }
     }
 
@@ -157,23 +167,84 @@ impl ModStoreSection {
     }
 
     fn install_from_local_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_game.is_none() {
+        if self.selected_game.is_none()
+            || self.bulk.is_some()
+            || !self.selected_game_info().is_some_and(|g| g.is_installed)
+        {
             return;
         }
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
+            multiple: true,
             prompt: Some(t("manage.mod_store.pick_archive")),
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(mut paths))) = rx.await
-                && let Some(path) = paths.pop()
-            {
-                let _ = this.update_in(cx, |this, w, cx| this.install_local_archive(path, w, cx));
+            if let Ok(Ok(Some(paths))) = rx.await {
+                let _ = this.update_in(cx, |this, w, cx| match paths.len() {
+                    0 => {}
+                    1 => {
+                        if let Some(path) = paths.into_iter().next() {
+                            this.install_local_archive(path, w, cx);
+                        }
+                    }
+                    _ => this.request_bulk_install_archives(paths, w, cx),
+                });
             }
         })
         .detach();
+    }
+
+    fn sort_plugins_loot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sorting_loot || self.is_selected_running(cx) {
+            return;
+        }
+        self.sorting_loot = true;
+        cx.notify();
+        self.spawn_game_op(
+            |b, gid| async move { b.sort_plugins(&gid).await },
+            |this, res, w, cx| {
+                this.sorting_loot = false;
+                match res {
+                    Ok(count) => {
+                        notify_success(
+                            t_args(
+                                "manage.mod_store.loot.sorted",
+                                &[("count", &count.to_string())],
+                            ),
+                            w,
+                            cx,
+                        );
+                        this.load_installed(w, cx);
+                    }
+                    Err(e) => ui::push_error_toast(&e, w, cx),
+                }
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn reset_plugins_loot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sorting_loot || self.is_selected_running(cx) {
+            return;
+        }
+        self.spawn_game_op(
+            |b, gid| async move { b.reset_plugin_order(&gid).await },
+            |this, res, w, cx| {
+                match res {
+                    Ok(()) => {
+                        notify_success(t("manage.mod_store.loot.reset_done"), w, cx);
+                        this.load_installed(w, cx);
+                    }
+                    Err(e) => ui::push_error_toast(&e, w, cx),
+                }
+                cx.notify();
+            },
+            window,
+            cx,
+        );
     }
 
     fn check_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -345,18 +416,31 @@ impl ModStoreSection {
         );
     }
 
-    pub(super) fn render_installed(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let running = self.is_selected_running(cx);
-        let Some(view) = &self.mods_view else {
-            return ui::empty_surface(t("manage.mod_store.loading"), cx).into_any_element();
-        };
+    fn render_installed_action_bar(&self, running: bool, cx: &mut Context<Self>) -> AnyElement {
+        let plugins_sorted = self.mods_view.as_ref().and_then(|v| v.plugins_sorted);
+        let loot_btn = plugins_sorted.map(|_| CapsuleBtn {
+            loading: self.sorting_loot,
+            disabled: running || self.sorting_loot,
+            ..cap_btn(
+                "mod-sort-loot",
+                CapsuleBtnVariant::Outline,
+                Some(IconName::ArrowDownUp),
+                t("manage.mod_store.loot.sort"),
+                cx.listener(|this, _, w, cx| this.sort_plugins_loot(w, cx)),
+            )
+        });
+        let loot_reset_btn = (plugins_sorted == Some(true)).then(|| CapsuleBtn {
+            disabled: running || self.sorting_loot,
+            ..cap_btn(
+                "mod-reset-loot",
+                CapsuleBtnVariant::Ghost,
+                None,
+                t("manage.mod_store.loot.reset"),
+                cx.listener(|this, _, w, cx| this.reset_plugins_loot(w, cx)),
+            )
+        });
 
-        let action_bar = row_between()
+        row_between()
             .flex_shrink_0()
             .flex_wrap()
             .gap_2()
@@ -366,7 +450,7 @@ impl ModStoreSection {
                     .items_center()
                     .gap_2()
                     .child(CapsuleBtn {
-                        disabled: running,
+                        disabled: running || self.bulk.is_some(),
                         ..cap_btn(
                             "mod-install-file",
                             CapsuleBtnVariant::Outline,
@@ -385,7 +469,10 @@ impl ModStoreSection {
                             t("manage.mod_store.check_updates"),
                             cx.listener(|this, _, w, cx| this.check_updates(w, cx)),
                         )
-                    }),
+                    })
+                    .children(loot_btn)
+                    .children(loot_reset_btn)
+                    .children(self.render_installed_select_btn(cx)),
             )
             .child(
                 h_flex()
@@ -409,7 +496,21 @@ impl ModStoreSection {
                             cx.listener(|this, _, w, cx| this.import_profile_clipboard(w, cx)),
                         )
                     }),
-            );
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn render_installed(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let running = self.is_selected_running(cx);
+        let Some(view) = &self.mods_view else {
+            return ui::empty_surface(t("manage.mod_store.loading"), cx).into_any_element();
+        };
+        let action_bar = self.render_installed_action_bar(running, cx);
 
         let mut col = v_flex()
             .flex_1()
@@ -468,7 +569,7 @@ impl ModStoreSection {
                 .p_6()
                 .child(muted_sm(t("manage.mod_store.no_installed_mods"), cx))
                 .child(CapsuleBtn {
-                    disabled: running,
+                    disabled: running || self.bulk.is_some(),
                     ..cap_btn(
                         "mod-empty-install-file",
                         CapsuleBtnVariant::Outline,
@@ -518,6 +619,7 @@ impl ModStoreSection {
                 .overflow_y_scrollbar()
                 .child(div().w_full().pb_6().pr_1().child(scroll_body)),
         )
+        .children(self.render_installed_bulk_dock(cx))
         .into_any_element()
     }
 }

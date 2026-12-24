@@ -94,6 +94,7 @@ impl ModStoreSection {
         if self.selected_game.is_none()
             || self.is_selected_running(cx)
             || self.downloading_card_id.is_some()
+            || self.bulk.is_some()
         {
             return;
         }

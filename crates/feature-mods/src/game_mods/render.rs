@@ -88,6 +88,7 @@ impl ModsPanel {
                     ModsPanel::open_collections,
                 ))
             });
+        let bulk_select_btn = self.render_bulk_select_button(running || busy, cx);
         let folder_btn = self.view.ready().map(|v| {
             let dir = v.folder.clone();
             Button::new("mods-folder")
@@ -137,6 +138,7 @@ impl ModsPanel {
                         h_flex()
                             .gap_2()
                             .flex_shrink_0()
+                            .children(bulk_select_btn)
                             .child(browse_store)
                             .child(add)
                             .children(folder_btn),

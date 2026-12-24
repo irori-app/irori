@@ -6,6 +6,7 @@
 
 use irori_services_mods::ModsServiceExt as _;
 mod actions;
+mod batch;
 mod fomod;
 mod loot;
 mod render_deploy;
@@ -26,6 +27,7 @@ use gpui_kit::{
 };
 use irori_core::{Event, GameId};
 use irori_services_mods::ModsView;
+use irori_services_mods::mod_batch::ArchiveBatch;
 use irori_services_mods::{StoreModSource, StoreModUpdateInfo};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::i18n::t;
@@ -59,6 +61,7 @@ pub struct ModsQuickPanel {
     pub(super) disclosure_open: bool,
     pub(super) mutating: bool,
     pub(super) installing: Option<SharedString>,
+    pub(super) archive_batch: Option<ArchiveBatch>,
     pub(super) checking_updates: bool,
     pub(super) updates_checked: bool,
     pub(super) updates: HashMap<String, StoreModUpdateInfo>,
@@ -81,6 +84,7 @@ impl ModsQuickPanel {
             disclosure_open: false,
             mutating: false,
             installing: None,
+            archive_batch: None,
             checking_updates: false,
             updates_checked: false,
             updates: HashMap::new(),

@@ -12,6 +12,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, ExternalPaths, PathPromptOptions, Window};
 use irori_services_mods::ModDeployMethod;
+use irori_services_mods::mod_batch::is_archive_path;
 use irori_services_mods::{InstallOutcome, RemovedModUndo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::toast::Toast;
@@ -359,34 +360,38 @@ impl ModsQuickPanel {
         if self.embedded || window.has_active_dialog(cx) || backend(cx).is_running(&self.id) {
             return;
         }
-        let archive = paths.paths().iter().find(|p| {
-            p.is_file()
-                && p.extension().is_some_and(|e| {
-                    e.eq_ignore_ascii_case("zip")
-                        || e.eq_ignore_ascii_case("7z")
-                        || e.eq_ignore_ascii_case("rar")
-                })
-        });
-        if let Some(path) = archive {
-            self.install_local_archive(path.clone(), window, cx);
+        let archives: Vec<PathBuf> = paths
+            .paths()
+            .iter()
+            .filter(|p| p.is_file() && is_archive_path(p))
+            .cloned()
+            .collect();
+        if !archives.is_empty() {
+            self.install_local_archives(archives, window, cx);
         }
     }
 
     pub(super) fn install_from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.embedded || backend(cx).is_running(&self.id) || self.installing.is_some() {
+        if self.embedded
+            || backend(cx).is_running(&self.id)
+            || self.installing.is_some()
+            || self.archive_batch.is_some()
+        {
             return;
         }
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: false,
+            multiple: true,
             prompt: Some(t("settings.mods_quick.pick_archive")),
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(mut paths))) = rx.await
-                && let Some(path) = paths.pop()
+            if let Ok(Ok(Some(paths))) = rx.await
+                && !paths.is_empty()
+                && let Err(e) =
+                    this.update_in(cx, |this, w, cx| this.install_local_archives(paths, w, cx))
             {
-                let _ = this.update_in(cx, |this, w, cx| this.install_local_archive(path, w, cx));
+                tracing::debug!("mods quick closed before archive install: {e:#}");
             }
         })
         .detach();

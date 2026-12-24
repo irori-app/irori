@@ -93,11 +93,60 @@ impl ModStoreSection {
         self.open_detail_page(card, window, cx);
     }
 
+    fn render_installed_row_leading(
+        &self,
+        row: &InstalledRowCtx<'_>,
+        can_drag: bool,
+        selecting: bool,
+        is_selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let id_cb = row.entry.id.clone();
+        let id_toggle = row.entry.id.clone();
+        let lead = if selecting {
+            Checkbox::new(ElementId::Name(format!("mod-sel-{}", row.ix).into()))
+                .checked(is_selected)
+                .disabled(row.running)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.handle_installed_row_select(&id_cb, false, cx);
+                }))
+                .into_any_element()
+        } else {
+            div()
+                .flex_shrink_0()
+                .when(!can_drag, |d| d.opacity(0.4))
+                .child(
+                    Icon::new(IconName::GripVertical)
+                        .small()
+                        .text_color(c.muted),
+                )
+                .into_any_element()
+        };
+        let switch = Switch::new(ElementId::Name(format!("mod-en-{}", row.ix).into()))
+            .checked(row.entry.enabled)
+            .disabled(row.running)
+            .on_click(cx.listener(move |this, checked: &bool, w, cx| {
+                this.set_mod_enabled(id_toggle.clone(), *checked, true, w, cx);
+            }));
+        h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_3()
+            .child(lead)
+            .child(switch)
+            .into_any_element()
+    }
+
     pub(super) fn render_installed_row(
         &self,
         row: InstalledRowCtx<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let selecting = self.installed_selection.is_active();
+        let is_selected = selecting && self.installed_selection.contains(&row.entry.id);
+        let can_drag = !row.running && !selecting && row.total > 1;
+        let lead = self.render_installed_row_leading(&row, can_drag, selecting, is_selected, cx);
         let InstalledRowCtx {
             ix,
             total,
@@ -122,7 +171,6 @@ impl ModStoreSection {
         let update_info = self.updates.get(&entry.id).cloned();
         let mod_config = mod_config_file.map(|f| (f.path.clone(), f.label.clone()));
         let has_detail = !matches!(entry.source, StoreModSource::Archive { .. });
-        let can_drag = !running && total > 1;
         let files_expanded = self.expanded_conflict_mod.as_deref() == Some(entry.id.as_str());
         let move_btn = |dir: &'static str,
                         icon: IconName,
@@ -161,6 +209,7 @@ impl ModStoreSection {
             .px_4()
             .py_3()
             .gap_2p5()
+            .when(is_selected, |r| r.bg(c.danger.opacity(0.08)))
             .when(can_drag, |r| {
                 r.drag_over::<DraggedInstalledMod>(|style, _, _, cx| {
                     style.bg(cx.theme().drop_target)
@@ -175,6 +224,19 @@ impl ModStoreSection {
                 row_between()
                     .id(ElementId::Name(format!("mod-row-hdr-{mod_id}").into()))
                     .gap_4()
+                    .when(selecting, |r| r.cursor_pointer())
+                    .on_click(cx.listener({
+                        let id_click = mod_id.clone();
+                        move |this, ev: &gpui_kit::ClickEvent, _, cx| {
+                            let mods = ev.modifiers();
+                            if this.installed_selection.is_active()
+                                || mods.secondary()
+                                || mods.shift
+                            {
+                                this.handle_installed_row_select(&id_click, mods.shift, cx);
+                            }
+                        }
+                    }))
                     .when(can_drag, |r| {
                         let dragged = DraggedInstalledMod::new(mod_id.clone(), mod_name.clone());
                         r.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
@@ -185,31 +247,7 @@ impl ModStoreSection {
                             .min_w_0()
                             .items_center()
                             .gap_3()
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .when(!can_drag, |d| d.opacity(0.4))
-                                    .child(
-                                        Icon::new(IconName::GripVertical)
-                                            .small()
-                                            .text_color(c.muted),
-                                    ),
-                            )
-                            .child({
-                                let id_toggle = mod_id.clone();
-                                Switch::new(ElementId::Name(format!("mod-en-{ix}").into()))
-                                    .checked(entry.enabled)
-                                    .disabled(running)
-                                    .on_click(cx.listener(move |this, checked: &bool, w, cx| {
-                                        this.set_mod_enabled(
-                                            id_toggle.clone(),
-                                            *checked,
-                                            true,
-                                            w,
-                                            cx,
-                                        );
-                                    }))
-                            })
+                            .child(lead)
                             .child(
                                 v_flex()
                                     .min_w_0()

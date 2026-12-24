@@ -503,6 +503,7 @@ fn open_collection_fomod(
         on_error: Rc::new(|e, w, cx| {
             w.push_notification(Notification::error(format!("{e:#}")), cx);
         }),
+        on_closed: None,
     };
     open_fomod_dialog("coll-fomod", prompt, labels, callbacks, window, cx);
 }

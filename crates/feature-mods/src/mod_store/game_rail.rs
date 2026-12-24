@@ -165,7 +165,7 @@ impl ModStoreSection {
         match prev {
             ModStoreSubView::Config => self.clear_config_state(),
             ModStoreSubView::Catalog => self.clear_catalog_images(window, cx),
-            ModStoreSubView::Installed => {}
+            ModStoreSubView::Installed => self.installed_selection.end(),
         }
         irori_ui::rich_text::clear_caches();
         irori_core::util::release_freed_memory();

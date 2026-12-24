@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -130,7 +131,42 @@ impl ModsPanel {
                     .overflow_hidden()
                     .child(rows),
             )
+            .children(self.render_bulk_dock(self.running(cx) || self.is_busy(), cx))
             .into_any_element()
+    }
+
+    fn render_row_leading(
+        &self,
+        ix: usize,
+        mod_id: String,
+        locked: bool,
+        can_drag: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.bulk_selection.is_active() {
+            let is_bulk_selected = self.bulk_selection.contains(&mod_id);
+            div()
+                .flex_shrink_0()
+                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation()
+                })
+                .child(
+                    Checkbox::new(("mod-bulk-cb", ix))
+                        .checked(is_bulk_selected)
+                        .disabled(locked)
+                        .on_change(cx.listener(move |this, _: &bool, _, cx| {
+                            this.handle_bulk_row_click(&mod_id, false, true, cx);
+                        })),
+                )
+                .into_any_element()
+        } else {
+            let muted = UiColors::of(cx).muted;
+            div()
+                .flex_shrink_0()
+                .when(!can_drag, |d| d.opacity(0.4))
+                .child(Icon::new(IconName::GripVertical).small().text_color(muted))
+                .into_any_element()
+        }
     }
 
     fn render_rows(
@@ -146,10 +182,14 @@ impl ModsPanel {
         let count = view.list.mods.len();
         let selected = self.selected.clone();
         let icon_px = physical_width(rems(2.), window);
+        let bulk_active = self.bulk_selection.is_active();
+        let can_drag_base = !locked && count > 1 && !bulk_active;
         range
             .filter_map(|ix| {
                 let m = view.list.mods.get(ix)?.clone();
-                let is_selected = selected.as_deref() == Some(m.id.as_str());
+                let is_bulk_selected = bulk_active && self.bulk_selection.contains(&m.id);
+                let is_selected = is_bulk_selected
+                    || (!bulk_active && selected.as_deref() == Some(m.id.as_str()));
                 let meta = [
                     m.version.clone().map(|v| format!("v{v}")),
                     m.author.clone(),
@@ -167,8 +207,9 @@ impl ModsPanel {
                 );
                 let c = UiColors::of(cx);
                 let accent = cx.theme().accent;
-                let can_drag = !locked && count > 1;
+                let can_drag = can_drag_base;
                 let (select_id, toggle_id, menu_id) = (m.id.clone(), m.id.clone(), m.id.clone());
+                let leading = self.render_row_leading(ix, m.id.clone(), locked, can_drag, cx);
                 let entity = cx.entity();
                 let name = m.name.clone();
                 let move_btn = |key: &'static str, icon, tip, dis, to| {
@@ -193,7 +234,16 @@ impl ModsPanel {
                         .when(is_selected, |r| r.bg(accent))
                         .hover(move |s| s.bg(c.muted_bg))
                         .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
+                            let mods = ev.modifiers();
+                            if this.handle_bulk_row_click(
+                                &select_id,
+                                mods.shift,
+                                mods.control || mods.platform,
+                                cx,
+                            ) {
+                                return;
+                            }
                             this.selected = (this.selected.as_deref() != Some(select_id.as_str()))
                                 .then(|| select_id.clone());
                             cx.notify();
@@ -206,16 +256,7 @@ impl ModsPanel {
                                     this.move_mod(&d.id, ix, w, cx)
                                 }))
                         })
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .when(!can_drag, |d| d.opacity(0.4))
-                                .child(
-                                    Icon::new(IconName::GripVertical)
-                                        .small()
-                                        .text_color(c.muted),
-                                ),
-                        )
+                        .child(leading)
                         .child(
                             muted_xs(format!("{}", ix + 1), cx)
                                 .w(rems(1.5))
