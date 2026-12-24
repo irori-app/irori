@@ -156,3 +156,17 @@ fn dominant_color_and_tonal_range_and_write_ambient_work_offline() {
     resize(&src, 160, false, &resized).expect("resize");
     assert!(resized.is_file());
 }
+
+#[test]
+fn original_downloads_share_only_the_same_source() {
+    let lock = super::pipeline::inflight_lock("same");
+    let guard = lock.try_lock().unwrap();
+    assert!(super::pipeline::inflight_lock("same").try_lock().is_err());
+    assert!(
+        super::pipeline::inflight_lock("different")
+            .try_lock()
+            .is_ok()
+    );
+    drop(guard);
+    assert!(super::pipeline::inflight_lock("same").try_lock().is_ok());
+}

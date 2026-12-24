@@ -30,7 +30,7 @@ static INFLIGHT_DOWNLOADS: Lazy<
     parking_lot::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 > = Lazy::new(Default::default);
 
-fn inflight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) fn inflight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
     let mut map = INFLIGHT_DOWNLOADS.lock();
     if let Some(existing) = map.get(key).and_then(std::sync::Weak::upgrade) {
         return existing;
