@@ -130,6 +130,12 @@ pub enum Event {
     EnginesChanged,
     /// A game's mods were installed, removed, reordered or switched.
     ModsChanged(GameId),
+    /// An external modding tool exited and mods were restored.
+    ModToolFinished {
+        id: GameId,
+        tool_name: String,
+        written_delta: usize,
+    },
     /// A store saw a running game unlock an achievement (GOG's Galaxy
     /// service). Raw store signal: services ask the store again, and UIs
     /// wait for [`Event::AchievementsUnlocked`].

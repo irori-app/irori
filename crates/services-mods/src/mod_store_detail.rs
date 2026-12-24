@@ -743,7 +743,7 @@ fn build_store_card_from_installed(
                 published_file_id: *published_file_id,
             },
         ),
-        ModSource::Archive { .. } => return None,
+        ModSource::Archive { .. } | ModSource::ToolOutput { .. } => return None,
     };
     Some(StoreModCard {
         id,

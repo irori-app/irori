@@ -138,6 +138,64 @@ impl ModStoreSection {
             .into_any_element()
     }
 
+    fn render_row_root_btn(
+        &self,
+        ix: usize,
+        mod_id: String,
+        is_root: bool,
+        running: bool,
+        border_strong: gpui_kit::Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        Button::new(ElementId::Name(format!("mod-root-{ix}").into()))
+            .outline()
+            .border_1()
+            .border_color(if is_root {
+                cx.theme().primary.opacity(0.55)
+            } else {
+                border_strong
+            })
+            .xsmall()
+            .rounded_full()
+            .label(if is_root {
+                t("manage.mod_store.deploy.root_on")
+            } else {
+                t("manage.mod_store.deploy.root_off")
+            })
+            .disabled(running)
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.set_installed_deploy_to_root(mod_id.clone(), !is_root, w, cx);
+            }))
+            .into_any_element()
+    }
+
+    fn render_row_files_btn(
+        &self,
+        ix: usize,
+        mod_id: String,
+        files_expanded: bool,
+        border_strong: gpui_kit::Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        Button::new(ElementId::Name(format!("mod-files-{ix}").into()))
+            .outline()
+            .border_1()
+            .border_color(if files_expanded {
+                c.info.opacity(0.55)
+            } else {
+                border_strong
+            })
+            .xsmall()
+            .rounded_full()
+            .icon(IconName::File)
+            .label(t("manage.mod_store.files_btn"))
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.toggle_conflict_files(mod_id.clone(), w, cx);
+            }))
+            .into_any_element()
+    }
+
     pub(super) fn render_installed_row(
         &self,
         row: InstalledRowCtx<'_>,
@@ -170,7 +228,11 @@ impl ModStoreSection {
             .map_or(&[], Vec::as_slice);
         let update_info = self.updates.get(&entry.id).cloned();
         let mod_config = mod_config_file.map(|f| (f.path.clone(), f.label.clone()));
-        let has_detail = !matches!(entry.source, StoreModSource::Archive { .. });
+        let has_detail = !matches!(
+            entry.source,
+            StoreModSource::Archive { .. } | StoreModSource::ToolOutput { .. }
+        );
+        let is_root = entry.deploy_to_root;
         let files_expanded = self.expanded_conflict_mod.as_deref() == Some(entry.id.as_str());
         let move_btn = |dir: &'static str,
                         icon: IconName,
@@ -343,24 +405,21 @@ impl ModStoreSection {
                                     )),
                                 )
                             })
-                            .child({
-                                let id_files = mod_id.clone();
-                                outline_xsm(
-                                    ElementId::Name(format!("mod-files-{ix}").into()),
-                                    t("manage.mod_store.files_btn"),
-                                    if files_expanded {
-                                        c.info.opacity(0.55)
-                                    } else {
-                                        border_strong
-                                    },
-                                )
-                                .icon(IconName::File)
-                                .on_click(cx.listener(
-                                    move |this, _, w, cx| {
-                                        this.toggle_conflict_files(id_files.clone(), w, cx);
-                                    },
-                                ))
-                            })
+                            .child(self.render_row_root_btn(
+                                ix,
+                                mod_id.clone(),
+                                is_root,
+                                running,
+                                border_strong,
+                                cx,
+                            ))
+                            .child(self.render_row_files_btn(
+                                ix,
+                                mod_id.clone(),
+                                files_expanded,
+                                border_strong,
+                                cx,
+                            ))
                             .child(move_btn(
                                 "up",
                                 IconName::ChevronUp,
@@ -470,5 +529,6 @@ fn source_tag(source: &StoreModSource) -> &'static str {
         StoreModSource::Nexus { .. } => "Nexus Mods",
         StoreModSource::GameBanana { .. } => "GameBanana",
         StoreModSource::SteamWorkshop { .. } => "Steam Workshop",
+        StoreModSource::ToolOutput { .. } => "Tool Output",
     }
 }

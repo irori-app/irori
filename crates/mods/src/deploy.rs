@@ -52,6 +52,9 @@ pub struct Deployment {
     /// Folders the deployment created, parents first.
     #[serde(default)]
     pub dirs: Vec<String>,
+    /// Linux case-alias symlinks created beside deployed folders, removed on undeploy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub case_aliases: Vec<String>,
     #[serde(default)]
     pub created_at: String,
     /// Why the last attempt to take the mods out stopped before it changed
@@ -131,20 +134,44 @@ pub fn plan(game_dir: &Path, layers: &[Layer]) -> Result<BTreeMap<String, (usize
 /// `manifest` first. On failure the manifest stays, and [`undeploy`] undoes
 /// whatever was done.
 pub fn deploy_links(game_dir: &Path, layers: &[Layer], manifest: &Path) -> Result<Deployment> {
-    deploy_links_using(
+    deploy_links_with_kinds(
         game_dir,
         layers,
         manifest,
         &[LinkKind::Hard, LinkKind::Symbolic, LinkKind::Copy],
+        false,
     )
 }
 
+/// [`deploy_links`] using explicit link `kinds` priority and optional Linux
+/// case-alias symlinks tracked in the manifest.
+pub fn deploy_links_with_kinds(
+    game_dir: &Path,
+    layers: &[Layer],
+    manifest: &Path,
+    kinds: &[LinkKind],
+    case_aliases: bool,
+) -> Result<Deployment> {
+    deploy_links_inner(game_dir, layers, manifest, kinds, case_aliases)
+}
+
 /// [`deploy_links`] trying only `kinds`, in order.
+#[cfg(test)]
 pub(crate) fn deploy_links_using(
     game_dir: &Path,
     layers: &[Layer],
     manifest: &Path,
     kinds: &[LinkKind],
+) -> Result<Deployment> {
+    deploy_links_inner(game_dir, layers, manifest, kinds, false)
+}
+
+fn deploy_links_inner(
+    game_dir: &Path,
+    layers: &[Layer],
+    manifest: &Path,
+    kinds: &[LinkKind],
+    case_aliases: bool,
 ) -> Result<Deployment> {
     if manifest.exists() {
         bail!("mods are already applied to this game");
@@ -157,6 +184,7 @@ pub(crate) fn deploy_links_using(
         applied: Applied::Links,
         files: Vec::new(),
         dirs: Vec::new(),
+        case_aliases: Vec::new(),
         created_at: irori_core::util::now_rfc3339(),
         blocked: None,
     };
@@ -198,6 +226,10 @@ pub(crate) fn deploy_links_using(
     json_store::write(manifest, &deployment)?;
 
     let result = link_all(game_dir, &mut deployment, kinds);
+    if result.is_ok() && case_aliases {
+        deployment.case_aliases =
+            crate::case_alias::create_case_aliases(game_dir, &deployment.dirs);
+    }
     json_store::write(manifest, &deployment)?;
     result.map(|()| deployment)
 }
@@ -331,6 +363,9 @@ pub(crate) fn undeploy_checking(
 
 fn remove_links(deployment: &Deployment, written: &Path) -> Result<Undeployed> {
     let game_dir = &deployment.game_dir;
+    if !deployment.case_aliases.is_empty() {
+        crate::case_alias::remove_case_aliases(game_dir, &deployment.case_aliases);
+    }
     let mut report = Undeployed::default();
     let ours: HashSet<String> = deployment
         .files

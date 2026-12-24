@@ -116,6 +116,8 @@ pub(crate) struct ModStoreSection {
     updates: HashMap<String, StoreModUpdateInfo>,
     checking_updates: bool,
     sorting_loot: bool,
+    show_deploy_options: bool,
+    tool_output: Option<(String, usize)>,
     selection: selection::CardSelection,
     installed_selection: irori_services_mods::mod_batch::InstalledSelection,
     bulk: Option<bulk::BulkQueue>,
@@ -159,6 +161,120 @@ fn new_input(
     cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
 }
 
+struct StoreInputs {
+    search: Entity<InputState>,
+    game_filter: Entity<InputState>,
+    new_profile: Entity<InputState>,
+    config_search: Entity<InputState>,
+    config_raw: Entity<EditorState>,
+}
+
+fn create_store_inputs(window: &mut Window, cx: &mut Context<ModStoreSection>) -> StoreInputs {
+    StoreInputs {
+        search: new_input(t("manage.mod_store.search_placeholder"), window, cx),
+        game_filter: new_input(t("manage.mod_store.filter_games"), window, cx),
+        new_profile: new_input(t("manage.mod_store.profile_name_placeholder"), window, cx),
+        config_search: new_input(t("manage.mod_store.config.search_placeholder"), window, cx),
+        config_raw: cx.new(|cx| EditorState::new(window, cx).soft_wrap(true)),
+    }
+}
+
+fn build_store_subs(
+    inputs: &StoreInputs,
+    window: &mut Window,
+    cx: &mut Context<ModStoreSection>,
+) -> Vec<Subscription> {
+    let m = models(cx).clone();
+    let art = art_store(cx);
+    vec![
+        cx.observe(&art, |_, _, cx| cx.notify()),
+        cx.observe_in(&m.settings, window, |this, settings, window, cx| {
+            let enabled = settings.read(cx).app.steam_use_aurelia;
+            if enabled != this.aurelia_enabled {
+                this.aurelia_enabled = enabled;
+                let is_steam = this
+                    .selected_game
+                    .as_ref()
+                    .is_some_and(|id| id.runner == Runner::Steam);
+                if is_steam
+                    && matches!(
+                        this.provider,
+                        StoreModProviderKind::All | StoreModProviderKind::SteamWorkshop
+                    )
+                {
+                    this.load_catalog(1, false, window, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+        }),
+        cx.subscribe(&inputs.game_filter, |this, state, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                let q = state.read(cx).value().to_string();
+                if q != this.game_filter {
+                    this.game_filter = q;
+                    this.rebuild_rail_games();
+                    cx.notify();
+                }
+            }
+        }),
+        cx.subscribe_in(
+            &inputs.search,
+            window,
+            |this, state, e: &InputEvent, w, cx| match e {
+                InputEvent::Change => {
+                    let q = state.read(cx).value().to_string();
+                    if q != this.query {
+                        this.query = q;
+                        this.selected_category = None;
+                        this.schedule_search(w, cx);
+                    }
+                }
+                InputEvent::PressEnter { .. } => {
+                    this.query = state.read(cx).value().to_string();
+                    this.selected_category = None;
+                    if collections::is_collections_view(this) {
+                        this.load_collections(0, false, w, cx);
+                    } else {
+                        this.load_catalog(1, false, w, cx);
+                    }
+                }
+                _ => {}
+            },
+        ),
+        cx.subscribe_in(
+            &inputs.new_profile,
+            window,
+            |this, _, e: &InputEvent, w, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    this.create_profile_from_input(w, cx);
+                }
+            },
+        ),
+        cx.subscribe(&inputs.config_search, |_, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                cx.notify();
+            }
+        }),
+        cx.subscribe(&inputs.config_raw, |this, state, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                let dirty = this
+                    .config_doc
+                    .as_ref()
+                    .is_some_and(|doc| state.read(cx).value().as_ref() != doc.raw_text.as_str());
+                if dirty != this.config_raw_dirty {
+                    this.config_raw_dirty = dirty;
+                    cx.notify();
+                }
+            }
+        }),
+        cx.observe_in(&m.library, window, |this, _, w, cx| {
+            this.refresh_games(w, cx);
+        }),
+        cx.observe(&m.statuses, |_, _, cx| cx.notify()),
+    ]
+}
+
 impl ModStoreSection {
     pub(crate) fn new(
         initial_game: Option<GameId>,
@@ -166,12 +282,15 @@ impl ModStoreSection {
         cx: &mut Context<Self>,
     ) -> Self {
         crate::i18n::register();
-        let search_input = new_input(t("manage.mod_store.search_placeholder"), window, cx);
-        let game_filter_input = new_input(t("manage.mod_store.filter_games"), window, cx);
-        let new_profile_input =
-            new_input(t("manage.mod_store.profile_name_placeholder"), window, cx);
-        let config_search = new_input(t("manage.mod_store.config.search_placeholder"), window, cx);
-        let config_raw_input = cx.new(|cx| EditorState::new(window, cx).soft_wrap(true));
+        let inputs = create_store_inputs(window, cx);
+        let subs = build_store_subs(&inputs, window, cx);
+        let StoreInputs {
+            search: search_input,
+            game_filter: game_filter_input,
+            new_profile: new_profile_input,
+            config_search,
+            config_raw: config_raw_input,
+        } = inputs;
 
         let installed = backend(cx).moddable_games(true);
         let (initial_scope, games) = match &initial_game {
@@ -192,96 +311,7 @@ impl ModStoreSection {
                 .map(|g| g.id())
         });
 
-        let m = models(cx).clone();
-        let art = art_store(cx);
-        let aurelia_enabled = m.settings.read(cx).app.steam_use_aurelia;
-        let subs = vec![
-            cx.observe(&art, |_, _, cx| cx.notify()),
-            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
-                let enabled = settings.read(cx).app.steam_use_aurelia;
-                if enabled != this.aurelia_enabled {
-                    this.aurelia_enabled = enabled;
-                    let is_steam = this
-                        .selected_game
-                        .as_ref()
-                        .is_some_and(|id| id.runner == Runner::Steam);
-                    if is_steam
-                        && matches!(
-                            this.provider,
-                            StoreModProviderKind::All | StoreModProviderKind::SteamWorkshop
-                        )
-                    {
-                        this.load_catalog(1, false, window, cx);
-                    } else {
-                        cx.notify();
-                    }
-                }
-            }),
-            cx.subscribe(&game_filter_input, |this, state, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::Change) {
-                    let q = state.read(cx).value().to_string();
-                    if q != this.game_filter {
-                        this.game_filter = q;
-                        this.rebuild_rail_games();
-                        cx.notify();
-                    }
-                }
-            }),
-            cx.subscribe_in(
-                &search_input,
-                window,
-                |this, state, e: &InputEvent, w, cx| match e {
-                    InputEvent::Change => {
-                        let q = state.read(cx).value().to_string();
-                        if q != this.query {
-                            this.query = q;
-                            this.selected_category = None;
-                            this.schedule_search(w, cx);
-                        }
-                    }
-                    InputEvent::PressEnter { .. } => {
-                        this.query = state.read(cx).value().to_string();
-                        this.selected_category = None;
-                        if collections::is_collections_view(this) {
-                            this.load_collections(0, false, w, cx);
-                        } else {
-                            this.load_catalog(1, false, w, cx);
-                        }
-                    }
-                    _ => {}
-                },
-            ),
-            cx.subscribe_in(
-                &new_profile_input,
-                window,
-                |this, _, e: &InputEvent, w, cx| {
-                    if matches!(e, InputEvent::PressEnter { .. }) {
-                        this.create_profile_from_input(w, cx);
-                    }
-                },
-            ),
-            cx.subscribe(&config_search, |_, _, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-            cx.subscribe(&config_raw_input, |this, state, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::Change) {
-                    let dirty = this.config_doc.as_ref().is_some_and(|doc| {
-                        state.read(cx).value().as_ref() != doc.raw_text.as_str()
-                    });
-                    if dirty != this.config_raw_dirty {
-                        this.config_raw_dirty = dirty;
-                        cx.notify();
-                    }
-                }
-            }),
-            cx.observe_in(&m.library, window, |this, _, w, cx| {
-                this.refresh_games(w, cx);
-            }),
-            cx.observe(&m.statuses, |_, _, cx| cx.notify()),
-        ];
-
+        let aurelia_enabled = models(cx).settings.read(cx).app.steam_use_aurelia;
         let events = Self::spawn_mod_events(window, cx);
 
         let mut this = Self {
@@ -318,6 +348,8 @@ impl ModStoreSection {
             updates: HashMap::new(),
             checking_updates: false,
             sorting_loot: false,
+            show_deploy_options: false,
+            tool_output: None,
             selection: selection::CardSelection::default(),
             installed_selection: irori_services_mods::mod_batch::InstalledSelection::default(),
             bulk: None,
@@ -715,6 +747,23 @@ impl ModStoreSection {
                                 }
                             }
                         });
+                    }
+                    Ok(Event::ModToolFinished {
+                        id,
+                        tool_name,
+                        written_delta,
+                    }) => {
+                        if let Err(e) = this.update_in(cx, |this, w, cx| {
+                            if this.selected_game.as_ref() == Some(&id) {
+                                if written_delta > 0 {
+                                    this.tool_output = Some((tool_name, written_delta));
+                                }
+                                this.load_installed(w, cx);
+                                cx.notify();
+                            }
+                        }) {
+                            tracing::debug!("mod store closed during tool finish: {e:#}");
+                        }
                     }
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(_) => break,

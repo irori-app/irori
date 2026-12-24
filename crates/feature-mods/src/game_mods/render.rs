@@ -17,7 +17,7 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, IntoElement, ParentElement, Styled, Window, div,
 };
 use irori_mods::DeployMethod;
-use irori_services_mods::{ModsView, ScriptExtender};
+use irori_services_mods::{ModsServiceExt as _, ModsView, ScriptExtender};
 use irori_ui::components::{CAPSULE_RADIUS, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{surface, surface_box, surface_inset};
@@ -118,9 +118,26 @@ impl ModsPanel {
             false,
             cx,
         );
+        let entity_dismiss = cx.entity().downgrade();
+        let tool_output_banner = self.tool_output.as_ref().map(|(tool_name, delta)| {
+            crate::mod_tools_modal::render_tool_output_banner(
+                "game-tool-output",
+                self.id.clone(),
+                tool_name.clone(),
+                *delta,
+                move |_, cx| {
+                    let _ok = entity_dismiss.update(cx, |this, cx| {
+                        this.tool_output = None;
+                        cx.notify();
+                    });
+                },
+                cx,
+            )
+        });
         v_flex()
             .gap_2()
             .children(collection_pill)
+            .children(tool_output_banner)
             .child(
                 h_flex()
                     .gap_3()
@@ -205,22 +222,91 @@ impl ModsPanel {
             .script_extender
             .clone()
             .map(|e| self.render_extender(e, running, cx));
-        let links = view.list.method == DeployMethod::Links;
-        let method_text = if view.overlay_available && !links {
-            t("game.mods.method_overlay")
-        } else {
-            t("game.mods.method_links")
+        let method_text = match view.list.method {
+            DeployMethod::Auto if view.overlay_available => t("game.mods.method_overlay"),
+            DeployMethod::Vfs => t("game.mods.method_overlay"),
+            DeployMethod::Symlinks => t("game.mods.method_symlinks"),
+            DeployMethod::Auto | DeployMethod::Hardlinks => t("game.mods.method_links"),
         };
+        let methods: Vec<DeployMethod> = if cfg!(target_os = "linux") {
+            vec![
+                DeployMethod::Auto,
+                DeployMethod::Vfs,
+                DeployMethod::Hardlinks,
+                DeployMethod::Symlinks,
+            ]
+        } else {
+            vec![
+                DeployMethod::Auto,
+                DeployMethod::Hardlinks,
+                DeployMethod::Symlinks,
+            ]
+        };
+        let method_bar =
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .children(methods.into_iter().map(|m| {
+                    let active = view.list.method == m;
+                    let disabled = running || (m == DeployMethod::Vfs && !view.overlay_available);
+                    let label = crate::mod_tools_modal::deploy_method_label(m);
+                    let id = ElementId::Name(format!("mods-method-{m:?}").into());
+                    let btn = if active {
+                        btn_primary(id, label)
+                    } else {
+                        btn_outline(id, label)
+                    };
+                    btn.xsmall()
+                        .disabled(disabled)
+                        .on_click(cx.listener(move |this, _, w, cx| this.set_method(m, w, cx)))
+                }));
+        let tools_count = view.list.tools.len();
+        let tools_label = if tools_count == 0 {
+            t("game.mods.mod_tools")
+        } else {
+            t_args(
+                "game.mods.mod_tools_count",
+                &[("count", &tools_count.to_string())],
+            )
+        };
+        let tools_btn = btn_outline("mods-open-tools", tools_label)
+            .xsmall()
+            .icon(IconName::Wrench)
+            .on_click(cx.listener(|this, _, w, cx| this.open_mod_tools(w, cx)));
         let clear_row = (view.written_files > 0).then(|| {
             let label = t_args(
                 "game.mods.written_files",
                 &[("count", &view.written_files.to_string())],
             );
+            let gid_promote = self.id.clone();
             h_flex()
                 .gap_2()
                 .flex_wrap()
                 .items_center()
                 .child(muted_xs(label, cx).flex_1().min_w_0())
+                .child(
+                    btn_outline("mods-promote-written", t("game.mods.promote_written"))
+                        .xsmall()
+                        .disabled(running)
+                        .on_click(move |_, w, cx| {
+                            let b = irori_ui::backend(cx).clone();
+                            let gid = gid_promote.clone();
+                            run_reporting(
+                                w,
+                                cx,
+                                t("game.mods.change_failed"),
+                                async move {
+                                    b.promote_written_to_mod(&gid, "Mod Tool").await?;
+                                    Ok(())
+                                },
+                                |(), w, cx| {
+                                    notify_success(t("game.mods.promoted_written"), w, cx);
+                                },
+                            )
+                            .detach();
+                        }),
+                )
                 .child(
                     btn_ghost("mods-clear-written", t("game.mods.clear_written"))
                         .xsmall()
@@ -233,16 +319,25 @@ impl ModsPanel {
             .pt_4()
             .border_t_1()
             .border_color(UiColors::of(cx).hairline)
-            .child(icon_note(IconName::ShieldCheck, method_text, cx))
-            .when(view.overlay_available, |col| {
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(icon_note(IconName::ShieldCheck, method_text, cx))
+                    .child(tools_btn),
+            )
+            .child(method_bar)
+            .when(cfg!(target_os = "linux"), |col| {
                 col.child(
-                    Switch::new("mods-links")
+                    Switch::new("mods-case-aliases")
                         .small()
-                        .label(t("game.mods.use_links"))
-                        .checked(links)
+                        .label(t("game.mods.case_alias_symlinks"))
+                        .checked(view.list.case_alias_symlinks)
                         .disabled(running)
                         .on_change(
-                            cx.listener(|this, on: &bool, w, cx| this.set_method(*on, w, cx)),
+                            cx.listener(|this, on: &bool, w, cx| this.set_case_aliases(*on, w, cx)),
                         ),
                 )
             })

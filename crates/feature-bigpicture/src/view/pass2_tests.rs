@@ -435,6 +435,8 @@ fn sample_local_installed_mod(id: &str, name: &str) -> InstalledModEntry {
             size: 1024 * 1024,
             files: 4,
             dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
         }),
         icon: None,
     }

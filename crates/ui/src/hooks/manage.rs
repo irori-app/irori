@@ -56,14 +56,15 @@ pub type ModCollectionRef = (String, String, Option<u32>);
 pub type ModPanelFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App) -> AnyView>;
 pub type ModSheetFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App)>;
 pub type ModColFn = Arc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
+pub type ModToolsFn = Arc<dyn Fn(GameId, String, &mut Window, &mut App)>;
 pub type ModColCb = Rc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
 #[derive(Clone, Default)]
 pub struct ModHooks {
     pub panel: Option<ModPanelFn>,
     pub sheet: Option<ModSheetFn>,
     pub open_collection: Option<ModColFn>,
+    pub open_tools: Option<ModToolsFn>,
 }
-/// Opaque handle to an embedded Mod Store sub-tab inside `StoresView`.
 #[derive(Clone)]
 pub struct ModStoreTabHandle {
     pub view: AnyView,
@@ -74,7 +75,6 @@ pub struct ModStoreTabHandle {
     pub render_hub_actions: RenderHubActionsFn,
 }
 
-/// Build the embedded Deals tab when `feature-discover` is registered.
 pub fn deals_tab(window: &mut Window, cx: &mut App) -> Option<DealsTabHandle> {
     let f = cx.try_global::<Hooks>().and_then(|h| h.deals_tab.clone())?;
     Some(f(window, cx))

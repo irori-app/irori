@@ -394,6 +394,8 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
             files: 1,
             installed_at: "2026-01-01T00:00:00Z".into(),
             dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
         },
         StoreModEntry {
             id: "betterhud".into(),
@@ -410,6 +412,8 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
             files: 1,
             installed_at: "2026-01-02T00:00:00Z".into(),
             dependencies: vec!["repolib".into()],
+            deploy_to_root: false,
+            root_strip_prefix: None,
         },
     ];
     vcx.update(|_, cx| {
@@ -659,6 +663,8 @@ fn pass2_mod_store_installed_bulk_remove_dock_and_confirm_modal(cx: &mut TestApp
         files: 4,
         dependencies: Vec::new(),
         addon: false,
+        deploy_to_root: false,
+        root_strip_prefix: None,
     };
     let installed_mods = vec![
         mk_mod("m1", "Alpha Mod"),
@@ -709,5 +715,30 @@ fn pass2_mod_store_installed_bulk_remove_dock_and_confirm_modal(cx: &mut TestApp
 
         vcx.update(|window, cx| window.close_dialog(cx));
         draw(&mut vcx);
+    }
+}
+
+#[gpui_kit::test]
+fn pass2_mod_tools_modal_viewport_bounds(cx: &mut TestAppContext) {
+    setup(cx);
+    let _settings_guard = write_settings_lock();
+    let game_id = irori_core::GameId::new(Runner::Steam, "489830");
+
+    for (w, h) in [(960., 600.), (1280., 800.), (2560., 1080.)] {
+        let mut vcx = open_root_window(cx, w, h, |_, _| RootShell { child: None }).0;
+        let gid = game_id.clone();
+        vcx.update(|window, cx| {
+            crate::mod_tools_modal::open_mod_tools_modal(
+                gid,
+                "Skyrim Special Edition".into(),
+                window,
+                cx,
+            );
+        });
+        draw(&mut vcx);
+        assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+        assert_within_viewport(&mut vcx, "mod-tools-modal-root", w, h);
+        press_escape(&mut vcx);
+        assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
     }
 }
