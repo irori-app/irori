@@ -49,7 +49,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
    `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,romm,gog-galaxy,launchers}`
    never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates.
 3. Domain and runtime engines:
-   `crates/{runtime,engines,extensions,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
+   `crates/{runtime,engines,extensions,scripts,mods,reshade,app-update,ludusavi,media-hls,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad}`
    never depend on `crates/store-*` or UI crates.
 4. Store adapters and backend facade: `crates/store-*` implement `irori_core::Store`;
    `crates/services` (`irori-services`) and its optional extension satellites
@@ -74,7 +74,7 @@ Always-on rules:
   `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`,
   `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`,
   `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
-  to the 9 OS FFI crates (`crates/{core,feature-bp-overlay,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/rich-text`, `crates/services`, `crates/services-*`, `crates/ui-bigpicture`, `crates/feature-bigpicture`, `crates/feature-bp-tuning`, and `crates/feature-bp-store` enforce `#![forbid(unsafe_code)]`.
+  to the 9 OS FFI crates (`crates/{core,feature-bp-overlay,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/rich-text`, `crates/media-hls`, `crates/services`, `crates/services-*`, `crates/ui-bigpicture`, `crates/feature-bigpicture`, `crates/feature-bp-tuning`, and `crates/feature-bp-store` enforce `#![forbid(unsafe_code)]`.
 - Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked `[i]`, and raw UTF-8 byte slicing
   (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
   `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.

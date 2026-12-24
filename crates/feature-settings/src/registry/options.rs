@@ -100,9 +100,11 @@ pub(super) const AMBIENT_MEDIA_SCOPE: &[ChoiceOption] = &[
 ];
 
 pub(super) const PREVIEW_DELAY: &[ChoiceOption] = &[
+    num_raw(500, "0.5s"),
     num_raw(1000, "1s"),
     num_raw(1500, "1.5s"),
     num_raw(2000, "2s"),
+    num_raw(2500, "2.5s"),
     num_raw(3000, "3s"),
     num_raw(5000, "5s"),
 ];
@@ -455,17 +457,14 @@ pub(super) const NEEDS_BITTORRENT: &[Condition] = &[when(
     true,
     "settings.requires.web_bittorrent",
 )];
-pub(super) const NEEDS_GAME_PREVIEWS: &[Condition] = &[when(
+const GAME_PREVIEWS_ON: Condition = when(
     "iroriAmbientMedia.gamePreviews",
     true,
     "settings.requires.game_previews",
-)];
+);
+pub(super) const NEEDS_GAME_PREVIEWS: &[Condition] = &[GAME_PREVIEWS_ON];
 pub(super) const NEEDS_PREVIEW_SOUND: &[Condition] = &[
-    when(
-        "iroriAmbientMedia.gamePreviews",
-        true,
-        "settings.requires.game_previews",
-    ),
+    GAME_PREVIEWS_ON,
     when(
         "iroriAmbientMedia.previewSound",
         true,

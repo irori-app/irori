@@ -5,6 +5,7 @@
 
 pub(crate) mod ffmpeg;
 pub mod ffmpeg_download;
+pub use irori_media_hls as hls;
 pub(crate) mod music_pcm;
 pub mod posters;
 pub(crate) mod preview;

@@ -12,12 +12,14 @@
 //! busy window never makes the trailer fall behind.
 
 use std::ffi::OsString;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 use irori_core::process::{self, CancellationToken};
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, BufReader, ReadBuf};
 use tokio::sync::mpsc;
 
 use super::ffmpeg::Ffmpeg;
@@ -25,12 +27,35 @@ use super::ffmpeg::Ffmpeg;
 /// Frames a second the page draws a trailer at; trailers made at 60 are
 /// halved, which costs half the copying and reads the same at that size.
 pub const FPS: u32 = 30;
-/// Widest a trailer or preview is decoded at, in pixels (720p in 16:9).
-pub const MAX_WIDTH: u32 = 1280;
+/// Widest a trailer or preview is decoded at, in pixels (1080p in 16:9).
+pub const MAX_WIDTH: u32 = 1920;
 /// Narrowest, so a tiny stage still gets a picture worth scaling.
 const MIN_WIDTH: u32 = 320;
+/// Read buffer over `ffmpeg`'s stdout pipe to cut per-frame `read()` syscalls.
+const STDOUT_BUF_BYTES: usize = 256 * 1024;
+
+enum PipeStdout {
+    Child(tokio::process::ChildStdout),
+    #[cfg(windows)]
+    Large(tokio::fs::File),
+}
+
+impl AsyncRead for PipeStdout {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Child(s) => Pin::new(s).poll_read(cx, buf),
+            #[cfg(windows)]
+            Self::Large(f) => Pin::new(f).poll_read(cx, buf),
+        }
+    }
+}
+
 /// How many frames may wait for the page.
-const QUEUE: usize = 2;
+const QUEUE: usize = 4;
 
 /// What to play.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -99,14 +124,23 @@ pub(crate) fn frame_size(width: u32) -> (u32, u32) {
 /// can't make ffmpeg read a file of this computer.
 #[cfg(test)]
 fn trailer_args(request: &TrailerRequest, size: (u32, u32), audio: Option<&str>) -> Vec<OsString> {
-    args_with(request, size, audio, PROTOCOLS)
+    args_with(request, size, audio, PROTOCOLS, false, false, None)
 }
 
 /// The protocols ffmpeg may use for a trailer: HTTPS and what HLS and DASH
 /// streams need under it.
 const PROTOCOLS: &str = "https,tls,tcp,crypto";
+/// Protocols for our authenticated `127.0.0.1` loopback HLS proxy (Rust owns
+/// all outbound HTTPS with online-mode enforcement).
+const LOCAL_HLS_PROTOCOLS: &str = "http,tcp";
 
 pub(super) fn push_low_latency_args(args: &mut Vec<OsString>, is_network: bool) {
+    push_low_latency_args_mode(args, is_network, false);
+}
+
+fn push_low_latency_args_mode(args: &mut Vec<OsString>, is_network: bool, tight_probe: bool) {
+    let probesize = if tight_probe { "65536" } else { "262144" };
+    let analyzeduration = if tight_probe { "100000" } else { "500000" };
     args.extend(
         [
             "-fflags",
@@ -114,9 +148,9 @@ pub(super) fn push_low_latency_args(args: &mut Vec<OsString>, is_network: bool) 
             "-flags",
             "low_delay",
             "-probesize",
-            "262144",
+            probesize,
             "-analyzeduration",
-            "500000",
+            analyzeduration,
         ]
         .into_iter()
         .map(OsString::from),
@@ -144,41 +178,49 @@ pub(super) fn audio_filter(volume: f32, fade_in_ms: u32, prewarm_silence_ms: u32
     }
 }
 
+fn push_pacing_args(args: &mut Vec<OsString>, supports_readrate: bool) {
+    let flags: &[&str] = if supports_readrate {
+        &["-readrate", "1", "-readrate_initial_burst", "0.1"]
+    } else {
+        &["-re"]
+    };
+    args.extend(flags.iter().map(OsString::from));
+}
+
 fn args_with(
     request: &TrailerRequest,
     (width, height): (u32, u32),
     audio: Option<&str>,
     protocols: &str,
+    tight_probe: bool,
+    supports_readrate: bool,
+    source_size: Option<(u32, u32)>,
 ) -> Vec<OsString> {
-    let is_network = protocols.contains("https");
-    let mut args: Vec<OsString> = [
-        "-hide_banner",
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-re",
-        "-protocol_whitelist",
-        protocols,
-    ]
-    .into_iter()
-    .map(OsString::from)
-    .collect();
-    push_low_latency_args(&mut args, is_network);
+    let is_network = protocols.contains("http");
+    let mut args: Vec<OsString> = ["-hide_banner", "-nostdin", "-loglevel", "error"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    push_pacing_args(&mut args, supports_readrate);
+    args.extend(["-protocol_whitelist".into(), protocols.into()]);
+    push_low_latency_args_mode(&mut args, is_network, tight_probe);
     if !request.start.is_zero() {
         args.extend([
             "-ss".into(),
             format!("{:.3}", request.start.as_secs_f64()).into(),
         ]);
     }
-    args.extend(["-i".into(), request.url.clone().into()]);
+    args.extend([
+        "-threads".into(),
+        "2".into(),
+        "-i".into(),
+        request.url.clone().into(),
+    ]);
     let separate_audio = request.volume.and(audio).and(request.audio_url.as_deref());
     if let Some(audio_url) = separate_audio {
-        args.extend(
-            ["-re", "-protocol_whitelist", protocols]
-                .into_iter()
-                .map(OsString::from),
-        );
-        push_low_latency_args(&mut args, is_network);
+        push_pacing_args(&mut args, supports_readrate);
+        args.extend(["-protocol_whitelist".into(), protocols.into()]);
+        push_low_latency_args_mode(&mut args, is_network, tight_probe);
         if !request.start.is_zero() {
             args.extend([
                 "-ss".into(),
@@ -187,10 +229,16 @@ fn args_with(
         }
         args.extend(["-i".into(), audio_url.into()]);
     }
-    let video = format!(
-        "scale={width}:{height}:force_original_aspect_ratio=decrease:flags=bilinear,\
-         pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps={FPS}"
-    );
+    // Skip scale/pad on native resolution match; otherwise drop extra frames
+    // (e.g. 60 fps -> 30 fps) before scaling.
+    let video = if source_size == Some((width, height)) {
+        format!("fps={FPS}")
+    } else {
+        format!(
+            "fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease:flags=fast_bilinear,\
+             pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+        )
+    };
     args.extend(
         [
             "-map", "0:v:0", "-vf", &video, "-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1",
@@ -232,7 +280,7 @@ fn args_with(
 
 /// Start playing `request` with `ffmpeg`. Must run inside the backend's
 /// runtime.
-pub fn play(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest) -> Result<Trailer> {
+pub(crate) fn play(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest) -> Result<Trailer> {
     if !request.url.starts_with("https://")
         || request
             .audio_url
@@ -272,6 +320,7 @@ async fn run(
     stop: CancellationToken,
 ) {
     let size = frame_size(request.width);
+    let mut saved_volume: Option<f32> = None;
     loop {
         let end = match run_once(&ffmpeg, &request, size, protocols, &tx, &stop).await {
             Ok(end) => end,
@@ -283,16 +332,28 @@ async fn run(
         match end {
             RunEnd::Stopped => return,
             RunEnd::Ended { frames: 0, error } => {
-                // Some trailers have no sound to play: try once without.
+                // Some trailers have no sound to play: try once without,
+                // keeping `start` intact.
                 if request.volume.is_some() && ffmpeg.supports_sound() {
-                    request.volume = None;
+                    saved_volume = request.volume.take();
                     continue;
                 }
+                // Clips shorter than the initial skip offset decode zero frames
+                // even when muted: retry from 0s and restore the original volume.
+                if !request.start.is_zero() {
+                    request.start = Duration::ZERO;
+                    request.volume = saved_volume.take();
+                    continue;
+                }
+                tracing::warn!("trailer playback failed: {error}");
                 let _ = tx.send(TrailerEvent::Failed(error)).await;
                 return;
             }
             // Played through: from the start again.
-            RunEnd::Ended { .. } => request.start = Duration::ZERO,
+            RunEnd::Ended { .. } => {
+                saved_volume = None;
+                request.start = Duration::ZERO;
+            }
         }
     }
 }
@@ -314,11 +375,69 @@ async fn run_once(
     let audio = _pipe_sink.as_ref().map(|p| p.path.as_str());
     #[cfg(not(windows))]
     let audio = ffmpeg.audio_output.as_deref();
-    let args = args_with(request, (width, height), audio, protocols);
-    let mut child = process::spawn_piped(&ffmpeg.command(args))?;
-    let Some(mut stdout) = child.stdout.take() else {
-        bail!("ffmpeg gave no output");
+
+    let want_audio = request.volume.is_some() && audio.is_some();
+    let prepared = if protocols == PROTOCOLS && irori_media_hls::is_hls_url(&request.url) {
+        tokio::select! {
+            p = irori_media_hls::prepare_pair(
+                &request.url,
+                request.audio_url.as_deref(),
+                width,
+                request.start,
+                want_audio,
+            ) => p,
+            _ = stop.cancelled() => return Ok(RunEnd::Stopped),
+        }
+    } else {
+        None
     };
+
+    let (effective_req, effective_protocols, tight_probe, source_size) = if let Some(hls) = prepared
+    {
+        let mut r = request.clone();
+        r.url = hls.video_url;
+        r.audio_url = hls.audio_url;
+        r.start = hls.rem_start;
+        (r, LOCAL_HLS_PROTOCOLS, true, hls.source_size)
+    } else {
+        (request.clone(), protocols, false, None)
+    };
+
+    let args = args_with(
+        &effective_req,
+        (width, height),
+        audio,
+        effective_protocols,
+        tight_probe,
+        ffmpeg.supports_readrate,
+        source_size,
+    );
+    #[cfg(windows)]
+    let (mut child, stdout_pipe) =
+        match irori_platform::pipe::large_stdout_pipe(irori_platform::pipe::VIDEO_PIPE_BYTES) {
+            Ok((reader, writer)) => {
+                let child = process::spawn_piped_with_stdout(&ffmpeg.command(args), Some(writer))?;
+                (child, PipeStdout::Large(tokio::fs::File::from_std(reader)))
+            }
+            Err(err) => {
+                tracing::debug!("large Windows stdout pipe unavailable, using default: {err}");
+                let mut child = process::spawn_piped(&ffmpeg.command(args))?;
+                let Some(stdout) = child.stdout.take() else {
+                    bail!("ffmpeg gave no output");
+                };
+                (child, PipeStdout::Child(stdout))
+            }
+        };
+    #[cfg(not(windows))]
+    let (mut child, stdout_pipe) = {
+        let mut child = process::spawn_piped(&ffmpeg.command(args))?;
+        let Some(stdout) = child.stdout.take() else {
+            bail!("ffmpeg gave no output");
+        };
+        process::tune_pipe_size(&stdout, irori_platform::pipe::VIDEO_PIPE_BYTES as i32);
+        (child, PipeStdout::Child(stdout))
+    };
+    let mut stdout = BufReader::with_capacity(STDOUT_BUF_BYTES, stdout_pipe);
     // The last thing ffmpeg complained about, for the page to say.
     let stderr = child.stderr.take().map(|err| {
         irori_core::task::spawn(async move {
@@ -380,174 +499,5 @@ async fn run_once(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn request(volume: Option<f32>, start: u64) -> TrailerRequest {
-        TrailerRequest {
-            url: "https://cdn.example/movie480.mp4".into(),
-            audio_url: None,
-            width: 1400,
-            start: Duration::from_secs(start),
-            volume,
-            ..Default::default()
-        }
-    }
-
-    fn strings(args: Vec<OsString>) -> Vec<String> {
-        args.into_iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
-    }
-
-    #[test]
-    fn sizes_frames_for_the_stage() {
-        assert_eq!(frame_size(1400), (1280, 720));
-        assert_eq!(frame_size(1000), (1000, 562));
-        assert_eq!(frame_size(641), (640, 360));
-        assert_eq!(frame_size(10), (320, 180));
-        let (w, h) = frame_size(853);
-        assert!(w % 2 == 0 && h % 2 == 0);
-    }
-
-    #[test]
-    fn decodes_to_raw_frames_from_the_network_only() {
-        let args = strings(trailer_args(&request(None, 0), (960, 540), Some("pulse")));
-        let at = |a: &str| args.iter().position(|x| x == a).unwrap();
-        assert_eq!(args[at("-protocol_whitelist") + 1], "https,tls,tcp,crypto");
-        // Read at its own pace, from the start.
-        assert!(at("-re") < at("-i") && !args.contains(&"-ss".into()));
-        assert_eq!(args[at("-pix_fmt") + 1], "bgra");
-        assert!(
-            args[at("-vf") + 1].contains("scale=960:540")
-                && args[at("-vf") + 1].ends_with("fps=30")
-        );
-        assert_eq!(args.last().unwrap(), "pipe:1");
-        // Muted: no sound output at all.
-        assert!(!args.contains(&"0:a:0".into()));
-    }
-
-    #[test]
-    fn plays_sound_through_the_systems_output_and_resumes_where_it_was() {
-        let args = strings(trailer_args(
-            &request(Some(0.4), 12),
-            (960, 540),
-            Some("pulse"),
-        ));
-        let at = |a: &str| args.iter().position(|x| x == a).unwrap();
-        assert_eq!(args[at("-ss") + 1], "12.000");
-        assert!(at("-ss") < at("-i"));
-        assert_eq!(args[at("-af") + 1], "volume=0.40");
-        assert_eq!(&args[args.len() - 3..], ["-f", "pulse", "Irori"]);
-        let mac = strings(trailer_args(
-            &request(Some(2.), 0),
-            (960, 540),
-            Some("audiotoolbox"),
-        ));
-        assert_eq!(&mac[mac.len() - 3..], ["-f", "audiotoolbox", "-"]);
-        assert!(mac.contains(&"volume=1.00".into()));
-        // No output device (Windows): muted whatever the request says.
-        let none = strings(trailer_args(&request(Some(0.5), 0), (960, 540), None));
-        assert!(!none.contains(&"0:a:0".into()));
-
-        // Separate DASH audio maps input 1 when sound is enabled and omits it when muted.
-        let dash = TrailerRequest {
-            audio_url: Some("https://cdn.example/audio.m4a".into()),
-            ..request(Some(0.7), 5)
-        };
-        let dash_args = strings(trailer_args(&dash, (960, 540), Some("pulse")));
-        assert!(dash_args.contains(&"https://cdn.example/audio.m4a".into()));
-        assert!(dash_args.contains(&"1:a:0".into()));
-        let dash_muted = TrailerRequest {
-            volume: None,
-            ..dash
-        };
-        let dash_muted_args = strings(trailer_args(&dash_muted, (960, 540), Some("pulse")));
-        assert!(!dash_muted_args.contains(&"https://cdn.example/audio.m4a".into()));
-    }
-
-    #[test]
-    fn refuses_addresses_that_arent_secure() {
-        crate::tests::isolate_paths();
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let _enter = rt.enter();
-        let ffmpeg = Arc::new(Ffmpeg {
-            program: "ffmpeg".into(),
-            host: false,
-            audio_output: None,
-        });
-        for url in ["file:///etc/passwd", "http://cdn/x.mp4", "concat:a|b"] {
-            let req = TrailerRequest {
-                url: url.into(),
-                ..request(None, 0)
-            };
-            assert!(play(ffmpeg.clone(), req).is_err());
-        }
-    }
-
-    /// Runs where the computer has ffmpeg: the arguments decode a trailer it
-    /// makes itself into whole BGRA frames, it starts over at its end, and
-    /// dropping it ends ffmpeg. Sound is asked for and, the clip having
-    /// none, left out.
-    #[test]
-    fn plays_loops_and_stops() {
-        crate::tests::isolate_paths();
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let Some(ffmpeg) = rt.block_on(super::super::ffmpeg::find()) else {
-            return;
-        };
-        // A local file stands in for the store's stream, so this test alone
-        // lets ffmpeg read files.
-        let dir = tempfile::tempdir().unwrap();
-        let clip = dir.path().join("t.mp4");
-        let make = ffmpeg.command([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc=duration=1:size=320x180:rate=30",
-            "-pix_fmt",
-            "yuv420p",
-            "-y",
-            clip.to_str().unwrap(),
-        ]);
-        let made = rt
-            .block_on(process::run(&make, process::RunOptions::default()))
-            .unwrap();
-        if !made.success() {
-            return;
-        }
-        let req = TrailerRequest {
-            url: clip.to_string_lossy().into_owned(),
-            audio_url: None,
-            width: 320,
-            start: Duration::from_millis(500),
-            volume: Some(0.5),
-            ..Default::default()
-        };
-        let (w, h) = frame_size(320);
-        let positions = rt.block_on(async {
-            let mut trailer = start(ffmpeg, req, "file");
-            let mut positions = Vec::new();
-            while positions.len() < 30 {
-                match tokio::time::timeout(Duration::from_secs(20), trailer.events.recv()).await {
-                    Ok(Some(TrailerEvent::Frame(f))) => {
-                        assert_eq!((f.width, f.height), (w, h));
-                        assert_eq!(f.bgra.len(), (w * h * 4) as usize);
-                        // testsrc isn't black: the frame has colour.
-                        assert!(f.bgra.iter().any(|b| *b > 16));
-                        positions.push(f.position);
-                    }
-                    other => panic!("no frame: {other:?}"),
-                }
-            }
-            drop(trailer);
-            positions
-        });
-        // From half a second in to the end, then from the start again.
-        assert!(positions[0] >= Duration::from_millis(500));
-        assert!(positions.windows(2).any(|p| p[1] < p[0]));
-    }
-}
+#[path = "trailer_tests.rs"]
+mod tests;

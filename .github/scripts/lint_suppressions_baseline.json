@@ -71,6 +71,7 @@
   "crates/platform/src/gpu_hide/windows.rs": 1,
   "crates/platform/src/inhibit.rs": 2,
   "crates/platform/src/network.rs": 11,
+  "crates/platform/src/pipe.rs": 1,
   "crates/platform/src/power/mod.rs": 1,
   "crates/platform/src/power/windows.rs": 1,
   "crates/platform/src/screen.rs": 1,

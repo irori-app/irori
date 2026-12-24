@@ -886,14 +886,34 @@ pub fn spawn(spec: &CommandSpec, log_file: Option<&Path>) -> Result<Child> {
 /// console window. Killed when the returned child is dropped, so a reader
 /// that stops never leaves it behind.
 pub fn spawn_piped(spec: &CommandSpec) -> Result<Child> {
+    spawn_piped_with_stdout(spec, None)
+}
+
+/// Variant of [`spawn_piped`] that accepts an explicit `stdout` handle (for
+/// example a larger OS-buffered anonymous pipe on Windows).
+pub fn spawn_piped_with_stdout(spec: &CommandSpec, stdout: Option<Stdio>) -> Result<Child> {
     tracing::debug!(command = %spec, "spawn piped");
     let mut cmd = spec.to_command(Start::Run)?;
     cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(stdout.unwrap_or_else(Stdio::piped))
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     spawn_command(&mut cmd).with_context(|| format!("failed to start {}", spec.program.display()))
 }
+
+/// Best-effort hint to enlarge a child stdout pipe buffer on Linux (from the
+/// 64 KB default up to `bytes`, clamped by `/proc/sys/fs/pipe-max-size`).
+/// No-op on macOS (XNU auto-sizes pipes) and Windows (handled at `CreatePipe`).
+#[cfg(target_os = "linux")]
+pub fn tune_pipe_size(stdout: &tokio::process::ChildStdout, bytes: i32) {
+    if let Err(err) = nix::fcntl::fcntl(stdout, nix::fcntl::FcntlArg::F_SETPIPE_SZ(bytes)) {
+        tracing::debug!(bytes, "F_SETPIPE_SZ ignored: {err}");
+    }
+}
+
+/// No-op outside Linux (XNU auto-sizes pipes on macOS; Windows uses `CreatePipe`).
+#[cfg(not(target_os = "linux"))]
+pub fn tune_pipe_size(_stdout: &tokio::process::ChildStdout, _bytes: i32) {}
 
 /// Start a tool Irori feeds a stream of bytes into (an audio output reading
 /// raw PCM on its standard input), with stdin and stderr piped, stdout

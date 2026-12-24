@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// Preset preview start delays shown in Big Picture and Settings, in ms.
-pub const PREVIEW_DELAY_PRESETS_MS: [u32; 5] = [1000, 1500, 2000, 3000, 5000];
+pub const PREVIEW_DELAY_PRESETS_MS: [u32; 7] = [500, 1000, 1500, 2000, 2500, 3000, 5000];
 
 const MIN_DELAY_MS: u32 = 500;
 const MAX_DELAY_MS: u32 = 10_000;
@@ -90,16 +90,20 @@ impl<'de> Deserialize<'de> for AmbientMediaScope {
 
 /// Local preferences for previews and background music (`iroriAmbientMedia`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(from = "RawAmbientMediaPrefs", rename_all = "camelCase")]
 pub struct AmbientMediaPrefs {
     /// Where automatic music playback is allowed.
     pub scope: AmbientMediaScope,
     /// Play video previews when focus rests on a game in Big Picture.
     pub game_previews: bool,
-    /// Opt-in: stream direct HTTPS store trailers in Big Picture when a game
-    /// has no local or ScreenScraper video. Off by default so users who attach
-    /// no media get zero playback and zero network traffic.
+    /// Stream direct HTTPS store trailers in Big Screen when a game has no
+    /// local or ScreenScraper video. On by default; can be toggled off in Big
+    /// Screen Quick Access or Desktop Settings, and never runs in Offline mode.
     pub store_trailer_fallback: bool,
+    /// One-time migration marker so installs that persisted
+    /// `"storeTrailerFallback": false` under the old opt-in default are
+    /// upgraded to `true` once while preserving any later opt-out.
+    pub store_trailer_v2: bool,
     /// Delay before a Big Picture game preview starts, in milliseconds.
     pub preview_delay_ms: u32,
     /// Play preview audio in Big Picture (with 0.6s fade-in).
@@ -125,13 +129,32 @@ pub struct AmbientMediaPrefs {
     pub last_music_dir: Option<String>,
 }
 
-impl Default for AmbientMediaPrefs {
+#[derive(Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct RawAmbientMediaPrefs {
+    scope: AmbientMediaScope,
+    game_previews: bool,
+    store_trailer_fallback: bool,
+    store_trailer_v2: bool,
+    preview_delay_ms: u32,
+    preview_sound: bool,
+    preview_volume: u32,
+    collection_music: bool,
+    theme_music: bool,
+    music_volume: u32,
+    global_music: Option<String>,
+    last_video_dir: Option<String>,
+    last_music_dir: Option<String>,
+}
+
+impl Default for RawAmbientMediaPrefs {
     fn default() -> Self {
         Self {
             scope: AmbientMediaScope::Both,
             game_previews: true,
-            store_trailer_fallback: false,
-            preview_delay_ms: 1500,
+            store_trailer_fallback: true,
+            store_trailer_v2: false,
+            preview_delay_ms: 500,
             preview_sound: true,
             preview_volume: 50,
             collection_music: true,
@@ -141,6 +164,32 @@ impl Default for AmbientMediaPrefs {
             last_video_dir: None,
             last_music_dir: None,
         }
+    }
+}
+
+impl From<RawAmbientMediaPrefs> for AmbientMediaPrefs {
+    fn from(raw: RawAmbientMediaPrefs) -> Self {
+        Self {
+            scope: raw.scope,
+            game_previews: raw.game_previews,
+            store_trailer_fallback: !raw.store_trailer_v2 || raw.store_trailer_fallback,
+            store_trailer_v2: true,
+            preview_delay_ms: raw.preview_delay_ms,
+            preview_sound: raw.preview_sound,
+            preview_volume: raw.preview_volume,
+            collection_music: raw.collection_music,
+            theme_music: raw.theme_music,
+            music_volume: raw.music_volume,
+            global_music: raw.global_music,
+            last_video_dir: raw.last_video_dir,
+            last_music_dir: raw.last_music_dir,
+        }
+    }
+}
+
+impl Default for AmbientMediaPrefs {
+    fn default() -> Self {
+        Self::from(RawAmbientMediaPrefs::default())
     }
 }
 
@@ -196,62 +245,5 @@ impl Default for ScreenScraperPrefs {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scope_deserializes_leniently_and_checks_surfaces() {
-        let off: AmbientMediaScope = serde_json::from_str("\"off\"").unwrap();
-        assert!(!off.allows_desktop() && !off.allows_big_picture());
-        let bp: AmbientMediaScope = serde_json::from_str("\"big_picture_only\"").unwrap();
-        assert!(!bp.allows_desktop() && bp.allows_big_picture());
-        let dt: AmbientMediaScope = serde_json::from_str("\"desktop_only\"").unwrap();
-        assert!(dt.allows_desktop() && !dt.allows_big_picture());
-        let unknown: AmbientMediaScope = serde_json::from_str("\"vr_only\"").unwrap();
-        assert_eq!(unknown, AmbientMediaScope::Both);
-        assert_eq!(AmbientMediaScope::Both.step(1), AmbientMediaScope::Off);
-        assert_eq!(AmbientMediaScope::Off.step(-1), AmbientMediaScope::Both);
-    }
-
-    #[test]
-    fn prefs_defaults_and_clamping() {
-        let prefs: AmbientMediaPrefs = serde_json::from_str("{}").unwrap();
-        assert_eq!(prefs, AmbientMediaPrefs::default());
-        assert_eq!(prefs.scope, AmbientMediaScope::Both);
-        assert!(!prefs.store_trailer_fallback);
-        assert_eq!(prefs.preview_delay(), Duration::from_millis(1500));
-        assert!((prefs.preview_gain() - 0.5).abs() < 1e-4);
-        assert!((prefs.music_gain() - 0.4).abs() < 1e-4);
-
-        let extreme: AmbientMediaPrefs = serde_json::from_str(
-            r#"{"previewDelayMs":10,"previewVolume":999,"musicVolume":0,"globalMusic":"  "}"#,
-        )
-        .unwrap();
-        assert_eq!(extreme.preview_delay(), Duration::from_millis(500));
-        assert_eq!(extreme.preview_gain(), 1.0);
-        assert_eq!(extreme.music_gain(), 0.0);
-        assert_eq!(extreme.global_music_path(), None);
-    }
-
-    #[test]
-    fn extensions_match_case_insensitively() {
-        assert!(is_video_extension("MP4"));
-        assert!(is_video_extension("webm"));
-        assert!(!is_video_extension("mp3"));
-        assert!(is_audio_extension("FLAC"));
-        assert!(is_audio_extension("aac"));
-        assert!(!is_audio_extension("mkv"));
-    }
-
-    #[test]
-    fn screenscraper_prefs_default_auto_scrape_on_and_preserves_false() {
-        let def = ScreenScraperPrefs::default();
-        assert!(def.auto_scrape_new_roms);
-        assert!(!def.enabled);
-        let empty: ScreenScraperPrefs = serde_json::from_str("{}").unwrap();
-        assert!(empty.auto_scrape_new_roms);
-        let off: ScreenScraperPrefs =
-            serde_json::from_str(r#"{"autoScrapeNewRoms":false}"#).unwrap();
-        assert!(!off.auto_scrape_new_roms);
-    }
-}
+#[path = "ambient_media_tests.rs"]
+mod tests;

@@ -1,0 +1,26 @@
+[package]
+name = "irori-media-hls"
+description = "Low-latency HLS resolver, playlist slicer, 48 MB RAM LRU loopback proxy, and 64 MB lead-segment disk cache"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+anyhow.workspace = true
+tokio = { workspace = true, features = ["net"] }
+reqwest.workspace = true
+futures.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

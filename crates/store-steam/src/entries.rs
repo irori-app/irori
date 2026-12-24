@@ -444,7 +444,7 @@ pub(crate) fn videos(movies: &[irori_steam_api::library::Movie]) -> Vec<irori_co
             let video = irori_core::Video {
                 name: m.name.trim().to_string(),
                 thumbnail: m.thumbnail_url(),
-                url: m.stream_url()?,
+                url: m.hd_stream_url()?,
             };
             Some((m.highlight, video))
         })

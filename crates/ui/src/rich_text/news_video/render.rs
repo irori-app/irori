@@ -57,8 +57,24 @@ impl NewsVideoPlayer {
     }
 }
 
+fn theater_stage_size(window: &Window) -> (f32, f32) {
+    let frame = crate::style::visible_bounds(window);
+    let rem_px = f32::from(window.rem_size()).max(1.0);
+    let avail_w = f32::from(frame.size.width) / rem_px;
+    let avail_h = f32::from(frame.size.height) / rem_px;
+    // Spotlight at ~78% of the window (capped at 80 rem, up to 1080p
+    // physical decode) while leaving room for the bottom controls bar.
+    let max_stage_h = (avail_h * 0.78 - 3.5).max(12.0);
+    let w = (avail_w * 0.78)
+        .min(THEATER_MAX_W_REM)
+        .min(max_stage_h * 16.0 / 9.0)
+        .max(24.0);
+    (w, w * 9.0 / 16.0)
+}
+
 impl Render for NewsVideoPlayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window_handle = Some(window.window_handle());
         if self.suspended {
             self.suspended = false;
             self.begin(cx);
@@ -243,18 +259,7 @@ impl Render for NewsVideoPlayer {
         let on_close = self.on_close.clone();
 
         let (stage_w_rem, stage_h_rem) = if is_theater {
-            let frame = crate::style::visible_bounds(window);
-            let rem_px = f32::from(window.rem_size()).max(1.0);
-            let avail_w = f32::from(frame.size.width) / rem_px;
-            let avail_h = f32::from(frame.size.height) / rem_px;
-            // Spotlight at ~2/3 of the window, capped near ffmpeg's 960px ceiling
-            // and leaving comfortable margin + room for the bottom controls bar.
-            let max_stage_h = (avail_h * 0.74 - 3.5).max(12.0);
-            let w = (avail_w * 0.66)
-                .min(THEATER_MAX_W_REM)
-                .min(max_stage_h * 16.0 / 9.0)
-                .max(24.0);
-            (w, w * 9.0 / 16.0)
+            theater_stage_size(window)
         } else {
             (VIDEO_CARD_MAX_W_REM, VIDEO_CARD_H_REM)
         };

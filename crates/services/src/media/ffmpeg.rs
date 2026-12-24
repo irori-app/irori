@@ -28,6 +28,8 @@ pub struct Ffmpeg {
     /// `audiotoolbox`), when it was built with one. ffmpeg has none for
     /// Windows, where trailers stay muted.
     pub audio_output: Option<String>,
+    /// Whether this ffmpeg supports `-readrate` and `-readrate_initial_burst`.
+    pub supports_readrate: bool,
 }
 
 impl Ffmpeg {
@@ -144,22 +146,29 @@ async fn locate() -> Option<Ffmpeg> {
     let local = in_dirs(&[managed_dir()], program_name())
         .or_else(|| which::which("ffmpeg").ok())
         .or_else(|| in_dirs(&extra_dirs(), program_name()));
-    let mut found = match local {
-        Some(program) => Ffmpeg {
-            program,
-            host: false,
-            audio_output: None,
-        },
-        None if host::is_flatpak() => Ffmpeg {
-            program: host::find_program("ffmpeg").await?,
-            host: true,
-            audio_output: None,
-        },
+    let (program, host) = match local {
+        Some(program) => (program, false),
+        None if host::is_flatpak() => (host::find_program("ffmpeg").await?, true),
         None => return None,
     };
+    let mut found = Ffmpeg {
+        program,
+        host,
+        audio_output: None,
+        supports_readrate: false,
+    };
     let devices = found.command(["-hide_banner", "-devices"]);
-    if let Ok(run) = process::run(&devices, RunOptions::default()).await {
+    let help = found.command(["-hide_banner", "-h", "long"]);
+    let (devices_run, help_run) = tokio::join!(
+        process::run(&devices, RunOptions::default()),
+        process::run(&help, RunOptions::default()),
+    );
+    if let Ok(run) = devices_run {
         found.audio_output = audio_output(&format!("{}\n{}", run.stdout, run.stderr));
+    }
+    if let Ok(run) = help_run {
+        found.supports_readrate = run.stdout.contains("readrate_initial_burst")
+            || run.stderr.contains("readrate_initial_burst");
     }
     Some(found)
 }
@@ -176,6 +185,7 @@ pub(crate) async fn find() -> Option<Arc<Ffmpeg>> {
             program = %f.program.display(),
             host = f.host,
             sound = f.audio_output.as_deref().unwrap_or("none"),
+            readrate = f.supports_readrate,
             "ffmpeg found"
         ),
         None => tracing::info!("no ffmpeg found"),
@@ -267,6 +277,7 @@ mod tests {
             program: "/usr/bin/ffmpeg".into(),
             host: true,
             audio_output: None,
+            supports_readrate: false,
         };
         let local = Ffmpeg {
             host: false,

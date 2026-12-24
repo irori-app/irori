@@ -32,14 +32,15 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15);
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Cap the in-memory stream URL cache.
 const MAX_CACHE_ENTRIES: usize = 32;
-/// Prefer HLS (`m3u8`) H.264 video up to 720p + HLS audio, which avoids
+/// Prefer HLS (`m3u8`) H.264 video up to 1080p + HLS audio, which routes
+/// through Irori's loopback HLS proxy with 2-segment lookahead and avoids
 /// YouTube's single-file DASH 403/connection-reset throttling in ffmpeg while
 /// working strictly over `https,tls,tcp,crypto`.
-const FORMAT_SELECTOR: &str = "bestvideo[protocol^=m3u8][vcodec^=avc1][height<=720]+bestaudio[protocol^=m3u8]/\
-    bestvideo[protocol^=m3u8][height<=720]+bestaudio[protocol^=m3u8]/\
-    bestvideo[protocol=https][vcodec^=avc1][height<=720]+bestaudio[protocol=https][ext=m4a]/\
-    bestvideo[protocol=https][height<=720]+bestaudio[protocol=https]/\
-    best[height<=720]/best";
+const FORMAT_SELECTOR: &str = "bestvideo[protocol^=m3u8][vcodec^=avc1][height<=1080]+bestaudio[protocol^=m3u8]/\
+    bestvideo[protocol^=m3u8][height<=1080]+bestaudio[protocol^=m3u8]/\
+    bestvideo[protocol=https][vcodec^=avc1][height<=1080]+bestaudio[protocol=https][ext=m4a]/\
+    bestvideo[protocol=https][height<=1080]+bestaudio[protocol=https]/\
+    best[height<=1080]/best";
 
 /// Resolved HTTPS media stream(s) returned by `yt-dlp -g`.
 #[derive(Debug, Clone, PartialEq, Eq)]
