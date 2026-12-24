@@ -111,7 +111,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 83 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its four `irori-services-*` satellites, `irori-helper-ipc`, `irori-rich-text`, `irori-extensions`, `irori-ext-host`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 84 active workspace crates, only the nine audited OS FFI crates (`core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its four `irori-services-*` satellites, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-extensions`, `irori-ext-host`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, and `irori-bp-store` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service` and QuickJS extensions inside `irori-ext-host`.
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -158,6 +158,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/itch` (`crates/itch/src/lib.rs`)
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
 - `crates/ludusavi` (`crates/ludusavi/src/lib.rs`)
+- `crates/media-hls` (`crates/media-hls/src/lib.rs`)
 - `crates/mods` (`crates/mods/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)

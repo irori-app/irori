@@ -14,6 +14,7 @@
 //! `look`.
 
 mod ambient;
+mod ambient_prefetch;
 mod backdrop;
 mod carousel;
 pub(crate) mod chrome;
@@ -482,21 +483,18 @@ pub struct BigPictureView {
     /// True after a next-launch enhancer (LSFG/AFMF/vkBasalt) was changed while
     /// a game is running, surfacing 1-click Save & Restart in Quick Access.
     pub(crate) enhancer_restart_needed: bool,
-    /// Games already known to be in [`irori_core::StatusKind::Playing`] so
-    /// newly launched games automatically return Big Picture to Home and focus
-    /// the running cover without fighting the user when they open its page later.
+    /// Tracked games already in `Playing` so only newly launched games return Home.
     known_playing: HashSet<GameId>,
-    /// Short guard window after returning from a running game (`Select + Start`)
-    /// during which stray `Start` presses will not open the Quick Access sidebar.
+    /// Short guard after `Select + Start` so stray `Start` presses do not open Quick Access.
     menu_guard_until: Option<std::time::Instant>,
-    /// Tracks window activation transitions so losing focus (e.g. Alt+Tab back
-    /// into a game) automatically restores background-muted game audio.
+    /// Tracks window activation so losing focus restores background-muted game audio.
     was_window_active: bool,
-    /// True while `on_input` is routing a gamepad/keyboard action so semantic
-    /// cues triggered by deep handlers coalesce into a single sound per input.
+    /// True during `on_input` so nested semantic cues coalesce into one sound per input.
     in_gamepad_input: bool,
     /// Optional high-priority semantic cue set by a handler during `on_input`.
     explicit_cue: Option<crate::nav_sound::Cue>,
+    /// Cached key for [`Self::sync_ambient`] so 30 fps preview ticks skip redundant updates.
+    ambient_sync_key: Option<ambient::AmbientSyncKey>,
     language: irori_ui::i18n::LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -646,12 +644,7 @@ impl BigPictureView {
         let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| this.cleanup_on_release(window_handle, cx))
             .detach();
-        let host_bridge::MountedSatellites {
-            quick_access,
-            tuning,
-            store,
-            bridge,
-        } = Self::mount_satellites(window, cx);
+        let sats = Self::mount_satellites(window, cx);
         let mut this = Self {
             focus,
             look,
@@ -668,14 +661,15 @@ impl BigPictureView {
             install_sheet: None,
             file_picker: None,
             manage_scroll: gpui_kit::ScrollHandle::new(),
-            quick_access,
-            tuning,
-            store,
-            bridge,
+            quick_access: sats.quick_access,
+            tuning: sats.tuning,
+            store: sats.store,
+            bridge: sats.bridge,
             applied_zoom: Some(initial_zoom),
             last_viewport_h: initial_h,
             rows: Vec::new(),
             rows_key: None,
+            ambient_sync_key: None,
             grid: FocusGrid::default(),
             home_focus: HomeFocus::Games,
             home_search: HomeSearch {

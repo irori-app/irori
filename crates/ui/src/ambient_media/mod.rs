@@ -19,7 +19,7 @@ mod queue;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Subscription, Task};
 use irori_core::{GameId, StatusKind};
@@ -38,7 +38,14 @@ use queue::{FolderQueue, SavedPos};
 
 const BGM_SETTLE_MS: u64 = 450;
 const FADE_IN_MS: u32 = 600;
-const PREWARM_LEAD_MS: u64 = 600;
+/// Settle time before downloading the focused game's HLS init + lead chunk in
+/// Rust (no ffmpeg process yet, so fast scrolling spawns zero subprocesses).
+const REMOTE_WARM_SETTLE_MS: u64 = 200;
+/// How far ahead of `reveal_at` to spawn `ffmpeg` once lead chunks are in RAM
+/// so frame 1 is decoded right when the configured dwell finishes.
+const FFMPEG_PREWARM_LEAD_MS: u64 = 250;
+const STORE_TRAILER_SKIP: Duration = Duration::from_secs(6);
+const IDLE_PREVIEW_STOP: Duration = Duration::from_secs(180);
 const LAUNCH_HOLD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_SAVED_POSITIONS: usize = 64;
 const MAX_FOLDER_QUEUES: usize = 16;
@@ -218,6 +225,12 @@ pub fn resolve_preview_media(id: &GameId, cx: &App) -> (Option<PathBuf>, Option<
     (video, manual_a)
 }
 
+pub fn note_activity(cx: &mut App) {
+    if let Some(c) = try_controller(cx) {
+        c.update(cx, |this, cx| this.note_preview_activity(cx));
+    }
+}
+
 pub fn suspend_all(cx: &mut App) {
     if let Some(c) = try_controller(cx) {
         c.update(cx, |this, cx| {
@@ -257,7 +270,10 @@ pub struct AmbientMediaController {
     pub(in crate::ambient_media) saved_positions: HashMap<String, SavedPos>,
     pub(in crate::ambient_media) folder_queues: HashMap<PathBuf, FolderQueue>,
     pub(super) preview_target: Option<PreviewTarget>,
+    pub(super) preview_window: Option<gpui_kit::AnyWindowHandle>,
+    pub(super) focused_game_since: Option<(GameId, Instant)>,
     pub(super) preview_dwell: Option<Task<()>>,
+    pub(super) preview_idle_timer: Option<Task<()>>,
     pub(in crate::ambient_media) preview: Option<ActivePreview>,
     pub(super) preview_gen: u64,
     _subs: Vec<Subscription>,
@@ -338,7 +354,10 @@ impl AmbientMediaController {
             saved_positions: HashMap::new(),
             folder_queues: HashMap::new(),
             preview_target: None,
+            preview_window: None,
+            focused_game_since: None,
             preview_dwell: None,
+            preview_idle_timer: None,
             preview: None,
             preview_gen: 0,
             _subs: subs,
@@ -624,8 +643,15 @@ impl AmbientMediaController {
             cx.notify();
             return;
         }
-        self.sync_preview_audio(cx);
         let prefs = Self::prefs(cx);
+        let preview_disallowed = self.preview.as_ref().is_some_and(|p| {
+            !prefs.game_previews
+                || (p.is_remote && (!prefs.store_trailer_fallback || b.working_offline()))
+        });
+        if preview_disallowed {
+            self.disarm_game_preview(cx);
+        }
+        self.sync_preview_audio(cx);
         let desired_unmuted = self.desired_bgm_ignoring_mute(&prefs);
         if self.session_muted {
             if let Some((src, path, lbl)) = desired_unmuted {
@@ -720,29 +746,4 @@ impl Drop for TrailerActiveStop {
 }
 
 #[cfg(test)]
-mod tests {
-    use irori_core::Runner;
-
-    use super::*;
-
-    #[test]
-    fn launch_hold_stays_until_game_was_busy_and_finished_or_errored() {
-        let mut hold = LaunchHold {
-            id: GameId::new(Runner::Steam, "620"),
-            seen_busy: false,
-        };
-        // Stale statuses from a previous run do not release the hold.
-        assert!(!launch_over(&mut hold, Some(StatusKind::Done)));
-        assert!(!launch_over(&mut hold, None));
-        assert!(!launch_over(&mut hold, Some(StatusKind::Launching)));
-        assert!(hold.seen_busy);
-        assert!(!launch_over(&mut hold, Some(StatusKind::Playing)));
-        assert!(launch_over(&mut hold, Some(StatusKind::Done)));
-
-        let mut failed = LaunchHold {
-            id: GameId::new(Runner::Steam, "620"),
-            seen_busy: false,
-        };
-        assert!(launch_over(&mut failed, Some(StatusKind::Error)));
-    }
-}
+mod tests;

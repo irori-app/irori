@@ -23,6 +23,7 @@ pub mod auth;
 mod error;
 pub mod friends;
 pub mod library;
+mod movie;
 pub mod news;
 pub mod reception;
 pub mod releases;

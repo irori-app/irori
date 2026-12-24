@@ -95,6 +95,7 @@ irori-mods = { path = "crates/mods", default-features = false }
 irori-reshade = { path = "crates/reshade" }
 irori-app-update = { path = "crates/app-update" }
 irori-ludusavi = { path = "crates/ludusavi" }
+irori-media-hls = { path = "crates/media-hls" }
 irori-sunshine = { path = "crates/sunshine" }
 irori-web-downloads = { path = "crates/web-downloads" }
 irori-file-achievements = { path = "crates/file-achievements" }

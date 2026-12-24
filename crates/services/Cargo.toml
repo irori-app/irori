@@ -18,6 +18,7 @@ sysinfo.workspace = true
 irori-extras.workspace = true
 irori-scripts.workspace = true
 irori-mods.workspace = true
+irori-media-hls.workspace = true
 irori-app-update.workspace = true
 irori-web-downloads.workspace = true
 irori-file-achievements.workspace = true

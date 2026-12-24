@@ -513,7 +513,7 @@
   "crates/ui/src/save_conflict.rs": 2,
   "crates/ui/src/text_scale.rs": 2,
   "crates/ui/src/theme.rs": 1,
-  "crates/ui/src/trailer.rs": 4,
+  "crates/ui/src/trailer.rs": 3,
   "crates/ui/src/user_actions.rs": 1,
   "crates/ui/src/wallpaper.rs": 1,
   "crates/ui/src/wine_choice.rs": 2,

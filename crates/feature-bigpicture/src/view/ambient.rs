@@ -89,8 +89,13 @@ pub(super) fn frame_aspect(frame: &RenderImage) -> f32 {
     }
 }
 
+/// Widescreen backdrop check: 16:10+ clips at >= 360p qualify for backdrop
+/// playback; narrow (4:3, 3:2, 10:9, vertical) retro clips stay in a crisp
+/// native-aspect floating card instead of stretching across 1080p/4K screens.
 pub(super) fn is_widescreen_frame(frame: &RenderImage) -> bool {
-    frame_aspect(frame) >= WIDESCREEN_ASPECT
+    let sz = frame.size(0);
+    let h = u32::from(sz.height);
+    frame_aspect(frame) >= WIDESCREEN_ASPECT && h >= 360
 }
 
 /// Fit a `video_aspect` rectangle inside `(max_w, max_h)` without distortion.
@@ -121,16 +126,15 @@ pub(super) fn backdrop_preview_width(
     }
 }
 
-/// Whether `url` is a direct HTTPS video (never a YouTube page link).
-fn is_direct_https_video(url: &str) -> bool {
-    url.starts_with("https://") && !url.contains("youtube.com") && !url.contains("youtu.be")
-}
+pub(super) use super::ambient_prefetch::AmbientSyncKey;
 
 impl BigPictureView {
     pub(super) fn init_ambient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ctrl = ambient_media::controller(cx);
         let active = window.is_window_active();
+        let handle = window.window_handle();
         ctrl.update(cx, |c, cx| {
+            c.set_preview_window(handle);
             c.set_surface(Surface::BigPicture, cx);
             c.set_window_active(Surface::BigPicture, active, cx);
         });
@@ -151,8 +155,11 @@ impl BigPictureView {
     /// True when the active layout and theme render `frame` in the full-bleed
     /// or right-anchored backdrop rather than a floating card.
     pub(super) fn backdrop_handles_frame(&self, frame: &RenderImage) -> bool {
-        if self.page.is_some() || !matches!(self.look.theme().background, Background::Art) {
+        if !matches!(self.look.theme().background, Background::Art) {
             return false;
+        }
+        if let Some(page) = self.page.as_ref() {
+            return page.view == super::PageView::Hero && is_widescreen_frame(frame);
         }
         match self.tab {
             Tab::Library => true,
@@ -165,11 +172,41 @@ impl BigPictureView {
     }
 
     pub(super) fn sync_ambient(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let ctrl = ambient_media::controller(cx);
         let idle = self.idle.showing || self.welcome.is_some();
         let active = window.is_window_active() && !idle;
         let intro_active = self.intro.is_some();
+        let blocking_overlay = self.overlay.is_some()
+            && !matches!(self.overlay, Some(Overlay::Menu { .. }))
+            || self
+                .tuning
+                .as_ref()
+                .is_some_and(|t| t.picker_ix(cx).is_some())
+            || self.look.editor.is_some();
+        let metrics = self.metrics(window);
+        let width_rem = if self.page.is_some() {
+            metrics.width
+        } else {
+            match (self.tab, self.look.layout()) {
+                (Tab::Home, HomeLayout::Spotlight) => metrics.width * 0.38,
+                (Tab::Home, HomeLayout::Compact) => {
+                    (metrics.width - metrics.compact_layout().list_w - 3.0 * metrics.gutter)
+                        .max(16.0)
+                }
+                _ => metrics.width,
+            }
+        };
+        let width = physical_width(rems(width_rem), window).min(1920);
+        let prefs = models(cx).settings.read(cx).app.ambient_media.clone();
+        let key = self.build_ambient_sync_key(window.is_window_active(), width, &prefs, cx);
+        if self.ambient_sync_key.as_ref() == Some(&key) {
+            return;
+        }
+        self.ambient_sync_key = Some(key);
+
+        let ctrl = ambient_media::controller(cx);
+        let handle = window.window_handle();
         ctrl.update(cx, |c, cx| {
+            c.set_preview_window(handle);
             c.set_surface(Surface::BigPicture, cx);
             c.set_intro_active(intro_active, cx);
             c.set_window_active(Surface::BigPicture, active, cx);
@@ -186,7 +223,7 @@ impl BigPictureView {
             });
         }
 
-        if let Some(page) = self.page.as_ref() {
+        let game = if let Some(page) = self.page.as_ref() {
             let id = page.id.clone();
             let audio = {
                 let lib = models(cx).library.read(cx);
@@ -201,51 +238,49 @@ impl BigPictureView {
                 })
             };
             ctrl.update(cx, |c, cx| {
-                c.disarm_game_preview(cx);
                 c.set_game_page_audio(Surface::BigPicture, audio, cx);
             });
-            return;
-        }
-
-        ctrl.update(cx, |c, cx| {
-            c.set_game_page_audio(Surface::BigPicture, None, cx);
-        });
-
-        let blocking_overlay = self.overlay.is_some()
-            && !matches!(self.overlay, Some(Overlay::Menu { .. }))
-            || self
-                .tuning
-                .as_ref()
-                .is_some_and(|t| t.picker_ix(cx).is_some())
-            || self.look.editor.is_some();
-        if blocking_overlay {
-            ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
-            return;
-        }
-
-        let Some(game) = self.tab_game().cloned() else {
-            ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
-            return;
+            let allow_page_video = page.view == super::PageView::Hero
+                && !self.show_log
+                && page.screenshot_lightbox.is_none()
+                && !blocking_overlay;
+            if !allow_page_video {
+                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+                return;
+            }
+            let Some(game) = self.page_game(cx) else {
+                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+                return;
+            };
+            game
+        } else {
+            ctrl.update(cx, |c, cx| {
+                c.set_game_page_audio(Surface::BigPicture, None, cx);
+            });
+            if blocking_overlay {
+                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+                return;
+            }
+            let Some(game) = self.tab_game().cloned() else {
+                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+                return;
+            };
+            game
         };
         let id = game.id();
         let (local_video, local_audio) = ambient_media::resolve_preview_media(&id, cx);
-        let prefs = models(cx).settings.read(cx).app.ambient_media.clone();
-        let allow_visual = !self.always_backdrop_layout()
-            || matches!(self.look.theme().background, Background::Art);
-        let video_path = allow_visual.then_some(local_video).flatten();
-        let metrics = self.metrics(window);
-        let width_rem = match (self.tab, self.look.layout()) {
-            (Tab::Home, HomeLayout::Spotlight) => metrics.width * 0.38,
-            (Tab::Home, HomeLayout::Compact) => {
-                (metrics.width - metrics.compact_layout().list_w - 3.0 * metrics.gutter).max(16.0)
-            }
-            _ => metrics.width,
+        let allow_visual = if self.page.is_some() {
+            matches!(self.look.theme().background, Background::Art)
+        } else {
+            !self.always_backdrop_layout()
+                || matches!(self.look.theme().background, Background::Art)
         };
-        let width = physical_width(rems(width_rem), window).min(1280);
+        let video_path = allow_visual.then_some(local_video).flatten();
 
-        // Opt-in direct HTTPS store trailer fallback when no local video exists.
+        // Direct HTTPS store trailer fallback when no local video exists.
         let remote_url = if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
-            self.extra_trailer_url(&id, cx)
+            self.prefetch_neighbor_trailers(width, cx);
+            self.extra_trailer_url(&id, width, cx)
         } else {
             None
         };
@@ -299,51 +334,16 @@ impl BigPictureView {
         }
     }
 
-    fn extra_trailer_url(&self, id: &GameId, cx: &mut Context<Self>) -> Option<String> {
-        use parking_lot::Mutex;
-        use std::collections::HashMap;
-        use std::sync::OnceLock;
-        static CACHE: OnceLock<Mutex<HashMap<GameId, Option<String>>>> = OnceLock::new();
-        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-        {
-            let guard = cache.lock();
-            if let Some(entry) = guard.get(id) {
-                return entry.clone();
-            }
-        }
-        {
-            let mut guard = cache.lock();
-            if guard.len() >= 128 {
-                guard.clear();
-            }
-            guard.insert(id.clone(), None);
-        }
-        let b = irori_ui::backend(cx);
-        let id_for_cache = id.clone();
-        let id = id.clone();
-        let task = irori_ui::run(cx, async move { b.extra_info(&id).await.map(|e| e.videos) });
-        cx.spawn(async move |this, cx| {
-            if let Ok(videos) = task.await
-                && let Some(url) = videos
-                    .into_iter()
-                    .map(|v| v.url)
-                    .find(|u| is_direct_https_video(u))
-            {
-                CACHE
-                    .get_or_init(|| Mutex::new(HashMap::new()))
-                    .lock()
-                    .insert(id_for_cache, Some(url));
-                this.update(cx, |_, cx| cx.notify()).ok();
-            }
-        })
-        .detach();
-        None
-    }
-
     pub(super) fn preview_frame_for(&self, id: &GameId, cx: &App) -> Option<Arc<RenderImage>> {
         ambient_media::try_controller(cx)?
             .read(cx)
             .frame_for(id, cx)
+    }
+
+    pub(super) fn preview_reveal_gen(&self, id: &GameId, cx: &App) -> Option<u64> {
+        ambient_media::try_controller(cx)?
+            .read(cx)
+            .preview_reveal_gen(id, cx)
     }
 
     /// Native-aspect rounded preview card fitted inside `(max_w, max_h)` rems.

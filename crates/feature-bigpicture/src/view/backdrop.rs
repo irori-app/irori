@@ -14,6 +14,7 @@
 //! saturation than the art's.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -57,6 +58,22 @@ fn cover_img(img: gpui_kit::Img) -> gpui_kit::Img {
         .inset_0()
         .size_full()
         .object_fit(ObjectFit::Cover)
+}
+
+/// Smooth opacity fade-in duration when a preview video begins over hero art.
+const PREVIEW_FADE_MS: u64 = 650;
+
+fn fade_in_preview(el: Div, reveal_gen: u64, cx: &App) -> AnyElement {
+    if reduce_motion(cx) {
+        return el.into_any_element();
+    }
+    el.with_animation(
+        ElementId::Name(format!("bp-preview-fade-{reveal_gen}").into()),
+        Animation::new(Duration::from_millis(PREVIEW_FADE_MS))
+            .with_easing(gpui_kit::ease_out_quint()),
+        |el, t| el.opacity(t),
+    )
+    .into_any_element()
 }
 
 fn bg_grad(angle: f32, from: (f32, f32), to: (f32, f32), c: Colors) -> Div {
@@ -199,13 +216,7 @@ impl BigPictureView {
         }
     }
 
-    fn render_preview_backdrop(
-        &self,
-        frame: Arc<RenderImage>,
-        c: Colors,
-        window: &Window,
-        cx: &App,
-    ) -> AnyElement {
+    fn preview_media_layer(frame: Arc<RenderImage>, c: Colors, window: &Window) -> Div {
         let vis = visible_size(window);
         let video_aspect = super::ambient::frame_aspect(&frame);
         let right_w = super::ambient::backdrop_preview_width(
@@ -213,7 +224,7 @@ impl BigPictureView {
             f32::from(vis.height),
             video_aspect,
         );
-        let media = match right_w {
+        match right_w {
             Some(w) => full_layer().bg(c.background).child(
                 div()
                     .absolute()
@@ -228,10 +239,21 @@ impl BigPictureView {
             None => full_layer()
                 .bg(c.background)
                 .child(cover_img(gpui_kit::img(frame))),
-        };
-        if self.tab == Tab::Home {
+        }
+    }
+
+    fn render_preview_backdrop(
+        &self,
+        frame: Arc<RenderImage>,
+        reveal_gen: u64,
+        c: Colors,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let media = Self::preview_media_layer(frame, c, window);
+        let layer = if self.tab == Tab::Home {
             let wall = self.look.layout() == HomeLayout::Wall;
-            return media
+            media
                 .when(wall, |d| {
                     d.child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
                 })
@@ -241,14 +263,14 @@ impl BigPictureView {
                 .child(bg_grad(180., (0.78, 0.), (0., 0.24), c))
                 .child(bg_grad(0., (0.95, 0.), (0., 0.44), c))
                 .child(bg_grad(90., (0.84, 0.), (0., 0.56), c))
-                .into_any_element();
-        }
-        media
-            .child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
-            .child(bg_grad(180., (0.55, 0.), (0., 0.22), c))
-            .child(bg_grad(180., (0., 0.3), (0.92, 1.), c))
-            .child(bg_grad(90., (0.85, 0.), (0., 0.6), c))
-            .into_any_element()
+        } else {
+            media
+                .child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
+                .child(bg_grad(180., (0.55, 0.), (0., 0.22), c))
+                .child(bg_grad(180., (0., 0.3), (0.92, 1.), c))
+                .child(bg_grad(90., (0.85, 0.), (0., 0.6), c))
+        };
+        fade_in_preview(layer, reveal_gen, cx)
     }
 
     pub(super) fn render_backdrop(
@@ -301,6 +323,17 @@ impl BigPictureView {
             let (bottom_start, bottom_end) = if subview { (0.30, 0.84) } else { (0.22, 0.96) };
             let page_game = self.page_game(cx);
             let target = page_game.as_deref().or(self.hero.as_deref());
+            let page_video = (!subview)
+                .then(|| {
+                    let g = page_game.as_ref()?;
+                    let id = g.id();
+                    let frame = self.preview_frame_for(&id, cx)?;
+                    self.backdrop_handles_frame(&frame).then(|| {
+                        let reveal_gen = self.preview_reveal_gen(&id, cx).unwrap_or(0);
+                        fade_in_preview(Self::preview_media_layer(frame, c, window), reveal_gen, cx)
+                    })
+                })
+                .flatten();
             return crisp_art_layer(
                 target,
                 hero_size_px(window),
@@ -311,16 +344,19 @@ impl BigPictureView {
                 cx,
             )
             .0
+            .when_some(page_video, |d, el| d.child(el))
             .child(bg_grad(90., (left_start, 0.), (left_end, 0.78), c))
             .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
             .into_any_element();
         }
-        if let Some(game) = self.tab_game()
-            && let Some(frame) = self.preview_frame_for(&game.id(), cx)
-            && self.backdrop_handles_frame(&frame)
-        {
-            return self.render_preview_backdrop(frame, c, window, cx);
-        }
+        let preview_overlay = self.tab_game().and_then(|game| {
+            let id = game.id();
+            let frame = self.preview_frame_for(&id, cx)?;
+            self.backdrop_handles_frame(&frame).then(|| {
+                let reveal_gen = self.preview_reveal_gen(&id, cx).unwrap_or(0);
+                self.render_preview_backdrop(frame, reveal_gen, c, window, cx)
+            })
+        });
         let animate = !reduce_motion(cx) && self.hero_gen > 0;
         let stack = |prev: Option<Div>, current: Div| {
             full_layer()
@@ -347,88 +383,27 @@ impl BigPictureView {
             } else {
                 stack(prev, cur)
             };
-            return layered
+            let still = layered
                 .when(irori_ui::theme::reduce_transparency(cx), |d| {
                     d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
                 })
                 .child(bg_grad(180., (0.78, 0.), (0., 0.24), c))
                 .child(bg_grad(0., (0.95, 0.), (0., 0.44), c))
-                .child(bg_grad(90., (0.84, 0.), (0., 0.56), c))
+                .child(bg_grad(90., (0.84, 0.), (0., 0.56), c));
+            return full_layer()
+                .child(still)
+                .when_some(preview_overlay, |d, el| d.child(el))
                 .into_any_element();
         }
         let prev = self.hero_prev.as_deref().map(|p| layer(Some(p), c, cx));
-        veiled(stack(prev, layer(self.hero.as_deref(), c, cx))).into_any_element()
+        let still = veiled(stack(prev, layer(self.hero.as_deref(), c, cx)));
+        full_layer()
+            .child(still)
+            .when_some(preview_overlay, |d, el| d.child(el))
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui_kit::Rgba;
-    use irori_ui::style::{TEXT_CONTRAST, contrast};
-
-    fn srgb([r, g, b]: [u8; 3]) -> Hsla {
-        Rgba {
-            r: r as f32 / 255.,
-            g: g as f32 / 255.,
-            b: b as f32 / 255.,
-            a: 1.,
-        }
-        .into()
-    }
-
-    /// The colour at the top of the screen: `tone` at `opacity` over `bg`,
-    /// then the veil.
-    fn top(tone: [u8; 3], bg: Hsla, opacity: f32) -> Hsla {
-        let mix = |a: f32, b: f32, w: f32| a * w + b * (1. - w);
-        let (t, b) = (srgb(tone).to_rgb(), bg.to_rgb());
-        let w = opacity * (1. - VEIL);
-        Rgba {
-            r: mix(t.r, b.r, w),
-            g: mix(t.g, b.g, w),
-            b: mix(t.b, b.b, w),
-            a: 1.,
-        }
-        .into()
-    }
-
-    #[test]
-    fn light_art_is_held_back_until_the_top_bar_reads() {
-        // A dark Big Picture theme over white art.
-        let (bg, inks) = (srgb([15; 3]), [srgb([250; 3]), srgb([161; 3])]);
-        let tones = Some([[220; 3], [255; 3]]);
-        let opacity = art_opacity(bg, &inks, tones);
-        assert!(opacity > 0. && opacity < ART_OPACITY, "{opacity}");
-        for ink in inks {
-            assert!(contrast(ink, top([255; 3], bg, opacity)) >= TEXT_CONTRAST);
-        }
-        // Shown at the full opacity, the clock wouldn't read.
-        assert!(contrast(inks[0], top([255; 3], bg, ART_OPACITY)) < TEXT_CONTRAST);
-    }
-
-    #[test]
-    fn dark_art_shows_fully_and_nothing_shows_more() {
-        let (bg, inks) = (srgb([15; 3]), [srgb([250; 3]), srgb([161; 3])]);
-        let dark = art_opacity(bg, &inks, Some([[0; 3], [60, 50, 70]]));
-        assert!((dark - ART_OPACITY).abs() < 1e-4, "{dark}");
-        for tones in [None, Some([[0; 3], [255; 3]]), Some([[128; 3], [200; 3]])] {
-            let o = art_opacity(bg, &inks, tones);
-            assert!((0. ..=ART_OPACITY + 1e-4).contains(&o), "{tones:?}: {o}");
-        }
-        // Art not measured yet is taken at its worst.
-        assert!(
-            art_opacity(bg, &inks, None)
-                <= art_opacity(bg, &inks, Some([[220; 3], [255; 3]])) + 1e-4
-        );
-    }
-
-    #[test]
-    fn a_light_theme_holds_dark_art_back() {
-        let (bg, inks) = (srgb([250; 3]), [srgb([20; 3]), srgb([100; 3])]);
-        let opacity = art_opacity(bg, &inks, Some([[0; 3], [30; 3]]));
-        assert!(opacity < ART_OPACITY);
-        for ink in inks {
-            assert!(contrast(ink, top([0; 3], bg, opacity)) >= TEXT_CONTRAST);
-        }
-    }
-}
+#[path = "backdrop_tests.rs"]
+mod tests;

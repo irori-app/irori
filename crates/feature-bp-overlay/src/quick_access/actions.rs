@@ -686,7 +686,7 @@ impl QuickAccessDrawer {
                                     .iter()
                                     .copied()
                                     .find(|d| *d >= a.preview_delay_ms)
-                                    .unwrap_or(1500);
+                                    .unwrap_or(500);
                                 a.preview_delay_ms =
                                     cycle_slice(&PREVIEW_DELAY_PRESETS_MS, cur, step);
                             }

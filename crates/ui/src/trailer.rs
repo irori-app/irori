@@ -39,7 +39,7 @@ use irori_services::media::{FfmpegStatus, Frame, Trailer, TrailerEvent, TrailerR
 
 use crate::components::{ArtImage, art_image};
 use crate::i18n::{t, t_args};
-use crate::state::{backend, run, run_infallible};
+use crate::state::{backend, drop_render_image, run};
 use crate::style::KeyboardFocusable as _;
 
 /// How long the stage may go undrawn before the trailer stops.
@@ -131,6 +131,8 @@ pub struct TrailerPlayer {
     seen: Rc<Cell<Option<Instant>>>,
     /// The stage's width in physical pixels.
     width: Rc<Cell<u32>>,
+    /// Window currently rendering this player, for immediate VRAM cleanup.
+    window_handle: Option<gpui_kit::AnyWindowHandle>,
     /// Stopped because the stage left the screen; plays on when it's back.
     suspended: bool,
     autoplayed: bool,
@@ -163,8 +165,9 @@ impl TrailerPlayer {
             .0
             .insert(id.clone(), me.clone());
         cx.on_release(move |this: &mut Self, cx| {
+            let win = this.window_handle;
             for image in this.frame.take().into_iter().chain(this.retired.take()) {
-                cx.drop_image(image, None);
+                drop_render_image(image, win, cx);
             }
             if this.stop.is_some() {
                 crate::ambient_media::resume_after_trailer(cx);
@@ -196,6 +199,7 @@ impl TrailerPlayer {
             frames: 0,
             seen: Rc::new(Cell::new(None)),
             width: Rc::new(Cell::new(DEFAULT_WIDTH)),
+            window_handle: None,
             suspended: false,
             autoplayed: false,
             focus: cx.focus_handle(),
@@ -203,6 +207,7 @@ impl TrailerPlayer {
             _subscriptions: subscriptions,
         };
         player.check_ffmpeg(false, cx);
+        player.prefetch_current_hls(cx);
         player
     }
 
@@ -220,6 +225,7 @@ impl TrailerPlayer {
         self.videos = videos;
         self.index = 0;
         self.reset(window, cx);
+        self.prefetch_current_hls(cx);
         cx.notify();
     }
 
@@ -230,19 +236,6 @@ impl TrailerPlayer {
     /// How many trailers it has.
     pub fn len(&self) -> usize {
         self.videos.len()
-    }
-
-    fn check_ffmpeg(&mut self, look_again: bool, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let task = run_infallible(cx, async move { b.ffmpeg_status(look_again).await });
-        cx.spawn(async move |this, cx| {
-            let status = task.await.unwrap_or_default();
-            let _ = this.update(cx, |this, cx| {
-                this.ffmpeg = Some(status);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn playing(&self) -> bool {
@@ -288,6 +281,7 @@ impl TrailerPlayer {
         self.halt();
         self.index = step(self.index, self.videos.len(), delta);
         self.reset(window, cx);
+        self.prefetch_current_hls(cx);
         if was_playing {
             self.start(cx);
         }
@@ -341,7 +335,7 @@ impl TrailerPlayer {
             volume,
             ..Default::default()
         };
-        let task = run(cx, async move { b.play_trailer(request).await });
+        let task = run(cx, async move { b.play_trailer(request).await }).abort_on_drop();
         self.pump = Some(cx.spawn(async move |this, cx| {
             let Trailer { mut events, stop } = match task.await {
                 Ok(trailer) => trailer,
@@ -427,8 +421,9 @@ impl TrailerPlayer {
         };
         // GPUI's images are BGRA, which is what ffmpeg was asked for.
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+        let win = self.window_handle;
         if let Some(old) = self.retired.take() {
-            cx.drop_image(old, None);
+            drop_render_image(old, win, cx);
         }
         self.retired = self.frame.replace(image);
         cx.notify();
@@ -846,7 +841,8 @@ impl TrailerPlayer {
 }
 
 impl Render for TrailerPlayer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window_handle = Some(window.window_handle());
         if self.videos.is_empty() {
             return div().into_any_element();
         }

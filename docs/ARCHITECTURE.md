@@ -36,6 +36,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/reshade` | `irori-reshade` | Bounded PE header/API detection and journaled ReShade, RenoDX, and OptiScaler installation and removal |
 | `crates/app-update` | `irori-app-update` | Release update checker, Linux terminal package-manager handoff (`app_update/terminal.rs`), and staged `irori --apply-update` self-updater (`self_update.rs`) |
 | `crates/ludusavi` | `irori-ludusavi` | Ludusavi `--api` CLI runner, one-click installer, prefix path redirection, restore planner, and undo snapshots |
+| `crates/media-hls` | `irori-media-hls` | `#![forbid(unsafe_code)]` low-latency HLS playlist resolver/slicer, session-authenticated `127.0.0.1` loopback proxy with 48 MB RAM LRU cache, and 64 MB disk lead cache |
 | `crates/sunshine` | `irori-sunshine` | Sunshine/Apollo host discovery, TOFU-pinned TLS client, cover formatter, and `irori-id` app sync planner |
 | `crates/web-downloads` | `irori-web-downloads` | Direct HTTP/HTTPS range prober, `.torrent`/magnet metadata parser, and loopback `aria2c` WebSocket JSON-RPC controller |
 | `crates/file-achievements` | `irori-file-achievements` | Local Steam-emulator achievement file discovery, watcher, and public Steam schema merger |
@@ -152,6 +153,7 @@ flowchart TD
         Reshade["irori-reshade (crates/reshade)"]
         AppUpdate["irori-app-update (crates/app-update)"]
         Ludusavi["irori-ludusavi (crates/ludusavi)"]
+        MediaHls["irori-media-hls (crates/media-hls)"]
         Sunshine["irori-sunshine (crates/sunshine)"]
         WebDownloads["irori-web-downloads (crates/web-downloads)"]
         FileAchievements["irori-file-achievements (crates/file-achievements)"]

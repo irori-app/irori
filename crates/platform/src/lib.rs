@@ -18,6 +18,7 @@ pub mod gpu_preference;
 pub mod inhibit;
 pub mod network;
 pub mod now_playing;
+pub mod pipe;
 pub mod power;
 pub mod prefix_diff;
 pub mod process_util;

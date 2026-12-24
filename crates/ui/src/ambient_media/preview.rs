@@ -12,10 +12,13 @@ use irori_services::media::{
     TrailerRequest, TrailerStop,
 };
 
-use crate::state::{backend, run};
+use crate::state::{backend, drop_render_image, run};
 use crate::style::reduce_motion;
 
-use super::{AmbientMediaController, FADE_IN_MS, PREWARM_LEAD_MS, Surface};
+use super::{
+    AmbientMediaController, FADE_IN_MS, FFMPEG_PREWARM_LEAD_MS, IDLE_PREVIEW_STOP,
+    REMOTE_WARM_SETTLE_MS, STORE_TRAILER_SKIP, Surface,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewTarget {
@@ -25,7 +28,7 @@ pub struct PreviewTarget {
     pub audio_path: Option<PathBuf>,
     /// Direct HTTPS store trailer URL (never YouTube), used only when opt-in is on.
     pub remote_url: Option<String>,
-    /// Target decode width in physical pixels (clamped up to 1280).
+    /// Target decode width in physical pixels (clamped up to 1920).
     pub width: u32,
 }
 
@@ -46,6 +49,7 @@ impl Drop for PreviewStop {
 pub(super) struct ActivePreview {
     pub(super) id: GameId,
     pub(super) target: PreviewTarget,
+    pub(super) is_remote: bool,
     pub(super) frame: Option<Arc<RenderImage>>,
     pub(super) retired: Option<Arc<RenderImage>>,
     pub(super) has_audio: bool,
@@ -100,54 +104,122 @@ pub(crate) async fn play_local_trailer(
 }
 
 impl AmbientMediaController {
+    /// Record the Big Screen window handle so retired 1080p preview frames are
+    /// released immediately from that window's GPU atlas.
+    pub fn set_preview_window(&mut self, handle: gpui_kit::AnyWindowHandle) {
+        self.preview_window = Some(handle);
+    }
+
     pub fn arm_game_preview(&mut self, target: PreviewTarget, cx: &mut Context<Self>) {
         if self.active_surface != Some(Surface::BigPicture) {
             return;
         }
+        let now = Instant::now();
+        let focused_at = match &self.focused_game_since {
+            Some((id, at)) if *id == target.id => *at,
+            _ => {
+                self.focused_game_since = Some((target.id.clone(), now));
+                now
+            }
+        };
         if self.preview_target.as_ref() == Some(&target) {
             return;
         }
-        self.disarm_game_preview(cx);
         let prefs = Self::prefs(cx);
         let want_video = prefs.game_previews
             && !reduce_motion(cx)
             && (target.video_path.is_some()
                 || (prefs.store_trailer_fallback && target.remote_url.is_some()));
         let want_audio = prefs.theme_music && prefs.preview_sound && target.audio_path.is_some();
+        self.disarm_game_preview_inner(false, cx);
         if !want_video && !want_audio {
             return;
         }
         self.preview_target = Some(target.clone());
         let delay = prefs.preview_delay();
+        let reveal_at = focused_at + delay;
         let is_remote = target.video_path.is_none() && target.remote_url.is_some();
-        let lead = if is_remote && delay.as_millis() as u64 > PREWARM_LEAD_MS {
-            Duration::from_millis(PREWARM_LEAD_MS)
-        } else {
-            Duration::ZERO
-        };
-        let wait = delay.saturating_sub(lead);
-        self.preview_dwell = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wait).await;
-            this.update(cx, |this, cx| {
-                this.start_preview(target, lead, cx);
-            })
-            .ok();
-            if !lead.is_zero() {
-                cx.background_executor().timer(lead).await;
-                this.update(cx, |this, cx| {
-                    if let Some(p) = &mut this.preview {
-                        p.reveal_at = None;
+        if is_remote {
+            let settle = Duration::from_millis(REMOTE_WARM_SETTLE_MS).min(delay);
+            let settle_at = focused_at + settle;
+            let warm_url = target.remote_url.clone();
+            let warm_width = target.width;
+            let use_bgm_theme = self.surface_allows_music(&prefs)
+                && prefs.theme_music
+                && prefs.preview_sound
+                && target.audio_path.is_some();
+            let warm_audio = !use_bgm_theme && prefs.preview_sound && !self.audio_suppressed();
+            self.preview_dwell = Some(cx.spawn(async move |this, cx| {
+                let to_settle = settle_at.saturating_duration_since(Instant::now());
+                if !to_settle.is_zero() {
+                    cx.background_executor().timer(to_settle).await;
+                }
+                if let Some(url) = warm_url {
+                    let warm_task = cx
+                        .update(|cx| {
+                            run(cx, async move {
+                                irori_services::media::hls::warm_preview(
+                                    &url,
+                                    warm_width,
+                                    STORE_TRAILER_SKIP,
+                                    warm_audio,
+                                )
+                                .await;
+                                Ok(())
+                            })
+                        })
+                        .abort_on_drop();
+                    if let Err(err) = warm_task.await {
+                        tracing::debug!("remote preview warmup failed: {err:#}");
                     }
-                    cx.notify();
+                }
+                let lead_window = Duration::from_millis(FFMPEG_PREWARM_LEAD_MS).min(delay);
+                let spawn_at = reveal_at.checked_sub(lead_window).unwrap_or(reveal_at);
+                let to_spawn = spawn_at.saturating_duration_since(Instant::now());
+                if !to_spawn.is_zero() {
+                    cx.background_executor().timer(to_spawn).await;
+                }
+                let remaining = reveal_at.saturating_duration_since(Instant::now());
+                this.update(cx, |this, cx| {
+                    this.start_preview(target, remaining, cx);
                 })
                 .ok();
+                if !remaining.is_zero() {
+                    cx.background_executor().timer(remaining).await;
+                    this.update(cx, |this, cx| {
+                        if let Some(p) = &mut this.preview {
+                            p.reveal_at = None;
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            }));
+            return;
+        }
+        let wait = reveal_at.saturating_duration_since(Instant::now());
+        self.preview_dwell = Some(cx.spawn(async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
             }
+            this.update(cx, |this, cx| {
+                this.start_preview(target, Duration::ZERO, cx);
+            })
+            .ok();
         }));
     }
 
     pub fn disarm_game_preview(&mut self, cx: &mut Context<Self>) {
+        self.disarm_game_preview_inner(true, cx);
+    }
+
+    fn disarm_game_preview_inner(&mut self, clear_focus_clock: bool, cx: &mut Context<Self>) {
         self.preview_target = None;
+        if clear_focus_clock {
+            self.focused_game_since = None;
+        }
         self.preview_dwell = None;
+        self.preview_idle_timer = None;
         self.preview_gen += 1;
         let had_theme = self.preview_theme_audio.take().is_some();
         let had_audio = self.preview.as_ref().is_some_and(|p| p.has_audio);
@@ -171,10 +243,40 @@ impl AmbientMediaController {
         p.frame.clone()
     }
 
+    /// Monotonic generation of the currently visible preview for `id`, used to
+    /// key a one-shot fade-in animation over the static hero artwork.
+    pub fn preview_reveal_gen(&self, id: &GameId, cx: &App) -> Option<u64> {
+        if reduce_motion(cx) {
+            return None;
+        }
+        let p = self.preview.as_ref()?;
+        if &p.id != id || p.frame.is_none() || p.reveal_at.is_some_and(|at| Instant::now() < at) {
+            return None;
+        }
+        Some(p.generation)
+    }
+
+    /// Reset the 3-minute idle auto-stop timer while a preview is running.
+    pub(super) fn note_preview_activity(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = &self.preview {
+            let generation = p.generation;
+            self.arm_preview_idle_timer(generation, cx);
+        }
+    }
+
+    fn arm_preview_idle_timer(&mut self, generation: u64, cx: &mut Context<Self>) {
+        self.preview_idle_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(IDLE_PREVIEW_STOP).await;
+            this.update(cx, |this, cx| this.clear_preview_gen(generation, cx))
+                .ok();
+        }));
+    }
+
     pub(super) fn drop_preview_images(&mut self, cx: &mut App) {
+        let win = self.preview_window;
         if let Some(p) = &mut self.preview {
             for img in p.frame.take().into_iter().chain(p.retired.take()) {
-                cx.drop_image(img, None);
+                drop_render_image(img, win, cx);
             }
         }
     }
@@ -250,6 +352,7 @@ impl AmbientMediaController {
             return;
         }
 
+        let is_remote = video_path.is_none() && remote_url.is_some();
         self.preview_gen += 1;
         let generation = self.preview_gen;
         let reveal_at = (!prewarm.is_zero()).then(|| Instant::now() + prewarm);
@@ -257,6 +360,7 @@ impl AmbientMediaController {
         self.preview = Some(ActivePreview {
             id: target.id.clone(),
             target: target.clone(),
+            is_remote,
             frame: None,
             retired: None,
             has_audio: will_play_audio,
@@ -266,6 +370,7 @@ impl AmbientMediaController {
             _pump: None,
             generation,
         });
+        self.arm_preview_idle_timer(generation, cx);
 
         let b = backend(cx);
         if let Some(url) = remote_url {
@@ -273,12 +378,12 @@ impl AmbientMediaController {
                 url,
                 audio_url: None,
                 width: target.width,
-                start: Duration::ZERO,
+                start: STORE_TRAILER_SKIP,
                 volume: vol,
                 fade_in_ms: FADE_IN_MS,
                 prewarm_silence_ms: prewarm.as_millis() as u32,
             };
-            let task = run(cx, async move { b.play_trailer(req).await });
+            let task = run(cx, async move { b.play_trailer(req).await }).abort_on_drop();
             let pump = cx.spawn(async move |this, cx| {
                 let Ok(Trailer { mut events, stop }) = task.await else {
                     this.update(cx, |this, cx| this.clear_preview_gen(generation, cx))
@@ -330,7 +435,7 @@ impl AmbientMediaController {
             fade_in_ms: FADE_IN_MS,
             prewarm_silence_ms: prewarm.as_millis() as u32,
         };
-        let task = run(cx, async move { b.play_local_media(req).await });
+        let task = run(cx, async move { b.play_local_media(req).await }).abort_on_drop();
         let pump = cx.spawn(async move |this, cx| {
             let Ok(LocalMedia {
                 mut events,
@@ -396,10 +501,12 @@ impl AmbientMediaController {
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
         let old = p.retired.take();
         p.retired = p.frame.replace(image);
+        let should_notify = p.reveal_at.is_none_or(|at| Instant::now() >= at);
+        let win = self.preview_window;
         if let Some(old) = old {
-            cx.drop_image(old, None);
+            drop_render_image(old, win, cx);
         }
-        if p.reveal_at.is_none_or(|at| Instant::now() >= at) {
+        if should_notify {
             cx.notify();
         }
         true
@@ -412,6 +519,7 @@ impl AmbientMediaController {
             .is_some_and(|p| p.generation == generation)
         {
             let had_audio = self.preview.as_ref().is_some_and(|p| p.has_audio);
+            self.preview_idle_timer = None;
             self.drop_preview_images(cx);
             self.preview = None;
             if had_audio {

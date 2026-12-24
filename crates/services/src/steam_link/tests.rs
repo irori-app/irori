@@ -233,3 +233,32 @@ fn steam_pages_fill_only_gaps() {
     let legacy: SteamPage = serde_json::from_str(r#"{"fetched":1,"description":"Old"}"#).unwrap();
     assert!(legacy.age_ratings.is_empty());
 }
+
+#[test]
+fn on_demand_title_match_handles_trademarks_and_caches_misses() {
+    crate::tests::isolate_paths();
+    let hits = vec![StoreHit {
+        id: 2_344_520,
+        name: "Diablo® IV".into(),
+        image: None,
+    }];
+    assert_eq!(title_candidates("Diablo IV", &hits), vec![2_344_520]);
+    assert_eq!(title_candidates("Diablo 4", &hits), vec![2_344_520]);
+
+    let svc = SteamLinkService::empty();
+    let now = 1_000_000;
+    assert!(!svc.has_fresh_title_lookup("sideload:wow", "World of Warcraft", now));
+    svc.note_title("sideload:wow", "World of Warcraft", None, now);
+    assert!(svc.has_fresh_title_lookup(
+        "sideload:wow",
+        "World of Warcraft",
+        now + TITLE_MISS_FRESH_FOR.as_secs() - 1
+    ));
+    assert!(!svc.has_fresh_title_lookup(
+        "sideload:wow",
+        "World of Warcraft",
+        now + TITLE_MISS_FRESH_FOR.as_secs() + 1
+    ));
+    // Renaming the title invalidates the cached miss immediately.
+    assert!(!svc.has_fresh_title_lookup("sideload:wow", "World of Warcraft Classic", now));
+}

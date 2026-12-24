@@ -19,15 +19,16 @@ use irori_services::media::{
 };
 
 use crate::art::LruImageCache;
-use crate::state::{backend, run, run_infallible};
+use crate::state::{backend, drop_render_image, run, run_infallible};
 
 /// Maximum logical width of a 16:9 inline news video card (34 rem × 19.125 rem).
 pub(super) const VIDEO_CARD_MAX_W_REM: f32 = 34.;
 pub(super) const VIDEO_CARD_H_REM: f32 = 19.125;
-/// Maximum logical width of the centered theater lightbox (matches ffmpeg's
-/// 960px ceiling closely so frames stay crisp without upscaling artifacts).
-const THEATER_MAX_W_REM: f32 = 62.;
-const THEATER_DECODE_WIDTH: u32 = 960;
+/// Maximum logical width of the centered theater lightbox (scales up to 1080p
+/// on 1080p/1440p/4K displays while keeping controls margin).
+const THEATER_MAX_W_REM: f32 = 80.;
+const THEATER_DECODE_MAX_WIDTH: u32 = 1920;
+const THEATER_DECODE_MIN_WIDTH: u32 = 960;
 const NEWS_VIDEO_THUMB_PX: u32 = 960;
 const DEFAULT_DECODE_WIDTH: u32 = 720;
 const DEFAULT_VOLUME: f32 = 0.7;
@@ -171,6 +172,7 @@ pub struct NewsVideoPlayer {
     frames: u64,
     seen: Rc<Cell<Option<Instant>>>,
     width: Rc<Cell<u32>>,
+    window_handle: Option<gpui_kit::AnyWindowHandle>,
     suspended: bool,
     theater: bool,
     theater_focus: FocusHandle,
@@ -213,6 +215,7 @@ impl NewsVideoPlayer {
             frames: 0,
             seen: Rc::new(Cell::new(None)),
             width: Rc::new(Cell::new(DEFAULT_DECODE_WIDTH)),
+            window_handle: None,
             suspended: false,
             theater: false,
             theater_focus: cx.focus_handle(),
@@ -262,11 +265,18 @@ impl NewsVideoPlayer {
         }
         self.theater = true;
         window.focus(&self.theater_focus, cx);
-        // Upgrade decode resolution from the smaller inline box to full crisp
-        // theater resolution while resuming at the current timestamp.
+        // Upgrade decode resolution from the smaller inline box to the theater
+        // lightbox's real physical width (up to 1080p) while resuming in place.
         let prev_width = self.width.get();
-        self.width.set(THEATER_DECODE_WIDTH);
-        if prev_width < THEATER_DECODE_WIDTH
+        let target_width =
+            (f32::from(crate::style::visible_size(window).width) * window.scale_factor() * 0.78)
+                .round()
+                .clamp(
+                    THEATER_DECODE_MIN_WIDTH as f32,
+                    THEATER_DECODE_MAX_WIDTH as f32,
+                ) as u32;
+        self.width.set(target_width);
+        if prev_width < target_width
             && matches!(self.state, PlayerState::Starting | PlayerState::Playing)
         {
             self.begin(cx);
@@ -331,8 +341,13 @@ impl NewsVideoPlayer {
 
     fn halt_and_clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
         self.halt();
+        let handle = self.window_handle;
         for image in self.frame.take().into_iter().chain(self.retired.take()) {
-            cx.drop_image(image, window.as_deref_mut());
+            if let Some(win) = window.as_deref_mut() {
+                cx.drop_image(image, Some(win));
+            } else {
+                drop_render_image(image, handle, cx);
+            }
         }
     }
 
@@ -396,6 +411,7 @@ impl NewsVideoPlayer {
             }
         });
 
+        let setup_task = setup_task.abort_on_drop();
         self.pump = Some(cx.spawn(async move |this, cx| {
             let Some((ff, outcome)) = setup_task.await else {
                 return;
@@ -492,8 +508,9 @@ impl NewsVideoPlayer {
             return;
         };
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+        let win = self.window_handle;
         if let Some(old) = self.retired.take() {
-            cx.drop_image(old, None);
+            drop_render_image(old, win, cx);
         }
         self.retired = self.frame.replace(image);
         cx.notify();

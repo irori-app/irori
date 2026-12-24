@@ -2,12 +2,43 @@
 
 use std::time::Duration;
 
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 
 use super::{ActiveStop, TrailerPlayer};
-use crate::state::{backend, run};
+use crate::state::{backend, run, run_infallible};
 
 impl TrailerPlayer {
+    /// Lightweight prefetch of the active trailer's HLS `.m3u8` playlists
+    /// (~20 KB text, zero video bytes) so clicking Play skips playlist RTT.
+    pub(super) fn prefetch_current_hls(&self, cx: &App) {
+        let Some(url) = self.videos.get(self.index).map(|v| v.url.clone()) else {
+            return;
+        };
+        let b = backend(cx);
+        if b.working_offline() || !irori_services::media::hls::is_hls_url(&url) {
+            return;
+        }
+        let width = self.width.get().max(1920);
+        run_infallible(cx, async move {
+            irori_services::media::hls::prefetch_playlists(&url, width).await;
+        })
+        .detach();
+    }
+
+    pub(super) fn check_ffmpeg(&mut self, look_again: bool, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        let task = run_infallible(cx, async move { b.ffmpeg_status(look_again).await });
+        cx.spawn(async move |this, cx| {
+            let status = task.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.ffmpeg = Some(status);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn start_local(
         &mut self,
         url: String,
@@ -21,7 +52,8 @@ impl TrailerPlayer {
         let task = run(
             cx,
             crate::ambient_media::play_local_trailer(b, url, width, start, volume),
-        );
+        )
+        .abort_on_drop();
         self.pump = Some(cx.spawn(async move |this, cx| {
             let Ok((stop, mut rx)) = task.await else {
                 this.update(cx, |t, cx| {
