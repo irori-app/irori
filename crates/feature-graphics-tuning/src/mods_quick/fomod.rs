@@ -7,11 +7,24 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Window};
 use irori_services_mods::FomodPrompt;
-use irori_ui::components::fomod::{FomodCallbacks, FomodLabels, open_fomod_dialog_any};
+use irori_ui::hooks::{
+    FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodLabels, open_fomod_dialog_any,
+};
 use irori_ui::i18n::{t, t_args};
 
 /// Open the multi-step FOMOD installer wizard in a centered dialog.
 pub(super) fn open_fomod_dialog(prompt: FomodPrompt, window: &mut Window, cx: &mut App) {
+    open_fomod_dialog_with_hooks(prompt, None, None, window, cx);
+}
+
+/// Open the multi-step FOMOD installer wizard with optional batch hooks.
+pub(super) fn open_fomod_dialog_with_hooks(
+    prompt: FomodPrompt,
+    after_installed: Option<FomodDoneFn>,
+    on_closed: Option<FomodClosedFn>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let labels = FomodLabels {
         back: t("settings.mods_quick.fomod_back"),
         next: t("settings.mods_quick.fomod_next"),
@@ -33,18 +46,23 @@ pub(super) fn open_fomod_dialog(prompt: FomodPrompt, window: &mut Window, cx: &m
         }),
     };
     let callbacks = FomodCallbacks {
-        on_installed: Rc::new(|name, window, cx| {
-            window.push_notification(
-                Notification::success(t_args(
-                    "settings.mods_quick.installed",
-                    &[("name", name.as_str())],
-                )),
-                cx,
-            );
+        on_installed: Rc::new(move |name, window, cx| {
+            if let Some(hook) = &after_installed {
+                hook(name, window, cx);
+            } else {
+                window.push_notification(
+                    Notification::success(t_args(
+                        "settings.mods_quick.installed",
+                        &[("name", name.as_str())],
+                    )),
+                    cx,
+                );
+            }
         }),
         on_error: Rc::new(|err, window, cx| {
             window.push_notification(Notification::error(format!("{err:#}")), cx);
         }),
+        on_closed,
     };
     open_fomod_dialog_any("mq-fomod", Box::new(prompt), labels, callbacks, window, cx);
 }

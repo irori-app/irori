@@ -438,3 +438,276 @@ fn pass2_mod_store_filters_cards_nexus_connect_and_dep_remove_modal(cx: &mut Tes
     press_escape(&mut vcx);
     assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
 }
+
+fn assert_within_viewport(
+    vcx: &mut VisualTestContext,
+    selector: &'static str,
+    max_w: f32,
+    max_h: f32,
+) {
+    let bounds = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} must be rendered"));
+    assert!(
+        bounds.size.width > px(0.) && bounds.size.height > px(0.),
+        "{selector} has empty bounds: {bounds:?}"
+    );
+    assert!(
+        bounds.right() <= px(max_w + 2.0),
+        "{selector} overflows right edge ({max_w}): {bounds:?}"
+    );
+    assert!(
+        bounds.bottom() <= px(max_h + 2.0),
+        "{selector} overflows bottom edge ({max_h}): {bounds:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn pass2_mod_store_bulk_selection_dock_confirm_modal_and_viewport_bounds(cx: &mut TestAppContext) {
+    setup(cx);
+    let _settings_guard = write_settings_lock();
+
+    let installed_game = Arc::new(GameInfo {
+        app_name: "3241660".into(),
+        title: "R.E.P.O.".into(),
+        runner: Some(Runner::Steam),
+        is_installed: true,
+        ..GameInfo::default()
+    });
+    let mk_ts = |id: &str, name: &str, installed: bool, has_update: bool| ModStoreCard {
+        id: id.into(),
+        name: name.into(),
+        author: "Author".into(),
+        summary: "Test mod".into(),
+        version: Some("2.0.0".into()),
+        downloads: 1000,
+        likes: 50,
+        icon_url: None,
+        page_url: None,
+        updated_at: None,
+        categories: vec!["UI".into()],
+        dependencies: Vec::new(),
+        provider: StoreModProviderKind::Thunderstore,
+        action: ModStoreAction::DirectThunderstore {
+            community: "repo".into(),
+            namespace: "Author".into(),
+            name: name.into(),
+            version: "2.0.0".into(),
+            dep_count: 0,
+        },
+        installed_mod_id: installed.then(|| id.into()),
+        installed_version: installed.then(|| "1.0.0".into()),
+        has_update,
+    };
+    let card_new = mk_ts("ts:new", "NewMod", false, false);
+    let card_upd = mk_ts("ts:upd", "UpdateMod", true, true);
+    let card_done = mk_ts("ts:done", "DoneMod", true, false);
+    let card_nx_free = ModStoreCard {
+        id: "nexus:skyrim:1".into(),
+        name: "SkyUI".into(),
+        author: "schlangster".into(),
+        summary: "Free Nexus mod".into(),
+        version: Some("5.2".into()),
+        downloads: 5000,
+        likes: 100,
+        icon_url: None,
+        page_url: None,
+        updated_at: None,
+        categories: Vec::new(),
+        dependencies: Vec::new(),
+        provider: StoreModProviderKind::Nexus,
+        action: ModStoreAction::NexusBrowser {
+            domain: "skyrimspecialedition".into(),
+            mod_id: 1,
+            files_url: "https://www.nexusmods.com/skyrimspecialedition/mods/1?tab=files".into(),
+        },
+        installed_mod_id: None,
+        installed_version: None,
+        has_update: false,
+    };
+
+    let (mut vcx, section) = open_root_window(cx, 1280., 800., |window, cx| {
+        ModStoreSection::new(None, window, cx)
+    });
+    vcx.update(|_, cx| {
+        section.update(cx, |s, cx| {
+            s.seed_catalog_for_test(
+                Arc::clone(&installed_game),
+                ModStoreSearchPage {
+                    cards: vec![
+                        card_new.clone(),
+                        card_upd.clone(),
+                        card_done.clone(),
+                        card_nx_free.clone(),
+                    ],
+                    total: 4,
+                    has_more: true,
+                    thunderstore_community: Some("repo".into()),
+                    gamebanana_game_id: None,
+                    nexus_domain: None,
+                    workshop_next_cursor: None,
+                    warnings: Vec::new(),
+                },
+                cx,
+            );
+        });
+    });
+    draw(&mut vcx);
+
+    assert!(vcx.update(|_, cx| section.read(cx).can_bulk_select_for_test(cx)));
+
+    vcx.update(|window, cx| {
+        section.update(cx, |s, cx| {
+            s.toggle_bulk_select_for_test(cx);
+            s.click_catalog_card_for_test(0, gpui_kit::Modifiers::default(), window, cx);
+            s.click_catalog_card_for_test(1, gpui_kit::Modifiers::default(), window, cx);
+            s.click_catalog_card_for_test(2, gpui_kit::Modifiers::default(), window, cx);
+            s.click_catalog_card_for_test(3, gpui_kit::Modifiers::default(), window, cx);
+        });
+    });
+    draw(&mut vcx);
+
+    vcx.update(|_, cx| {
+        let s = section.read(cx);
+        assert!(s.bulk_selection_active_for_test());
+        assert_eq!(s.bulk_selected_count_for_test(), 2);
+        assert!(!s.has_detail_page_for_test());
+    });
+
+    for (vw, vh) in [(960., 600.), (1280., 800.), (2560., 1080.)] {
+        vcx.simulate_resize(size(px(vw), px(vh)));
+        draw(&mut vcx);
+        assert_within_viewport(&mut vcx, "mod-store-bulk-dock", vw, vh);
+    }
+
+    vcx.update(|_, cx| {
+        section.update(cx, |s, cx| s.set_installed_subview_for_test(true, cx));
+    });
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("mod-store-bulk-dock").is_none());
+    vcx.update(|_, cx| {
+        section.update(cx, |s, cx| s.set_installed_subview_for_test(false, cx));
+    });
+    draw(&mut vcx);
+    assert_eq!(
+        vcx.update(|_, cx| section.read(cx).bulk_selected_count_for_test()),
+        2
+    );
+
+    vcx.update(|window, cx| {
+        section.update(cx, |s, cx| s.request_bulk_install_for_test(window, cx));
+    });
+    draw(&mut vcx);
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    press_escape(&mut vcx);
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+
+    let uninstalled = Arc::new(GameInfo {
+        app_name: "999999".into(),
+        title: "Uninstalled Game".into(),
+        runner: Some(Runner::Steam),
+        is_installed: false,
+        ..GameInfo::default()
+    });
+    vcx.update(|window, cx| {
+        section.update(cx, |s, cx| {
+            s.seed_catalog_for_test(
+                Arc::clone(&uninstalled),
+                ModStoreSearchPage {
+                    cards: vec![card_new],
+                    total: 1,
+                    has_more: false,
+                    ..ModStoreSearchPage::default()
+                },
+                cx,
+            );
+            assert!(!s.can_bulk_select_for_test(cx));
+            let mods = gpui_kit::Modifiers {
+                control: true,
+                ..Default::default()
+            };
+            s.click_catalog_card_for_test(0, mods, window, cx);
+            assert!(!s.bulk_selection_active_for_test());
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn pass2_mod_store_installed_bulk_remove_dock_and_confirm_modal(cx: &mut TestAppContext) {
+    setup(cx);
+    let _settings_guard = write_settings_lock();
+
+    let game = Arc::new(GameInfo {
+        app_name: "489830".into(),
+        title: "Skyrim Special Edition".into(),
+        runner: Some(Runner::Steam),
+        is_installed: true,
+        ..GameInfo::default()
+    });
+    let mk_mod = |id: &str, name: &str| StoreModEntry {
+        id: id.into(),
+        name: name.into(),
+        version: Some("1.0".into()),
+        author: Some("Author".into()),
+        summary: None,
+        source: StoreModSource::Archive {
+            file_name: format!("{id}.zip"),
+        },
+        enabled: true,
+        installed_at: String::new(),
+        size: 1024,
+        files: 4,
+        dependencies: Vec::new(),
+        addon: false,
+    };
+    let installed_mods = vec![
+        mk_mod("m1", "Alpha Mod"),
+        mk_mod("m2", "Beta Mod"),
+        mk_mod("m3", "Gamma Mod"),
+    ];
+
+    for (w, h) in [(960., 600.), (1280., 800.), (2560., 1080.)] {
+        let (mut vcx, sec) = open_root_window(cx, w, h, |window, cx| {
+            crate::mod_store::ModStoreSection::new(None, window, cx)
+        });
+        vcx.update(|_, cx| {
+            sec.update(cx, |s, cx| {
+                let mut view = ModsView::default();
+                view.list.mods = installed_mods.clone();
+                s.seed_installed_for_test(game.clone(), view, cx);
+            });
+        });
+        draw(&mut vcx);
+        assert_within_viewport(&mut vcx, "mod-installed-select-toggle", w, h);
+
+        vcx.update(|_, cx| {
+            sec.update(cx, |s, cx| {
+                s.toggle_installed_select_for_test(cx);
+                s.select_installed_row_for_test("m1", false, cx);
+                s.select_installed_row_for_test("m3", true, cx);
+            });
+        });
+        draw(&mut vcx);
+        assert_eq!(
+            vcx.update(|_, cx| sec.read(cx).installed_selected_count_for_test()),
+            3
+        );
+        assert_within_viewport(&mut vcx, "mod-installed-bulk-dock", w, h);
+        assert_within_viewport(&mut vcx, "mod-inst-bulk-enable", w, h);
+        assert_within_viewport(&mut vcx, "mod-inst-bulk-disable", w, h);
+        assert_within_viewport(&mut vcx, "mod-inst-bulk-remove", w, h);
+
+        vcx.update(|window, cx| {
+            sec.update(cx, |s, cx| {
+                s.open_bulk_remove_modal_for_test(vec!["Dependent Patch".into()], window, cx);
+            });
+        });
+        draw(&mut vcx);
+        assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+        assert_within_viewport(&mut vcx, "mod-bulk-rm-cancel", w, h);
+        assert_within_viewport(&mut vcx, "mod-bulk-rm-ok", w, h);
+
+        vcx.update(|window, cx| window.close_dialog(cx));
+        draw(&mut vcx);
+    }
+}

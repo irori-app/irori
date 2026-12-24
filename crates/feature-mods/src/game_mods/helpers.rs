@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, PathPromptOptions, SharedString, Task, Window};
+use gpui_kit::{App, SharedString, Task, Window};
 use irori_ui::i18n::{t, t_args};
 pub(super) use irori_ui::toast::{notify_error, notify_success};
 
@@ -82,28 +82,4 @@ pub(super) fn open_path(path: PathBuf, window: &mut Window, cx: &mut App) {
         ));
         notify_error(t("game.ops.open_failed"), &e, window, cx);
     }
-}
-
-pub(super) fn pick_path(
-    window: &mut Window,
-    cx: &mut App,
-    directories: bool,
-    prompt: SharedString,
-) -> Task<Option<PathBuf>> {
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: !directories,
-        directories,
-        multiple: false,
-        prompt: Some(prompt),
-    });
-    window.spawn(cx, async move |cx| match rx.await {
-        Ok(Ok(Some(mut paths))) => paths.pop(),
-        Ok(Ok(None)) | Err(_) => None,
-        Ok(Err(e)) => {
-            drop(cx.update(|window, cx| {
-                notify_error(t("game.ops.file_chooser_failed"), &e, window, cx)
-            }));
-            None
-        }
-    })
 }

@@ -2,6 +2,8 @@
 //! from, which files they fight over, and installing more from a file,
 //! Thunderstore or Nexus Mods. The work happens in `irori_services_mods::mods`.
 
+mod batch;
+mod bulk_actions;
 mod details;
 mod fomod;
 mod helpers;
@@ -25,13 +27,14 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement, Pixels, Render, SharedString, Size, Styled, Subscription, Task,
-    Window, div, px, size,
+    IntoElement, ParentElement, PathPromptOptions, Pixels, Render, SharedString, Size, Styled,
+    Subscription, Task, Window, div, px, size,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_mods::DeployMethod;
 use irori_mods::thunderstore::Community;
 use irori_services::Backend;
+use irori_services_mods::mod_batch::{ArchiveBatch, InstalledSelection};
 use irori_services_mods::{InstallOutcome, ModProgress, ModsServiceExt as _, ModsView};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
@@ -40,7 +43,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 
 use helpers::Load;
-use helpers::{notify_error, notify_success, pick_path};
+use helpers::{notify_error, notify_success};
 
 pub use link::{open_nxm_dialog, open_thunderstore_link_dialog};
 
@@ -57,7 +60,9 @@ pub struct ModsPanel {
     view: Load<Arc<ModsView>>,
     /// The mod whose details show under the list.
     selected: Option<String>,
+    bulk_selection: InstalledSelection,
     busy: Option<Busy>,
+    archive_batch: Option<ArchiveBatch>,
     /// LOOT is sorting the plugins.
     sorting: bool,
     community: Load<Option<Community>>,
@@ -99,7 +104,9 @@ impl ModsPanel {
             id,
             view: Load::Idle,
             selected: None,
+            bulk_selection: InstalledSelection::default(),
             busy: None,
+            archive_batch: None,
             sorting: false,
             community: Load::Idle,
             tab: workshop::ModsTab::Installed,
@@ -132,6 +139,7 @@ impl ModsPanel {
                     this.selected = None;
                 }
                 this.view = Load::Ready(Arc::new(view));
+                this.prune_bulk_selection();
             }
             Err(e) => this.view = Load::Failed(format!("{e:#}").into()),
         });
@@ -361,14 +369,24 @@ impl ModsPanel {
     }
 
     pub(super) fn is_busy(&self) -> bool {
-        self.busy.is_some()
+        self.busy.is_some() || self.archive_batch.is_some()
     }
 
     fn add_from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pick = pick_path(window, cx, false, t("game.mods.pick_archive"));
+        if self.is_busy() || self.running(cx) {
+            return;
+        }
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t("game.mods.pick_archive")),
+        });
         cx.spawn_in(window, async move |this, cx| {
-            if let Some(path) = pick.await
-                && let Err(err) = this.update_in(cx, |this, w, cx| this.install_file(path, w, cx))
+            if let Ok(Ok(Some(paths))) = pick.await
+                && !paths.is_empty()
+                && let Err(err) =
+                    this.update_in(cx, |this, w, cx| this.install_archives(paths, w, cx))
             {
                 tracing::debug!(?err, "mods panel dropped before file picker completed");
             }

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::{App, WeakEntity, Window};
 use irori_services_mods::FomodPrompt;
-use irori_ui::components::fomod::{FomodCallbacks, FomodLabels};
+use irori_ui::hooks::{FomodCallbacks, FomodLabels};
 use irori_ui::i18n::{t, t_args};
 
 use crate::common::notify_success;
@@ -40,21 +40,39 @@ pub(super) fn open_fomod_dialog(
             )
         }),
     };
+    let section_closed = section.clone();
     let callbacks = FomodCallbacks {
         on_installed: Rc::new(move |name, window, cx| {
-            notify_success(
-                t_args("manage.mod_store.installed_one", &[("name", name.as_str())]),
-                window,
-                cx,
-            );
-            let _ = section.update(cx, |s, cx| {
+            let mut in_bulk = false;
+            if let Err(e) = section.update(cx, |s, cx| {
                 s.waiting_nxm = None;
-                s.load_installed(window, cx);
-                s.load_configs(window, cx);
+                if s.bulk.is_some() {
+                    in_bulk = true;
+                    s.bulk_fomod_installed();
+                } else {
+                    s.load_installed(window, cx);
+                    s.load_configs(window, cx);
+                }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!("mod store closed before FOMOD install callback: {e:#}");
+            }
+            if !in_bulk {
+                notify_success(
+                    t_args("manage.mod_store.installed_one", &[("name", name.as_str())]),
+                    window,
+                    cx,
+                );
+            }
         }),
         on_error: Rc::new(|err, window, cx| ui::push_error_toast(&err, window, cx)),
+        on_closed: Some(Rc::new(move |window, cx| {
+            if let Err(e) = section_closed.update(cx, |s, cx| {
+                s.bulk_fomod_closed(window, cx);
+            }) {
+                tracing::debug!("mod store closed before FOMOD close callback: {e:#}");
+            }
+        })),
     };
     crate::fomod_dialog::open_fomod_dialog("ms-fomod", prompt, labels, callbacks, window, cx);
 }

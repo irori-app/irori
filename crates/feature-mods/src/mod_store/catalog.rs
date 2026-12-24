@@ -1,6 +1,9 @@
 //! Catalog toolbar, category chips, skeleton grid, and virtualized Grid/List
 //! views for `Stores > Mods`.
 
+mod bulk_bar;
+mod bulk_runner;
+
 use irori_services_mods::ModsServiceExt as _;
 mod card;
 pub(super) use card::is_loader_card;
@@ -191,7 +194,8 @@ impl ModStoreSection {
         let Some(id) = self.selected_game.clone() else {
             return;
         };
-        if self.is_selected_running(cx) || self.downloading_card_id.is_some() {
+        if self.is_selected_running(cx) || self.downloading_card_id.is_some() || self.bulk.is_some()
+        {
             return;
         }
         self.downloading_card_id = Some(card.id.clone());
@@ -246,6 +250,7 @@ impl ModStoreSection {
             None => page.cards.clone(),
         };
         self.cached_filtered_cards = std::rc::Rc::new(filtered);
+        self.selection.keep_shown(&self.cached_filtered_cards);
     }
 
     fn catalog_categories(cards: &[ModStoreCard]) -> Vec<String> {
@@ -427,6 +432,7 @@ impl ModStoreSection {
                     .items_center()
                     .gap_2()
                     .child(self.render_sort_dropdown(cx))
+                    .children(self.render_bulk_select_btn(window, cx))
                     .child(view_toggle),
             );
 
@@ -664,31 +670,33 @@ impl ModStoreSection {
                 }
 
                 if page.has_more && self.selected_category.is_none() {
-                    let next_page = self.page + 1;
-                    col = col.child(
-                        h_flex()
-                            .w_full()
-                            .flex_shrink_0()
-                            .justify_center()
-                            .pt_1()
-                            .child(CapsuleBtn {
-                                loading: self.loading_more,
-                                disabled: self.loading_more,
-                                ..cap_btn(
-                                    "mod-store-load-more",
-                                    CapsuleBtnVariant::Outline,
-                                    Some(IconName::ChevronDown),
-                                    t("manage.mod_store.load_more"),
-                                    cx.listener(move |this, _, w, cx| {
-                                        this.load_catalog(next_page, true, w, cx);
-                                    }),
-                                )
-                            }),
-                    );
+                    col = col.child(self.render_load_more_row(self.page + 1, cx));
                 }
             }
         }
 
-        col.into_any_element()
+        col.children(self.render_bulk_dock(cx)).into_any_element()
+    }
+
+    fn render_load_more_row(&self, next_page: u32, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .w_full()
+            .flex_shrink_0()
+            .justify_center()
+            .pt_1()
+            .child(CapsuleBtn {
+                loading: self.loading_more,
+                disabled: self.loading_more,
+                ..cap_btn(
+                    "mod-store-load-more",
+                    CapsuleBtnVariant::Outline,
+                    Some(IconName::ChevronDown),
+                    t("manage.mod_store.load_more"),
+                    cx.listener(move |this, _, w, cx| {
+                        this.load_catalog(next_page, true, w, cx);
+                    }),
+                )
+            })
+            .into_any_element()
     }
 }

@@ -1,23 +1,16 @@
-//! Type-erased FOMOD installer dialog hook decoupling `irori-ui` from
-//! `irori-services-mods` and `irori-feature-mods`.
+//! Type-erased FOMOD dialog hook decoupling `irori-ui` from `irori-feature-mods`.
 
-use std::any::Any;
-use std::rc::Rc;
-use std::sync::Arc;
+use std::{any::Any, rc::Rc, sync::Arc};
 
 use gpui_kit::{App, SharedString, Window};
 
 use super::Hooks;
 
-/// Formatter returning the localized step badge (e.g. `"Step 1 of 3"`).
 pub type FomodStepLabelFn = Rc<dyn Fn(usize, usize) -> SharedString>;
-/// Callback invoked after FOMOD installation finishes and the dialog closes.
 pub type FomodDoneFn = Rc<dyn Fn(String, &mut Window, &mut App)>;
-/// Callback invoked when FOMOD installation fails.
 pub type FomodErrFn = Rc<dyn Fn(anyhow::Error, &mut Window, &mut App)>;
+pub type FomodClosedFn = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// Caller-supplied localized labels for the FOMOD wizard so each feature crate
-/// retains its own translation catalog without cross-crate key churn.
 #[derive(Clone)]
 pub struct FomodLabels {
     pub back: SharedString,
@@ -35,20 +28,18 @@ pub struct FomodLabels {
     pub step_badge: FomodStepLabelFn,
 }
 
-/// Completion callbacks for the FOMOD wizard.
 pub struct FomodCallbacks {
     pub on_installed: FomodDoneFn,
     pub on_error: FomodErrFn,
+    pub on_closed: Option<FomodClosedFn>,
 }
 
-/// Shell-installed opener accepting a boxed `irori_services_mods::FomodPrompt`.
 pub type OpenFomodDialogFn = Arc<
     dyn Fn(&'static str, Box<dyn Any + Send>, FomodLabels, FomodCallbacks, &mut Window, &mut App)
         + Send
         + Sync,
 >;
 
-/// Open the multi-step FOMOD installer wizard via the shell-installed hook.
 pub fn open_fomod_dialog_any(
     id_prefix: &'static str,
     prompt: Box<dyn Any + Send>,
@@ -57,12 +48,12 @@ pub fn open_fomod_dialog_any(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if let Some(f) = cx
+    let Some(f) = cx
         .try_global::<Hooks>()
         .and_then(|h| h.open_fomod_dialog.clone())
-    {
-        f(id_prefix, prompt, labels, callbacks, window, cx);
-    } else {
+    else {
         tracing::warn!("FOMOD dialog hook is not installed");
-    }
+        return;
+    };
+    f(id_prefix, prompt, labels, callbacks, window, cx);
 }

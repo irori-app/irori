@@ -1,21 +1,28 @@
 //! Compact uniform 1:1 grid cards and single-column list rows for the Mod Store catalog.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Size, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, rems,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_services_mods::{ModStoreAction, ModStoreCard};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::surface::surface_box;
+use irori_ui::surface::{hairline_strong, surface_box};
 use irori_ui::theme::UiColors;
 
 use crate::common::{cap_btn_xs, card, muted_xs, row_between, title_sm};
 
+use super::super::selection::card_skip_reason;
 use super::super::{ModStoreSection, ui};
+use super::bulk_bar::skip_reason_label;
 
 /// Uniform height for every compact catalog grid card (`uniform_list`).
 pub(super) const MOD_CARD_HEIGHT_REM: f32 = 11.25;
@@ -57,6 +64,57 @@ fn card_art(item: &ModStoreCard, rem: f32, max_px: u32, window: &Window, cx: &mu
     ui::sized_art_frame(art, rems(rem), rems(rem), IconName::Puzzle, Size::Small, cx)
 }
 
+fn selection_indicator(picked: bool, cx: &App) -> Div {
+    let c = UiColors::of(cx);
+    div()
+        .w(rems(1.1))
+        .h(rems(1.1))
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(picked, |d| {
+            d.bg(c.primary)
+                .border_color(c.primary)
+                .text_color(cx.theme().primary_foreground)
+                .child(Icon::new(IconName::Check).xsmall())
+        })
+        .when(!picked, |d| d.border_color(hairline_strong(cx)))
+}
+
+fn selection_status_badge(item: &ModStoreCard, cx: &App) -> Option<AnyElement> {
+    if item.installed_mod_id.is_some() && !item.has_update {
+        return Some(
+            ui::tonal_badge(
+                t("manage.mod_store.installed_badge"),
+                cx.theme().success,
+                Some(IconName::Check),
+                cx,
+            )
+            .into_any_element(),
+        );
+    }
+    if item.installed_mod_id.is_some() && item.has_update {
+        let label = match item.version.as_deref() {
+            Some(v) if !v.is_empty() => t_args("manage.mod_store.update_badge", &[("version", v)]),
+            _ => t("manage.mod_store.update"),
+        };
+        return Some(
+            ui::tonal_badge(label, UiColors::of(cx).info, Some(IconName::RefreshCw), cx)
+                .into_any_element(),
+        );
+    }
+    if matches!(item.action, ModStoreAction::NexusBrowser { .. }) {
+        return Some(
+            ui::neutral_badge(t("manage.mod_store.get_on_nexus"), None, false, cx)
+                .into_any_element(),
+        );
+    }
+    None
+}
+
 impl ModStoreSection {
     fn card_action_control(
         &self,
@@ -67,7 +125,7 @@ impl ModStoreSection {
     ) -> AnyElement {
         let running = self.is_selected_running(cx);
         let is_downloading = self.downloading_card_id.as_deref() == Some(item.id.as_str());
-        let disabled = running || self.downloading_card_id.is_some();
+        let disabled = running || self.downloading_card_id.is_some() || self.bulk.is_some();
         let is_workshop = matches!(item.action, ModStoreAction::SteamWorkshopSubscribe { .. });
         let card_for_dl = item.clone();
 
@@ -142,8 +200,16 @@ impl ModStoreSection {
             "manage.mod_store.by_author",
             &[("author", item.author.as_str())],
         );
-        let card_for_detail = item.clone();
-        let action_control = self.card_action_control("mod-card", ix, item, cx);
+        let selecting = self.selection.is_active();
+        let skip_reason = selecting.then(|| card_skip_reason(item)).flatten();
+        let ineligible = skip_reason.is_some();
+        let picked = selecting && !ineligible && self.selection.contains(&item.id);
+        let card_for_click = item.clone();
+        let footer_control: Option<AnyElement> = if selecting {
+            selection_status_badge(item, cx)
+        } else {
+            Some(self.card_action_control("mod-card", ix, item, cx))
+        };
 
         card(cx)
             .id(ElementId::Name(format!("mod-card-{ix}").into()))
@@ -153,10 +219,20 @@ impl ModStoreSection {
             .min_w_0()
             .p_3()
             .gap_2p5()
-            .cursor_pointer()
-            .hover(move |s| s.border_color(c.primary.opacity(0.55)))
-            .on_click(cx.listener(move |this, _, w, cx| {
-                this.open_detail_page(card_for_detail.clone(), w, cx);
+            .when(picked, |s| {
+                s.border_color(c.primary).bg(c.primary.opacity(0.06))
+            })
+            .when(ineligible, |s| s.opacity(0.55).cursor_default())
+            .when(!ineligible, |s| {
+                s.cursor_pointer()
+                    .hover(move |s| s.border_color(c.primary.opacity(0.55)))
+            })
+            .when_some(skip_reason, |s, reason| {
+                let tip = skip_reason_label(reason);
+                s.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                this.handle_card_click(card_for_click.clone(), e.modifiers(), w, cx);
             }))
             .child(
                 h_flex()
@@ -181,7 +257,10 @@ impl ModStoreSection {
                                             .min_w_0()
                                             .text_color(c.fg),
                                     )
-                                    .children(loader_or_cat_badge(item, &c, cx)),
+                                    .children(loader_or_cat_badge(item, &c, cx))
+                                    .when(selecting && !ineligible, |r| {
+                                        r.child(selection_indicator(picked, cx))
+                                    }),
                             )
                             .child(muted_xs(by_author, cx).truncate())
                             .child(stats_strip(item, cx)),
@@ -210,7 +289,7 @@ impl ModStoreSection {
                     .border_t_1()
                     .border_color(c.hairline)
                     .child(muted_xs(item.provider.label(), cx).font_medium())
-                    .child(action_control),
+                    .children(footer_control),
             )
             .into_any_element()
     }
@@ -223,8 +302,16 @@ impl ModStoreSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
-        let card_for_detail = item.clone();
-        let action_control = self.card_action_control("mod-row", ix, item, cx);
+        let selecting = self.selection.is_active();
+        let skip_reason = selecting.then(|| card_skip_reason(item)).flatten();
+        let ineligible = skip_reason.is_some();
+        let picked = selecting && !ineligible && self.selection.contains(&item.id);
+        let card_for_click = item.clone();
+        let trailing_control: Option<AnyElement> = if selecting {
+            selection_status_badge(item, cx)
+        } else {
+            Some(self.card_action_control("mod-row", ix, item, cx))
+        };
         let subline = format!(
             "{} · {}{}",
             t_args(
@@ -252,10 +339,20 @@ impl ModStoreSection {
             .gap_3()
             .px_3()
             .py_2()
-            .cursor_pointer()
-            .hover(move |s| s.border_color(c.primary.opacity(0.55)))
-            .on_click(cx.listener(move |this, _, w, cx| {
-                this.open_detail_page(card_for_detail.clone(), w, cx);
+            .when(picked, |s| {
+                s.border_color(c.primary).bg(c.primary.opacity(0.06))
+            })
+            .when(ineligible, |s| s.opacity(0.55).cursor_default())
+            .when(!ineligible, |s| {
+                s.cursor_pointer()
+                    .hover(move |s| s.border_color(c.primary.opacity(0.55)))
+            })
+            .when_some(skip_reason, |s, reason| {
+                let tip = skip_reason_label(reason);
+                s.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                this.handle_card_click(card_for_click.clone(), e.modifiers(), w, cx);
             }))
             .child(
                 h_flex()
@@ -263,6 +360,9 @@ impl ModStoreSection {
                     .min_w_0()
                     .items_center()
                     .gap_3()
+                    .when(selecting && !ineligible, |r| {
+                        r.child(selection_indicator(picked, cx))
+                    })
                     .child(card_art(item, 2.6, 128, window, cx))
                     .child(
                         v_flex()
@@ -286,7 +386,7 @@ impl ModStoreSection {
                     .items_center()
                     .gap_2p5()
                     .child(stats_strip(item, cx).gap_2())
-                    .child(action_control),
+                    .children(trailing_control),
             )
             .into_any_element()
     }

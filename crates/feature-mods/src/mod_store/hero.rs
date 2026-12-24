@@ -204,6 +204,7 @@ impl ModStoreSection {
     ) -> Option<AnyElement> {
         let game = self.selected_game_info()?;
         let running = self.is_selected_running(cx);
+        let hero_locked = running || self.is_bulk_running_for_selected();
         let active_mods = self
             .mods_view
             .as_ref()
@@ -275,7 +276,7 @@ impl ModStoreSection {
                 .items_center()
                 .gap_2()
                 .child(CapsuleBtn {
-                    disabled: running,
+                    disabled: hero_locked,
                     ..cap_btn(
                         "mod-hero-play-modded",
                         CapsuleBtnVariant::Primary,
@@ -291,11 +292,11 @@ impl ModStoreSection {
                         .border_1()
                         .border_color(c.fg.opacity(0.35))
                         .rounded_full()
-                        .disabled(running)
+                        .disabled(hero_locked)
                         .label(t("manage.mod_store.play_vanilla"))
                         .on_click(cx.listener(|this, _, w, cx| this.launch_selected(true, w, cx))),
                 )
-                .child(self.render_profile_dropdown(running, cx))
+                .child(self.render_profile_dropdown(hero_locked, cx))
                 .into_any_element()
         };
 
@@ -358,7 +359,7 @@ impl ModStoreSection {
         }
         let loader_card = self.missing_loader_card()?;
         let running = self.is_selected_running(cx);
-        let busy = self.downloading_card_id.is_some();
+        let busy = self.downloading_card_id.is_some() || self.bulk.is_some();
         let is_downloading = self.downloading_card_id.as_deref() == Some(loader_card.id.as_str());
         let name = loader_card.name.clone();
         let install_btn = CapsuleBtn {
@@ -420,6 +421,7 @@ impl ModStoreSection {
         self.detail_page = None;
         self.sub_view = super::ModStoreSubView::Catalog;
         self.selected_category = None;
+        self.selection.end();
         self.catalog = CatalogLoad::Ready(page);
         self.rebuild_catalog_cache();
         cx.notify();

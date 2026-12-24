@@ -4,6 +4,7 @@
 
 use irori_services_mods::ModsServiceExt as _;
 mod actions;
+mod bulk;
 mod catalog;
 pub(crate) mod collections;
 mod config;
@@ -19,6 +20,7 @@ mod nexus_window;
 pub use nexus_window::open_nexus_companion;
 mod render;
 mod scope;
+mod selection;
 mod ui;
 
 use std::collections::HashMap;
@@ -113,6 +115,12 @@ pub(crate) struct ModStoreSection {
     mods_view: Option<ModsView>,
     updates: HashMap<String, StoreModUpdateInfo>,
     checking_updates: bool,
+    sorting_loot: bool,
+    selection: selection::CardSelection,
+    installed_selection: irori_services_mods::mod_batch::InstalledSelection,
+    bulk: Option<bulk::BulkQueue>,
+    bulk_failures: Option<bulk::BulkFailureReport>,
+    removing_installed_bulk: bool,
     expanded_conflict_mod: Option<String>,
     expanded_mod_files: Vec<String>,
     new_profile_input: Entity<InputState>,
@@ -309,6 +317,12 @@ impl ModStoreSection {
             mods_view: None,
             updates: HashMap::new(),
             checking_updates: false,
+            sorting_loot: false,
+            selection: selection::CardSelection::default(),
+            installed_selection: irori_services_mods::mod_batch::InstalledSelection::default(),
+            bulk: None,
+            bulk_failures: None,
+            removing_installed_bulk: false,
             expanded_conflict_mod: None,
             expanded_mod_files: Vec::new(),
             new_profile_input,
@@ -409,6 +423,8 @@ impl ModStoreSection {
         }
         self.clear_catalog_images(window, cx);
         self.updates.clear();
+        self.selection.end();
+        self.installed_selection.end();
         self.expanded_conflict_mod = None;
         self.expanded_mod_files.clear();
         self.clear_config_state();
@@ -651,10 +667,19 @@ impl ModStoreSection {
                     return;
                 }
                 match res {
-                    Ok(view) => this.mods_view = Some(view),
+                    Ok(view) => {
+                        let valid: std::collections::HashSet<&str> =
+                            view.list.mods.iter().map(|m| m.id.as_str()).collect();
+                        this.installed_selection.prune(&valid);
+                        if view.list.mods.is_empty() {
+                            this.installed_selection.end();
+                        }
+                        this.mods_view = Some(view);
+                    }
                     Err(e) => {
                         tracing::warn!("loading installed mods: {e:#}");
                         this.mods_view = None;
+                        this.installed_selection.end();
                     }
                 }
                 this.sync_catalog_installed_state();

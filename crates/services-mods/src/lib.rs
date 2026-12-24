@@ -25,6 +25,7 @@ use workshop::{WorkshopCard, WorkshopPage};
 
 mod ext_impl;
 mod launch_hook;
+pub mod mod_batch;
 pub mod mod_store;
 mod mod_store_detail;
 pub mod mods;
