@@ -348,7 +348,6 @@
   "crates/reshade/src/reshade_ini.rs": 1,
   "crates/reshade/src/shader_packs.rs": 4,
   "crates/romm/src/types.rs": 2,
-  "crates/runtime/src/aurelia.rs": 2,
   "crates/runtime/src/download.rs": 1,
   "crates/runtime/src/dxmt.rs": 6,
   "crates/runtime/src/frame_gen_install.rs": 2,
