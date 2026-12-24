@@ -156,13 +156,18 @@ fn append_manage_submenu(
     if f.client {
         items.push(helpers::verify_client_item(&ctx.id, busy));
     }
-    if ctx.page.is_none() && crate::mods::applies(&ctx.game) {
+    if ctx.page.is_none()
+        && irori_services_mods::supports_mods(&ctx.game)
+        && irori_ui::hooks::mod_hooks(cx).sheet.is_some()
+    {
         let g = Arc::clone(&ctx.game);
         items.push(
             PopupMenuItem::new(t("game.menu.mods"))
                 .icon(IconName::Puzzle)
                 .on_click(move |_, window, cx| {
-                    crate::mods::open_mods_sheet(Arc::clone(&g), window, cx)
+                    if let Some(sheet) = irori_ui::hooks::mod_hooks(cx).sheet {
+                        sheet(Arc::clone(&g), window, cx);
+                    }
                 }),
         );
     }

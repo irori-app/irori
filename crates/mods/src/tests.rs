@@ -66,6 +66,7 @@ fn entry(name: &str) -> ModEntry {
         source: ModSource::Archive {
             file_name: format!("{name}.zip"),
         },
+        addon: false,
         enabled: true,
         installed_at: String::new(),
         size: 0,
@@ -1567,4 +1568,26 @@ async fn overlay_mounts_over_the_game_folder() {
     overlay::settle(&f.game, &f.lib.written_dir(), &HashSet::new()).unwrap();
     expected.insert("save.dat".into(), "save".into());
     assert_eq!(snapshot(&f.game), expected);
+}
+
+#[test]
+fn a_patch_is_installed_beside_its_mod_and_never_replaces_it() {
+    let file = |file_id, addon| {
+        let mut m = entry("Odin");
+        m.id = format!("odin-{file_id}");
+        m.source = crate::ModSource::Nexus {
+            domain: "skyrimspecialedition".into(),
+            mod_id: 46000,
+            file_id,
+        };
+        m.addon = addon;
+        m
+    };
+    let mut list = crate::ModList::default();
+    list.mods.push(file(1, false));
+    assert!(list.replaced_by(&file(2, true)).is_none());
+    list.mods.insert(0, file(2, true));
+    let replaced = |e| list.replaced_by(&e).map(|m| m.id.as_str());
+    assert_eq!(replaced(file(3, false)), Some("odin-1"));
+    assert_eq!(replaced(file(2, true)), Some("odin-2"));
 }

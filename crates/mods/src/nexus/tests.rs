@@ -49,3 +49,12 @@ fn parses_nexus_game_domain_and_avoids_sequel_mismatch() {
     );
     assert_eq!(parse_game_domain(&v, "Dead Island 2"), None);
 }
+
+#[test]
+fn a_series_prefix_is_dropped_when_looking_up_the_nexus_game() {
+    let c = super::domain_candidates("The Elder Scrolls V: Skyrim Special Edition");
+    assert!(c.iter().any(|x| x == "Skyrim Special Edition"), "{c:?}");
+    assert_eq!(c[0], "The Elder Scrolls V: Skyrim Special Edition");
+    let c = super::domain_candidates("Starfield");
+    assert_eq!(c, ["Starfield"]);
+}

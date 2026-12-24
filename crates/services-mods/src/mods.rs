@@ -153,6 +153,45 @@ pub enum InstallOutcome {
 /// Live progress of a download, for the UI to poll while it renders.
 pub type ModProgress = Arc<DownloadProgress>;
 
+/// Event-driven waiter signaled once a pending FOMOD installer finishes
+/// installing on disk or is cancelled/evicted.
+pub(crate) struct FomodWaiter {
+    finished: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+impl FomodWaiter {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            finished: std::sync::atomic::AtomicBool::new(false),
+            notify: tokio::sync::Notify::new(),
+        })
+    }
+
+    fn mark_finished(&self) {
+        self.finished.store(true, Ordering::Release);
+        self.notify.notify_waiters();
+    }
+
+    pub(crate) async fn wait(&self) {
+        loop {
+            let notified = self.notify.notified();
+            if self.finished.load(Ordering::Acquire) {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+struct NotifyOnDrop(Arc<FomodWaiter>);
+
+impl Drop for NotifyOnDrop {
+    fn drop(&mut self) {
+        self.0.mark_finished();
+    }
+}
+
 /// An installer waiting for choices.
 struct Pending {
     game: GameId,
@@ -162,6 +201,12 @@ struct Pending {
     config: Arc<ModuleConfig>,
     entry: ModEntry,
     present: Arc<HashSet<String>>,
+    /// Kept alive until `finish_fomod` completes `add_fomod` or `cancel_fomod` drops it.
+    done: NotifyOnDrop,
+}
+
+pub(crate) fn fomod_waiter(token: u64) -> Option<Arc<FomodWaiter>> {
+    PENDING.lock().get(&token).map(|p| p.done.0.clone())
 }
 
 static PENDING: Lazy<Mutex<HashMap<u64, Pending>>> = Lazy::new(Default::default);
@@ -502,8 +547,22 @@ impl Svc<'_> {
         &self,
         id: &GameId,
         archive: &Path,
+        entry: ModEntry,
+        staging: Option<Staging>,
+    ) -> Result<InstallOutcome> {
+        self.install_from_file_with(id, archive, entry, staging, None)
+            .await
+    }
+
+    /// [`Backend::install_from_file`], answering a FOMOD installer with the
+    /// choices a collection's author saved when they still fit it.
+    pub(crate) async fn install_from_file_with(
+        &self,
+        id: &GameId,
+        archive: &Path,
         mut entry: ModEntry,
         staging: Option<Staging>,
+        preset: Option<&nexus::collections::manifest::Choices>,
     ) -> Result<InstallOutcome> {
         let (_, game_dir) = self.mod_game_idle(id)?;
         let lib = ModLibrary::for_game(id);
@@ -535,6 +594,17 @@ impl Svc<'_> {
                 .await?
             };
             let config = Arc::new(config);
+            let saved = preset.and_then(|saved| {
+                nexus::collections::choices::to_fomod(&config, saved, &|p| file_state(&present, p))
+            });
+            if let Some(choices) = saved {
+                let name = entry.name.clone();
+                self.add_fomod(
+                    id, &game_dir, &staging, &root, &config, &choices, &present, entry,
+                )
+                .await?;
+                return Ok(InstallOutcome::Installed { name });
+            }
             if !config.steps.is_empty() {
                 let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
                 let prompt = FomodPrompt {
@@ -561,6 +631,7 @@ impl Svc<'_> {
                         config,
                         entry,
                         present,
+                        done: NotifyOnDrop(FomodWaiter::new()),
                     },
                 );
                 return Ok(InstallOutcome::Choose(prompt));
@@ -573,6 +644,22 @@ impl Svc<'_> {
             .await?;
             return Ok(InstallOutcome::Installed { name });
         }
+        self.add_plain(id, &game_dir, unpacked, staging, entry)
+            .await
+    }
+
+    /// Install the loose files of `unpacked` (the content of an archive, or
+    /// of a folder a collection bundles) as a mod.
+    pub(crate) async fn add_plain(
+        &self,
+        id: &GameId,
+        game_dir: &Path,
+        unpacked: PathBuf,
+        staging: Staging,
+        entry: ModEntry,
+    ) -> Result<InstallOutcome> {
+        let lib = ModLibrary::for_game(id);
+        let game_dir = game_dir.to_path_buf();
         let name = entry.name.clone();
         let lock = lock_for(id);
         let _guard = lock.lock().await;
@@ -581,7 +668,7 @@ impl Svc<'_> {
         let lib2 = lib.clone();
         self.spawn_blocking(move || -> Result<()> {
             let mut list = lib2.load()?;
-            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
+            let replaces = list.replaced_by(&entry).map(|m| m.id.clone());
             let existing = enabled_mod_paths(&lib2, &list, replaces.as_deref());
             let root = layout::content_root_with_mods(&unpacked, &game_dir, &existing);
             let prefix = layout::target_prefix_with_mods(&root, &game_dir, &existing);
@@ -626,7 +713,7 @@ impl Svc<'_> {
                 bail!("the choices install no files");
             }
             let mut list = lib.load()?;
-            let replaces = list.find_source(&entry.source).map(|m| m.id.clone());
+            let replaces = list.replaced_by(&entry).map(|m| m.id.clone());
             let existing = enabled_mod_paths(&lib, &list, replaces.as_deref());
             let prefix = fomod_target_prefix(&built, &game_dir, &existing);
             layout::import(&built, &tree, &game_dir, |rel| {
@@ -646,6 +733,7 @@ impl Svc<'_> {
             .lock()
             .remove(&token)
             .context("this installer has expired; start the install again")?;
+        let _done = pending.done;
         let name = pending.entry.name.clone();
         let id = pending.game.clone();
         self.add_fomod(
@@ -659,6 +747,7 @@ impl Svc<'_> {
             pending.entry,
         )
         .await?;
+        drop(_done);
         Ok(name)
     }
 
@@ -842,11 +931,20 @@ impl Svc<'_> {
 
     /// The game's Nexus Mods name (`skyrimspecialedition`): the user's
     /// choice, else the one its Nexus mods came from, else its title in
-    /// lower case without spaces, which is how Nexus names most games.
+    /// lower case without spaces, which is how Nexus names most games. Without
+    /// a choice or Nexus mods, Nexus is asked for the game by its title first.
     pub async fn mod_nexus_domain(&self, id: &GameId) -> Result<String> {
         let (game, _) = self.mod_game(id)?;
         let lib = ModLibrary::for_game(id);
         let list = self.spawn_blocking(move || lib.load()).await??;
+        if let Some(known) = known_nexus_domain(&list) {
+            return Ok(known);
+        }
+        // Titles like "The Elder Scrolls V: Skyrim Special Edition" differ
+        // from Nexus's own name, so ask Nexus before guessing from the title.
+        if let Ok(Some(found)) = nexus::resolve_game_domain(nexus::API, &game.title).await {
+            return Ok(found);
+        }
         Ok(nexus_domain_of(&list, &game.title))
     }
 
@@ -922,6 +1020,20 @@ impl Svc<'_> {
         link: NxmLink,
         progress: ModProgress,
     ) -> Result<InstallOutcome> {
+        self.install_nexus_with(id, link, progress, None, None)
+            .await
+    }
+
+    /// [`Backend::install_nexus`] for a collection's mod: its FOMOD installer
+    /// is answered with the author's saved choices when they fit.
+    pub(crate) async fn install_nexus_with(
+        &self,
+        id: &GameId,
+        link: NxmLink,
+        progress: ModProgress,
+        preset: Option<&nexus::collections::manifest::Choices>,
+        addon: Option<&str>,
+    ) -> Result<InstallOutcome> {
         self.mod_game_idle(id)?;
         crate::nexus_download_watch::cancel_watch(&link.domain, link.mod_id);
         let client = self.nexus_client().await?;
@@ -963,15 +1075,11 @@ impl Svc<'_> {
         );
         entry.author = (!info.author.is_empty()).then(|| info.author.clone());
         entry.summary = (!info.summary.is_empty()).then(|| info.summary.clone());
-        self.install_from_file(id, &archive, entry, Some(staging))
+        if let Some(name) = addon {
+            (entry.name, entry.addon) = (name.to_string(), true);
+        }
+        self.install_from_file_with(id, &archive, entry, Some(staging), preset)
             .await
-    }
-
-    /// Make Irori the program that opens `nxm://` links (the site's "Mod
-    /// manager download" button), for this user.
-    pub async fn handle_nxm_links(&self) -> Result<()> {
-        let cmd = irori_core::host::external_command().context("Irori's program was not found")?;
-        register_nxm(&cmd).await
     }
 
     /// Before the game starts: apply its enabled mods. Returns whether
@@ -1356,70 +1464,6 @@ impl Svc<'_> {
     }
 }
 
-/// Whether Irori can make itself the `nxm://` handler here. macOS reads
-/// link handlers from the app bundle only.
-pub fn can_handle_nxm_links() -> bool {
-    cfg!(any(target_os = "linux", windows)) && !irori_core::paths::is_portable()
-}
-
-#[cfg(target_os = "linux")]
-async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
-    use irori_core::process::{CommandSpec, RunOptions, run};
-    use irori_extras::shortcuts::desktop::{NXM_HANDLER_FILE, nxm_handler_entry};
-
-    let apps = irori_core::host::host_applications_dir();
-    tokio::fs::create_dir_all(&apps).await?;
-    let launcher = irori_extras::shortcuts::LauncherCommand::from(cmd.clone());
-    let entry = nxm_handler_entry(&launcher);
-    irori_core::json_store::write_bytes(&apps.join(NXM_HANDLER_FILE), entry.as_bytes())?;
-    let spec =
-        CommandSpec::new("xdg-mime").args(["default", NXM_HANDLER_FILE, "x-scheme-handler/nxm"]);
-    run(&irori_core::host::command(spec), RunOptions::default())
-        .await?
-        .check()
-        .map(|_| ())
-        .context("the desktop did not accept Irori as the Nexus Mods link handler")
-}
-
-#[cfg(any(windows, test))]
-fn nxm_windows_command(cmd: &irori_core::host::ExternalCommand) -> String {
-    cmd.to_argv()
-        .iter()
-        .map(String::as_str)
-        .chain(std::iter::once("%1"))
-        .map(irori_core::process::windows_arg)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-#[cfg(windows)]
-async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
-    use irori_core::process::{CommandSpec, RunOptions, run};
-    let key = r"HKCU\Software\Classes\nxm";
-    let open_key = format!(r"{key}\shell\open\command");
-    let command = nxm_windows_command(cmd);
-    let steps: [&[&str]; 3] = [
-        &["add", key, "/ve", "/d", "URL:Nexus Mods", "/f"],
-        &["add", key, "/v", "URL Protocol", "/d", "", "/f"],
-        &["add", &open_key, "/ve", "/d", &command, "/f"],
-    ];
-    for args in steps {
-        run(
-            &CommandSpec::new("reg").args(args.iter().copied()),
-            RunOptions::default(),
-        )
-        .await?
-        .check()
-        .context("Windows did not accept Irori as the Nexus Mods link handler")?;
-    }
-    Ok(())
-}
-
-#[cfg(not(any(target_os = "linux", windows)))]
-async fn register_nxm(_cmd: &irori_core::host::ExternalCommand) -> Result<()> {
-    bail!("on macOS, Nexus Mods links open only in apps that declare them")
-}
-
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct SavedNexus {
     pub(crate) key: ApiKey,
@@ -1434,6 +1478,7 @@ pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource
         author: None,
         summary: None,
         source,
+        addon: false,
         enabled: true,
         installed_at: String::new(),
         size: 0,
@@ -1444,19 +1489,23 @@ pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource
 
 /// [`Backend::mod_nexus_domain`] for a mod list and title.
 fn nexus_domain_of(list: &ModList, title: &str) -> String {
-    if let Some(d) = list.nexus_domain.as_ref().filter(|d| nexus::is_domain(d)) {
-        return d.clone();
-    }
-    let from_mods = list.mods.iter().rev().find_map(|m| match &m.source {
-        ModSource::Nexus { domain, .. } => Some(domain.clone()),
-        _ => None,
-    });
-    from_mods.unwrap_or_else(|| {
+    known_nexus_domain(list).unwrap_or_else(|| {
         title
             .chars()
             .filter(char::is_ascii_alphanumeric)
             .map(|c| c.to_ascii_lowercase())
             .collect()
+    })
+}
+
+/// The Nexus Mods game the user chose, else the one its Nexus mods came from.
+fn known_nexus_domain(list: &ModList) -> Option<String> {
+    if let Some(d) = list.nexus_domain.as_ref().filter(|d| nexus::is_domain(d)) {
+        return Some(d.clone());
+    }
+    list.mods.iter().rev().find_map(|m| match &m.source {
+        ModSource::Nexus { domain, .. } => Some(domain.clone()),
+        _ => None,
     })
 }
 
@@ -1499,90 +1548,19 @@ fn fomod_target_prefix(built: &Path, game_dir: &Path, existing_mod_files: &[Stri
         .unwrap_or_else(|| layout::target_prefix_with_mods(built, game_dir, existing_mod_files))
 }
 
-/// File paths provided by enabled mods (preserving original spelling and
-/// respecting per-file exclusions), optionally omitting a mod being replaced
-/// so a previously mis-laid-out install cannot anchor its own update.
-fn enabled_mod_paths(lib: &ModLibrary, list: &ModList, exclude_id: Option<&str>) -> Vec<String> {
-    let mut out = Vec::new();
-    for m in list
-        .mods
-        .iter()
-        .filter(|m| m.enabled && exclude_id != Some(m.id.as_str()))
-    {
-        if let Ok(files) = lib.index(&m.id) {
-            out.extend(effective_mod_files(files, list.disabled_files.get(&m.id)));
-        }
-    }
-    out
-}
-
-/// Drop per-file exclusions recorded in `ModList::disabled_files` from a mod's
-/// indexed paths so conflict detection matches what deployment actually places.
-fn effective_mod_files(files: Vec<String>, excluded: Option<&Vec<String>>) -> Vec<String> {
-    let Some(excluded) = excluded.filter(|e| !e.is_empty()) else {
-        return files;
-    };
-    let set: HashSet<String> = excluded
-        .iter()
-        .map(|p| p.replace('\\', "/").to_ascii_lowercase())
-        .collect();
-    files
-        .into_iter()
-        .filter(|rel| !set.contains(&rel.replace('\\', "/").to_ascii_lowercase()))
-        .collect()
-}
-
-/// Every enabled mod's files, lower-cased.
-fn enabled_files(lib: &ModLibrary) -> Result<HashSet<String>> {
-    let list = lib.load()?;
-    let mut out = HashSet::new();
-    for m in list.mods.iter().filter(|m| m.enabled) {
-        out.extend(lib.index(&m.id)?.into_iter().map(|f| f.to_lowercase()));
-    }
-    Ok(out)
-}
-
-/// Which files an installer's conditions name are present: in the game's
-/// data folder (or root) or an enabled mod.
-fn present_files(config: &ModuleConfig, game_dir: &Path, lib: &ModLibrary) -> Arc<HashSet<String>> {
-    fn collect(c: &fomod::Condition, out: &mut Vec<String>) {
-        match c {
-            fomod::Condition::All(v) | fomod::Condition::Any(v) => {
-                v.iter().for_each(|c| collect(c, out))
-            }
-            fomod::Condition::File { path, .. } => out.push(path.clone()),
-            _ => {}
-        }
-    }
-    let mut asked = Vec::new();
-    for step in &config.steps {
-        collect(&step.visible, &mut asked);
-        for g in &step.groups {
-            for p in &g.plugins {
-                if let fomod::PluginKind::Depends { patterns, .. } = &p.kind {
-                    patterns.iter().for_each(|(c, _)| collect(c, &mut asked));
-                }
-            }
-        }
-    }
-    config
-        .conditional
-        .iter()
-        .for_each(|(c, _)| collect(c, &mut asked));
-    let prefix = layout::data_dir(game_dir).unwrap_or_default();
-    let mod_files = enabled_files(lib).unwrap_or_default();
-    let mut aligner = irori_mods::CaseAligner::new(game_dir);
-    let present = asked
-        .into_iter()
-        .filter(|path| {
-            let rel = layout::prefixed(&prefix, path);
-            game_dir.join(aligner.align(&rel)).is_file() || mod_files.contains(&rel.to_lowercase())
-        })
-        .map(|p| p.to_lowercase())
-        .collect();
-    Arc::new(present)
-}
-
+pub mod collection;
+mod fomod_helpers;
+mod nxm;
+pub use collection::{
+    COLLECTION_PAGE_SIZE, CollectionOrigin, CollectionPage, CollectionPlan, CollectionPlanMod,
+    CollectionPreview, CollectionRef, CollectionReport, CollectionRevision, CollectionRun,
+    CollectionSort, CollectionSummary, ExternalResource, ItemState as CollectionItem,
+    NxmCollectionLink, parse_collection_url, pe_version_matches_any,
+};
+use fomod_helpers::{effective_mod_files, enabled_files, enabled_mod_paths, present_files};
+pub use nxm::can_handle_nxm_links;
+#[cfg(test)]
+use nxm::nxm_windows_command;
 mod plugin_sort;
 #[cfg(test)]
 mod tests;

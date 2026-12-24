@@ -4,6 +4,7 @@
 
 mod details;
 mod fomod;
+mod helpers;
 mod link;
 mod list;
 mod loot;
@@ -38,15 +39,10 @@ use irori_ui::components::{CAPSULE_RADIUS, ConfirmModalSpec, open_confirm_modal}
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 
-use crate::load::Load;
-use crate::ops::{notify_error, notify_success, pick_path};
+use helpers::Load;
+use helpers::{notify_error, notify_success, pick_path};
 
 pub use link::{open_nxm_dialog, open_thunderstore_link_dialog};
-
-/// Whether the game gets a Mods tab.
-pub(crate) fn applies(game: &GameInfo) -> bool {
-    irori_services_mods::supports_mods(game)
-}
 
 /// An install in progress, shown above the list.
 #[derive(Clone)]
@@ -163,11 +159,13 @@ impl ModsPanel {
     ) {
         let task = irori_ui::run(cx, f(backend(cx), self.id.clone()));
         cx.spawn_in(window, async move |this, cx| {
-            if let Err(e) = task.await {
-                let _ = this.update_in(cx, |this, w, cx| {
+            if let Err(e) = task.await
+                && let Err(err) = this.update_in(cx, |this, w, cx| {
                     notify_error(failed, &e, w, cx);
                     this.reload(w, cx);
-                });
+                })
+            {
+                tracing::debug!(?err, "mods panel dropped before error update");
             }
         })
         .detach();
@@ -350,12 +348,14 @@ impl ModsPanel {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
+            if let Err(err) = this.update_in(cx, |this, w, cx| {
                 this.busy = None;
                 this._ticker = None;
                 cx.notify();
                 handle_install_outcome(result, false, w, cx);
-            });
+            }) {
+                tracing::debug!(?err, "mods panel dropped before install completed");
+            }
         })
         .detach();
     }
@@ -367,8 +367,10 @@ impl ModsPanel {
     fn add_from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pick = pick_path(window, cx, false, t("game.mods.pick_archive"));
         cx.spawn_in(window, async move |this, cx| {
-            if let Some(path) = pick.await {
-                let _ = this.update_in(cx, |this, w, cx| this.install_file(path, w, cx));
+            if let Some(path) = pick.await
+                && let Err(err) = this.update_in(cx, |this, w, cx| this.install_file(path, w, cx))
+            {
+                tracing::debug!(?err, "mods panel dropped before file picker completed");
             }
         })
         .detach();
@@ -403,6 +405,16 @@ impl ModsPanel {
 
     fn open_nexus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         nexus::open_nexus_dialog(cx.entity(), self.id.clone(), window, cx);
+    }
+
+    fn open_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::collection_modal::open_collection_modal(
+            self.id.clone(),
+            crate::collection_modal::CollectionModalStart::Browse,
+            false,
+            window,
+            cx,
+        );
     }
 
     fn workshop_panel(
@@ -564,10 +576,12 @@ pub(super) fn spawn_update<V: 'static, T: 'static>(
 ) {
     cx.spawn_in(window, async move |this, cx| {
         let result = task.await;
-        let _ = this.update(cx, |this, cx| {
+        if let Err(err) = this.update(cx, |this, cx| {
             apply(this, result, cx);
             cx.notify();
-        });
+        }) {
+            tracing::debug!(?err, "view dropped before async update completed");
+        }
     })
     .detach();
 }

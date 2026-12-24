@@ -429,6 +429,7 @@ fn sample_local_installed_mod(id: &str, name: &str) -> InstalledModEntry {
             source: StoreModSource::Archive {
                 file_name: "mod.zip".into(),
             },
+            addon: false,
             enabled: true,
             installed_at: "2026-10-02T00:00:00Z".into(),
             size: 1024 * 1024,

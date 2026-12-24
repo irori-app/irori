@@ -306,6 +306,7 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
         manifest.join("../feature-game/src"),
         manifest.join("../feature-settings/src"),
         manifest.join("../feature-manage/src"),
+        manifest.join("../feature-mods/src"),
         manifest.join("../feature-bigpicture/src"),
     ];
     let mut files = Vec::new();

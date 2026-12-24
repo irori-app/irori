@@ -673,14 +673,16 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
             irori_import_dialogs::open_lutris_installer(Some(slug), w, cx)
         });
     }
+    #[cfg(feature = "feature-mods")]
     if let Some(link) = cli.nxm.clone() {
         open_deferred_dialog(app, cx, move |w, cx| {
-            irori_game::open_nxm_dialog(&link, w, cx)
+            irori_feature_mods::open_nxm_dialog(&link, w, cx)
         });
     }
+    #[cfg(feature = "feature-mods")]
     if let Some(link) = cli.thunderstore.clone() {
         open_deferred_dialog(app, cx, move |w, cx| {
-            irori_game::open_thunderstore_link_dialog(&link, w, cx)
+            irori_feature_mods::open_thunderstore_link_dialog(&link, w, cx)
         });
     }
     if let Some(file) = cli.windows_file.clone() {

@@ -6,9 +6,7 @@
 //! compatibility source (default: `irori_extras`) and to provide GOG
 //! private-branch passwords, and passes the concrete Epic and GOG stores to
 //! [`install_store_handles`] (EOS overlay, REDmod). A game's mods live in
-//! the Mods tab ([`ModsPanel`]); the shell hands `nxm://` links to
-//! [`open_nxm_dialog`] and `ror2mm://` links to
-//! [`open_thunderstore_link_dialog`], Windows files opened with Irori to
+//! `irori-feature-mods` (mounted via [`irori_ui::hooks`]); Windows files opened with Irori go to
 //! [`open_windows_file_dialog`], and other programs' links pointed at Irori
 //! to [`open_windows_uri_dialog`]. It routes
 //! [`GamePageEvent::RequestEdit`] and [`GamePageEvent::RequestCategories`]
@@ -31,7 +29,6 @@ mod links;
 mod load;
 mod logs;
 mod manage;
-mod mods;
 pub mod ops;
 mod page;
 #[cfg(test)]
@@ -73,7 +70,6 @@ pub use manage::{
     ImportForm, UninstallOptions, open_cancel_download_dialog, open_import_dialog,
     open_move_dialog, open_uninstall_dialog,
 };
-pub use mods::{ModsPanel, open_mods_sheet, open_nxm_dialog, open_thunderstore_link_dialog};
 pub use page::{
     AchievementFilter, GAME_PAGE_CONTEXT, GamePage, GamePageEvent, InfoTab, game_menu,
     recent_game_menu,

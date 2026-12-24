@@ -12,8 +12,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement, SharedString, Styled, Window, div, rems,
+    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
+    SharedString, Styled, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
@@ -121,7 +121,9 @@ impl GamePage {
         if self.has_news_tab(cx) {
             tabs.push((InfoTab::News, t("game.info.tab_news")));
         }
-        if self.game.as_ref().is_some_and(|g| crate::mods::applies(g)) {
+        if self.game.as_ref().is_some_and(|g| {
+            irori_services_mods::supports_mods(g) && irori_ui::hooks::mod_hooks(cx).panel.is_some()
+        }) {
             tabs.push((InfoTab::Mods, t("game.info.tab_mods")));
         }
         let extra = self.extra.ready();
@@ -383,11 +385,15 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let game = game.clone();
-        self.mods
-            .get_or_insert_with(|| cx.new(|cx| crate::mods::ModsPanel::new(game, window, cx)))
-            .clone()
-            .into_any_element()
+        if let Some(view) = &self.mods {
+            return view.clone().into_any_element();
+        }
+        if let Some(panel) = irori_ui::hooks::mod_hooks(cx).panel {
+            let view = panel(game.clone(), window, cx);
+            self.mods = Some(view.clone());
+            return view.into_any_element();
+        }
+        div().into_any_element()
     }
 
     /// Entry to REDmod management for Cyberpunk 2077 on GOG.

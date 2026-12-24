@@ -146,6 +146,8 @@ impl ModLibrary {
         match replaces.and_then(|old| list.mods.iter().position(|m| m.id == old)) {
             Some(ix) => {
                 entry.enabled = list.mods[ix].enabled;
+                // Reinstalling an additional file keeps it one.
+                entry.addon |= list.mods[ix].addon && list.mods[ix].source == entry.source;
                 let old = std::mem::replace(&mut list.mods[ix], entry);
                 list.disabled_files.remove(&old.id);
                 crate::profiles::sync_active_profile(list);

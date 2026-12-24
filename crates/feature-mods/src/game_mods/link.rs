@@ -21,10 +21,12 @@ use gpui_kit::{
 use irori_core::{GameId, GameInfo};
 use irori_mods::nexus::NxmLink;
 use irori_mods::thunderstore::ModManagerLink;
-use irori_services_mods::{ModProgress, ModsServiceExt as _};
+use irori_services_mods::{ModProgress, ModsServiceExt as _, NxmCollectionLink};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
+
+use crate::collection_modal::{CollectionModalStart, open_collection_modal};
 
 use super::{
     handle_install_outcome, muted_sm, muted_xs, spawn_progress_ticker, spawn_update, vlist_sizes,
@@ -34,14 +36,30 @@ use super::{
 #[derive(Debug, Clone)]
 enum ModLink {
     Nexus(NxmLink),
+    NexusCollection(NxmCollectionLink),
     Thunderstore(ModManagerLink),
 }
 
-/// An `nxm://` link arrived (the site's "Mod manager download"): ask which
-/// game it is for and install it there.
+/// An `nxm://` link arrived (the site's "Mod manager download" or a collection
+/// link): deliver to a waiting collection run first, open collection preview
+/// for collection links, or ask which game a single mod is for.
 pub fn open_nxm_dialog(raw: &str, window: &mut Window, cx: &mut App) {
+    if let Some(col) = NxmCollectionLink::parse(raw) {
+        let col_ref = col.clone().into_ref();
+        if let Some(open_col) = irori_ui::hooks::mod_hooks(cx).open_collection {
+            open_col((col_ref.domain, col_ref.slug, col_ref.revision), window, cx);
+        } else {
+            open(ModLink::NexusCollection(col), window, cx);
+        }
+        return;
+    }
     match NxmLink::parse(raw) {
-        Some(link) => open(ModLink::Nexus(link), window, cx),
+        Some(link) => {
+            if irori_ui::backend(cx).deliver_collection_link(&link) {
+                return;
+            }
+            open(ModLink::Nexus(link), window, cx);
+        }
         None => window.push_notification(Notification::error(t("game.mods.nexus_bad_link")), cx),
     }
 }
@@ -58,6 +76,7 @@ pub fn open_thunderstore_link_dialog(raw: &str, window: &mut Window, cx: &mut Ap
 fn open(link: ModLink, window: &mut Window, cx: &mut App) {
     let title = match &link {
         ModLink::Nexus(_) => t("game.mods.nxm_title"),
+        ModLink::NexusCollection(_) => t("game.mods.nxm_collection_title"),
         ModLink::Thunderstore(_) => t("game.mods.ts_link_title"),
     };
     let picker = cx.new(|cx| LinkPicker::new(link, window, cx));
@@ -110,6 +129,16 @@ impl LinkPicker {
                     .filter(|g| squash(&g.title) == domain)
                     .map(|g| g.id());
             }
+            ModLink::NexusCollection(col) => {
+                let domain = squash(&col.domain);
+                irori_core::util::sort_by_key(&mut games, |g| {
+                    (squash(&g.title) != domain, g.sort_title.clone())
+                });
+                chosen = games
+                    .first()
+                    .filter(|g| squash(&g.title) == domain)
+                    .map(|g| g.id());
+            }
             ModLink::Thunderstore(ts) => {
                 irori_core::util::sort_by_key(&mut games, |g| g.sort_title.clone());
                 finding = !games.is_empty();
@@ -152,6 +181,19 @@ impl LinkPicker {
         let Some(id) = self.chosen.clone() else {
             return;
         };
+        if let ModLink::NexusCollection(col) = &self.link {
+            let slug = col.slug.clone();
+            let revision = col.revision;
+            window.close_dialog(cx);
+            open_collection_modal(
+                id,
+                CollectionModalStart::Preview { slug, revision },
+                false,
+                window,
+                cx,
+            );
+            return;
+        }
         let progress = ModProgress::default();
         self.progress = Some(progress.clone());
         cx.notify();
@@ -162,17 +204,20 @@ impl LinkPicker {
                 ModLink::Thunderstore(link) => {
                     b.install_thunderstore_link(&id, &link, progress).await
                 }
+                ModLink::NexusCollection(_) => unreachable!(),
             }
         });
         let ticker = spawn_progress_ticker(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             drop(ticker);
-            let _ = this.update_in(cx, |this, window, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
                 this.progress = None;
                 handle_install_outcome(result, true, window, cx);
                 cx.notify();
-            });
+            }) {
+                tracing::debug!(?err, "link dialog closed before install completed");
+            }
         })
         .detach();
     }
@@ -180,6 +225,9 @@ impl LinkPicker {
     fn body(&self) -> SharedString {
         match &self.link {
             ModLink::Nexus(link) => t_args("game.mods.nxm_body", &[("game", &link.domain)]),
+            ModLink::NexusCollection(link) => {
+                t_args("game.mods.nxm_collection_body", &[("game", &link.domain)])
+            }
             ModLink::Thunderstore(link) => t_args(
                 "game.mods.ts_link_body",
                 &[("name", &link.name.replace('_', " "))],

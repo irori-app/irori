@@ -118,8 +118,12 @@ mod tests {
         }
         let mut used = BTreeSet::new();
         for (file, text) in &files {
+            let is_feature_mods = file.replace('\\', "/").contains("feature-mods/src/");
             for c in re.captures_iter(text) {
                 let key = c[1].to_string();
+                if is_feature_mods && (key.starts_with("game.") || key.starts_with("ui.")) {
+                    continue;
+                }
                 assert!(en.contains_key(&key), "{file}: {key} is not in en.json");
                 used.insert(key);
             }

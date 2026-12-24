@@ -7,8 +7,8 @@ use irori_services_mods::{ModsServiceExt as _, ModsView};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
+use super::helpers::{notify_error, notify_success};
 use super::{ModsPanel, btn_ghost, btn_outline};
-use crate::ops::{notify_error, notify_success};
 
 impl ModsPanel {
     pub(super) fn render_loot(

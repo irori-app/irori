@@ -384,6 +384,7 @@ flowchart TD
     Domain --> FeatLib
     Domain --> FeatGame
     Domain --> FeatManage
+    Mods --> FeatMods
     Extras --> FeatOnboarding
     Extras --> FeatDiscover
     Engines --> FeatEmulators

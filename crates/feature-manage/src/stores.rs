@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, Runner};
 use irori_ui::components::Pill;
-use irori_ui::hooks::{CacheableTabHandle, DealsTabHandle, ModStoreTabHandle};
+use irori_ui::hooks::{CacheableTabHandle, DealsTabHandle, ModCollectionRef, ModStoreTabHandle};
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::theme::UiColors;
@@ -170,6 +170,7 @@ impl StoresTab {
 struct StoresTabRequest {
     tab: StoresTab,
     game: Option<GameId>,
+    collection: Option<ModCollectionRef>,
     runner: Option<Runner>,
     launcher: Option<irori_ui::store_ports::launchers::LauncherKind>,
     xbox_app: bool,
@@ -181,6 +182,7 @@ impl StoresTabRequest {
         Self {
             tab,
             game: None,
+            collection: None,
             runner: None,
             launcher: None,
             xbox_app: false,
@@ -276,6 +278,33 @@ pub fn request_mod_store(game: Option<GameId>, cx: &mut gpui_kit::App) {
         },
         cx,
     );
+}
+
+/// Open `Stores > Mods` directly on a Nexus Mods Collection preview.
+pub fn request_mod_store_collection(col: ModCollectionRef, cx: &mut gpui_kit::App) {
+    post_tab_request(
+        StoresTabRequest {
+            collection: Some(col),
+            ..StoresTabRequest::for_tab(StoresTab::Mods)
+        },
+        cx,
+    );
+}
+
+/// Request `Stores > Mods` for `game` and navigate to `Route::Stores`.
+pub fn open_mod_store(game: GameId, _window: &mut Window, cx: &mut gpui_kit::App) {
+    request_mod_store(Some(game), cx);
+    irori_ui::navigate(irori_ui::Route::Stores, cx);
+}
+
+/// Request `Stores > Mods` on `col` and navigate to `Route::Stores`.
+pub fn open_mod_store_collection(
+    col: ModCollectionRef,
+    _window: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    request_mod_store_collection(col, cx);
+    irori_ui::navigate(irori_ui::Route::Stores, cx);
 }
 
 /// Lightweight metadata preserved across event-driven [`StoresView`] evictions
@@ -425,7 +454,13 @@ impl StoresView {
                     if let Some(gid) = req.game {
                         (existing.select_game)(gid, window, cx);
                     }
+                    if let Some(col) = req.collection {
+                        (existing.open_collection)(col, window, cx);
+                    }
                 } else if let Some(mods) = irori_ui::hooks::mod_store_tab(req.game, window, cx) {
+                    if let Some(col) = req.collection {
+                        (mods.open_collection)(col, window, cx);
+                    }
                     let this = cx.entity().downgrade();
                     let sub = (mods.observe)(
                         Rc::new(move |cx| {

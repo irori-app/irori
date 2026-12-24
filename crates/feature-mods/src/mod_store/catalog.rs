@@ -290,7 +290,11 @@ impl ModStoreSection {
                                 if this.sort != sort_opt {
                                     this.sort = sort_opt;
                                     this.selected_category = None;
-                                    this.load_catalog(1, false, w, cx);
+                                    if super::collections::is_collections_view(this) {
+                                        this.load_collections(0, false, w, cx);
+                                    } else {
+                                        this.load_catalog(1, false, w, cx);
+                                    }
                                 }
                             });
                         }),
@@ -301,30 +305,15 @@ impl ModStoreSection {
         .into_any_element()
     }
 
-    pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_provider_group(&self, is_steam_game: bool, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        let has_query = !self.query.trim().is_empty();
-
-        let search_box = div().w(rems(14.0)).flex_shrink_0().child(capsule_input(
-            &self.search_input,
-            Some(ui::search_icon(cx)),
-            true,
-            true,
-            window,
-            cx,
-        ));
-
-        let is_steam_game = self
-            .selected_game
-            .as_ref()
-            .is_some_and(|id| id.runner == Runner::Steam);
-        let is_workshop = self.provider == StoreModProviderKind::SteamWorkshop;
         let mut providers: Vec<StoreModProviderKind> = StoreModProviderKind::FILTERS.to_vec();
         if is_steam_game {
             providers.push(StoreModProviderKind::SteamWorkshop);
         }
-        let provider_group = segmented_track(cx).id("mod-store-providers").children(
-            providers.into_iter().enumerate().map(|(ix, prov)| {
+        segmented_track(cx)
+            .id("mod-store-providers")
+            .children(providers.into_iter().enumerate().map(|(ix, prov)| {
                 let prov_label = if prov == StoreModProviderKind::All {
                     t("manage.mod_store.category_all")
                 } else if prov == StoreModProviderKind::SteamWorkshop {
@@ -356,12 +345,19 @@ impl ModStoreSection {
                             this.workshop_scope = WorkshopScope::Browse;
                         }
                         this.selected_category = None;
-                        this.load_catalog(1, false, w, cx);
+                        if super::collections::is_collections_view(this) {
+                            this.load_collections(0, false, w, cx);
+                        } else {
+                            this.load_catalog(1, false, w, cx);
+                        }
                     }
                 }))
-            }),
-        );
+            }))
+            .into_any_element()
+    }
 
+    fn render_view_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
         let view_modes = [
             (
                 "mod-store-view-grid",
@@ -376,20 +372,42 @@ impl ModStoreSection {
                 t("manage.mod_store.view.list"),
             ),
         ];
-        let view_toggle =
-            segmented_track(cx)
-                .id("mod-store-view-mode")
-                .children(view_modes.into_iter().map(|(id, mode, icon, label)| {
-                    segmented_pill(id, self.view_mode == mode, c.primary, cx)
-                        .child(Icon::new(icon).xsmall())
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.view_mode != mode {
-                                this.view_mode = mode;
-                                cx.notify();
-                            }
-                        }))
-                }));
+        segmented_track(cx)
+            .id("mod-store-view-mode")
+            .children(view_modes.into_iter().map(|(id, mode, icon, label)| {
+                segmented_pill(id, self.view_mode == mode, c.primary, cx)
+                    .child(Icon::new(icon).xsmall())
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.view_mode != mode {
+                            this.view_mode = mode;
+                            cx.notify();
+                        }
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        let has_query = !self.query.trim().is_empty();
+
+        let search_box = div().w(rems(14.0)).flex_shrink_0().child(capsule_input(
+            &self.search_input,
+            Some(ui::search_icon(cx)),
+            true,
+            true,
+            window,
+            cx,
+        ));
+
+        let is_steam_game = self
+            .selected_game
+            .as_ref()
+            .is_some_and(|id| id.runner == Runner::Steam);
+        let is_workshop = self.provider == StoreModProviderKind::SteamWorkshop;
+        let provider_group = self.render_provider_group(is_steam_game, cx);
+        let view_toggle = self.render_view_toggle(cx);
 
         let controls_row = row_between()
             .flex_shrink_0()
@@ -417,6 +435,9 @@ impl ModStoreSection {
             && !matches!(self.catalog, CatalogLoad::AureliaUnavailable))
         .then(|| self.render_workshop_subbar(cx));
 
+        let nexus_subbar =
+            (self.provider == StoreModProviderKind::Nexus).then(|| self.render_nexus_subbar(cx));
+
         let mut col = v_flex()
             .flex_1()
             .min_h_0()
@@ -425,7 +446,14 @@ impl ModStoreSection {
             .children(self.render_game_hero(window, cx))
             .children(self.render_missing_loader_banner(cx))
             .child(controls_row)
-            .children(workshop_subbar);
+            .children(workshop_subbar)
+            .children(nexus_subbar);
+
+        if super::collections::is_collections_view(self) {
+            return col
+                .child(self.render_collections_body(window, cx))
+                .into_any_element();
+        }
 
         let cols = ui::grid_cols_for_pane(window, 19.0, 4) as u16;
 

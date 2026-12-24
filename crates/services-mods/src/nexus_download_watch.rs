@@ -190,7 +190,7 @@ fn next_expiry_wait(pending: &[PendingWatch], now: Instant) -> Option<Duration> 
 impl Svc<'_> {
     /// Register an on-demand `~/Downloads` watch for a free Nexus Mods download
     /// whose files page was just opened in the user's browser.
-    pub(crate) async fn watch_nexus_browser_download(
+    pub async fn watch_nexus_browser_download(
         &self,
         id: &GameId,
         domain: &str,
@@ -345,6 +345,17 @@ async fn process_matches(backend: &Backend, download_dir: &Path) {
             pending.len() < before
         };
         if !claimed {
+            continue;
+        }
+
+        // If a running Nexus Collection is waiting for this file, hand the archive
+        // to it so saved FOMOD presets and addon flags apply cleanly.
+        if Svc(backend).deliver_collection_archive(
+            &watch.domain,
+            watch.mod_id,
+            matched_file.file_id,
+            path.clone(),
+        ) {
             continue;
         }
 

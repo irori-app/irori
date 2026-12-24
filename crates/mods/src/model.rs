@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// A named mod setup profile (enabled set, load order, and per-file exclusions).
+/// A named mod setup profile (enabled set, load order, plugin order, and per-file exclusions).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModProfile {
@@ -16,6 +16,9 @@ pub struct ModProfile {
     pub order: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub disabled_files: BTreeMap<String, Vec<String>>,
+    /// Bethesda plugin load order isolated to this profile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_order: Vec<String>,
 }
 
 /// A game's mods. Order is load order: a mod later in the list wins a file
@@ -61,12 +64,25 @@ impl ModList {
         self.mods.iter_mut().find(|m| m.id == id)
     }
 
-    /// The installed mod that came from the same place as `source`.
+    /// The installed mod that came from the same place as `source`: that very
+    /// file, else any version of the mod (not one of its additional files).
     pub fn find_source(&self, source: &ModSource) -> Option<&ModEntry> {
         let key = source.key()?;
-        self.mods
-            .iter()
-            .find(|m| m.source.key().as_ref() == Some(&key))
+        self.mods.iter().find(|m| m.source == *source).or_else(|| {
+            self.mods
+                .iter()
+                .find(|m| !m.addon && m.source.key().as_ref() == Some(&key))
+        })
+    }
+
+    /// The installed mod that installing `entry` replaces. An additional
+    /// file only replaces itself, never the mod it belongs to.
+    pub fn replaced_by(&self, entry: &ModEntry) -> Option<&ModEntry> {
+        if entry.addon {
+            self.mods.iter().find(|m| m.source == entry.source)
+        } else {
+            self.find_source(&entry.source)
+        }
     }
 
     pub fn any_enabled(&self) -> bool {
@@ -127,6 +143,9 @@ pub struct ModEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     pub source: ModSource,
+    /// Another file of a mod, such as a patch, installed beside its main one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub addon: bool,
     pub enabled: bool,
     /// RFC 3339.
     #[serde(default)]

@@ -3,10 +3,10 @@
 //! (`feature-downloads`, `feature-onboarding`, `feature-mods`,
 //! `feature-discover`, `feature-emulators`, `feature-wine`).
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use gpui_kit::{AnyElement, AnyView, App, Window};
-use irori_core::{GameId, Runner};
+use irori_core::{GameId, GameInfo, Runner};
 use irori_extras::scummvm_import::ScummvmPlan;
 
 use super::Hooks;
@@ -52,11 +52,23 @@ pub struct CacheableTabHandle {
     pub render_hub_actions: RenderHubActionsFn,
 }
 
+pub type ModCollectionRef = (String, String, Option<u32>);
+pub type ModPanelFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App) -> AnyView>;
+pub type ModSheetFn = Arc<dyn Fn(Arc<GameInfo>, &mut Window, &mut App)>;
+pub type ModColFn = Arc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
+pub type ModColCb = Rc<dyn Fn(ModCollectionRef, &mut Window, &mut App)>;
+#[derive(Clone, Default)]
+pub struct ModHooks {
+    pub panel: Option<ModPanelFn>,
+    pub sheet: Option<ModSheetFn>,
+    pub open_collection: Option<ModColFn>,
+}
 /// Opaque handle to an embedded Mod Store sub-tab inside `StoresView`.
 #[derive(Clone)]
 pub struct ModStoreTabHandle {
     pub view: AnyView,
     pub select_game: GameWindowCallback,
+    pub open_collection: ModColCb,
     pub clear_image_cache: WindowCallback,
     pub observe: ObserveAppFn,
     pub render_hub_actions: RenderHubActionsFn,
@@ -120,6 +132,11 @@ pub fn has_recomps(cx: &App) -> bool {
 pub fn has_mod_store(cx: &App) -> bool {
     cx.try_global::<Hooks>()
         .is_some_and(|h| h.mod_store_tab.is_some())
+}
+
+pub fn mod_hooks(cx: &App) -> ModHooks {
+    cx.try_global::<Hooks>()
+        .map_or_else(Default::default, |h| h.mods.clone())
 }
 
 /// Open the Friends dialog (`Steam` or `Xbox`) when `feature-discover` is registered.
