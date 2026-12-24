@@ -10,10 +10,10 @@ use super::{
     extract_launch_summary, parse_line, parse_structured_tail, parse_tail, verdict,
 };
 
-/// Build a sanitized, paste-ready bug report bundle containing host OS,
-/// optional game title, diagnostic findings, and the relevant tail lines with
-/// home paths always redacted.
+/// Build a sanitized, paste-ready bug report bundle with environment metadata,
+/// optional game title, diagnostic findings, and redacted tail lines.
 pub fn build_issue_bundle(
+    env: &irori_services::DiagnosticEnv,
     title: Option<&str>,
     runtime: Option<&str>,
     findings_summary: &[String],
@@ -21,21 +21,7 @@ pub fn build_issue_bundle(
     rows: &[DisplayRow],
     home_dir: Option<&Path>,
 ) -> String {
-    let mut out = String::new();
-    out.push_str("### Irori diagnostic report\n");
-    out.push_str(&format!("- OS: {}\n", std::env::consts::OS));
-    if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
-        out.push_str(&format!("- Game: {t}\n"));
-    }
-    if let Some(rt) = runtime.filter(|s| !s.trim().is_empty()) {
-        out.push_str(&format!("- Runtime: {rt}\n"));
-    }
-    if !findings_summary.is_empty() {
-        out.push_str("- Detected issues:\n");
-        for item in findings_summary {
-            out.push_str(&format!("  - {item}\n"));
-        }
-    }
+    let mut out = env.format_issue_header(title, runtime, findings_summary);
     out.push_str("\n```text\n");
     let start = rows.len().saturating_sub(80);
     for row in &rows[start..] {

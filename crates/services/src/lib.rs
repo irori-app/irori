@@ -154,6 +154,7 @@ pub use games::{
 };
 pub use igdb::IgdbStatus;
 pub use installer_run::{InstallerFailure, analyze_installer_failure};
+pub use irori_app_update::env_info::{self, DiagnosticEnv, install_format_label};
 pub use irori_engines::rom_sources::{Plan as RomPlan, RomSource, SourceKind as RomSourceKind};
 pub use journal::{Journal, JournalEntry, LeftOff};
 pub use keyring_unlock::LOGINS_LOCKED_NOTICE;

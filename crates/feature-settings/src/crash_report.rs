@@ -20,7 +20,7 @@ use gpui_kit::{
 use irori_core::crash::{CrashSummary, current_home_dir, parse_summary, redact_home_paths};
 use irori_extras::logs::UploadedLog;
 use irori_runtime::sysinfo;
-use irori_services::app_update::InstallKind;
+use irori_services::DiagnosticEnv;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, HeroStatusCard, Pill, PillTone, switch_row,
 };
@@ -238,11 +238,12 @@ impl CrashReportSheet {
         let summary = self.active().summary.clone();
         let task = irori_ui::run(cx, async move {
             let info = sysinfo::get(false).await;
-            let install = irori_core::task::spawn_blocking(InstallKind::detect)
-                .await
-                .unwrap_or(InstallKind::Manual);
+            let install_format =
+                irori_core::task::spawn_blocking(|| DiagnosticEnv::current().install_format)
+                    .await
+                    .unwrap_or("manual install");
             anyhow::Ok(feedback::crash_report_url(
-                &ReportFacts::new(&info, &install),
+                &ReportFacts::new(&info, install_format),
                 &summary,
             ))
         });

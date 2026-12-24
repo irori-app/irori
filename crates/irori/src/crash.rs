@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use gpui_kit::{App, BorrowAppContext as _, Global};
 use irori_core::{Paths, crash, util};
+use irori_services::DiagnosticEnv;
 
 struct PendingCrash(Option<PathBuf>);
 
@@ -19,7 +20,9 @@ pub(crate) fn install() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
+        let env = DiagnosticEnv::try_current();
         let text = report(
+            env.as_ref(),
             info.payload_as_str().unwrap_or("(no message)"),
             info.location().map(|l| l.to_string()).as_deref(),
             &backtrace.to_string(),
@@ -32,22 +35,29 @@ pub(crate) fn install() {
     }));
 }
 
+/// Cache diagnostic environment facts, install the panic hook, and log startup
+/// version, install format, OS, and desktop metadata.
+pub(crate) fn install_and_log_startup() {
+    let env = DiagnosticEnv::current();
+    install();
+    tracing::info!("Irori {} ({}) starting", env.version, env.install_format);
+    tracing::info!("{}", env.startup_system_line());
+}
+
 /// The text of a crash report.
-fn report(message: &str, location: Option<&str>, backtrace: &str) -> String {
+fn report(
+    env: Option<&DiagnosticEnv>,
+    message: &str,
+    location: Option<&str>,
+    backtrace: &str,
+) -> String {
     let thread = std::thread::current();
-    format!(
-        "Irori {version} crashed\n\
-         OS: {os} {arch}\n\
-         Thread: {thread}\n\
-         Location: {location}\n\
-         Message: {message}\n\
-         \n\
-         Backtrace:\n{backtrace}\n",
-        version = env!("CARGO_PKG_VERSION"),
-        os = std::env::consts::OS,
-        arch = std::env::consts::ARCH,
-        thread = thread.name().unwrap_or("unnamed"),
-        location = location.unwrap_or("unknown"),
+    DiagnosticEnv::format_crash_report(
+        env,
+        thread.name().unwrap_or("unnamed"),
+        message,
+        location,
+        backtrace,
     )
 }
 
@@ -68,15 +78,4 @@ pub(crate) fn take_pending(cx: &mut App) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reports_say_what_failed_where() {
-        let text = report("index out of bounds", Some("src/a.rs:3:9"), "0: main");
-        assert!(text.contains(env!("CARGO_PKG_VERSION")));
-        assert!(text.contains("Location: src/a.rs:3:9"));
-        assert!(text.contains("Message: index out of bounds"));
-        assert!(text.contains("0: main"));
-    }
-}
+mod tests;

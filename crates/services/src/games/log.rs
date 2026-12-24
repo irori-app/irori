@@ -20,12 +20,10 @@ pub(crate) fn write_log_header(
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let mut header = format!(
-        "Irori {} — {} ({})\nStarted: {}\n",
-        env!("CARGO_PKG_VERSION"),
-        game.title,
-        game.id(),
-        util::now_rfc3339()
+    let mut header = crate::DiagnosticEnv::current().format_game_log_preamble(
+        &game.title,
+        &game.id().to_string(),
+        &util::now_rfc3339(),
     );
     if let Some(p) = game.install_path() {
         header.push_str(&format!("Install path: {}\n", p.display()));
