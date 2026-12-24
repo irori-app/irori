@@ -1,16 +1,15 @@
-//! Remote store trailer URL lookup cache and lightweight neighbor playlist
-//! prefetch for Big Screen previews.
-//!
-//! Neighbor prefetch resolves only the 7-day cached Steam store page and HLS
-//! `.m3u8` text playlists (~20 KB) for the left and right adjacent games,
-//! without downloading any video bytes until focus actually settles on a game.
+//! Remote store trailer URL lookup cache, bounded visible-shelf playlist
+//! prefetch, and idle-only neighbor lead-chunk warm for Big Screen previews.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::time::Duration;
 
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 use irori_core::GameId;
+use irori_services::media::hls;
 use irori_ui::ambient_media;
+use irori_ui::state::AbortOnDrop;
 use parking_lot::Mutex;
 
 use super::{BigPictureView, PageView, Tab};
@@ -35,9 +34,16 @@ pub(super) struct AmbientSyncKey {
     pub(super) lib_rev: u64,
     pub(super) prefs: (bool, bool, bool, bool, bool, bool),
     pub(super) remote_url_ready: bool,
+    pub(super) preview_steady: bool,
 }
 
 const MAX_URL_CACHE: usize = 256;
+static PREFETCH_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+static NEIGHBOR_WARM: Mutex<Option<AbortOnDrop<Option<()>>>> = Mutex::new(None);
+
+pub(super) fn cancel_neighbor_warm() {
+    NEIGHBOR_WARM.lock().take();
+}
 
 #[derive(Clone)]
 enum CacheEntry {
@@ -71,7 +77,7 @@ impl BigPictureView {
         window_active: bool,
         width: u32,
         prefs: &irori_core::settings::AmbientMediaPrefs,
-        cx: &gpui_kit::App,
+        cx: &App,
     ) -> AmbientSyncKey {
         let idle = self.idle.showing || self.welcome.is_some();
         let active = window_active && !idle;
@@ -116,6 +122,13 @@ impl BigPictureView {
                 offline,
             ),
             remote_url_ready: focused.as_ref().is_some_and(has_cached_url),
+            preview_steady: active
+                && !blocking_overlay
+                && self.page.is_none()
+                && focused.as_ref().is_some_and(|id| {
+                    ambient_media::try_controller(cx)
+                        .is_some_and(|c| c.read(cx).preview_steady_for(id))
+                }),
             focused,
         }
     }
@@ -133,17 +146,13 @@ impl BigPictureView {
         if b.working_offline() {
             return None;
         }
-        let cache = url_cache();
         {
-            let guard = cache.lock();
+            let mut guard = url_cache().lock();
             match guard.get(id) {
                 Some(CacheEntry::Resolved(url)) => return url.clone(),
                 Some(CacheEntry::FocusedPending) => return None,
                 Some(CacheEntry::NeighborChecked) | None => {}
             }
-        }
-        {
-            let mut guard = cache.lock();
             if guard.len() >= MAX_URL_CACHE {
                 guard.clear();
             }
@@ -154,7 +163,7 @@ impl BigPictureView {
         let task = irori_ui::run(cx, async move {
             let url = b.preview_trailer_url(&id).await;
             if let Some(ref u) = url {
-                irori_services::media::hls::prefetch_playlists(u, width).await;
+                hls::prefetch_playlists(u, width).await;
             }
             Ok(url)
         });
@@ -172,18 +181,14 @@ impl BigPictureView {
         None
     }
 
-    /// Lightweight metadata + HLS playlist prefetch for the immediate left and
-    /// right neighbors of the focused cover (never downloads video segments and
-    /// never triggers on-demand Steam title searches for unfocused items).
+    /// Lightweight metadata + HLS playlist prefetch for visible shelf covers
+    /// (bounded to 3 concurrent `.m3u8` fetches, never downloads video bytes).
     pub(super) fn prefetch_neighbor_trailers(&self, width: u32, cx: &mut Context<Self>) {
-        if self.page.is_some() {
-            return;
-        }
         let b = irori_ui::backend(cx);
-        if b.working_offline() {
+        if self.page.is_some() || b.working_offline() {
             return;
         }
-        for id in self.adjacent_game_ids().into_iter().flatten() {
+        for id in self.visible_shelf_game_ids().into_iter().flatten() {
             if ambient_media::resolve_preview_media(&id, cx).0.is_some() {
                 continue;
             }
@@ -197,12 +202,14 @@ impl BigPictureView {
                 }
                 guard.insert(id.clone(), CacheEntry::NeighborChecked);
             }
-            let b = b.clone();
-            let id_for_cache = id.clone();
+            let (b, id_for_cache) = (b.clone(), id.clone());
             let task = irori_ui::run(cx, async move {
+                let Ok(_permit) = PREFETCH_SEM.acquire().await else {
+                    return Ok(None);
+                };
                 let url = b.preview_trailer_url_cached(&id).await;
                 if let Some(ref u) = url {
-                    irori_services::media::hls::prefetch_playlists(u, width).await;
+                    hls::prefetch_playlists(u, width).await;
                 }
                 Ok(url)
             });
@@ -217,29 +224,47 @@ impl BigPictureView {
         }
     }
 
-    fn adjacent_game_ids(&self) -> [Option<GameId>; 2] {
-        match self.tab {
+    /// Idle-only speculative lead-chunk warm for immediate `+1`/`-1` neighbors
+    /// once the focused preview has played steadily for >= 1 s.
+    pub(super) fn warm_steady_neighbors(&self, width: u32, want_audio: bool, cx: &App) {
+        if self.page.is_some() || irori_ui::backend(cx).working_offline() {
+            return;
+        }
+        let urls = {
+            let (ids, g) = (self.visible_shelf_game_ids(), url_cache().lock());
+            let resolved = |id: &Option<GameId>| match g.get(id.as_ref()?) {
+                Some(CacheEntry::Resolved(Some(u))) => Some(u.clone()),
+                _ => None,
+            };
+            [resolved(&ids[0]), resolved(&ids[1])]
+        };
+        if urls.iter().all(Option::is_none) {
+            return;
+        }
+        let task = irori_ui::state::run_infallible(cx, async move {
+            for url in urls.into_iter().flatten() {
+                hls::warm_preview(&url, width, Duration::from_secs(6), want_audio).await;
+            }
+        })
+        .abort_on_drop();
+        *NEIGHBOR_WARM.lock() = Some(task);
+    }
+
+    fn visible_shelf_game_ids(&self) -> [Option<GameId>; 6] {
+        let (games, ix) = match self.tab {
             Tab::Home => {
                 let Some((row, col)) = self.home_focused() else {
-                    return [None, None];
+                    return Default::default();
                 };
-                let games = self.home_games(row);
-                let next = games.get(col + 1).map(|g| g.id());
-                let prev = col
-                    .checked_sub(1)
-                    .and_then(|i| games.get(i))
-                    .map(|g| g.id());
-                [next, prev]
+                (self.home_games(row), col)
             }
-            Tab::Library => {
-                let ix = self.library.ix;
-                let next = self.library.games.get(ix + 1).map(|g| g.id());
-                let prev = ix
-                    .checked_sub(1)
-                    .and_then(|i| self.library.games.get(i))
-                    .map(|g| g.id());
-                [next, prev]
-            }
-        }
+            Tab::Library => (self.library.games.as_slice(), self.library.ix),
+        };
+        let at = |d: isize| {
+            ix.checked_add_signed(d)
+                .and_then(|i| games.get(i))
+                .map(|g| g.id())
+        };
+        [at(1), at(-1), at(2), at(-2), at(3), at(4)]
     }
 }

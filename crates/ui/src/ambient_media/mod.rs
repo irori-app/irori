@@ -41,9 +41,9 @@ const FADE_IN_MS: u32 = 600;
 /// Settle time before downloading the focused game's HLS init + lead chunk in
 /// Rust (no ffmpeg process yet, so fast scrolling spawns zero subprocesses).
 const REMOTE_WARM_SETTLE_MS: u64 = 200;
-/// How far ahead of `reveal_at` to spawn `ffmpeg` once lead chunks are in RAM
-/// so frame 1 is decoded right when the configured dwell finishes.
-const FFMPEG_PREWARM_LEAD_MS: u64 = 250;
+/// How far ahead of `reveal_at` to spawn `ffmpeg` so frame 1 is decoded right
+/// when the configured dwell finishes (progressive proxy streams lead chunk).
+const FFMPEG_PREWARM_LEAD_MS: u64 = 180;
 const STORE_TRAILER_SKIP: Duration = Duration::from_secs(6);
 const IDLE_PREVIEW_STOP: Duration = Duration::from_secs(180);
 const LAUNCH_HOLD_TIMEOUT: Duration = Duration::from_secs(60);

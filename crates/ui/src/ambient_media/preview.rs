@@ -12,7 +12,7 @@ use irori_services::media::{
     TrailerRequest, TrailerStop,
 };
 
-use crate::state::{backend, drop_render_image, run};
+use crate::state::{backend, drop_render_image, run, run_infallible};
 use crate::style::reduce_motion;
 
 use super::{
@@ -58,6 +58,7 @@ pub(super) struct ActivePreview {
     pub(super) gain: Option<GainControl>,
     pub(super) _pump: Option<Task<()>>,
     pub(super) generation: u64,
+    pub(super) frames_shown: u64,
 }
 
 /// Start a local video file and bridge its events to [`TrailerEvent`],
@@ -154,10 +155,13 @@ impl AmbientMediaController {
                 if !to_settle.is_zero() {
                     cx.background_executor().timer(to_settle).await;
                 }
-                if let Some(url) = warm_url {
-                    let warm_task = cx
-                        .update(|cx| {
-                            run(cx, async move {
+                let lead_window = Duration::from_millis(FFMPEG_PREWARM_LEAD_MS).min(delay);
+                let spawn_at = reveal_at.checked_sub(lead_window).unwrap_or(reveal_at);
+                let to_spawn = spawn_at.saturating_duration_since(Instant::now());
+                let warm_guard = if !to_spawn.is_zero() {
+                    let guard = warm_url.map(|url| {
+                        cx.update(|cx| {
+                            run_infallible(cx, async move {
                                 irori_services::media::hls::warm_preview(
                                     &url,
                                     warm_width,
@@ -165,20 +169,15 @@ impl AmbientMediaController {
                                     warm_audio,
                                 )
                                 .await;
-                                Ok(())
                             })
                         })
-                        .abort_on_drop();
-                    if let Err(err) = warm_task.await {
-                        tracing::debug!("remote preview warmup failed: {err:#}");
-                    }
-                }
-                let lead_window = Duration::from_millis(FFMPEG_PREWARM_LEAD_MS).min(delay);
-                let spawn_at = reveal_at.checked_sub(lead_window).unwrap_or(reveal_at);
-                let to_spawn = spawn_at.saturating_duration_since(Instant::now());
-                if !to_spawn.is_zero() {
+                        .abort_on_drop()
+                    });
                     cx.background_executor().timer(to_spawn).await;
-                }
+                    guard
+                } else {
+                    None
+                };
                 let remaining = reveal_at.saturating_duration_since(Instant::now());
                 this.update(cx, |this, cx| {
                     this.start_preview(target, remaining, cx);
@@ -193,6 +192,9 @@ impl AmbientMediaController {
                         cx.notify();
                     })
                     .ok();
+                }
+                if let Some(guard) = warm_guard {
+                    guard.await;
                 }
             }));
             return;
@@ -254,6 +256,13 @@ impl AmbientMediaController {
             return None;
         }
         Some(p.generation)
+    }
+
+    /// True once a remote preview for `id` has played smoothly for >= 1 s.
+    pub fn preview_steady_for(&self, id: &GameId) -> bool {
+        self.preview
+            .as_ref()
+            .is_some_and(|p| p.id == *id && p.is_remote && p.frames_shown >= 30)
     }
 
     /// Reset the 3-minute idle auto-stop timer while a preview is running.
@@ -369,6 +378,7 @@ impl AmbientMediaController {
             gain: None,
             _pump: None,
             generation,
+            frames_shown: 0,
         });
         self.arm_preview_idle_timer(generation, cx);
 
@@ -502,6 +512,9 @@ impl AmbientMediaController {
         let old = p.retired.take();
         p.retired = p.frame.replace(image);
         let should_notify = p.reveal_at.is_none_or(|at| Instant::now() >= at);
+        if should_notify {
+            p.frames_shown = p.frames_shown.saturating_add(1);
+        }
         let win = self.preview_window;
         if let Some(old) = old {
             drop_render_image(old, win, cx);

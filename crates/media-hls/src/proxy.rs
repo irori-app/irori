@@ -11,12 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, bail};
+use futures::StreamExt as _;
 use parking_lot::Mutex;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
 
 use crate::disk_cache;
+use crate::stream::{StreamReader, StreamingSegment};
 use crate::{MediaPlaylist, http_client};
 
 const MAX_SEGMENT_CACHE_BYTES: usize = 48 * 1024 * 1024;
@@ -100,10 +101,15 @@ impl SegmentCache {
     }
 }
 
-type InFlightRx = watch::Receiver<Option<std::result::Result<Arc<[u8]>, String>>>;
+pub(crate) enum SegmentSource {
+    Ready(Arc<[u8]>),
+    Stream(StreamReader),
+}
 
 pub(crate) struct ProxyState {
     pub(crate) token: String,
+    #[cfg(test)]
+    allow_loopback_http: bool,
     next_playlist_id: AtomicU64,
     next_segment_id: AtomicU64,
     playlists: Mutex<HashMap<u64, String>>,
@@ -112,7 +118,7 @@ pub(crate) struct ProxyState {
     segment_order: Mutex<VecDeque<u64>>,
     url_to_segment: Mutex<HashMap<String, u64>>,
     pub(crate) cache: Mutex<SegmentCache>,
-    in_flight: Mutex<HashMap<String, InFlightRx>>,
+    in_flight: Mutex<HashMap<String, Arc<StreamingSegment>>>,
 }
 
 pub(crate) struct LocalProxy {
@@ -120,11 +126,12 @@ pub(crate) struct LocalProxy {
     pub(crate) state: Arc<ProxyState>,
 }
 
-pub(crate) fn proxy_state() -> &'static Arc<ProxyState> {
-    static STATE: OnceLock<Arc<ProxyState>> = OnceLock::new();
-    STATE.get_or_init(|| {
-        Arc::new(ProxyState {
+impl ProxyState {
+    fn new_instance(#[cfg(test)] allow_loopback_http: bool) -> Arc<Self> {
+        Arc::new(Self {
             token: uuid::Uuid::new_v4().simple().to_string(),
+            #[cfg(test)]
+            allow_loopback_http,
             next_playlist_id: AtomicU64::new(1),
             next_segment_id: AtomicU64::new(1),
             playlists: Mutex::new(HashMap::new()),
@@ -135,33 +142,64 @@ pub(crate) fn proxy_state() -> &'static Arc<ProxyState> {
             cache: Mutex::new(SegmentCache::new()),
             in_flight: Mutex::new(HashMap::new()),
         })
+    }
+
+    fn validate_segment_url(&self, url: &str) -> Result<()> {
+        if url.starts_with("https://") {
+            return Ok(());
+        }
+        #[cfg(test)]
+        if self.allow_loopback_http && url.starts_with("http://127.0.0.1:") {
+            return Ok(());
+        }
+        bail!("segment must use HTTPS");
+    }
+}
+
+pub(crate) fn proxy_state() -> &'static Arc<ProxyState> {
+    static STATE: OnceLock<Arc<ProxyState>> = OnceLock::new();
+    STATE.get_or_init(|| {
+        #[cfg(test)]
+        {
+            ProxyState::new_instance(false)
+        }
+        #[cfg(not(test))]
+        {
+            ProxyState::new_instance()
+        }
     })
+}
+
+async fn bind_proxy(state: Arc<ProxyState>) -> Result<LocalProxy> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let addr = listener.local_addr()?;
+    let server_state = Arc::clone(&state);
+    irori_core::task::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                continue;
+            };
+            let st = Arc::clone(&server_state);
+            irori_core::task::spawn(async move {
+                if let Err(err) = serve_conn(stream, st).await {
+                    tracing::debug!("HLS loopback connection closed: {err:#}");
+                }
+            });
+        }
+    });
+    Ok(LocalProxy { addr, state })
 }
 
 pub(crate) async fn ensure_proxy() -> Result<&'static LocalProxy> {
     static PROXY: tokio::sync::OnceCell<LocalProxy> = tokio::sync::OnceCell::const_new();
     PROXY
-        .get_or_try_init(|| async {
-            let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-            let addr = listener.local_addr()?;
-            let state = Arc::clone(proxy_state());
-            let server_state = Arc::clone(&state);
-            irori_core::task::spawn(async move {
-                loop {
-                    let Ok((stream, _)) = listener.accept().await else {
-                        continue;
-                    };
-                    let st = Arc::clone(&server_state);
-                    irori_core::task::spawn(async move {
-                        if let Err(err) = serve_conn(stream, st).await {
-                            tracing::debug!("HLS loopback connection closed: {err:#}");
-                        }
-                    });
-                }
-            });
-            Ok(LocalProxy { addr, state })
-        })
+        .get_or_try_init(|| bind_proxy(Arc::clone(proxy_state())))
         .await
+}
+
+#[cfg(test)]
+pub(crate) async fn start_test_proxy() -> Result<LocalProxy> {
+    bind_proxy(ProxyState::new_instance(true)).await
 }
 
 fn segment_ext(url: &str) -> &'static str {
@@ -178,7 +216,7 @@ fn segment_ext(url: &str) -> &'static str {
 }
 
 impl ProxyState {
-    fn register_segment(
+    pub(crate) fn register_segment(
         &self,
         url: &str,
         cacheable: bool,
@@ -272,14 +310,20 @@ impl ProxyState {
         out
     }
 
-    pub(crate) async fn fetch_segment(
-        &self,
+    pub(crate) async fn open_segment(
+        self: &Arc<Self>,
         url: &str,
         cacheable: bool,
         persist_lead: bool,
-    ) -> Result<Arc<[u8]>> {
+    ) -> SegmentSource {
         if let Some(hit) = self.cache.lock().get(url) {
-            return Ok(hit);
+            return SegmentSource::Ready(hit);
+        }
+        {
+            let in_flight = self.in_flight.lock();
+            if let Some(existing) = in_flight.get(url) {
+                return SegmentSource::Stream(existing.attach_reader(cacheable, persist_lead));
+            }
         }
         if persist_lead && let Some(disk_hit) = disk_cache::read_lead(url).await {
             if cacheable {
@@ -287,52 +331,136 @@ impl ProxyState {
                     .lock()
                     .insert(url.to_string(), Arc::clone(&disk_hit));
             }
-            return Ok(disk_hit);
-        }
-        let existing = self.in_flight.lock().get(url).cloned();
-        if let Some(mut rx) = existing {
-            let res = rx
-                .wait_for(|v| v.is_some())
-                .await
-                .ok()
-                .and_then(|v| v.clone());
-            return match res {
-                Some(Ok(bytes)) => Ok(bytes),
-                Some(Err(e)) => bail!("{e}"),
-                None => bail!("in-flight segment cancelled"),
-            };
+            return SegmentSource::Ready(disk_hit);
         }
 
-        let (tx, rx) = watch::channel(None);
-        self.in_flight.lock().insert(url.to_string(), rx);
-
-        let result: Result<Arc<[u8]>> = async {
-            if !url.starts_with("https://") {
-                bail!("segment must use HTTPS");
+        // Atomically re-check cache and in_flight before spawning a new producer.
+        let seg = {
+            let mut in_flight = self.in_flight.lock();
+            if let Some(hit) = self.cache.lock().get(url) {
+                return SegmentSource::Ready(hit);
             }
-            irori_core::net::ensure_online()?;
-            let resp = http_client().get(url).send().await?.error_for_status()?;
-            let bytes: Arc<[u8]> = resp.bytes().await?.to_vec().into();
-            if cacheable {
-                self.cache
-                    .lock()
-                    .insert(url.to_string(), Arc::clone(&bytes));
+            if let Some(existing) = in_flight.get(url) {
+                return SegmentSource::Stream(existing.attach_reader(cacheable, persist_lead));
             }
-            if persist_lead {
-                disk_cache::spawn_write_lead(url.to_string(), Arc::clone(&bytes));
-            }
-            Ok(bytes)
-        }
-        .await;
-
-        self.in_flight.lock().remove(url);
-        let broadcast = match &result {
-            Ok(b) => Ok(Arc::clone(b)),
-            Err(e) => Err(format!("{e:#}")),
+            let created = Arc::new(StreamingSegment::new(cacheable, persist_lead));
+            in_flight.insert(url.to_string(), Arc::clone(&created));
+            created
         };
-        tx.send_modify(|slot| *slot = Some(broadcast));
-        result
+
+        let producer_state = Arc::clone(self);
+        let producer_url = url.to_string();
+        let producer_seg = Arc::clone(&seg);
+        irori_core::task::spawn(async move {
+            run_upstream_producer(producer_state, producer_url, producer_seg).await;
+        });
+
+        SegmentSource::Stream(StreamReader::new(seg))
     }
+
+    pub(crate) async fn fetch_segment(
+        self: &Arc<Self>,
+        url: &str,
+        cacheable: bool,
+        persist_lead: bool,
+    ) -> Result<Arc<[u8]>> {
+        match self.open_segment(url, cacheable, persist_lead).await {
+            SegmentSource::Ready(bytes) => Ok(bytes),
+            SegmentSource::Stream(reader) => reader.wait_complete().await,
+        }
+    }
+}
+
+async fn run_upstream_producer(state: Arc<ProxyState>, url: String, seg: Arc<StreamingSegment>) {
+    if let Err(err) = stream_upstream_into(&state, &url, &seg).await {
+        let msg = format!("{err:#}");
+        {
+            let mut in_flight = state.in_flight.lock();
+            in_flight.remove(&url);
+            seg.mark_failed_if_active(msg);
+        }
+        seg.notify_waiters();
+    }
+}
+
+fn try_abandon_stream(state: &ProxyState, url: &str, seg: &StreamingSegment) -> bool {
+    if seg.is_still_needed() {
+        return false;
+    }
+    let abandoned = {
+        let mut in_flight = state.in_flight.lock();
+        if seg.mark_abandoned_if_unused() {
+            in_flight.remove(url);
+            true
+        } else {
+            false
+        }
+    };
+    if abandoned {
+        seg.notify_waiters();
+    }
+    abandoned
+}
+
+async fn stream_upstream_into(state: &ProxyState, url: &str, seg: &StreamingSegment) -> Result<()> {
+    state.validate_segment_url(url)?;
+    irori_core::net::ensure_online()?;
+
+    let resp = http_client().get(url).send().await?.error_for_status()?;
+    if try_abandon_stream(state, url, seg) {
+        return Ok(());
+    }
+    let content_length = resp.content_length();
+    seg.set_headers(content_length);
+
+    let mut stream = resp.bytes_stream();
+    let mut total_bytes: usize = 0;
+
+    while let Some(item) = stream.next().await {
+        if try_abandon_stream(state, url, seg) {
+            return Ok(());
+        }
+        let chunk = item?;
+        if chunk.is_empty() {
+            continue;
+        }
+        total_bytes = total_bytes
+            .checked_add(chunk.len())
+            .ok_or_else(|| anyhow::anyhow!("HLS segment size overflow"))?;
+        seg.push_chunk(Arc::from(chunk.as_ref()), total_bytes);
+    }
+
+    if let Some(expected) = content_length
+        && (total_bytes as u64) != expected
+    {
+        bail!("upstream segment truncated: expected {expected} bytes, got {total_bytes}");
+    }
+
+    let chunks_snapshot = seg.chunks_snapshot();
+    let mut assembled = Vec::with_capacity(total_bytes);
+    for chunk in &chunks_snapshot {
+        assembled.extend_from_slice(chunk);
+    }
+    let full: Arc<[u8]> = Arc::from(assembled);
+
+    let should_persist = {
+        let mut in_flight = state.in_flight.lock();
+        let (cacheable, persist) = seg.mark_done(Arc::clone(&full));
+        if cacheable {
+            state
+                .cache
+                .lock()
+                .insert(url.to_string(), Arc::clone(&full));
+        }
+        in_flight.remove(url);
+        persist
+    };
+    seg.notify_waiters();
+
+    if should_persist {
+        disk_cache::spawn_write_lead(url.to_string(), full);
+    }
+    Ok(())
 }
 
 async fn write_response(
@@ -350,6 +478,69 @@ async fn write_response(
     writer.write_all(header.as_bytes()).await?;
     writer.write_all(body).await?;
     writer.flush().await?;
+    Ok(())
+}
+
+async fn stream_segment_response(
+    writer: &mut tokio::net::tcp::WriteHalf<'_>,
+    mut reader: StreamReader,
+    close: bool,
+) -> Result<()> {
+    let content_length = match reader.wait_headers().await {
+        Ok(len) => len,
+        Err(err) => {
+            tracing::debug!("HLS upstream segment error before headers: {err:#}");
+            write_response(writer, "502 Bad Gateway", "text/plain", b"", close).await?;
+            return Ok(());
+        }
+    };
+
+    let conn = if close { "close" } else { "keep-alive" };
+    match content_length {
+        Some(len) => {
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {len}\r\nConnection: {conn}\r\n\r\n"
+            );
+            writer.write_all(header.as_bytes()).await?;
+            writer.flush().await?;
+
+            let mut batch: Vec<Arc<[u8]>> = Vec::new();
+            let mut sent: u64 = 0;
+            while reader.next_chunks(&mut batch).await? {
+                for chunk in &batch {
+                    writer.write_all(chunk).await?;
+                    sent = sent.saturating_add(chunk.len() as u64);
+                }
+                writer.flush().await?;
+            }
+            if sent != len {
+                bail!("HLS upstream truncated: expected {len} bytes, sent {sent}");
+            }
+        }
+        None => {
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nTransfer-Encoding: chunked\r\nConnection: {conn}\r\n\r\n"
+            );
+            writer.write_all(header.as_bytes()).await?;
+            writer.flush().await?;
+
+            let mut batch: Vec<Arc<[u8]>> = Vec::new();
+            while reader.next_chunks(&mut batch).await? {
+                for chunk in &batch {
+                    if chunk.is_empty() {
+                        continue;
+                    }
+                    let prefix = format!("{:x}\r\n", chunk.len());
+                    writer.write_all(prefix.as_bytes()).await?;
+                    writer.write_all(chunk).await?;
+                    writer.write_all(b"\r\n").await?;
+                }
+                writer.flush().await?;
+            }
+            writer.write_all(b"0\r\n\r\n").await?;
+            writer.flush().await?;
+        }
+    }
     Ok(())
 }
 
@@ -442,22 +633,15 @@ async fn serve_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()>
                         });
                     }
                     match state
-                        .fetch_segment(&seg.url, seg.cacheable, seg.persist_lead)
+                        .open_segment(&seg.url, seg.cacheable, seg.persist_lead)
                         .await
                     {
-                        Ok(bytes) => {
+                        SegmentSource::Ready(bytes) => {
                             write_response(&mut write_half, "200 OK", "video/mp4", &bytes, close)
                                 .await?;
                         }
-                        Err(_) => {
-                            write_response(
-                                &mut write_half,
-                                "502 Bad Gateway",
-                                "text/plain",
-                                b"",
-                                close,
-                            )
-                            .await?;
+                        SegmentSource::Stream(reader) => {
+                            stream_segment_response(&mut write_half, reader, close).await?;
                         }
                     }
                 }

@@ -17,7 +17,7 @@ use irori_ui::components::physical_width;
 use irori_ui::models;
 
 use super::file_picker::FilePickerTarget;
-use super::{BigPictureView, HomeFocus, Overlay, Tab};
+use super::{BigPictureView, HomeFocus, Tab};
 use crate::layout::HomeLayout;
 use crate::model::RowKind;
 use crate::theme::Background;
@@ -141,6 +141,7 @@ impl BigPictureView {
         self._subscriptions
             .push(cx.observe(&ctrl, |_, _, cx| cx.notify()));
         cx.on_release(|_, cx| {
+            super::ambient_prefetch::cancel_neighbor_warm();
             if let Some(c) = ambient_media::try_controller(cx) {
                 c.update(cx, |c, cx| {
                     c.disarm_game_preview(cx);
@@ -172,16 +173,6 @@ impl BigPictureView {
     }
 
     pub(super) fn sync_ambient(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let idle = self.idle.showing || self.welcome.is_some();
-        let active = window.is_window_active() && !idle;
-        let intro_active = self.intro.is_some();
-        let blocking_overlay = self.overlay.is_some()
-            && !matches!(self.overlay, Some(Overlay::Menu { .. }))
-            || self
-                .tuning
-                .as_ref()
-                .is_some_and(|t| t.picker_ix(cx).is_some())
-            || self.look.editor.is_some();
         let metrics = self.metrics(window);
         let width_rem = if self.page.is_some() {
             metrics.width
@@ -201,7 +192,16 @@ impl BigPictureView {
         if self.ambient_sync_key.as_ref() == Some(&key) {
             return;
         }
+        let (active, intro_active, blocking_overlay, steady) = (
+            key.window_active,
+            key.intro,
+            key.blocking_overlay,
+            key.preview_steady,
+        );
         self.ambient_sync_key = Some(key);
+        if !steady {
+            super::ambient_prefetch::cancel_neighbor_warm();
+        }
 
         let ctrl = ambient_media::controller(cx);
         let handle = window.window_handle();
@@ -280,6 +280,13 @@ impl BigPictureView {
         // Direct HTTPS store trailer fallback when no local video exists.
         let remote_url = if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
             self.prefetch_neighbor_trailers(width, cx);
+            if steady {
+                self.warm_steady_neighbors(
+                    width,
+                    prefs.preview_sound && !ctrl.read(cx).is_muted(),
+                    cx,
+                );
+            }
             self.extra_trailer_url(&id, width, cx)
         } else {
             None

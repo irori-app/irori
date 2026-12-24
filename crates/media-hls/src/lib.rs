@@ -18,6 +18,7 @@
 
 mod disk_cache;
 mod proxy;
+mod stream;
 #[cfg(test)]
 mod tests;
 
@@ -43,6 +44,9 @@ pub struct PreparedHls {
     /// Sub-segment seek remainder after dropping whole leading segments
     /// (typically zero for Steam's 3 s segments at a 6 s skip).
     pub rem_start: Duration,
+    /// Selected video variant's native `(width, height)` from `RESOLUTION=WxH`
+    /// in the master playlist, when declared.
+    pub source_size: Option<(u32, u32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -59,9 +63,10 @@ pub(crate) struct MediaSegment {
 }
 
 #[derive(Debug, Clone)]
-struct ResolvedHls {
-    video: MediaPlaylist,
-    audio: Option<MediaPlaylist>,
+pub(crate) struct ResolvedHls {
+    pub(crate) video: MediaPlaylist,
+    pub(crate) audio: Option<MediaPlaylist>,
+    pub(crate) source_size: Option<(u32, u32)>,
 }
 
 /// Whether `url` is an HTTPS HLS playlist (`.m3u8`).
@@ -80,7 +85,7 @@ pub(crate) fn http_client() -> reqwest::Client {
 
 type PlaylistCache = Mutex<HashMap<(String, u32), Arc<ResolvedHls>>>;
 
-fn playlist_cache() -> &'static PlaylistCache {
+pub(crate) fn playlist_cache() -> &'static PlaylistCache {
     static CACHE: OnceLock<PlaylistCache> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -119,15 +124,31 @@ fn attr_value<'a>(attrs: &'a str, key: &str) -> Option<&'a str> {
 
 fn parse_resolution(raw: &str) -> Option<(u32, u32)> {
     let (w, h) = raw.split_once(['x', 'X'])?;
-    Some((w.parse().ok()?, h.parse().ok()?))
+    let w = w.parse().ok()?;
+    let h = h.parse().ok()?;
+    (w > 0 && h > 0).then_some((w, h))
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct VariantSpec {
     pub(crate) uri: String,
     pub(crate) width: Option<u32>,
+    pub(crate) height: Option<u32>,
     pub(crate) bandwidth: u64,
     pub(crate) audio_group: Option<String>,
+}
+
+impl VariantSpec {
+    pub(crate) fn source_size(&self) -> Option<(u32, u32)> {
+        self.width.zip(self.height)
+    }
+}
+
+struct PendingVariant {
+    width: Option<u32>,
+    height: Option<u32>,
+    bandwidth: u64,
+    audio_group: Option<String>,
 }
 
 pub(crate) fn parse_master(
@@ -136,7 +157,7 @@ pub(crate) fn parse_master(
 ) -> Option<(Vec<VariantSpec>, HashMap<String, String>)> {
     let mut audio_groups: HashMap<String, String> = HashMap::new();
     let mut variants: Vec<VariantSpec> = Vec::new();
-    let mut pending: Option<(Option<u32>, u64, Option<String>)> = None;
+    let mut pending: Option<PendingVariant> = None;
 
     for raw in text.lines() {
         let line = raw.trim();
@@ -157,27 +178,33 @@ pub(crate) fn parse_master(
             continue;
         }
         if let Some(attrs) = line.strip_prefix("#EXT-X-STREAM-INF:") {
-            let width = attr_value(attrs, "RESOLUTION")
-                .and_then(parse_resolution)
-                .map(|(w, _)| w);
+            let resolution = attr_value(attrs, "RESOLUTION").and_then(parse_resolution);
+            let width = resolution.map(|(w, _)| w);
+            let height = resolution.map(|(_, h)| h);
             let bandwidth = attr_value(attrs, "BANDWIDTH")
                 .and_then(|b| b.parse().ok())
                 .unwrap_or(0);
             let audio_group = attr_value(attrs, "AUDIO").map(str::to_string);
-            pending = Some((width, bandwidth, audio_group));
+            pending = Some(PendingVariant {
+                width,
+                height,
+                bandwidth,
+                audio_group,
+            });
             continue;
         }
         if line.starts_with('#') {
             continue;
         }
-        if let Some((width, bandwidth, audio_group)) = pending.take()
+        if let Some(spec) = pending.take()
             && let Some(uri) = resolve_uri(base, line)
         {
             variants.push(VariantSpec {
                 uri,
-                width,
-                bandwidth,
-                audio_group,
+                width: spec.width,
+                height: spec.height,
+                bandwidth: spec.bandwidth,
+                audio_group: spec.audio_group,
             });
         }
     }
@@ -291,10 +318,18 @@ async fn resolve_hls(master_url: &str, max_width: u32) -> Result<Arc<ResolvedHls
                 .and_then(|u| parse_media_playlist(&a_text, &u)),
             _ => None,
         };
-        Arc::new(ResolvedHls { video, audio })
+        Arc::new(ResolvedHls {
+            video,
+            audio,
+            source_size: chosen.source_size(),
+        })
     } else {
         let video = parse_media_playlist(&text, &base).context("not a valid HLS playlist")?;
-        Arc::new(ResolvedHls { video, audio: None })
+        Arc::new(ResolvedHls {
+            video,
+            audio: None,
+            source_size: None,
+        })
     };
 
     let mut guard = playlist_cache().lock();
@@ -408,18 +443,18 @@ pub async fn prepare_pair(
         return None;
     }
 
-    let (video_pl, audio_pl) = match separate_audio_url {
+    let (video_pl, audio_pl, source_size) = match separate_audio_url {
         Some(a_url) if with_audio => {
             let (v_res, a_res) = tokio::join!(resolve_hls(url, max_width), resolve_hls(a_url, 320));
-            let v = match v_res {
-                Ok(r) => r.video.clone(),
+            let (v, size) = match v_res {
+                Ok(r) => (r.video.clone(), r.source_size),
                 Err(e) => {
                     tracing::debug!("HLS video prepare falling back to direct URL: {e:#}");
                     return None;
                 }
             };
             let a = a_res.ok().map(|r| r.video.clone());
-            (v, a)
+            (v, a, size)
         }
         _ => {
             let resolved = match resolve_hls(url, max_width).await {
@@ -429,7 +464,11 @@ pub async fn prepare_pair(
                     return None;
                 }
             };
-            (resolved.video.clone(), resolved.audio.clone())
+            (
+                resolved.video.clone(),
+                resolved.audio.clone(),
+                resolved.source_size,
+            )
         }
     };
 
@@ -461,11 +500,19 @@ pub async fn prepare_pair(
         (None, None)
     };
 
-    // Kick off parallel warmup for init + first segment (deduplicated against
-    // any in-progress `warm_preview` call) so ffmpeg never blocks sequentially.
-    let mut warmup = lead_urls(&video_pl, v_skip);
+    // Kick off parallel background warmup so ffmpeg never stalls on serial
+    // RTTs: prioritize small init segments and the first audio segment ahead of
+    // the larger first video segment (which ffmpeg streams progressively from
+    // the shared in-flight `StreamingSegment`).
+    let mut warmup = Vec::with_capacity(4);
+    if let Some(v_map) = &video_pl.map_uri {
+        warmup.push(v_map.clone());
+    }
     if let (Some(audio), Some(sk)) = (&audio_pl, a_skip) {
         warmup.extend(lead_urls(audio, sk));
+    }
+    if let Some(v_lead) = video_pl.segments.get(v_skip) {
+        warmup.push(v_lead.uri.clone());
     }
     let state = Arc::clone(&proxy.state);
     for seg_url in warmup {
@@ -481,5 +528,6 @@ pub async fn prepare_pair(
         video_url,
         audio_url,
         rem_start,
+        source_size,
     })
 }

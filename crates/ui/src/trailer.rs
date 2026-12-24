@@ -771,6 +771,11 @@ impl TrailerPlayer {
                     .disabled(!status.found)
                     .accessibility_label(play_label.clone())
                     .tooltip(play_label)
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if *hovered {
+                            this.warm_current_hls(cx);
+                        }
+                    }))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
             )
             .when(status.found && status.sound, |row| {

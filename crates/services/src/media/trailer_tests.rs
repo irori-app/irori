@@ -86,6 +86,61 @@ fn plays_sound_through_the_systems_output_and_resumes_where_it_was() {
 }
 
 #[test]
+fn readrate_pacing_and_threads_flags() {
+    let req = TrailerRequest {
+        audio_url: Some("https://cdn.example/audio.m4a".into()),
+        ..request(Some(0.5), 0)
+    };
+    let fast = strings(args_with(
+        &req,
+        (1920, 1080),
+        Some("pulse"),
+        PROTOCOLS,
+        false,
+        true,
+        None,
+    ));
+    let i_pos = fast.iter().position(|x| x == "-i").unwrap();
+    let t_pos = fast.iter().position(|x| x == "-threads").unwrap();
+    assert!(t_pos < i_pos && fast[t_pos + 1] == "2");
+    assert!(!fast.contains(&"-re".into()));
+    let rr_count = fast
+        .windows(4)
+        .filter(|w| *w == ["-readrate", "1", "-readrate_initial_burst", "0.1"])
+        .count();
+    assert_eq!(rr_count, 2);
+
+    let fallback = strings(args_with(
+        &req,
+        (1920, 1080),
+        Some("pulse"),
+        PROTOCOLS,
+        false,
+        false,
+        None,
+    ));
+    assert_eq!(fallback.iter().filter(|x| x.as_str() == "-re").count(), 2);
+    assert!(!fallback.contains(&"-readrate".into()));
+}
+
+#[test]
+fn video_filter_skips_scale_on_native_match_and_uses_fast_bilinear_otherwise() {
+    let req = request(None, 0);
+    let vf_of = |stage: (u32, u32), source: Option<(u32, u32)>| {
+        let args = strings(args_with(&req, stage, None, PROTOCOLS, false, true, source));
+        let pos = args.iter().position(|x| x == "-vf").unwrap();
+        args[pos + 1].clone()
+    };
+
+    assert_eq!(vf_of((1920, 1080), Some((1920, 1080))), "fps=30");
+
+    let expected_scaled = "fps=30,scale=1920:1080:force_original_aspect_ratio=decrease:\
+                           flags=fast_bilinear,pad=1920:1080:(ow-iw)/2:(oh-ih)/2";
+    assert_eq!(vf_of((1920, 1080), None), expected_scaled);
+    assert_eq!(vf_of((1920, 1080), Some((1280, 720))), expected_scaled);
+}
+
+#[test]
 fn refuses_addresses_that_arent_secure() {
     crate::tests::isolate_paths();
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -94,6 +149,7 @@ fn refuses_addresses_that_arent_secure() {
         program: "ffmpeg".into(),
         host: false,
         audio_output: None,
+        supports_readrate: false,
     });
     for url in ["file:///etc/passwd", "http://cdn/x.mp4", "concat:a|b"] {
         let req = TrailerRequest {

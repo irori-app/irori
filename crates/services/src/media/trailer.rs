@@ -124,7 +124,7 @@ pub(crate) fn frame_size(width: u32) -> (u32, u32) {
 /// can't make ffmpeg read a file of this computer.
 #[cfg(test)]
 fn trailer_args(request: &TrailerRequest, size: (u32, u32), audio: Option<&str>) -> Vec<OsString> {
-    args_with(request, size, audio, PROTOCOLS, false)
+    args_with(request, size, audio, PROTOCOLS, false, false, None)
 }
 
 /// The protocols ffmpeg may use for a trailer: HTTPS and what HLS and DASH
@@ -178,26 +178,31 @@ pub(super) fn audio_filter(volume: f32, fade_in_ms: u32, prewarm_silence_ms: u32
     }
 }
 
+fn push_pacing_args(args: &mut Vec<OsString>, supports_readrate: bool) {
+    let flags: &[&str] = if supports_readrate {
+        &["-readrate", "1", "-readrate_initial_burst", "0.1"]
+    } else {
+        &["-re"]
+    };
+    args.extend(flags.iter().map(OsString::from));
+}
+
 fn args_with(
     request: &TrailerRequest,
     (width, height): (u32, u32),
     audio: Option<&str>,
     protocols: &str,
     tight_probe: bool,
+    supports_readrate: bool,
+    source_size: Option<(u32, u32)>,
 ) -> Vec<OsString> {
     let is_network = protocols.contains("http");
-    let mut args: Vec<OsString> = [
-        "-hide_banner",
-        "-nostdin",
-        "-loglevel",
-        "error",
-        "-re",
-        "-protocol_whitelist",
-        protocols,
-    ]
-    .into_iter()
-    .map(OsString::from)
-    .collect();
+    let mut args: Vec<OsString> = ["-hide_banner", "-nostdin", "-loglevel", "error"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    push_pacing_args(&mut args, supports_readrate);
+    args.extend(["-protocol_whitelist".into(), protocols.into()]);
     push_low_latency_args_mode(&mut args, is_network, tight_probe);
     if !request.start.is_zero() {
         args.extend([
@@ -205,14 +210,16 @@ fn args_with(
             format!("{:.3}", request.start.as_secs_f64()).into(),
         ]);
     }
-    args.extend(["-i".into(), request.url.clone().into()]);
+    args.extend([
+        "-threads".into(),
+        "2".into(),
+        "-i".into(),
+        request.url.clone().into(),
+    ]);
     let separate_audio = request.volume.and(audio).and(request.audio_url.as_deref());
     if let Some(audio_url) = separate_audio {
-        args.extend(
-            ["-re", "-protocol_whitelist", protocols]
-                .into_iter()
-                .map(OsString::from),
-        );
+        push_pacing_args(&mut args, supports_readrate);
+        args.extend(["-protocol_whitelist".into(), protocols.into()]);
         push_low_latency_args_mode(&mut args, is_network, tight_probe);
         if !request.start.is_zero() {
             args.extend([
@@ -222,12 +229,16 @@ fn args_with(
         }
         args.extend(["-i".into(), audio_url.into()]);
     }
-    // Drop extra source frames (e.g. 60 fps -> 30 fps) before scale/pad so
-    // swscale only converts frames that will actually be displayed.
-    let video = format!(
-        "fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease:flags=bilinear,\
-         pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    );
+    // Skip scale/pad on native resolution match; otherwise drop extra frames
+    // (e.g. 60 fps -> 30 fps) before scaling.
+    let video = if source_size == Some((width, height)) {
+        format!("fps={FPS}")
+    } else {
+        format!(
+            "fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease:flags=fast_bilinear,\
+             pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+        )
+    };
     args.extend(
         [
             "-map", "0:v:0", "-vf", &video, "-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1",
@@ -381,14 +392,15 @@ async fn run_once(
         None
     };
 
-    let (effective_req, effective_protocols, tight_probe) = if let Some(hls) = prepared {
+    let (effective_req, effective_protocols, tight_probe, source_size) = if let Some(hls) = prepared
+    {
         let mut r = request.clone();
         r.url = hls.video_url;
         r.audio_url = hls.audio_url;
         r.start = hls.rem_start;
-        (r, LOCAL_HLS_PROTOCOLS, true)
+        (r, LOCAL_HLS_PROTOCOLS, true, hls.source_size)
     } else {
-        (request.clone(), protocols, false)
+        (request.clone(), protocols, false, None)
     };
 
     let args = args_with(
@@ -397,6 +409,8 @@ async fn run_once(
         audio,
         effective_protocols,
         tight_probe,
+        ffmpeg.supports_readrate,
+        source_size,
     );
     #[cfg(windows)]
     let (mut child, stdout_pipe) =

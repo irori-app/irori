@@ -3,9 +3,12 @@
 use std::time::Duration;
 
 use gpui_kit::{App, Context};
+use parking_lot::Mutex;
 
 use super::{ActiveStop, TrailerPlayer};
 use crate::state::{backend, run, run_infallible};
+
+static LAST_WARMED_URL: Mutex<Option<String>> = Mutex::new(None);
 
 impl TrailerPlayer {
     /// Lightweight prefetch of the active trailer's HLS `.m3u8` playlists
@@ -21,6 +24,34 @@ impl TrailerPlayer {
         let width = self.width.get().max(1920);
         run_infallible(cx, async move {
             irori_services::media::hls::prefetch_playlists(&url, width).await;
+        })
+        .detach();
+    }
+
+    /// Speculatively warm `init` + lead segment on Play-button hover so
+    /// clicking Play decodes Frame 1 from RAM instead of waiting on CDN RTT.
+    pub(super) fn warm_current_hls(&self, cx: &App) {
+        if self.playing() || !self.ffmpeg.is_some_and(|f| f.found) {
+            return;
+        }
+        let Some(url) = self.videos.get(self.index).map(|v| v.url.clone()) else {
+            return;
+        };
+        let b = backend(cx);
+        if b.working_offline() || !irori_services::media::hls::is_hls_url(&url) {
+            return;
+        }
+        {
+            let mut last = LAST_WARMED_URL.lock();
+            if last.as_deref() == Some(url.as_str()) {
+                return;
+            }
+            *last = Some(url.clone());
+        }
+        let width = self.width.get();
+        let with_audio = !self.muted;
+        run_infallible(cx, async move {
+            irori_services::media::hls::warm_preview(&url, width, Duration::ZERO, with_audio).await;
         })
         .detach();
     }
