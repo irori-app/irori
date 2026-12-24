@@ -16,7 +16,6 @@
   "crates/feature-bigpicture/src/view/page/news.rs::render_news_view": 238,
   "crates/feature-bigpicture/src/view/page/options/describe.rs::describe_option_row": 234,
   "crates/feature-bigpicture/src/view/page/overview.rs::render_hero_lower": 386,
-  "crates/feature-bigpicture/src/view/power_menu.rs::render_power_menu": 246,
   "crates/feature-bp-tuning/src/perf_studio/apply.rs::perf_studio_apply_row": 298,
   "crates/feature-bp-tuning/src/perf_studio/hud_customizer/render.rs::render_hud_customizer": 287,
   "crates/feature-bp-tuning/src/perf_studio/preview/hud_stage.rs::render_hud_preview_stage": 241,

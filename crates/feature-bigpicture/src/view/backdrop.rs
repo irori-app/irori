@@ -252,7 +252,7 @@ impl BigPictureView {
     ) -> AnyElement {
         let media = Self::preview_media_layer(frame, c, window);
         let layer = if self.tab == Tab::Home {
-            let wall = self.look.layout() == HomeLayout::Wall;
+            let wall = matches!(self.look.layout(), HomeLayout::Wall | HomeLayout::Tiles);
             media
                 .when(wall, |d| {
                     d.child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
