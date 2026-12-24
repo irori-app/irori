@@ -401,217 +401,195 @@ fn find_closing_tag_bracket(bytes: &[u8], start: usize) -> Option<usize> {
     None
 }
 
-/// Convert `[list]` / `[olist]` / `[*]` / `[/*]` and `[p ...]` / `[/p]` in a
-/// single linear pass, preserving nested list indentation and meaningful line
-/// breaks inside paragraphs while discarding empty `[p] [/p]` paragraphs.
-pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() + 64);
-    let mut list_stack: Vec<ListKind> = Vec::new();
-    let mut in_p = false;
-    let mut p_buf = String::new();
-    let mut just_opened_item = false;
+struct ListParagraphState {
+    out: String,
+    list_stack: Vec<ListKind>,
+    in_p: bool,
+    p_buf: String,
+    just_opened_item: bool,
+}
 
-    let bytes = input.as_bytes();
-    let len = bytes.len();
-    let mut i = 0;
+impl ListParagraphState {
+    fn new(capacity: usize) -> Self {
+        Self {
+            out: String::with_capacity(capacity),
+            list_stack: Vec::new(),
+            in_p: false,
+            p_buf: String::new(),
+            just_opened_item: false,
+        }
+    }
 
-    let push_text_to_out = |out: &mut String, text: &str, just_opened_item: &mut bool| {
-        if *just_opened_item {
+    fn push_text(&mut self, text: &str) {
+        if self.in_p {
+            self.p_buf.push_str(text);
+            return;
+        }
+        if self.just_opened_item {
             let trimmed = text.trim_start_matches([' ', '\t', '\n']);
             if trimmed.is_empty() {
                 return;
             }
-            out.push_str(trimmed);
-            *just_opened_item = false;
+            self.out.push_str(trimmed);
+            self.just_opened_item = false;
         } else {
-            out.push_str(text);
+            self.out.push_str(text);
         }
-    };
+    }
 
-    let flush_paragraph =
-        |out: &mut String, p_buf: &mut String, in_list: bool, just_opened_item: &mut bool| {
-            let trimmed = p_buf.trim();
-            if !trimmed.is_empty() {
-                if !*just_opened_item && !out.is_empty() {
-                    if in_list {
-                        if !out.ends_with('\n') {
-                            out.push('\n');
-                        }
-                    } else if !out.ends_with("\n\n") {
-                        if out.ends_with('\n') {
-                            out.push('\n');
-                        } else {
-                            out.push_str("\n\n");
-                        }
+    fn flush_paragraph(&mut self) {
+        let in_list = !self.list_stack.is_empty();
+        let trimmed = self.p_buf.trim();
+        if !trimmed.is_empty() {
+            if !self.just_opened_item && !self.out.is_empty() {
+                if in_list {
+                    if !self.out.ends_with('\n') {
+                        self.out.push('\n');
+                    }
+                } else if !self.out.ends_with("\n\n") {
+                    if self.out.ends_with('\n') {
+                        self.out.push('\n');
+                    } else {
+                        self.out.push_str("\n\n");
                     }
                 }
-                let lines: Vec<&str> = trimmed.lines().map(str::trim).collect();
-                for (idx, line) in lines.iter().enumerate() {
-                    if idx > 0 {
-                        if line.is_empty() || lines[idx - 1].is_empty() {
-                            out.push('\n');
-                        } else {
-                            out.push_str("  \n");
-                        }
-                    }
-                    out.push_str(line);
-                }
-                if !in_list {
-                    out.push_str("\n\n");
-                }
-                *just_opened_item = false;
             }
-            p_buf.clear();
-        };
+            let lines: Vec<&str> = trimmed.lines().map(str::trim).collect();
+            for (idx, line) in lines.iter().enumerate() {
+                if idx > 0 {
+                    if line.is_empty() || lines[idx - 1].is_empty() {
+                        self.out.push('\n');
+                    } else {
+                        self.out.push_str("  \n");
+                    }
+                }
+                self.out.push_str(line);
+            }
+            if !in_list {
+                self.out.push_str("\n\n");
+            }
+            self.just_opened_item = false;
+        }
+        self.p_buf.clear();
+    }
+
+    fn flush_open_paragraph(&mut self) {
+        if self.in_p {
+            self.flush_paragraph();
+            self.in_p = false;
+        }
+    }
+
+    fn ensure_list_boundary(&mut self) {
+        if self.list_stack.is_empty() {
+            if !self.out.is_empty() && !self.out.ends_with("\n\n") {
+                if self.out.ends_with('\n') {
+                    self.out.push('\n');
+                } else {
+                    self.out.push_str("\n\n");
+                }
+            }
+        } else if !self.out.ends_with('\n') {
+            self.out.push('\n');
+        }
+    }
+
+    fn handle_tag(&mut self, tag: &str) -> bool {
+        let lower = tag.trim().to_ascii_lowercase();
+        let head = lower
+            .split(|c: char| c.is_ascii_whitespace() || c == '=')
+            .next()
+            .unwrap_or("");
+
+        match head {
+            "list" | "olist" => {
+                self.flush_open_paragraph();
+                self.ensure_list_boundary();
+                let has_ordered_arg = head == "list"
+                    && lower
+                        .strip_prefix("list")
+                        .map(str::trim_start)
+                        .and_then(|s| s.strip_prefix('='))
+                        .is_some_and(|arg| !arg.trim().is_empty());
+                let kind = if head == "olist" || has_ordered_arg {
+                    ListKind::Ordered(1)
+                } else {
+                    ListKind::Unordered
+                };
+                self.list_stack.push(kind);
+                true
+            }
+            "/list" | "/olist" => {
+                self.flush_open_paragraph();
+                self.list_stack.pop();
+                self.just_opened_item = false;
+                self.ensure_list_boundary();
+                true
+            }
+            "*" => {
+                self.flush_open_paragraph();
+                if !self.out.is_empty() && !self.out.ends_with('\n') {
+                    self.out.push('\n');
+                }
+                let indent = self.list_stack.len().saturating_sub(1) * 2;
+                for _ in 0..indent {
+                    self.out.push(' ');
+                }
+                match self.list_stack.last_mut() {
+                    Some(ListKind::Ordered(n)) => {
+                        self.out.push_str(&format!("{n}. "));
+                        *n += 1;
+                    }
+                    _ => self.out.push_str("- "),
+                }
+                self.just_opened_item = true;
+                true
+            }
+            "/*" => {
+                self.flush_open_paragraph();
+                self.just_opened_item = false;
+                true
+            }
+            "p" => {
+                if self.in_p {
+                    self.flush_paragraph();
+                }
+                self.in_p = true;
+                true
+            }
+            "/p" => {
+                if self.in_p {
+                    self.flush_paragraph();
+                    self.in_p = false;
+                } else if !self.list_stack.is_empty() {
+                    self.just_opened_item = false;
+                } else if !self.out.is_empty() && !self.out.ends_with("\n\n") {
+                    self.out.push_str("\n\n");
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Convert `[list]` / `[olist]` / `[*]` / `[/*]` and `[p ...]` / `[/p]` in a
+/// single linear pass, preserving nested list indentation and meaningful line
+/// breaks inside paragraphs while discarding empty `[p] [/p]` paragraphs.
+pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
+    let mut state = ListParagraphState::new(input.len() + 64);
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
 
     while i < len {
         if bytes.get(i) == Some(&b'[')
             && let Some(rel_end) = find_closing_tag_bracket(bytes, i)
             && let Some(tag) = input.get(i + 1..i + rel_end)
+            && state.handle_tag(tag)
         {
-            let lower = tag.trim().to_ascii_lowercase();
-            let head = lower
-                .split(|c: char| c.is_ascii_whitespace() || c == '=')
-                .next()
-                .unwrap_or("");
-
-            match head {
-                "list" | "olist" => {
-                    if in_p {
-                        flush_paragraph(
-                            &mut out,
-                            &mut p_buf,
-                            !list_stack.is_empty(),
-                            &mut just_opened_item,
-                        );
-                        in_p = false;
-                    }
-                    if list_stack.is_empty() {
-                        if !out.is_empty() && !out.ends_with("\n\n") {
-                            if out.ends_with('\n') {
-                                out.push('\n');
-                            } else {
-                                out.push_str("\n\n");
-                            }
-                        }
-                    } else if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    let has_ordered_arg = head == "list"
-                        && lower
-                            .strip_prefix("list")
-                            .map(str::trim_start)
-                            .and_then(|s| s.strip_prefix('='))
-                            .is_some_and(|arg| !arg.trim().is_empty());
-                    let kind = if head == "olist" || has_ordered_arg {
-                        ListKind::Ordered(1)
-                    } else {
-                        ListKind::Unordered
-                    };
-                    list_stack.push(kind);
-                    i += rel_end + 1;
-                    continue;
-                }
-                "/list" | "/olist" => {
-                    if in_p {
-                        flush_paragraph(
-                            &mut out,
-                            &mut p_buf,
-                            !list_stack.is_empty(),
-                            &mut just_opened_item,
-                        );
-                        in_p = false;
-                    }
-                    list_stack.pop();
-                    just_opened_item = false;
-                    if list_stack.is_empty() {
-                        if !out.is_empty() && !out.ends_with("\n\n") {
-                            if out.ends_with('\n') {
-                                out.push('\n');
-                            } else {
-                                out.push_str("\n\n");
-                            }
-                        }
-                    } else if !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    i += rel_end + 1;
-                    continue;
-                }
-                "*" => {
-                    if in_p {
-                        flush_paragraph(
-                            &mut out,
-                            &mut p_buf,
-                            !list_stack.is_empty(),
-                            &mut just_opened_item,
-                        );
-                        in_p = false;
-                    }
-                    if !out.is_empty() && !out.ends_with('\n') {
-                        out.push('\n');
-                    }
-                    let indent = list_stack.len().saturating_sub(1) * 2;
-                    for _ in 0..indent {
-                        out.push(' ');
-                    }
-                    match list_stack.last_mut() {
-                        Some(ListKind::Ordered(n)) => {
-                            out.push_str(&format!("{n}. "));
-                            *n += 1;
-                        }
-                        _ => out.push_str("- "),
-                    }
-                    just_opened_item = true;
-                    i += rel_end + 1;
-                    continue;
-                }
-                "/*" => {
-                    if in_p {
-                        flush_paragraph(
-                            &mut out,
-                            &mut p_buf,
-                            !list_stack.is_empty(),
-                            &mut just_opened_item,
-                        );
-                        in_p = false;
-                    }
-                    just_opened_item = false;
-                    i += rel_end + 1;
-                    continue;
-                }
-                "p" => {
-                    if in_p {
-                        flush_paragraph(
-                            &mut out,
-                            &mut p_buf,
-                            !list_stack.is_empty(),
-                            &mut just_opened_item,
-                        );
-                    }
-                    in_p = true;
-                    i += rel_end + 1;
-                    continue;
-                }
-                "/p" => {
-                    if in_p {
-                        flush_paragraph(
-                            &mut out,
-                            &mut p_buf,
-                            !list_stack.is_empty(),
-                            &mut just_opened_item,
-                        );
-                        in_p = false;
-                    } else if !list_stack.is_empty() {
-                        just_opened_item = false;
-                    } else if !out.is_empty() && !out.ends_with("\n\n") {
-                        out.push_str("\n\n");
-                    }
-                    i += rel_end + 1;
-                    continue;
-                }
-                _ => {}
-            }
+            i += rel_end + 1;
+            continue;
         }
 
         let step = input
@@ -622,25 +600,12 @@ pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
             .get(i + step..)
             .and_then(|s| s.find('['))
             .map_or(len, |rel| i + step + rel);
-        let chunk = input.get(i..next_bracket).unwrap_or_default();
-        if in_p {
-            p_buf.push_str(chunk);
-        } else {
-            push_text_to_out(&mut out, chunk, &mut just_opened_item);
-        }
+        state.push_text(input.get(i..next_bracket).unwrap_or_default());
         i = next_bracket;
     }
 
-    if in_p {
-        flush_paragraph(
-            &mut out,
-            &mut p_buf,
-            !list_stack.is_empty(),
-            &mut just_opened_item,
-        );
-    }
-
-    out
+    state.flush_open_paragraph();
+    state.out
 }
 
 /// True when a standalone line (not a list item or sentence) is purely a

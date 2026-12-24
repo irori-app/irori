@@ -10,6 +10,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | --- | --- | --- |
 | `crates/core` | `irori-core` | Domain types, settings schema (`settings.rs` + `settings/`), `Store` trait, `EventBus`, `Paths`, `process`, `http`/`net`, `json_store`, `archive_guard`, `fs_guard`, `store_helpers` |
 | `crates/helper-ipc` | `irori-helper-ipc` | `#![forbid(unsafe_code)]` bounded NDJSON and `Content-Length` JSON-RPC 2.0 stdio framing plus helper supervision (`spawn_piped_helper`, `drain_bounded_stderr`, `KillSwitch`) |
+| `crates/rich-text` | `irori-rich-text` | `#![forbid(unsafe_code)]` pure, GPUI-free HTML/BBCode/Markdown sanitization, `NewsBlock` extraction, heading/read-time analysis, and web URL validation (fuzzed standalone without GPUI) |
 | `crates/secrets` | `irori-secrets` | AES-256-GCM credential envelopes keyed in the OS keyring (`keyring-core`) with `0600` atomic fallback |
 | `crates/depot` | `irori-depot` | Parallel chunked HTTP transfer engine with resume checkpoints, delta patching, digest verification, unified archive extraction (`archive.rs`), and offline `test-server` |
 | `crates/epic` | `irori-epic-api` | Epic Games Store protocol client (auth, catalog, chunk manifests, cloud saves, launch parameters) |
@@ -64,7 +65,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/services-discover` | `irori-services-discover` | `#![forbid(unsafe_code)]` optional (`services-discover`, default-on) `DiscoverServiceExt` satellite: ITAD wishlist/deal alerts, Steam news, and upcoming release feeds |
 | `crates/services-media-tuning` | `irori-services-media-tuning` | `#![forbid(unsafe_code)]` optional (`services-media-tuning`, default-on) `MediaTuningServiceExt` satellite: OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, RTSS HUD/limiter, Sunshine/Apollo sync, and replay capture |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
-| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (Windows `PlaySoundW` FFI), and domain components (re-exports `irori-ui-kit`) |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (Windows `PlaySoundW` FFI), and domain components (re-exports `irori-ui-kit` and `irori-rich-text`) |
 | `crates/ui-bigpicture` | `irori-ui-bigpicture` | `#![forbid(unsafe_code)]` Layer 5b Big Picture shared UI foundation: themes (`theme/`), responsive layout (`layout/`), headless model (`model.rs`), navigation sounds (`nav_sound.rs`), OSK, glyphs, row helpers, tab rail, `hooks` (`BpHost`, `BpOverlayHandle`, `BpTuningHandle`, `BpStoreHandle`), and shared types (`types.rs`) |
 | `crates/feature-backups-ui` | `irori-backups-ui` | Save-backup panels (`SaveBackupsPanel`, `LudusaviPanel`), saves submenu, and Wine/Proton prefix backup/restore/snapshot dialogs wired through `irori_ui::hooks::BackupsHooks` |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, categories, and per-game editing |
@@ -120,6 +121,7 @@ flowchart TD
         Secrets["irori-secrets (crates/secrets)"]
         Core["irori-core (crates/core)"]
         HelperIpc["irori-helper-ipc (crates/helper-ipc)"]
+        RichText["irori-rich-text (crates/rich-text)"]
         Depot["irori-depot (crates/depot)"]
     end
 
@@ -276,6 +278,7 @@ flowchart TD
     Services --> SvcDiscover
     Services --> SvcMediaTuning
     UiKit --> Ui
+    RichText --> Ui
     Ui --> UiBp
     Services --> Ui
     Services --> UiBp

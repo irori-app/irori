@@ -11,12 +11,10 @@ pub mod focus_zones;
 pub mod middle_scroll;
 pub mod motion;
 pub mod popovers;
-pub mod rich_text_detect;
 pub mod style;
 pub mod surface;
 pub mod toast;
 pub mod tooltip;
-pub mod web_url;
 
 /// Host-supplied predicate reporting whether reduced transparency is active.
 ///

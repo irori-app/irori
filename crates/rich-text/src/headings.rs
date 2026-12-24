@@ -17,7 +17,7 @@ pub struct NewsHeading {
 /// Split ATX headings (`#`, `##`, `###`) inside [`NewsBlock::Markdown`] blocks
 /// (outside fenced code blocks) into dedicated [`NewsBlock::Heading`] entries
 /// so readers can style section headers and attach scroll anchors for TOC jumps.
-pub(super) fn split_heading_blocks(blocks: Vec<NewsBlock>) -> Vec<NewsBlock> {
+pub(crate) fn split_heading_blocks(blocks: Vec<NewsBlock>) -> Vec<NewsBlock> {
     let mut out = Vec::with_capacity(blocks.len());
     for block in blocks {
         match block {

@@ -6406,6 +6406,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-rich-text"
+version = "1.6.8"
+dependencies = [
+ "lazy-regex",
+ "once_cell",
+ "regex",
+]
+
+[[package]]
 name = "irori-romm-api"
 version = "1.6.8"
 dependencies = [
@@ -6877,10 +6886,10 @@ dependencies = [
  "irori-extras",
  "irori-gamepad",
  "irori-platform",
+ "irori-rich-text",
  "irori-runtime",
  "irori-services",
  "irori-ui-kit",
- "lazy-regex",
  "notify",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

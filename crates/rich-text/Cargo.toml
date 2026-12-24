@@ -1,0 +1,16 @@
+[package]
+name = "irori-rich-text"
+description = "Pure GPUI-free rich text parser, HTML/BBCode sanitizer, heading extractor, and Markdown preparation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lazy-regex.workspace = true
+once_cell.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true

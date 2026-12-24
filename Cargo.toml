@@ -103,6 +103,7 @@ irori-troubleshoot = { path = "crates/troubleshoot" }
 irori-rtss = { path = "crates/rtss" }
 irori-windows-sandbox = { path = "crates/windows-sandbox" }
 irori-platform = { path = "crates/platform" }
+irori-rich-text = { path = "crates/rich-text" }
 irori-gamepad = { path = "crates/gamepad" }
 irori-msstore-api = { path = "crates/msstore" }
 irori-msixvc = { path = "crates/msixvc" }

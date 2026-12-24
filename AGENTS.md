@@ -42,9 +42,9 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 
 Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 
-1. Foundation: `crates/secrets` (`irori-secrets`), `crates/core` (`irori-core`), and
-   `crates/helper-ipc` (`irori-helper-ipc`) have zero workspace deps; `crates/depot` (`irori-depot`)
-   depends only on `irori-core`.
+1. Foundation: `crates/secrets` (`irori-secrets`), `crates/core` (`irori-core`),
+   `crates/helper-ipc` (`irori-helper-ipc`), and `crates/rich-text` (`irori-rich-text`) have zero
+   workspace deps; `crates/depot` (`irori-depot`) depends only on `irori-core`.
 2. Protocol, archive, and companion crates:
    `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,psn,romm,gog-galaxy,launchers}`
    never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates.
@@ -74,7 +74,7 @@ Always-on rules:
   `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`,
   `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`,
   `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`). Restrict `unsafe` (with `// SAFETY:` and explicit `#[expect(unsafe_code, reason = "...")]`)
-  to the 9 OS FFI crates (`crates/{core,feature-bp-overlay,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/services`, `crates/services-*`, `crates/ui-bigpicture`, `crates/feature-bigpicture`, `crates/feature-bp-tuning`, and `crates/feature-bp-store` enforce `#![forbid(unsafe_code)]`.
+  to the 9 OS FFI crates (`crates/{core,feature-bp-overlay,gamepad,irori,platform,rtss,sign-in,ui,windows-sandbox}`); `crates/rich-text`, `crates/services`, `crates/services-*`, `crates/ui-bigpicture`, `crates/feature-bigpicture`, `crates/feature-bp-tuning`, and `crates/feature-bp-store` enforce `#![forbid(unsafe_code)]`.
 - Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked `[i]`, and raw UTF-8 byte slicing
   (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`). Build static regexes with
   `lazy_regex::lazy_regex!`, which rejects invalid patterns at compile time.

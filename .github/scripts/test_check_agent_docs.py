@@ -881,6 +881,39 @@ class CheckAgentDocsTests(unittest.TestCase):
             self.assertIn("docs/adr/bad-name.md: unapproved Markdown file under docs/", joined)
             self.assertIn("docs/adr/0002-bad-prose.md:3: em/en dashes", joined)
 
+    def test_allows_gpui_free_fuzz_manifest_and_rejects_stale_gpui_patches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(
+                root / "Cargo.toml",
+                '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\nexclude = ["crates/vendored", "fuzz"]\n\n'
+                '[workspace.package]\nedition = "2024"\n\n'
+                '[workspace.dependencies]\ngpui-kit = "0.8.0"\n\n'
+                '[patch.crates-io]\ngpui-pre = { path = "crates/vendored" }\n',
+            )
+            _write(root / "fuzz/fuzz_targets/rich_text_html.rs", "#![no_main]\n")
+            _write(
+                root / "fuzz/Cargo.toml",
+                '[workspace]\n\n[package]\nname = "irori-fuzz"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
+                '[dependencies]\nirori-rich-text = { path = "../crates/alpha" }\n\n'
+                '[[bin]]\nname = "rich_text_html"\npath = "fuzz_targets/rich_text_html.rs"\n',
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(
+                root / "fuzz/Cargo.toml",
+                '[workspace]\n\n[package]\nname = "irori-fuzz"\nversion = "0.0.0"\nedition = "2024"\npublish = false\n\n'
+                '[dependencies]\nirori-rich-text = { path = "../crates/alpha" }\n\n'
+                '[[bin]]\nname = "rich_text_html"\npath = "fuzz_targets/rich_text_html.rs"\n\n'
+                '[patch.crates-io]\ngpui-pre = { path = "../crates/vendored" }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn(
+                "fuzz/Cargo.toml: [patch.crates-io].gpui-pre is stale because fuzz/Cargo.toml does not depend on irori-ui or gpui-kit",
+                joined,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

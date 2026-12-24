@@ -156,9 +156,6 @@
   "crates/ui/src/components/color_wheel.rs::render": 283,
   "crates/ui/src/log_viewer/diagnostic.rs::render_game_diagnostics_card": 220,
   "crates/ui/src/log_viewer/rows.rs::render_single_row": 239,
-  "crates/ui/src/rich_text/bbcode.rs::prepare_steam_news": 356,
-  "crates/ui/src/rich_text/bbcode/helpers.rs::convert_lists_and_paragraphs": 238,
-  "crates/ui/src/rich_text/html.rs::handle_open": 319,
   "crates/ui/src/rich_text/news_video/render.rs::render": 467,
   "crates/ui/src/sandbox_problem.rs::resolve": 209,
   "crates/ui/src/tour.rs::render": 246
