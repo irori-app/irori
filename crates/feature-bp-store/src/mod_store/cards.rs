@@ -234,6 +234,12 @@ impl BpStoreView {
                 .filter(|s| !s.is_empty())
                 .and_then(|url| art_img(url, 160, false, cx)),
         };
+        let (has_update, deploy_root) = match entry {
+            InstalledModEntry::Local { entry, .. } => {
+                (ms.updates.contains_key(&entry.id), entry.deploy_to_root)
+            }
+            InstalledModEntry::Workshop(card) => (card.update_available, false),
+        };
         let (toggle_entry, remove_entry) = (entry.clone(), entry.clone());
         let (state_key, state_bg, state_fg) = if enabled {
             (
@@ -276,6 +282,7 @@ impl BpStoreView {
                             .child(bp_subtext(entry.meta_line().into(), c.muted_foreground))
                             .child(
                                 h_flex()
+                                    .flex_wrap()
                                     .gap_1p5()
                                     .items_center()
                                     .pt_0p5()
@@ -285,6 +292,20 @@ impl BpStoreView {
                                         c.muted_foreground,
                                     ))
                                     .child(bp_tag(t(state_key), state_bg, state_fg))
+                                    .when(deploy_root, |d| {
+                                        d.child(bp_tag(
+                                            t("bigpicture.mods.root_badge"),
+                                            c.foreground.opacity(0.10),
+                                            c.foreground,
+                                        ))
+                                    })
+                                    .when(has_update, |d| {
+                                        d.child(bp_tag(
+                                            t("bigpicture.action.update"),
+                                            c.primary,
+                                            c.primary_foreground,
+                                        ))
+                                    })
                                     .when(loading, |d| d.child(Spinner::new())),
                             ),
                     ),
