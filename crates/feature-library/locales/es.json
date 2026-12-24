@@ -269,7 +269,7 @@
   "library.edit.reset": "Usar los datos de la tienda",
   "library.edit.select_image": "Seleccionar imagen",
   "library.edit.square_hint": "Se usa cuando no hay portada.",
-  "library.edit.wide_hint": "Portada horizontal para tarjetas de banner y Big Picture.",
+  "library.edit.wide_hint": "Portada horizontal para tarjetas de banner y Big Screen.",
   "library.edit.title": "Editar detalles",
   "library.empty.description": "Actualiza para obtener tus juegos o añade un juego que no sea de una tienda.",
   "library.empty.log_in": "Iniciar sesión en una tienda",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Multimedia",
   "library.media.badge_folder": "Carpeta",
   "library.media.collection_music": "Música de la colección",
-  "library.media.desktop_video_note": "Las vistas previas de vídeo automáticas se configuran en Big Picture.",
+  "library.media.desktop_video_note": "Las vistas previas de vídeo automáticas se configuran en Big Screen.",
   "library.media.drop_audio_hint": "Arrastra un audio o una carpeta",
   "library.media.drop_video_hint": "Arrastra un video o haz clic en Archivo",
   "library.media.empty_folder": "Sin pistas de audio",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Elegir vídeo de vista previa",
   "library.media.play": "Reproducir",
   "library.media.preview_video": "Vídeo de vista previa",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "Ambos",
   "library.media.scope.desktop": "Escritorio",
   "library.media.scope.off": "Desactivado",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "Ninguna app instalada de Microsoft Store coincide con tu búsqueda.",
   "library.sideload.ms_store.search": "Buscar apps de Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Ocultar del inicio de Big Picture",
-  "library.edit.hide_from_home_help": "Mantiene este juego fuera del inicio de Big Picture sin ocultarlo de la biblioteca."
+  "library.edit.hide_from_home": "Ocultar del inicio de Big Screen",
+  "library.edit.hide_from_home_help": "Mantiene este juego fuera del inicio de Big Screen sin ocultarlo de la biblioteca."
 }

@@ -269,7 +269,7 @@
   "library.edit.reset": "스토어 정보 사용",
   "library.edit.select_image": "이미지 선택",
   "library.edit.square_hint": "표지가 없을 때 사용됩니다.",
-  "library.edit.wide_hint": "배너 타일 및 Big Picture용 가로형 표지입니다.",
+  "library.edit.wide_hint": "배너 타일 및 Big Screen용 가로형 표지입니다.",
   "library.edit.title": "세부 정보 편집",
   "library.empty.description": "새로 고쳐 게임을 가져오거나 스토어에 없는 게임을 추가하세요.",
   "library.empty.log_in": "스토어에 로그인",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "미디어",
   "library.media.badge_folder": "폴더",
   "library.media.collection_music": "컬렉션 음악",
-  "library.media.desktop_video_note": "자동 동영상 미리 보기는 Big Picture에서 설정합니다.",
+  "library.media.desktop_video_note": "자동 동영상 미리 보기는 Big Screen에서 설정합니다.",
   "library.media.drop_audio_hint": "오디오 또는 폴더를 드롭",
   "library.media.drop_video_hint": "동영상을 드롭하거나 파일 클릭",
   "library.media.empty_folder": "오디오 트랙 없음",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "미리 보기 동영상 선택",
   "library.media.play": "재생",
   "library.media.preview_video": "미리 보기 동영상",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "모두",
   "library.media.scope.desktop": "데스크톱",
   "library.media.scope.off": "끄기",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "검색과 일치하는 설치된 Microsoft Store 앱이 없습니다.",
   "library.sideload.ms_store.search": "Microsoft Store 앱 검색…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Big Picture 홈에서 숨기기",
-  "library.edit.hide_from_home_help": "라이브러리에는 유지하면서 Big Picture 홈 선반에서 이 게임을 숨깁니다."
+  "library.edit.hide_from_home": "Big Screen 홈에서 숨기기",
+  "library.edit.hide_from_home_help": "라이브러리에는 유지하면서 Big Screen 홈 선반에서 이 게임을 숨깁니다."
 }

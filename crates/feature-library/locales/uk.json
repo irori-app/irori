@@ -269,7 +269,7 @@
   "library.edit.reset": "Використати дані магазину",
   "library.edit.select_image": "Вибрати зображення",
   "library.edit.square_hint": "Використовується, якщо немає обкладинки.",
-  "library.edit.wide_hint": "Горизонтальна обкладинка для банерних плиток і Big Picture.",
+  "library.edit.wide_hint": "Горизонтальна обкладинка для банерних плиток і Big Screen.",
   "library.edit.title": "Змінити відомості",
   "library.empty.description": "Оновіть, щоб отримати свої ігри, або додайте гру не з магазину.",
   "library.empty.log_in": "Увійти в магазин",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Медіа",
   "library.media.badge_folder": "Тека",
   "library.media.collection_music": "Музика колекції",
-  "library.media.desktop_video_note": "Автоматичні відеопрев'ю налаштовуються в режимі Big Picture.",
+  "library.media.desktop_video_note": "Автоматичні відеопрев'ю налаштовуються в режимі Big Screen.",
   "library.media.drop_audio_hint": "Перетягніть аудіо або теку",
   "library.media.drop_video_hint": "Перетягніть відео або натисніть «Файл»",
   "library.media.empty_folder": "Немає аудіотреків",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Вибрати відеопрев'ю",
   "library.media.play": "Відтворити",
   "library.media.preview_video": "Відеопрев'ю",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "Обидва",
   "library.media.scope.desktop": "Робочий стіл",
   "library.media.scope.off": "Вимк.",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "Жоден встановлений застосунок Microsoft Store не відповідає запиту.",
   "library.sideload.ms_store.search": "Пошук застосунків Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Сховати з головної Big Picture",
-  "library.edit.hide_from_home_help": "Прибирає гру з полиць головної сторінки Big Picture, залишаючи її видимою в бібліотеці."
+  "library.edit.hide_from_home": "Сховати з головної Big Screen",
+  "library.edit.hide_from_home_help": "Прибирає гру з полиць головної сторінки Big Screen, залишаючи її видимою в бібліотеці."
 }

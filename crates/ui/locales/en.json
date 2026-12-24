@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "Hidden games PIN",
   "ui.hidden_lock.confirm_pin": "New PIN again",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "With a PIN, hidden games stay out of the library, Big Picture, search, stats and the command line until it is entered. It doesn’t encrypt anything.",
+  "ui.hidden_lock.description": "With a PIN, hidden games stay out of the library, Big Screen, search, stats and the command line until it is entered. It doesn’t encrypt anything.",
   "ui.hidden_lock.new_pin": "New PIN",
   "ui.hidden_lock.pin_rule": "A PIN is {count} to 32 digits",
   "ui.hidden_lock.pins_differ": "The two PINs differ",

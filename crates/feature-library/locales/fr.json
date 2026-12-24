@@ -269,7 +269,7 @@
   "library.edit.reset": "Utiliser les informations de la boutique",
   "library.edit.select_image": "Sélectionner une image",
   "library.edit.square_hint": "Utilisée en l’absence de jaquette.",
-  "library.edit.wide_hint": "Jaquette horizontale pour les bannières et Big Picture.",
+  "library.edit.wide_hint": "Jaquette horizontale pour les bannières et Big Screen.",
   "library.edit.title": "Modifier les détails",
   "library.empty.description": "Actualisez pour récupérer vos jeux, ou ajoutez un jeu qui ne provient pas d’une boutique.",
   "library.empty.log_in": "Se connecter à une boutique",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Médias",
   "library.media.badge_folder": "Dossier",
   "library.media.collection_music": "Musique de la collection",
-  "library.media.desktop_video_note": "Les aperçus vidéo automatiques se configurent en mode Big Picture.",
+  "library.media.desktop_video_note": "Les aperçus vidéo automatiques se configurent en mode Big Screen.",
   "library.media.drop_audio_hint": "Déposez un audio ou un dossier",
   "library.media.drop_video_hint": "Déposez une vidéo ou cliquez sur Fichier",
   "library.media.empty_folder": "Aucune piste audio",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Choisir une vidéo d'aperçu",
   "library.media.play": "Lire",
   "library.media.preview_video": "Vidéo d'aperçu",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "Les deux",
   "library.media.scope.desktop": "Bureau",
   "library.media.scope.off": "Désactivé",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "Aucune application Microsoft Store installée ne correspond à votre recherche.",
   "library.sideload.ms_store.search": "Rechercher des applications Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Masquer de l'accueil Big Picture",
-  "library.edit.hide_from_home_help": "Retire ce jeu de l'accueil Big Picture tout en le laissant visible dans la bibliothèque."
+  "library.edit.hide_from_home": "Masquer de l'accueil Big Screen",
+  "library.edit.hide_from_home_help": "Retire ce jeu de l'accueil Big Screen tout en le laissant visible dans la bibliothèque."
 }

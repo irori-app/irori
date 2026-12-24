@@ -46,7 +46,7 @@ impl Cli {
         while let Some(arg) = it.next() {
             match arg.as_str() {
                 "--launch" | "-l" => cli.launch = it.next().as_deref().and_then(parse_game_ref),
-                "--big-picture" | "--console" => cli.big_picture = true,
+                "--big-screen" | "--big-picture" | "--console" => cli.big_picture = true,
                 "--session" => {
                     cli.session = true;
                     cli.big_picture = true;
@@ -127,7 +127,7 @@ impl Cli {
                 self.launch_from_link = true;
             }
             "game" | "open" => self.open = game,
-            "bigpicture" | "console" => self.big_picture = true,
+            "bigscreen" | "bigpicture" | "console" => self.big_picture = true,
             "quick-launch" => self.quick_launch = true,
             "launcher" => self.open_launcher = first_slug(),
             "library" => self.route = Some(Route::Library),
@@ -332,10 +332,10 @@ Usage: irori [options] [url | file | link]
 
 Options:
   -l, --launch <runner>/<app>   Launch a game (runners: legendary, gog, nile, zoom, sideload)
-      --big-picture             Start in Big Picture mode
-      --session                 Run as a standalone fullscreen Big Picture session (Linux DM)
-      --wait                    With --launch or --big-picture: stay until the game
-                                (or Big Picture) ends, and end it when stopped (Sunshine)
+      --big-screen              Start in Big Screen mode (alias: --big-picture)
+      --session                 Run as a standalone fullscreen Big Screen session (Linux DM)
+      --wait                    With --launch or --big-screen: stay until the game
+                                (or Big Screen) ends, and end it when stopped (Sunshine)
       --minimized               Start in the tray; with --launch, play without
                                 opening the window
       --save-clip               Ask the running Irori to save a clip of the replay buffer
@@ -465,7 +465,10 @@ mod tests {
             parse(&["irori://game/sideload/x1"]).open,
             Some(GameId::new(Runner::Sideload, "x1"))
         );
+        assert!(parse(&["--big-screen"]).big_picture);
         assert!(parse(&["--big-picture"]).big_picture);
+        assert!(parse(&["irori://bigscreen"]).big_picture);
+        assert!(parse(&["irori://bigpicture"]).big_picture);
         assert_eq!(parse(&["irori://library"]).route, Some(Route::Library));
         assert_eq!(parse(&["irori://downloads"]).route, Some(Route::Downloads));
         assert_eq!(parse(&["irori://updates"]).route, Some(Route::Downloads));

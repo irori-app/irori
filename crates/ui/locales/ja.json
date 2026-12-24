@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "非表示のゲームの PIN",
   "ui.hidden_lock.confirm_pin": "新しい PIN（確認）",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "PIN を設定すると、入力するまで非表示のゲームはライブラリ、Big Picture、検索、統計、コマンドラインに表示されません。暗号化は行いません。",
+  "ui.hidden_lock.description": "PIN を設定すると、入力するまで非表示のゲームはライブラリ、Big Screen、検索、統計、コマンドラインに表示されません。暗号化は行いません。",
   "ui.hidden_lock.new_pin": "新しい PIN",
   "ui.hidden_lock.pin_rule": "PIN は {count}〜32 桁の数字です",
   "ui.hidden_lock.pins_differ": "2 つの PIN が一致しません",

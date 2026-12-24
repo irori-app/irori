@@ -341,7 +341,7 @@
   "ui.hidden_lock.change_title": "PIN für ausgeblendete Spiele",
   "ui.hidden_lock.confirm_pin": "Neue PIN wiederholen",
   "ui.hidden_lock.current_pin": "PIN",
-  "ui.hidden_lock.description": "Mit einer PIN bleiben ausgeblendete Spiele aus Bibliothek, Big Picture, Suche, Statistik und Befehlszeile heraus, bis sie eingegeben wird. Dabei wird nichts verschlüsselt.",
+  "ui.hidden_lock.description": "Mit einer PIN bleiben ausgeblendete Spiele aus Bibliothek, Big Screen, Suche, Statistik und Befehlszeile heraus, bis sie eingegeben wird. Dabei wird nichts verschlüsselt.",
   "ui.hidden_lock.new_pin": "Neue PIN",
   "ui.hidden_lock.pin_rule": "Eine PIN hat {count} bis 32 Ziffern",
   "ui.hidden_lock.pins_differ": "Die beiden PINs stimmen nicht überein",

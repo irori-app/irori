@@ -269,7 +269,7 @@
   "library.edit.reset": "Gegevens van de winkel gebruiken",
   "library.edit.select_image": "Afbeelding selecteren",
   "library.edit.square_hint": "Gebruikt als er geen cover is.",
-  "library.edit.wide_hint": "Liggende hoes voor bannertegels en Big Picture.",
+  "library.edit.wide_hint": "Liggende hoes voor bannertegels en Big Screen.",
   "library.edit.title": "Details bewerken",
   "library.empty.description": "Vernieuw om je games op te halen, of voeg een game toe die niet uit een winkel komt.",
   "library.empty.log_in": "Aanmelden bij een winkel",
@@ -1577,7 +1577,7 @@
   "library.look.tab.media": "Media",
   "library.media.badge_folder": "Map",
   "library.media.collection_music": "Collectiemuziek",
-  "library.media.desktop_video_note": "Automatische videovoorbeelden stel je in via Big Picture.",
+  "library.media.desktop_video_note": "Automatische videovoorbeelden stel je in via Big Screen.",
   "library.media.drop_audio_hint": "Sleep audio of een map hierheen",
   "library.media.drop_video_hint": "Sleep een video of klik op Bestand",
   "library.media.empty_folder": "Geen audionummers",
@@ -1595,7 +1595,7 @@
   "library.media.pick_video": "Kies een voorbeeldvideo",
   "library.media.play": "Afspelen",
   "library.media.preview_video": "Voorbeeldvideo",
-  "library.media.scope.big_picture": "Big Picture",
+  "library.media.scope.big_picture": "Big Screen",
   "library.media.scope.both": "Beide",
   "library.media.scope.desktop": "Desktop",
   "library.media.scope.off": "Uit",
@@ -1642,6 +1642,6 @@
   "library.sideload.ms_store.no_match": "Geen geïnstalleerde Microsoft Store-app komt overeen met je zoekopdracht.",
   "library.sideload.ms_store.search": "Microsoft Store-apps zoeken…",
   "library.sideload.platform.ms_store": "Microsoft Store",
-  "library.edit.hide_from_home": "Verbergen op Big Picture-startscherm",
-  "library.edit.hide_from_home_help": "Houdt dit spel weg van het Big Picture-startscherm maar zichtbaar in de bibliotheek."
+  "library.edit.hide_from_home": "Verbergen op Big Screen-startscherm",
+  "library.edit.hide_from_home_help": "Houdt dit spel weg van het Big Screen-startscherm maar zichtbaar in de bibliotheek."
 }
