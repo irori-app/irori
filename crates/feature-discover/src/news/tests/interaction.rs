@@ -502,7 +502,20 @@ fn press_gallery_opens_original_and_closes_on_escape(cx: &mut TestAppContext) {
             news.seed_gaming_news_for_test(vec![a.clone()], Some((a, content)), cx);
         })
     });
-    draw(&mut vcx);
+    // `ArtStore::get` resolves cached thumbnails asynchronously on a background
+    // thread (zero UI-thread disk I/O); poll briefly until the gallery renders.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        draw(&mut vcx);
+        if vcx.debug_bounds("news-gallery-0").is_some() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for news-gallery-0 after async ArtStore load"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     click(&mut vcx, "news-gallery-0");
     assert!(vcx.debug_bounds("news-viewer").is_some());
     vcx.simulate_resize(size(px(2047.95), px(981.95)));
