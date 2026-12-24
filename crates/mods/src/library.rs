@@ -8,7 +8,7 @@ use irori_core::{AppSettings, GameId, Paths, fs_guard, json_store, paths::saniti
 
 use crate::deploy::Layer;
 use crate::fsutil::{join_rel, move_file, walk_files};
-use crate::model::{ModEntry, ModList, is_valid_id, new_id};
+use crate::model::{ModEntry, ModList, ModSource, is_valid_id, new_id};
 
 /// The mods of one game, under `<data>/mods/<runner>/<app>/`:
 ///
@@ -212,6 +212,191 @@ impl ModLibrary {
     /// How many files the game wrote into mod files and folders.
     pub fn written_files(&self) -> usize {
         walk_files(&self.written_dir()).map_or(0, |f| f.len())
+    }
+
+    /// Toggle whether mod `id` deploys directly to the game root by shifting
+    /// its stored files under `<id>/files/` (and rewriting `<id>/files.json`)
+    /// so VFS, hardlink, and symlink modes all behave identically.
+    ///
+    /// Enabling strips the game's data subdir prefix (or a single common top
+    /// folder) and records it in `root_strip_prefix`; disabling restores that
+    /// exact prefix. Returns whether the mod changed.
+    pub fn set_deploy_to_root(
+        &self,
+        list: &mut ModList,
+        id: &str,
+        game_dir: &Path,
+        to_root: bool,
+        app: &AppSettings,
+    ) -> Result<bool> {
+        let Some(ix) = list.mods.iter().position(|m| m.id == id) else {
+            bail!("mod “{id}” was not found");
+        };
+        if list.mods[ix].deploy_to_root == to_root {
+            return Ok(false);
+        }
+        let files_dir = self.files_dir(id)?;
+        let current_files = walk_files(&files_dir)?;
+        let default_data = crate::layout::data_dir(game_dir);
+
+        let (remapped, new_prefix): (Vec<(String, String)>, Option<String>) = if to_root {
+            let strip = detect_strip_prefix(&current_files, default_data.as_deref());
+            if let Some(prefix) = strip {
+                let mut pairs = Vec::with_capacity(current_files.len());
+                let mut seen = std::collections::HashSet::with_capacity(current_files.len());
+                for (rel, _) in &current_files {
+                    let Some(rest) = strip_prefix_ci(rel, &prefix) else {
+                        bail!("cannot move mod to root: {rel} is outside {prefix}");
+                    };
+                    if !seen.insert(rest.to_ascii_lowercase()) {
+                        bail!("cannot move mod to root: duplicate path {rest}");
+                    }
+                    pairs.push((rel.clone(), rest.to_string()));
+                }
+                (pairs, Some(prefix))
+            } else {
+                (Vec::new(), None)
+            }
+        } else {
+            let prefix = list.mods[ix].root_strip_prefix.clone().or(default_data);
+            if let Some(prefix) = prefix.filter(|p| !p.is_empty()) {
+                let pairs = current_files
+                    .iter()
+                    .map(|(rel, _)| (rel.clone(), crate::layout::prefixed(&prefix, rel)))
+                    .collect();
+                (pairs, None)
+            } else {
+                (Vec::new(), None)
+            }
+        };
+
+        if !remapped.is_empty() {
+            let mod_dir = self.mod_dir(id)?;
+            let next_dir = mod_dir.join("files.next");
+            let prev_dir = mod_dir.join("files.prev");
+            if next_dir.exists() {
+                fs_guard::ensure_deletable(&next_dir, app)?;
+                fs_guard::remove_dir_all(&next_dir)?;
+            }
+            std::fs::create_dir_all(&next_dir)?;
+            for (src_rel, dst_rel) in &remapped {
+                move_file(
+                    &join_rel(&files_dir, src_rel),
+                    &join_rel(&next_dir, dst_rel),
+                )?;
+            }
+            if prev_dir.exists() {
+                fs_guard::ensure_deletable(&prev_dir, app)?;
+                fs_guard::remove_dir_all(&prev_dir)?;
+            }
+            std::fs::rename(&files_dir, &prev_dir)?;
+            std::fs::rename(&next_dir, &files_dir)?;
+            fs_guard::ensure_deletable(&prev_dir, app)?;
+            if let Err(e) = fs_guard::remove_dir_all(&prev_dir) {
+                tracing::warn!("cleaning temporary {}: {e}", prev_dir.display());
+            }
+            let index: Vec<String> = remapped.into_iter().map(|(_, dst)| dst).collect();
+            json_store::write(&mod_dir.join("files.json"), &index)?;
+        }
+
+        if let Some(entry) = list.mods.get_mut(ix) {
+            entry.deploy_to_root = to_root;
+            entry.root_strip_prefix = new_prefix;
+        }
+        crate::profiles::sync_active_profile(list);
+        self.save(list)?;
+        Ok(true)
+    }
+
+    /// Promote all files currently in `.written/` into a managed mod named
+    /// `<tool_name> Output` (replacing an existing output mod for the same
+    /// tool in place). Clears `.written/` once promoted.
+    pub fn promote_written(
+        &self,
+        list: &mut ModList,
+        tool_name: &str,
+        app: &AppSettings,
+    ) -> Result<Option<(String, usize)>> {
+        let written = self.written_dir();
+        let files = walk_files(&written)?;
+        if files.is_empty() {
+            return Ok(None);
+        }
+        let count = files.len();
+        let staging = self.staging()?;
+        let tree = staging.path().join("output");
+        std::fs::create_dir_all(&tree)?;
+        for (rel, _) in &files {
+            move_file(&join_rel(&written, rel), &join_rel(&tree, rel))?;
+        }
+        let tool_clean = tool_name.trim().to_string();
+        let mod_name = if tool_clean.is_empty() {
+            "Tool Output".to_string()
+        } else {
+            format!("{tool_clean} Output")
+        };
+        let source = ModSource::ToolOutput {
+            tool_name: if tool_clean.is_empty() {
+                "Tool".to_string()
+            } else {
+                tool_clean
+            },
+        };
+        let replaces = list.find_source(&source).map(|m| m.id.clone());
+        let entry = ModEntry {
+            id: String::new(),
+            name: mod_name,
+            version: None,
+            author: None,
+            summary: None,
+            source,
+            addon: false,
+            enabled: true,
+            installed_at: String::new(),
+            size: 0,
+            files: 0,
+            dependencies: Vec::new(),
+            deploy_to_root: false,
+            root_strip_prefix: None,
+        };
+        let id = self.add(list, &tree, entry, replaces.as_deref(), app)?;
+        if written.exists() {
+            fs_guard::ensure_deletable(&written, app)?;
+            if let Err(e) = fs_guard::remove_dir_all(&written) {
+                tracing::warn!("clearing {}: {e}", written.display());
+            }
+        }
+        Ok(Some((id, count)))
+    }
+}
+
+fn detect_strip_prefix(files: &[(String, u64)], data_dir: Option<&str>) -> Option<String> {
+    if files.is_empty() {
+        return None;
+    }
+    if let Some(data) = data_dir
+        && files
+            .iter()
+            .all(|(rel, _)| strip_prefix_ci(rel, data).is_some())
+    {
+        return files
+            .first()
+            .and_then(|(rel, _)| rel.split('/').next())
+            .map(str::to_string);
+    }
+    let first_seg = files.first()?.0.split('/').next()?;
+    let all_under_same = files
+        .iter()
+        .all(|(rel, _)| strip_prefix_ci(rel, first_seg).is_some());
+    all_under_same.then(|| first_seg.to_string())
+}
+
+fn strip_prefix_ci<'a>(rel: &'a str, prefix: &str) -> Option<&'a str> {
+    let (head, rest) = rel.split_once('/')?;
+    if head.eq_ignore_ascii_case(prefix) && !rest.is_empty() {
+        Some(rest)
+    } else {
+        None
     }
 }
 

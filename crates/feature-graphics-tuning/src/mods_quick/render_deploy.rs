@@ -26,31 +26,82 @@ use super::ModsQuickPanel;
 use super::render_hero::seg_opt;
 
 impl ModsQuickPanel {
+    fn render_deploy_method_row(
+        &self,
+        view: &ModsView,
+        running: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut opts = vec![seg_opt(
+            "mq-method-auto",
+            t(irori_services_mods::mod_batch::deploy_method_key(
+                ModDeployMethod::Auto,
+            )),
+            view.list.method == ModDeployMethod::Auto,
+            cx.listener(|this, _, w, cx| {
+                this.set_deploy_method(ModDeployMethod::Auto, w, cx);
+            }),
+        )];
+        if cfg!(target_os = "linux") && view.overlay_available {
+            opts.push(seg_opt(
+                "mq-method-vfs",
+                t(irori_services_mods::mod_batch::deploy_method_key(
+                    ModDeployMethod::Vfs,
+                )),
+                view.list.method == ModDeployMethod::Vfs,
+                cx.listener(|this, _, w, cx| {
+                    this.set_deploy_method(ModDeployMethod::Vfs, w, cx);
+                }),
+            ));
+        }
+        opts.push(seg_opt(
+            "mq-method-hardlinks",
+            t(irori_services_mods::mod_batch::deploy_method_key(
+                ModDeployMethod::Hardlinks,
+            )),
+            view.list.method == ModDeployMethod::Hardlinks,
+            cx.listener(|this, _, w, cx| {
+                this.set_deploy_method(ModDeployMethod::Hardlinks, w, cx);
+            }),
+        ));
+        opts.push(seg_opt(
+            "mq-method-symlinks",
+            t(irori_services_mods::mod_batch::deploy_method_key(
+                ModDeployMethod::Symlinks,
+            )),
+            view.list.method == ModDeployMethod::Symlinks,
+            cx.listener(|this, _, w, cx| {
+                this.set_deploy_method(ModDeployMethod::Symlinks, w, cx);
+            }),
+        ));
+        let method_ctrl = capsule_choice(opts, running, cx);
+        field_row(
+            RowState {
+                label: t("settings.mods_quick.deploy_method_label"),
+                tooltip: Some((
+                    "mq-deploy-method".into(),
+                    t("settings.mods_quick.deploy_method_tip"),
+                )),
+                ..Default::default()
+            },
+            method_ctrl,
+            cx,
+        )
+        .into_any_element()
+    }
+
     pub(super) fn render_deployment_disclosure(
         &self,
         view: &ModsView,
         running: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let has_extender = view
-            .script_extender
-            .as_ref()
-            .is_some_and(|se| se.available || se.in_use || se.steam);
-        if !(view.overlay_available || has_extender || view.written_files > 0 || view.rar_missing) {
-            return None;
-        }
-
         let c = UiColors::of(cx);
-        let deploy_label = if view.overlay_available && view.list.method == ModDeployMethod::Auto {
-            t("settings.mods_quick.method_overlay")
-        } else {
-            t("settings.mods_quick.method_links")
-        };
+        let deploy_label = t(irori_services_mods::mod_batch::deploy_method_key(
+            view.list.method,
+        ));
 
-        let mut summary_parts: Vec<String> = Vec::new();
-        if view.overlay_available {
-            summary_parts.push(deploy_label.to_string());
-        }
+        let mut summary_parts: Vec<String> = vec![deploy_label.to_string()];
         if let Some(se) = view
             .script_extender
             .as_ref()
@@ -62,6 +113,15 @@ impl ModsQuickPanel {
                 t_args("settings.mods_quick.extender_ready", &[("name", se.name)])
             };
             summary_parts.push(part.to_string());
+        }
+        if !view.list.tools.is_empty() {
+            summary_parts.push(
+                t_args(
+                    "settings.mods_quick.tools_summary",
+                    &[("count", &view.list.tools.len().to_string())],
+                )
+                .to_string(),
+            );
         }
         if view.written_files > 0 {
             summary_parts.push(
@@ -98,46 +158,50 @@ impl ModsQuickPanel {
         let border_row =
             |child: AnyElement| div().border_t_1().border_color(c.hairline).child(child);
 
-        if view.overlay_available {
-            let is_auto = view.list.method == ModDeployMethod::Auto;
-            let method_ctrl = capsule_choice(
-                [
-                    seg_opt(
-                        "mq-method-auto",
-                        t("settings.mods_quick.deploy_auto"),
-                        is_auto,
-                        cx.listener(|this, _, w, cx| {
-                            this.set_deploy_method(ModDeployMethod::Auto, w, cx);
-                        }),
-                    ),
-                    seg_opt(
-                        "mq-method-links",
-                        t("settings.mods_quick.deploy_links"),
-                        !is_auto,
-                        cx.listener(|this, _, w, cx| {
-                            this.set_deploy_method(ModDeployMethod::Links, w, cx);
-                        }),
-                    ),
-                ],
-                running,
-                cx,
-            );
+        card = card.child(border_row(self.render_deploy_method_row(view, running, cx)));
+
+        if cfg!(target_os = "linux") {
+            let alias_switch = Switch::new("mq-case-aliases")
+                .checked(view.list.case_alias_symlinks)
+                .disabled(running)
+                .on_click(cx.listener(|this, checked: &bool, w, cx| {
+                    this.set_case_alias_symlinks(*checked, w, cx);
+                }))
+                .into_any_element();
             card = card.child(border_row(
                 field_row(
                     RowState {
-                        label: t("settings.mods_quick.deploy_method_label"),
-                        tooltip: Some((
-                            "mq-deploy-method".into(),
-                            t("settings.mods_quick.deploy_method_tip"),
-                        )),
+                        label: t("settings.mods_quick.case_alias_label"),
+                        help: t("settings.mods_quick.case_alias_help"),
                         ..Default::default()
                     },
-                    method_ctrl,
+                    alias_switch,
                     cx,
                 )
                 .into_any_element(),
             ));
         }
+
+        let tools_btn = Button::new("mq-open-mod-tools")
+            .outline()
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::Wrench)
+            .label(t("settings.mods_quick.mod_tools_open"))
+            .on_click(cx.listener(|this, _, w, cx| this.open_mod_tools(w, cx)))
+            .into_any_element();
+        card = card.child(border_row(
+            field_row(
+                RowState {
+                    label: t("settings.mods_quick.mod_tools_label"),
+                    help: t("settings.mods_quick.mod_tools_help"),
+                    ..Default::default()
+                },
+                tools_btn,
+                cx,
+            )
+            .into_any_element(),
+        ));
 
         if let Some(se) = view
             .script_extender

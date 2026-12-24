@@ -39,8 +39,8 @@ pub use mods::{
     COLLECTION_PAGE_SIZE, CollectionItem, CollectionOrigin, CollectionPage, CollectionPlan,
     CollectionPlanMod, CollectionPreview, CollectionRef, CollectionReport, CollectionRevision,
     CollectionRun, CollectionSort, CollectionSummary, ExternalResource, FomodPrompt,
-    InstallOutcome, ModProgress, ModsView, NxmCollectionLink, ScriptExtender, can_handle_nxm_links,
-    parse_collection_url, pe_version_matches_any, supports_mods,
+    InstallOutcome, ModProgress, ModToolPrefixStatus, ModsView, NxmCollectionLink, ScriptExtender,
+    can_handle_nxm_links, parse_collection_url, pe_version_matches_any, supports_mods,
 };
 
 /// Thin wrapper around `&Backend` enabling modular inherent `impl Svc<'_>`
@@ -95,6 +95,43 @@ pub trait ModsServiceExt {
         id: &GameId,
         method: DeployMethod,
     ) -> impl Future<Output = Result<()>> + Send;
+    fn set_mod_deploy_to_root(
+        &self,
+        id: &GameId,
+        mod_id: &str,
+        to_root: bool,
+    ) -> impl Future<Output = Result<bool>> + Send;
+    fn set_mod_case_alias_symlinks(
+        &self,
+        id: &GameId,
+        enabled: bool,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn save_mod_tool(
+        &self,
+        id: &GameId,
+        tool: ModTool,
+    ) -> impl Future<Output = Result<ModTool>> + Send;
+    fn remove_mod_tool(
+        &self,
+        id: &GameId,
+        tool_id: &str,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn check_mod_tool_prefix(
+        &self,
+        id: &GameId,
+        tool_id: &str,
+    ) -> impl Future<Output = Result<ModToolPrefixStatus>> + Send;
+    fn install_mod_tool_runtimes(
+        &self,
+        id: &GameId,
+        verbs: Vec<String>,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn run_mod_tool(&self, id: &GameId, tool_id: &str) -> impl Future<Output = Result<()>> + Send;
+    fn promote_written_to_mod(
+        &self,
+        id: &GameId,
+        tool_name: &str,
+    ) -> impl Future<Output = Result<Option<(String, usize)>>> + Send;
     fn remove_mod(&self, id: &GameId, mod_id: &str) -> impl Future<Output = Result<()>> + Send;
     fn clear_written_mod_files(&self, id: &GameId) -> impl Future<Output = Result<()>> + Send;
     fn install_mod_archive(

@@ -20,8 +20,8 @@ use irori_mods::fomod::{self, Choices, FileState, ModuleConfig};
 use irori_mods::nexus::{self, ApiKey, NexusUser, NxmLink};
 use irori_mods::thunderstore::{self, Community, Ecosystem, GameKeys, ModManagerLink, SearchPage};
 use irori_mods::{
-    Applied, Conflicts, DeployMethod, DownloadProgress, ModEntry, ModLibrary, ModList, ModSource,
-    Staging, conflicts, deploy, layout, overlay,
+    Applied, Conflicts, DownloadProgress, ModEntry, ModLibrary, ModList, ModSource, Staging,
+    conflicts, deploy, layout, overlay,
 };
 use once_cell::sync::Lazy;
 use parking_lot::{Mutex, RwLock};
@@ -464,15 +464,6 @@ impl Svc<'_> {
         }
         self.mods_changed(id);
         Ok(())
-    }
-
-    pub async fn set_mod_method(&self, id: &GameId, method: DeployMethod) -> Result<()> {
-        self.edit_mods(id, |list| {
-            let changed = list.method != method;
-            list.method = method;
-            changed
-        })
-        .await
     }
 
     pub async fn remove_mod(&self, id: &GameId, mod_id: &str) -> Result<()> {
@@ -1082,141 +1073,6 @@ impl Svc<'_> {
             .await
     }
 
-    /// Before the game starts: apply its enabled mods. Returns whether
-    /// anything was applied (then [`Backend::restore_mods`] must follow).
-    pub(crate) async fn apply_mods(
-        &self,
-        id: &GameId,
-        game: &GameInfo,
-        log: &Path,
-    ) -> Result<bool> {
-        if !supports_mods(game) {
-            return Ok(false);
-        }
-        if VANILLA_LAUNCHES.lock().remove(id) {
-            irori_services::games::append_log(log, "Mods: skipped (Play Vanilla launch)\n");
-            return Ok(false);
-        }
-        let lib = ModLibrary::for_game(id);
-        if !lib.root().exists() {
-            return Ok(false);
-        }
-        let lock = lock_for(id);
-        let _guard = lock.lock().await;
-        // A deployment a crash left behind comes out first.
-        self.take_out(&lib).await?;
-        let list = lib.load()?;
-        if !list.any_enabled() {
-            return Ok(false);
-        }
-        let Some(game_dir) = game.install_path().filter(|d| d.is_dir()) else {
-            return Ok(false);
-        };
-        let layers = lib.layers(&list)?;
-        let count = list.mods.iter().filter(|m| m.enabled).count();
-        let has_exclusions = layers.iter().any(|l| !l.excluded.is_empty());
-        let tool = if list.method == DeployMethod::Auto && !has_exclusions {
-            self.spawn_blocking(|| overlay::can_mount().then(overlay::tool).flatten())
-                .await?
-        } else {
-            None
-        };
-        if let Some(tool) = tool {
-            let lower = &layers[..layers.len() - 1];
-            let manifest = irori_mods::Deployment {
-                game_dir: game_dir.clone(),
-                applied: Applied::Overlay {
-                    upper: lib.written_dir(),
-                },
-                files: Vec::new(),
-                dirs: Vec::new(),
-                created_at: irori_core::util::now_rfc3339(),
-                blocked: None,
-            };
-            irori_core::json_store::write(&lib.manifest_file(), &manifest)?;
-            match overlay::mount(&tool, &game_dir, lower, &lib.written_dir(), &lib.work_dir()).await
-            {
-                Ok(()) => {
-                    irori_services::games::append_log(
-                        log,
-                        &format!("Mods: {count} applied with fuse-overlayfs\n"),
-                    );
-                    self.write_plugin_list(id, &lib, &game_dir, log).await;
-                    self.sync_steam_mod_proxy_dlls(id, &lib, &game_dir, true)
-                        .await;
-                    self.mods_changed(id);
-                    return Ok(true);
-                }
-                Err(e) => {
-                    let msg = format!("{e:#}");
-                    if overlay::is_environment_mount_error(&msg) {
-                        overlay::mark_unavailable();
-                    }
-                    tracing::warn!(
-                        "mounting mods over {}: {msg}; linking instead",
-                        game_dir.display()
-                    );
-                    irori_services::games::append_log(
-                        log,
-                        &format!("Mods: fuse-overlayfs failed ({msg}); linking instead\n"),
-                    );
-                    let _ = std::fs::remove_file(lib.manifest_file());
-                }
-            }
-        }
-        let manifest = lib.manifest_file();
-        let deployed = {
-            let (game_dir, manifest, lib_root, game_id) = (
-                game_dir.clone(),
-                manifest.clone(),
-                lib.root().to_path_buf(),
-                id.clone(),
-            );
-            self.spawn_blocking(move || {
-                // On Windows, symlinks need elevation/Developer Mode, so cross-drive
-                // installs mirror enabled mods once on the game's volume for instant
-                // NTFS hard links.
-                let mirrored = if cfg!(windows) {
-                    match irori_mods::mirror::prepare_same_volume_layers(
-                        &lib_root, &game_dir, &game_id, &layers,
-                    ) {
-                        Ok(Some((_, m))) => Some(m),
-                        Ok(None) => None,
-                        Err(e) => {
-                            tracing::warn!("same-volume mod mirror failed, copying instead: {e:#}");
-                            None
-                        }
-                    }
-                } else {
-                    None
-                };
-                let effective = mirrored.as_deref().unwrap_or(&layers);
-                deploy::deploy_links(&game_dir, effective, &manifest)
-            })
-            .await?
-        };
-        match deployed {
-            Ok(d) => {
-                irori_services::games::append_log(
-                    log,
-                    &format!("Mods: {count} applied, {} files linked\n", d.files.len()),
-                );
-                self.write_plugin_list(id, &lib, &game_dir, log).await;
-                self.sync_steam_mod_proxy_dlls(id, &lib, &game_dir, true)
-                    .await;
-                self.mods_changed(id);
-                Ok(true)
-            }
-            Err(e) => {
-                // Take back whatever got in before the failure.
-                if let Err(undo) = self.take_out(&lib).await {
-                    tracing::error!("undoing a failed mod deployment: {undo:#}");
-                }
-                Err(e.context("the mods could not be applied"))
-            }
-        }
-    }
-
     /// Before a launch under Wine: prefer the game folder's copy of each
     /// proxy DLL the enabled mods put beside a program (`winhttp.dll` of
     /// BepInEx…), merged into the user's own `WINEDLLOVERRIDES`.
@@ -1405,6 +1261,14 @@ impl Svc<'_> {
         };
         match &deployment.applied {
             Applied::Overlay { upper } => {
+                if !deployment.case_aliases.is_empty() {
+                    let game_dir = deployment.game_dir.clone();
+                    let aliases = deployment.case_aliases.clone();
+                    self.spawn_blocking(move || {
+                        irori_mods::case_alias::remove_case_aliases(&game_dir, &aliases);
+                    })
+                    .await?;
+                }
                 overlay::unmount(&deployment.game_dir).await?;
                 let mod_files = enabled_files(lib)?;
                 let (game_dir, upper) = (deployment.game_dir.clone(), upper.clone());
@@ -1484,6 +1348,8 @@ pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource
         size: 0,
         files: 0,
         dependencies: Vec::new(),
+        deploy_to_root: false,
+        root_strip_prefix: None,
     }
 }
 
@@ -1549,8 +1415,10 @@ fn fomod_target_prefix(built: &Path, game_dir: &Path, existing_mod_files: &[Stri
 }
 
 pub mod collection;
+mod deploy_ops;
 mod fomod_helpers;
 mod nxm;
+pub mod tools;
 pub use collection::{
     COLLECTION_PAGE_SIZE, CollectionOrigin, CollectionPage, CollectionPlan, CollectionPlanMod,
     CollectionPreview, CollectionRef, CollectionReport, CollectionRevision, CollectionRun,
@@ -1561,6 +1429,7 @@ use fomod_helpers::{effective_mod_files, enabled_files, enabled_mod_paths, prese
 pub use nxm::can_handle_nxm_links;
 #[cfg(test)]
 use nxm::nxm_windows_command;
+pub use tools::ModToolPrefixStatus;
 mod plugin_sort;
 #[cfg(test)]
 mod tests;

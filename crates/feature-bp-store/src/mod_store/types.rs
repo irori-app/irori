@@ -249,6 +249,7 @@ impl InstalledModEntry {
                 StoreModSource::Nexus { .. } => "Nexus",
                 StoreModSource::Archive { .. } => "Archive",
                 StoreModSource::SteamWorkshop { .. } => "Workshop",
+                StoreModSource::ToolOutput { .. } => "Tool Output",
             },
         }
     }

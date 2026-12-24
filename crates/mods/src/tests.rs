@@ -72,6 +72,8 @@ fn entry(name: &str) -> ModEntry {
         size: 0,
         files: 0,
         dependencies: Vec::new(),
+        deploy_to_root: false,
+        root_strip_prefix: None,
     }
 }
 
@@ -1590,4 +1592,148 @@ fn a_patch_is_installed_beside_its_mod_and_never_replaces_it() {
     let replaced = |e| list.replaced_by(&e).map(|m| m.id.as_str());
     assert_eq!(replaced(file(3, false)), Some("odin-1"));
     assert_eq!(replaced(file(2, true)), Some("odin-2"));
+}
+
+#[test]
+fn deploy_method_deserializes_legacy_links_and_new_modes() {
+    use crate::DeployMethod;
+    let legacy: DeployMethod = serde_json::from_str("\"links\"").unwrap();
+    assert_eq!(legacy, DeployMethod::Hardlinks);
+    for (raw, expected) in [
+        ("\"auto\"", DeployMethod::Auto),
+        ("\"vfs\"", DeployMethod::Vfs),
+        ("\"hardlinks\"", DeployMethod::Hardlinks),
+        ("\"symlinks\"", DeployMethod::Symlinks),
+    ] {
+        let parsed: DeployMethod = serde_json::from_str(raw).unwrap();
+        assert_eq!(parsed, expected);
+    }
+}
+
+#[test]
+fn deploy_to_root_shifts_storage_and_restores_exact_prefix() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = tmp.path().join("game");
+    std::fs::create_dir_all(game.join("Data")).unwrap();
+    std::fs::write(game.join("Data/Skyrim.esm"), b"esm").unwrap();
+
+    let lib = ModLibrary::new(tmp.path().join("mods"));
+    let mut list = ModList::default();
+    let app = irori_core::AppSettings::default();
+    let staging = lib.staging().unwrap();
+    let tree = staging.path().join("tree");
+    std::fs::create_dir_all(tree.join("Data/SKSE")).unwrap();
+    std::fs::write(tree.join("Data/SKSE/skse64_loader.exe"), b"exe").unwrap();
+    std::fs::write(tree.join("Data/d3dx9_42.dll"), b"dll").unwrap();
+    let id = lib
+        .add(&mut list, &tree, entry("RootMod"), None, &app)
+        .unwrap();
+
+    assert!(
+        lib.set_deploy_to_root(&mut list, &id, &game, true, &app)
+            .unwrap()
+    );
+    let m = list.get(&id).unwrap();
+    assert!(m.deploy_to_root);
+    assert_eq!(m.root_strip_prefix.as_deref(), Some("Data"));
+    let mut idx = lib.index(&id).unwrap();
+    idx.sort();
+    assert_eq!(idx, vec!["SKSE/skse64_loader.exe", "d3dx9_42.dll"]);
+
+    // Toggling off restores exact Data/ prefix.
+    assert!(
+        lib.set_deploy_to_root(&mut list, &id, &game, false, &app)
+            .unwrap()
+    );
+    let m = list.get(&id).unwrap();
+    assert!(!m.deploy_to_root);
+    assert_eq!(m.root_strip_prefix, None);
+    let mut idx2 = lib.index(&id).unwrap();
+    idx2.sort();
+    assert_eq!(
+        idx2,
+        vec!["Data/SKSE/skse64_loader.exe", "Data/d3dx9_42.dll"]
+    );
+}
+
+#[test]
+fn promote_written_creates_and_replaces_tool_output_mod() {
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = ModLibrary::new(tmp.path().join("mods"));
+    let mut list = ModList::default();
+    let app = irori_core::AppSettings::default();
+
+    std::fs::create_dir_all(lib.written_dir().join("Data/meshes")).unwrap();
+    std::fs::write(lib.written_dir().join("Data/meshes/out1.hkx"), b"v1").unwrap();
+
+    let (first_id, count) = lib
+        .promote_written(&mut list, "Pandora", &app)
+        .unwrap()
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(lib.written_files(), 0);
+    assert_eq!(list.mods.len(), 1);
+    assert_eq!(list.mods[0].name, "Pandora Output");
+
+    // Second run updates the same output mod in place rather than duplicating.
+    std::fs::create_dir_all(lib.written_dir().join("Data/meshes")).unwrap();
+    std::fs::write(lib.written_dir().join("Data/meshes/out2.hkx"), b"v2").unwrap();
+    let (second_id, count2) = lib
+        .promote_written(&mut list, "Pandora", &app)
+        .unwrap()
+        .unwrap();
+    assert_eq!(count2, 1);
+    assert_ne!(first_id, second_id);
+    assert_eq!(list.mods.len(), 1);
+    assert_eq!(list.mods[0].name, "Pandora Output");
+    assert_eq!(lib.index(&second_id).unwrap(), vec!["Data/meshes/out2.hkx"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn deploy_symlinks_with_case_aliases_cleans_up_completely() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = tmp.path().join("game");
+    std::fs::create_dir_all(game.join("Data")).unwrap();
+    std::fs::write(game.join("Data/Skyrim.esm"), b"esm").unwrap();
+
+    let lib = ModLibrary::new(tmp.path().join("mods"));
+    let mut list = ModList::default();
+    let app = irori_core::AppSettings::default();
+    let staging = lib.staging().unwrap();
+    let tree = staging.path().join("tree");
+    std::fs::create_dir_all(tree.join("Data/Meshes")).unwrap();
+    std::fs::write(tree.join("Data/Meshes/test.nif"), b"nif").unwrap();
+    lib.add(&mut list, &tree, entry("MeshMod"), None, &app)
+        .unwrap();
+
+    let layers = lib.layers(&list).unwrap();
+    let manifest = lib.manifest_file();
+    let deployed = deploy::deploy_links_with_kinds(
+        &game,
+        &layers,
+        &manifest,
+        &[LinkKind::Symbolic, LinkKind::Copy],
+        true,
+    )
+    .unwrap();
+    assert!(
+        deployed
+            .files
+            .iter()
+            .all(|f| f.how == Some(LinkKind::Symbolic))
+    );
+    assert!(deployed.case_aliases.contains(&"data".to_string()));
+    assert!(
+        game.join("data")
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+
+    deploy::undeploy(&manifest, &lib.written_dir(), &app).unwrap();
+    assert!(game.join("data").symlink_metadata().is_err());
+    assert!(!game.join("Data/Meshes").exists());
+    assert!(game.join("Data/Skyrim.esm").is_file());
 }

@@ -33,6 +33,7 @@ use lifecycle::titles_in_prefix;
 pub use log::append_log;
 pub(crate) use log::write_log_header;
 pub use move_install::free_space;
+pub use prefix_tools::TrackedToolHost;
 pub use prepare::FirstLaunchOffer;
 pub use stream::StreamClient;
 #[cfg(windows)]

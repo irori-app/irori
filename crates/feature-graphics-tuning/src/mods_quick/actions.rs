@@ -523,6 +523,34 @@ impl ModsQuickPanel {
         self.run_optimistic(task, window, cx);
     }
 
+    pub(super) fn set_case_alias_symlinks(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if backend(cx).is_running(&self.id) {
+            return;
+        }
+        self.edit_local(cx, |v| v.list.case_alias_symlinks = on);
+        let (b, gid) = (backend(cx).clone(), self.id.clone());
+        let task = run(
+            cx,
+            async move { b.set_mod_case_alias_symlinks(&gid, on).await },
+        );
+        self.run_optimistic(task, window, cx);
+    }
+
+    pub(super) fn open_mod_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = backend(cx)
+            .game(&self.id)
+            .map(|g| g.title.clone())
+            .unwrap_or_default();
+        if let Some(open) = irori_ui::hooks::mod_hooks(cx).open_tools {
+            open(self.id.clone(), title, window, cx);
+        }
+    }
+
     pub(super) fn set_script_extender(
         &mut self,
         on: bool,

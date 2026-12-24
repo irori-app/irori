@@ -14,7 +14,6 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     rems,
 };
-use irori_services_mods::ModDeployMethod;
 use irori_services_mods::ModsView;
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone, pill_div};
@@ -55,11 +54,9 @@ impl ModsQuickPanel {
         let total = view.list.mods.len();
         let enabled_count = view.list.mods.iter().filter(|m| m.enabled).count();
         let conflict_files = view.conflicts.files.len();
-        let deploy_label = if view.overlay_available && view.list.method == ModDeployMethod::Auto {
-            t("settings.mods_quick.method_overlay")
-        } else {
-            t("settings.mods_quick.method_links")
-        };
+        let deploy_label = t(irori_services_mods::mod_batch::deploy_method_key(
+            view.list.method,
+        ));
 
         let status_pill = if running && view.applied {
             Pill::tonal(

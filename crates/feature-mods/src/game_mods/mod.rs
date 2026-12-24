@@ -61,6 +61,7 @@ pub struct ModsPanel {
     /// The mod whose details show under the list.
     selected: Option<String>,
     bulk_selection: InstalledSelection,
+    tool_output: Option<(String, usize)>,
     busy: Option<Busy>,
     archive_batch: Option<ArchiveBatch>,
     /// LOOT is sorting the plugins.
@@ -87,6 +88,24 @@ impl ModsPanel {
                 match rx.recv().await {
                     Ok(Event::ModsChanged(c)) if c == watched => {}
                     Ok(Event::GameExited { id, .. }) if id == watched => {}
+                    Ok(Event::ModToolFinished {
+                        id,
+                        tool_name,
+                        written_delta,
+                    }) if id == watched => {
+                        if this
+                            .update_in(cx, |this, w, cx| {
+                                if written_delta > 0 {
+                                    this.tool_output = Some((tool_name, written_delta));
+                                }
+                                this.reload(w, cx);
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    }
                     Ok(_) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(_) => break,
@@ -105,6 +124,7 @@ impl ModsPanel {
             view: Load::Idle,
             selected: None,
             bulk_selection: InstalledSelection::default(),
+            tool_output: None,
             busy: None,
             archive_batch: None,
             sorting: false,
@@ -303,16 +323,46 @@ impl ModsPanel {
         );
     }
 
-    fn set_method(&mut self, links: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let method = if links {
-            DeployMethod::Links
-        } else {
-            DeployMethod::Auto
-        };
+    fn set_method(&mut self, method: DeployMethod, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_local(cx, |v| v.list.method = method);
         self.change(window, cx, t("game.mods.change_failed"), move |b, id| {
             Box::pin(async move { b.set_mod_method(&id, method).await })
         });
+    }
+
+    fn set_case_aliases(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_local(cx, |v| v.list.case_alias_symlinks = on);
+        self.change(window, cx, t("game.mods.change_failed"), move |b, id| {
+            Box::pin(async move { b.set_mod_case_alias_symlinks(&id, on).await })
+        });
+    }
+
+    pub(super) fn set_deploy_to_root(
+        &mut self,
+        mod_id: String,
+        to_root: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_local(cx, |v| {
+            if let Some(m) = v.list.get_mut(&mod_id) {
+                m.deploy_to_root = to_root;
+            }
+        });
+        self.change(window, cx, t("game.mods.change_failed"), move |b, id| {
+            Box::pin(async move {
+                b.set_mod_deploy_to_root(&id, &mod_id, to_root).await?;
+                Ok(())
+            })
+        });
+    }
+
+    pub(super) fn open_mod_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = backend(cx)
+            .game(&self.id)
+            .map(|g| g.title.clone())
+            .unwrap_or_default();
+        crate::mod_tools_modal::open_mod_tools_modal(self.id.clone(), title, window, cx);
     }
 
     /// Start a tracked mod download/install and report how it went.
@@ -669,6 +719,7 @@ pub(crate) fn source_label(source: &irori_mods::ModSource) -> SharedString {
         irori_mods::ModSource::Nexus { .. } => "Nexus Mods".into(),
         irori_mods::ModSource::GameBanana { .. } => "GameBanana".into(),
         irori_mods::ModSource::SteamWorkshop { .. } => "Steam Workshop".into(),
+        irori_mods::ModSource::ToolOutput { .. } => t("game.mods.source_tool_output"),
     }
 }
 

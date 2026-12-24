@@ -39,6 +39,9 @@ const VISIBLE_ROWS: usize = 50;
 /// plugins, and what it wins or loses against other mods.
 fn row_tags(view: &ModsView, m: &ModEntry) -> Vec<AnyElement> {
     let mut tags = Vec::new();
+    if m.deploy_to_root {
+        tags.push(Pill::neutral(t("game.mods.root_badge")));
+    }
     if let Some(&(first, last)) = view.plugin_numbers.get(&m.id) {
         tags.push(Pill::neutral(if first == last {
             t_args("game.mods.plugin_one", &[("n", &first.to_string())])
@@ -169,6 +172,79 @@ impl ModsPanel {
         }
     }
 
+    fn render_row_menu(
+        &self,
+        ix: usize,
+        m: &ModEntry,
+        count: usize,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let entity = cx.entity();
+        let menu_id = m.id.clone();
+        let is_root = m.deploy_to_root;
+        let page = m.source.page_url().and_then(|u| irori_ui::web_url(&u));
+        Button::new(("mod-more", ix))
+            .xsmall()
+            .ghost()
+            .icon(IconName::EllipsisVertical)
+            .tooltip(t("game.mods.more"))
+            .dropdown_menu(move |menu, _, _| {
+                let move_item = |label, icon, dis, to| {
+                    let (e, mid) = (entity.clone(), menu_id.clone());
+                    PopupMenuItem::new(label)
+                        .icon(icon)
+                        .disabled(dis)
+                        .on_click(move |_, w, cx| e.update(cx, |p, cx| p.move_mod(&mid, to, w, cx)))
+                };
+                let (rm_e, rm_id) = (entity.clone(), menu_id.clone());
+                let (rt_e, rt_id) = (entity.clone(), menu_id.clone());
+                let page_url = page.clone();
+                menu.item(move_item(
+                    t("game.mods.move_first"),
+                    IconName::ChevronsUp,
+                    locked || ix == 0,
+                    0,
+                ))
+                .item(move_item(
+                    t("game.mods.move_last"),
+                    IconName::ChevronsDown,
+                    locked || ix + 1 >= count,
+                    count,
+                ))
+                .item(
+                    PopupMenuItem::new(if is_root {
+                        t("game.mods.deploy_to_data")
+                    } else {
+                        t("game.mods.deploy_to_root")
+                    })
+                    .icon(IconName::FolderOpen)
+                    .disabled(locked)
+                    .on_click(move |_, w, cx| {
+                        rt_e.update(cx, |p, cx| {
+                            p.set_deploy_to_root(rt_id.clone(), !is_root, w, cx)
+                        })
+                    }),
+                )
+                .when_some(page_url, |menu, url| {
+                    menu.item(
+                        PopupMenuItem::new(t("game.mods.open_page"))
+                            .icon(IconName::ExternalLink)
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    )
+                })
+                .separator()
+                .item(
+                    danger_menu_item(t("game.mods.remove"), IconName::Trash, locked).on_click(
+                        move |_, w, cx| {
+                            rm_e.update(cx, |p, cx| p.confirm_remove(rm_id.clone(), w, cx))
+                        },
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
     fn render_rows(
         &mut self,
         range: Range<usize>,
@@ -208,9 +284,8 @@ impl ModsPanel {
                 let c = UiColors::of(cx);
                 let accent = cx.theme().accent;
                 let can_drag = can_drag_base;
-                let (select_id, toggle_id, menu_id) = (m.id.clone(), m.id.clone(), m.id.clone());
+                let (select_id, toggle_id) = (m.id.clone(), m.id.clone());
                 let leading = self.render_row_leading(ix, m.id.clone(), locked, can_drag, cx);
-                let entity = cx.entity();
                 let name = m.name.clone();
                 let move_btn = |key: &'static str, icon, tip, dis, to| {
                     let mid = m.id.clone();
@@ -306,60 +381,7 @@ impl ModsPanel {
                                     this.set_enabled(toggle_id.clone(), *on, w, cx)
                                 })),
                         )
-                        .child(
-                            Button::new(("mod-more", ix))
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::EllipsisVertical)
-                                .tooltip(t("game.mods.more"))
-                                .dropdown_menu(move |menu, _, _| {
-                                    let move_item = |label, icon, dis, to| {
-                                        let (e, mid) = (entity.clone(), menu_id.clone());
-                                        PopupMenuItem::new(label).icon(icon).disabled(dis).on_click(
-                                            move |_, w, cx| {
-                                                e.update(cx, |p, cx| p.move_mod(&mid, to, w, cx))
-                                            },
-                                        )
-                                    };
-                                    let (rm_e, rm_id) = (entity.clone(), menu_id.clone());
-                                    let page =
-                                        m.source.page_url().and_then(|u| irori_ui::web_url(&u));
-                                    menu.item(move_item(
-                                        t("game.mods.move_first"),
-                                        IconName::ChevronsUp,
-                                        locked || ix == 0,
-                                        0,
-                                    ))
-                                    .item(move_item(
-                                        t("game.mods.move_last"),
-                                        IconName::ChevronsDown,
-                                        locked || ix + 1 >= count,
-                                        count,
-                                    ))
-                                    .when_some(page, |menu, url| {
-                                        menu.item(
-                                            PopupMenuItem::new(t("game.mods.open_page"))
-                                                .icon(IconName::ExternalLink)
-                                                .on_click(move |_, _, cx| cx.open_url(&url)),
-                                        )
-                                    })
-                                    .separator()
-                                    .item(
-                                        danger_menu_item(
-                                            t("game.mods.remove"),
-                                            IconName::Trash,
-                                            locked,
-                                        )
-                                        .on_click(
-                                            move |_, w, cx| {
-                                                rm_e.update(cx, |p, cx| {
-                                                    p.confirm_remove(rm_id.clone(), w, cx)
-                                                })
-                                            },
-                                        ),
-                                    )
-                                }),
-                        )
+                        .child(self.render_row_menu(ix, &m, count, locked, cx))
                         .into_any_element(),
                 )
             })
