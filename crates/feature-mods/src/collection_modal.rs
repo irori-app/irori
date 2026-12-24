@@ -10,7 +10,7 @@ mod browse;
 mod preview;
 mod run;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -25,6 +25,7 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
+use irori_services_mods::InstalledCollectionSummary;
 use irori_services_mods::{
     CollectionOrigin, CollectionPage, CollectionPreview, CollectionRun, CollectionSort,
     ModsServiceExt as _, StoreNexusUser, parse_collection_url,
@@ -182,6 +183,8 @@ pub(super) struct CollectionModal {
     pub(super) query: Entity<InputState>,
     pub(super) sort: CollectionSort,
     pub(super) results: LoadState<(CollectionPage, u32)>,
+    /// The game's installed collections, by slug, to mark their tiles.
+    pub(super) installed: HashMap<String, InstalledCollectionSummary>,
     pub(super) stage: Stage,
     pub(super) sizes: Rc<Vec<Size<Pixels>>>,
     pub(super) sized_for: (usize, u32),
@@ -238,6 +241,7 @@ impl CollectionModal {
             query,
             sort: CollectionSort::Downloads,
             results: LoadState::Idle,
+            installed: HashMap::new(),
             stage: Stage::Browse,
             sizes: Rc::new(Vec::new()),
             sized_for: (usize::MAX, 0),
@@ -273,6 +277,7 @@ impl CollectionModal {
     pub(super) fn search(&mut self, offset: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.results = LoadState::Loading;
         cx.notify();
+        self.load_installed(window, cx);
         let query = self.query.read(cx).value().to_string();
         let (b, game, sort, adult) = (backend(cx), self.game.clone(), self.sort, self.adult);
         let task = irori_ui::run(cx, async move {
@@ -283,6 +288,25 @@ impl CollectionModal {
             let result = task.await;
             let _ok = this.update(cx, |this, cx| {
                 this.results = LoadState::from_result(result.map(|page| (page, offset)));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (b, game) = (backend(cx), self.game.clone());
+        let task = irori_ui::run(cx, async move { b.installed_collections(&game).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ok = this.update(cx, |this, cx| {
+                match result {
+                    Ok(found) => {
+                        let by_slug = found.into_iter().map(|c| (c.slug.clone(), c));
+                        this.installed = by_slug.collect();
+                    }
+                    Err(e) => tracing::warn!("reading the installed collections: {e:#}"),
+                }
                 cx.notify();
             });
         })
@@ -423,3 +447,6 @@ pub(super) fn btn_primary(id: impl Into<gpui_kit::ElementId>, label: SharedStrin
 pub(super) fn row_height_rems(rems_val: f32) -> gpui_kit::Rems {
     rems(rems_val)
 }
+
+#[cfg(test)]
+mod tests;

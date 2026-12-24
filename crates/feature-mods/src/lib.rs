@@ -11,6 +11,7 @@ use irori_ui::hooks::{Hooks, ModHooks, ModStoreTabHandle};
 
 mod collection_manage;
 pub mod collection_modal;
+mod collection_tile;
 pub mod fomod_dialog;
 pub mod game_mods;
 mod i18n;
