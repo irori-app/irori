@@ -7,22 +7,24 @@ use gpui_kit::{Image, ImageFormat, RenderImage};
 
 use super::{FIRE_FPS, FULL_DURATION, IMPACT_T};
 
-const WORDMARK_SVG: &str = include_str!("../../../../../assets/brand/irori-wordmark.svg");
+const WORDMARK_SVG: &str = include_str!("../../../../assets/brand/irori-wordmark.svg");
 pub(super) const WORDMARK_ASPECT: f32 = 488.0 / 221.0;
 
-const PNG_LOGS: &[u8] = include_bytes!("../../../assets/intro-logs.png");
-const PNG_SWORD: &[u8] = include_bytes!("../../../assets/intro-sword.png");
-const PNG_IGNITE_0: &[u8] = include_bytes!("../../../assets/intro-fire-ignite-0.png");
-const PNG_IGNITE_1: &[u8] = include_bytes!("../../../assets/intro-fire-ignite-1.png");
+const PNG_LOGS: &[u8] = include_bytes!("../../../feature-bigpicture/assets/intro-logs.png");
+const PNG_SWORD: &[u8] = include_bytes!("../../../feature-bigpicture/assets/intro-sword.png");
+const PNG_IGNITE_0: &[u8] =
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-ignite-0.png");
+const PNG_IGNITE_1: &[u8] =
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-ignite-1.png");
 const PNG_FIRE: [&[u8]; 8] = [
-    include_bytes!("../../../assets/intro-fire-0.png"),
-    include_bytes!("../../../assets/intro-fire-1.png"),
-    include_bytes!("../../../assets/intro-fire-2.png"),
-    include_bytes!("../../../assets/intro-fire-3.png"),
-    include_bytes!("../../../assets/intro-fire-4.png"),
-    include_bytes!("../../../assets/intro-fire-5.png"),
-    include_bytes!("../../../assets/intro-fire-6.png"),
-    include_bytes!("../../../assets/intro-fire-7.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-0.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-1.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-2.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-3.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-4.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-5.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-6.png"),
+    include_bytes!("../../../feature-bigpicture/assets/intro-fire-7.png"),
 ];
 
 fn decode_png_bgra(bytes: &[u8]) -> Option<Arc<RenderImage>> {
@@ -76,7 +78,7 @@ fn build_radial_bgra(size: u32, stops: &[(f32, [f32; 4])]) -> Arc<RenderImage> {
 /// Build the boot-only `irori` SVG wordmark with an inline `<mask>` LCD
 /// pixel-matrix grid applied strictly to the vector glyphs (zero rectangle or
 /// bleed over the warm hearth glow behind it).
-pub(super) fn build_lcd_wordmark_svg() -> String {
+pub fn build_lcd_wordmark_svg() -> String {
     const LCD_DEFS: &str = concat!(
         "  <defs>\n",
         "    <pattern id=\"lcd_grid\" width=\"6.0\" height=\"6.0\" patternUnits=\"userSpaceOnUse\">\n",
@@ -96,19 +98,19 @@ pub(super) fn build_lcd_wordmark_svg() -> String {
 
 /// Pre-decoded splash GPU textures, evicted cleanly once the splash ends.
 #[derive(Clone)]
-pub(super) struct IntroAssets {
-    pub(super) logs: Arc<RenderImage>,
-    pub(super) sword: Arc<RenderImage>,
-    pub(super) ignite_0: Arc<RenderImage>,
-    pub(super) ignite_1: Arc<RenderImage>,
-    pub(super) fire: [Arc<RenderImage>; 8],
-    pub(super) glow: Arc<RenderImage>,
-    pub(super) flash: Arc<RenderImage>,
-    pub(super) wordmark: Arc<Image>,
+pub struct IntroAssets {
+    pub logs: Arc<RenderImage>,
+    pub sword: Arc<RenderImage>,
+    pub ignite_0: Arc<RenderImage>,
+    pub ignite_1: Arc<RenderImage>,
+    pub fire: [Arc<RenderImage>; 8],
+    pub glow: Arc<RenderImage>,
+    pub flash: Arc<RenderImage>,
+    pub wordmark: Arc<Image>,
 }
 
 impl IntroAssets {
-    pub(super) fn decode() -> Option<Self> {
+    pub fn decode() -> Option<Self> {
         let glow = build_radial_bgra(
             256,
             &[
@@ -150,7 +152,7 @@ impl IntroAssets {
         })
     }
 
-    pub(super) fn all(&self) -> Vec<Arc<RenderImage>> {
+    pub fn all(&self) -> Vec<Arc<RenderImage>> {
         let mut out = Vec::with_capacity(14);
         out.extend([
             self.logs.clone(),
@@ -164,7 +166,7 @@ impl IntroAssets {
         out
     }
 
-    pub(super) fn active_bonfire_frame(&self, t: f32) -> Arc<RenderImage> {
+    pub fn active_bonfire_frame(&self, t: f32) -> Arc<RenderImage> {
         let secs_since_impact = (t - IMPACT_T).max(0.0) * FULL_DURATION.as_secs_f32();
         if secs_since_impact < 0.065 {
             self.ignite_0.clone()

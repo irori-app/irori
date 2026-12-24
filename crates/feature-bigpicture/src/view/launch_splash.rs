@@ -22,30 +22,27 @@
 //! Nothing runs while it is closed: its status subscription, cap timer and
 //! fade-out live in [`LaunchSplash`] and are dropped with it.
 
-use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use gpui_kit::{Bounds, Context, Pixels, SharedString, Subscription, Task};
+use gpui_kit::{AnyElement, Context, SharedString, Subscription, Task, Window};
 use irori_core::big_picture_prefs::LaunchSplashLayout;
 use irori_core::{GameId, GameInfo, GameStatus, StatusKind};
 use irori_ui::models;
 use irori_ui::style::reduce_motion;
+pub(crate) use irori_ui_bigpicture::launch_splash::LogoSpot;
+use irori_ui_bigpicture::launch_splash::motion;
+use irori_ui_bigpicture::launch_splash::render::{
+    LaunchSplashRenderProps, render_launch_splash_view,
+};
 
-use super::{BigPictureView, PageView};
+use super::{BigPictureView, Colors, PageView};
 use crate::text::status_with_percent;
-
-mod motion;
-mod render;
 
 #[cfg(test)]
 pub(crate) use motion::FADE_OUT;
-
-/// Where a logo was last laid out, in window coordinates: the game page
-/// notes its header logo here so the splash can glide it from there.
-pub(crate) type LogoSpot = Rc<Cell<Option<Bounds<Pixels>>>>;
 
 /// Numbers each splash, so its animations start over every time.
 static OPENED: AtomicU64 = AtomicU64::new(0);
@@ -269,6 +266,45 @@ impl BigPictureView {
         }
         self.emit_cue(crate::nav_sound::Cue::Back, cx);
         self.close_launch_splash(cx);
+    }
+    pub(in crate::view) fn render_launch_splash(
+        &self,
+        c: Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let splash = self.launch_splash.as_ref()?;
+        let (words, percent) = {
+            let statuses = models(cx).statuses.read(cx);
+            let live = statuses.get(&splash.game.id());
+            let percent = live
+                .filter(|s| s.kind.is_busy())
+                .and_then(|s| s.progress.as_ref())
+                .and_then(|p| p.percent);
+            (status_line(live), percent)
+        };
+        let weak = cx.weak_entity();
+        let on_skip = Rc::new(move |_window: &mut Window, cx: &mut gpui_kit::App| {
+            if let Err(err) = weak.update(cx, |this, cx| this.skip_launch_splash(cx)) {
+                tracing::debug!(?err, "launch splash skip dropped");
+            }
+        });
+        let props = LaunchSplashRenderProps {
+            game: &splash.game,
+            layout: splash.layout,
+            number: splash.number,
+            leaving: splash.is_leaving(),
+            compact: self.metrics(window).compact,
+            words,
+            percent,
+            logo_from: splash.logo_from.as_ref(),
+            logo_spot: &splash.logo_spot,
+            root_spot: &splash.root_spot,
+            image_cache: &self.image_cache,
+            hero_image_cache: &self.hero_image_cache,
+            on_skip,
+        };
+        Some(render_launch_splash_view(props, c, window, cx))
     }
 }
 

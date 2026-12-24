@@ -52,7 +52,6 @@
   "crates/feature-bigpicture/src/view/editor/mod.rs": 2,
   "crates/feature-bigpicture/src/view/file_picker.rs": 1,
   "crates/feature-bigpicture/src/view/install_sheet.rs": 1,
-  "crates/feature-bigpicture/src/view/intro/mod.rs": 3,
   "crates/feature-bigpicture/src/view/manage_sheet.rs": 1,
   "crates/feature-bigpicture/src/view/mod.rs": 3,
   "crates/feature-bigpicture/src/view/page/options/actions.rs": 1,

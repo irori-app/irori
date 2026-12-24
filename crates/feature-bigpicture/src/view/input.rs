@@ -264,7 +264,29 @@ impl BigPictureView {
                     }
                     return;
                 }
-                HomeFocus::Games => match input {
+                HomeFocus::DockBar(ix) => {
+                    let count = super::dock::DockAction::ALL.len();
+                    match input {
+                        GamepadInput::Left => {
+                            self.home_focus = HomeFocus::DockBar(ix.saturating_sub(1));
+                            cx.notify();
+                        }
+                        GamepadInput::Right => {
+                            self.home_focus = HomeFocus::DockBar((ix + 1).min(count - 1));
+                            cx.notify();
+                        }
+                        GamepadInput::Up | GamepadInput::Back => {
+                            self.home_focus = HomeFocus::Games;
+                            cx.notify();
+                        }
+                        GamepadInput::Confirm | GamepadInput::Alt => {
+                            self.activate_dock_action(ix, window, cx);
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+                HomeFocus::Games if layout != HomeLayout::Tiles => match input {
                     GamepadInput::Up => {
                         if self.rows.len() > 1 {
                             self.home_focus = HomeFocus::ShelfBar;
@@ -272,9 +294,16 @@ impl BigPictureView {
                         }
                         return;
                     }
-                    GamepadInput::Down => return,
+                    GamepadInput::Down => {
+                        if layout == HomeLayout::Dock {
+                            self.home_focus = HomeFocus::DockBar(0);
+                            cx.notify();
+                        }
+                        return;
+                    }
                     _ => {}
                 },
+                HomeFocus::Games => {}
             }
         }
 
@@ -313,6 +342,32 @@ impl BigPictureView {
                 Some((row, col)) => {
                     self.grid.set(row, col, &lens);
                     true
+                }
+                None => false,
+            }
+        } else if layout == HomeLayout::Tiles {
+            let cols = Self::tiles_cols(self.metrics(window));
+            let step = match dir {
+                Dir::Up => GridStep::Up,
+                Dir::Down => GridStep::Down,
+                Dir::Left => GridStep::Left,
+                Dir::Right => GridStep::Right,
+            };
+            match self.grid.focused(&lens) {
+                Some((row, col)) => {
+                    let len = lens.get(row).copied().unwrap_or(0);
+                    match grid_step(col, len, cols, step) {
+                        Some(next) => {
+                            self.grid.set(row, next, &lens);
+                            true
+                        }
+                        None if dir == Dir::Up && self.rows.len() > 1 => {
+                            self.home_focus = HomeFocus::ShelfBar;
+                            cx.notify();
+                            false
+                        }
+                        None => false,
+                    }
                 }
                 None => false,
             }

@@ -20,7 +20,6 @@ gpui-kit.workspace = true
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 futures.workspace = true
-image.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 tokio.workspace = true

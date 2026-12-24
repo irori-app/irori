@@ -1,5 +1,9 @@
 use gpui_kit::Keystroke;
 
+use std::sync::Arc;
+
+use irori_ui_bigpicture::intro::{IMPACT_T, assets};
+
 use super::*;
 
 fn key_event(spec: &str, is_held: bool) -> KeyDownEvent {

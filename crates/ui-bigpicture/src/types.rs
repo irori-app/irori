@@ -185,14 +185,15 @@ impl OptionsTab {
     }
 }
 
-/// Where Home's focus is for single-strip layouts (`Cinema`, `Spotlight`,
-/// `Carousel`): on the games strip, or on the horizontal shelf/collection bar
-/// above it.
+/// Where Home's focus is for single-strip and tabbed-grid layouts: on the
+/// games, on the horizontal shelf/collection bar, or on Dock's bottom circular
+/// action bar.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HomeFocus {
     #[default]
     Games,
     ShelfBar,
+    DockBar(usize),
 }
 
 /// What covers the screen above the tabs and pages.

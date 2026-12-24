@@ -37,7 +37,13 @@ impl WheelView {
     pub fn direction(self, vertical: bool, back: bool) -> Dir {
         let along_strip = matches!(
             self,
-            WheelView::Home(HomeLayout::Spotlight | HomeLayout::Cinema | HomeLayout::Carousel)
+            WheelView::Home(
+                HomeLayout::Spotlight
+                    | HomeLayout::Cinema
+                    | HomeLayout::Carousel
+                    | HomeLayout::Showcase
+                    | HomeLayout::Dock
+            )
         );
         match (vertical && !along_strip, back) {
             (true, true) => Dir::Up,
@@ -159,10 +165,14 @@ mod tests {
         for (layout, vertical) in [
             (Shelves, Dir::Down),
             (Wall, Dir::Down),
+            (Tiles, Dir::Down),
             (Compact, Dir::Down),
+            (Crossbar, Dir::Down),
             (Spotlight, Dir::Right),
             (Cinema, Dir::Right),
             (Carousel, Dir::Right),
+            (Showcase, Dir::Right),
+            (Dock, Dir::Right),
         ] {
             let view = WheelView::Home(layout);
             assert_eq!(view.direction(true, false), vertical, "{layout:?}");
@@ -181,11 +191,12 @@ mod tests {
                 strip_start(row, LENS.len(), 2) as f32,
                 strip_start(col, LENS[row], shown) as f32,
             ),
-            HomeLayout::Spotlight | HomeLayout::Cinema => {
-                (row as f32, strip_start(col, LENS[row], shown) as f32)
-            }
+            HomeLayout::Spotlight
+            | HomeLayout::Cinema
+            | HomeLayout::Showcase
+            | HomeLayout::Dock => (row as f32, strip_start(col, LENS[row], shown) as f32),
             HomeLayout::Carousel => (row as f32, col as f32),
-            HomeLayout::Compact => {
+            HomeLayout::Compact | HomeLayout::Crossbar => {
                 let row_h = crate::layout::home::LIST_ROW;
                 let scroll = list_scroll(col, None, row_h, 0.0, 20.0);
                 (
@@ -193,7 +204,7 @@ mod tests {
                     end_scroll(scroll, LENS[row] as f32 * row_h, 20.0),
                 )
             }
-            HomeLayout::Wall => {
+            HomeLayout::Wall | HomeLayout::Tiles => {
                 let wall = m.wall();
                 let (tops, total) = wall.sections(&LENS);
                 (wall.scroll(&tops, total, (row, col), 30.0), 0.0)
@@ -209,16 +220,19 @@ mod tests {
                 (LENS.len() - 2) as f32,
                 LENS[row].saturating_sub(shown) as f32,
             ),
-            HomeLayout::Spotlight | HomeLayout::Cinema => (
+            HomeLayout::Spotlight
+            | HomeLayout::Cinema
+            | HomeLayout::Showcase
+            | HomeLayout::Dock => (
                 (LENS.len() - 1) as f32,
                 LENS[row].saturating_sub(shown) as f32,
             ),
             HomeLayout::Carousel => ((LENS.len() - 1) as f32, (LENS[row] - 1) as f32),
-            HomeLayout::Compact => (
+            HomeLayout::Compact | HomeLayout::Crossbar => (
                 (LENS.len() - 1) as f32,
                 (LENS[row] as f32 * crate::layout::home::LIST_ROW - 20.0).max(0.0),
             ),
-            HomeLayout::Wall => {
+            HomeLayout::Wall | HomeLayout::Tiles => {
                 let wall = m.wall();
                 let (_, total) = wall.sections(&LENS);
                 ((total - 30.0).max(0.0), 0.0)
@@ -241,7 +255,7 @@ mod tests {
         for (dx, dy) in events {
             for dir in w.feed(WheelView::Home(layout), *dx, *dy) {
                 let before = grid.focused(&LENS).unwrap();
-                if layout == HomeLayout::Wall {
+                if matches!(layout, HomeLayout::Wall | HomeLayout::Tiles) {
                     if let Some((r, c)) = wall_step(&LENS, cols, before, dir) {
                         grid.set(r, c, &LENS);
                     }
@@ -255,8 +269,8 @@ mod tests {
                     (0.0..=max_a + 0.01).contains(&b.0) && (0.0..=max_b + 0.01).contains(&b.1),
                     "{layout:?}: {b:?} past the end ({max_a}, {max_b})"
                 );
-                if before.0 == after.0 && layout != HomeLayout::Wall {
-                    let step = if layout == HomeLayout::Compact {
+                if before.0 == after.0 && !matches!(layout, HomeLayout::Wall | HomeLayout::Tiles) {
+                    let step = if matches!(layout, HomeLayout::Compact | HomeLayout::Crossbar) {
                         crate::layout::home::LIST_ROW
                     } else {
                         1.0

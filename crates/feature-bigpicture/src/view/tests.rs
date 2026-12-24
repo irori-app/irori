@@ -958,7 +958,7 @@ fn the_wheel_moves_through_every_layout_the_library_and_the_page(cx: &mut TestAp
         // Along the shelf: sideways on Shelves and the Wall, and the way
         // the shelf runs on the others.
         let (dx, dy) = match layout {
-            HomeLayout::Shelves | HomeLayout::Wall => (-60., 0.),
+            HomeLayout::Shelves | HomeLayout::Wall | HomeLayout::Tiles => (-60., 0.),
             _ => (0., -60.),
         };
         wheel(cx, handle, dx / 2., dy / 2.);
@@ -1013,21 +1013,15 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         });
         draw(cx);
         assert_eq!(focused_title(&view, cx), "Alpha", "{layout:?}");
-        if layout == HomeLayout::Compact {
+        let vertical = matches!(layout, HomeLayout::Compact | HomeLayout::Crossbar);
+        if vertical {
             cx.dispatch_action(handle, gamepad::Down);
         } else {
             cx.dispatch_action(handle, gamepad::Right);
         }
         draw(cx);
         assert_eq!(focused_title(&view, cx), "Charlie", "{layout:?}");
-        cx.simulate_keystrokes(
-            handle,
-            if layout == HomeLayout::Compact {
-                "up"
-            } else {
-                "left"
-            },
-        );
+        cx.simulate_keystrokes(handle, if vertical { "up" } else { "left" });
     }
     view.update(cx, |v, _| v.look.layout = HomeLayout::Shelves);
 
@@ -5393,4 +5387,55 @@ fn options_controller_tab_profiles_presets_and_sc_controller_work_end_to_end(
             == Some("Elden Ring")
     });
     draw(cx);
+}
+
+#[gpui_kit::test]
+fn console_layouts_navigate_dock_bar_crossbar_and_tiles_cleanly(cx: &mut TestAppContext) {
+    use super::HomeFocus;
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+    };
+
+    // Dock: Down enters DockBar(0), Right moves to DockBar(1) (Media Hub), Confirm opens it.
+    view.update(cx, |v, cx| {
+        v.look.layout = HomeLayout::Dock;
+        cx.notify();
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::DockBar(0)));
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::DockBar(1)));
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
+    draw(cx);
+
+    // Tiles: Up from row 0 enters ShelfBar when multiple shelves exist.
+    view.update(cx, |v, cx| {
+        v.look.layout = HomeLayout::Tiles;
+        cx.notify();
+    });
+    draw(cx);
+    let multi_row = cx.read(|cx| view.read(cx).rows.len() > 1);
+    if multi_row {
+        cx.dispatch_action(handle, gamepad::Up);
+        cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::ShelfBar));
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
+    }
+
+    // Showcase and Crossbar draw cleanly without panic.
+    for layout in [HomeLayout::Showcase, HomeLayout::Crossbar] {
+        view.update(cx, |v, cx| {
+            v.look.layout = layout;
+            cx.notify();
+        });
+        draw(cx);
+    }
 }

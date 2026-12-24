@@ -26,7 +26,7 @@ pub struct LookPreset {
 }
 
 impl LookPreset {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 8] = [
         Self {
             id: "cinema",
             label_key: "bigpicture.look.cinema",
@@ -39,6 +39,58 @@ impl LookPreset {
             nav_sounds: NavSounds::Soft,
             preview_tint: Some(Rgb([0x0a, 0x0b, 0x10])),
             preview_accent: Some(Rgb([0xff, 0x7b, 0x3b])),
+        },
+        Self {
+            id: "showcase",
+            label_key: "bigpicture.look.showcase",
+            desc_key: "bigpicture.look.showcase_desc",
+            layout: HomeLayout::Showcase,
+            cover_shape: CoverShape::Square,
+            theme_id: "noir",
+            auto_accent: true,
+            expand_focused_cover: false,
+            nav_sounds: NavSounds::Soft,
+            preview_tint: Some(Rgb([0x0b, 0x10, 0x1a])),
+            preview_accent: Some(Rgb([0x5a, 0xc8, 0xfa])),
+        },
+        Self {
+            id: "dock",
+            label_key: "bigpicture.look.dock",
+            desc_key: "bigpicture.look.dock_desc",
+            layout: HomeLayout::Dock,
+            cover_shape: CoverShape::Square,
+            theme_id: "glacier",
+            auto_accent: true,
+            expand_focused_cover: false,
+            nav_sounds: NavSounds::Soft,
+            preview_tint: Some(Rgb([0x0f, 0x17, 0x22])),
+            preview_accent: Some(Rgb([0x4c, 0xc9, 0xf0])),
+        },
+        Self {
+            id: "crossbar",
+            label_key: "bigpicture.look.crossbar",
+            desc_key: "bigpicture.look.crossbar_desc",
+            layout: HomeLayout::Crossbar,
+            cover_shape: CoverShape::Portrait,
+            theme_id: "noir",
+            auto_accent: true,
+            expand_focused_cover: false,
+            nav_sounds: NavSounds::Classic,
+            preview_tint: Some(Rgb([0x0c, 0x0f, 0x18])),
+            preview_accent: Some(Rgb([0x93, 0xc5, 0xfd])),
+        },
+        Self {
+            id: "tiles",
+            label_key: "bigpicture.look.tiles",
+            desc_key: "bigpicture.look.tiles_desc",
+            layout: HomeLayout::Tiles,
+            cover_shape: CoverShape::Landscape,
+            theme_id: "irori",
+            auto_accent: false,
+            expand_focused_cover: false,
+            nav_sounds: NavSounds::Soft,
+            preview_tint: None,
+            preview_accent: Some(Rgb([0x22, 0xc5, 0x5e])),
         },
         Self {
             id: "console",

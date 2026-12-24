@@ -1,55 +1,47 @@
-//! The splash's timeline, in seconds from the Play press, as the mockup in
-//! the issue (#753) plays it: the splash fades in over the page, the art
-//! sharpens and brightens, the logo glides from the page header to its spot,
-//! the status and the skip prompt rise in, and the bar sweeps while the game
-//! starts. The art holds still once sharp: GPUI lays images out on whole
-//! pixels, so a slow zoom makes it shake.
-//!
-//! Every step is a one-shot GPUI animation started when the splash first
-//! renders, so nothing is scheduled once the entry is over except the
-//! sweep, which runs only while the splash is up and is capped at
-//! [`SWEEP_FPS`]. With reduced motion GPUI draws one-shot animations in
-//! their end state; the sweep checks it itself.
+//! The splash's timeline, in seconds from the Play press: the splash fades in
+//! over the page, the art sharpens and brightens, the logo glides from the
+//! page header to its spot, the status and the skip prompt rise in, and the
+//! bar sweeps while the game starts.
 
 use std::time::Duration;
 
 /// A span of the timeline, in seconds.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Span {
+pub struct Span {
     pub from: f32,
     pub to: f32,
 }
 
 /// The splash fades in over the page.
-pub(super) const FADE_IN: Span = Span { from: 0.0, to: 0.7 };
+pub const FADE_IN: Span = Span { from: 0.0, to: 0.7 };
 /// The art goes from blurred and dim to sharp.
-pub(super) const SHARPEN: Span = Span {
+pub const SHARPEN: Span = Span {
     from: 0.35,
     to: 1.25,
 };
 /// The logo glides from the page header (or fades in, without one).
-pub(super) const GLIDE: Span = Span { from: 0.4, to: 1.2 };
+pub const GLIDE: Span = Span { from: 0.4, to: 1.2 };
 /// The status, the bar and the skip prompt rise in.
-pub(super) const UI_IN: Span = Span { from: 0.9, to: 1.5 };
+pub const UI_IN: Span = Span { from: 0.9, to: 1.5 };
 /// How far the status and the prompt rise, in rem (10 px at 1 rem = 16 px).
-pub(super) const RISE_REM: f32 = 0.625;
+pub const RISE_REM: f32 = 0.625;
 /// How dim the art starts, as the opacity of a black layer over it.
-pub(super) const DIM_START: f32 = 0.3;
+pub const DIM_START: f32 = 0.3;
 /// One pass of the bar's segment, and how often it redraws.
-pub(super) const SWEEP: Duration = Duration::from_millis(1400);
-pub(super) const SWEEP_FPS: f32 = 30.0;
+pub const SWEEP: Duration = Duration::from_millis(1400);
+pub const SWEEP_FPS: f32 = 30.0;
 /// The segment's width, as a share of the bar.
-pub(super) const SWEEP_WIDTH: f32 = 0.38;
+pub const SWEEP_WIDTH: f32 = 0.38;
 /// The fade when the splash leaves.
-pub(crate) const FADE_OUT: Duration = Duration::from_millis(300);
+pub const FADE_OUT: Duration = Duration::from_millis(300);
 
 /// Length of the entry, from the press to the last step.
-pub(super) fn entry() -> Duration {
+pub fn entry() -> Duration {
     Duration::from_secs_f32(UI_IN.to)
 }
 
 /// Slow start, slow stop, as the mockup's CSS easing.
-pub(super) fn ease(x: f32) -> f32 {
+pub fn ease(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     if x < 0.5 {
         4.0 * x * x * x
@@ -59,22 +51,22 @@ pub(super) fn ease(x: f32) -> f32 {
 }
 
 /// How far into `span` the timeline is at `seconds`, eased, 0 to 1.
-pub(super) fn progress(seconds: f32, span: Span) -> f32 {
+pub fn progress(seconds: f32, span: Span) -> f32 {
     ease((seconds - span.from) / (span.to - span.from))
 }
 
 /// `t` of an animation that lasts `total` as seconds on the timeline.
-pub(super) fn at(t: f32, total: Duration) -> f32 {
+pub fn at(t: f32, total: Duration) -> f32 {
     t * total.as_secs_f32()
 }
 
-pub(super) fn lerp(a: f32, b: f32, k: f32) -> f32 {
+pub fn lerp(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a) * k
 }
 
-/// The segment's left edge, as a share of the bar, `p` into a pass: it
-/// enters from the left and leaves at the right.
-pub(super) fn sweep_left(p: f32) -> f32 {
+/// The segment's left edge, as a share of the bar, `p` into a pass: it enters
+/// from the left and leaves at the right.
+pub fn sweep_left(p: f32) -> f32 {
     lerp(-SWEEP_WIDTH, 1.0, ease(p))
 }
 

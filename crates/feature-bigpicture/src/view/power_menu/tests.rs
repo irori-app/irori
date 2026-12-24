@@ -1,3 +1,5 @@
+use irori_services::PowerAction;
+
 use super::*;
 
 #[test]
