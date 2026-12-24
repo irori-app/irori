@@ -9,6 +9,7 @@ pub(crate) mod news;
 pub(crate) mod options;
 pub(crate) mod overview;
 pub(crate) mod preview;
+pub(crate) mod textures;
 
 pub(crate) use achievements::{AchCache, RarityTier};
 pub(crate) use overview::{hero_description, hero_tags, overview_screenshots};

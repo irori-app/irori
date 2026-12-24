@@ -5,17 +5,25 @@
 
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
+use irori_core::process::CancellationToken;
 use irori_core::{GameId, Runner};
 use irori_engines::cheats::is_supported_engine;
+use irori_engines::textures::is_supported_engine as is_supported_texture_engine;
 use irori_engines::{Installation, Origin};
 use irori_services::Backend;
 
 pub mod cheats;
+pub mod textures;
 
 pub use irori_engines::cheats::{
     CheatCategory, CheatEntry, CheatListResult, PatchUpdateReport, RaCompatibility,
+};
+pub use irori_engines::textures::{
+    InstalledTexturePack, RemoteTexturePack, TextureInstallProgress, TexturePackStatus,
+    TextureStage,
 };
 
 /// Resolved emulator engine and installation for an emulated game.
@@ -64,6 +72,40 @@ pub trait EmulationServiceExt {
         &self,
         id: &GameId,
     ) -> impl Future<Output = Result<PatchUpdateReport>> + Send;
+
+    /// True when `id` is an emulated game backed by an emulator supported by
+    /// Irori's HD texture pack manager.
+    fn supports_emu_textures(&self, id: &GameId) -> bool;
+
+    /// List installed texture pack and optionally query `archive.org` matches.
+    fn list_emu_texture_packs(
+        &self,
+        id: &GameId,
+        fetch_remote: bool,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send;
+
+    /// Download, SHA-1 verify, extract, and activate a remote texture pack.
+    fn install_remote_texture_pack(
+        &self,
+        id: &GameId,
+        pack: RemoteTexturePack,
+        cancel: CancellationToken,
+        on_progress: Arc<dyn Fn(TextureInstallProgress) + Send + Sync>,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send;
+
+    /// Install a local `.zip`, `.7z`, or folder texture pack in 1 click.
+    fn install_local_texture_pack(
+        &self,
+        id: &GameId,
+        source: PathBuf,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send;
+
+    /// Remove an Irori-installed texture pack in 1 click.
+    fn remove_emu_texture_pack(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send;
 }
 
 pub(crate) fn resolved_emu_engine_id(backend: &Backend, id: &GameId) -> Option<String> {
@@ -203,5 +245,47 @@ impl EmulationServiceExt for Backend {
     ) -> impl Future<Output = Result<PatchUpdateReport>> + Send {
         let id = id.clone();
         async move { cheats::update_official_emu_patches(self, &id).await }
+    }
+
+    fn supports_emu_textures(&self, id: &GameId) -> bool {
+        resolved_emu_engine_id(self, id).is_some_and(|e| is_supported_texture_engine(&e))
+    }
+
+    fn list_emu_texture_packs(
+        &self,
+        id: &GameId,
+        fetch_remote: bool,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send {
+        let id = id.clone();
+        async move { textures::list_emu_texture_packs(self, &id, fetch_remote).await }
+    }
+
+    fn install_remote_texture_pack(
+        &self,
+        id: &GameId,
+        pack: RemoteTexturePack,
+        cancel: CancellationToken,
+        on_progress: Arc<dyn Fn(TextureInstallProgress) + Send + Sync>,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send {
+        let id = id.clone();
+        async move { textures::install_remote_texture_pack(self, &id, pack, cancel, on_progress).await }
+    }
+
+    fn install_local_texture_pack(
+        &self,
+        id: &GameId,
+        source: PathBuf,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send {
+        let id = id.clone();
+        async move { textures::install_local_texture_pack(self, &id, source, cancel).await }
+    }
+
+    fn remove_emu_texture_pack(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<TexturePackStatus>> + Send {
+        let id = id.clone();
+        async move { textures::remove_emu_texture_pack(self, &id).await }
     }
 }

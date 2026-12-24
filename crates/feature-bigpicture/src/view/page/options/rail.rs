@@ -330,6 +330,10 @@ impl BigPictureView {
                     .when(irori_ui::backend(cx).supports_emu_cheats(&game.id()), |d| {
                         d.child(render_rail_item(OptionsTab::Cheats, None, cx))
                     })
+                    .when(
+                        irori_ui::backend(cx).supports_emu_textures(&game.id()),
+                        |d| d.child(render_rail_item(OptionsTab::Textures, None, cx)),
+                    )
                     .child(group_cap("bigpicture.page.performance"))
                     .child(render_rail_item(OptionsTab::Performance, perf_badge, cx))
                     .child(render_rail_item(
