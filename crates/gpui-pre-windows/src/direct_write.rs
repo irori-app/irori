@@ -1217,7 +1217,7 @@ impl DirectWriteState {
         unsafe { device_context.Unmap(&staging_texture, 0) };
 
         // Convert from premultiplied to straight alpha
-        for chunk in rasterized.chunks_exact_mut(4) {
+        for chunk in rasterized.as_chunks_mut::<4>().0.iter_mut() {
             let b = chunk[0] as f32;
             let g = chunk[1] as f32;
             let r = chunk[2] as f32;
@@ -2088,7 +2088,7 @@ mod tests {
         // the readback.
         let poison = {
             let mut v = vec![0u8; (SIZE * SIZE * 4) as usize];
-            for pixel in v.chunks_exact_mut(4) {
+            for pixel in v.as_chunks_mut::<4>().0.iter_mut() {
                 pixel[2] = 255;
                 pixel[3] = 255;
             }

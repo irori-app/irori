@@ -2492,7 +2492,7 @@ impl WgpuHeadlessRenderer {
         readback_buffer.unmap();
 
         if self.core.target_format == wgpu::TextureFormat::Bgra8Unorm {
-            for pixel in pixels.chunks_exact_mut(4) {
+            for pixel in pixels.as_chunks_mut::<4>().0.iter_mut() {
                 pixel.swap(0, 2);
             }
         }

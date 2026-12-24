@@ -209,15 +209,11 @@ fn is_release_tag(token: &str) -> bool {
     {
         return true;
     }
-    if lower.contains('.')
+    lower.contains('.')
         && lower.chars().next().is_some_and(|c| c.is_ascii_digit())
         && lower
             .chars()
             .all(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
-    {
-        return true;
-    }
-    false
 }
 
 /// Pre-check available disk space before unpacking `archive` into `dest_parent`.

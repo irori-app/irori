@@ -479,7 +479,7 @@ impl DirectXRenderer {
             context.Unmap(&staging, 0);
         }
         // The render target is BGRA; image::RgbaImage expects RGBA.
-        for px in pixels.chunks_exact_mut(4) {
+        for px in pixels.as_chunks_mut::<4>().0.iter_mut() {
             px.swap(0, 2);
         }
         image::RgbaImage::from_raw(width, height, pixels)

@@ -48,7 +48,7 @@ async fn downloads_32mib_file_with_parallel_ranges_and_identity_encoding() {
     // verify the full 32 MiB transfer rapidly without starving sibling tests.
     let tile = pattern(4096, 1);
     let mut raw = vec![0u8; 32 << 20];
-    for (idx, chunk) in raw.chunks_exact_mut(4096).enumerate() {
+    for (idx, chunk) in raw.as_chunks_mut::<4096>().0.iter_mut().enumerate() {
         chunk.copy_from_slice(&tile);
         chunk[0] = (idx & 0xFF) as u8;
         chunk[1] = ((idx >> 8) & 0xFF) as u8;

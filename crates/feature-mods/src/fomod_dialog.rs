@@ -561,8 +561,7 @@ mod tests {
     use std::rc::Rc;
 
     use gpui_kit::{
-        AppContext as _, Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions,
-        px, size,
+        Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px, size,
     };
     use irori_services_mods::mod_fomod::{Condition, Group, Plugin, PluginKind, Step};
 

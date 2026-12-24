@@ -231,7 +231,8 @@ impl BigPictureView {
                 latest.map(|a| a.image_unlocked.clone()),
                 latest.and_then(|a| a.unlock_time().and_then(text::last_played)),
             )
-        } else if let Some(summary) = page.extras.achievements.as_ref().filter(|a| a.total > 0) {
+        } else {
+            let summary = page.extras.achievements.as_ref().filter(|a| a.total > 0)?;
             let latest = summary.recent.first().or_else(|| summary.history.first());
             (
                 summary.unlocked,
@@ -240,8 +241,6 @@ impl BigPictureView {
                 latest.map(|u| u.icon.clone()),
                 latest.and_then(|u| text::last_played(&u.at)),
             )
-        } else {
-            return None;
         };
 
         let fraction = (unlocked as f32 / total.max(1) as f32).clamp(0.0, 1.0);

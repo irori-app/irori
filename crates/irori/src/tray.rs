@@ -21,7 +21,7 @@ const BASE_TRAY_ICON_SIZE: u32 = 64;
 fn icon_from_pixmap_in_place(pixmap: resvg::tiny_skia::Pixmap) -> Option<ksni::Icon> {
     let side = i32::try_from(pixmap.width()).ok()?;
     let mut data = pixmap.take();
-    for px in data.chunks_exact_mut(4) {
+    for px in data.as_chunks_mut::<4>().0.iter_mut() {
         if let Some(prem) =
             resvg::tiny_skia::PremultipliedColorU8::from_rgba(px[0], px[1], px[2], px[3])
         {

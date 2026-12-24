@@ -285,8 +285,8 @@ mod tests {
 
     use gpui_kit::component::{h_flex, v_flex};
     use gpui_kit::{
-        AppContext as _, Bounds, Context, Modifiers, ParentElement as _, Render, Styled as _,
-        TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
+        AppContext as _, Bounds, Context, Modifiers, ParentElement as _, Render, TestAppContext,
+        VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
     };
 
     use super::*;

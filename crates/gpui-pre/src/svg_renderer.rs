@@ -209,7 +209,7 @@ impl SvgRenderer {
         let mut buffer =
             image::ImageBuffer::from_raw(pixmap.width(), pixmap.height(), pixmap.take()).unwrap();
 
-        for pixel in buffer.chunks_exact_mut(4) {
+        for pixel in buffer.as_chunks_mut::<4>().0.iter_mut() {
             swap_rgba_pa_to_bgra(pixel);
         }
 

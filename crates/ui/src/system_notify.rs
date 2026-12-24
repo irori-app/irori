@@ -407,7 +407,7 @@ pub(crate) fn notice(notice: &Notice, cx: &mut App) {
             (n.finished.len() > 1).then(|| finished_downloads_text(&n.finished))
         });
         if let Some(body) = grouped_body {
-            let glyph = Some("✅").filter(|_| emoji_on(cx));
+            let glyph = emoji_on(cx).then_some("✅");
             post.title = look::with_glyph(glyph, &t("shell.notice.downloads_finished")).into();
             post.body = body;
             post.click = Click {
@@ -436,7 +436,7 @@ pub(crate) fn failed_start(id: &GameId, title: &str, cx: &mut App) {
     if !in_background(cx) {
         return;
     }
-    let glyph = Some("❌").filter(|_| emoji_on(cx));
+    let glyph = emoji_on(cx).then_some("❌");
     show(
         Post {
             tag: format!("irori-game-{id}").into(),

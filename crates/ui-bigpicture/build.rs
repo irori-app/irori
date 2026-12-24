@@ -70,8 +70,8 @@ fn encode_delta_planes(wav: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>
     let mut hi = Vec::with_capacity(n);
     let mut lo = Vec::with_capacity(n);
     let mut prev: i16 = 0;
-    for chunk in data.chunks_exact(2) {
-        let sample = i16::from_le_bytes([chunk[0], chunk[1]]);
+    for chunk in data.as_chunks::<2>().0 {
+        let sample = i16::from_le_bytes(*chunk);
         let delta = sample.wrapping_sub(prev);
         prev = sample;
         let zz = ((delta << 1) ^ (delta >> 15)) as u16;

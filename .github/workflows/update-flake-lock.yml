@@ -24,19 +24,26 @@ jobs:
         with:
           app-id: ${{ secrets.FLAKE_LOCK_APP_ID }}
           private-key: ${{ secrets.FLAKE_LOCK_APP_PRIVATE_KEY }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - uses: DeterminateSystems/update-flake-lock@da03c0f078bc4b2c37ee4f7e072d34bf8f188bb3 # v29
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Update flake inputs
+        run: nix flake update
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
           # Mint an installation token from the GitHub App so opened PRs trigger CI.
           token: ${{ steps.app-token.outputs.token }}
           branch: build/update-flake-lock
-          commit-msg: 'build(nix): update flake.lock'
-          pr-title: 'build(nix): update flake.lock'
-          pr-labels: dependencies
-          pr-body: |
+          delete-branch: true
+          add-paths: flake.lock
+          commit-message: 'build(nix): update flake.lock'
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          title: 'build(nix): update flake.lock'
+          labels: dependencies
+          body: |
             ## Plain-language summary
 
             This updates the pinned flake inputs (nixpkgs and rust-overlay) that the Nix flake uses to build Irori.
@@ -44,7 +51,3 @@ jobs:
             ## Technical details
 
             Automated `nix flake update` from `.github/workflows/update-flake-lock.yml`. The `nix` job in CI builds the flake with the new lock.
-
-            ```
-            {{ env.GIT_COMMIT_MESSAGE }}
-            ```

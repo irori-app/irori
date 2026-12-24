@@ -32,7 +32,7 @@ fn decode_png_bgra(bytes: &[u8]) -> Option<Arc<RenderImage>> {
         .ok()?
         .into_rgba8();
     // GPUI's RenderImage expects premultiplied-compatible BGRA channel order.
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0.iter_mut() {
         px.swap(0, 2);
     }
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))

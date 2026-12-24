@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{
-    AppContext as _, Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds,
-    WindowOptions, px, size,
+    Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px, size,
 };
 use irori_engines::releases::Release;
 use irori_engines::state::ExternalPortableInstall;

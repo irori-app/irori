@@ -421,9 +421,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use gpui_kit::{
-        AppContext as _, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size,
-    };
+    use gpui_kit::{Bounds, TestAppContext, WindowBounds, WindowOptions, px, size};
 
     use super::*;
 

@@ -161,10 +161,7 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
 
-    use gpui_kit::{
-        Bounds, Image, ImageFormat, IntoElement, ParentElement as _, Pixels, Render, Styled as _,
-        div, img, px,
-    };
+    use gpui_kit::{Bounds, Image, ImageFormat, IntoElement, Pixels, Render, div, img, px};
 
     use super::*;
 

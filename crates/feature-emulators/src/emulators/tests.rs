@@ -1,6 +1,6 @@
 use gpui_kit::{
-    AppContext as _, Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds,
-    WindowOptions, px, rems, size,
+    Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px, rems,
+    size,
 };
 use irori_engines::bios::{FileState, FileStatus, SystemBios, SystemState};
 use irori_engines::{EngineManifest, Host, Os};

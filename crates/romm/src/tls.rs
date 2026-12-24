@@ -68,14 +68,13 @@ pub fn normalize_fingerprint(raw: &str) -> Option<String> {
         return None;
     }
     let mut out = String::with_capacity(95);
-    for (idx, pair) in hex_chars.chunks_exact(2).enumerate() {
-        if let [hi, lo] = *pair {
-            if idx > 0 {
-                out.push(':');
-            }
-            out.push(char::from(hi.to_ascii_uppercase()));
-            out.push(char::from(lo.to_ascii_uppercase()));
+    for (idx, pair) in hex_chars.as_chunks::<2>().0.iter().enumerate() {
+        let [hi, lo] = *pair;
+        if idx > 0 {
+            out.push(':');
         }
+        out.push(char::from(hi.to_ascii_uppercase()));
+        out.push(char::from(lo.to_ascii_uppercase()));
     }
     Some(out)
 }

@@ -1833,9 +1833,10 @@ where
     <S as TryFrom<u32>>::Error: 'a,
 {
     states
-        .chunks_exact(4)
-        .flat_map(TryInto::<[u8; 4]>::try_into)
-        .map(u32::from_ne_bytes)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|bytes| u32::from_ne_bytes(*bytes))
         .flat_map(S::try_from)
 }
 

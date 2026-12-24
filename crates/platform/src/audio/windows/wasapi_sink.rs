@@ -513,13 +513,8 @@ fn pump_wasapi_with_ready(
             let dst =
                 std::slice::from_raw_parts_mut(ptr.cast::<f32>(), frames * PCM_CHANNELS as usize);
             let g = gain.get();
-            for (sample, bytes) in dst.iter_mut().zip(scratch.chunks_exact(4)) {
-                let raw = f32::from_le_bytes([
-                    *bytes.first().unwrap_or(&0),
-                    *bytes.get(1).unwrap_or(&0),
-                    *bytes.get(2).unwrap_or(&0),
-                    *bytes.get(3).unwrap_or(&0),
-                ]);
+            for (sample, bytes) in dst.iter_mut().zip(scratch.as_chunks::<4>().0) {
+                let raw = f32::from_le_bytes(*bytes);
                 *sample = raw * g;
             }
             render.ReleaseBuffer(frames as u32, 0).ok();

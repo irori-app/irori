@@ -277,7 +277,7 @@ async fn streaming_update_reused_disk_benchmark() {
     for n in 0..length / PAGE_SIZE {
         let mut page = [0u8; PAGE_SIZE];
         let mut seed = n as u64 + 1;
-        for word in page.chunks_exact_mut(8) {
+        for word in page.as_chunks_mut::<8>().0.iter_mut() {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;

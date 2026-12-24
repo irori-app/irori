@@ -356,7 +356,7 @@ impl WatchGuard {
 impl Drop for WatchGuard {
     fn drop(&mut self) {
         self.hub.subscribers.lock().retain(|sub| sub.id != self.id);
-        let paths: Vec<(PathBuf, RecursiveMode)> = self.paths.drain(..).collect();
+        let paths = std::mem::take(&mut self.paths);
         if paths.is_empty() {
             return;
         }

@@ -66,7 +66,7 @@ pub use self::time::{Repeat, Ticks};
 use std::error::Error as StdError;
 use std::hash::{Hash, Hasher};
 use std::sync::mpsc::{SendError, Sender};
-use std::{f32, fmt};
+use std::fmt;
 
 use self::effect_source::EffectSource;
 use crate::ff::server::Message;

@@ -1969,8 +1969,10 @@ impl X11Client {
 
         let window_ids = reply
             .value
-            .chunks_exact(4)
-            .filter_map(|chunk| chunk.try_into().ok().map(u32::from_ne_bytes))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| u32::from_ne_bytes(*chunk))
             .collect::<Vec<xproto::Window>>();
 
         let mut handles = Vec::new();
@@ -2545,8 +2547,10 @@ fn check_gtk_frame_extents_supported(
 
     let supported_atom_ids: Vec<u32> = supported_atoms
         .value
-        .chunks_exact(4)
-        .filter_map(|chunk| chunk.try_into().ok().map(u32::from_ne_bytes))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|chunk| u32::from_ne_bytes(*chunk))
         .collect();
 
     supported_atom_ids.contains(&atoms._GTK_FRAME_EXTENTS)

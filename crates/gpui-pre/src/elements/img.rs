@@ -676,7 +676,7 @@ impl Asset for ImageAssetLoader {
                             match frame {
                                 Ok(mut frame) => {
                                     // Convert from RGBA to BGRA.
-                                    for pixel in frame.buffer_mut().chunks_exact_mut(4) {
+                                    for pixel in frame.buffer_mut().as_chunks_mut::<4>().0.iter_mut() {
                                         pixel.swap(0, 2);
                                     }
                                     frames.push(frame);
@@ -708,7 +708,7 @@ impl Asset for ImageAssetLoader {
                                 match frame {
                                     Ok(mut frame) => {
                                         // Convert from RGBA to BGRA.
-                                        for pixel in frame.buffer_mut().chunks_exact_mut(4) {
+                                        for pixel in frame.buffer_mut().as_chunks_mut::<4>().0.iter_mut() {
                                             pixel.swap(0, 2);
                                         }
                                         frames.push(frame);
