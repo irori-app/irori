@@ -259,6 +259,7 @@ impl BigPictureView {
                                 scale: GRID_FOCUS_SCALE,
                                 shape,
                                 ratio_override,
+                                expand_wide: false,
                                 gap: TILE_GAP,
                                 focused: in_grid && i == ix && self.overlay.is_none(),
                                 slot: CoverSlot::Grid(i),

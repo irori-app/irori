@@ -42,11 +42,13 @@ pub use manage::{
 };
 pub use media::{download_media_for_game, open_scrape_dialog};
 pub use tuning::{
-    ActivatableViewHandle, ButtonMapMode, ControllerTestHandle, FrameGenDot, FrameGenHandle,
-    HudPanelHandle, HudPanelScope, OpenFpsCapCb, OptiLane, OptiscalerHandle, RenodxHandle,
-    ReshadeHandle, VkBasaltHandle, button_map_panel, controller_test_panel, controllers_panel,
-    drop_frame_gen_cached_logos, frame_gen_panel, hex_patches_panel, hud_panel, mods_quick_panel,
-    optiscaler_panel, renodx_panel, replay_panel, reshade_panel, vkbasalt_panel,
+    ActivatableViewHandle, BpAppearanceField, BpAppearanceFieldFn, ButtonMapMode,
+    ControllerTestHandle, FrameGenDot, FrameGenHandle, HudPanelHandle, HudPanelScope, OpenFpsCapCb,
+    OptiLane, OptiscalerHandle, RenodxHandle, ReshadeHandle, SettingsWriteFn, VkBasaltHandle,
+    button_map_panel, controller_test_panel, controllers_panel, drop_frame_gen_cached_logos,
+    frame_gen_panel, hex_patches_panel, hud_panel, mods_quick_panel, optiscaler_panel,
+    render_bp_appearance_field, renodx_panel, replay_panel, reshade_panel, set_bp_appearance_field,
+    vkbasalt_panel,
 };
 pub use types::{
     CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,

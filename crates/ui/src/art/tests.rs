@@ -1279,3 +1279,34 @@ fn art_store_get_physical_and_ambient_resolve_disk_cache_asynchronously(
     };
     assert_eq!(ready_amb, expected_amb);
 }
+
+#[test]
+fn logo_cache_disk_miss_does_not_respawn_until_fetch_allowed_and_upgrades_inflight_probe() {
+    use super::logo::LogoCache;
+
+    let mut cache = LogoCache::default();
+    let key = (SharedString::from("https://example.invalid/logo.png"), 512);
+
+    // 1. Initial disk-only probe spawns once.
+    assert_eq!(cache.begin_request(&key, false), None);
+    // Repeated calls while in flight wait without respawning.
+    assert_eq!(cache.begin_request(&key, false), Some(Art::Loading));
+    // Disk miss with no upgrade records probed_miss and returns false (no notify).
+    cache.pending.remove(&key);
+    assert!(!cache.finish_miss(&key));
+    // Subsequent disk-only calls stay idle (no infinite respawn loop).
+    assert_eq!(cache.begin_request(&key, false), Some(Art::Loading));
+
+    // 2. Once focus settles (allow_fetch = true), probed_miss is cleared and fetch spawns.
+    assert_eq!(cache.begin_request(&key, true), None);
+    cache.pending.remove(&key);
+
+    // 3. If allow_fetch = true arrives while a disk-only probe is still in flight,
+    // finishing that probe with a miss triggers an immediate upgrade fetch.
+    let key2 = (SharedString::from("https://example.invalid/logo2.png"), 512);
+    assert_eq!(cache.begin_request(&key2, false), None);
+    assert_eq!(cache.begin_request(&key2, true), Some(Art::Loading));
+    cache.pending.remove(&key2);
+    assert!(cache.finish_miss(&key2));
+    assert_eq!(cache.begin_request(&key2, true), None);
+}

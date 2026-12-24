@@ -371,7 +371,12 @@ impl BigPictureView {
             .border_1()
             .border_color(border)
             .shadow_lg()
-            .child(img(frame).size_full().object_fit(ObjectFit::Contain))
+            .child(
+                img(frame)
+                    .size_full()
+                    .rounded(radius)
+                    .object_fit(ObjectFit::Contain),
+            )
             .into_any_element()
     }
 
@@ -512,6 +517,18 @@ impl BigPictureView {
             }
             FilePickerTarget::CollectionMusic(cat) => set_category_music(cat.clone(), None, cx),
             FilePickerTarget::LibraryMusic => persist_ambient(cx, |p| p.global_music = None),
+            FilePickerTarget::SoundPack => {
+                if let Some(ed) = &mut self.look.editor {
+                    ed.sound_pack = None;
+                }
+                self.look.custom_sound_pack = None;
+                let b = irori_ui::backend(cx);
+                irori_ui::state::run_infallible(cx, async move {
+                    b.settings
+                        .update_app(|a| a.big_picture.custom_sound_pack = None);
+                })
+                .detach();
+            }
             _ => {}
         }
     }
@@ -559,6 +576,18 @@ impl BigPictureView {
                     }
                 });
             }
+            FilePickerTarget::SoundPack => {
+                if let Some(ed) = &mut self.look.editor {
+                    ed.sound_pack = Some(val.clone());
+                }
+                self.look.custom_sound_pack = Some(val.clone());
+                let b = irori_ui::backend(cx);
+                irori_ui::state::run_infallible(cx, async move {
+                    b.settings
+                        .update_app(|a| a.big_picture.custom_sound_pack = Some(val));
+                })
+                .detach();
+            }
             _ => {}
         }
     }
@@ -587,6 +616,14 @@ pub(super) fn has_existing_media_target(target: &FilePickerTarget, cx: &App) -> 
             .ambient_media
             .global_music_path()
             .is_some(),
+        FilePickerTarget::SoundPack => models(cx)
+            .settings
+            .read(cx)
+            .app
+            .big_picture
+            .custom_sound_pack
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty()),
         _ => false,
     }
 }

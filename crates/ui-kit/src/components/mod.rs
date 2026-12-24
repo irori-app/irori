@@ -1,6 +1,7 @@
 //! Backend-free, non-generic GPUI components shared across Irori.
 
 pub mod action_button;
+pub mod bp_layout_preview;
 pub mod capsule_controls;
 pub mod capsule_tabs;
 pub mod dialog_controls;
@@ -21,6 +22,9 @@ pub mod status_card;
 pub use action_button::{
     CapsuleBtn, CapsuleBtnExt, CapsuleBtnVariant, cap_btn, cap_btn_xs, cap_icon_btn,
     tonal_secondary_btn,
+};
+pub use bp_layout_preview::{
+    bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
 };
 pub use capsule_controls::{
     capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,

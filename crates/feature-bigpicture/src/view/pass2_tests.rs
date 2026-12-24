@@ -1890,7 +1890,7 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     cx.dispatch_action(handle, gamepad::Confirm); // opens EditorChoice picker
     draw_window(cx, handle);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
-    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Right);
     cx.dispatch_action(handle, gamepad::Confirm);
     let layout_after = cx.read(|cx| view.read(cx).look.editor.as_ref().expect("editor").layout);
     assert_ne!(layout_after, layout_before);

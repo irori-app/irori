@@ -181,6 +181,9 @@ impl BpTuningView {
         if let Some(slider) = state.slider.as_ref() {
             return self.render_slider_picker(slider, c, m, cx);
         }
+        if let Some(el) = self.try_render_visual_picker(state, c, m, cx) {
+            return el;
+        }
 
         let is_dark = c.background.l < 0.5;
         let bg = bp_modal_surface(c, 0.88, 0.96, cx);

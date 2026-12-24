@@ -12,11 +12,13 @@ mod ext;
 mod frame_gen_updates;
 pub mod hex_patch;
 mod hooks;
+pub mod logo_art;
 pub mod optiscaler;
 pub mod renodx;
 pub mod replay;
 pub mod reshade;
 pub mod rtss;
+pub mod sound_pack;
 pub mod sunshine;
 #[cfg(all(test, unix))]
 mod tests;
@@ -30,6 +32,7 @@ pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_t
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
 pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
+pub use sound_pack::resolve_sound_pack_cue;
 pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };

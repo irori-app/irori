@@ -86,8 +86,13 @@ fn recent_searches_dedup_and_cap_at_five() {
     );
     assert!(!prefs.record_recent_search("Mario"));
 
-    let parsed: BigPicturePrefs =
-        serde_json::from_str(r#"{"coverShape":"auto","recentSearches":["elden"]}"#).unwrap();
+    let parsed: BigPicturePrefs = serde_json::from_str(
+        r#"{"coverShape":"auto","recentSearches":["elden"],"autoAccent":true,"expandFocusedCover":true,"customSoundPack":"/tmp/pack"}"#,
+    )
+    .unwrap();
     assert_eq!(parsed.cover_shape.as_deref(), Some("auto"));
     assert_eq!(parsed.recent_searches, vec!["elden"]);
+    assert!(parsed.auto_accent);
+    assert!(parsed.expand_focused_cover);
+    assert_eq!(parsed.custom_sound_pack.as_deref(), Some("/tmp/pack"));
 }

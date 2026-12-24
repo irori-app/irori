@@ -51,6 +51,16 @@ pub enum CustomKind {
     VirtualXboxPad,
     /// Winetricks prefix profile selector (`None | Gaming | Custom…`).
     PrefixProfile,
+    /// Visual miniature wireframe cards for Big Picture Home layout.
+    BigPictureLayout,
+    /// Visual cover-shape silhouette cards for Big Picture (`Original`, `Portrait`, `Square`, `Landscape`).
+    BigPictureCoverShape,
+    /// Visual theme palette cards for Big Picture.
+    BigPictureTheme,
+    /// Circular tactile accent swatches + `Auto (Artwork)` gradient swatch for Big Picture.
+    BigPictureAccent,
+    /// Custom UI navigation sound pack folder picker for Big Picture.
+    BigPictureSoundPack,
 }
 
 /// Rows rendered by a self-contained panel (status plus actions) instead of

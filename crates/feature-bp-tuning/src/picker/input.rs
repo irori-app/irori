@@ -80,25 +80,187 @@ impl BpTuningView {
             _ => self.picker_options(&kind, Colors::base(cx), cx).len(),
         };
         let last = len.saturating_sub(1);
+        let visual_row = match kind {
+            PickerKind::EditorChoice { row } if super::visual::is_visual_editor_picker(&kind) => {
+                Some(row)
+            }
+            _ => None,
+        };
+        if visual_row == Some(EditorRow::Accent) {
+            self.handle_accent_picker_input(input, last, window, cx);
+            cx.notify();
+            return;
+        }
         match input {
-            GamepadInput::Up | GamepadInput::Down => {
+            GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right
+                if visual_row.is_some()
+                    || matches!(input, GamepadInput::Up | GamepadInput::Down) =>
+            {
+                let rem = window.rem_size();
+                let size = irori_ui::style::visible_size(window);
+                let metrics = irori_ui_bigpicture::layout::Metrics::styled(
+                    size.width / rem,
+                    size.height / rem,
+                    Default::default(),
+                );
+                let cols = visual_row
+                    .map(|row| super::visual::visual_picker_cols(row, metrics))
+                    .unwrap_or(1)
+                    .max(1);
+                let mut next_ix = None;
                 if let Some(p) = self.picker.as_mut() {
-                    p.ix = if input == GamepadInput::Up {
-                        p.ix.saturating_sub(1)
+                    let prev = p.ix;
+                    p.ix = if visual_row.is_some() {
+                        match input {
+                            GamepadInput::Left => prev.saturating_sub(1),
+                            GamepadInput::Right => (prev + 1).min(last),
+                            GamepadInput::Up => prev.checked_sub(cols).unwrap_or(prev),
+                            GamepadInput::Down => {
+                                if prev + cols <= last {
+                                    prev + cols
+                                } else if prev / cols < last / cols {
+                                    last
+                                } else {
+                                    prev
+                                }
+                            }
+                            _ => prev,
+                        }
+                    } else if matches!(input, GamepadInput::Up | GamepadInput::Left) {
+                        prev.saturating_sub(1)
                     } else {
-                        (p.ix + 1).min(last)
+                        (prev + 1).min(last)
                     };
                     p.scroll.scroll_to_item(p.ix);
+                    if p.ix != prev {
+                        next_ix = Some(p.ix);
+                    }
+                }
+                if let (Some(row), Some(ix)) = (visual_row, next_ix) {
+                    self.host
+                        .run_app_action(BpHostAction::PreviewEditorChoice { row, ix }, cx);
                 }
             }
             GamepadInput::Confirm | GamepadInput::Alt => {
                 let ix = self.picker.as_ref().map_or(0, |p| p.ix).min(last);
                 self.apply_picker_selection(kind, ix, window, cx);
             }
-            GamepadInput::Back | GamepadInput::Menu => self.close_picker(cx),
+            GamepadInput::Back | GamepadInput::Menu => {
+                if visual_row.is_some() {
+                    self.cancel_visual_picker(cx);
+                } else {
+                    self.close_picker(cx);
+                }
+            }
             _ => {}
         }
         cx.notify();
+    }
+
+    pub(super) fn cancel_visual_picker(&mut self, cx: &mut Context<Self>) {
+        self.host
+            .run_app_action(BpHostAction::CancelVisualPicker, cx);
+        self.close_picker(cx);
+    }
+
+    pub(super) fn commit_visual_picker_history(&mut self, cx: &mut Context<Self>) {
+        self.host
+            .run_app_action(BpHostAction::CommitVisualPickerHistory, cx);
+    }
+
+    fn handle_accent_picker_input(
+        &mut self,
+        input: GamepadInput,
+        last: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let on_hue = self.picker.as_ref().is_some_and(|p| p.accent_hue_focus);
+        if on_hue {
+            let deg = self.picker.as_ref().map_or(24, |p| p.accent_hue_deg);
+            match input {
+                GamepadInput::Up => {
+                    if let Some(p) = self.picker.as_mut() {
+                        p.accent_hue_focus = false;
+                    }
+                }
+                GamepadInput::Left
+                | GamepadInput::Right
+                | GamepadInput::PrevPage
+                | GamepadInput::NextPage => {
+                    let delta: i32 = match input {
+                        GamepadInput::Left => -5,
+                        GamepadInput::Right => 5,
+                        GamepadInput::PrevPage => -1,
+                        _ => 1,
+                    };
+                    let next = (deg as i32 + delta).rem_euclid(360) as u16;
+                    self.editor_apply_accent_hue(next, cx);
+                }
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    self.editor_apply_accent_hue(deg, cx);
+                    self.commit_visual_picker_history(cx);
+                    self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::Toggle, cx);
+                    self.close_picker(cx);
+                }
+                GamepadInput::Back | GamepadInput::Menu => self.cancel_visual_picker(cx),
+                _ => {}
+            }
+            return;
+        }
+        match input {
+            GamepadInput::Left | GamepadInput::Right => {
+                let mut next_ix = None;
+                if let Some(p) = self.picker.as_mut() {
+                    let prev = p.ix;
+                    p.ix = if input == GamepadInput::Left {
+                        prev.saturating_sub(1)
+                    } else {
+                        (prev + 1).min(last)
+                    };
+                    if p.ix != prev {
+                        next_ix = Some(p.ix);
+                    }
+                }
+                if let Some(ix) = next_ix {
+                    if let Some(Some(rgb)) = ix.checked_sub(1).and_then(|i| {
+                        irori_ui_bigpicture::theme::looks::accent_options()
+                            .get(i)
+                            .copied()
+                    }) && let Some(p) = self.picker.as_mut()
+                    {
+                        p.accent_hue_deg = irori_ui_bigpicture::theme::looks::hue_from_rgb(rgb);
+                    }
+                    self.host.run_app_action(
+                        BpHostAction::PreviewEditorChoice {
+                            row: EditorRow::Accent,
+                            ix,
+                        },
+                        cx,
+                    );
+                }
+            }
+            GamepadInput::Down => {
+                let deg = self.picker.as_ref().map_or(24, |p| p.accent_hue_deg);
+                if let Some(p) = self.picker.as_mut() {
+                    p.accent_hue_focus = true;
+                }
+                self.editor_apply_accent_hue(deg, cx);
+            }
+            GamepadInput::Confirm | GamepadInput::Alt => {
+                let ix = self.picker.as_ref().map_or(0, |p| p.ix).min(last);
+                self.apply_picker_selection(
+                    PickerKind::EditorChoice {
+                        row: EditorRow::Accent,
+                    },
+                    ix,
+                    window,
+                    cx,
+                );
+            }
+            GamepadInput::Back | GamepadInput::Menu => self.cancel_visual_picker(cx),
+            _ => {}
+        }
     }
 
     pub(super) fn return_to_restore_list(
@@ -215,6 +377,7 @@ impl BpTuningView {
                 if row == EditorRow::HomeShelves {
                     return;
                 }
+                self.commit_visual_picker_history(cx);
             }
             PickerKind::InstallChoice { row } => self.host.apply_install_choice(row, ix, cx),
             PickerKind::ShaderPackAction { pack } => {

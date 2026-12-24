@@ -10,7 +10,7 @@ pub(crate) mod view;
 
 use std::rc::Rc;
 
-use gpui_kit::{AnyElement, App, AppContext as _, Entity, Window};
+use gpui_kit::{AnyElement, App, AppContext as _, Entity, ScrollHandle, Window};
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::Colors;
@@ -29,6 +29,7 @@ pub struct QuickAccessDrawer {
     #[doc(hidden)]
     pub tab: QuickTab,
     pub(crate) host: BpHost,
+    pub(crate) qa_scroll: ScrollHandle,
 }
 
 impl QuickAccessDrawer {
@@ -36,6 +37,7 @@ impl QuickAccessDrawer {
         Self {
             tab: QuickTab::Menu,
             host,
+            qa_scroll: ScrollHandle::new(),
         }
     }
 
@@ -184,6 +186,7 @@ impl QuickAccessDrawer {
                         .run_action(BpHostAction::RefreshSystemHub, window, cx);
                 }
                 self.host.set_overlay(Some(Overlay::Menu { ix: 0 }), cx);
+                self.qa_scroll.scroll_to_item(0);
             }
             GamepadInput::Up | GamepadInput::Down => {
                 self.host
@@ -194,6 +197,9 @@ impl QuickAccessDrawer {
                     (ix + 1).min(last)
                 };
                 self.host.set_overlay(Some(Overlay::Menu { ix: next }), cx);
+                if rows.get(next) != Some(&QuickRow::OpenPower) {
+                    self.qa_scroll.scroll_to_item(next);
+                }
             }
             GamepadInput::Confirm => {
                 if let Some(row) = rows.get(ix).cloned() {

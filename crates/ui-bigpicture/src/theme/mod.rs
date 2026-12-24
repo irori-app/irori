@@ -12,6 +12,7 @@
 
 pub mod cover_aspect;
 pub mod gallery;
+pub mod looks;
 pub mod store;
 
 use std::fmt;

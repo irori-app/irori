@@ -268,11 +268,15 @@ pub enum Overlay {
 /// A row in the Appearance editor sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EditorRow {
+    Looks,
     Layout,
+    CoverShape,
     Theme,
     Accent,
+    ExpandCover,
     Backdrop,
     HomeShelves,
+    SoundPack,
     Reset,
     Delete,
 }
@@ -281,17 +285,24 @@ impl EditorRow {
     pub fn id(self) -> SharedString {
         match self {
             EditorRow::HomeShelves => "bp-editor-home-shelves".into(),
+            EditorRow::CoverShape => "bp-editor-cover-shape".into(),
+            EditorRow::ExpandCover => "bp-editor-expand-cover".into(),
+            EditorRow::SoundPack => "bp-editor-sound-pack".into(),
             other => format!("bp-editor-{other:?}").to_lowercase().into(),
         }
     }
 
     pub fn label(self) -> SharedString {
         t(match self {
+            EditorRow::Looks => "bigpicture.editor.looks",
             EditorRow::Layout => "bigpicture.editor.layout",
+            EditorRow::CoverShape => "bigpicture.editor.cover_shape",
             EditorRow::Theme => "bigpicture.editor.colour_scheme",
             EditorRow::Accent => "bigpicture.editor.accent",
+            EditorRow::ExpandCover => "bigpicture.editor.expand_cover",
             EditorRow::Backdrop => "bigpicture.editor.backdrop",
             EditorRow::HomeShelves => "bigpicture.editor.home_shelves",
+            EditorRow::SoundPack => "bigpicture.editor.sound_pack",
             EditorRow::Reset => "bigpicture.editor.reset_defaults",
             EditorRow::Delete => "bigpicture.editor.delete",
         })
@@ -299,11 +310,16 @@ impl EditorRow {
 
     /// Whether activating this row opens the centered selector picker modal.
     pub fn is_picker(self) -> bool {
-        !matches!(self, EditorRow::Reset | EditorRow::Delete)
+        !matches!(
+            self,
+            EditorRow::ExpandCover | EditorRow::SoundPack | EditorRow::Reset | EditorRow::Delete
+        )
     }
 
     pub fn icon(self) -> Option<IconName> {
         match self {
+            EditorRow::Looks => Some(IconName::Sparkles),
+            EditorRow::SoundPack => Some(IconName::Volume2),
             EditorRow::Reset => Some(IconName::RotateCcw),
             EditorRow::Delete => Some(IconName::Trash),
             _ => None,
@@ -357,6 +373,8 @@ pub enum FilePickerTarget {
     CollectionMusic(irori_services::CategoryRef),
     /// Pick a single audio file or folder for library-wide music.
     LibraryMusic,
+    /// Pick a local folder containing custom UI sound pack `.wav` files.
+    SoundPack,
 }
 
 impl FilePickerTarget {

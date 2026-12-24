@@ -204,6 +204,15 @@ impl BigPictureView {
                 }
             }
             BpHostAction::ApplyEditorChoice { row, ix } => self.editor_apply_choice(row, ix, cx),
+            BpHostAction::CaptureVisualEditorSnapshot => self.capture_visual_editor_snapshot(),
+            BpHostAction::PreviewEditorChoice { row, ix } => {
+                self.editor_preview_choice(row, ix, cx);
+            }
+            BpHostAction::ApplyEditorAccentHue { hue_deg } => {
+                self.editor_apply_accent_hue(hue_deg, cx);
+            }
+            BpHostAction::CommitVisualPickerHistory => self.commit_visual_picker_history(),
+            BpHostAction::CancelVisualPicker => self.cancel_visual_picker(cx),
             BpHostAction::ApplyInstallChoice { row, ix } => self.apply_install_choice(row, ix, cx),
             BpHostAction::OpenTransferCopySettings(id) => {
                 if let Some(w) = window {

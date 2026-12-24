@@ -50,6 +50,9 @@ pub(super) struct Cover {
     /// Optional aspect ratio override (`height / width`), used by
     /// `CoverShape::Auto` for authentic console box-art proportions.
     pub(crate) ratio_override: Option<f32>,
+    /// When true (Shelves with `expand_focused_cover`), smoothly expand the
+    /// focused cover toward a 16:9 banner when wide/hero art exists.
+    pub(crate) expand_wide: bool,
     /// Space around the cover in its slot, in rem.
     pub(crate) gap: f32,
     pub(crate) focused: bool,
@@ -131,6 +134,10 @@ impl BigPictureView {
 }
 
 impl BigPictureView {
+    pub(super) fn shelves_expand_wide(&self) -> bool {
+        self.look.layout() == crate::layout::HomeLayout::Shelves && self.look.expand_focused_cover()
+    }
+
     /// Resolve `(tile_width, ratio_override)` for a Home shelf strip. When
     /// `shape == CoverShape::Auto` and the shelf represents a single emulated
     /// system, returns authentic console box-art proportions while keeping
@@ -191,15 +198,24 @@ impl BigPictureView {
             (cover.width, cover.scale, cover.effective_ratio(), cover.gap);
         let id = cover.id.clone();
         let focused = cover.focused;
+        let can_expand = cover.expand_wide
+            && ratio > 0.72
+            && (cover.game.wide_cover_art().is_some() || cover.game.hero_art().is_some());
+        let expanded_w = if can_expand {
+            (width * ratio / 0.5625).min(width * 1.65)
+        } else {
+            width
+        };
         let playing = Self::game_state(&cover.game, cx).playing;
         let tile = self.cover_tile(&cover, c, window, cx);
         let lifted = tile.with_spring(
             SharedString::from(format!("{id}-focus")),
             SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
             move |el, f: f32| {
-                let w = width * (1.0 + (scale - 1.0) * f);
-                let frame =
-                    focus_frame(el.w(rems(w)).h(rems(w * ratio)).top(rems(-LIFT * f)), c, f);
+                let base_w = width + (expanded_w - width) * f;
+                let w = base_w * (1.0 + (scale - 1.0) * f);
+                let h = width * ratio * (1.0 + (scale - 1.0) * f);
+                let frame = focus_frame(el.w(rems(w)).h(rems(h)).top(rems(-LIFT * f)), c, f);
                 if playing && f < 0.5 {
                     frame
                         .border_color(c.green.opacity(0.92))
@@ -211,16 +227,31 @@ impl BigPictureView {
         );
         let hovered = self.hovered_cover.as_ref() == Some(&id);
         let theater_dim = !focused && !hovered && self.theater_dim_active(cx);
+        let rest_slot_w = width * scale + gap;
+        let focus_slot_w = expanded_w * scale + gap;
         let slot_el = div()
-            .w(rems(width * scale + gap))
             .h(rems(width * ratio * scale + gap))
             .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
-            .child(lifted);
+            .child(lifted)
+            .map(|d| {
+                if can_expand {
+                    d.with_spring(
+                        SharedString::from(format!("{id}-slot")),
+                        SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
+                        move |el, f: f32| {
+                            el.w(rems(rest_slot_w + (focus_slot_w - rest_slot_w) * f))
+                        },
+                    )
+                    .into_any_element()
+                } else {
+                    d.w(rems(rest_slot_w)).into_any_element()
+                }
+            });
         super::ambient::theater_fade(
-            slot_el,
+            div().child(slot_el),
             theater_dim,
             super::ambient::THEATER_TILE_OPACITY,
             SharedString::from(format!("{id}-theater")),
@@ -250,10 +281,23 @@ impl BigPictureView {
         let (game, id, focused, slot) = (game.clone(), id.clone(), *focused, *slot);
         let state = Self::game_state(&game, cx);
         let status = models(cx).statuses.read(cx).get(&game.id()).cloned();
-        let tile_w = width * scale;
+        let use_wide = cover.expand_wide
+            && focused
+            && cover.effective_ratio() > 0.72
+            && (game.wide_cover_art().is_some() || game.hero_art().is_some());
         let ratio = cover.effective_ratio();
-        let tile_h = tile_w * ratio;
-        let image = match shape.art(&game) {
+        let tile_w = if use_wide {
+            (width * ratio / 0.5625).min(width * 1.65) * scale
+        } else {
+            width * scale
+        };
+        let tile_h = width * scale * ratio;
+        let art_url = if use_wide {
+            game.wide_cover_art().or_else(|| game.hero_art())
+        } else {
+            shape.art(&game)
+        };
+        let image = match art_url {
             Some(url) => art_image_cover(
                 url,
                 physical_width(rems(tile_w), window),

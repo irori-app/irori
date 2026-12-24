@@ -19,8 +19,8 @@ use gpui_kit::{App, SharedString, WeakEntity, Window};
 use irori_core::{GameId, GameInfo};
 use irori_ui_bigpicture::hooks::{
     BpCurrentOverlayFn, BpEditorOptionsFn, BpFocusedGameFn, BpHostAction, BpHostSnapshot,
-    BpInstallOptionsFn, BpLudusaviRestoreFn, BpReadSnapshotFn, BpRunActionFn, BpSetOverlayFn,
-    BpWindowFn, PickerOption, SystemSheet,
+    BpInstallOptionsFn, BpLudusaviRestoreFn, BpReadSnapshotFn, BpRunActionFn, BpRunAppActionFn,
+    BpSetOverlayFn, BpWindowFn, PickerOption, SystemSheet,
 };
 use irori_ui_bigpicture::layout::HomeLayout;
 use irori_ui_bigpicture::nav_sound::Cue;
@@ -100,7 +100,9 @@ impl BigPictureView {
         let mut editor_options = HashMap::new();
         if self.look.editor.is_some() {
             for row in [
+                EditorRow::Looks,
                 EditorRow::Layout,
+                EditorRow::CoverShape,
                 EditorRow::Theme,
                 EditorRow::Accent,
                 EditorRow::Backdrop,
@@ -150,6 +152,7 @@ pub(super) struct HostBridgeCbs {
     pub(super) current_overlay: BpCurrentOverlayFn,
     pub(super) focused_game: BpFocusedGameFn,
     pub(super) run_action: BpRunActionFn,
+    pub(super) run_app_action: BpRunAppActionFn,
     pub(super) read_snapshot: BpReadSnapshotFn,
     pub(super) editor_choice_options: BpEditorOptionsFn,
     pub(super) install_choice_options: BpInstallOptionsFn,
@@ -216,6 +219,18 @@ pub(super) fn build_host_bridge_cbs(
                 } else {
                     bp_update(&w, cx, "run_action", |this, cx| {
                         this.handle_host_action(action, Some(window), cx);
+                    });
+                }
+            }
+        }),
+        run_app_action: Rc::new({
+            let (w, b) = (weak.clone(), bridge.clone());
+            move |action, cx: &mut App| {
+                if b.borrow().is_active() {
+                    b.borrow_mut().pending.push(DeferredOp::RunAction(action));
+                } else {
+                    bp_update(&w, cx, "run_app_action", |this, cx| {
+                        this.handle_host_action(action, None, cx);
                     });
                 }
             }

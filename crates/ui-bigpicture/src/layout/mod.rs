@@ -21,7 +21,7 @@ use crate::theme::CoverStyle;
 /// Aspect ratio (height / width) of box art, the default cover shape.
 pub const TILE_RATIO: f32 = 1.5;
 /// Scale of the focused cover on a shelf.
-pub const FOCUS_SCALE: f32 = 1.1;
+pub const FOCUS_SCALE: f32 = 1.18;
 /// Scale of the focused cover in the grid, smaller as neighbours are close.
 pub const GRID_FOCUS_SCALE: f32 = 1.06;
 /// Space between covers, in rem.

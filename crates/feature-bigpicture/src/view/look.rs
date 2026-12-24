@@ -7,7 +7,7 @@ use irori_core::UiPrefs;
 use irori_core::big_picture_prefs::BigPicturePrefs;
 pub(crate) use irori_ui_bigpicture::Colors;
 
-use super::editor::{Editor, apply_appearance_overrides};
+use super::editor::{Editor, EditorSnapshot, apply_appearance_overrides};
 use crate::layout::HomeLayout;
 use crate::theme::store::{ThemeRef, UserTheme};
 use crate::theme::{CoverShape, Rgb, ShelfKind, Theme, gallery};
@@ -26,12 +26,21 @@ pub(crate) struct Look {
     pub shelves: Option<Vec<ShelfKind>>,
     /// Optional cover shape override saved in `BigPicturePrefs::cover_shape`.
     pub cover_shape: Option<CoverShape>,
+    /// Derive accent color from focused game's artwork (`BigPicturePrefs::auto_accent`).
+    pub auto_accent: bool,
+    /// Expand focused cover to wide aspect on Shelves (`BigPicturePrefs::expand_focused_cover`).
+    pub expand_focused_cover: bool,
+    /// Optional custom UI sound pack directory (`BigPicturePrefs::custom_sound_pack`).
+    pub custom_sound_pack: Option<String>,
     /// The active theme, resolved with overrides applied.
     pub theme: Theme,
     /// Genuine external `.irori-theme.json` themes read from disk.
     pub user: Vec<UserTheme>,
     pub loaded: bool,
     pub(super) editor: Option<Editor>,
+    /// Undo snapshot captured when a visual appearance picker opens so Back
+    /// restores the pre-preview draft cleanly.
+    pub(super) visual_picker_snapshot: Option<(EditorSnapshot, usize)>,
 }
 
 fn parse_backdrop_setting(raw: &str) -> Option<String> {
@@ -69,10 +78,14 @@ impl Look {
             backdrop: None,
             shelves: None,
             cover_shape: None,
+            auto_accent: false,
+            expand_focused_cover: false,
+            custom_sound_pack: None,
             theme: Theme::default(),
             user: Vec::new(),
             loaded: false,
             editor: None,
+            visual_picker_snapshot: None,
         };
         look.follow_settings(ui);
         look
@@ -125,15 +138,63 @@ impl Look {
         a || b
     }
 
-    /// Take up changed `BigPicturePrefs` appearance overrides (cover shape).
+    /// Whether dynamic artwork accent is currently active.
+    pub fn auto_accent(&self) -> bool {
+        match &self.editor {
+            Some(editor) => editor.auto_accent,
+            None => self.auto_accent,
+        }
+    }
+
+    /// Whether `Expand focused cover` in Shelves is currently active.
+    pub fn expand_focused_cover(&self) -> bool {
+        match &self.editor {
+            Some(editor) => editor.expand_focused_cover,
+            None => self.expand_focused_cover,
+        }
+    }
+
+    /// Take up changed `BigPicturePrefs` appearance overrides.
     pub fn follow_big_picture_prefs(&mut self, bp: &BigPicturePrefs) -> bool {
         let shape = bp.cover_shape.as_deref().and_then(CoverShape::from_id);
-        if shape == self.cover_shape {
+        let sound_pack = bp
+            .custom_sound_pack
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        if shape == self.cover_shape
+            && bp.auto_accent == self.auto_accent
+            && bp.expand_focused_cover == self.expand_focused_cover
+            && sound_pack == self.custom_sound_pack
+        {
             return false;
         }
         self.cover_shape = shape;
+        self.auto_accent = bp.auto_accent;
+        self.expand_focused_cover = bp.expand_focused_cover;
+        self.custom_sound_pack = sound_pack;
         self.resolve();
         true
+    }
+
+    /// Resolve frame colours, applying contrast-clamped auto-accent from
+    /// `focused` artwork when enabled.
+    pub fn resolved_colors(
+        &self,
+        focused: Option<&irori_core::GameInfo>,
+        cx: &mut gpui_kit::App,
+    ) -> Colors {
+        let mut c = Colors::of(cx, self.theme());
+        if self.auto_accent()
+            && let Some(url) = focused
+                .and_then(|g| g.hero_art().or_else(|| g.cover_art()))
+                .map(str::to_owned)
+            && let Some(amb) = irori_ui::art::ambient(&url, cx)
+        {
+            c = c.with_auto_accent(irori_ui::style::art_tint(amb.rgb, cx));
+        }
+        c
     }
 
     /// Find the active colour scheme and layer direct `UiPrefs` overrides on
@@ -172,5 +233,52 @@ impl Look {
             .map(|b| ThemeRef::BuiltIn(b.id.into()))
             .chain(self.user.iter().map(|u| ThemeRef::User(u.id.clone())))
             .collect()
+    }
+}
+/// How [`super::BigPictureView::game_info`] draws a game's title block.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct InfoStyle {
+    /// Size of the title's text, in rem.
+    pub(crate) title: f32,
+    /// Height of the logo in its place, in rem; 0 for none.
+    pub(crate) logo: f32,
+    /// Lines of description; 0 for none.
+    pub(crate) lines: usize,
+    pub(crate) centered: bool,
+    /// Widest the title may be, in rem.
+    pub(crate) max_w: f32,
+}
+
+/// Normalize game logo height and max width for consistent perceived visual
+/// area across stacked crests (~1.4:1), medium wordmarks (~2.6:1), and
+/// ultra-wide banners (~5.0:1).
+pub(super) fn logo_box_size(base_h: f32, max_w: f32, aspect: Option<f32>) -> (f32, f32) {
+    let w_over_h = aspect
+        .filter(|&a| a.is_finite() && a > 0.0)
+        .map_or(2.6, |a| (1.0 / a).clamp(0.9, 6.0));
+    let target_area = base_h * (base_h * 2.5);
+    let h = (target_area / w_over_h)
+        .sqrt()
+        .clamp(base_h * 0.72, base_h * 1.38);
+    let w = max_w.min(base_h * 3.8);
+    (h, w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logo_box_size_balances_compact_medium_and_wide_logos() {
+        let base_h = 5.2;
+        let (compact_h, compact_w) = logo_box_size(base_h, 40.0, Some(1.0 / 1.45));
+        let (medium_h, _) = logo_box_size(base_h, 40.0, Some(1.0 / 2.8));
+        let (wide_h, wide_w) = logo_box_size(base_h, 40.0, Some(1.0 / 5.0));
+        assert!(compact_h > medium_h && medium_h > wide_h);
+        assert!(compact_h > 6.5 && compact_h <= base_h * 1.38 + 1e-4);
+        assert!(wide_h >= base_h * 0.72 - 1e-4 && wide_h < 4.0);
+        assert!(wide_w <= base_h * 3.8 + 1e-4 && compact_w <= base_h * 3.8 + 1e-4);
+        let (_, narrow_cap) = logo_box_size(base_h, 14.0, Some(1.0 / 5.0));
+        assert_eq!(narrow_cap, 14.0);
     }
 }

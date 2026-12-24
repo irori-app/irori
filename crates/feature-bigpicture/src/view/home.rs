@@ -18,7 +18,9 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_ui::art::physical_art_for_game;
-use irori_ui::components::{art_img, logo_with_media, physical_width};
+use irori_ui::components::{
+    ArtImage, art_logo_aspect, art_logo_image, logo_with_media, physical_width,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
@@ -57,22 +59,8 @@ pub(super) fn spring_scroll_y(
 }
 /// Height of the focused game's logo on the Shelves layout, in rem.
 const LOGO_H: f32 = 5.0;
-/// A logo's widest extent next to its height.
-const LOGO_ASPECT: f32 = 6.0;
 
-/// How [`BigPictureView::game_info`] draws a game's title block.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct InfoStyle {
-    /// Size of the title's text, in rem.
-    pub(crate) title: f32,
-    /// Height of the logo in its place, in rem; 0 for none.
-    pub(crate) logo: f32,
-    /// Lines of description; 0 for none.
-    pub(crate) lines: usize,
-    pub(crate) centered: bool,
-    /// Widest the title may be, in rem.
-    pub(crate) max_w: f32,
-}
+pub(super) use super::look::InfoStyle;
 
 impl BigPictureView {
     /// Localized `(installed_label, playtime_label)` pair for a game.
@@ -298,15 +286,21 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let logo_w = physical_width(rems(style.logo * LOGO_ASPECT), window);
-        let logo = (style.logo > 0.0 && self.hero.as_ref().is_some_and(|h| h.id() == game.id()))
+        let logo_url = (style.logo > 0.0)
             .then(|| game.art_logo.as_deref().filter(|u| !u.is_empty()))
-            .flatten()
-            .and_then(|u| art_img(u, logo_w, true, cx));
-        let media_w = physical_width(rems(style.logo * 2.0), window);
-        let media = logo
-            .is_some()
-            .then(|| physical_art_for_game(game, media_w, cx))
+            .flatten();
+        let (logo_h, logo_max_w) = super::look::logo_box_size(
+            style.logo,
+            style.max_w,
+            logo_url.and_then(|u| art_logo_aspect(u, cx)),
+        );
+        let allow_fetch = self.hero.as_ref().is_some_and(|h| h.id() == game.id());
+        let logo_state = logo_url.map_or(ArtImage::Missing, |u| {
+            let logo_w = physical_width(rems(logo_max_w), window);
+            art_logo_image(u, logo_w, allow_fetch, cx)
+        });
+        let media = matches!(logo_state, ArtImage::Ready(_))
+            .then(|| physical_art_for_game(game, physical_width(rems(logo_h * 2.0), window), cx))
             .flatten();
         let state = Self::game_state(game, cx);
         let description = (style.lines > 0).then(|| text::description(game)).flatten();
@@ -343,16 +337,17 @@ impl BigPictureView {
                     .role(Role::Heading)
                     .aria_label(SharedString::from(game.title.clone()))
                     .max_w(rems(style.max_w))
-                    .map(|d| match logo {
-                        Some(logo) => d.child(logo_with_media(
+                    .map(|d| match logo_state {
+                        ArtImage::Ready(logo) => d.child(logo_with_media(
                             logo,
                             media,
-                            style.logo,
-                            style.logo * LOGO_ASPECT,
+                            logo_h,
+                            logo_max_w,
                             style.centered,
                             Some(&self.image_cache),
                         )),
-                        None => d
+                        ArtImage::Loading => d.h(rems(logo_h)),
+                        ArtImage::Missing => d
                             .text_size(rems(style.title))
                             .line_height(rems(style.title * 1.25))
                             .font_extrabold()
@@ -584,6 +579,7 @@ impl BigPictureView {
                         scale: FOCUS_SCALE,
                         shape,
                         ratio_override,
+                        expand_wide: self.shelves_expand_wide(),
                         gap: TILE_GAP,
                         focused: games_focused
                             && focused == Some((row_ix, ix))
