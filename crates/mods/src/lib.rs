@@ -24,6 +24,7 @@
 pub mod archive;
 pub mod bethesda;
 pub mod case_alias;
+pub mod collection_record;
 pub mod config_editor;
 pub mod conflicts;
 pub mod deploy;
