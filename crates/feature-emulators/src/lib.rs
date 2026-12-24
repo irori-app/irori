@@ -8,6 +8,7 @@ use irori_ui::hooks::CacheableTabHandle;
 
 mod emulators;
 mod game_cheats;
+mod game_textures;
 mod i18n;
 mod recomps;
 mod scummvm_import;
@@ -29,25 +30,44 @@ pub use recomps::install_recomp_store;
 pub use scummvm_import::{open_scummvm_import_dialog, start_scummvm_import_with_toast};
 
 /// Register `manage.` translations for Emulators, Recompilations, and ScummVM,
-/// and install the per-game Emulation Cheats & Patches panel factory.
+/// and install the per-game Emulation Cheats & HD Texture Packs panel factories.
 pub fn init(cx: &mut App) {
     i18n::register();
-    irori_ui::hooks::set_emu_cheats_panel(
-        Rc::new(|id, window, cx| {
-            let entity = cx.new(|cx| game_cheats::EmuCheatsPanel::new(id, window, cx));
-            let view = entity.clone().into();
-            let e_act = entity.clone();
-            let e_obs = entity;
-            irori_ui::hooks::ActivatableViewHandle {
-                view,
-                activate: Rc::new(move |window, cx| {
-                    e_act.update(cx, |p, cx| p.activate(window, cx));
-                }),
-                set_embedded: Rc::new(|_, _| {}),
-                observe_in: Rc::new(move |cb, window, cx| {
-                    let cb = cb.clone();
-                    window.observe(&e_obs, cx, move |_, window, cx| cb(window, cx))
-                }),
+    irori_ui::hooks::set_emu_panel(
+        Rc::new(|kind, id, window, cx| match kind {
+            irori_ui::hooks::EmuPanelKind::Cheats => {
+                let entity = cx.new(|cx| game_cheats::EmuCheatsPanel::new(id, window, cx));
+                let view = entity.clone().into();
+                let e_act = entity.clone();
+                let e_obs = entity;
+                irori_ui::hooks::ActivatableViewHandle {
+                    view,
+                    activate: Rc::new(move |window, cx| {
+                        e_act.update(cx, |p, cx| p.activate(window, cx));
+                    }),
+                    set_embedded: Rc::new(|_, _| {}),
+                    observe_in: Rc::new(move |cb, window, cx| {
+                        let cb = cb.clone();
+                        window.observe(&e_obs, cx, move |_, window, cx| cb(window, cx))
+                    }),
+                }
+            }
+            irori_ui::hooks::EmuPanelKind::Textures => {
+                let entity = cx.new(|_| game_textures::EmuTexturesPanel::new(id));
+                let view = entity.clone().into();
+                let e_act = entity.clone();
+                let e_obs = entity;
+                irori_ui::hooks::ActivatableViewHandle {
+                    view,
+                    activate: Rc::new(move |window, cx| {
+                        e_act.update(cx, |p, cx| p.activate(window, cx));
+                    }),
+                    set_embedded: Rc::new(|_, _| {}),
+                    observe_in: Rc::new(move |cb, window, cx| {
+                        let cb = cb.clone();
+                        window.observe(&e_obs, cx, move |_, window, cx| cb(window, cx))
+                    }),
+                }
             }
         }),
         cx,

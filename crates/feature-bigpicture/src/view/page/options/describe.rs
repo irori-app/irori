@@ -511,6 +511,13 @@ impl BigPictureView {
             | OptionItem::CheatToggle(_) => self
                 .describe_cheat_item(item)
                 .unwrap_or_else(|| plain(IconName::Zap, "bigpicture.options.tab.cheats", ACT)),
+            OptionItem::TextureCancel
+            | OptionItem::TextureRefresh
+            | OptionItem::TextureInstallLocal
+            | OptionItem::TextureRemove
+            | OptionItem::TextureInstallRemote(_) => self
+                .describe_texture_item(item)
+                .unwrap_or_else(|| plain(IconName::Images, "bigpicture.options.tab.textures", ACT)),
             OptionItem::Perf(perf_row) => self.describe_perf_option(perf_row, prev, tab, cx),
         }
     }

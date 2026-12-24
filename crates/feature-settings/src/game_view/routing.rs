@@ -230,6 +230,7 @@ impl GameSettingsView {
             .game(&self.id)
             .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
         let supports_cheats = backend(cx).supports_emu_cheats(&self.id);
+        let supports_textures = backend(cx).supports_emu_textures(&self.id);
         let has_display_perf = !self.display_perf_tabs(cx).is_empty();
         let has_hud = self.has_subtab_fields("hud", cx);
         let has_optiscaler = self.supports_graphics_mods(cx);
@@ -268,6 +269,7 @@ impl GameSettingsView {
                 GameSection::Mods => supports_mods,
                 GameSection::HexPatches => supports_hex,
                 GameSection::Cheats => self.emu_cheats.is_some() && supports_cheats,
+                GameSection::Textures => self.emu_textures.is_some() && supports_textures,
                 GameSection::Log => !is_steam,
             })
             .collect()
@@ -636,6 +638,11 @@ impl GameSettingsView {
             self.emu_cheats
                 .as_ref()
                 .map(|c| c.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::Textures {
+            self.emu_textures
+                .as_ref()
+                .map(|t| t.view.clone().into_any_element())
                 .unwrap_or_else(|| div().into_any_element())
         } else if !searching && self.section == GameSection::FrameGen {
             self.frame_gen

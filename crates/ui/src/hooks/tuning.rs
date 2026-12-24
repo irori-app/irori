@@ -291,20 +291,28 @@ pub fn render_bp_appearance_field(
     Some(f(field, path, current, write, window, cx))
 }
 
-pub type EmuPanelFn = Rc<dyn Fn(GameId, &mut Window, &mut App) -> ActivatableViewHandle>;
-
-struct EmuCheatsHook(EmuPanelFn);
-impl gpui_kit::Global for EmuCheatsHook {}
-
-pub fn set_emu_cheats_panel(f: EmuPanelFn, cx: &mut App) {
-    cx.set_global(EmuCheatsHook(f));
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmuPanelKind {
+    Cheats,
+    Textures,
 }
 
-pub fn emu_cheats_panel(
+pub type EmuPanelFn =
+    Rc<dyn Fn(EmuPanelKind, GameId, &mut Window, &mut App) -> ActivatableViewHandle>;
+
+struct EmuPanelHook(EmuPanelFn);
+impl gpui_kit::Global for EmuPanelHook {}
+
+pub fn set_emu_panel(f: EmuPanelFn, cx: &mut App) {
+    cx.set_global(EmuPanelHook(f));
+}
+
+pub fn emu_panel(
+    kind: EmuPanelKind,
     id: GameId,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<ActivatableViewHandle> {
-    let f = cx.try_global::<EmuCheatsHook>()?.0.clone();
-    Some(f(id, window, cx))
+    let f = cx.try_global::<EmuPanelHook>()?.0.clone();
+    Some(f(kind, id, window, cx))
 }

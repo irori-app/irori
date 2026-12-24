@@ -257,6 +257,13 @@ impl BigPictureView {
             | OptionItem::CheatToggle(_) => {
                 self.activate_cheat_item(&item, id, window, cx);
             }
+            OptionItem::TextureCancel
+            | OptionItem::TextureRefresh
+            | OptionItem::TextureInstallLocal
+            | OptionItem::TextureRemove
+            | OptionItem::TextureInstallRemote(_) => {
+                self.activate_texture_item(&item, id, window, cx);
+            }
             OptionItem::Perf(PerfRow::HudCustomize) => self.open_hud_customizer(cx),
             OptionItem::Perf(PerfRow::FpsLimit) => {
                 self.open_picker(PickerKind::FpsLimit { id }, cx)
