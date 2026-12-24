@@ -36,10 +36,11 @@ pub use irori_mods::fomod as mod_fomod;
 pub use launch_hook::register;
 pub use mod_store::*;
 pub use mods::{
-    COLLECTION_PAGE_SIZE, CollectionItem, CollectionOrigin, CollectionPage, CollectionPlan,
-    CollectionPlanMod, CollectionPreview, CollectionRef, CollectionReport, CollectionRevision,
-    CollectionRun, CollectionSort, CollectionSummary, ExternalResource, FomodPrompt,
-    InstallOutcome, ModProgress, ModToolPrefixStatus, ModsView, NxmCollectionLink, ScriptExtender,
+    COLLECTION_PAGE_SIZE, CollectionActivity, CollectionItem, CollectionOrigin, CollectionPage,
+    CollectionPlan, CollectionPlanMod, CollectionPreview, CollectionRef, CollectionRemoval,
+    CollectionRemovalMod, CollectionReport, CollectionRevision, CollectionRun, CollectionSort,
+    CollectionSummary, ExternalResource, FomodPrompt, InstallOutcome, InstalledCollectionSummary,
+    ModProgress, ModToolPrefixStatus, ModsView, NxmCollectionLink, ScriptExtender,
     can_handle_nxm_links, parse_collection_url, pe_version_matches_any, supports_mods,
 };
 
@@ -414,6 +415,42 @@ pub trait ModsServiceExt {
         path: PathBuf,
     ) -> bool;
     fn deliver_collection_companion_done(&self, domain: &str, mod_id: u64) -> bool;
+    /// The game's installed collections that still have mods.
+    fn installed_collections(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<Vec<InstalledCollectionSummary>>> + Send;
+    /// What removing the collection `slug` would touch.
+    fn collection_removal(
+        &self,
+        id: &GameId,
+        slug: String,
+        file_ids: Vec<u64>,
+    ) -> impl Future<Output = Result<CollectionRemoval>> + Send;
+    /// Switch a collection on or off in the current profile; returns how many
+    /// of its mods stay on because something else needs them.
+    fn set_collection_enabled(
+        &self,
+        id: &GameId,
+        slug: String,
+        on: bool,
+    ) -> impl Future<Output = Result<usize>> + Send;
+    /// Remove the mods in `remove` and forget the collection `slug`.
+    fn uninstall_collection(
+        &self,
+        id: &GameId,
+        slug: String,
+        remove: Vec<String>,
+    ) -> impl Future<Output = Result<()>> + Send;
+    /// Note a complete install made before Irori kept a record.
+    fn adopt_collection(
+        &self,
+        id: &GameId,
+        slug: String,
+        name: String,
+        required: Vec<u64>,
+        file_ids: Vec<u64>,
+    ) -> impl Future<Output = ()> + Send;
     fn install_collection(
         &self,
         id: &GameId,

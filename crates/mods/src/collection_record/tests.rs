@@ -86,6 +86,7 @@ fn names_the_other_profiles_that_use_a_mod() {
             enabled: vec!["own".into()],
             order: Vec::new(),
             disabled_files: Default::default(),
+            plugin_order: Vec::new(),
         }],
         ..self::list()
     };
