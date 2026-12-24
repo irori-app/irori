@@ -429,33 +429,37 @@ impl BigPictureView {
             .flex_wrap()
             .gap_1p5()
             .p_2()
-            .children(OptionsTab::ALL.into_iter().map(|tab| {
-                let active = tab == active_tab;
-                h_flex()
-                    .id(SharedString::from(format!("bp-opt-narrow-{tab:?}")))
-                    .px_2p5()
-                    .py_1()
-                    .gap_1p5()
-                    .items_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_xs()
-                    .font_bold()
-                    .map(|d| {
-                        if active {
-                            d.bg(c.primary).text_color(c.primary_foreground)
-                        } else {
-                            d.bg(c.foreground.opacity(0.06))
-                                .text_color(c.muted_foreground)
-                        }
-                    })
-                    .child(Icon::new(tab.icon()).xsmall())
-                    .child(tab.label())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_options_tab(tab, cx);
-                        this.focus.focus(window, cx);
-                    }))
-            }))
+            .children(
+                self.visible_options_tabs(&game.id(), cx)
+                    .into_iter()
+                    .map(|tab| {
+                        let active = tab == active_tab;
+                        h_flex()
+                            .id(SharedString::from(format!("bp-opt-narrow-{tab:?}")))
+                            .px_2p5()
+                            .py_1()
+                            .gap_1p5()
+                            .items_center()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .text_xs()
+                            .font_bold()
+                            .map(|d| {
+                                if active {
+                                    d.bg(c.primary).text_color(c.primary_foreground)
+                                } else {
+                                    d.bg(c.foreground.opacity(0.06))
+                                        .text_color(c.muted_foreground)
+                                }
+                            })
+                            .child(Icon::new(tab.icon()).xsmall())
+                            .child(tab.label())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_options_tab(tab, cx);
+                                this.focus.focus(window, cx);
+                            }))
+                    }),
+            )
             .into_any_element();
 
         split_subview(m, OPTIONS_MAX_W, left_rail, Some(narrow_tabs), content_pane)

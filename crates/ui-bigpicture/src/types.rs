@@ -106,6 +106,7 @@ pub enum OptionsTab {
     Compatibility,
     Saves,
     Controller,
+    Cheats,
     Performance,
     DisplayScaling,
     FrameGen,
@@ -113,11 +114,12 @@ pub enum OptionsTab {
 }
 
 impl OptionsTab {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Manage,
         Self::Compatibility,
         Self::Saves,
         Self::Controller,
+        Self::Cheats,
         Self::Performance,
         Self::DisplayScaling,
         Self::FrameGen,
@@ -141,7 +143,9 @@ impl OptionsTab {
             Self::DisplayScaling => Some(PerfTab::Upscaling),
             Self::FrameGen => Some(PerfTab::FrameGen),
             Self::PostFx => Some(PerfTab::PostFx),
-            Self::Manage | Self::Compatibility | Self::Saves | Self::Controller => None,
+            Self::Manage | Self::Compatibility | Self::Saves | Self::Controller | Self::Cheats => {
+                None
+            }
         }
     }
 
@@ -151,6 +155,7 @@ impl OptionsTab {
             Self::Compatibility => "bigpicture.options.tab.compatibility",
             Self::Saves => "bigpicture.options.tab.saves",
             Self::Controller => "bigpicture.options.tab.controller",
+            Self::Cheats => "bigpicture.options.tab.cheats",
             Self::Performance => "bigpicture.perf.title",
             Self::DisplayScaling => "bigpicture.options.tab.display_scaling",
             Self::FrameGen => "bigpicture.perf.tab.framegen",
@@ -164,6 +169,7 @@ impl OptionsTab {
             Self::Compatibility => "bigpicture.options.tag.compatibility",
             Self::Saves => "bigpicture.options.tag.saves",
             Self::Controller => "bigpicture.options.tag.controller",
+            Self::Cheats => "bigpicture.options.tag.cheats",
             Self::Performance => "bigpicture.options.tag.performance",
             Self::DisplayScaling => "bigpicture.options.tag.upscaling",
             Self::FrameGen => "bigpicture.options.tag.framegen",
@@ -177,6 +183,7 @@ impl OptionsTab {
             Self::Compatibility => IconName::Cpu,
             Self::Saves => IconName::Cloud,
             Self::Controller => IconName::Gamepad2,
+            Self::Cheats => IconName::Zap,
             Self::Performance => IconName::Gauge,
             Self::DisplayScaling => IconName::Maximize2,
             Self::FrameGen => IconName::Layers,

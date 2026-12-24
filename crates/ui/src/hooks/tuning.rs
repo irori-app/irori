@@ -158,7 +158,10 @@ pub struct ActivatableViewHandle {
     pub observe_in: ObserveWindowFn,
 }
 
-/// Build the Performance HUD panel when `feature-hud` is registered.
+fn hook<T: Clone>(cx: &App, get: impl FnOnce(&Hooks) -> &Option<T>) -> Option<T> {
+    cx.try_global::<Hooks>().and_then(|h| get(h).clone())
+}
+
 pub fn hud_panel(
     scope: HudPanelScope,
     pinned_preview: bool,
@@ -166,64 +169,39 @@ pub fn hud_panel(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<HudPanelHandle> {
-    let f = cx.try_global::<Hooks>().and_then(|h| h.hud_panel.clone())?;
+    let f = hook(cx, |h| &h.hud_panel)?;
     Some(f(scope, pinned_preview, on_open_fps_cap, window, cx))
 }
 
-/// Build the connected-controllers panel when `feature-controller` is registered.
 pub fn controllers_panel(window: &mut Window, cx: &mut App) -> Option<AnyView> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.controllers_panel.clone())?;
-    Some(f(window, cx))
+    Some(hook(cx, |h| &h.controllers_panel)?(window, cx))
 }
 
-/// Build the controller button-map panel (`Overview` or `Games`) when `feature-controller` is registered.
 pub fn button_map_panel(mode: ButtonMapMode, window: &mut Window, cx: &mut App) -> Option<AnyView> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.button_map_panel.clone())?;
-    Some(f(mode, window, cx))
+    Some(hook(cx, |h| &h.button_map_panel)?(mode, window, cx))
 }
 
-/// Build the controller test panel with telemetry toggle handle when `feature-controller` is registered.
 pub fn controller_test_panel(window: &mut Window, cx: &mut App) -> Option<ControllerTestHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.controller_test_panel.clone())?;
-    Some(f(window, cx))
+    Some(hook(cx, |h| &h.controller_test_panel)?(window, cx))
 }
 
-/// Build the Replay Buffer settings panel when `feature-controller` is registered.
 pub fn replay_panel(game_id: Option<GameId>, window: &mut Window, cx: &mut App) -> Option<AnyView> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.replay_panel.clone())?;
-    Some(f(game_id, window, cx))
+    Some(hook(cx, |h| &h.replay_panel)?(game_id, window, cx))
 }
 
-/// Build an OptiScaler panel handle when `feature-graphics-tuning` is registered.
 pub fn optiscaler_panel(id: GameId, window: &mut Window, cx: &mut App) -> Option<OptiscalerHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.optiscaler_panel.clone())?;
-    Some(f(id, window, cx))
+    Some(hook(cx, |h| &h.optiscaler_panel)?(id, window, cx))
 }
 
-/// Build a ReShade panel handle when `feature-graphics-tuning` is registered.
 pub fn reshade_panel(
     id: GameId,
     on_changed: WindowCallback,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<ReshadeHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.reshade_panel.clone())?;
-    Some(f(id, on_changed, window, cx))
+    Some(hook(cx, |h| &h.reshade_panel)?(id, on_changed, window, cx))
 }
 
-/// Build a RenoDX panel handle when `feature-graphics-tuning` is registered.
 pub fn renodx_panel(
     id: GameId,
     on_changed: WindowCallback,
@@ -231,13 +209,10 @@ pub fn renodx_panel(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<RenodxHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.renodx_panel.clone())?;
+    let f = hook(cx, |h| &h.renodx_panel)?;
     Some(f(id, on_changed, on_enable_reshade, window, cx))
 }
 
-/// Build a Frame Generation panel handle when `feature-graphics-tuning` is registered.
 pub fn frame_gen_panel(
     id: GameId,
     optiscaler: Option<OptiscalerHandle>,
@@ -245,50 +220,32 @@ pub fn frame_gen_panel(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<FrameGenHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.frame_gen_panel.clone())?;
+    let f = hook(cx, |h| &h.frame_gen_panel)?;
     Some(f(id, optiscaler, on_open_optiscaler_fg, window, cx))
 }
 
-/// Build a vkBasalt panel handle when `feature-graphics-tuning` is registered.
 pub fn vkbasalt_panel(id: GameId, window: &mut Window, cx: &mut App) -> Option<VkBasaltHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.vkbasalt_panel.clone())?;
-    Some(f(id, window, cx))
+    Some(hook(cx, |h| &h.vkbasalt_panel)?(id, window, cx))
 }
 
-/// Build a Hex Patches panel handle when `feature-graphics-tuning` is registered.
 pub fn hex_patches_panel(
     id: GameId,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<ActivatableViewHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.hex_patches_panel.clone())?;
-    Some(f(id, window, cx))
+    Some(hook(cx, |h| &h.hex_patches_panel)?(id, window, cx))
 }
 
-/// Build a Mods Quick panel handle when `feature-graphics-tuning` is registered.
 pub fn mods_quick_panel(
     id: GameId,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<ActivatableViewHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.mods_quick_panel.clone())?;
-    Some(f(id, window, cx))
+    Some(hook(cx, |h| &h.mods_quick_panel)?(id, window, cx))
 }
 
-/// Drop cached Frame Generation brand logos when Settings is evicted.
 pub fn drop_frame_gen_cached_logos(window: &mut Window, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.drop_frame_gen_cached_logos.clone())
-    {
+    if let Some(f) = hook(cx, |h| &h.drop_frame_gen_cached_logos) {
         f(window, cx);
     }
 }
@@ -303,10 +260,7 @@ pub enum BpAppearanceField {
     SoundPack,
 }
 
-/// Callback invoked by embedded appearance controls to write a settings path.
 pub type SettingsWriteFn = Rc<dyn Fn(&'static str, serde_json::Value, &mut Window, &mut App)>;
-
-/// Renderer registered by `feature-bp-tuning` for Desktop Big Picture appearance fields.
 pub type BpAppearanceFieldFn = Rc<
     dyn Fn(
         BpAppearanceField,
@@ -321,12 +275,10 @@ pub type BpAppearanceFieldFn = Rc<
 struct BpAppearanceHook(BpAppearanceFieldFn);
 impl gpui_kit::Global for BpAppearanceHook {}
 
-/// Register the Desktop Big Picture appearance control renderer.
 pub fn set_bp_appearance_field(f: BpAppearanceFieldFn, cx: &mut App) {
     cx.set_global(BpAppearanceHook(f));
 }
 
-/// Render a Desktop Big Picture appearance field when `feature-bp-tuning` is registered.
 pub fn render_bp_appearance_field(
     field: BpAppearanceField,
     path: &'static str,
@@ -337,4 +289,22 @@ pub fn render_bp_appearance_field(
 ) -> Option<AnyElement> {
     let f = cx.try_global::<BpAppearanceHook>()?.0.clone();
     Some(f(field, path, current, write, window, cx))
+}
+
+pub type EmuPanelFn = Rc<dyn Fn(GameId, &mut Window, &mut App) -> ActivatableViewHandle>;
+
+struct EmuCheatsHook(EmuPanelFn);
+impl gpui_kit::Global for EmuCheatsHook {}
+
+pub fn set_emu_cheats_panel(f: EmuPanelFn, cx: &mut App) {
+    cx.set_global(EmuCheatsHook(f));
+}
+
+pub fn emu_cheats_panel(
+    id: GameId,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<ActivatableViewHandle> {
+    let f = cx.try_global::<EmuCheatsHook>()?.0.clone();
+    Some(f(id, window, cx))
 }

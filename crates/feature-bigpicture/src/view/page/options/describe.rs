@@ -483,28 +483,7 @@ impl BigPictureView {
                 Some("bigpicture.options.section.local_backups"),
                 act(busy, false),
             ),
-            OptionItem::RestoreBackup => {
-                let count = self
-                    .page
-                    .as_ref()
-                    .and_then(|p| p.extras.ludusavi_backups.as_ref())
-                    .map_or(0, |b| b.backups.len());
-                let sub = if count > 0 {
-                    t_args(
-                        "bigpicture.options.desc.restore_count",
-                        &[("count", &count.to_string())],
-                    )
-                } else {
-                    t("bigpicture.options.no_backups_yet")
-                };
-                row(
-                    IconName::ArchiveRestore,
-                    t("bigpicture.options.restore_backup"),
-                    Some(sub),
-                    None,
-                    act(busy, false),
-                )
-            }
+            OptionItem::RestoreBackup => self.describe_restore_backup(busy),
             OptionItem::AutoBackupAfterSession => desc_row(
                 IconName::Save,
                 "bigpicture.options.auto_backup_session",
@@ -527,7 +506,35 @@ impl BigPictureView {
                 .unwrap_or_else(|| {
                     plain(IconName::Gamepad2, "bigpicture.options.tab.controller", ACT)
                 }),
+            OptionItem::CheatFilter
+            | OptionItem::CheatUpdateOfficial
+            | OptionItem::CheatToggle(_) => self
+                .describe_cheat_item(item)
+                .unwrap_or_else(|| plain(IconName::Zap, "bigpicture.options.tab.cheats", ACT)),
             OptionItem::Perf(perf_row) => self.describe_perf_option(perf_row, prev, tab, cx),
         }
+    }
+
+    fn describe_restore_backup(&self, busy: bool) -> RowView {
+        let count = self
+            .page
+            .as_ref()
+            .and_then(|p| p.extras.ludusavi_backups.as_ref())
+            .map_or(0, |b| b.backups.len());
+        let sub = if count > 0 {
+            t_args(
+                "bigpicture.options.desc.restore_count",
+                &[("count", &count.to_string())],
+            )
+        } else {
+            t("bigpicture.options.no_backups_yet")
+        };
+        row(
+            IconName::ArchiveRestore,
+            t("bigpicture.options.restore_backup"),
+            Some(sub),
+            None,
+            act(busy, false),
+        )
     }
 }

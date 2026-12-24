@@ -8,8 +8,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ach_cache;
 pub mod colors;
 pub mod display_modes;
+pub mod emu_cheats;
 pub mod gamepad_ext;
 pub mod glyphs;
 pub mod grid;

@@ -13,6 +13,7 @@ irori-engines.workspace = true
 irori-services.workspace = true
 irori-services-backups.workspace = true
 irori-services-discover.workspace = true
+irori-services-emulation.workspace = true
 irori-services-mods.workspace = true
 irori-ui.workspace = true
 irori-ui-bigpicture.workspace = true

@@ -65,6 +65,7 @@ irori-launchers-data = { path = "crates/launchers" }
 irori-services = { path = "crates/services" }
 irori-services-mods = { path = "crates/services-mods", default-features = false }
 irori-services-discover = { path = "crates/services-discover" }
+irori-services-emulation = { path = "crates/services-emulation" }
 irori-services-backups = { path = "crates/services-backups" }
 irori-services-media-tuning = { path = "crates/services-media-tuning" }
 irori-extras = { path = "crates/extras" }

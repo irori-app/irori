@@ -3,6 +3,7 @@
 //! `achievements`, `news`), plus full-height borderless screenshot lightbox.
 
 pub(crate) mod achievements;
+pub(crate) mod cheats;
 pub(crate) mod header;
 pub(crate) mod news;
 pub(crate) mod options;

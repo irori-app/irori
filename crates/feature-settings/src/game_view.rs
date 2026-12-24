@@ -32,10 +32,10 @@ use irori_ui::backend;
 use irori_ui::components::{ArtBackdrop, EmptyState};
 use irori_ui::hooks::{
     ActivatableViewHandle, CloseFn, FrameGenHandle, OptiLane, RenodxHandle, ReshadeHandle,
-    VkBasaltHandle, frame_gen_panel, hex_patches_panel, mods_quick_panel, renodx_panel,
-    reshade_panel, vkbasalt_panel,
+    VkBasaltHandle, emu_cheats_panel, frame_gen_panel, hex_patches_panel, mods_quick_panel,
+    renodx_panel, reshade_panel, vkbasalt_panel,
 };
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 
 use crate::form::{FormTarget, JumpToField, SettingsForm, info_alert};
 use crate::i18n::LanguageStamp;
@@ -71,6 +71,7 @@ pub struct GameSettingsView {
     pub(super) frame_gen: Option<FrameGenHandle>,
     pub(super) vkbasalt: Option<VkBasaltHandle>,
     pub(super) hex_patches: Option<ActivatableViewHandle>,
+    pub(super) emu_cheats: Option<ActivatableViewHandle>,
     pub(super) mods_quick: Option<ActivatableViewHandle>,
     running: HashSet<Tool>,
     image_cache: Entity<LruImageCache>,
@@ -147,6 +148,7 @@ impl GameSettingsView {
         let gfx = Self::build_graphics_panels(&id, optiscaler, window, cx);
         let mods_quick = mods_quick_panel(id.clone(), window, cx);
         let hex_patches = hex_patches_panel(id.clone(), window, cx);
+        let emu_cheats = emu_cheats_panel(id.clone(), window, cx);
         let mut this = Self {
             id,
             section: GameSection::Launch,
@@ -162,6 +164,7 @@ impl GameSettingsView {
             frame_gen: gfx.frame_gen,
             vkbasalt: gfx.vkbasalt,
             hex_patches,
+            emu_cheats,
             mods_quick,
             running: HashSet::new(),
             image_cache: LruImageCache::new(16, cx),
@@ -505,6 +508,11 @@ impl GameSettingsView {
                     (hp.activate)(window, cx);
                 }
             }
+            GameSection::Cheats => {
+                if let Some(c) = &self.emu_cheats {
+                    (c.activate)(window, cx);
+                }
+            }
             GameSection::OptiScaler => {
                 self.activate_optiscaler(window, cx);
             }
@@ -641,43 +649,13 @@ impl Render for GameSettingsView {
                 && pages.is_empty()
                 && !highlight_match
                 && self.form.read(cx).visible_count() == 0;
-            let body: AnyElement = if !searching && self.section == GameSection::Mods {
-                self.mods_quick
-                    .as_ref()
-                    .map(|m| m.view.clone().into_any_element())
-                    .unwrap_or_else(|| div().into_any_element())
-            } else if !searching && self.section == GameSection::HexPatches {
-                self.hex_patches
-                    .as_ref()
-                    .map(|h| h.view.clone().into_any_element())
-                    .unwrap_or_else(|| div().into_any_element())
-            } else if !searching && self.section == GameSection::FrameGen {
-                self.frame_gen
-                    .as_ref()
-                    .map(|fg| fg.view.clone().into_any_element())
-                    .unwrap_or_else(|| div().into_any_element())
-            } else if !searching && self.section == GameSection::ShadersHdr {
-                self.render_reshade(window, cx)
-            } else if !searching && self.section == GameSection::Wine && self.wine_tab == "tools" {
-                self.render_tools(window, cx)
-            } else if !searching && self.section == GameSection::Changed && overridden == 0 {
-                EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
-                    .description(t("settings.game.changed.none"))
-                    .into_any_element()
-            } else if !searching && self.section == GameSection::Changed {
-                self.render_changed(window, cx)
-            } else if no_results {
-                EmptyState::new(
-                    IconName::Search,
-                    t_args("settings.common.no_match", &[("query", self.query.trim())]),
-                )
-                .description(t("settings.search.empty_hint_game"))
-                .into_any_element()
-            } else if searching && (!pages.is_empty() || highlight_match) {
-                self.render_search_with_pages(pages, highlight_match, cx)
-            } else {
-                self.form.clone().into_any_element()
-            };
+            let body: AnyElement = self.render_section_body(
+                (searching, highlight_match, no_results),
+                overridden,
+                pages,
+                window,
+                cx,
+            );
             let viewport_rem = f32::from(irori_ui::style::visible_size(window).width)
                 / f32::from(window.rem_size());
             let max_w = if searching {

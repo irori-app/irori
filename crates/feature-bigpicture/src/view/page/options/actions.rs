@@ -252,6 +252,11 @@ impl BigPictureView {
                     );
                 }
             }
+            OptionItem::CheatFilter
+            | OptionItem::CheatUpdateOfficial
+            | OptionItem::CheatToggle(_) => {
+                self.activate_cheat_item(&item, id, window, cx);
+            }
             OptionItem::Perf(PerfRow::HudCustomize) => self.open_hud_customizer(cx),
             OptionItem::Perf(PerfRow::FpsLimit) => {
                 self.open_picker(PickerKind::FpsLimit { id }, cx)

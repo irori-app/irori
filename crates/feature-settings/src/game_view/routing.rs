@@ -7,11 +7,13 @@ use gpui_kit::component::{Selectable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, Window,
+    SharedString, Styled as _, Window, div,
 };
 use irori_core::{InstallPlatform, Runner};
+use irori_services_emulation::EmulationServiceExt as _;
 use irori_ui::backend;
-use irori_ui::i18n::t;
+use irori_ui::components::EmptyState;
+use irori_ui::i18n::{t, t_args};
 
 use crate::i18n::english;
 use crate::layout::{GAME_DISPLAY_PERF_TABS, GAME_WINE_TABS, SubTab};
@@ -227,6 +229,7 @@ impl GameSettingsView {
         let supports_hex = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
+        let supports_cheats = backend(cx).supports_emu_cheats(&self.id);
         let has_display_perf = !self.display_perf_tabs(cx).is_empty();
         let has_hud = self.has_subtab_fields("hud", cx);
         let has_optiscaler = self.supports_graphics_mods(cx);
@@ -264,6 +267,7 @@ impl GameSettingsView {
                 GameSection::Replay => has_replay,
                 GameSection::Mods => supports_mods,
                 GameSection::HexPatches => supports_hex,
+                GameSection::Cheats => self.emu_cheats.is_some() && supports_cheats,
                 GameSection::Log => !is_steam,
             })
             .collect()
@@ -607,6 +611,58 @@ impl GameSettingsView {
             GameSection::Launch
         } else {
             sections.get(1).copied().unwrap_or(GameSection::Changed)
+        }
+    }
+
+    pub(super) fn render_section_body(
+        &self,
+        (searching, highlight_match, no_results): (bool, bool, bool),
+        overridden: usize,
+        pages: Vec<PageMatch>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !searching && self.section == GameSection::Mods {
+            self.mods_quick
+                .as_ref()
+                .map(|m| m.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::HexPatches {
+            self.hex_patches
+                .as_ref()
+                .map(|h| h.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::Cheats {
+            self.emu_cheats
+                .as_ref()
+                .map(|c| c.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::FrameGen {
+            self.frame_gen
+                .as_ref()
+                .map(|fg| fg.view.clone().into_any_element())
+                .unwrap_or_else(|| div().into_any_element())
+        } else if !searching && self.section == GameSection::ShadersHdr {
+            self.render_reshade(window, cx)
+        } else if !searching && self.section == GameSection::Wine && self.wine_tab == "tools" {
+            self.render_tools(window, cx)
+        } else if !searching && self.section == GameSection::Changed && overridden == 0 {
+            EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
+                .description(t("settings.game.changed.none"))
+                .into_any_element()
+        } else if !searching && self.section == GameSection::Changed {
+            self.render_changed(window, cx)
+        } else if no_results {
+            EmptyState::new(
+                IconName::Search,
+                t_args("settings.common.no_match", &[("query", self.query.trim())]),
+            )
+            .description(t("settings.search.empty_hint_game"))
+            .into_any_element()
+        } else if searching && (!pages.is_empty() || highlight_match) {
+            self.render_search_with_pages(pages, highlight_match, cx)
+        } else {
+            self.form.clone().into_any_element()
         }
     }
 }

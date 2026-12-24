@@ -24,13 +24,14 @@ pub enum GameSection {
     Replay,
     Mods,
     HexPatches,
+    Cheats,
     CloudSaves,
     Artwork,
     Log,
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 14] = [
+    pub const ALL: [GameSection; 15] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Launch,
@@ -42,6 +43,7 @@ impl GameSection {
         GameSection::Replay,
         GameSection::Mods,
         GameSection::HexPatches,
+        GameSection::Cheats,
         GameSection::CloudSaves,
         GameSection::Artwork,
         GameSection::Log,
@@ -61,6 +63,7 @@ impl GameSection {
             GameSection::Replay => "replay",
             GameSection::Mods => "mods",
             GameSection::HexPatches => "hex-patches",
+            GameSection::Cheats => "cheats",
             GameSection::CloudSaves => "saves",
             GameSection::Artwork => "art",
             GameSection::Log => "log",
@@ -96,6 +99,9 @@ impl GameSection {
             "replay" | "clips" => (GameSection::Replay, None),
             "mods" | "mod-store" | "profiles" => (GameSection::Mods, None),
             "hex-patches" | "hex" | "hex-editor" | "ultrawide" => (GameSection::HexPatches, None),
+            "cheats" | "patches" | "enhancements" | "60fps" | "widescreen" => {
+                (GameSection::Cheats, None)
+            }
             "saves" | "sync" | "cloud" => (GameSection::CloudSaves, None),
             "art" | "artwork" | "metadata" => (GameSection::Artwork, None),
             "log" | "logs" => (GameSection::Log, None),
@@ -127,6 +133,7 @@ impl GameSection {
             GameSection::Replay => "settings.game.section.clips",
             GameSection::Mods => "settings.game.section.mods",
             GameSection::HexPatches => "settings.game.section.hex_patches",
+            GameSection::Cheats => "settings.game.section.cheats",
             GameSection::CloudSaves => "settings.game.section.saves",
             GameSection::Artwork => "settings.game.section.artwork",
             GameSection::Log => "settings.game.section.log",
@@ -151,6 +158,7 @@ impl GameSection {
             GameSection::Replay => IconName::Video,
             GameSection::Mods => IconName::Puzzle,
             GameSection::HexPatches => IconName::FileBraces,
+            GameSection::Cheats => IconName::Zap,
             GameSection::CloudSaves => IconName::Cloud,
             GameSection::Artwork => IconName::Images,
             GameSection::Log => IconName::Stethoscope,

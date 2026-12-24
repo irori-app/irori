@@ -12,6 +12,7 @@ irori-core.workspace = true
 irori-engines.workspace = true
 irori-reshade.workspace = true
 irori-services.workspace = true
+irori-services-emulation.workspace = true
 irori-services-media-tuning.workspace = true
 irori-ui.workspace = true
 gpui-kit.workspace = true
