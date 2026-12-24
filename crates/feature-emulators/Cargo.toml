@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-services.workspace = true
+irori-services-emulation.workspace = true
 irori-engines.workspace = true
 irori-extras.workspace = true
 irori-runtime.workspace = true

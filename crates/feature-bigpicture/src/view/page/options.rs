@@ -7,6 +7,7 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::{GameId, GameInfo, Runner};
+use irori_services_emulation::EmulationServiceExt as _;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::types::{PerfConflict, PerfRow, PerfTab, PickerKind, SteamSyncStatus};
@@ -63,6 +64,10 @@ pub(crate) enum OptionItem {
     ControllerCreatePreset,
     VirtualXboxPad,
     ScControllerProfile,
+    // Cheats & Patches (emulation)
+    CheatFilter,
+    CheatUpdateOfficial,
+    CheatToggle(String),
     // Performance (reuses perf_studio rows for PerfScope::Game)
     Perf(PerfRow),
 }
@@ -91,6 +96,23 @@ pub(super) struct RowView {
     pub(super) subtitle: Option<SharedString>,
     pub(super) control: ControlDisplay,
     section: Option<SharedString>,
+}
+
+impl RowView {
+    pub(super) fn new(
+        icon: IconName,
+        title: SharedString,
+        subtitle: Option<SharedString>,
+        control: ControlDisplay,
+    ) -> Self {
+        Self {
+            icon,
+            title,
+            subtitle,
+            control,
+            section: None,
+        }
+    }
 }
 
 pub(super) fn options_perf_section(
@@ -146,7 +168,8 @@ pub(super) fn options_perf_section(
         OptionsTab::Manage
         | OptionsTab::Compatibility
         | OptionsTab::Saves
-        | OptionsTab::Controller => None,
+        | OptionsTab::Controller
+        | OptionsTab::Cheats => None,
     }
 }
 
@@ -293,6 +316,11 @@ impl BigPictureView {
         {
             self.ensure_game_perf_state(game.id(), game.title.clone(), perf_tab, cx);
         }
+        if tab == OptionsTab::Cheats
+            && let Some(game) = self.page_game(cx)
+        {
+            self.ensure_bp_cheats_loaded(game.id(), cx);
+        }
         if let Some(page) = self.page.as_mut() {
             page.opt_tab = tab;
             page.opt_ix = 0;
@@ -415,6 +443,7 @@ impl BigPictureView {
                 }
                 out
             }
+            OptionsTab::Cheats => self.bp_cheats_items(&game.id(), cx),
             OptionsTab::Performance
             | OptionsTab::DisplayScaling
             | OptionsTab::FrameGen
@@ -427,6 +456,22 @@ impl BigPictureView {
                 .map(OptionItem::Perf)
                 .collect(),
         }
+    }
+
+    pub(super) fn visible_options_tabs(&self, id: &GameId, cx: &App) -> Vec<OptionsTab> {
+        let cheats = irori_ui::backend(cx).supports_emu_cheats(id);
+        OptionsTab::ALL
+            .into_iter()
+            .filter(|tab| *tab != OptionsTab::Cheats || cheats)
+            .collect()
+    }
+
+    fn step_visible_options_tab(&self, tab: OptionsTab, delta: isize, cx: &App) -> OptionsTab {
+        let Some(id) = self.page.as_ref().map(|p| p.id.clone()) else {
+            return tab.step(delta);
+        };
+        let tabs = self.visible_options_tabs(&id, cx);
+        crate::view::row_helpers::cycle_slice(&tabs, tab, delta)
     }
 
     /// Close `PageView::Options` back to `PageView::Hero`, prompting first if
@@ -513,7 +558,7 @@ impl BigPictureView {
             } else {
                 -1
             };
-            self.set_options_tab(tab.step(delta), cx);
+            self.set_options_tab(self.step_visible_options_tab(tab, delta, cx), cx);
             return;
         }
         if input == GamepadInput::Back {
@@ -549,9 +594,14 @@ impl BigPictureView {
         match (focus, input) {
             (OptionsFocus::Rail, GamepadInput::Up | GamepadInput::Down) => {
                 let delta = if input == GamepadInput::Down { 1 } else { -1 };
-                self.set_options_tab(tab.step(delta), cx);
+                self.set_options_tab(self.step_visible_options_tab(tab, delta, cx), cx);
             }
             (OptionsFocus::Rail, GamepadInput::Right | GamepadInput::Confirm) => {
+                if tab == OptionsTab::Cheats
+                    && let Some(game) = self.page_game(cx)
+                {
+                    self.ensure_bp_cheats_loaded(game.id(), cx);
+                }
                 if let Some(page) = self.page.as_mut() {
                     page.opt_focus = OptionsFocus::Content;
                     page.opt_ix = page.opt_ix.min(last);
@@ -559,6 +609,11 @@ impl BigPictureView {
                 cx.notify();
             }
             (OptionsFocus::Content, GamepadInput::Up | GamepadInput::Down) => {
+                if tab == OptionsTab::Cheats
+                    && let Some(game) = self.page_game(cx)
+                {
+                    self.ensure_bp_cheats_loaded(game.id(), cx);
+                }
                 if let Some(page) = self.page.as_mut() {
                     page.opt_ix = if input == GamepadInput::Up {
                         page.opt_ix.saturating_sub(1)
@@ -570,6 +625,11 @@ impl BigPictureView {
                 cx.notify();
             }
             (OptionsFocus::Content, GamepadInput::Left) => {
+                if tab == OptionsTab::Cheats
+                    && let Some(game) = self.page_game(cx)
+                {
+                    self.ensure_bp_cheats_loaded(game.id(), cx);
+                }
                 if let Some(page) = self.page.as_mut() {
                     page.opt_focus = OptionsFocus::Rail;
                 }

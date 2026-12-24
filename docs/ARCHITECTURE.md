@@ -65,6 +65,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/services-backups` | `irori-services-backups` | `#![forbid(unsafe_code)]` optional (`services-backups`, default-on) `BackupsServiceExt` satellite: library backup/restore/export, Ludusavi save backups, save snapshots, prefix backup/restore, and cross-device Library Sync |
 | `crates/services-mods` | `irori-services-mods` | `#![forbid(unsafe_code)]` optional (`services-mods`, default-on; `loot` feature) `ModsServiceExt` satellite: per-game mod deployment, FOMOD, Thunderstore/Nexus/GameBanana mod store, and Steam Workshop |
 | `crates/services-discover` | `irori-services-discover` | `#![forbid(unsafe_code)]` optional (`services-discover`, default-on) `DiscoverServiceExt` satellite: ITAD wishlist/deal alerts, Steam news, and upcoming release feeds |
+| `crates/services-emulation` | `irori-services-emulation` | `#![forbid(unsafe_code)]` `EmulationServiceExt` satellite: per-game emulation cheats, 60 FPS/widescreen patches, and HD texture packs |
 | `crates/services-media-tuning` | `irori-services-media-tuning` | `#![forbid(unsafe_code)]` optional (`services-media-tuning`, default-on) `MediaTuningServiceExt` satellite: OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, RTSS HUD/limiter, Sunshine/Apollo sync, and replay capture |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
 | `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (Windows `PlaySoundW` FFI), and domain components (re-exports `irori-ui-kit` and `irori-rich-text`) |
@@ -189,6 +190,7 @@ flowchart TD
         SvcBackups["irori-services-backups (crates/services-backups)"]
         SvcMods["irori-services-mods (crates/services-mods)"]
         SvcDiscover["irori-services-discover (crates/services-discover)"]
+        SvcEmulation["irori-services-emulation (crates/services-emulation)"]
         SvcMediaTuning["irori-services-media-tuning (crates/services-media-tuning)"]
     end
 
@@ -282,6 +284,7 @@ flowchart TD
     Services --> SvcBackups
     Services --> SvcMods
     Services --> SvcDiscover
+    Services --> SvcEmulation
     Services --> SvcMediaTuning
     UiKit --> Ui
     RichText --> Ui
@@ -290,6 +293,7 @@ flowchart TD
     Services --> UiBp
     SvcMediaTuning --> Ui
     SvcMediaTuning --> UiBp
+    SvcEmulation --> UiBp
     Core --> Ui
     Core --> UiBp
     Runtime --> Ui
@@ -330,6 +334,9 @@ flowchart TD
     SvcDiscover --> FeatBp
     SvcDiscover --> FeatDiscover
     SvcDiscover --> FeatGame
+    SvcEmulation --> FeatEmulators
+    SvcEmulation --> FeatSettings
+    SvcEmulation --> FeatBp
     SvcMediaTuning --> FeatController
     SvcMediaTuning --> FeatGfxTuning
     SvcMediaTuning --> FeatHud

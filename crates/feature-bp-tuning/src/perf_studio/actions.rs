@@ -365,7 +365,8 @@ impl BpTuningView {
             OptionsTab::Manage
             | OptionsTab::Compatibility
             | OptionsTab::Saves
-            | OptionsTab::Controller => rows,
+            | OptionsTab::Controller
+            | OptionsTab::Cheats => rows,
         }
     }
 

@@ -118,6 +118,7 @@ mod tests {
             manifest.join("../feature-graphics-tuning/src"),
             manifest.join("../feature-controller/src"),
             manifest.join("../feature-bp-tuning/src"),
+            manifest.join("../feature-emulators/src"),
         ];
         while let Some(path) = shared.pop() {
             if path.is_dir() {

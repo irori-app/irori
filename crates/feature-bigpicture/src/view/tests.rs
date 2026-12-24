@@ -3602,8 +3602,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
 
     if cfg!(target_os = "linux") {
-        // Verify 8-tab Options rail has zero global Background rows.
-        assert_eq!(super::OptionsTab::ALL.len(), 8);
+        // Verify 9-tab Options rail has zero global Background rows.
+        assert_eq!(super::OptionsTab::ALL.len(), 9);
         let game = cx.read(|cx| view.read(cx).page_game(cx).unwrap());
         let state = cx.read(|cx| view.read(cx).page_state(&game, cx));
         for tab in super::OptionsTab::ALL {

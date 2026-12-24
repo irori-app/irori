@@ -5,11 +5,11 @@
 //! list with `AchievementGroup` set headings, `AchievementKind` badges,
 //! points, hardcore badges, and progress bars.
 
-mod cache;
 mod rail;
 mod summary;
 
 pub(crate) use cache::{AchCache, RarityTier};
+use irori_ui_bigpicture::ach_cache as cache;
 
 use std::ops::Range;
 

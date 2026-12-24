@@ -14,16 +14,69 @@ use irori_core::util::{parse_rfc3339, sort_by};
 use irori_core::{Achievement, AchievementGroup};
 use irori_ui::i18n::t;
 
-use crate::view::{AchievementFilter, AchievementSort, Colors};
+use crate::colors::Colors;
+use crate::row_helpers;
+
+/// Filter applied to the full Achievements list in the Big Picture Game Page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AchievementFilter {
+    #[default]
+    All,
+    Unlocked,
+    Locked,
+}
+
+impl AchievementFilter {
+    pub const ALL: [Self; 3] = [Self::All, Self::Unlocked, Self::Locked];
+
+    pub fn step_wrap(self, delta: isize) -> Self {
+        row_helpers::cycle_slice(&Self::ALL, self, delta)
+    }
+}
+
+/// Sort order applied to the full Achievements list in the Big Picture Game Page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AchievementSort {
+    #[default]
+    Suggested,
+    Rarest,
+    Common,
+    Points,
+    Name,
+}
+
+impl AchievementSort {
+    pub const ALL: [Self; 5] = [
+        Self::Suggested,
+        Self::Rarest,
+        Self::Common,
+        Self::Points,
+        Self::Name,
+    ];
+
+    pub fn next(self) -> Self {
+        row_helpers::cycle_slice(&Self::ALL, self, 1)
+    }
+
+    pub fn label(self) -> SharedString {
+        t(match self {
+            Self::Suggested => "bigpicture.ach.sort_suggested",
+            Self::Rarest => "bigpicture.ach.sort_rarest",
+            Self::Common => "bigpicture.ach.sort_common",
+            Self::Points => "bigpicture.ach.sort_points",
+            Self::Name => "bigpicture.ach.sort_name",
+        })
+    }
+}
 
 /// Height of one achievement row, in rem.
-pub(crate) const ACH_ROW_REMS: f32 = 4.65;
+pub const ACH_ROW_REMS: f32 = 4.65;
 /// Height of a set heading row, in rem.
-pub(crate) const ACH_SET_REMS: f32 = 2.65;
+pub const ACH_SET_REMS: f32 = 2.65;
 
 /// Global unlock rarity tier, matching console trophy tiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RarityTier {
+pub enum RarityTier {
     UltraRare,
     Rare,
     Uncommon,
@@ -31,7 +84,7 @@ pub(crate) enum RarityTier {
 }
 
 impl RarityTier {
-    pub(crate) const ALL: [Self; 4] = [Self::UltraRare, Self::Rare, Self::Uncommon, Self::Common];
+    pub const ALL: [Self; 4] = [Self::UltraRare, Self::Rare, Self::Uncommon, Self::Common];
 
     pub fn classify(rarity_pct: f32) -> Self {
         if rarity_pct > 0.0 && rarity_pct < 10.0 {
@@ -65,7 +118,7 @@ impl RarityTier {
 }
 
 /// Compute `(unlocked, total)` counts for each [`RarityTier`].
-pub(crate) fn rarity_tier_counts(list: &[Achievement]) -> [(RarityTier, usize, usize); 4] {
+pub fn rarity_tier_counts(list: &[Achievement]) -> [(RarityTier, usize, usize); 4] {
     let mut counts = [
         (RarityTier::UltraRare, 0usize, 0usize),
         (RarityTier::Rare, 0usize, 0usize),
@@ -89,7 +142,7 @@ pub(crate) fn rarity_tier_counts(list: &[Achievement]) -> [(RarityTier, usize, u
 
 /// One row inside the virtualized Big Picture Achievements list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AchRow {
+pub enum AchRow {
     /// Heading of an achievement set (index into [`AchCache::sets`]).
     Set(usize),
     /// Focusable achievement row (`item_ix` is the 0-based gamepad index,
@@ -98,7 +151,7 @@ pub(crate) enum AchRow {
 }
 
 /// Filter and sort achievement indices according to `filter`, optional `rarity`, and `sort`.
-pub(crate) fn filtered_indices(
+pub fn filtered_indices(
     list: &[Achievement],
     filter: AchievementFilter,
     rarity: Option<RarityTier>,
@@ -165,7 +218,7 @@ pub(crate) fn filtered_indices(
 
 /// Build virtualized rows (interleaving set headings when `sets` is non-empty)
 /// and the `item_ix -> (row_ix, ach_ix)` lookup table.
-pub(crate) fn build_rows(
+pub fn build_rows(
     list: &[Achievement],
     set_list: &[SetProgress],
     filter: AchievementFilter,
@@ -217,25 +270,25 @@ pub(crate) fn build_rows(
 
 /// Precomputed rows, set headings, summary stats, and `v_virtual_list` sizes.
 #[derive(Debug)]
-pub(crate) struct AchCache {
+pub struct AchCache {
     rev: u64,
     list_ptr: usize,
     list_len: usize,
     filter: Option<AchievementFilter>,
     rarity: Option<Option<RarityTier>>,
     sort: Option<AchievementSort>,
-    pub(crate) total_count: usize,
-    pub(crate) unlocked_count: usize,
-    pub(crate) hardcore_count: usize,
-    pub(crate) points_unlocked: u64,
-    pub(crate) points_total: u64,
-    pub(crate) rarity_counts: [(RarityTier, usize, usize); 4],
-    pub(crate) sets: Rc<Vec<SetProgress>>,
-    pub(crate) rows: Rc<Vec<AchRow>>,
+    pub total_count: usize,
+    pub unlocked_count: usize,
+    pub hardcore_count: usize,
+    pub points_unlocked: u64,
+    pub points_total: u64,
+    pub rarity_counts: [(RarityTier, usize, usize); 4],
+    pub sets: Rc<Vec<SetProgress>>,
+    pub rows: Rc<Vec<AchRow>>,
     /// Maps focusable `item_ix` -> `(row_ix_in_virtual_list, ach_ix_in_source_list)`.
     items: Vec<(usize, usize)>,
     sizes_rem: Pixels,
-    pub(crate) sizes: Rc<Vec<Size<Pixels>>>,
+    pub sizes: Rc<Vec<Size<Pixels>>>,
 }
 
 impl Default for AchCache {
@@ -269,7 +322,7 @@ impl Default for AchCache {
 
 impl AchCache {
     /// Recompute cached rows and summary counts only when the list, filter, rarity, or sort changed.
-    pub(crate) fn sync(
+    pub fn sync(
         &mut self,
         rev: u64,
         list: Option<&Arc<Vec<Achievement>>>,
@@ -341,7 +394,7 @@ impl AchCache {
     }
 
     /// Recompute row pixel heights only when `rem` or row count changed.
-    pub(crate) fn ensure_sizes(&mut self, rem: Pixels) {
+    pub fn ensure_sizes(&mut self, rem: Pixels) {
         if self.sizes_rem == rem && self.sizes.len() == self.rows.len() {
             return;
         }
@@ -360,14 +413,14 @@ impl AchCache {
         );
     }
 
-    pub(crate) fn item_len(&self) -> usize {
+    pub fn item_len(&self) -> usize {
         self.items.len()
     }
 
     /// Virtual list row index to scroll to for focusable achievement `item_ix`.
     /// When focusing the very first achievement under a set heading, scrolls to
     /// row 0 so the first set heading stays visible.
-    pub(crate) fn scroll_target(&self, item_ix: usize) -> usize {
+    pub fn scroll_target(&self, item_ix: usize) -> usize {
         if item_ix == 0 {
             return 0;
         }
@@ -375,7 +428,7 @@ impl AchCache {
     }
 
     /// Source achievement corresponding to focusable `item_ix`.
-    pub(crate) fn achievement_at<'a>(
+    pub fn achievement_at<'a>(
         &self,
         item_ix: usize,
         list: Option<&'a [Achievement]>,
