@@ -616,8 +616,8 @@ fn press_bento_prioritizes_library_lead_and_diversifies_side_sources() {
     let (lead, side) = pick_bento_articles(&articles, &filtered, &matches, now).unwrap();
     // Library-matching Eurogamer article becomes the Lead Story.
     assert_eq!(lead, 2);
-    // Side slots pick 3 distinct outlets (polygon, rps, pcgamesn) instead of 2 polygon stories.
-    assert_eq!(side, vec![0, 3, 4]);
+    // The two stacked stories come from different outlets.
+    assert_eq!(side, vec![0, 3]);
 }
 
 #[test]
@@ -663,6 +663,44 @@ fn releases_week_highlights_picks_major_v1_and_caps_at_three() {
         .collect();
     // Major 1.0 graduations (sorted by review count) lead, then highest-ranked remaining item.
     assert_eq!(appids, vec![2, 4, 1]);
+}
+
+mod interaction;
+
+#[test]
+fn day_feature_stays_in_scope_and_skips_sparse_or_unillustrated_days() {
+    use super::releases::ReleasesState;
+    use irori_services_discover::ReleasesSnapshot;
+    let monday = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+    let ts = monday.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp() as u64;
+    let mut state = ReleasesState::default();
+    state.apply_snapshot(ReleasesSnapshot {
+        coming_soon: (1..=10)
+            .map(|appid| StoreReleaseItem {
+                appid,
+                release_date: Some(
+                    ts + 86400
+                        * match appid {
+                            1 => 0,
+                            2..=5 => 1,
+                            _ => 2,
+                        },
+                ),
+                header_image: (appid < 6).then(|| "cover".into()),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    });
+    state.ensure_derived(monday);
+    for offset in 0..3 {
+        let date = monday + chrono::Duration::days(offset);
+        state.selected_day = Some(date);
+        assert_eq!(
+            state.featured().map(|(d, _)| d),
+            (offset == 1).then_some(date)
+        );
+    }
 }
 
 #[gpui_kit::test]
@@ -784,4 +822,87 @@ fn press_reader_mouse_back_and_forward_navigate_article_before_shell(
     );
     draw(&mut vcx);
     assert_eq!(vcx.update(|_, cx| harness.read(cx).bubbled_back), 1);
+}
+
+impl super::NewsSection {
+    pub(crate) fn subtab_for_test(&self) -> super::NewsSubTab {
+        self.subtab
+    }
+
+    pub(crate) fn select_subtab_offline_for_test(
+        &mut self,
+        target: super::NewsSubTab,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.gaming.bump_load_gen_for_test();
+        self.releases.load_gen = self.releases.load_gen.wrapping_add(1);
+        self.subtab = target;
+        cx.notify();
+    }
+
+    pub(crate) fn seed_my_games_for_test(
+        &mut self,
+        entries: Vec<irori_services_discover::GameNewsEntry>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.my_games.refreshing = false;
+        self.my_games.initial_loading = false;
+        self.my_games.loaded = true;
+        self.my_games.snapshot = irori_services_discover::NewsFeedSnapshot {
+            entries,
+            last_visited_at: 0,
+            offline: false,
+            rate_limited: false,
+            total_games: 1,
+            resolved_apps: 1,
+        };
+        self.my_games.sync_selection(&self.news_state);
+        cx.notify();
+    }
+
+    pub(crate) fn seed_gaming_news_for_test(
+        &mut self,
+        articles: Vec<irori_services_discover::FeedArticle>,
+        selected: Option<(
+            irori_services_discover::FeedArticle,
+            irori_services_discover::ArticleContent,
+        )>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.gaming.loaded = true;
+        self.gaming.initial_loading = false;
+        self.gaming.refreshing = false;
+        self.gaming.articles = articles;
+        if let Some((article, content)) = selected {
+            self.gaming.selected_article = Some(article);
+            self.gaming.reader_content = Some(content);
+            self.gaming.reader_loading = false;
+        } else {
+            self.gaming.selected_article = None;
+            self.gaming.reader_content = None;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn seed_releases_for_test(
+        &mut self,
+        snap: irori_services_discover::ReleasesSnapshot,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.releases.apply_snapshot(snap);
+        self.releases.loaded = true;
+        self.releases.initial_loading = false;
+        self.releases.refreshing = false;
+        cx.notify();
+    }
+
+    pub(crate) fn open_sources_dialog_for_test(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.open_sources_dialog(window, cx);
+    }
 }

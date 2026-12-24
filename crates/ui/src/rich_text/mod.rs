@@ -18,6 +18,16 @@ pub use news_video::{NewsVideoHost, NewsVideoPlayer, NewsVideoSource};
 pub use news_view::{HeadingAnchorScroll, render_news_blocks, render_news_blocks_with_anchors};
 pub use render::{rich_text, rich_text_keyed};
 
+/// Snap inward before GPUI positions a window-sized layer. Rounding up by even
+/// a fraction of a device pixel moves an anchored layer by the client inset.
+fn media_bounds(window: &gpui_kit::Window) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let mut frame = crate::style::visible_bounds(window);
+    let scale = window.scale_factor();
+    frame.size.width = (frame.size.width * scale).floor() / scale;
+    frame.size.height = (frame.size.height * scale).floor() / scale;
+    frame
+}
+
 /// Render BBCode (such as Nexus Mods descriptions) into native GPUI blocks
 /// (sanitized Markdown, inline `art_image` images, and YouTube cards).
 pub fn rich_text_bbcode(

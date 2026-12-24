@@ -344,7 +344,7 @@ impl Render for EosOverlayPanel {
                     .flex_wrap()
                     .items_center()
                     .gap_1p5()
-                    .flex_shrink_0()
+                    .max_w_full()
                     .when(update, |r| {
                         r.child(CapsuleBtn {
                             on_click: Some(Box::new(cx.listener(|this, _, window, cx| {
@@ -369,7 +369,7 @@ impl Render for EosOverlayPanel {
                         Button::new("eos-overlay-remove")
                             .small()
                             .ghost()
-                            .danger()
+                            .icon(IconName::Trash)
                             .rounded_full()
                             .label(t("manage.epic.eos.remove.action"))
                             .on_click(
@@ -411,7 +411,7 @@ impl Render for EosOverlayPanel {
         card(cx)
             .id("store-epic-eos-overlay")
             .debug_selector(|| "store-epic-eos-overlay".into())
-            .h_full()
+            .w_full()
             .justify_between()
             .overflow_hidden()
             .p_4()
@@ -624,7 +624,7 @@ impl Render for EglSyncPanel {
         card(cx)
             .id("store-epic-egl-sync")
             .debug_selector(|| "store-epic-egl-sync".into())
-            .h_full()
+            .w_full()
             .justify_between()
             .overflow_hidden()
             .p_4()
@@ -692,6 +692,7 @@ impl Render for EglSyncPanel {
                         ..CapsuleBtn::new("egl-sync-pick".into(), CapsuleBtnVariant::Ghost)
                     })
                     .child(CapsuleBtn {
+                        icon: Some(IconName::RefreshCw),
                         loading: busy,
                         disabled: busy,
                         on_click: Some(Box::new(
@@ -708,6 +709,7 @@ impl Render for EglSyncPanel {
                     })
                     .when(!linked.is_empty(), |r| {
                         r.child(CapsuleBtn {
+                            icon: Some(IconName::Unlink),
                             disabled: busy,
                             on_click: Some(Box::new(
                                 cx.listener(|this, _, window, cx| this.sync(false, window, cx)),

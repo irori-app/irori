@@ -9,6 +9,7 @@
 
 mod accounts;
 mod common;
+mod format;
 mod i18n;
 mod launcher_wine;
 mod launchers;

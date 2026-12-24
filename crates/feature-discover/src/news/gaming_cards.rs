@@ -1,4 +1,4 @@
-//! Editorial Bento (Hero + 3 source-diverse side cards), grid cards, and
+//! Editorial Bento (Hero + 2 source-diverse side cards), grid cards, and
 //! word-boundary library matching for `Stores -> News -> Press` (`Gaming news`).
 
 use std::collections::{HashMap, HashSet};
@@ -27,7 +27,7 @@ use super::widgets::{
     art_box, bento_split, clear_filters_card, eid, hero_ink, join_meta, news_empty_card,
     overlay_pill, pill_btn, status_dot,
 };
-use crate::common::{card, plain_tooltip, row_between, scrim_overlay};
+use crate::common::{card, plain_tooltip, scrim_overlay};
 
 const ARTICLE_CARD_HEIGHT_REM: f32 = 17.5;
 const LEAD_STORY_WINDOW_SECS: u64 = 48 * 3600;
@@ -134,14 +134,14 @@ pub(crate) fn pick_bento_articles(
         })
         .or_else(|| filtered.first().copied())?;
 
-    let mut side = Vec::with_capacity(3);
+    let mut side = Vec::with_capacity(2);
     let mut used_sources = HashSet::new();
     if let Some(lead) = articles.get(lead_idx) {
         used_sources.insert(lead.source_id.as_str());
     }
     for diverse_only in [true, false] {
         for &idx in filtered {
-            if side.len() >= 3 {
+            if side.len() >= 2 {
                 break;
             }
             if idx == lead_idx || side.contains(&idx) {
@@ -176,6 +176,7 @@ pub(super) fn render_library_pill(
     };
     overlay_pill(over_dark_hero, cx)
         .id(id)
+        .keyboard_focusable(cx)
         .cursor_pointer()
         .self_start()
         .max_w_full()
@@ -198,7 +199,13 @@ pub(super) fn source_badge_pill(article: &FeedArticle, over_hero: bool, cx: &App
         .font_semibold()
         .text_color(fg)
         .child(status_dot(7., source_dot_color(&article.source_id)))
-        .child(article.source_name.clone())
+        .max_w_full()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(article.source_name.clone()),
+        )
 }
 
 fn article_source_meta(article: &FeedArticle, time: String, split: bool, cx: &App) -> Div {
@@ -248,7 +255,10 @@ impl NewsSection {
             article.clone(),
             irori_ui::web_url(&article.url),
         );
-        el.keyboard_focusable(cx)
+        let tip = join_meta(&[t("manage.news.gaming.read").as_ref(), &article.title]);
+        el.relative()
+            .keyboard_focusable(cx)
+            .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
             .cursor_pointer()
             .hover(move |s| s.border_color(hover_border))
             .on_mouse_down(MouseButton::Middle, move |_, _, cx| {
@@ -267,10 +277,12 @@ impl NewsSection {
         side: &[FeedArticle],
         now_ts: u64,
         wide: bool,
+        height: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let hero = self.render_lead_hero_card(lead, now_ts, cx);
+        let hero = self.render_lead_hero_card(lead, now_ts, height, cx);
         let side_stack = v_flex()
+            .when(wide, |stack| stack.min_h(rems(height)).h_full())
             .flex_1()
             .min_w_0()
             .gap_2p5()
@@ -279,13 +291,14 @@ impl NewsSection {
                     .map(|a| self.render_side_story_card(a, now_ts, cx)),
             )
             .into_any_element();
-        bento_split(wide, 0.60, hero, side_stack)
+        bento_split(wide, 0.645, hero, side_stack)
     }
 
     fn render_lead_hero_card(
         &self,
         article: &FeedArticle,
         now_ts: u64,
+        height: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
@@ -303,7 +316,7 @@ impl NewsSection {
         let scrim = hsla(220. / 360., 0.28, 0.05, 1.0);
         let cover = art_box(
             article.image_url.as_deref(),
-            960,
+            1600,
             Some(&self.images),
             None,
             true,
@@ -317,6 +330,12 @@ impl NewsSection {
             .items_center()
             .gap_2()
             .child(source_badge_pill(article, true, cx))
+            .children(
+                self.gaming
+                    .relevance
+                    .reason(&article.id)
+                    .map(|label| overlay_pill(true, cx).child(label)),
+            )
             .child(
                 div()
                     .text_xs()
@@ -331,12 +350,27 @@ impl NewsSection {
                 cx,
             )
             .unwrap_or_else(|| div().into_any_element());
-        let footer_row = row_between().gap_2().pt_1().child(lib_el).child(pill_btn(
-            "press-hero-read",
-            IconName::ArrowRight,
-            t("manage.news.gaming.read"),
-            true,
-        ));
+        let footer_row = h_flex()
+            .items_center()
+            .flex_wrap()
+            .gap_2()
+            .pt_1()
+            .child(
+                pill_btn(
+                    "press-hero-read",
+                    IconName::ArrowRight,
+                    t("manage.news.gaming.read"),
+                    true,
+                )
+                .on_click({
+                    let target = article.clone();
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_gaming_article(target.clone(), window, cx);
+                    })
+                }),
+            )
+            .child(lib_el);
 
         let shell = div()
             .id(eid(format!("gaming-lead-card-{}", article.id)))
@@ -344,7 +378,7 @@ impl NewsSection {
             .relative()
             .w_full()
             .h_full()
-            .min_h(rems(17.5))
+            .min_h(rems(height))
             .rounded(cx.theme().radius_lg)
             .border_1()
             .border_color(c.hairline)
@@ -354,7 +388,7 @@ impl NewsSection {
             .child(cover)
             .child(scrim_overlay(
                 180.,
-                scrim.opacity(0.16),
+                scrim.opacity(0.04),
                 scrim.opacity(0.95),
                 1.0,
             ))
@@ -368,24 +402,30 @@ impl NewsSection {
                     .child(header_row)
                     .child(
                         div()
-                            .text_xl()
-                            .font_semibold()
+                            .max_w(rems(42.))
+                            .text_size(rems(1.85))
+                            .font_bold()
                             .line_height(relative(1.24))
                             .text_color(hsla(0., 0., 1., 1.0))
                             .line_clamp(3)
                             .child(article.title.clone()),
                     )
-                    .when(!article.summary.is_empty(), |v| {
-                        v.child(
-                            div()
-                                .text_xs()
-                                .text_color(hsla(0., 0., 0.94, 0.78))
-                                .line_clamp(2)
-                                .child(article.summary.clone()),
-                        )
-                    })
+                    .when(
+                        article.image_url.is_none() && !article.summary.is_empty(),
+                        |v| {
+                            v.child(
+                                div()
+                                    .max_w(rems(42.))
+                                    .text_sm()
+                                    .text_color(hsla(0., 0., 0.94, 0.90))
+                                    .line_clamp(2)
+                                    .child(article.summary.clone()),
+                            )
+                        },
+                    )
                     .child(footer_row),
             )
+            .child(self.story_menu(article, cx))
             .into_any_element()
     }
 
@@ -396,46 +436,76 @@ impl NewsSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let time = format_press_time(article.published_at, now_ts);
-        let thumb = art_box(
-            article.image_url.as_deref(),
-            320,
-            Some(&self.images),
-            Some((IconName::Newspaper, rems(0.875))),
-            true,
-            cx,
-        )
-        .w(rems(6.2))
-        .h(rems(4.2))
-        .flex_shrink_0()
-        .rounded(cx.theme().radius);
-        let shell = card(cx)
+        let has_art = article.image_url.is_some();
+        let scrim = hsla(220. / 360., 0.28, 0.055, 1.);
+        let (fg, sub) = hero_ink(has_art, 0.94, cx);
+        let shell = div()
             .id(eid(format!("gaming-side-card-{}", article.id)))
+            .relative()
             .flex_1()
+            .min_h(rems(9.45))
             .w_full()
-            .p_2p5()
-            .gap_0();
-        let body = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_1()
-            .child(article_source_meta(article, time, false, cx))
-            .child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .line_clamp(2)
-                    .child(article.title.clone()),
-            );
-
+            .overflow_hidden()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(UiColors::of(cx).hairline)
+            .bg(UiColors::of(cx).secondary.opacity(0.46));
         Self::wire_article_card(shell, article, cx)
+            .when(has_art, |el| {
+                el.child(
+                    art_box(
+                        article.image_url.as_deref(),
+                        960,
+                        Some(&self.images),
+                        None,
+                        true,
+                        cx,
+                    )
+                    .absolute()
+                    .inset_0()
+                    .size_full(),
+                )
+                .child(scrim_overlay(
+                    180.,
+                    scrim.opacity(0.03),
+                    scrim.opacity(0.97),
+                    1.,
+                ))
+            })
             .child(
-                h_flex()
+                v_flex()
+                    .relative()
                     .w_full()
-                    .items_center()
-                    .gap_3()
-                    .child(thumb)
-                    .child(body),
+                    .min_h(rems(9.45))
+                    .h_full()
+                    .justify_end()
+                    .gap_1p5()
+                    .p_4()
+                    .child(
+                        article_source_meta(article, time, false, cx)
+                            .text_color(sub)
+                            .text_sm(),
+                    )
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_bold()
+                            .line_height(relative(1.22))
+                            .text_color(fg)
+                            .line_clamp(2)
+                            .child(article.title.clone()),
+                    )
+                    .when(!has_art && !article.summary.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_sm()
+                                .line_clamp(2)
+                                .text_color(sub)
+                                .child(article.summary.clone()),
+                        )
+                    }),
             )
+            .child(self.story_menu(article, cx))
             .into_any_element()
     }
 
@@ -452,35 +522,46 @@ impl NewsSection {
             false,
             cx,
         );
-        let cover = art_box(
-            article.image_url.as_deref(),
-            480,
-            Some(&self.images),
-            Some((IconName::Newspaper, rems(1.6))),
-            true,
-            cx,
-        )
-        .w_full()
-        .h(rems(8.2));
+        let cover = article.image_url.as_ref().map(|_| {
+            art_box(
+                article.image_url.as_deref(),
+                640,
+                Some(&self.images),
+                Some((IconName::Newspaper, rems(1.6))),
+                true,
+                cx,
+            )
+            .w_full()
+            .h(rems(7.8))
+        });
         let shell = card(cx)
             .id(eid(format!("gaming-card-{}", article.id)))
             .h(rems(ARTICLE_CARD_HEIGHT_REM))
             .p_0()
             .gap_0()
             .overflow_hidden();
+        let excerpt = (cover.is_none() && !article.summary.trim().is_empty()).then(|| {
+            div()
+                .text_sm()
+                .line_height(relative(1.5))
+                .text_color(UiColors::of(cx).muted)
+                .line_clamp(4)
+                .child(article.summary.clone())
+        });
         let top = v_flex()
             .gap_1p5()
-            .child(article_source_meta(article, time, true, cx))
+            .child(article_source_meta(article, time, true, cx).when(cover.is_none(), |r| r.pr_8()))
             .child(
                 div()
-                    .text_sm()
-                    .font_semibold()
-                    .line_clamp(2)
+                    .text_base()
+                    .font_bold()
+                    .line_clamp(3)
+                    .line_height(relative(1.25))
                     .child(article.title.clone()),
-            );
-
+            )
+            .children(excerpt);
         Self::wire_article_card(shell, article, cx)
-            .child(cover)
+            .children(cover)
             .child(
                 v_flex()
                     .flex_1()
@@ -492,6 +573,7 @@ impl NewsSection {
                     .child(top)
                     .children(lib_pill),
             )
+            .child(self.story_menu(article, cx))
             .into_any_element()
     }
 
@@ -507,6 +589,7 @@ impl NewsSection {
                 t("manage.news.gaming.sources"),
                 false,
             )
+            .tooltip(t("manage.news.gaming.sources_tip"))
             .on_click(cx.listener(|this, _, window, cx| this.open_sources_dialog(window, cx)));
             return news_empty_card(
                 IconName::Radio,
@@ -521,6 +604,7 @@ impl NewsSection {
             "gaming-clear-filters",
             t("manage.news.gaming.no_match"),
             cx.listener(|this, _, window, cx| {
+                this.gaming.library_only = false;
                 this.gaming.selected_source = None;
                 this.gaming.query.clear();
                 this.gaming.reset_pagination();

@@ -21,6 +21,24 @@ use irori_ui::theme::UiColors;
 
 use crate::common::{cap_icon_btn, card, info_tip, plain_tooltip};
 
+/// Keep the main content wider, letting either column use the full line when stacked.
+pub(crate) fn source_columns(main: impl IntoElement, aside: impl IntoElement) -> Div {
+    let column = |weight| {
+        v_flex()
+            .flex_basis(rems(23.))
+            .flex_grow(weight)
+            .min_w_0()
+            .gap_4()
+    };
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .gap_4()
+        .items_start()
+        .child(column(3.).child(main))
+        .child(column(1.).child(aside))
+}
+
 /// Header bar inside a Stores Hub detail card.
 pub(super) fn card_header(leading: AnyElement, trailing: Option<AnyElement>) -> AnyElement {
     h_flex()
@@ -35,16 +53,16 @@ pub(super) fn card_header(leading: AnyElement, trailing: Option<AnyElement>) -> 
         .into_any_element()
 }
 
-/// Standard muted small uppercase-style card section title with optional `(i)` tooltip.
+/// Card section title with optional `(i)` tooltip.
 pub(super) fn card_title(
     title: SharedString,
     tip: Option<(SharedString, SharedString)>,
     cx: &App,
 ) -> AnyElement {
     let label = div()
-        .text_xs()
+        .text_base()
         .font_semibold()
-        .text_color(cx.theme().muted_foreground)
+        .text_color(cx.theme().foreground)
         .min_w_0()
         .truncate()
         .child(title);
@@ -149,7 +167,6 @@ pub(super) struct FolderCardProps {
     pub reset_id: Option<SharedString>,
     pub on_change: RowClickFn,
     pub on_reset: Option<RowClickFn>,
-    pub full_height: bool,
     pub medium_actions: bool,
 }
 
@@ -162,6 +179,7 @@ pub(super) fn render_folder_card(props: FolderCardProps, cx: &App) -> AnyElement
         Size::Small
     };
     let reveal_path = props.reveal_path;
+    let full_path: SharedString = reveal_path.display().to_string().into();
     let open_btn = cap_icon_btn(
         ElementId::Name(props.open_id),
         Size::Small,
@@ -171,6 +189,8 @@ pub(super) fn render_folder_card(props: FolderCardProps, cx: &App) -> AnyElement
     );
     let change_btn = CapsuleBtn {
         size: btn_size,
+        debug_id: Some(props.change_id.clone()),
+        icon: Some(IconName::FolderSearch),
         label: Some(t("manage.accounts.folder.change")),
         on_click: Some(props.on_change),
         ..CapsuleBtn::new(
@@ -183,6 +203,8 @@ pub(super) fn render_folder_card(props: FolderCardProps, cx: &App) -> AnyElement
         .zip(props.on_reset)
         .map(|(rid, on_reset)| CapsuleBtn {
             size: btn_size,
+            debug_id: Some(rid.clone()),
+            icon: Some(IconName::RotateCcw),
             label: Some(t("manage.accounts.folder.reset")),
             on_click: Some(on_reset),
             ..CapsuleBtn::new(
@@ -198,15 +220,15 @@ pub(super) fn render_folder_card(props: FolderCardProps, cx: &App) -> AnyElement
             el.debug_selector(move || sel.to_string())
         })
         .w_full()
-        .when(props.full_height, |el| el.h_full())
         .p_4()
         .gap_3()
         .child(card_header(card_title(props.title, None, cx), None))
         .child(
             inner_row(cx)
-                .when(props.full_height, |el| el.flex_1())
                 .child(
                     v_flex()
+                        .id("folder-location")
+                        .tooltip(move |window, cx| plain_tooltip(full_path.clone(), window, cx))
                         .flex_1()
                         .min_w(rems(12.))
                         .gap_0p5()
@@ -232,7 +254,7 @@ pub(super) fn render_folder_card(props: FolderCardProps, cx: &App) -> AnyElement
                         .flex_wrap()
                         .items_center()
                         .gap_1p5()
-                        .flex_shrink_0()
+                        .max_w_full()
                         .child(open_btn)
                         .child(change_btn)
                         .children(reset_btn),
@@ -242,7 +264,7 @@ pub(super) fn render_folder_card(props: FolderCardProps, cx: &App) -> AnyElement
 }
 
 /// Shared props for ambient source hero cards (Stores and RomM).
-pub(super) struct SourceHeroSpec {
+pub(crate) struct SourceHeroSpec {
     pub id: SharedString,
     pub debug_id: SharedString,
     pub icon: Icon,
@@ -250,16 +272,18 @@ pub(super) struct SourceHeroSpec {
     pub accent: Hsla,
     pub is_connected: bool,
     pub state_pill: AnyElement,
-    pub tip_id: SharedString,
+    pub tip_id: Option<SharedString>,
     pub blurb: SharedString,
     pub actions: Vec<AnyElement>,
+    pub backdrop: Option<AnyElement>,
+    pub caption: Option<AnyElement>,
     pub caps_row: Option<AnyElement>,
-    pub kpi_cells: Option<[(SharedString, SharedString); 4]>,
+    pub kpi_cells: Option<Vec<(SharedString, SharedString)>>,
 }
 
 /// Render an ambient brand-tinted hero card with icon medallion, title, badge,
-/// tooltip, actions, optional capability pills, and optional 4-cell KPI strip.
-pub(super) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
+/// tooltip, actions, optional capability pills, and optional KPI strip.
+pub(crate) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
     let c = UiColors::of(cx);
     let theme = cx.theme();
     let (radius_lg, radius) = (theme.radius_lg, theme.radius);
@@ -270,33 +294,27 @@ pub(super) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
 
     let ambient = linear_gradient(
         135.,
-        linear_color_stop(accent.opacity(if connected { 0.14 } else { 0.06 }), 0.0),
+        linear_color_stop(accent.opacity(if connected { 0.22 } else { 0.06 }), 0.0),
         linear_color_stop(c.secondary, if connected { 0.55 } else { 0.45 }),
     );
 
     let kpi_strip = spec.kpi_cells.map(|cells| {
         h_flex()
-            .w_full()
+            .flex_1()
+            .min_w(rems(16.))
             .flex_wrap()
-            .gap_2p5()
-            .pt_3()
-            .border_t_1()
-            .border_color(c.hairline)
-            .children(cells.into_iter().map(|(val, lbl)| {
+            .gap_2()
+            .children(cells.into_iter().enumerate().map(|(i, (val, lbl))| {
                 v_flex()
                     .flex_1()
-                    .min_w(rems(8.5))
-                    .px_3()
-                    .py_2()
+                    .min_w(rems(7.))
+                    .px_2()
                     .gap_0p5()
-                    .rounded(radius)
-                    .bg(c.bg.opacity(0.45))
-                    .border_1()
-                    .border_color(c.hairline)
+                    .when(i > 0, |d| d.border_l_1().border_color(c.fg.opacity(0.22)))
                     .child(
                         div()
                             .font_family(mono.clone())
-                            .text_base()
+                            .text_xl()
                             .font_bold()
                             .min_w_0()
                             .truncate()
@@ -313,6 +331,20 @@ pub(super) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
             }))
     });
 
+    let has_art = spec.backdrop.is_some();
+    let inline = spec.tip_id.is_none().then(|| {
+        div()
+            .flex_1()
+            .min_w(rems(14.))
+            .text_sm()
+            .text_color(c.muted)
+            .child(spec.blurb.clone())
+    });
+    let (metrics, summary) = if kpi_strip.is_some() {
+        (spec.caption, None)
+    } else {
+        (None, spec.caption)
+    };
     let debug_id = spec.debug_id;
     v_flex()
         .id(ElementId::Name(spec.id))
@@ -321,7 +353,10 @@ pub(super) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
         .p_4()
         .gap_3()
         .rounded(radius_lg)
+        .relative()
+        .overflow_hidden()
         .bg(ambient)
+        .children(spec.backdrop)
         .border_1()
         .border_color(hairline_strong(cx))
         .child(
@@ -379,7 +414,7 @@ pub(super) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
                                         .child(spec.title),
                                 )
                                 .child(spec.state_pill)
-                                .child(info_tip(spec.tip_id, spec.blurb, cx)),
+                                .children(spec.tip_id.map(|id| info_tip(id, spec.blurb, cx))),
                         ),
                 )
                 .child(
@@ -387,12 +422,36 @@ pub(super) fn render_source_hero(spec: SourceHeroSpec, cx: &App) -> AnyElement {
                         .flex_wrap()
                         .items_center()
                         .gap_2()
-                        .flex_shrink_0()
+                        .min_w_0()
+                        .when(has_art, |d| d.rounded(radius).p_1().bg(c.bg.opacity(0.85)))
                         .children(spec.actions),
                 ),
         )
+        .when_some(inline, |d, description| {
+            d.child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(description)
+                    .children(summary),
+            )
+        })
         .children(spec.caps_row)
-        .children(kpi_strip)
+        .when_some(kpi_strip, |d, strip| {
+            d.child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .when(has_art, |row| row.min_h(rems(4.5)))
+                    .child(strip)
+                    .children(metrics),
+            )
+        })
         .into_any_element()
 }
 
@@ -469,8 +528,8 @@ pub(super) fn rail_row(props: RailRowProps, cx: &App) -> Stateful<Div> {
         .items_center()
         .gap_2()
         .px_2p5()
-        .py_1p5()
-        .rounded_full()
+        .py_2()
+        .rounded(theme.radius)
         .bg(row_bg)
         .border_1()
         .border_color(row_border)

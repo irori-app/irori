@@ -4,6 +4,7 @@ pub mod action_button;
 pub mod bp_layout_preview;
 pub mod capsule_controls;
 pub mod capsule_tabs;
+pub mod color_wheel;
 pub mod dialog_controls;
 pub mod dialog_helpers;
 pub mod drag;
@@ -30,6 +31,11 @@ pub use capsule_controls::{
     capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,
 };
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
+pub use color_wheel::{
+    ColorSwatchTrigger, ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset,
+    ColorWheelSwatch, ColorWheelTarget, WHEEL_TEX_SIZE, hex6_to_hsv, hs_to_wheel_offset,
+    hsla_to_hex6, hsv_to_hex6, hsv_to_rgb, rgb_to_hsv, wcag_contrast_ratio, wheel_point_to_hs,
+};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
     modal_footer, open_modal_shell,

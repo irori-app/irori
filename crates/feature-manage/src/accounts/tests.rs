@@ -63,6 +63,16 @@ fn classifies_stores_by_state() {
         AccountSection::Available
     );
 
+    assert!(!steam_disconnected.local_library_available());
+    let mut client = empty_card(Runner::Steam);
+    client.steam_local = true;
+    client.steam_client = Some(irori_ui::store_ports::steam::ClientLibraryState {
+        steam_found: true,
+        ..Default::default()
+    });
+    assert!(client.local_library_available());
+    assert_eq!(classify_card(&client), AccountSection::Connected);
+
     let mut steam_expired = empty_card(Runner::Steam);
     steam_expired.user = Some("On disk".into());
     steam_expired.expired = Some("Token expired".into());
@@ -313,6 +323,69 @@ fn accounts_view_renders_romm_in_hidden_drawer_and_detail_panel(cx: &mut gpui_ki
             .update_app(|s| s.romm = false);
     });
     vcx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn importer_details_keep_folder_and_supported_sync_actions(cx: &mut gpui_kit::TestAppContext) {
+    use crate::pass2_ui_tests::{assert_within_viewport, draw, open_root_window};
+    use gpui_kit::{px, size};
+    crate::ui_tests::setup(cx);
+    let _settings = crate::ui_tests::write_settings_lock();
+    let (mut vcx, view) = open_root_window(cx, 1920., 1080., AccountsView::new);
+    // The initial asynchronous scan replaces the entire map. Seed the test
+    // folders only after that scan has published every available importer.
+    let scanned = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.update(|_, cx| view.read(cx).importers.len() == ExternalLauncher::platform_all().len())
+    };
+    for _ in 0..100 {
+        vcx.run_until_parked();
+        if scanned(&mut vcx) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(scanned(&mut vcx), "initial importer scan did not finish");
+    for (w, h) in [(1920., 1080.), (960., 600.)] {
+        vcx.simulate_resize(size(px(w), px(h)));
+        macro_rules! importer {
+            ($id:literal) => {
+                (
+                    concat!("importer-detail-", $id),
+                    concat!("importer-run-", $id),
+                    concat!("importer-folder-change-", $id),
+                    concat!("importer-folder-reset-", $id),
+                    concat!("importer-autosync-", $id),
+                )
+            };
+        }
+        for &source in ExternalLauncher::platform_all() {
+            let (hero, run, change, reset, sync) = match source {
+                ExternalLauncher::Heroic => importer!("heroic"),
+                ExternalLauncher::Lutris => importer!("lutris"),
+                ExternalLauncher::Faugus => importer!("faugus"),
+                ExternalLauncher::Scummvm => importer!("scummvm"),
+                ExternalLauncher::Bottles => importer!("bottles"),
+                ExternalLauncher::Playnite => importer!("playnite"),
+            };
+            vcx.update(|_, cx| view.update(cx, |this,cx| {
+                this.importers.insert(source, ImporterProbe {
+                    detected: true,
+                    is_custom: true,
+                    path: Some("/test/launcher/a-long-path-to-the-selected-configuration-directory".into()),
+                });
+                this.select_source(SourceSelection::Importer(source), cx);
+            }));
+            draw(&mut vcx);
+            for action in [hero, run, change, reset] {
+                assert_within_viewport(&mut vcx, action, w, h);
+            }
+            assert_eq!(
+                vcx.debug_bounds(sync).is_some(),
+                source.supports_auto_sync()
+            );
+            assert!(vcx.debug_bounds("store-recent-session").is_none());
+        }
+    }
 }
 
 #[gpui_kit::test]

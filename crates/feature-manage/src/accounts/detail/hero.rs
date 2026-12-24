@@ -1,12 +1,12 @@
 //! Ambient brand-tinted Store Hero card with semantic capability capsules and
-//! a 4-cell KPI strip for connected stores.
+//! a KPI strip for connected stores.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div,
+    AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    SharedString, Styled as _, StyledImage as _, div, rems,
 };
 use irori_core::Runner;
 use irori_ui::i18n::t;
@@ -32,7 +32,11 @@ pub(super) struct StoreHeroProps {
     pub priority_rank: Option<usize>,
 }
 
-pub(super) fn render_store_hero(props: StoreHeroProps, cx: &App) -> AnyElement {
+pub(super) fn render_store_hero(
+    props: StoreHeroProps,
+    recent: Option<&super::super::preview::Session>,
+    cx: &mut App,
+) -> AnyElement {
     let c = UiColors::of(cx);
     let accent = store_accent(props.runner, cx);
     let accent_icon = legible(accent, &[c.bg, c.secondary], ICON_CONTRAST, cx);
@@ -67,25 +71,24 @@ pub(super) fn render_store_hero(props: StoreHeroProps, cx: &App) -> AnyElement {
             .priority_rank
             .map(|ix| format!("#{}", ix + 1).into())
             .unwrap_or_else(|| "-".into());
-        let accounts_val: SharedString = if props.accounts_count > 0 {
-            props.accounts_count.to_string().into()
-        } else if props.runner == Runner::Steam {
-            t("manage.accounts.state.local")
+        let account_label = if props.accounts_count == 1 {
+            t("manage.accounts.kpi.account")
         } else {
-            "0".into()
+            t("manage.accounts.kpi.accounts")
         };
-        [
-            (
-                props.games.to_string().into(),
-                t("manage.accounts.kpi.games"),
-            ),
-            (
+        let mut cells = vec![(
+            props.games.to_string().into(),
+            t("manage.accounts.kpi.games"),
+        )];
+        if !props.runner.is_read_only() {
+            cells.push((
                 props.installed.to_string().into(),
                 t("manage.accounts.kpi.installed"),
-            ),
-            (accounts_val, t("manage.accounts.kpi.accounts")),
-            (priority_val, t("manage.accounts.kpi.priority")),
-        ]
+            ));
+        }
+        cells.push((props.accounts_count.to_string().into(), account_label));
+        cells.push((priority_val, t("manage.accounts.kpi.priority")));
+        cells
     });
 
     let mut actions = Vec::new();
@@ -95,6 +98,7 @@ pub(super) fn render_store_hero(props: StoreHeroProps, cx: &App) -> AnyElement {
     actions.extend(props.turn_off);
 
     let runner = props.runner;
+    let (backdrop, caption) = activity_layers(store_icon(runner), accent, recent, cx);
     render_source_hero(
         SourceHeroSpec {
             id: format!("store-detail-hero-{}", runner.id()).into(),
@@ -109,9 +113,11 @@ pub(super) fn render_store_hero(props: StoreHeroProps, cx: &App) -> AnyElement {
                 })
                 .child(props.state_pill)
                 .into_any_element(),
-            tip_id: format!("store-blurb-{}", runner.id()).into(),
+            tip_id: Some(format!("store-blurb-{}", runner.id()).into()),
             blurb: props.blurb,
             actions,
+            backdrop,
+            caption,
             caps_row,
             kpi_cells,
         },
@@ -174,4 +180,94 @@ fn store_capability_tags(runner: Runner) -> Vec<(IconName, SharedString)> {
         ],
         _ => Vec::new(),
     }
+}
+
+/// Keep the selected store's identity even when no image has been cached.
+/// The session caption is independent of image availability.
+pub(crate) fn activity_layers(
+    icon: Icon,
+    accent: gpui_kit::Hsla,
+    recent: Option<&super::super::preview::Session>,
+    cx: &mut App,
+) -> (Option<AnyElement>, Option<AnyElement>) {
+    use crate::common::{plain_tooltip, scrim_overlay};
+    use crate::format::{format_about_playtime, format_last_played};
+    use gpui_kit::StatefulInteractiveElement as _;
+    use gpui_kit::component::v_flex;
+    use irori_ui::components::art_img;
+    let c = UiColors::of(cx);
+    let img = recent
+        .and_then(|s| s.game.hero_art())
+        .filter(|u| !u.trim().is_empty())
+        .and_then(|u| art_img(u, 960, false, cx));
+    let backdrop = if let Some(img) = img {
+        div()
+            .absolute()
+            .inset_0()
+            .debug_selector(|| "store-recent-art".into())
+            .child(img.size_full().object_fit(ObjectFit::Cover))
+            .child(scrim_overlay(
+                90.,
+                c.bg.opacity(0.99),
+                c.bg.opacity(0.12),
+                0.94,
+            ))
+            .child(scrim_overlay(
+                0.,
+                c.bg.opacity(0.86),
+                c.bg.opacity(0.),
+                0.56,
+            ))
+    } else {
+        div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .debug_selector(|| "store-brand-art".into())
+            .child(
+                div()
+                    .absolute()
+                    .right_8()
+                    .top_0()
+                    .child(icon.size(rems(12.)).text_color(accent.opacity(0.1))),
+            )
+    };
+    let caption = recent.map(|session| {
+        let raw = chrono::DateTime::from_timestamp(session.timestamp, 0)
+            .map(|ts| ts.to_rfc3339())
+            .unwrap_or_default();
+        let when = format_last_played(&raw, chrono::Utc::now().timestamp().unsigned_abs());
+        let duration = if session.minutes > 0 {
+            format!("  ·  {}", format_about_playtime(session.minutes))
+        } else {
+            String::new()
+        };
+        let meta = format!("{} · {when}{duration}", t("manage.accounts.last_played"));
+        let details: SharedString = format!("{}\n{meta}", session.game.title).into();
+        // Reserve space for both lines even when the title is only a few characters.
+        v_flex()
+            .id("store-recent-session")
+            .debug_selector(|| "store-recent-session".into())
+            .tooltip(move |window, cx| plain_tooltip(details.clone(), window, cx))
+            .w(rems(21.))
+            .max_w_full()
+            .flex_shrink_0()
+            .text_right()
+            .gap_1()
+            .rounded_lg()
+            .px_3()
+            .py_2()
+            .bg(c.bg.opacity(0.78))
+            .child(
+                div()
+                    .w_full()
+                    .text_lg()
+                    .font_bold()
+                    .truncate()
+                    .child(session.game.title.clone()),
+            )
+            .child(div().w_full().text_sm().truncate().child(meta))
+            .into_any_element()
+    });
+    (Some(backdrop.into_any_element()), caption)
 }

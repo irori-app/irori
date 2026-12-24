@@ -21,7 +21,7 @@ use gpui_kit::{
 use irori_ui::components::color_wheel::hsla_to_hex6;
 use irori_ui::components::{
     ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset, ColorWheelSwatch,
-    label_with_tooltip,
+    ColorWheelTarget, label_with_tooltip, standard_color_wheel_labels,
 };
 use irori_ui::i18n::t;
 use irori_ui::models;
@@ -50,7 +50,7 @@ fn wheel_labels(cx: &App) -> ColorWheelLabels {
     } else {
         t("settings.accent.use_theme")
     };
-    ColorWheelLabels::standard(t("settings.field.ui_accent_color.label"), reset)
+    standard_color_wheel_labels(t("settings.field.ui_accent_color.label"), reset)
 }
 
 fn current_wheel_hex(cx: &App) -> String {
@@ -81,12 +81,15 @@ impl AccentPicker {
 
         let wheel = cx.new(|cx| {
             ColorWheel::new(
-                &initial_hex,
-                &fallback_hex,
-                ColorWheelReset::Clear { has_value: picked },
-                Some(&bg_hex),
+                ColorWheelTarget {
+                    hex: &initial_hex,
+                    fallback_hex: &fallback_hex,
+                    reset: ColorWheelReset::Clear { has_value: picked },
+                    pair_hex: Some(&bg_hex),
+                },
                 labels,
                 accent_swatches(),
+                irori_ui::components::color_wheel::wheel_image(),
                 move |pick, released, window, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.on_wheel_pick(pick, released, window, cx);

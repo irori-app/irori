@@ -109,6 +109,9 @@ impl AccountsView {
 
     pub(super) fn select_source(&mut self, selection: SourceSelection, cx: &mut Context<Self>) {
         self.selected = Some(selection);
+        self.shelf_offset = 0;
+        self.show_library = false;
+        self.sync_preview(cx);
         self.hidden_open = false;
         if let Some(launchers) = &self.launchers {
             let focused = match selection {
@@ -371,7 +374,7 @@ impl AccountsView {
 
     /// Refresh every connected store in one action.
     pub(crate) fn refresh_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.syncing_all || !self.online {
+        if self.syncing_all || self.disconnecting_all || !self.online {
             return;
         }
         self.syncing_all = true;
@@ -454,6 +457,7 @@ impl AccountsView {
                 .confirm()
                 .title(title.clone())
                 .description(description.clone())
+                .cancel_text(t("manage.login.cancel"))
                 .ok_text(ok_text.clone())
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
@@ -651,7 +655,7 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if runners.is_empty() || self.disconnecting_all {
+        if runners.is_empty() || self.disconnecting_all || self.syncing_all {
             return;
         }
         self.confirm_danger(
@@ -671,7 +675,7 @@ impl AccountsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if runners.is_empty() || self.disconnecting_all {
+        if runners.is_empty() || self.disconnecting_all || self.syncing_all {
             return;
         }
         self.disconnecting_all = true;

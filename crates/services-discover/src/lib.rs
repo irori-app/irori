@@ -18,6 +18,7 @@ pub mod deals_wishlist;
 mod itad;
 pub mod news;
 pub mod news_feeds;
+pub mod news_progressive;
 pub mod news_state;
 
 pub use deals_wishlist::{PriceAlert, TriggeredPriceAlert, WishlistEntry, WishlistSyncReport};
@@ -31,7 +32,7 @@ pub use irori_steam_api::{
 };
 pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};
 pub use news_feeds::ReleasesSnapshot;
-pub use news_state::NewsState;
+pub use news_state::{NewsState, PressPreferences};
 
 /// Thin wrapper around `&Backend` enabling modular inherent `impl Svc<'_>`
 /// blocks across submodules without violating Rust's orphan rule.
@@ -80,11 +81,23 @@ pub trait DiscoverServiceExt {
         categories: &CategoryIndex,
         force: bool,
     ) -> impl Future<Output = Result<NewsFeedSnapshot>> + Send;
+    fn refresh_news_batches(
+        &self,
+        scope: &NewsScope,
+        categories: &CategoryIndex,
+        force: bool,
+        progress: Option<tokio::sync::watch::Sender<Option<NewsFeedSnapshot>>>,
+    ) -> impl Future<Output = Result<NewsFeedSnapshot>> + Send;
 
     fn news_feeds_config(&self) -> NewsFeedsConfig;
     fn save_news_feeds_config(&self, cfg: NewsFeedsConfig) -> Result<()>;
     fn cached_gaming_news(&self) -> impl Future<Output = Vec<FeedArticle>> + Send;
     fn refresh_gaming_news(&self, force: bool) -> impl Future<Output = FeedFetchResult> + Send;
+    fn refresh_gaming_news_with_preview(
+        &self,
+        force: bool,
+        preview: Option<tokio::sync::oneshot::Sender<Vec<FeedArticle>>>,
+    ) -> impl Future<Output = FeedFetchResult> + Send;
     fn read_gaming_article(
         &self,
         article: &FeedArticle,
@@ -95,10 +108,12 @@ pub trait DiscoverServiceExt {
         force: bool,
     ) -> impl Future<Output = Result<ReleasesSnapshot>> + Send;
 
+    fn save_news_preferences(&self, scope: NewsScope, press: Arc<PressPreferences>);
     fn news_state(&self) -> NewsState;
     fn ensure_news_watermark(&self) -> NewsState;
     fn mark_update_read(&self, gid: &str) -> NewsState;
     fn mark_update_unread(&self, gid: &str) -> NewsState;
+    fn set_matching_updates_read(&self, posts: &[(String, u64)], read: bool);
     fn mark_all_updates_read(&self) -> NewsState;
     fn news_last_visited(&self) -> u64;
     fn mark_news_visited(&self) -> u64;
@@ -168,6 +183,17 @@ impl DiscoverServiceExt for Backend {
     ) -> Result<NewsFeedSnapshot> {
         Svc(self).refresh_news_feed(scope, categories, force).await
     }
+    async fn refresh_news_batches(
+        &self,
+        scope: &NewsScope,
+        categories: &CategoryIndex,
+        force: bool,
+        progress: Option<tokio::sync::watch::Sender<Option<NewsFeedSnapshot>>>,
+    ) -> Result<NewsFeedSnapshot> {
+        Svc(self)
+            .refresh_news_batches(scope, categories, force, progress)
+            .await
+    }
     fn news_feeds_config(&self) -> NewsFeedsConfig {
         Svc(self).news_feeds_config()
     }
@@ -180,6 +206,15 @@ impl DiscoverServiceExt for Backend {
     async fn refresh_gaming_news(&self, force: bool) -> FeedFetchResult {
         Svc(self).refresh_gaming_news(force).await
     }
+    async fn refresh_gaming_news_with_preview(
+        &self,
+        force: bool,
+        preview: Option<tokio::sync::oneshot::Sender<Vec<FeedArticle>>>,
+    ) -> FeedFetchResult {
+        Svc(self)
+            .refresh_gaming_news_with_preview(force, preview)
+            .await
+    }
     async fn read_gaming_article(&self, article: &FeedArticle) -> ArticleContent {
         Svc(self).read_gaming_article(article).await
     }
@@ -188,6 +223,9 @@ impl DiscoverServiceExt for Backend {
     }
     async fn refresh_store_releases(&self, force: bool) -> Result<ReleasesSnapshot> {
         Svc(self).refresh_store_releases(force).await
+    }
+    fn save_news_preferences(&self, scope: NewsScope, press: Arc<PressPreferences>) {
+        Svc(self).save_news_preferences(scope, press);
     }
     fn news_state(&self) -> NewsState {
         Svc(self).news_state()
@@ -200,6 +238,9 @@ impl DiscoverServiceExt for Backend {
     }
     fn mark_update_unread(&self, gid: &str) -> NewsState {
         Svc(self).mark_update_unread(gid)
+    }
+    fn set_matching_updates_read(&self, posts: &[(String, u64)], read: bool) {
+        Svc(self).set_matching_updates_read(posts, read);
     }
     fn mark_all_updates_read(&self) -> NewsState {
         Svc(self).mark_all_updates_read()

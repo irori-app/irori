@@ -10,18 +10,16 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnchoredPositionMode, AnyElement, App, Context, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ObjectFit, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored, canvas,
-    deferred, div, img, rems,
+    ObjectFit, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, anchored, canvas, deferred, div, img, rems,
 };
 
 use super::{
-    NEWS_VIDEO_THUMB_PX, NewsVideoPlayer, NewsVideoSource, PlayerState, THEATER_MAX_W_REM,
-    VIDEO_CARD_H_REM, VIDEO_CARD_MAX_W_REM,
+    NEWS_VIDEO_THUMB_PX, NewsVideoPlayer, NewsVideoSource, PlayerState, VIDEO_CARD_H_REM,
+    VIDEO_CARD_MAX_W_REM,
 };
 use crate::components::{ArtImage, art_image};
 use crate::i18n::t;
-use crate::state::backend;
 
 impl NewsVideoPlayer {
     fn render_still(&self, cx: &mut App) -> Option<AnyElement> {
@@ -55,21 +53,6 @@ impl NewsVideoPlayer {
             styled.into_any_element()
         })
     }
-}
-
-fn theater_stage_size(window: &Window) -> (f32, f32) {
-    let frame = crate::style::visible_bounds(window);
-    let rem_px = f32::from(window.rem_size()).max(1.0);
-    let avail_w = f32::from(frame.size.width) / rem_px;
-    let avail_h = f32::from(frame.size.height) / rem_px;
-    // Spotlight at ~78% of the window (capped at 80 rem, up to 1080p
-    // physical decode) while leaving room for the bottom controls bar.
-    let max_stage_h = (avail_h * 0.78 - 3.5).max(12.0);
-    let w = (avail_w * 0.78)
-        .min(THEATER_MAX_W_REM)
-        .min(max_stage_h * 16.0 / 9.0)
-        .max(24.0);
-    (w, w * 9.0 / 16.0)
 }
 
 impl Render for NewsVideoPlayer {
@@ -127,14 +110,22 @@ impl Render for NewsVideoPlayer {
                         .into_any_element(),
                 )
             }
-            PlayerState::Paused => Some(
+            PlayerState::Paused | PlayerState::Ended => Some(
                 div()
                     .p_3()
                     .rounded_full()
                     .bg(overlay_bg)
                     .border_1()
                     .border_color(border)
-                    .child(Icon::new(IconName::Play).large().text_color(fg))
+                    .child(
+                        Icon::new(if self.state == PlayerState::Ended {
+                            IconName::RotateCcw
+                        } else {
+                            IconName::Play
+                        })
+                        .large()
+                        .text_color(fg),
+                    )
                     .into_any_element(),
             ),
             PlayerState::MissingYtDlp => {
@@ -233,8 +224,11 @@ impl Render for NewsVideoPlayer {
                                             if let NewsVideoSource::YouTube { video_id, .. } =
                                                 &this.source
                                             {
-                                                backend(cx).invalidate_youtube_stream(video_id);
+                                                irori_services::media::hls::ytdlp::invalidate_cache(
+                                                    video_id,
+                                                );
                                             }
+                                            this.quality = 0;
                                             this.resolved_stream = None;
                                             this.begin(cx);
                                         })),
@@ -246,23 +240,11 @@ impl Render for NewsVideoPlayer {
             PlayerState::Playing => None,
         };
 
-        let is_playing = self.playing();
         let has_sound = self.ffmpeg.is_some_and(|f| f.sound);
-        let muted_now = self.muted || !has_sound;
-        let open_url = crate::web_url(self.source.external_url());
-        let open_label = if self.source.is_youtube() {
-            t("ui.news.watch_youtube")
-        } else {
-            t("ui.news.open_video")
-        };
         let is_theater = self.theater;
-        let on_close = self.on_close.clone();
-
-        let (stage_w_rem, stage_h_rem) = if is_theater {
-            theater_stage_size(window)
-        } else {
-            (VIDEO_CARD_MAX_W_REM, VIDEO_CARD_H_REM)
-        };
+        let frame = super::super::media_bounds(window);
+        let stage_width = frame.size.width.min(frame.size.height * (16. / 9.));
+        let stage_height = (stage_width * (9. / 16.)).min(frame.size.height);
 
         let stage = div()
             .id(if is_theater {
@@ -272,17 +254,24 @@ impl Render for NewsVideoPlayer {
             })
             .relative()
             .w_full()
-            .h(rems(stage_h_rem))
+            .when(is_theater, |d| d.h_full())
             .when(!is_theater, |d| {
-                d.rounded(radius).border_1().border_color(border)
+                d.h(rems(VIDEO_CARD_H_REM))
+                    .rounded(radius)
+                    .border_1()
+                    .border_color(border)
             })
             .overflow_hidden()
             .bg(bg)
             .cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.theater_focus.focus(window, cx);
                 if matches!(
                     this.state,
-                    PlayerState::Playing | PlayerState::Paused | PlayerState::Starting
+                    PlayerState::Playing
+                        | PlayerState::Paused
+                        | PlayerState::Starting
+                        | PlayerState::Ended
                 ) {
                     this.toggle(cx);
                 }
@@ -314,114 +303,16 @@ impl Render for NewsVideoPlayer {
                 )
             });
 
-        let controls = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        Button::new(if is_theater {
-                            "news-video-fs-toggle"
-                        } else {
-                            "news-video-toggle"
-                        })
-                        .xsmall()
-                        .outline()
-                        .icon(if is_playing {
-                            IconName::Pause
-                        } else {
-                            IconName::Play
-                        })
-                        .label(if is_playing {
-                            t("ui.trailer.pause")
-                        } else {
-                            t("ui.trailer.play")
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
-                    )
-                    .when(has_sound, |r| {
-                        r.child(
-                            Button::new(if is_theater {
-                                "news-video-fs-mute"
-                            } else {
-                                "news-video-mute"
-                            })
-                            .xsmall()
-                            .ghost()
-                            .icon(if muted_now {
-                                IconName::VolumeOff
-                            } else {
-                                IconName::Volume2
-                            })
-                            .tooltip(if muted_now {
-                                t("ui.trailer.unmute")
-                            } else {
-                                t("ui.trailer.mute")
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
-                        )
-                    })
-                    .child(
-                        Button::new(if is_theater {
-                            "news-video-fs-exit"
-                        } else {
-                            "news-video-fs-enter"
-                        })
-                        .xsmall()
-                        .ghost()
-                        .icon(if is_theater {
-                            IconName::Minimize
-                        } else {
-                            IconName::Maximize2
-                        })
-                        .tooltip(if is_theater {
-                            t("ui.news.video_exit_fullscreen")
-                        } else {
-                            t("ui.news.video_fullscreen")
-                        })
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.toggle_theater(window, cx)),
-                        ),
-                    )
-                    .child(
-                        Button::new(if is_theater {
-                            "news-video-fs-close"
-                        } else {
-                            "news-video-close"
-                        })
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::X)
-                        .tooltip(t("ui.news.video_close"))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.exit_theater(cx);
-                                on_close(window, cx);
-                            },
-                        )),
-                    ),
-            )
-            .when_some(open_url, |r, url| {
-                r.child(
-                    Button::new(if is_theater {
-                        "news-video-fs-open-ext"
-                    } else {
-                        "news-video-open-ext"
-                    })
-                    .xsmall()
-                    .ghost()
-                    .icon(IconName::ExternalLink)
-                    .label(open_label)
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
-                )
-            });
-
+        let visible = self.state != PlayerState::Playing
+            || self.dragging.is_some()
+            || Instant::now() <= self.show_until;
+        let control_width = if is_theater {
+            stage_width / window.rem_size()
+        } else {
+            VIDEO_CARD_MAX_W_REM.min(frame.size.width / window.rem_size())
+        };
+        let controls = self.controls(control_width, cx);
         if is_theater {
-            let frame = crate::style::visible_bounds(window);
             let blurred_backdrop = self
                 .source
                 .backdrop_thumb_url()
@@ -445,6 +336,7 @@ impl Render for NewsVideoPlayer {
                     .child(
                         div()
                             .id("news-video-theater-backdrop")
+                            .debug_selector(|| "player-overlay".into())
                             .relative()
                             .flex()
                             .items_center()
@@ -454,32 +346,17 @@ impl Render for NewsVideoPlayer {
                             .bg(fs_bg.opacity(0.84))
                             .occlude()
                             .track_focus(&self.theater_focus)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.exit_theater(cx);
-                            }))
-                            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                                match ev.keystroke.key.as_str() {
-                                    "escape" | "f" => {
-                                        this.exit_theater(cx);
-                                        cx.stop_propagation();
-                                    }
-                                    "space" => {
-                                        this.toggle(cx);
-                                        cx.stop_propagation();
-                                    }
-                                    "m" => {
-                                        this.toggle_mute(cx);
-                                        cx.stop_propagation();
-                                    }
-                                    _ => {}
-                                }
-                            }))
+                            .on_click(cx.listener(|this, _, w, cx| this.exit_theater(w, cx)))
+                            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+                            .on_key_down(cx.listener(Self::shortcut))
                             .children(blurred_backdrop)
                             .child(
                                 v_flex()
                                     .id("news-video-theater-card")
+                                    .debug_selector(|| "player-card".into())
                                     .relative()
-                                    .w(rems(stage_w_rem))
+                                    .w(stage_width)
+                                    .h(stage_height)
                                     .rounded_lg()
                                     .overflow_hidden()
                                     .border_1()
@@ -491,16 +368,21 @@ impl Render for NewsVideoPlayer {
                                     })
                                     .on_click(|_, _, cx| cx.stop_propagation())
                                     .child(stage)
-                                    .child(
-                                        div()
-                                            .w_full()
-                                            .px_3()
-                                            .py_2()
-                                            .border_t_1()
-                                            .border_color(border)
-                                            .bg(card_bg)
-                                            .child(controls),
-                                    ),
+                                    .when(visible, |r| {
+                                        r.child(
+                                            div()
+                                                .absolute()
+                                                .bottom_0()
+                                                .debug_selector(|| "player-bar".into())
+                                                .occlude()
+                                                .left_0()
+                                                .w_full()
+                                                .px_3()
+                                                .py_2()
+                                                .bg(card_bg.opacity(0.88))
+                                                .child(controls),
+                                        )
+                                    }),
                             ),
                     ),
             )
@@ -519,8 +401,16 @@ impl Render for NewsVideoPlayer {
             .w_full()
             .max_w(rems(VIDEO_CARD_MAX_W_REM))
             .gap_1p5()
+            .track_focus(&self.theater_focus)
+            .on_key_down(cx.listener(Self::shortcut))
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
             .child(stage)
-            .child(controls)
+            .child(
+                div()
+                    .w_full()
+                    .when(!visible, |d| d.invisible())
+                    .child(controls),
+            )
             .when(!has_sound && self.ffmpeg.is_some_and(|f| f.found), |v| {
                 v.child(
                     div()
@@ -529,5 +419,143 @@ impl Render for NewsVideoPlayer {
                         .child(t("ui.trailer.no_sound")),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use gpui_kit::{TestAppContext, VisualTestContext, WindowOptions, px, size};
+    fn click(vcx: &mut VisualTestContext, id: &'static str) {
+        let bounds = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        vcx.simulate_click(bounds.center(), Default::default());
+        vcx.run_until_parked();
+    }
+    #[gpui_kit::test]
+    fn expanded_player_keeps_controls_inside_window(cx: &mut TestAppContext) {
+        let closed = Rc::new(Cell::new(false));
+        let flag = closed.clone();
+        let (handle, player) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::i18n::register(crate::i18n::CATALOGS);
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| {
+                    let mut player = NewsVideoPlayer::new(
+                        NewsVideoSource::Direct {
+                            stream_url: "https://media.invalid/sample.mp4".into(),
+                            poster_url: None,
+                        },
+                        None,
+                        Rc::new(move |_, _| flag.set(true)),
+                        cx,
+                    );
+                    player.state = PlayerState::Paused;
+                    player.ffmpeg = Some(FfmpegStatus {
+                        found: true,
+                        sound: true,
+                        can_download: false,
+                    });
+                    player.resolved_stream.as_mut().unwrap().duration =
+                        Some(Duration::from_secs(150));
+                    player
+                })
+            })
+            .unwrap()
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            window.set_client_inset(px(20.));
+
+            player.update(cx, |v, cx| v.toggle_theater(window, cx));
+        });
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for (w, h) in [
+                (2047.95, 981.95),
+                (2047., 981.),
+                (2047.4, 981.4),
+                (2048., 982.),
+                (3000., 1440.),
+                (1920., 1080.),
+                (1365., 767.),
+                (1280., 800.),
+                (800., 600.),
+            ] {
+                vcx.simulate_resize(size(px(w), px(h)));
+                vcx.run_until_parked();
+                let frame = vcx.update(|window, cx| {
+                    window.set_scale_factor(scale);
+                    window.draw(cx).clear(cx);
+                    crate::style::visible_bounds(window)
+                });
+                let overlay = vcx.debug_bounds("player-overlay").unwrap();
+                let card = vcx.debug_bounds("player-card").unwrap();
+                let bar = vcx.debug_bounds("player-bar").unwrap();
+                assert_eq!(overlay.origin, frame.origin);
+                for id in [
+                    "player-mute",
+                    "player-expand",
+                    "player-close",
+                    "player-settings",
+                ] {
+                    let button = vcx
+                        .debug_bounds(id)
+                        .unwrap_or_else(|| panic!("missing {id}"));
+                    assert!(
+                        button.left() >= bar.left()
+                            && button.right() <= bar.right()
+                            && button.bottom() <= bar.bottom()
+                            && button.top() >= bar.top(),
+                        "{id} {button:?} outside {bar:?}"
+                    );
+                }
+                for bounds in [overlay, card, bar] {
+                    assert!(
+                        bounds.top() >= frame.top()
+                            && bounds.bottom() <= frame.bottom()
+                            && bounds.left() >= frame.left()
+                            && bounds.right() <= frame.right(),
+                        "{bounds:?} outside {frame:?}"
+                    );
+                }
+                assert!(bar.size.height > px(32.));
+                assert!((card.size.width / card.size.height - 16. / 9.).abs() < 0.005);
+            }
+        }
+        click(&mut vcx, "player-mute");
+        vcx.update(|_, cx| {
+            let v = player.read(cx);
+            assert!(v.muted && v.theater);
+            assert_eq!(v.state, PlayerState::Paused);
+        });
+        click(&mut vcx, "player-volume");
+        vcx.update(|_, cx| {
+            let v = player.read(cx);
+            assert!(!v.muted && (v.volume - 0.5).abs() < 0.02);
+            assert_eq!(v.state, PlayerState::Paused);
+        });
+        click(&mut vcx, "player-settings");
+        vcx.update(|w, _| {
+            assert!(
+                w.context_stack()
+                    .iter()
+                    .any(|ctx| ctx.contains("PopupMenu"))
+            )
+        });
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("player-overlay").is_some());
+        click(&mut vcx, "player-expand");
+        assert!(vcx.debug_bounds("player-overlay").is_none());
+        click(&mut vcx, "player-expand");
+        assert!(vcx.debug_bounds("player-overlay").is_some());
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("player-overlay").is_none());
+        click(&mut vcx, "player-expand");
+        click(&mut vcx, "player-close");
+        assert!(closed.get());
+        assert!(vcx.debug_bounds("player-overlay").is_none());
     }
 }

@@ -5504,6 +5504,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "gpui-pre",
+ "image",
  "irori-core",
  "irori-extras",
  "irori-launchers",
@@ -5514,6 +5515,7 @@ dependencies = [
  "irori-steam-api",
  "irori-ui",
  "tempfile",
+ "tokio",
  "tracing",
 ]
 
@@ -6185,11 +6187,13 @@ dependencies = [
  "irori-core",
  "parking_lot",
  "reqwest",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
  "uuid 1.29.3",
+ "which 8.0.7",
 ]
 
 [[package]]

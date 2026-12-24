@@ -68,17 +68,25 @@ pub struct StoreCard {
     pub xbox_live_connected: bool,
 }
 
+impl StoreCard {
+    /// Detection can come from the client library even without a local user.
+    pub fn local_library_available(&self) -> bool {
+        self.local
+            && self.steam_local
+            && (self.user.is_some()
+                || self
+                    .steam_client
+                    .as_ref()
+                    .is_some_and(|client| client.steam_found))
+    }
+}
+
 /// Group a store card by whether it is active/connected, ready to set up, or turned off.
 pub fn classify_card(card: &StoreCard) -> AccountSection {
     if card.disabled {
         AccountSection::Inactive
     } else if card.local {
-        if (card.steam_local
-            && (card.user.is_some()
-                || card
-                    .steam_client
-                    .as_ref()
-                    .is_some_and(|client| client.steam_found)))
+        if card.local_library_available()
             || card.accounts.iter().any(|a| a.signed_in)
             || card.expired.is_some()
         {

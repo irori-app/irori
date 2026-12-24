@@ -141,7 +141,7 @@ pub(crate) fn romm_token_expired(
 
 #[derive(Clone, Copy)]
 pub(super) enum StorefrontStyle {
-    /// "Open store" outline button opening the store in the default browser.
+    /// Named storefront link, opened in the default browser.
     Full,
 }
 
@@ -161,8 +161,11 @@ pub(super) fn render_storefront_buttons(
     let el = match style {
         StorefrontStyle::Full => CapsuleBtn {
             debug_id: Some(selector),
-            icon: Some(IconName::Store),
-            label: Some(t("manage.stores.open_store")),
+            icon: Some(IconName::ExternalLink),
+            label: Some(t_args(
+                "manage.stores.open_store",
+                &[("store", runner.store_name())],
+            )),
             on_click: Some(Box::new(move |_, _, cx| open_store(cx))),
             ..CapsuleBtn::new(open_id, CapsuleBtnVariant::Outline)
         }
@@ -301,13 +304,3 @@ pub(super) fn account_name(account: &StoreAccount) -> String {
 
 /// A store's own card actions use this in place of an account's slot.
 pub(super) const STORE_WIDE: &str = "";
-
-/// Read-only snapshot used by [`StoresView`](crate::StoresView) to render
-/// header summary and bulk actions when the Stores tab is active.
-pub(crate) struct AccountsHeaderState {
-    pub summary: Option<SharedString>,
-    pub connected_runners: Vec<Runner>,
-    pub online: bool,
-    pub syncing_all: bool,
-    pub disconnecting_all: bool,
-}

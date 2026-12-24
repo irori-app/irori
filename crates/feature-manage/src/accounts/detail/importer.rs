@@ -49,85 +49,45 @@ impl AccountsView {
             ..CapsuleBtn::new(ElementId::Name(import_btn_id), CapsuleBtnVariant::Primary)
         };
 
-        let accent_icon = legible(c.primary, &[c.bg, c.secondary], ICON_CONTRAST, cx);
-        let hero =
-            h_flex()
-                .id(ElementId::Name(
-                    format!("importer-detail-hero-{}", launcher.id()).into(),
-                ))
-                .debug_selector(move || format!("importer-detail-{}", launcher.id()))
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .pb_1()
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w(rems(14.))
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .w_10()
-                                .h_10()
-                                .rounded_full()
-                                .bg(if probe.detected {
-                                    c.primary.opacity(0.16)
-                                } else {
-                                    c.secondary
-                                })
-                                .border_1()
-                                .border_color(if probe.detected {
-                                    c.primary.opacity(0.45)
-                                } else {
-                                    c.hairline
-                                })
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .child(launcher.icon().size(rems(1.3)).text_color(
-                                    if probe.detected { accent_icon } else { c.muted },
-                                )),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_xl()
-                                        .font_bold()
-                                        .truncate()
-                                        .child(launcher.display_name()),
-                                )
-                                .child(state_pill)
-                                .child(info_tip(
-                                    format!("importer-blurb-{}", launcher.id()),
-                                    launcher.blurb(),
-                                    cx,
-                                )),
-                        ),
-                )
-                .child(import_btn);
+        let (backdrop, _) = super::hero::activity_layers(launcher.icon(), c.primary, None, cx);
+        let hero = super::super::widgets::render_source_hero(
+            super::super::widgets::SourceHeroSpec {
+                id: format!("importer-detail-hero-{}", launcher.id()).into(),
+                debug_id: format!("importer-detail-{}", launcher.id()).into(),
+                icon: launcher.icon(),
+                title: launcher.display_name().into(),
+                accent: c.primary,
+                is_connected: probe.detected,
+                state_pill: state_pill.into_any_element(),
+                tip_id: None,
+                blurb: launcher.blurb(),
+                actions: vec![import_btn.into_any_element()],
+                backdrop,
+                caption: None,
+                caps_row: None,
+                kpi_cells: None,
+            },
+            cx,
+        );
 
         let path_text = probe
             .path
             .as_ref()
             .map(|p| shorten_home_path(p))
             .unwrap_or_else(|| t("manage.accounts.folder.not_detected").to_string());
+        let full_path: SharedString = probe
+            .path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| path_text.clone())
+            .into();
         let show_multi_scummvm =
             launcher == ExternalLauncher::Scummvm && self.scummvm_configs.len() > 1;
         let open_dir_btn = (!show_multi_scummvm)
             .then(|| probe.detected.then(|| probe.path.clone()).flatten())
             .flatten()
             .map(|dir| CapsuleBtn {
-                size: Size::XSmall,
+                size: Size::Small,
                 icon: Some(IconName::FolderOpen),
                 label: Some(t("manage.accounts.folder.open")),
                 on_click: Some(Box::new(move |_, _, cx| cx.reveal_path(&dir))),
@@ -140,19 +100,27 @@ impl AccountsView {
             format!("importer-folder-change-{}", launcher.id()).into();
         let change_dir_btn = CapsuleBtn {
             debug_id: Some(change_btn_id.clone()),
-            size: Size::XSmall,
+            size: Size::Small,
             icon: Some(IconName::FolderSearch),
             label: Some(t("manage.accounts.folder.change")),
             on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
                 this.pick_importer_folder(launcher, window, cx);
             }))),
-            ..CapsuleBtn::new(ElementId::Name(change_btn_id), CapsuleBtnVariant::Outline)
+            ..CapsuleBtn::new(
+                ElementId::Name(change_btn_id),
+                if probe.detected {
+                    CapsuleBtnVariant::Outline
+                } else {
+                    CapsuleBtnVariant::Primary
+                },
+            )
         };
         let reset_dir_btn = probe.is_custom.then(|| {
             let id: SharedString = format!("importer-folder-reset-{}", launcher.id()).into();
             CapsuleBtn {
                 debug_id: Some(id.clone()),
-                size: Size::XSmall,
+                size: Size::Small,
+                icon: Some(IconName::RotateCcw),
                 label: Some(t("manage.accounts.folder.reset")),
                 on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
                     this.reset_importer_folder(launcher, window, cx);
@@ -165,7 +133,8 @@ impl AccountsView {
             self.render_scummvm_config_rows(cx)
         } else {
             inner_row(cx)
-                .flex_1()
+                .id("importer-location")
+                .tooltip(move |window, cx| plain_tooltip(full_path.clone(), window, cx))
                 .justify_start()
                 .gap_2p5()
                 .child(
@@ -195,7 +164,7 @@ impl AccountsView {
         };
 
         let data_folder_card = card(cx)
-            .h_full()
+            .w_full()
             .p_4()
             .gap_3()
             .child(card_header(
@@ -215,13 +184,7 @@ impl AccountsView {
 
         let cards_row = if launcher.supports_auto_sync() {
             let auto_sync_card = self.render_auto_sync_card(launcher, &probe, auto_sync, cx);
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_stretch()
-                .gap_4()
-                .child(div().flex_1().min_w(rems(19.)).child(auto_sync_card))
-                .child(div().flex_1().min_w(rems(19.)).child(data_folder_card))
+            super::super::widgets::source_columns(data_folder_card, auto_sync_card)
                 .into_any_element()
         } else {
             div().w_full().child(data_folder_card).into_any_element()
@@ -246,7 +209,7 @@ impl AccountsView {
         let sync_switch_id = format!("importer-autosync-{}", launcher.id());
         let auto_sync_tip = t("manage.importers.auto_sync_hint");
         card(cx)
-            .h_full()
+            .w_full()
             .p_4()
             .gap_3()
             .child(card_header(
@@ -262,7 +225,6 @@ impl AccountsView {
             ))
             .child(
                 inner_row(cx)
-                    .flex_1()
                     .flex_nowrap()
                     .child(
                         h_flex()
@@ -334,7 +296,7 @@ impl AccountsView {
                     .map(std::path::Path::to_path_buf)
                     .unwrap_or_else(|| loc.path.clone());
                 let open_btn = CapsuleBtn {
-                    size: Size::XSmall,
+                    size: Size::Small,
                     icon: Some(IconName::FolderOpen),
                     label: Some(t("manage.accounts.folder.open")),
                     on_click: Some(Box::new(move |_, _, cx| cx.reveal_path(&reveal_dir))),

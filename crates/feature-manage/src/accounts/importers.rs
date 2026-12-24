@@ -253,17 +253,21 @@ impl super::AccountsView {
                 this.importing.remove(&launcher);
                 match result {
                     Ok(count) if count > 0 => {
-                        notify_success(
+                        let message = if count == 1 {
+                            t_args(
+                                "manage.importers.imported_one",
+                                &[("launcher", launcher.short_name())],
+                            )
+                        } else {
                             t_args(
                                 "manage.importers.imported_summary",
                                 &[
                                     ("count", &count.to_string()),
                                     ("launcher", launcher.short_name()),
                                 ],
-                            ),
-                            window,
-                            cx,
-                        );
+                            )
+                        };
+                        notify_success(message, window, cx);
                     }
                     Ok(_) => {
                         notify_success(

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -62,10 +62,7 @@ pub fn steam_collections_available(cx: &App) -> bool {
     steam_collections_info(cx).is_some_and(|info| info.steam_found || info.signed_in)
 }
 
-pub(crate) fn fav_col_counts(
-    favourites: usize,
-    collections: usize,
-) -> (SharedString, SharedString) {
+fn fav_col_counts(favourites: usize, collections: usize) -> (SharedString, SharedString) {
     let fav = match favourites {
         1 => t("manage.steam_collections.fav_one"),
         n => t_args(
@@ -83,6 +80,20 @@ pub(crate) fn fav_col_counts(
     (fav, col)
 }
 
+/// Display only non-empty groups in summaries and action feedback.
+pub(crate) fn collection_counts(favourites: usize, collections: usize) -> SharedString {
+    let (fav, col) = fav_col_counts(favourites, collections);
+    match (favourites, collections) {
+        (0, 0) => t("manage.steam_collections.none_found"),
+        (0, _) => col,
+        (_, 0) => fav,
+        _ => t_args(
+            "manage.steam_collections.detected",
+            &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
+        ),
+    }
+}
+
 /// Status line for the Stores > Steam "Favourites & collections" card.
 pub(crate) fn collections_summary_text(info: &SteamCollectionsInfo) -> SharedString {
     if !info.steam_found {
@@ -95,14 +106,7 @@ pub(crate) fn collections_summary_text(info: &SteamCollectionsInfo) -> SharedStr
             t("manage.steam_collections.unknown_local")
         };
     }
-    if info.favourites == 0 && info.collections == 0 {
-        return t("manage.steam_collections.none_found");
-    }
-    let (fav, col) = fav_col_counts(info.favourites, info.collections);
-    t_args(
-        "manage.steam_collections.detected",
-        &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
-    )
+    collection_counts(info.favourites, info.collections)
 }
 
 /// Toast feedback for a manual Steam favourites/collections import.
@@ -115,10 +119,10 @@ pub(crate) fn import_result_text(s: &SteamCollectionsImportSummary) -> (bool, Sh
     if s.favourites_added == 0 && collections_changed == 0 {
         return (false, t("manage.steam_collections.import_up_to_date"));
     }
-    let (fav, col) = fav_col_counts(s.favourites_added, collections_changed);
+    let counts = collection_counts(s.favourites_added, collections_changed);
     let mut text = t_args(
         "manage.steam_collections.import_done",
-        &[("favourites", fav.as_ref()), ("collections", col.as_ref())],
+        &[("items", counts.as_ref())],
     )
     .to_string();
     if s.collections_skipped > 0 {
@@ -434,10 +438,11 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
     let overflow = (show_switch_off || show_forget).then(|| {
         Button::new("steam-library-more")
             .debug_selector(|| "steam-library-more".into())
-            .xsmall()
-            .ghost()
+            .small()
+            .outline()
             .rounded_full()
             .icon(IconName::Ellipsis)
+            .accessibility_label(t("manage.steam_library.more_actions"))
             .tooltip(t("manage.steam_library.more_actions"))
             .disabled(reading)
             .dropdown_menu(move |mut menu, _, cx| {
@@ -453,6 +458,9 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
                     );
                 }
                 if show_forget {
+                    if show_switch_off {
+                        menu = menu.separator();
+                    }
                     menu = menu.item(
                         danger_menu_item(
                             t("manage.steam_library.forget"),

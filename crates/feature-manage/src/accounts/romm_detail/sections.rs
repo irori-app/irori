@@ -139,7 +139,7 @@ impl RommDetailPanel {
 
         let kpi_cells = (enabled && status.connected).then(|| {
             let enabled_platforms = status.platforms.iter().filter(|p| p.enabled).count();
-            [
+            vec![
                 (
                     status.synced_games.to_string().into(),
                     t("manage.accounts.kpi.games"),
@@ -159,6 +159,12 @@ impl RommDetailPanel {
             ]
         });
 
+        let (backdrop, caption) = super::super::activity_layers(
+            StoreLogo::Romm.icon(),
+            cx.theme().info,
+            self.recent.as_ref().filter(|_| enabled && status.connected),
+            cx,
+        );
         render_source_hero(
             SourceHeroSpec {
                 id: "romm-detail-hero".into(),
@@ -168,9 +174,11 @@ impl RommDetailPanel {
                 accent: cx.theme().info,
                 is_connected: enabled && status.connected,
                 state_pill: state_pill.into_any_element(),
-                tip_id: "romm-blurb".into(),
+                tip_id: None,
                 blurb: t("manage.romm.blurb"),
                 actions,
+                backdrop,
+                caption,
                 caps_row: None,
                 kpi_cells,
             },
@@ -193,7 +201,7 @@ impl RommDetailPanel {
         render_folder_card(
             FolderCardProps {
                 id: "romm-download-folder-card".into(),
-                debug_id: None,
+                debug_id: Some("romm-download-folder-card".into()),
                 title: t("manage.romm.folder.title"),
                 display_path: shorten_home_path(&folder),
                 subtitle,
@@ -208,7 +216,6 @@ impl RommDetailPanel {
                     Box::new(cx.listener(|this, _, _, cx| this.reset_download_folder(cx)))
                         as RowClickFn
                 }),
-                full_height: false,
                 medium_actions: true,
             },
             cx,

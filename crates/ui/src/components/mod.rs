@@ -41,7 +41,7 @@ pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
 pub use color_wheel::{
     ColorSwatchTrigger, ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset,
-    ColorWheelSwatch,
+    ColorWheelSwatch, ColorWheelTarget, standard_color_wheel_labels,
 };
 pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,

@@ -199,7 +199,7 @@ impl Render for RootShell {
     }
 }
 
-fn open_root_window<V: Render + 'static>(
+pub(crate) fn open_root_window<V: Render + 'static>(
     cx: &mut TestAppContext,
     w: f32,
     h: f32,
@@ -231,7 +231,7 @@ fn open_root_window<V: Render + 'static>(
     (vcx, inner.expect("child entity created"))
 }
 
-fn draw(vcx: &mut VisualTestContext) {
+pub(crate) fn draw(vcx: &mut VisualTestContext) {
     vcx.update(|window, cx| {
         window.refresh();
         let _ = window.draw(cx);
@@ -620,8 +620,10 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
         .debug_bounds("news-my-games-reader-column")
         .expect("reader column renders");
     assert!(
-        reader_col.size.width > px(840.) && reader_col.size.width <= reader_panel.size.width,
-        "my-games reader uses full pane width on wide screens: col={reader_col:?}, panel={reader_panel:?}"
+        reader_col.size.width > px(680.)
+            && reader_col.size.width <= px(900.)
+            && reader_col.size.width < reader_panel.size.width,
+        "my-games reader keeps a readable measure on wide screens: col={reader_col:?}, panel={reader_panel:?}"
     );
     assert!(
         vcx.debug_bounds("news-my-games-hero").is_some(),
@@ -1091,15 +1093,15 @@ fn pass2_news_tabs_reader_sidebar_and_sources_dialog(cx: &mut TestAppContext) {
     });
     draw(&mut vcx);
 
-    // Open and close sources_dialog (open_modal_shell) and verify clamped footer at 1280x800.
+    // Sources reflows the feed and the close button stays visible at 1280x800.
     vcx.update(|window, cx| {
         news.update(cx, |n, cx| n.open_sources_dialog_for_test(window, cx));
     });
     draw(&mut vcx);
-    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
-    assert_within_viewport(&mut vcx, "gaming-sources-done", 1280., 800.);
-    click(&mut vcx, "gaming-sources-done");
-    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(vcx.debug_bounds("gaming-sources-panel").is_some());
+    assert_within_viewport(&mut vcx, "gaming-sources-close", 1280., 800.);
+    click(&mut vcx, "gaming-sources-close");
+    assert!(vcx.debug_bounds("gaming-sources-panel").is_none());
 
     // Switch to Releases tab with a seeded release and verify it renders without errors.
     let today_ts = std::time::SystemTime::now()
@@ -1137,13 +1139,16 @@ fn pass2_news_tabs_reader_sidebar_and_sources_dialog(cx: &mut TestAppContext) {
     let (mut narrow_vcx, narrow_news) =
         open_root_window(cx, 960., 600., NewsSection::new_offline_for_test);
     narrow_vcx.update(|window, cx| {
-        narrow_news.update(cx, |n, cx| n.open_sources_dialog_for_test(window, cx));
+        narrow_news.update(cx, |n, cx| {
+            n.select_subtab_offline_for_test(NewsSubTab::GamingNews, cx);
+            n.open_sources_dialog_for_test(window, cx);
+        });
     });
     draw(&mut narrow_vcx);
-    assert!(narrow_vcx.update(|window, cx| window.has_active_dialog(cx)));
-    assert_within_viewport(&mut narrow_vcx, "gaming-sources-done", 960., 600.);
-    click(&mut narrow_vcx, "gaming-sources-done");
-    assert!(!narrow_vcx.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(narrow_vcx.debug_bounds("gaming-sources-panel").is_some());
+    assert_within_viewport(&mut narrow_vcx, "gaming-sources-close", 960., 600.);
+    click(&mut narrow_vcx, "gaming-sources-close");
+    assert!(narrow_vcx.debug_bounds("gaming-sources-panel").is_none());
 }
 
 // ============================================================================

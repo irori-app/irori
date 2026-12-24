@@ -2,12 +2,44 @@
 //! shared sticky sidebar cards (`In this post` TOC & `About` game card) and
 //! anchored rich-text block rendering used by both `Updates` and `Press`.
 
+pub(super) mod sticky;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+fn format_last_played(rfc3339: &str, now_ts: u64) -> String {
+    let trimmed = rfc3339.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        let ts = u64::try_from(dt.timestamp()).unwrap_or(0);
+        if ts > 0 && now_ts.saturating_sub(ts) <= 30 * 86_400 {
+            return irori_ui::dates::relative_time(ts, now_ts).to_string();
+        }
+    }
+    irori_ui::dates::localized_day(trimmed)
+}
+
+fn format_about_playtime(minutes: u64) -> SharedString {
+    let (h, m) = (minutes / 60, minutes % 60);
+    if h == 0 {
+        t_args(
+            "manage.news.about.minutes",
+            &[("minutes", &minutes.to_string())],
+        )
+    } else if m == 0 {
+        t_args("manage.news.about.hours", &[("hours", &h.to_string())])
+    } else {
+        t_args(
+            "manage.news.about.hours_minutes",
+            &[("hours", &h.to_string()), ("minutes", &m.to_string())],
+        )
+    }
+}
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -18,29 +50,27 @@ use gpui_kit::{
     Pixels, Rems, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, point, px, relative, rems,
 };
-use irori_core::{GameId, GameInfo};
+use irori_core::GameId;
 use irori_services_discover::FeedArticle;
 use irori_ui::components::{ArtImage, art_image};
-use irori_ui::dates::{localized_day, relative_time};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::{
     HeadingAnchorScroll, NewsBlock, NewsHeading, prepare_html_news_cached,
     render_news_blocks_with_anchors,
 };
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, max_h_scroll};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::hover_wash;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, navigate};
 
 use super::gaming_cards::{format_press_time, source_badge_pill};
 use super::widgets::{
-    art_box, eid, hero_ink, is_wide, join_meta, open_original_btn, pill_btn, reader_body_layout,
+    eid, hero_ink, is_wide, join_meta, open_original_btn, pill_btn, reader_body_layout,
     reader_hero_banner, reader_panel_shell, scrollable_pane,
 };
 use super::{NewsSection, notice_strip, now_unix};
-use crate::common::{heading_xs, muted_xs, row_between, title_sm};
+use crate::common::{heading_xs, muted_xs, plain_tooltip, row_between};
 
-pub(super) const READER_RAIL_REM: f32 = 15.5;
 const TOC_MAX_HEIGHT_REM: f32 = 14.5;
 const READER_MAX_WIDTH_REM: f32 = 50.;
 const READER_TOC_TWO_COL_REM: f32 = 54.;
@@ -63,105 +93,71 @@ fn sidebar_card(title: SharedString, cx: &App) -> Div {
         .child(heading_xs(title, cx))
 }
 
-fn format_last_played(rfc3339: &str, now_ts: u64) -> String {
-    let trimmed = rfc3339.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
-        let ts = u64::try_from(dt.timestamp()).unwrap_or(0);
-        if ts > 0 && now_ts.saturating_sub(ts) <= 30 * 86_400 {
-            return relative_time(ts, now_ts).to_string();
-        }
-    }
-    localized_day(trimmed)
-}
-
-fn format_about_playtime(minutes: u64) -> SharedString {
-    let (h, m) = (minutes / 60, minutes % 60);
-    if h == 0 {
-        t_args(
-            "manage.news.about.minutes",
-            &[("minutes", &minutes.to_string())],
-        )
-    } else if m == 0 {
-        t_args("manage.news.about.hours", &[("hours", &h.to_string())])
-    } else {
-        t_args(
-            "manage.news.about.hours_minutes",
-            &[("hours", &h.to_string()), ("minutes", &m.to_string())],
-        )
-    }
-}
-
 pub(super) fn render_about_game_card(
     game_id: GameId,
     fallback_title: &str,
-    game: Option<&GameInfo>,
     playtime_minutes: u64,
     last_played: Option<&str>,
     now_ts: u64,
     cx: &mut App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
-    let title: SharedString = game.map_or_else(
-        || fallback_title.to_owned().into(),
-        |g| g.title.clone().into(),
-    );
-    let developer = game
-        .and_then(|g| g.developer.as_deref())
-        .map(str::trim)
+    let title: SharedString = fallback_title.to_owned().into();
+    let playtime = if playtime_minutes == 0 {
+        t_args("manage.news.about.hours", &[("hours", "0")])
+    } else {
+        format_about_playtime(playtime_minutes)
+    };
+    let last = last_played
+        .map(|raw| format_last_played(raw, now_ts))
         .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let wide_art = art_box(
-        game.and_then(|g| g.wide_cover_art()),
-        480,
-        None,
-        Some((IconName::Gamepad2, rems(1.5))),
+        .map(SharedString::from)
+        .unwrap_or_else(|| t("manage.news.about.never"));
+    let stat = |icon, label: SharedString, value: SharedString| {
+        row_between()
+            .gap_2()
+            .flex_wrap()
+            .text_sm()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .text_color(c.muted)
+                    .child(Icon::new(icon).small())
+                    .child(label),
+            )
+            .child(div().font_medium().child(value))
+    };
+    let open_btn = pill_btn(
+        "news-about-open-game",
+        IconName::Gamepad2,
+        t("manage.news.about.open_game"),
         false,
-        cx,
     )
     .w_full()
-    .h(rems(6.))
-    .rounded(cx.theme().radius);
+    .debug_selector(|| "news-about-open-game".into())
+    .tooltip(title.clone())
+    .on_click(move |_, _, cx| navigate(Route::Game(game_id.clone()), cx));
 
-    let playtime_label = (playtime_minutes > 0).then(|| format_about_playtime(playtime_minutes));
-    let last_played_label = last_played
-        .map(|raw| format_last_played(raw, now_ts))
-        .filter(|s| !s.is_empty());
-    let has_last = last_played_label.is_some();
-    let stats = (playtime_label.is_some() || has_last).then(|| {
-        h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1p5()
-            .text_xs()
-            .text_color(c.muted)
-            .when_some(playtime_label, |r, pt| {
-                r.child(Icon::new(IconName::Clock).xsmall().text_color(c.muted))
-                    .child(pt)
-                    .when(has_last, |r| r.child("·"))
-            })
-            .children(last_played_label)
-    });
-    let open_btn = Button::new("news-about-open-game")
-        .small()
-        .outline()
-        .rounded_full()
+    v_flex()
         .w_full()
-        .label(t("manage.news.about.open_game"))
-        .on_click(move |_, _, cx| navigate(Route::Game(game_id.clone()), cx));
-
-    sidebar_card(t("manage.news.about.title"), cx)
         .gap_2p5()
-        .child(wide_art)
         .child(
-            v_flex()
-                .gap_0p5()
-                .child(title_sm(title))
-                .when_some(developer, |v, dev| v.child(muted_xs(dev, cx).truncate())),
+            div()
+                .text_lg()
+                .font_bold()
+                .child(t("manage.news.about.title")),
         )
-        .children(stats)
+        .child(stat(
+            IconName::Clock,
+            t("manage.news.about.time_played"),
+            playtime,
+        ))
+        .child(stat(
+            IconName::CalendarDays,
+            t("manage.accounts.last_played"),
+            last,
+        ))
         .child(open_btn)
         .into_any_element()
 }
@@ -224,22 +220,50 @@ impl NewsSection {
         let active_ink = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
         let (hover_bg, radius, view) = (hover_wash(cx), cx.theme().radius, cx.entity().downgrade());
 
+        let marker = sticky::track_section(
+            is_gaming,
+            active_block,
+            scroll.clone(),
+            Rc::clone(&offsets),
+            cx,
+        );
+        let toc_scroll = if is_gaming {
+            &self.gaming_toc_scroll
+        } else {
+            &self.my_games_toc_scroll
+        };
         let list = v_flex()
+            .id(eid(format!("{id_prefix}-toc-scroll")))
+            .max_h(rems(TOC_MAX_HEIGHT_REM))
+            .overflow_y_scroll()
+            .track_scroll(toc_scroll)
             .w_full()
             .gap_0p5()
             .children(headings.iter().enumerate().map(|(pos, h)| {
                 let block_idx = h.block_idx;
+                let heading_tip = h.text.clone();
                 let active = active_block.map_or(pos == 0, |a| a == block_idx);
                 let (scroll_ref, offsets_ref, v) =
                     (scroll.clone(), Rc::clone(&offsets), view.clone());
                 div()
                     .id(eid(format!("{id_prefix}-toc-{block_idx}")))
+                    .debug_selector(move || format!("news-toc-item-{pos}"))
+                    .flex_shrink_0()
+                    .tooltip(move |window, cx| {
+                        plain_tooltip(heading_tip.clone().into(), window, cx)
+                    })
                     .keyboard_focusable(cx)
                     .cursor_pointer()
                     .w_full()
-                    .pl(px(if h.level >= 3 { 18. } else { 8. }))
+                    .border_l_2()
+                    .border_color(if active {
+                        c.primary
+                    } else {
+                        c.primary.opacity(0.)
+                    })
+                    .pl(px(if h.level >= 3 { 20. } else { 10. }))
                     .pr_2()
-                    .py_1()
+                    .py_1p5()
                     .rounded(radius)
                     .text_xs()
                     .truncate()
@@ -268,15 +292,13 @@ impl NewsSection {
                     .child(h.text.clone())
             }));
 
-        let scroll_box = max_h_scroll(
-            eid(format!("{id_prefix}-toc-scroll")),
-            rems(TOC_MAX_HEIGHT_REM),
-            list,
-        );
         Some(
             sidebar_card(t("manage.news.toc.title"), cx)
+                .debug_selector(|| "news-toc".into())
+                .relative()
                 .gap_2()
-                .child(scroll_box)
+                .child(marker)
+                .child(list)
                 .into_any_element(),
         )
     }
@@ -284,21 +306,156 @@ impl NewsSection {
     fn article_nav_btn(
         id: &'static str,
         icon: IconName,
+        label: SharedString,
         target: Option<FeedArticle>,
         cx: &mut Context<Self>,
     ) -> Button {
-        let mut btn = Button::new(id)
-            .small()
-            .outline()
-            .rounded_full()
-            .icon(icon)
+        let mut btn = super::widgets::icon_btn(id, icon, label.clone())
+            .ghost()
+            .debug_selector(move || id.into())
             .disabled(target.is_none());
         if let Some(article) = target {
-            btn = btn.tooltip(article.title.clone()).on_click(cx.listener(
-                move |this, _, window, cx| this.open_gaming_article(article.clone(), window, cx),
-            ));
+            btn = btn
+                .tooltip(join_meta(&[label.as_ref(), &article.title]))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_gaming_article(article.clone(), window, cx)
+                }));
         }
         btn
+    }
+
+    fn read_progress(&self, cx: &App) -> impl IntoElement + use<> {
+        let c = UiColors::of(cx);
+        let scroll = self.gaming_reader_scroll.clone();
+        gpui_kit::canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let max = scroll.max_offset().y;
+                if max > px(0.) {
+                    let mut filled = bounds;
+                    filled.size.width *= (-scroll.offset().y / max).clamp(0., 1.);
+                    window.paint_quad(gpui_kit::fill(filled, c.primary));
+                }
+            },
+        )
+        .w_full()
+        .h(rems(0.14))
+    }
+
+    fn press_rail(
+        &self,
+        article: &FeedArticle,
+        headings: &[NewsHeading],
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.gaming.focus_mode {
+            return None;
+        }
+        let mut rail = v_flex().gap_4().min_w_0();
+        let mut any = false;
+        if let Some(toc) = self.render_reader_toc(true, headings, cx) {
+            rail = rail.child(toc);
+            any = true;
+        }
+        if wide {
+            if let Some((id, name)) = self.gaming.library_matches.get(&article.id) {
+                let (game, minutes, last) = super::reader_my_games::aggregate_game_stats(cx, id);
+                if let Some(url) = game.as_ref().and_then(|g| g.wide_cover_art()) {
+                    rail = rail.child(
+                        super::widgets::art_box(Some(url), 480, Some(&self.images), None, true, cx)
+                            .w_full()
+                            .h(rems(7.))
+                            .rounded_md()
+                            .overflow_hidden(),
+                    );
+                }
+                rail = rail.child(render_about_game_card(
+                    id.clone(),
+                    name,
+                    minutes,
+                    last.as_deref(),
+                    now_unix(),
+                    cx,
+                ));
+                any = true;
+            }
+            for (pos, a) in self
+                .gaming
+                .articles
+                .iter()
+                .filter(|a| {
+                    a.id != article.id
+                        && self.gaming.relevance.related(article, a)
+                        && self.gaming.relevance.visible(a, &self.gaming.prefs)
+                })
+                .take(3)
+                .enumerate()
+            {
+                if pos == 0 {
+                    rail = rail.child(heading_xs(t("manage.news.personal.related"), cx));
+                }
+                let item = a.clone();
+                any = true;
+                rail = rail.child(
+                    h_flex()
+                        .id(eid(format!("press-related-{pos}")))
+                        .keyboard_focusable(cx)
+                        .gap_2()
+                        .cursor_pointer()
+                        .items_center()
+                        .child(
+                            super::widgets::art_box(
+                                a.image_url.as_deref(),
+                                240,
+                                Some(&self.images),
+                                Some((IconName::Newspaper, rems(1.))),
+                                true,
+                                cx,
+                            )
+                            .w(rems(5.))
+                            .h(rems(3.))
+                            .rounded_md()
+                            .overflow_hidden()
+                            .flex_shrink_0(),
+                        )
+                        .child(
+                            v_flex()
+                                .min_w_0()
+                                .flex_1()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .line_clamp(3)
+                                        .child(a.title.clone()),
+                                )
+                                .child(
+                                    muted_xs(
+                                        join_meta(&[
+                                            &a.source_name,
+                                            &format_press_time(a.published_at, now_unix()),
+                                        ]),
+                                        cx,
+                                    )
+                                    .truncate(),
+                                ),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_gaming_article(item.clone(), window, cx)
+                        })),
+                );
+            }
+        }
+        any.then(|| {
+            let rail = rail.when(wide, |r| r.w(rems(18.)).flex_shrink_0());
+            if wide && headings.len() >= 2 {
+                sticky::pin(rail, &self.gaming_reader_scroll, "press-rail")
+            } else {
+                rail.into_any_element()
+            }
+        })
     }
 
     pub(super) fn render_gaming_reader(
@@ -323,7 +480,7 @@ impl NewsSection {
         );
         let meta = join_meta(&[&time, &article.author, read_label.as_ref()]);
 
-        let hero_art = resolved_image.map(|url| art_image(url, 960, false, cx));
+        let hero_art = resolved_image.map(|url| art_image(url, 1920, false, cx));
         let has_hero_img = matches!(hero_art, Some(ArtImage::Ready(_)));
         let show_summary_note = !self.gaming.reader_loading && rc.is_some_and(|r| r.is_summary);
 
@@ -364,41 +521,68 @@ impl NewsSection {
             t("manage.news.gaming.back"),
             false,
         )
+        .debug_selector(|| "gaming-reader-back".into())
+        .tooltip(join_meta(&[t("manage.news.gaming.back").as_ref(), "Esc"]))
         .on_click(cx.listener(|this, _, window, cx| this.close_gaming_article(window, cx)));
-        let nav = h_flex()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .gap_2()
-            .child(back_btn)
+        let steps = crate::common::segmented_track(cx)
+            .border_0()
+            .p_0()
             .child(Self::article_nav_btn(
                 "gaming-reader-prev",
-                IconName::ArrowLeft,
+                IconName::ChevronLeft,
+                t("manage.news.gaming.prev_article"),
                 prev_article,
                 cx,
             ))
             .child(Self::article_nav_btn(
                 "gaming-reader-next",
-                IconName::ArrowRight,
+                IconName::ChevronRight,
+                t("manage.news.gaming.next_article"),
                 next_article,
                 cx,
-            ))
-            .child(
-                muted_xs(article.title.clone(), cx)
-                    .truncate()
-                    .flex_1()
-                    .min_w_0(),
-            );
-        let sticky_bar = row_between()
-            .flex_shrink_0()
-            .gap_3()
-            .child(nav)
+            ));
+        let nav = h_flex().items_center().gap_2().child(back_btn).child(steps);
+        let focus = self.gaming.focus_mode;
+        let focus_btn = super::widgets::icon_btn(
+            "press-focus",
+            if focus {
+                IconName::Minimize
+            } else {
+                IconName::Maximize2
+            },
+            if focus {
+                t("manage.news.personal.focus_off")
+            } else {
+                t("manage.news.personal.focus")
+            },
+        );
+        let focus_btn = super::widgets::active_control(focus_btn, focus, cx)
+            .debug_selector(|| "press-focus".into())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.gaming.focus_mode = !this.gaming.focus_mode;
+                cx.notify();
+            }));
+        let reader_actions = h_flex()
+            .items_center()
+            .gap_2()
+            .child(focus_btn)
             .when_some(irori_ui::web_url(&article.url), |r, url| {
                 r.child(open_original_btn("gaming-reader-open", url, true))
             });
 
+        let sticky_bar = row_between()
+            .flex_shrink_0()
+            .flex_wrap()
+            .gap_2()
+            .child(nav)
+            .child(reader_actions);
         let (hero_fg, hero_sub_fg) = hero_ink(has_hero_img, 0.82, cx);
-        let min_h = rems(if has_hero_img { 13. } else { 7.5 });
+        let min_h = rems(if self.gaming.focus_mode || resolved_image.is_none() {
+            7.5
+        } else {
+            (irori_ui::style::visible_size(window).height / window.rem_size() * 0.35)
+                .clamp(12., 22.)
+        });
         let hero_meta = h_flex()
             .flex_wrap()
             .items_center()
@@ -412,7 +596,8 @@ impl NewsSection {
                 cx,
             ));
         let hero_title = div()
-            .text_2xl()
+            .max_w(rems(57.))
+            .text_3xl()
             .font_semibold()
             .line_height(relative(1.24))
             .text_color(hero_fg)
@@ -430,22 +615,12 @@ impl NewsSection {
         let wide = is_wide(&self.reader_width, READER_TOC_TWO_COL_REM, window);
         let prose_col = div()
             .debug_selector(|| "gaming-reader-column".into())
-            .text_sm()
-            .line_height(relative(1.6))
+            .min_w_0()
+            .text_base()
+            .line_height(relative(1.65))
             .child(reader_body);
-        let body_section = match self.render_reader_toc(true, &prepared.headings, cx) {
-            Some(toc) => {
-                let rail = if wide {
-                    div()
-                        .w(rems(READER_RAIL_REM))
-                        .flex_shrink_0()
-                        .child(toc)
-                        .into_any_element()
-                } else {
-                    toc
-                };
-                reader_body_layout(wide, rems(1.5), prose_col, rail, true)
-            }
+        let body_section = match self.press_rail(article, &prepared.headings, wide, cx) {
+            Some(rail) => reader_body_layout(wide, rems(1.5), prose_col, rail, true),
             None => prose_col
                 .w_full()
                 .max_w(rems(READER_MAX_WIDTH_REM))
@@ -465,16 +640,18 @@ impl NewsSection {
             "gaming-news-reader-scroll",
             &self.gaming_reader_scroll,
             true,
-            v_flex().w_full().pb_6().child(reader_panel),
+            v_flex().w_full().mx_auto().pb_6().child(reader_panel),
         )
         .flex_1()
         .w_full();
 
+        let progress = self.read_progress(cx);
         v_flex()
             .size_full()
             .min_h_0()
-            .gap_3()
-            .child(sticky_bar)
+            .gap_1()
+            .child(sticky_bar.max_w(rems(88.)).mx_auto().w_full())
+            .child(progress)
             .child(scroll_pane)
             .into_any_element()
     }

@@ -101,8 +101,6 @@ impl RommDetailPanel {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let syncing = self.syncing || status.syncing;
         let show_form = !status.connected || self.editing_credentials || expired;
 
         let tls_banner = self.pending_tls.as_ref().map(|tls| {
@@ -224,121 +222,16 @@ impl RommDetailPanel {
                 )
             });
 
-        let inline_error_banner = self
-            .inline_error
-            .clone()
-            .map(|err| div().text_xs().text_color(c.danger_fg).child(err));
-
-        let connected_summary = status.connected.then(|| {
-            let user_line = if status.username.trim().is_empty() {
-                status.server_url.clone().into()
-            } else {
-                t_args(
-                    "manage.romm.connected_as",
-                    &[("user", status.username.trim())],
-                )
-            };
-            let restore_btn = (status.excluded_count > 0).then(|| CapsuleBtn {
-                size: Size::Medium,
-                icon: Some(IconName::RotateCcw),
-                loading: self.restoring_excluded,
-                disabled: self.restoring_excluded,
-                on_click: Some(Box::new(cx.listener(|_, _, window, cx| {
-                    open_removed_games_dialog(cx.entity().downgrade(), window, cx);
-                }))),
-                ..CapsuleBtn::outline(
-                    "romm-removed-games",
-                    t_args(
-                        "manage.romm.removed_games",
-                        &[("count", &status.excluded_count.to_string())],
-                    ),
-                )
-            });
-            let server_url_for_edit = status.server_url.clone();
-            let toggle_edit_btn = (!expired).then(|| CapsuleBtn {
-                size: Size::Medium,
-                icon: Some(IconName::KeyRound),
-                on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
-                    this.editing_credentials = !this.editing_credentials;
-                    if this.editing_credentials {
-                        this.url_input.update(cx, |s, cx| {
-                            s.set_value(server_url_for_edit.clone(), window, cx)
-                        });
-                    } else {
-                        this.clear_pending_prompts(cx);
-                    }
-                    cx.notify();
-                }))),
-                ..CapsuleBtn::ghost(
-                    "romm-toggle-credentials",
-                    if self.editing_credentials {
-                        t("manage.romm.cancel")
-                    } else {
-                        t("manage.romm.update_token")
-                    },
-                )
-            });
-
-            inner_row(cx)
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w(rems(12.0))
-                        .gap_0p5()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_sm()
-                                        .font_medium()
-                                        .truncate()
-                                        .child(user_line),
-                                )
-                                .when(status.pinned_cert_sha256.is_some(), |row| {
-                                    row.child(Pill::neutral(t("manage.romm.cert_pinned_badge")))
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(c.muted)
-                                .min_w_0()
-                                .truncate()
-                                .child(status.server_url.clone()),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .flex_shrink_0()
-                        .child(CapsuleBtn {
-                            debug_id: Some("romm-sync".into()),
-                            size: Size::Medium,
-                            icon: Some(IconName::RefreshCw),
-                            loading: syncing,
-                            disabled: syncing,
-                            on_click: Some(Box::new(
-                                cx.listener(|this, _, window, cx| this.sync(window, cx)),
-                            )),
-                            ..CapsuleBtn::primary(
-                                "romm-sync",
-                                if syncing {
-                                    t("manage.romm.syncing")
-                                } else {
-                                    t("manage.accounts.sync")
-                                },
-                            )
-                        })
-                        .children(restore_btn)
-                        .children(toggle_edit_btn),
-                )
+        let inline_error_banner = self.inline_error.clone().map(|err| {
+            div()
+                .text_xs()
+                .text_color(UiColors::of(cx).danger_fg)
+                .child(err)
         });
+
+        let connected_summary = status
+            .connected
+            .then(|| self.connected_summary(status, expired, cx));
 
         let form = show_form.then(|| {
             let reconnect_btn = status.connected.then(|| CapsuleBtn {
@@ -376,6 +269,7 @@ impl RommDetailPanel {
 
         card(cx)
             .id("romm-connection-card")
+            .debug_selector(|| "romm-connection-card".into())
             .w_full()
             .p_4()
             .gap_3()
@@ -385,5 +279,123 @@ impl RommDetailPanel {
             .children(connected_summary)
             .children(form)
             .into_any_element()
+    }
+
+    fn connected_summary(
+        &self,
+        status: &RommStatusSnapshot,
+        expired: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let c = UiColors::of(cx);
+        let syncing = self.syncing || status.syncing;
+        let user_line = if status.username.trim().is_empty() {
+            status.server_url.clone().into()
+        } else {
+            t_args(
+                "manage.romm.connected_as",
+                &[("user", status.username.trim())],
+            )
+        };
+        let restore_btn = (status.excluded_count > 0).then(|| CapsuleBtn {
+            size: Size::Medium,
+            icon: Some(IconName::RotateCcw),
+            loading: self.restoring_excluded,
+            disabled: self.restoring_excluded,
+            on_click: Some(Box::new(cx.listener(|_, _, window, cx| {
+                open_removed_games_dialog(cx.entity().downgrade(), window, cx);
+            }))),
+            ..CapsuleBtn::outline(
+                "romm-removed-games",
+                t_args(
+                    "manage.romm.removed_games",
+                    &[("count", &status.excluded_count.to_string())],
+                ),
+            )
+        });
+        let server_url_for_edit = status.server_url.clone();
+        let toggle_edit_btn = (!expired).then(|| CapsuleBtn {
+            size: Size::Medium,
+            icon: Some(IconName::KeyRound),
+            on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
+                this.editing_credentials = !this.editing_credentials;
+                if this.editing_credentials {
+                    this.url_input.update(cx, |s, cx| {
+                        s.set_value(server_url_for_edit.clone(), window, cx)
+                    });
+                } else {
+                    this.clear_pending_prompts(cx);
+                }
+                cx.notify();
+            }))),
+            ..CapsuleBtn::ghost(
+                "romm-toggle-credentials",
+                if self.editing_credentials {
+                    t("manage.romm.cancel")
+                } else {
+                    t("manage.romm.update_token")
+                },
+            )
+        });
+
+        inner_row(cx)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(12.0))
+                    .gap_0p5()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .font_medium()
+                                    .truncate()
+                                    .child(user_line),
+                            )
+                            .when(status.pinned_cert_sha256.is_some(), |row| {
+                                row.child(Pill::neutral(t("manage.romm.cert_pinned_badge")))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .min_w_0()
+                            .truncate()
+                            .child(status.server_url.clone()),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .max_w_full()
+                    .child(CapsuleBtn {
+                        debug_id: Some("romm-sync".into()),
+                        size: Size::Medium,
+                        icon: Some(IconName::RefreshCw),
+                        loading: syncing,
+                        disabled: syncing,
+                        on_click: Some(Box::new(
+                            cx.listener(|this, _, window, cx| this.sync(window, cx)),
+                        )),
+                        ..CapsuleBtn::primary(
+                            "romm-sync",
+                            if syncing {
+                                t("manage.romm.syncing")
+                            } else {
+                                t("manage.accounts.sync")
+                            },
+                        )
+                    })
+                    .children(restore_btn)
+                    .children(toggle_edit_btn),
+            )
     }
 }
