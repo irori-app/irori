@@ -689,19 +689,122 @@ pub async fn open_detached(spec: &CommandSpec) -> Result<()> {
     open_detached_within(spec, OPEN_WAIT).await
 }
 
+/// Maximum tail bytes read back from a failed detached opener's stderr file.
+const OPEN_STDERR_LIMIT: u64 = 4096;
+
+/// Maximum characters included from a failed opener's stderr in the error text.
+const OPEN_STDERR_MAX_CHARS: usize = 240;
+
+/// Unique temporary regular file for capturing a detached opener's stderr
+/// without handing it a pipe (so grandchildren never hit `SIGPIPE` or block
+/// [`open_detached_within`]).
+struct OpenerStderr(std::fs::File);
+
+impl OpenerStderr {
+    fn create() -> Option<Self> {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        for _ in 0..4 {
+            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = dir.join(format!("irori-opener-{pid}-{id}.err"));
+            let mut opts = std::fs::OpenOptions::new();
+            opts.read(true).write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                opts.mode(0o600);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt as _;
+                // FILE_FLAG_DELETE_ON_CLOSE: kernel removes the file once the
+                // parent and any child holding the duplicated handle close it.
+                opts.custom_flags(0x0400_0000);
+            }
+            match opts.open(&path) {
+                Ok(file) => {
+                    // Unlink immediately on Unix so no temp file survives if
+                    // Irori exits while a foreground opener keeps the fd open.
+                    #[cfg(unix)]
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        tracing::debug!(
+                            path = %path.display(),
+                            "could not unlink opener stderr file: {e}"
+                        );
+                    }
+                    return Some(Self(file));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    tracing::debug!("could not create opener stderr file: {e}");
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
+    fn stdio(&self) -> Option<Stdio> {
+        self.0.try_clone().ok().map(Stdio::from)
+    }
+
+    fn read_summary(mut self) -> Option<String> {
+        use std::io::{Read as _, Seek as _, SeekFrom};
+        let len = self.0.metadata().ok()?.len();
+        if len == 0 {
+            return None;
+        }
+        let truncated = len > OPEN_STDERR_LIMIT;
+        let offset = len.saturating_sub(OPEN_STDERR_LIMIT);
+        self.0.seek(SeekFrom::Start(offset)).ok()?;
+        let mut buf = Vec::new();
+        (&mut self.0)
+            .take(OPEN_STDERR_LIMIT)
+            .read_to_end(&mut buf)
+            .ok()?;
+        let text = String::from_utf8_lossy(&buf);
+        let text = if truncated {
+            text.split_once('\n')
+                .map_or(text.as_ref(), |(_, rest)| rest)
+        } else {
+            text.as_ref()
+        };
+        if !text.lines().any(|l| !l.trim().is_empty()) {
+            return None;
+        }
+        let summary = ExecResult {
+            stderr: text.to_string(),
+            ..Default::default()
+        }
+        .error_summary();
+        Some(truncate_chars(&summary, OPEN_STDERR_MAX_CHARS))
+    }
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    match s.char_indices().nth(max_chars) {
+        Some((idx, _)) => format!("{}...", s.get(..idx).unwrap_or(s)),
+        None => s.to_string(),
+    }
+}
+
 /// Like [`open_detached`], but stops waiting for an immediate exit status
 /// after `wait` and lets a still-running child continue in the background.
 pub async fn open_detached_within(spec: &CommandSpec, wait: std::time::Duration) -> Result<()> {
-    if let Some(status) = start_detached_within(spec, wait).await?
+    let (status, stderr) = start_detached_inner(spec, wait, true).await?;
+    if let Some(status) = status
         && !status.success()
     {
-        anyhow::bail!(
-            "{} couldn't open it ({status})",
-            spec.program
-                .file_name()
-                .unwrap_or(spec.program.as_os_str())
-                .to_string_lossy()
-        );
+        let name = spec
+            .program
+            .file_name()
+            .unwrap_or(spec.program.as_os_str())
+            .to_string_lossy();
+        match stderr.and_then(OpenerStderr::read_summary) {
+            Some(detail) => anyhow::bail!("{name} couldn't open it ({status}): {detail}"),
+            None => anyhow::bail!("{name} couldn't open it ({status})"),
+        }
     }
     Ok(())
 }
@@ -716,22 +819,42 @@ pub async fn start_detached_within(
     spec: &CommandSpec,
     wait: std::time::Duration,
 ) -> Result<Option<std::process::ExitStatus>> {
+    start_detached_inner(spec, wait, false)
+        .await
+        .map(|(status, _)| status)
+}
+
+async fn start_detached_inner(
+    spec: &CommandSpec,
+    wait: std::time::Duration,
+    capture_stderr: bool,
+) -> Result<(Option<std::process::ExitStatus>, Option<OpenerStderr>)> {
     tracing::info!(command = %spec, "open");
     let mut cmd = spec.to_command(Start::Run)?;
+    let stderr_capture = if capture_stderr {
+        OpenerStderr::create()
+    } else {
+        None
+    };
+    let stderr_stdio = stderr_capture
+        .as_ref()
+        .and_then(OpenerStderr::stdio)
+        .unwrap_or_else(Stdio::null);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(stderr_stdio);
     let mut child = spawn_command(&mut cmd)
         .with_context(|| format!("failed to start {}", spec.program.display()))?;
     match tokio::time::timeout(wait, child.wait()).await {
-        Ok(status) => Ok(Some(status?)),
+        Ok(status) => Ok((Some(status?), stderr_capture)),
         Err(_) => {
             // Still running: it is the program the link opened, or holds
             // it. Reap it whenever it ends.
+            drop(stderr_capture);
             crate::task::spawn(async move {
                 let _ = child.wait().await;
             });
-            Ok(None)
+            Ok((None, None))
         }
     }
 }
