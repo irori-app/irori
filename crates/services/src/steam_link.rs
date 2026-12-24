@@ -858,9 +858,9 @@ impl Backend {
     }
 
     /// Resolve a non-Steam game's Steam App ID on demand for focused Big Screen
-    /// previews and open Game Pages. Uses any existing link immediately, respects
-    /// explicit `NoneChosen` and cached misses (7 days), skips emulation ROMs,
-    /// and caches new exact-title matches in `steam-links.json` (30 days).
+    /// previews. Uses any existing link immediately, respects explicit
+    /// `NoneChosen` and cached misses (7 days), skips emulation ROMs, and
+    /// caches new exact-title matches in `steam-links.json` (30 days).
     async fn resolve_steam_app_on_demand(&self, game: &GameInfo) -> Option<u32> {
         match self.steam_link(game) {
             SteamLink::Own(id)
@@ -909,7 +909,7 @@ impl Backend {
         let Some(game) = self.library().get(id).cloned() else {
             return;
         };
-        let Some(app) = self.resolve_steam_app_on_demand(&game).await else {
+        let Some(app) = self.steam_link(&game).app_id() else {
             return;
         };
         let language =
