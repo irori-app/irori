@@ -112,3 +112,48 @@ fn follows_an_updated_mod_and_remembers_who_added_it() {
     let found = removals(&updated, &all, "a", &[]);
     assert!(found.iter().any(|r| r.id == "own-new" && !r.preexisting));
 }
+
+#[test]
+fn an_unrecorded_install_belongs_to_the_profile_that_has_it() {
+    let mut list = list();
+    ensure_default_profile(&mut list);
+    assert!(create_profile(&mut list, "Empty").is_ok());
+    for m in &mut list.mods {
+        m.enabled = false;
+    }
+    let found = removals(&list, &[], "a", &[1, 2, 3]);
+    assert!(found.iter().all(|r| r.by_default()), "{found:?}");
+}
+
+#[test]
+fn adopts_an_unrecorded_install_only_when_it_is_complete() {
+    let mut all = Vec::new();
+    assert!(!adopt(&list(), &mut all, "a", "A", &[1, 99], &[1, 99]));
+    assert!(adopt(&list(), &mut all, "a", "A", &[1, 2], &[1, 2, 99]));
+    assert_eq!(all.first().map(|c| c.mods.len()), Some(2));
+    assert!(!adopt(&list(), &mut all, "a", "A", &[1], &[1]));
+}
+
+#[test]
+fn switching_off_leaves_what_an_active_collection_or_the_user_needs() {
+    let mut list = list();
+    list.mods.push(entry("other", 4));
+    let mut all = record();
+    record_member(&mut all, "b", "B", None, member("other", 4, true));
+    assert_eq!(enabled_count(&list, &all, "a"), (1, 1));
+    assert_eq!(set_enabled(&mut list, &all, "a", false), 2);
+    assert_eq!(enabled_count(&list, &all, "a"), (0, 1));
+    // With the other collection off, the shared mod goes off too.
+    if let Some(m) = list.get_mut("other") {
+        m.enabled = false;
+    }
+    assert_eq!(set_enabled(&mut list, &all, "a", false), 1);
+    assert!(list.get("shared").is_some_and(|m| !m.enabled));
+    assert_eq!(set_enabled(&mut list, &all, "a", true), 0);
+    assert!(
+        list.mods
+            .iter()
+            .filter(|m| m.id != "other")
+            .all(|m| m.enabled)
+    );
+}

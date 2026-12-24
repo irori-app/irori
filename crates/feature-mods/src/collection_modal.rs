@@ -26,8 +26,8 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
 use irori_services_mods::{
-    CollectionPage, CollectionPreview, CollectionRun, CollectionSort, ModsServiceExt as _,
-    StoreNexusUser, parse_collection_url,
+    CollectionOrigin, CollectionPage, CollectionPreview, CollectionRun, CollectionSort,
+    ModsServiceExt as _, StoreNexusUser, parse_collection_url,
 };
 
 use irori_ui::backend;
@@ -115,6 +115,29 @@ pub fn render_active_collection_pill(
             })
             .into_any_element(),
     )
+}
+
+/// A complete install made before Irori noted them is noted now, so it can
+/// be marked and removed.
+fn adopt_earlier_install(game: GameId, preview: &CollectionPreview, cx: &App) {
+    let summary = &preview.revision.summary;
+    let (slug, name) = (summary.slug.clone(), summary.name.clone());
+    let (mut required, mut file_ids) = (Vec::new(), Vec::new());
+    for m in &preview.plan.mods {
+        if let CollectionOrigin::Nexus { file_id, .. } = &m.origin {
+            file_ids.push(*file_id);
+            if !m.optional {
+                required.push(*file_id);
+            }
+        }
+    }
+    let b = backend(cx);
+    irori_ui::run(cx, async move {
+        b.adopt_collection(&game, slug, name, required, file_ids)
+            .await;
+        anyhow::Ok(())
+    })
+    .detach();
 }
 
 pub(super) enum LoadState<T> {
@@ -311,6 +334,7 @@ impl CollectionModal {
                 {
                     if let Ok(ref preview) = result {
                         *dedicated_profile = preview.has_existing_mods;
+                        adopt_earlier_install(this.game.clone(), preview, cx);
                     }
                     *load = LoadState::from_result(result.map(Arc::new));
                 }

@@ -139,6 +139,54 @@ fn members(
         .collect()
 }
 
+/// Where an install Irori did not note most likely went: the profile with
+/// most of its mods enabled, the active one if several have as many.
+fn home_profile(list: &ModList, ids: &HashSet<&str>) -> Option<String> {
+    list.profiles
+        .iter()
+        .max_by_key(|p| {
+            let held = p.enabled.iter().filter(|id| ids.contains(id.as_str()));
+            (held.count(), list.active_profile.as_ref() == Some(&p.id))
+        })
+        .map(|p| p.id.clone())
+}
+
+/// Note a collection installed before Irori kept a record, if every file it
+/// requires is there. Returns whether it was noted.
+pub fn adopt(
+    list: &ModList,
+    all: &mut Vec<InstalledCollection>,
+    slug: &str,
+    name: &str,
+    required: &[u64],
+    file_ids: &[u64],
+) -> bool {
+    let there = |file: &u64| {
+        list.mods
+            .iter()
+            .any(|m| matches!(&m.source, ModSource::Nexus { file_id, .. } if file_id == file))
+    };
+    if all.iter().any(|c| c.slug == slug) || required.is_empty() || !required.iter().all(there) {
+        return false;
+    }
+    let mut list = list.clone();
+    sync_active_profile(&mut list);
+    let found = members(&list, None, file_ids);
+    let ids: HashSet<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
+    let profile = home_profile(&list, &ids);
+    for (id, added) in &found {
+        if let Some(entry) = list.get(id) {
+            let member = CollectionMember {
+                id: id.clone(),
+                source: entry.source.clone(),
+                added: *added,
+            };
+            record_member(all, slug, name, profile.as_deref(), member);
+        }
+    }
+    true
+}
+
 /// What removing the collection `slug` would touch, mods in use first.
 pub fn removals(
     list: &ModList,
@@ -153,15 +201,10 @@ pub fn removals(
     let going: HashSet<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
     // The profile the collection went into is the one it is removed from.
     let home = match record {
-        Some(r) => r
-            .profile
-            .clone()
-            .unwrap_or_else(|| DEFAULT_PROFILE_ID.into()),
-        None => list
-            .active_profile
-            .clone()
-            .unwrap_or_else(|| DEFAULT_PROFILE_ID.into()),
-    };
+        Some(r) => r.profile.clone(),
+        None => home_profile(&list, &going),
+    }
+    .unwrap_or_else(|| DEFAULT_PROFILE_ID.into());
     let mut out: Vec<Removal> = found
         .iter()
         .filter_map(|(id, added)| {
@@ -197,6 +240,77 @@ pub fn removals(
         .collect();
     out.sort_by_key(|r| (r.by_default(), r.name.to_lowercase()));
     out
+}
+
+/// The installed mods the collection switches on its own in the current
+/// profile: not those the user had before, nor those another collection that
+/// is on, or a mod outside it, needs.
+fn switched(list: &ModList, all: &[InstalledCollection], slug: &str) -> Vec<String> {
+    let found = removals(list, all, slug, &[]);
+    let going: HashSet<&str> = found.iter().map(|r| r.id.as_str()).collect();
+    let enabled = |id: &str| list.get(id).is_some_and(|m| m.enabled);
+    let held_by_one_that_is_on: HashSet<&str> = all
+        .iter()
+        .filter(|c| c.slug != slug)
+        .filter(|c| {
+            c.mods
+                .iter()
+                .filter_map(|m| resolve(list, m))
+                .any(|id| !going.contains(id) && enabled(id))
+        })
+        .flat_map(|c| c.mods.iter().filter_map(|m| resolve(list, m)))
+        .collect();
+    let any_added = found.iter().any(|r| !r.preexisting);
+    found
+        .iter()
+        .filter(|r| !(any_added && r.preexisting))
+        .filter(|r| r.dependents.is_empty() && !held_by_one_that_is_on.contains(r.id.as_str()))
+        .map(|r| r.id.clone())
+        .collect()
+}
+
+/// How many of the mods the collection switches are on, and how many there
+/// are. A collection that switches none counts all of its mods.
+pub fn enabled_count(list: &ModList, all: &[InstalledCollection], slug: &str) -> (usize, usize) {
+    let mut ids = switched(list, all, slug);
+    if ids.is_empty() {
+        ids = removals(list, all, slug, &[])
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+    }
+    let on = ids
+        .iter()
+        .filter(|id| list.get(id).is_some_and(|m| m.enabled))
+        .count();
+    (on, ids.len())
+}
+
+/// Switch the collection on or off in the current profile. On takes all of
+/// its mods; off leaves those on that something else needs. Returns how many
+/// stay on although switching off.
+pub fn set_enabled(list: &mut ModList, all: &[InstalledCollection], slug: &str, on: bool) -> usize {
+    let members: Vec<String> = removals(list, all, slug, &[])
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    let targets = if on {
+        members.clone()
+    } else {
+        switched(list, all, slug)
+    };
+    for m in &mut list.mods {
+        if targets.contains(&m.id) {
+            m.enabled = on;
+        }
+    }
+    if on {
+        return 0;
+    }
+    members
+        .iter()
+        .filter(|id| list.get(id).is_some_and(|m| m.enabled))
+        .count()
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use irori_mods::nexus::collections::plan::{Origin, PlanMod};
 use irori_services::Backend;
 
 use super::*;
+use crate::ModsServiceExt as _;
 
 /// Keep every file the backend writes in a private temporary directory.
 fn isolate_paths() {

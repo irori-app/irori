@@ -9,6 +9,7 @@ use irori_services_mods::CollectionRef;
 use irori_ui::hooks::manage::ModColFn;
 use irori_ui::hooks::{Hooks, ModHooks, ModStoreTabHandle};
 
+mod collection_manage;
 pub mod collection_modal;
 pub mod fomod_dialog;
 pub mod game_mods;
