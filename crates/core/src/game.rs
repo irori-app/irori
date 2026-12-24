@@ -735,6 +735,10 @@ pub struct GameOverrides {
     /// Local theme music chosen by the user (never synced across devices).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_audio: Option<String>,
+    /// When true, leave the game off Big Picture's Home shelves while keeping
+    /// it visible and searchable in Library.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_from_home: bool,
 }
 
 /// A change of several games' details at once ("Edit details…"): each part

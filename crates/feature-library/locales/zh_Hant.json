@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "正在載入 Microsoft Store 應用程式…",
   "library.sideload.ms_store.no_match": "沒有符合搜尋條件的已安裝 Microsoft Store 應用程式。",
   "library.sideload.ms_store.search": "搜尋 Microsoft Store 應用程式…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "從 Big Picture 首頁隱藏",
+  "library.edit.hide_from_home_help": "將此遊戲從 Big Picture 首頁書架隱藏，同時保留在遊戲庫中可見。"
 }

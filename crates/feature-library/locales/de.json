@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "Microsoft Store-Apps werden geladen…",
   "library.sideload.ms_store.no_match": "Keine installierte Microsoft Store-App entspricht deiner Suche.",
   "library.sideload.ms_store.search": "Microsoft Store-Apps suchen…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "Auf Big-Picture-Startseite ausblenden",
+  "library.edit.hide_from_home_help": "Blendet dieses Spiel auf der Big-Picture-Startseite aus, lässt es aber in der Bibliothek sichtbar."
 }

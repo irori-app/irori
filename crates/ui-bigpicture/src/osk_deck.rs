@@ -17,7 +17,7 @@ use irori_ui::motion::rise_in;
 use crate::colors::Colors;
 use crate::glyphs::active_kind;
 use crate::layout::Metrics;
-use crate::osk::{OskKey, OskLayer, OskState};
+use crate::osk::{OskKey, OskLayer, OskLayout, OskState};
 use crate::row_helpers::{bp_h_box, bp_tag, bp_v_box};
 
 /// Callback invoked when a user clicks a key on the docked OSK deck.
@@ -42,6 +42,7 @@ pub fn format_match_count(count: usize) -> SharedString {
 
 pub fn osk_key_spec(
     key: OskKey,
+    layout: OskLayout,
     layer: OskLayer,
     matches: Option<usize>,
     kind: Option<ControllerKind>,
@@ -55,6 +56,7 @@ pub fn osk_key_spec(
     let g = |inp| kind.map(|k| k.glyph(inp));
     let w = |cw, fw| Some(if compact { cw } else { fw });
     match key {
+        OskKey::Char(".") => (SharedString::new_static("."), None, None, w(3.4, 4.0)),
         OskKey::Char(ch) => {
             let s = if layer == OskLayer::Alpha {
                 SharedString::from(ch.to_lowercase())
@@ -84,6 +86,12 @@ pub fn osk_key_spec(
         OskKey::Enter => (t("bigpicture.osk.enter"), None, None, w(5.0, 6.2)),
         OskKey::Escape => (t("bigpicture.osk.esc"), None, None, w(5.0, 6.2)),
         OskKey::Clear => (t("bigpicture.osk.clear"), None, None, w(4.8, 5.8)),
+        OskKey::CycleLayout => (
+            SharedString::new_static(layout.label()),
+            None,
+            None,
+            w(5.4, 6.6),
+        ),
         OskKey::ToggleLayer => (
             t(match layer {
                 OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
@@ -139,7 +147,107 @@ pub struct OskDeckProps {
     pub placeholder: SharedString,
     pub matches: Option<usize>,
     pub is_filename: bool,
+    pub recent_strip: Option<AnyElement>,
     pub on_key: OskKeyClick,
+}
+
+/// Callback invoked when a recent search chip is clicked.
+pub type RecentSearchClick = Rc<dyn Fn(String, &mut Window, &mut App)>;
+/// Callback invoked when the Clear button in the recent search strip is clicked.
+pub type RecentSearchClear = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Render 1-click recent search chips plus `Clear` when a search field is empty.
+pub fn render_recent_search_strip(
+    recents: &[String],
+    id_prefix: &'static str,
+    focused_ix: Option<usize>,
+    c: Colors,
+    on_select: RecentSearchClick,
+    on_clear: RecentSearchClear,
+) -> Option<AnyElement> {
+    if recents.is_empty() {
+        return None;
+    }
+    let clear_ix = recents.len();
+    let chip_els = recents.iter().enumerate().map(|(ix, term)| {
+        let term_click = term.clone();
+        let on_select = on_select.clone();
+        let focused = focused_ix == Some(ix);
+        let id = SharedString::from(format!("bp-recent-{id_prefix}-{ix}"));
+        let (bg, bd, fg, ic_fg) = if focused {
+            (
+                c.primary,
+                c.ring,
+                c.primary_foreground,
+                c.primary_foreground,
+            )
+        } else {
+            (
+                c.foreground.opacity(0.08),
+                c.border.opacity(0.5),
+                c.foreground.opacity(0.88),
+                c.muted_foreground,
+            )
+        };
+        bp_h_box(99.0, bg, bd)
+            .id(id)
+            .role(Role::Button)
+            .aria_selected(focused)
+            .px_3()
+            .py_1()
+            .gap_1p5()
+            .text_xs()
+            .font_semibold()
+            .text_color(fg)
+            .cursor_pointer()
+            .hover(|s| {
+                s.bg(c.primary.opacity(0.22))
+                    .border_color(c.primary.opacity(0.55))
+            })
+            .child(Icon::new(IconName::Clock).xsmall().text_color(ic_fg))
+            .child(SharedString::from(term.clone()))
+            .on_click(move |_, window, cx| on_select(term_click.clone(), window, cx))
+    });
+    let clear_focused = focused_ix == Some(clear_ix);
+    let (clr_bg, clr_bd, clr_fg) = if clear_focused {
+        (c.primary, c.ring, c.primary_foreground)
+    } else {
+        (
+            c.foreground.opacity(0.04),
+            c.border.opacity(0.4),
+            c.muted_foreground,
+        )
+    };
+    let clear_btn = bp_h_box(99.0, clr_bg, clr_bd)
+        .id(SharedString::from(format!("bp-recent-clear-{id_prefix}")))
+        .role(Role::Button)
+        .aria_selected(clear_focused)
+        .px_2p5()
+        .py_1()
+        .text_xs()
+        .font_semibold()
+        .text_color(clr_fg)
+        .cursor_pointer()
+        .hover(|s| s.bg(c.foreground.opacity(0.12)).text_color(c.foreground))
+        .child(t("bigpicture.osk.clear"))
+        .on_click(move |_, window, cx| on_clear(window, cx));
+    Some(
+        h_flex()
+            .w_full()
+            .gap_1p5()
+            .items_center()
+            .flex_wrap()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(c.muted_foreground)
+                    .child(t("bigpicture.search.recent")),
+            )
+            .children(chip_els)
+            .child(clear_btn)
+            .into_any_element(),
+    )
 }
 
 /// Render the docked 10-foot OSK deck over the bottom of Big Picture.
@@ -150,22 +258,23 @@ pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> 
         placeholder,
         matches,
         is_filename,
+        recent_strip,
         on_key,
     } = props;
     let kind = active_kind(cx);
     let rows = osk.rows();
-    let key_h = if m.compact { 2.55 } else { 2.95 };
+    let key_h = if m.compact { 2.45 } else { 2.9 };
 
     let row_els = rows.iter().enumerate().map(|(ri, row)| {
         h_flex()
             .w_full()
             .gap(rems(0.42))
             .children(row.iter().enumerate().map(|(ci, &key)| {
-                let focused = ri == osk.row && ci == osk.col;
+                let focused = osk.recent_ix.is_none() && ri == osk.row && ci == osk.col;
                 let is_char = matches!(key, OskKey::Char(_));
                 let shift_on = key == OskKey::Shift && osk.layer == OskLayer::Upper;
                 let (label, icon, shortcut, fixed_w) =
-                    osk_key_spec(key, osk.layer, matches, kind, m.compact);
+                    osk_key_spec(key, osk.layout, osk.layer, matches, kind, m.compact);
                 let aria = if label.is_empty() {
                     t("bigpicture.osk.backspace")
                 } else {
@@ -305,6 +414,7 @@ pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> 
         .gap(rems(0.75))
         .shadow_2xl()
         .child(header)
+        .when_some(recent_strip, |d, strip| d.child(strip))
         .child(v_flex().w_full().gap(rems(0.42)).children(row_els));
 
     h_flex()

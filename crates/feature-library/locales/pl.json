@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "Wczytywanie aplikacji Microsoft Store…",
   "library.sideload.ms_store.no_match": "Żadna zainstalowana aplikacja Microsoft Store nie pasuje do wyszukiwania.",
   "library.sideload.ms_store.search": "Szukaj aplikacji Microsoft Store…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "Ukryj na ekranie głównym Big Picture",
+  "library.edit.hide_from_home_help": "Ukrywa tę grę na ekranie głównym Big Picture, pozostawiając ją widoczną w bibliotece."
 }

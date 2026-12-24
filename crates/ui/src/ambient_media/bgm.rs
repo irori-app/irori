@@ -104,6 +104,9 @@ impl AmbientMediaController {
         {
             return Some((BgmSource::Theme(id.clone()), path.clone(), label.clone()));
         }
+        if self.theme_handoff_hold {
+            return None;
+        }
         if prefs.collection_music
             && let Some((cat, path, label)) = &self.collection_target
         {

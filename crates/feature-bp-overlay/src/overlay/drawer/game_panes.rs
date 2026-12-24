@@ -476,7 +476,7 @@ impl OverlayDrawerView {
                             .gap_1()
                             .children(keys.iter().enumerate().map(|(c_ix, &key)| {
                                 let focused = self.osk.row == r_ix && self.osk.col == c_ix;
-                                let label = osk_key_label(key, self.osk.layer);
+                                let label = osk_key_label(key, self.osk.layout, self.osk.layer);
                                 let base = h_flex()
                                     .id(("overlay-osk-key", r_ix * 16 + c_ix))
                                     .flex_1()
@@ -515,7 +515,11 @@ impl OverlayDrawerView {
     }
 }
 
-fn osk_key_label(key: OskKey, layer: OskLayer) -> SharedString {
+fn osk_key_label(
+    key: OskKey,
+    layout: irori_ui_bigpicture::osk::OskLayout,
+    layer: OskLayer,
+) -> SharedString {
     match key {
         OskKey::Char(ch) => {
             if layer == OskLayer::Alpha {
@@ -528,6 +532,7 @@ fn osk_key_label(key: OskKey, layer: OskLayer) -> SharedString {
         OskKey::Backspace => SharedString::new_static("⌫"),
         OskKey::Space => SharedString::new_static("␣"),
         OskKey::Clear => SharedString::new_static("CLR"),
+        OskKey::CycleLayout => SharedString::new_static(layout.label()),
         OskKey::ToggleLayer => SharedString::new_static("123"),
         OskKey::Done => SharedString::new_static("✓"),
         OskKey::Enter => SharedString::new_static("↵"),

@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "正在加载 Microsoft Store 应用…",
   "library.sideload.ms_store.no_match": "没有与搜索匹配的已安装 Microsoft Store 应用。",
   "library.sideload.ms_store.search": "搜索 Microsoft Store 应用…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "从 Big Picture 主页隐藏",
+  "library.edit.hide_from_home_help": "将此游戏从 Big Picture 主页书架中隐藏，同时保留在游戏库中可见。"
 }

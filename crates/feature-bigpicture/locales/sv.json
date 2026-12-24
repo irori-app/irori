@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "Rorelseserver (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Konfigurera emulatorer for rorelse",
   "bigpicture.quick.dsu_configure_done": "Konfigurerade DSU-rorelse for: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Inga stodda emulatorer (Dolphin, Azahar) ar installerade."
+  "bigpicture.quick.dsu_configure_none": "Inga stodda emulatorer (Dolphin, Azahar) ar installerade.",
+  "bigpicture.idle.hint_open": "Öppna spel",
+  "bigpicture.idle.hint_browse": "Bläddra",
+  "bigpicture.idle.hint_wake": "Väck",
+  "bigpicture.search.recent": "Senaste",
+  "bigpicture.manage.hide_from_home": "Dölj från Hem",
+  "bigpicture.manage.show_on_home": "Visa på Hem"
 }

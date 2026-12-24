@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "Hareket sunucusu (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Emulatorleri hareket icin yapilandir",
   "bigpicture.quick.dsu_configure_done": "DSU hareketi yapilandirildi: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Desteklenen emulator (Dolphin, Azahar) kurulu degil."
+  "bigpicture.quick.dsu_configure_none": "Desteklenen emulator (Dolphin, Azahar) kurulu degil.",
+  "bigpicture.idle.hint_open": "Oyunu aç",
+  "bigpicture.idle.hint_browse": "Göz at",
+  "bigpicture.idle.hint_wake": "Uyandır",
+  "bigpicture.search.recent": "Son aramalar",
+  "bigpicture.manage.hide_from_home": "Ana sayfadan gizle",
+  "bigpicture.manage.show_on_home": "Ana sayfada göster"
 }

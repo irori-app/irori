@@ -120,6 +120,13 @@ pub fn record_seconds(r: &PlaytimeRecord) -> u64 {
     r.total_minutes * 60 + r.extra_seconds
 }
 
+impl UserData {
+    /// Whether `key` is hidden globally or marked `hide_from_home` in overrides.
+    pub fn is_hidden_from_home(&self, key: &str) -> bool {
+        self.hidden.contains(key) || self.overrides.get(key).is_some_and(|o| o.hide_from_home)
+    }
+}
+
 /// Set a record's length to `seconds`.
 fn set_record_seconds(r: &mut PlaytimeRecord, seconds: u64) {
     r.total_minutes = seconds / 60;

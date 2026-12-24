@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "Microsoft Store アプリを読み込み中…",
   "library.sideload.ms_store.no_match": "検索条件に一致する Microsoft Store アプリはありません。",
   "library.sideload.ms_store.search": "Microsoft Store アプリを検索…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "Big Picture のホームから隠す",
+  "library.edit.hide_from_home_help": "ライブラリに表示したまま、Big Picture のホーム棚からこのゲームを非表示にします。"
 }

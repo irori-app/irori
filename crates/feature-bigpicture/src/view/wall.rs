@@ -89,6 +89,7 @@ impl BigPictureView {
                                 width: wall.tile,
                                 scale: WALL_FOCUS_SCALE,
                                 shape,
+                                ratio_override: None,
                                 gap: WALL_GAP,
                                 focused: focused == Some((section, ix)) && self.overlay.is_none(),
                                 slot: CoverSlot::Shelf {

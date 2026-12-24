@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "Carregando apps da Microsoft Store…",
   "library.sideload.ms_store.no_match": "Nenhum app instalado da Microsoft Store corresponde à busca.",
   "library.sideload.ms_store.search": "Buscar apps da Microsoft Store…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "Ocultar da tela inicial do Big Picture",
+  "library.edit.hide_from_home_help": "Mantém este jogo fora das prateleiras da tela inicial do Big Picture, mas visível na biblioteca."
 }

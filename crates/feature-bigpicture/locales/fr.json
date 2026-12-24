@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "Serveur de mouvement (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Configurer les emulateurs pour le mouvement",
   "bigpicture.quick.dsu_configure_done": "Mouvement DSU configure pour : {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Aucun emulateur compatible (Dolphin, Azahar) n'est installe."
+  "bigpicture.quick.dsu_configure_none": "Aucun emulateur compatible (Dolphin, Azahar) n'est installe.",
+  "bigpicture.idle.hint_open": "Ouvrir le jeu",
+  "bigpicture.idle.hint_browse": "Parcourir",
+  "bigpicture.idle.hint_wake": "Réveiller",
+  "bigpicture.search.recent": "Récents",
+  "bigpicture.manage.hide_from_home": "Masquer de l'accueil",
+  "bigpicture.manage.show_on_home": "Afficher sur l'accueil"
 }

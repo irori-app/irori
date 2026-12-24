@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "Microsoft Store uygulamaları yükleniyor…",
   "library.sideload.ms_store.no_match": "Aramanızla eşleşen kurulu bir Microsoft Store uygulaması yok.",
   "library.sideload.ms_store.search": "Microsoft Store uygulamalarında ara…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "Big Picture ana sayfasından gizle",
+  "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Picture ana sayfası raflarından gizler."
 }

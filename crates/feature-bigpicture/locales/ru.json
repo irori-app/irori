@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "Сервер движения (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Настроить эмуляторы для гироскопа",
   "bigpicture.quick.dsu_configure_done": "DSU настроен для: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Поддерживаемые эмуляторы (Dolphin, Azahar) не установлены."
+  "bigpicture.quick.dsu_configure_none": "Поддерживаемые эмуляторы (Dolphin, Azahar) не установлены.",
+  "bigpicture.idle.hint_open": "Открыть игру",
+  "bigpicture.idle.hint_browse": "Листать",
+  "bigpicture.idle.hint_wake": "Вернуться",
+  "bigpicture.search.recent": "Недавние",
+  "bigpicture.manage.hide_from_home": "Скрыть с главной",
+  "bigpicture.manage.show_on_home": "Показать на главной"
 }

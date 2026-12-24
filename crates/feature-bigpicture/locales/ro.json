@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "Server de miscare (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Configureaza emulatoarele pentru miscare",
   "bigpicture.quick.dsu_configure_done": "Miscare DSU configurata pentru: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Nu este instalat niciun emulator compatibil (Dolphin, Azahar)."
+  "bigpicture.quick.dsu_configure_none": "Nu este instalat niciun emulator compatibil (Dolphin, Azahar).",
+  "bigpicture.idle.hint_open": "Deschide jocul",
+  "bigpicture.idle.hint_browse": "Răsfoiește",
+  "bigpicture.idle.hint_wake": "Trezește",
+  "bigpicture.search.recent": "Recente",
+  "bigpicture.manage.hide_from_home": "Ascunde de pe Acasă",
+  "bigpicture.manage.show_on_home": "Afișează pe Acasă"
 }
