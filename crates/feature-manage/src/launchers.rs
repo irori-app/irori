@@ -231,6 +231,7 @@ pub struct LaunchersSection {
     prefix_inputs: HashMap<Launcher, Entity<InputState>>,
     default_prefixes: HashMap<Launcher, std::path::PathBuf>,
     running: HashMap<Launcher, Arc<Mutex<Live>>>,
+    pub(crate) recent: Option<crate::accounts::Session>,
     focused: Option<LauncherFocus>,
     grid_width: Rc<Cell<Pixels>>,
     _ticker: Option<Task<()>>,
@@ -262,6 +263,7 @@ impl LaunchersSection {
             prefix_inputs: prefix_state.inputs,
             default_prefixes: prefix_state.defaults,
             running: HashMap::new(),
+            recent: None,
             focused: None,
             grid_width: Rc::new(Cell::new(px(0.))),
             _ticker: None,
@@ -289,6 +291,9 @@ impl LaunchersSection {
     pub(crate) fn set_focused(&mut self, focus: Option<LauncherFocus>, cx: &mut Context<Self>) {
         if self.focused != focus {
             self.focused = focus;
+            if focus.is_none() {
+                self.recent = None;
+            }
             cx.notify();
         }
     }
@@ -477,6 +482,7 @@ impl LaunchersSection {
             let view = view.clone();
             alert
                 .confirm()
+                .cancel_text(t("manage.login.cancel"))
                 .title(t_args(
                     "manage.launchers.close_confirm.title",
                     &[("launcher", name)],

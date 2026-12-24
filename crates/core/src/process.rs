@@ -1009,18 +1009,32 @@ pub fn spawn(spec: &CommandSpec, log_file: Option<&Path>) -> Result<Child> {
 /// console window. Killed when the returned child is dropped, so a reader
 /// that stops never leaves it behind.
 pub fn spawn_piped(spec: &CommandSpec) -> Result<Child> {
-    spawn_piped_with_stdout(spec, None)
+    spawn_with_pipes(spec, false, None)
 }
 
 /// Variant of [`spawn_piped`] that accepts an explicit `stdout` handle (for
 /// example a larger OS-buffered anonymous pipe on Windows).
 pub fn spawn_piped_with_stdout(spec: &CommandSpec, stdout: Option<Stdio>) -> Result<Child> {
+    spawn_with_pipes(spec, false, stdout)
+}
+
+/// Optionally keep a private input pipe for live player commands and/or an
+/// explicit `stdout` handle.
+pub fn spawn_with_pipes(
+    spec: &CommandSpec,
+    interactive: bool,
+    stdout: Option<Stdio>,
+) -> Result<Child> {
     tracing::debug!(command = %spec, "spawn piped");
     let mut cmd = spec.to_command(Start::Run)?;
-    cmd.stdin(Stdio::null())
-        .stdout(stdout.unwrap_or_else(Stdio::piped))
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    cmd.stdin(if interactive {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(stdout.unwrap_or_else(Stdio::piped))
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
     spawn_command(&mut cmd).with_context(|| format!("failed to start {}", spec.program.display()))
 }
 

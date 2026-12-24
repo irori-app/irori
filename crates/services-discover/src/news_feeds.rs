@@ -151,20 +151,28 @@ impl Svc<'_> {
     /// Read cached gaming news articles from disk without any network call.
     pub async fn cached_gaming_news(&self) -> Vec<FeedArticle> {
         let cfg = news_feeds::load_config();
-        news_feeds::fetch_cached_feeds(&cfg).await
+        crate::news_progressive::fetch_cached_feeds(&cfg).await
     }
 
     /// Refresh enabled gaming news RSS/Atom feeds. Returns cached articles when
     /// offline or in isolated test mode.
     pub async fn refresh_gaming_news(&self, force: bool) -> FeedFetchResult {
+        self.refresh_gaming_news_with_preview(force, None).await
+    }
+
+    pub async fn refresh_gaming_news_with_preview(
+        &self,
+        force: bool,
+        preview: Option<tokio::sync::oneshot::Sender<Vec<FeedArticle>>>,
+    ) -> FeedFetchResult {
         let cfg = news_feeds::load_config();
         if self.working_offline() || self.is_isolated() {
             return FeedFetchResult {
-                articles: news_feeds::fetch_cached_feeds(&cfg).await,
+                articles: crate::news_progressive::fetch_cached_feeds(&cfg).await,
                 failed_sources: Vec::new(),
             };
         }
-        let result = news_feeds::fetch_feeds(&cfg, force).await;
+        let result = crate::news_progressive::fetch_feeds_with_preview(&cfg, force, preview).await;
         self.bus.emit(Event::NewsChanged);
         result
     }

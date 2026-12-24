@@ -9,9 +9,8 @@ use gpui_kit::SharedString;
 use irori_core::GameId;
 use irori_services_discover::{ReleasesSnapshot, StoreReleaseItem};
 
-/// Platform filter enum for Releases filtering (UI dropdown removed; kept for data model & tests).
+/// Native platform support reported by Steam.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "retained for platform or model parity")]
 pub(crate) enum PlatformFilter {
     #[default]
     All,
@@ -69,6 +68,7 @@ pub(crate) struct ReleasesDerived {
     pub filtered_empty: bool,
     pub days: Vec<CachedCalendarDay>,
     pub visible_total: usize,
+    pub highlights: Vec<(NaiveDate, usize)>,
     #[cfg(test)]
     pub rebuilds: usize,
 }
@@ -80,6 +80,8 @@ pub(crate) struct ReleasesState {
     pub snapshot_gen: u64,
     pub combined: Vec<StoreReleaseItem>,
     pub top_genres: Vec<String>,
+    pub visible_art: HashSet<u32>,
+    pub interests: HashMap<String, u32>,
     pub owned_steam: HashMap<u32, GameId>,
     pub platform: PlatformFilter,
     pub genre: Option<String>,
@@ -96,6 +98,32 @@ pub(crate) struct ReleasesState {
 }
 
 impl ReleasesState {
+    pub(super) fn refresh_interests(&mut self, cx: &gpui_kit::App) {
+        let lib = irori_ui::models(cx).library.read(cx);
+        self.interests.clear();
+        for game in lib
+            .snapshot
+            .all_games()
+            .filter(|g| !g.is_dlc && !lib.is_hidden(&g.id()))
+        {
+            let id = game.id();
+            let weight = 4 * u32::from(lib.user.favourites.contains(&id.key()))
+                + u32::from(game.is_installed)
+                + lib.playtime_minutes(&id).saturating_add(1).ilog2().min(9);
+            if weight > 0 {
+                for genre in &game.genres {
+                    *self.interests.entry(genre.to_lowercase()).or_default() += weight;
+                }
+            }
+        }
+        if let Some(max) = self.interests.values().max().copied() {
+            for value in self.interests.values_mut() {
+                *value = value.saturating_mul(10) / max;
+            }
+        }
+        self.derived.key = None;
+    }
+
     /// Drop cached release items and derived calendar rows when leaving `Releases`.
     pub(crate) fn clear_cached_state(&mut self) {
         self.load_gen = self.load_gen.wrapping_add(1);
@@ -119,6 +147,7 @@ impl ReleasesState {
         }
         self.combined = combined_releases(&snap);
         self.top_genres = top_genres(&snap);
+        self.visible_art.clear();
         self.snapshot = snap;
         self.snapshot_gen = self.snapshot_gen.wrapping_add(1).max(1);
     }
@@ -153,6 +182,17 @@ impl ReleasesState {
         } else {
             build_cached_calendar_week(&self.combined, &filtered_idx, today, self.week_offset)
         };
+        if self
+            .selected_day
+            .is_some_and(|selected| searching || !days.iter().any(|day| day.date == selected))
+        {
+            self.selected_day = None;
+        }
+        let highlights = if searching || self.genre.is_some() {
+            Vec::new()
+        } else {
+            rank_highlights(&days, &self.combined, &self.interests)
+        };
         let visible_total = days.iter().map(|d| d.item_indices.len()).sum();
         self.derived = ReleasesDerived {
             key: Some(key),
@@ -160,10 +200,26 @@ impl ReleasesState {
             filtered_empty,
             days,
             visible_total,
+            highlights,
             #[cfg(test)]
             rebuilds: self.derived.rebuilds + 1,
         };
         &self.derived
+    }
+
+    /// Start just the first row during render. Later rows wait for viewport visibility.
+    pub(crate) fn prime_first_row(&mut self, cols: usize) {
+        let selected = self.selected_day.filter(|_| !self.derived.searching);
+        self.visible_art.extend(
+            self.derived
+                .days
+                .iter()
+                .filter(|d| selected.is_none_or(|date| date == d.date))
+                .flat_map(|d| &d.item_indices)
+                .take(cols)
+                .filter_map(|&i| self.combined.get(i))
+                .map(|item| item.appid),
+        );
     }
 
     pub(crate) fn derived(&self) -> &ReleasesDerived {
@@ -322,18 +378,23 @@ pub(crate) fn build_search_days<'a>(
         .collect()
 }
 
-pub(crate) fn day_column_label(date: NaiveDate) -> String {
-    format!("{} {:02}/{:02}", date.weekday(), date.month(), date.day())
-}
-
-pub(crate) fn day_strip_short(date: NaiveDate) -> String {
-    format!("{} {}", date.weekday(), date.day())
+pub(super) fn weekday(date: NaiveDate) -> SharedString {
+    use irori_ui::i18n::t;
+    match date.weekday() {
+        chrono::Weekday::Mon => t("manage.news.weekday.mon"),
+        chrono::Weekday::Tue => t("manage.news.weekday.tue"),
+        chrono::Weekday::Wed => t("manage.news.weekday.wed"),
+        chrono::Weekday::Thu => t("manage.news.weekday.thu"),
+        chrono::Weekday::Fri => t("manage.news.weekday.fri"),
+        chrono::Weekday::Sat => t("manage.news.weekday.sat"),
+        chrono::Weekday::Sun => t("manage.news.weekday.sun"),
+    }
 }
 
 pub(crate) fn highlight_day_label(date: NaiveDate) -> String {
     format!(
-        "{}, {}",
-        date.weekday(),
+        "{} · {}",
+        weekday(date),
         irori_ui::dates::calendar_date(date, false)
     )
 }
@@ -351,9 +412,18 @@ pub(crate) fn day_section_heading(day: &CachedCalendarDay) -> SharedString {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn pick_week_highlights(
     days: &[CachedCalendarDay],
     items: &[StoreReleaseItem],
+) -> Vec<(NaiveDate, usize)> {
+    rank_highlights(days, items, &HashMap::new())
+}
+
+fn rank_highlights(
+    days: &[CachedCalendarDay],
+    items: &[StoreReleaseItem],
+    interests: &HashMap<String, u32>,
 ) -> Vec<(NaiveDate, usize)> {
     let mut candidates = Vec::new();
     let mut seen = HashSet::new();
@@ -371,9 +441,19 @@ pub(crate) fn pick_week_highlights(
         let reviews = item.review_count.unwrap_or(0);
         let major_v1 = item.is_full_release && reviews >= 1_000;
         (
-            item.header_image.is_none(),
+            item.hero_image.is_none() && item.header_image.is_none(),
             !major_v1,
-            Reverse(if major_v1 { reviews } else { 0 }),
+            Reverse(
+                reviews.saturating_add(1).ilog2()
+                    + item
+                        .genres
+                        .iter()
+                        .filter_map(|g| interests.get(&g.to_lowercase()))
+                        .copied()
+                        .max()
+                        .unwrap_or(0)
+                        .min(10),
+            ),
             idx,
         )
     });
@@ -388,10 +468,37 @@ pub(crate) fn is_collapsed_empty_day(day: &CachedCalendarDay, searching: bool) -
     !searching && !day.is_today && day.item_indices.is_empty()
 }
 
-pub(crate) fn today_utc(now_ts: u64) -> NaiveDate {
+/// The user's clock determines "today". Steam's calendar labels are dates,
+/// so preserve the feed's day for the scheduled release itself.
+pub(crate) fn today_local(now_ts: u64) -> NaiveDate {
     chrono::DateTime::from_timestamp(i64::try_from(now_ts).unwrap_or(0), 0)
-        .map(|dt| dt.date_naive())
-        .unwrap_or_else(|| NaiveDate::from_ymd_opt(2026, 1, 1).unwrap_or(NaiveDate::MIN))
+        .map(|dt| dt.with_timezone(&chrono::Local).date_naive())
+        .unwrap_or_default()
+}
+
+impl ReleasesState {
+    pub(in crate::news) fn featured(&self) -> Option<(NaiveDate, usize)> {
+        let derived = self.derived();
+        if derived.searching {
+            return None;
+        }
+        if let Some(date) = self.selected_day {
+            let day = derived.days.iter().find(|d| d.date == date)?;
+            if day.item_indices.len() < 4 {
+                return None;
+            }
+            rank_highlights(std::slice::from_ref(day), &self.combined, &self.interests)
+                .first()
+                .copied()
+                .filter(|&(_, i)| {
+                    self.combined.get(i).is_some_and(|item| {
+                        item.hero_image.is_some() || item.header_image.is_some()
+                    })
+                })
+        } else {
+            derived.highlights.first().copied()
+        }
+    }
 }
 
 fn combined_releases(snap: &ReleasesSnapshot) -> Vec<StoreReleaseItem> {

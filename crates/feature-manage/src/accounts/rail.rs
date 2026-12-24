@@ -95,7 +95,7 @@ impl AccountsView {
                     .when(can_reorder && has_custom, |row| {
                         row.child(CapsuleBtn {
                             debug_id: Some("stores-priority-reset".into()),
-                            size: Size::XSmall,
+                            size: Size::Small,
                             icon: Some(IconName::RotateCcw),
                             tooltip: Some(t("manage.accounts.priority.reset_tip")),
                             on_click: Some(Box::new(cx.listener(|this, _, _, cx| {

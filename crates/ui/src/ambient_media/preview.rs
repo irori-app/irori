@@ -402,6 +402,7 @@ impl AmbientMediaController {
                 volume: vol,
                 fade_in_ms: FADE_IN_MS,
                 prewarm_silence_ms: prewarm.as_millis() as u32,
+                speed: None,
             };
             let task = run(cx, async move { b.play_trailer(req).await }).abort_on_drop();
             let pump = cx.spawn(async move |this, cx| {

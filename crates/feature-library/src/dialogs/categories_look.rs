@@ -17,7 +17,9 @@ use gpui_kit::{
 use irori_services::CategoryRef;
 use irori_services::smart_categories::format_hex_colour;
 use irori_ui::categories::CategoryEntry;
-use irori_ui::components::{ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset};
+use irori_ui::components::{
+    ColorWheel, ColorWheelPick, ColorWheelReset, ColorWheelTarget, standard_color_wheel_labels,
+};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::icon_halo;
@@ -90,15 +92,18 @@ impl CategoriesLookPickers {
         let (fallback_hex, swatches) = (initial_wheel_hex(None, cx), collection_quick_swatches(cx));
         let color_wheel = cx.new(|cx| {
             ColorWheel::new(
-                &fallback_hex,
-                &fallback_hex,
-                ColorWheelReset::Clear { has_value: false },
-                None,
-                ColorWheelLabels::standard(
+                ColorWheelTarget {
+                    hex: &fallback_hex,
+                    fallback_hex: &fallback_hex,
+                    reset: ColorWheelReset::Clear { has_value: false },
+                    pair_hex: None,
+                },
+                standard_color_wheel_labels(
                     t("library.categories.colour"),
                     t("ui.category.colour.none"),
                 ),
                 swatches,
+                irori_ui::components::color_wheel::wheel_image(),
                 move |pick, released, _, cx| {
                     let Some(category) = target_for_cb.borrow().clone() else {
                         return;
@@ -194,12 +199,14 @@ impl CategoriesLookPickers {
                 w.set_quick_swatches(swatches, cx);
                 w.rebind(
                     name.into(),
-                    &initial_hex,
-                    &fallback_hex,
-                    ColorWheelReset::Clear {
-                        has_value: current.is_some(),
+                    ColorWheelTarget {
+                        hex: &initial_hex,
+                        fallback_hex: &fallback_hex,
+                        reset: ColorWheelReset::Clear {
+                            has_value: current.is_some(),
+                        },
+                        pair_hex: None,
                     },
-                    None,
                     window,
                     cx,
                 );

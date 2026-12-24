@@ -22,7 +22,6 @@ use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    rems,
 };
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{LanguageStamp, t, t_args};
@@ -114,6 +113,7 @@ type PlatformSelectEntry = (Option<String>, SystemSelectState, Subscription);
 
 /// Right-hand detail canvas for the opt-in RomM self-hosted library source.
 pub(crate) struct RommDetailPanel {
+    pub(super) recent: Option<super::Session>,
     pub(super) url_input: Entity<InputState>,
     pub(super) token_input: Entity<InputState>,
     pub(super) platform_selects: HashMap<u64, PlatformSelectEntry>,
@@ -173,6 +173,7 @@ impl RommDetailPanel {
             ),
         ];
         Self {
+            recent: None,
             url_input,
             token_input,
             platform_selects: HashMap::new(),
@@ -310,6 +311,7 @@ impl RommDetailPanel {
             let view = view.clone();
             alert
                 .confirm()
+                .cancel_text(t("manage.login.cancel"))
                 .title(t("manage.romm.disconnect_confirm.title"))
                 .description(t("manage.romm.disconnect_confirm.description"))
                 .ok_text(t("manage.accounts.disconnect"))
@@ -550,7 +552,6 @@ impl Render for RommDetailPanel {
             .id("romm-detail-panel")
             .debug_selector(|| "romm-detail-panel".into())
             .w_full()
-            .max_w(rems(48.0))
             .gap_4()
             .pb_4()
             .child(hero);
@@ -572,8 +573,7 @@ impl Render for RommDetailPanel {
             .then(|| self.render_platforms_card(&status.platforms, window, cx));
 
         panel
-            .child(connection_card)
-            .child(folder_card)
+            .child(super::widgets::source_columns(connection_card, folder_card))
             .children(platforms_card)
             .into_any_element()
     }

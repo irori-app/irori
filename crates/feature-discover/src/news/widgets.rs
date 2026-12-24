@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
@@ -191,25 +191,49 @@ pub(super) fn clear_filters_card(
     )
 }
 
+pub(super) fn active_control(button: Button, active: bool, cx: &App) -> Button {
+    if !active {
+        return button;
+    }
+    let c = UiColors::of(cx);
+    button.custom(
+        ButtonCustomVariant::new(cx)
+            .color(c.primary.opacity(0.16))
+            .foreground(legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx))
+            .hover(c.primary.opacity(0.23))
+            .active(c.primary.opacity(0.30)),
+    )
+}
+
 pub(super) fn pill_btn(
     id: impl Into<ElementId>,
     icon: IconName,
     label: impl Into<SharedString>,
     primary: bool,
 ) -> Button {
+    let label = label.into();
     let b = Button::new(id)
+        .accessibility_label(label.clone())
         .small()
-        .rounded_full()
+        .min_h(rems(2.))
+        .rounded(px(999.))
+        .px_3()
         .icon(icon)
         .label(label);
-    if primary { b.primary() } else { b.outline() }
+    if primary {
+        b.primary().font_semibold()
+    } else {
+        b.secondary()
+    }
 }
 
 pub(super) fn icon_btn(id: impl Into<ElementId>, icon: IconName, tip: SharedString) -> Button {
     Button::new(id)
         .small()
-        .outline()
-        .rounded_full()
+        .min_w(rems(2.))
+        .min_h(rems(2.))
+        .rounded(px(999.))
+        .secondary()
         .icon(icon)
         .tooltip(tip.clone())
         .accessibility_label(tip)
@@ -220,7 +244,10 @@ pub(super) fn dropdown_btn(
     icon: IconName,
     label: impl Into<SharedString>,
 ) -> Button {
-    pill_btn(id, icon, label, false).dropdown_caret(true)
+    let label = label.into();
+    pill_btn(id, icon, label.clone(), false)
+        .dropdown_caret(true)
+        .tooltip(label)
 }
 
 pub(super) fn menu_item<V: 'static>(
@@ -244,13 +271,15 @@ pub(super) fn menu_item<V: 'static>(
 }
 
 pub(super) fn open_original_btn(id: &'static str, url: String, primary: bool) -> Button {
-    let tip = irori_ui::web_url_display(&url);
+    let tip = irori_ui::web_url_display(&url)
+        .map(|dest| join_meta(&[t("manage.news.open_original").as_ref(), &dest]));
     pill_btn(
         id,
         IconName::ExternalLink,
         t("manage.news.open_original"),
         primary,
     )
+    .debug_selector(move || id.into())
     .when_some(tip, Button::tooltip)
     .on_click(move |_, _, cx| cx.open_url(&url))
 }
@@ -337,7 +366,7 @@ pub(super) fn reader_hero_banner(
             .object_fit(ObjectFit::Cover);
         hero = hero.child(cover).child(scrim_overlay(
             180.,
-            scrim.opacity(0.23),
+            scrim.opacity(0.03),
             scrim.opacity(if dark { 0.95 } else { 0.88 }),
             1.0,
         ));
@@ -383,14 +412,17 @@ pub(super) fn reader_body_layout(
     if wide {
         return h_flex()
             .w_full()
+            .max_w(rems(80.))
+            .mx_auto()
+            .justify_center()
             .items_start()
             .gap_6()
             .p(pad)
-            .child(prose.flex_1().min_w_0())
+            .child(prose.flex_1().min_w_0().max_w(rems(50.)))
             .child(rail)
             .into_any_element();
     }
-    let prose_el = prose.w_full().into_any_element();
+    let prose_el = prose.w_full().max_w(rems(50.)).mx_auto().into_any_element();
     let (first, second) = if rail_first_narrow {
         (rail, prose_el)
     } else {

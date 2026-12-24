@@ -19,8 +19,10 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use irori_core::process::{self, CancellationToken};
-use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, BufReader, ReadBuf};
-use tokio::sync::mpsc;
+use tokio::io::{
+    AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, BufReader, ReadBuf,
+};
+use tokio::sync::{mpsc, watch};
 
 use super::ffmpeg::Ffmpeg;
 
@@ -75,6 +77,10 @@ pub struct TrailerRequest {
     /// Optional leading silence in milliseconds (used to pre-warm unmuted
     /// remote previews on Linux/macOS without restarting ffmpeg).
     pub prewarm_silence_ms: u32,
+    /// Optional interactive playback rate (`0.5..=2.0`) for article videos:
+    /// enables live pause/volume controls via stdin and stops at end of stream
+    /// instead of looping.
+    pub speed: Option<f32>,
 }
 
 /// One frame, BGRA, `width × height`, top row first.
@@ -102,8 +108,28 @@ pub struct Trailer {
     pub stop: TrailerStop,
 }
 
-/// Ends the trailer's ffmpeg when dropped.
-pub struct TrailerStop(CancellationToken);
+/// Ends the trailer's ffmpeg when dropped, and adjusts interactive playback
+/// state (pause and live volume) for article videos.
+pub struct TrailerStop(CancellationToken, watch::Sender<(bool, f32)>);
+
+impl TrailerStop {
+    /// Pause or resume decoding via stdout pipe backpressure.
+    pub fn pause(&self, paused: bool) {
+        self.1.send_modify(|state| state.0 = paused);
+    }
+
+    /// Update live playback volume (`0.0..=1.0`) through ffmpeg's interactive stdin.
+    pub fn volume(&self, level: f32) {
+        if level.is_finite() {
+            self.1.send_modify(|state| state.1 = level.clamp(0.0, 1.0));
+        }
+    }
+}
+
+struct Playback {
+    controls: watch::Receiver<(bool, f32)>,
+    stop: CancellationToken,
+}
 
 impl Drop for TrailerStop {
     fn drop(&mut self) {
@@ -178,13 +204,21 @@ pub(super) fn audio_filter(volume: f32, fade_in_ms: u32, prewarm_silence_ms: u32
     }
 }
 
-fn push_pacing_args(args: &mut Vec<OsString>, supports_readrate: bool) {
-    let flags: &[&str] = if supports_readrate {
-        &["-readrate", "1", "-readrate_initial_burst", "0.1"]
+fn push_pacing_args(args: &mut Vec<OsString>, supports_readrate: bool, speed: Option<f32>) {
+    if let Some(rate) = speed {
+        args.extend(["-readrate".into(), rate.to_string().into()]);
+        if supports_readrate {
+            args.extend(["-readrate_initial_burst".into(), "0.1".into()]);
+        }
+    } else if supports_readrate {
+        args.extend(
+            ["-readrate", "1", "-readrate_initial_burst", "0.1"]
+                .into_iter()
+                .map(OsString::from),
+        );
     } else {
-        &["-re"]
-    };
-    args.extend(flags.iter().map(OsString::from));
+        args.push("-re".into());
+    }
 }
 
 fn args_with(
@@ -197,11 +231,17 @@ fn args_with(
     source_size: Option<(u32, u32)>,
 ) -> Vec<OsString> {
     let is_network = protocols.contains("http");
-    let mut args: Vec<OsString> = ["-hide_banner", "-nostdin", "-loglevel", "error"]
-        .into_iter()
-        .map(OsString::from)
-        .collect();
-    push_pacing_args(&mut args, supports_readrate);
+    let interactive = request.speed.is_some();
+    let mut args: Vec<OsString> = [
+        "-hide_banner",
+        if interactive { "-stdin" } else { "-nostdin" },
+        "-loglevel",
+        "error",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    push_pacing_args(&mut args, supports_readrate, request.speed);
     args.extend(["-protocol_whitelist".into(), protocols.into()]);
     push_low_latency_args_mode(&mut args, is_network, tight_probe);
     if !request.start.is_zero() {
@@ -218,7 +258,7 @@ fn args_with(
     ]);
     let separate_audio = request.volume.and(audio).and(request.audio_url.as_deref());
     if let Some(audio_url) = separate_audio {
-        push_pacing_args(&mut args, supports_readrate);
+        push_pacing_args(&mut args, supports_readrate, request.speed);
         args.extend(["-protocol_whitelist".into(), protocols.into()]);
         push_low_latency_args_mode(&mut args, is_network, tight_probe);
         if !request.start.is_zero() {
@@ -229,13 +269,17 @@ fn args_with(
         }
         args.extend(["-i".into(), audio_url.into()]);
     }
+    let time_scale = request
+        .speed
+        .filter(|s| (*s - 1.0).abs() > f32::EPSILON)
+        .map_or_else(String::new, |s| format!("setpts=(PTS-STARTPTS)/{s},"));
     // Skip scale/pad on native resolution match; otherwise drop extra frames
     // (e.g. 60 fps -> 30 fps) before scaling.
     let video = if source_size == Some((width, height)) {
-        format!("fps={FPS}")
+        format!("{time_scale}fps={FPS}")
     } else {
         format!(
-            "fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease:flags=fast_bilinear,\
+            "{time_scale}fps={FPS},scale={width}:{height}:force_original_aspect_ratio=decrease:flags=fast_bilinear,\
              pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
         )
     };
@@ -248,11 +292,16 @@ fn args_with(
     );
     if let (Some(volume), Some(device)) = (request.volume, audio) {
         let is_pcm = device.starts_with(r"\\.\pipe\");
-        let af = audio_filter(
-            if is_pcm { 1.0 } else { volume },
+        let mut af = audio_filter(
+            if is_pcm && !interactive { 1.0 } else { volume },
             request.fade_in_ms,
             request.prewarm_silence_ms,
         );
+        if let Some(rate) = request.speed
+            && (rate - 1.0).abs() > f32::EPSILON
+        {
+            af.push_str(&format!(",atempo={rate}"));
+        }
         let audio_map = if separate_audio.is_some() {
             "1:a:0"
         } else {
@@ -281,6 +330,11 @@ fn args_with(
 /// Start playing `request` with `ffmpeg`. Must run inside the backend's
 /// runtime.
 pub(crate) fn play(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest) -> Result<Trailer> {
+    if let Some(rate) = request.speed
+        && !(0.5..=2.0).contains(&rate)
+    {
+        bail!("invalid playback rate");
+    }
     if !request.url.starts_with("https://")
         || request
             .audio_url
@@ -295,10 +349,15 @@ pub(crate) fn play(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest) -> Result<Trail
 fn start(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest, protocols: &'static str) -> Trailer {
     let (tx, rx) = mpsc::channel(QUEUE);
     let stop = CancellationToken::new();
-    irori_core::task::spawn(run(ffmpeg, request, protocols, tx, stop.clone()));
+    let (controls_tx, controls_rx) = watch::channel((false, request.volume.unwrap_or_default()));
+    let state = Playback {
+        controls: controls_rx,
+        stop: stop.clone(),
+    };
+    irori_core::task::spawn(run(ffmpeg, request, protocols, tx, state));
     Trailer {
         events: rx,
-        stop: TrailerStop(stop),
+        stop: TrailerStop(stop, controls_tx),
     }
 }
 
@@ -317,12 +376,12 @@ async fn run(
     mut request: TrailerRequest,
     protocols: &'static str,
     tx: mpsc::Sender<TrailerEvent>,
-    stop: CancellationToken,
+    mut state: Playback,
 ) {
     let size = frame_size(request.width);
     let mut saved_volume: Option<f32> = None;
     loop {
-        let end = match run_once(&ffmpeg, &request, size, protocols, &tx, &stop).await {
+        let end = match run_once(&ffmpeg, &request, size, protocols, &tx, &mut state).await {
             Ok(end) => end,
             Err(e) => RunEnd::Ended {
                 frames: 0,
@@ -349,7 +408,8 @@ async fn run(
                 let _ = tx.send(TrailerEvent::Failed(error)).await;
                 return;
             }
-            // Played through: from the start again.
+            // Interactive article videos stop at the end; trailers loop.
+            RunEnd::Ended { .. } if request.speed.is_some() => return,
             RunEnd::Ended { .. } => {
                 saved_volume = None;
                 request.start = Duration::ZERO;
@@ -364,12 +424,13 @@ async fn run_once(
     (width, height): (u32, u32),
     protocols: &str,
     tx: &mpsc::Sender<TrailerEvent>,
-    stop: &CancellationToken,
+    state: &mut Playback,
 ) -> Result<RunEnd> {
+    let interactive = request.speed.is_some();
     #[cfg(windows)]
     let _pipe_sink = request.volume.and_then(|v| {
-        let gain = super::win_audio::GainControl::new(v);
-        super::win_audio::spawn_pipe_sink(gain, stop.clone()).ok()
+        let gain = super::win_audio::GainControl::new(if interactive { 1.0 } else { v });
+        super::win_audio::spawn_pipe_sink(gain, state.stop.clone()).ok()
     });
     #[cfg(windows)]
     let audio = _pipe_sink.as_ref().map(|p| p.path.as_str());
@@ -386,7 +447,7 @@ async fn run_once(
                 request.start,
                 want_audio,
             ) => p,
-            _ = stop.cancelled() => return Ok(RunEnd::Stopped),
+            _ = state.stop.cancelled() => return Ok(RunEnd::Stopped),
         }
     } else {
         None
@@ -416,12 +477,14 @@ async fn run_once(
     let (mut child, stdout_pipe) =
         match irori_platform::pipe::large_stdout_pipe(irori_platform::pipe::VIDEO_PIPE_BYTES) {
             Ok((reader, writer)) => {
-                let child = process::spawn_piped_with_stdout(&ffmpeg.command(args), Some(writer))?;
+                let child =
+                    process::spawn_with_pipes(&ffmpeg.command(args), interactive, Some(writer))?;
                 (child, PipeStdout::Large(tokio::fs::File::from_std(reader)))
             }
             Err(err) => {
                 tracing::debug!("large Windows stdout pipe unavailable, using default: {err}");
-                let mut child = process::spawn_piped(&ffmpeg.command(args))?;
+                let mut child =
+                    process::spawn_with_pipes(&ffmpeg.command(args), interactive, None)?;
                 let Some(stdout) = child.stdout.take() else {
                     bail!("ffmpeg gave no output");
                 };
@@ -430,13 +493,14 @@ async fn run_once(
         };
     #[cfg(not(windows))]
     let (mut child, stdout_pipe) = {
-        let mut child = process::spawn_piped(&ffmpeg.command(args))?;
+        let mut child = process::spawn_with_pipes(&ffmpeg.command(args), interactive, None)?;
         let Some(stdout) = child.stdout.take() else {
             bail!("ffmpeg gave no output");
         };
         process::tune_pipe_size(&stdout, irori_platform::pipe::VIDEO_PIPE_BYTES as i32);
         (child, PipeStdout::Child(stdout))
     };
+    let mut volume = request.volume.unwrap_or_default();
     let mut stdout = BufReader::with_capacity(STDOUT_BUF_BYTES, stdout_pipe);
     // The last thing ffmpeg complained about, for the page to say.
     let stderr = child.stderr.take().map(|err| {
@@ -455,6 +519,31 @@ async fn run_once(
     let mut frames = 0u64;
     let mut recycled: Option<Vec<u8>> = None;
     loop {
+        // Stop consuming stdout while paused. The bounded pipe backpressures
+        // FFmpeg without closing the stream or discarding a partial frame.
+        loop {
+            let (paused, level) = *state.controls.borrow_and_update();
+            if level != volume
+                && let Some(input) = child.stdin.as_mut()
+            {
+                volume = level;
+                let command = format!("cvolume -1 volume {level:.3}\n");
+                if input.write_all(command.as_bytes()).await.is_err() {
+                    child.stdin = None;
+                }
+            }
+            if !paused {
+                break;
+            }
+            tokio::select! {
+                _ = state.stop.cancelled() => return Ok(RunEnd::Stopped),
+                changed = state.controls.changed() => {
+                    if changed.is_err() {
+                        return Ok(RunEnd::Stopped);
+                    }
+                }
+            }
+        }
         let mut bgra = recycled.take().unwrap_or_else(|| vec![0u8; frame_len]);
         tokio::select! {
             read = stdout.read_exact(&mut bgra) => {
@@ -462,13 +551,16 @@ async fn run_once(
                     break;
                 }
             }
-            _ = stop.cancelled() => {
+            _ = state.stop.cancelled() => {
                 let _ = child.start_kill();
                 let _ = child.wait().await;
                 return Ok(RunEnd::Stopped);
             }
         }
-        let position = request.start + Duration::from_secs_f64(frames as f64 / f64::from(FPS));
+        let position = request.start
+            + Duration::from_secs_f64(
+                frames as f64 * f64::from(request.speed.unwrap_or(1.0)) / f64::from(FPS),
+            );
         frames += 1;
         let frame = Frame {
             width,

@@ -10,6 +10,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, IntoElement, Render, Share
 pub(crate) use irori_ui::components::color_wheel::wcag_contrast_ratio;
 use irori_ui::components::{
     ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset, ColorWheelSwatch,
+    ColorWheelTarget,
 };
 use irori_ui::i18n::t;
 
@@ -36,7 +37,7 @@ fn wheel_labels(title: SharedString) -> ColorWheelLabels {
         quick_swatches: t("settings.hud.color.quick_swatches"),
         reset: t("settings.hud.color.reset_slot"),
         hex_input: t("settings.hud.color.hex_input"),
-        low_contrast_key: "settings.hud.color.low_contrast_short",
+        low_contrast_template: t("settings.hud.color.low_contrast_short"),
     }
 }
 
@@ -65,12 +66,15 @@ impl HudColorWheel {
             .collect();
         let wheel = cx.new(|cx| {
             ColorWheel::new(
-                initial_hex,
-                fallback,
-                ColorWheelReset::DefaultHex(fallback.to_owned()),
-                pair_hex,
+                ColorWheelTarget {
+                    hex: initial_hex,
+                    fallback_hex: fallback,
+                    reset: ColorWheelReset::DefaultHex(fallback.to_owned()),
+                    pair_hex,
+                },
                 wheel_labels(slot_label),
                 swatches,
+                irori_ui::components::color_wheel::wheel_image(),
                 move |pick, released, window, cx| {
                     if let ColorWheelPick::Hex(hex) = pick {
                         on_pick(slot_for_cb.get(), hex, released, window, cx);
@@ -120,10 +124,12 @@ impl HudColorWheel {
         self.wheel.update(cx, |w, cx| {
             w.rebind(
                 slot_label,
-                hex,
-                fallback,
-                ColorWheelReset::DefaultHex(fallback.to_owned()),
-                pair_hex,
+                ColorWheelTarget {
+                    hex,
+                    fallback_hex: fallback,
+                    reset: ColorWheelReset::DefaultHex(fallback.to_owned()),
+                    pair_hex,
+                },
                 window,
                 cx,
             );

@@ -7,8 +7,7 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -16,7 +15,6 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 use irori_core::{GameId, Runner};
-use irori_ui::components::Pill;
 use irori_ui::hooks::{CacheableTabHandle, DealsTabHandle, ModCollectionRef, ModStoreTabHandle};
 use irori_ui::i18n::t;
 use irori_ui::models;
@@ -626,50 +624,10 @@ impl Render for StoresView {
 
         let mut actions: Vec<AnyElement> = Vec::new();
         if self.tab == StoresTab::Stores {
-            let state = self.accounts.read(cx).header_state();
-            if let Some(summary) = state.summary {
-                actions.push(
-                    div()
-                        .debug_selector(|| "accounts-summary".into())
-                        .child(Pill::neutral(summary))
-                        .into_any_element(),
-                );
-            }
-            if !state.connected_runners.is_empty() {
-                let runners = state.connected_runners;
-                actions.push(
-                    Button::new("accounts-sync-all")
-                        .debug_selector(|| "accounts-sync-all".into())
-                        .small()
-                        .outline()
-                        .rounded_full()
-                        .icon(IconName::RefreshCw)
-                        .label(t("manage.accounts.sync_all"))
-                        .loading(state.syncing_all)
-                        .disabled(!state.online || state.syncing_all)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.accounts.update(cx, |a, cx| a.refresh_all(window, cx));
-                        }))
-                        .into_any_element(),
-                );
-                actions.push(
-                    Button::new("accounts-disconnect-all")
-                        .debug_selector(|| "accounts-disconnect-all".into())
-                        .small()
-                        .ghost()
-                        .rounded_full()
-                        .icon(IconName::Unlink)
-                        .label(t("manage.accounts.disconnect_all"))
-                        .loading(state.disconnecting_all)
-                        .disabled(state.disconnecting_all)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let runners = runners.clone();
-                            this.accounts
-                                .update(cx, |a, cx| a.confirm_disconnect_all(runners, window, cx));
-                        }))
-                        .into_any_element(),
-                );
-            }
+            actions = self
+                .accounts
+                .read(cx)
+                .header_actions(self.accounts.downgrade());
         } else if self.tab == StoresTab::Deals
             && let Some(deals) = &self.deals
         {
@@ -713,6 +671,7 @@ impl Render for StoresView {
         let trailing_actions = (!actions.is_empty()).then(|| {
             h_flex()
                 .debug_selector(|| "stores-header-actions".into())
+                .max_w_full()
                 .flex_wrap()
                 .items_center()
                 .gap_2()

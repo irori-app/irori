@@ -16,11 +16,13 @@ irori-ui.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 futures.workspace = true
+tokio.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tracing.workspace = true
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+image.workspace = true
 tempfile = "3"
 irori-runtime.workspace = true
 irori-steam-api.workspace = true

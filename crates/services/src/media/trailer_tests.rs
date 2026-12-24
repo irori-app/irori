@@ -204,6 +204,25 @@ fn plays_loops_and_stops() {
     };
     let (w, h) = frame_size(320);
     let positions = rt.block_on(async {
+        let interactive_req = TrailerRequest {
+            speed: Some(1.0),
+            ..req.clone()
+        };
+        let mut once = start(ffmpeg.clone(), interactive_req, "file");
+        let first = once.events.recv().await.unwrap();
+        assert!(matches!(first, TrailerEvent::Frame(_)));
+        once.stop.pause(true);
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        once.stop.volume(0.2);
+        once.stop.pause(false);
+        tokio::time::timeout(Duration::from_secs(4), async {
+            while let Some(e) = once.events.recv().await {
+                assert!(matches!(e, TrailerEvent::Frame(_)));
+            }
+        })
+        .await
+        .unwrap();
+
         let mut trailer = start(ffmpeg, req, "file");
         let mut positions = Vec::new();
         while positions.len() < 30 {

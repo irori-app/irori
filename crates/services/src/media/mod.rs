@@ -18,10 +18,10 @@ use anyhow::{Context as _, Result};
 use irori_core::process::CancellationToken;
 
 use crate::Backend;
+pub use irori_media_hls::ytdlp::{ResolvedStream, YtDlpError};
 pub use music_pcm::{AudioControl, MusicEvent, MusicStream};
 pub use preview::{LocalMedia, LocalMediaEvent, LocalMediaRequest, LocalMediaStop, MediaProbe};
 pub use trailer::{Frame, Trailer, TrailerEvent, TrailerRequest, TrailerStop};
-pub use ytdlp::{ResolvedStream, YtDlpError};
 
 /// What this computer's ffmpeg allows, for the game page.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -112,17 +112,6 @@ impl Backend {
     /// Return (or extract and cache) a JPEG poster frame for a local video file.
     pub async fn video_poster(&self, path: std::path::PathBuf) -> Result<std::path::PathBuf> {
         posters::poster(&path).await
-    }
-
-    /// Resolve direct HTTPS video (and optional DASH audio) stream URLs for a
-    /// YouTube video via `yt-dlp`.
-    pub async fn resolve_youtube_stream(&self, video_id: &str) -> Result<ResolvedStream> {
-        ytdlp::resolve_youtube_stream(video_id).await
-    }
-
-    /// Clear any cached resolved YouTube stream URLs for `video_id`.
-    pub fn invalidate_youtube_stream(&self, video_id: &str) {
-        ytdlp::invalidate_cache(video_id);
     }
 
     /// Download and verify the official `yt-dlp` binary into Irori's tools folder.

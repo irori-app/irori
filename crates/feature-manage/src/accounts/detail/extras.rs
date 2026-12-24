@@ -15,11 +15,11 @@ fn settings_card(
     card(cx)
         .id(id)
         .debug_selector(move || id.into())
-        .h_full()
+        .w_full()
         .p_4()
         .gap_3()
         .child(card_header(card_title(title, None, cx), None))
-        .child(inner_box(cx).child(divided_stack(rows, cx)))
+        .child(inner_box(cx).flex_none().child(divided_stack(rows, cx)))
         .into_any_element()
 }
 

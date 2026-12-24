@@ -21,6 +21,7 @@ mod proxy;
 mod stream;
 #[cfg(test)]
 mod tests;
+pub mod ytdlp;
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};

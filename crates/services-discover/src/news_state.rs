@@ -5,7 +5,9 @@
 //! `last_visited_at`. Writes are serialized through an in-process mutex and
 //! persisted atomically via [`json_store`].
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use irori_core::{Paths, json_store};
@@ -41,13 +43,29 @@ fn state_file() -> PathBuf {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NewsState {
+    pub scope: crate::NewsScope,
+    pub press: Arc<PressPreferences>,
     /// Watermark timestamp; posts at or before this time are read unless listed
     /// in `unread_override_gids`.
     pub last_visited_at: u64,
     /// Post GIDs newer than `last_visited_at` that the user already opened.
     pub read_gids: Vec<String>,
+    /// Keep filtered batches separate so even a large batch never evicts
+    /// individually read posts from other games. Shared with the UI filter cache.
+    pub batch_read_gids: Arc<BTreeSet<String>>,
     /// Post GIDs explicitly marked unread by the user.
     pub unread_override_gids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PressPreferences {
+    pub latest: bool,
+    pub read: Vec<String>,
+    pub hidden: Vec<String>,
+    pub muted_games: BTreeSet<String>,
+    pub muted_sources: BTreeSet<String>,
+    pub interests: std::collections::BTreeMap<String, i32>,
 }
 
 impl NewsState {
@@ -58,6 +76,7 @@ impl NewsState {
         }
         self.last_visited_at > 0
             && date > self.last_visited_at
+            && !self.batch_read_gids.contains(gid)
             && !self.read_gids.iter().any(|g| g == gid)
     }
 
@@ -66,13 +85,13 @@ impl NewsState {
         if gid.is_empty() {
             return false;
         }
-        let mut changed = false;
+        let mut changed = Arc::make_mut(&mut self.batch_read_gids).remove(gid);
         let before = self.unread_override_gids.len();
         self.unread_override_gids.retain(|g| g != gid);
         if self.unread_override_gids.len() != before {
             changed = true;
         }
-        if !self.read_gids.iter().any(|g| g == gid) {
+        if !self.batch_read_gids.contains(gid) && !self.read_gids.iter().any(|g| g == gid) {
             self.read_gids.push(gid.to_owned());
             if self.read_gids.len() > MAX_READ_GIDS {
                 let excess = self.read_gids.len() - MAX_READ_GIDS;
@@ -88,7 +107,7 @@ impl NewsState {
         if gid.is_empty() {
             return false;
         }
-        let mut changed = false;
+        let mut changed = Arc::make_mut(&mut self.batch_read_gids).remove(gid);
         let before = self.read_gids.len();
         self.read_gids.retain(|g| g != gid);
         if self.read_gids.len() != before {
@@ -105,10 +124,32 @@ impl NewsState {
         changed
     }
 
+    /// Mark matching posts without advancing the global watermark. Undo only needs
+    /// explicit overrides for old posts, even for batches over MAX_UNREAD_OVERRIDES.
+    pub fn set_matching_read(&mut self, posts: &[(String, u64)], read: bool) {
+        for (gid, date) in posts {
+            if gid.is_empty() {
+                continue;
+            }
+            let recent = self.last_visited_at != 0 && *date > self.last_visited_at;
+            if read {
+                self.unread_override_gids.retain(|g| g != gid);
+                if recent && !self.read_gids.contains(gid) {
+                    Arc::make_mut(&mut self.batch_read_gids).insert(gid.clone());
+                }
+            } else if recent {
+                Arc::make_mut(&mut self.batch_read_gids).remove(gid);
+            } else {
+                self.mark_update_unread(gid);
+            }
+        }
+    }
+
     /// Advance the watermark to `now` and clear per-post read/unread sets.
     pub fn mark_all_updates_read(&mut self, now: u64) {
         self.last_visited_at = now.max(self.last_visited_at);
         self.read_gids.clear();
+        self.batch_read_gids = Arc::default();
         self.unread_override_gids.clear();
     }
 
@@ -134,6 +175,14 @@ fn write_state_unlocked(state: &NewsState) {
 }
 
 impl Svc<'_> {
+    pub fn save_news_preferences(&self, scope: crate::NewsScope, press: Arc<PressPreferences>) {
+        let _guard = STATE_LOCK.lock();
+        let mut state = read_state_unlocked();
+        state.scope = scope;
+        state.press = press;
+        write_state_unlocked(&state);
+    }
+
     /// Read the persisted `Stores -> News` state from disk.
     pub fn news_state(&self) -> NewsState {
         let _guard = STATE_LOCK.lock();
@@ -171,6 +220,14 @@ impl Svc<'_> {
         state
     }
 
+    /// Persist an entire filtered selection in one serialized write.
+    pub fn set_matching_updates_read(&self, posts: &[(String, u64)], read: bool) {
+        let _guard = STATE_LOCK.lock();
+        let mut state = read_state_unlocked();
+        state.set_matching_read(posts, read);
+        write_state_unlocked(&state);
+    }
+
     /// Mark all current updates read by advancing the watermark and clearing sets.
     pub fn mark_all_updates_read(&self) -> NewsState {
         let _guard = STATE_LOCK.lock();
@@ -199,6 +256,41 @@ impl Svc<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_matching_posts_preserves_hidden_and_later_reads() {
+        let mut state = NewsState {
+            last_visited_at: 10,
+            ..NewsState::default()
+        };
+        state.mark_update_unread("old");
+        state.mark_update_read("other-game");
+        let mut batch: Vec<_> = (0..MAX_READ_GIDS + 1)
+            .map(|i| (i.to_string(), 12))
+            .collect();
+        batch.push(("old".into(), 2));
+        state.set_matching_read(&batch, true);
+        assert!(
+            batch
+                .iter()
+                .all(|(id, date)| !state.is_update_unread(*date, id))
+        );
+        assert!(state.is_update_unread(11, "hidden"));
+        assert!(!state.is_update_unread(11, "other-game"));
+        let json = serde_json::to_string(&state).unwrap();
+        let mut state: NewsState = serde_json::from_str(&json).unwrap();
+        assert!(!state.is_update_unread(12, "0"));
+        state.mark_update_read("later");
+        state.set_matching_read(&batch, false);
+        assert!(
+            batch
+                .iter()
+                .all(|(id, date)| state.is_update_unread(*date, id))
+        );
+        assert!(!state.is_update_unread(12, "later"));
+        assert!(!state.is_update_unread(11, "other-game"));
+        assert!(state.batch_read_gids.is_empty());
+    }
 
     #[test]
     fn migrates_legacy_last_visited_json() {

@@ -40,11 +40,14 @@ const RECENT_FALLBACK_CAP: usize = 15;
 const GAMESDB_MISS_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 
 /// Library slice shown in `Stores -> News -> My games`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NewsScope {
     /// Installed games plus explicitly followed backlog games (minus muted).
     #[default]
     Installed,
+    /// All visible games in the library (minus DLC, emulation, and muted).
+    All,
     /// Favourited games (minus muted).
     Favorites,
     /// Any manual category or dynamic collection from [`CategoryIndex`].
@@ -199,11 +202,13 @@ fn scope_games(
     hidden_locked: bool,
 ) -> Vec<Arc<GameInfo>> {
     let visible = |g: &&Arc<GameInfo>| {
-        g.runner() != Runner::Emulation
-            && !(hidden_locked && entry_in_set(library, &user.hidden, g))
-            && !entry_in_set(library, &user.news_muted, g)
+        !(g.is_dlc
+            || g.runner() == Runner::Emulation
+            || entry_in_set(library, &user.news_muted, g)
+            || hidden_locked && entry_in_set(library, &user.hidden, g))
     };
     let mut picked: Vec<Arc<GameInfo>> = match scope {
+        NewsScope::All => library.games.iter().filter(visible).cloned().collect(),
         NewsScope::Installed => library
             .games
             .iter()
@@ -486,6 +491,17 @@ impl Svc<'_> {
         categories: &CategoryIndex,
         force: bool,
     ) -> Result<NewsFeedSnapshot> {
+        self.refresh_news_batches(scope, categories, force, None)
+            .await
+    }
+
+    pub async fn refresh_news_batches(
+        &self,
+        scope: &NewsScope,
+        categories: &CategoryIndex,
+        force: bool,
+        progress: Option<tokio::sync::watch::Sender<Option<NewsFeedSnapshot>>>,
+    ) -> Result<NewsFeedSnapshot> {
         let lib = self.library();
         let user = self.userdata.snapshot();
         let games = scope_games(&lib, &user, categories, scope, self.hidden_locked());
@@ -530,45 +546,87 @@ impl Svc<'_> {
                 .filter(|&app_id| {
                     force || !read_cached_app(app_id).is_some_and(|c| is_fresh(&c, now))
                 })
-                .take(MAX_REFRESH_APPS)
+                .take(if progress.is_some() && *scope == NewsScope::All {
+                    usize::MAX
+                } else {
+                    MAX_REFRESH_APPS
+                })
                 .collect();
 
             if !stale_apps.is_empty() {
                 let client = self.steam_client()?;
                 let limited = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let mut stream = stream::iter(stale_apps.into_iter().enumerate())
-                    .map(|(idx, app_id)| {
-                        let client = client.clone();
-                        let limited = limited.clone();
-                        async move {
-                            if idx > 0 {
-                                tokio::time::sleep(
-                                    REQUEST_SPACING * u32::try_from(idx.min(4)).unwrap_or(1),
-                                )
-                                .await;
-                            }
-                            if limited.load(std::sync::atomic::Ordering::Relaxed) {
-                                return;
-                            }
-                            match client.app_news(app_id, FEED_ITEMS_PER_APP, 0).await {
-                                Ok(items) => write_cached_app(app_id, &items, now),
-                                Err(e)
-                                    if e.downcast_ref::<SteamError>()
-                                        == Some(&SteamError::RateLimited) =>
-                                {
-                                    limited.store(true, std::sync::atomic::Ordering::Relaxed);
+                let publish = || {
+                    let Some(tx) = &progress else { return true };
+                    let entries = assemble_entries(&targets);
+                    entries.is_empty()
+                        || tx
+                            .send(Some(NewsFeedSnapshot {
+                                entries,
+                                total_games,
+                                resolved_apps,
+                                last_visited_at: self.news_last_visited(),
+                                offline,
+                                rate_limited: false,
+                            }))
+                            .is_ok()
+                };
+                let mut completed = 0;
+                let mut batches = stale_apps.chunks(MAX_REFRESH_APPS).peekable();
+                while let Some(batch) = batches.next() {
+                    if progress.as_ref().is_some_and(|p| p.is_closed()) {
+                        break;
+                    }
+                    let mut stream = stream::iter(batch.iter().copied().enumerate())
+                        .map(|(idx, app_id)| {
+                            let client = client.clone();
+                            let limited = limited.clone();
+                            async move {
+                                if idx > 0 {
+                                    tokio::time::sleep(
+                                        REQUEST_SPACING * u32::try_from(idx.min(4)).unwrap_or(1),
+                                    )
+                                    .await;
                                 }
-                                Err(e) => {
-                                    tracing::warn!(
-                                        "fetching Steam news for app {app_id} failed: {e:#}"
-                                    );
+                                if limited.load(std::sync::atomic::Ordering::Relaxed) {
+                                    return;
+                                }
+                                match client.app_news(app_id, FEED_ITEMS_PER_APP, 0).await {
+                                    Ok(items) => write_cached_app(app_id, &items, now),
+                                    Err(e)
+                                        if e.downcast_ref::<SteamError>()
+                                            == Some(&SteamError::RateLimited) =>
+                                    {
+                                        limited.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    }
+                                    Err(e) => {
+                                        tracing::warn!(
+                                            "fetching Steam news for app {app_id} failed: {e:#}"
+                                        );
+                                    }
                                 }
                             }
+                        })
+                        .buffer_unordered(REFRESH_CONCURRENCY);
+                    // Publish the first wave without resetting Steam request spacing.
+                    while stream.next().await.is_some() {
+                        completed += 1;
+                        if completed == REFRESH_CONCURRENCY
+                            && batch.len() > completed
+                            && !limited.load(std::sync::atomic::Ordering::Relaxed)
+                            && !publish()
+                        {
+                            break;
                         }
-                    })
-                    .buffer_unordered(REFRESH_CONCURRENCY);
-                while stream.next().await.is_some() {}
-                rate_limited = limited.load(std::sync::atomic::Ordering::Relaxed);
+                    }
+                    rate_limited = limited.load(std::sync::atomic::Ordering::Relaxed);
+                    if rate_limited || self.working_offline() {
+                        break;
+                    }
+                    if batches.peek().is_some() && !publish() {
+                        break;
+                    }
+                }
                 self.bus.emit(Event::NewsChanged);
             }
         }
@@ -618,114 +676,4 @@ pub fn matches_news_kind(kind: NewsKind, filter: Option<NewsKind>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_core::{GameInfo, Paths, Runner};
-    use irori_depot::test_server::{Resp, TestServer};
-    use serde_json::json;
-
-    fn sample_game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameInfo> {
-        Arc::new(GameInfo {
-            runner: Some(runner),
-            app_name: app.into(),
-            title: title.into(),
-            is_installed: installed,
-            ..GameInfo::default()
-        })
-    }
-
-    #[test]
-    fn scope_filters_installed_favorites_collections_and_muted() {
-        let g1 = sample_game(Runner::Steam, "1086940", "Baldur's Gate 3", true);
-        let g2 = sample_game(Runner::Steam, "1245620", "Elden Ring", false);
-        let g3 = sample_game(Runner::Steam, "1145350", "Hades II", true);
-
-        let lib = LibrarySnapshot::new(
-            1,
-            irori_services::copies::Grouped {
-                entries: vec![g1.clone(), g2.clone(), g3.clone()],
-                others: Vec::new(),
-                groups: Vec::new(),
-            },
-            HashMap::new(),
-        );
-        let mut user = UserData::default();
-        user.favourites.insert(g2.id().key());
-        user.news_muted.insert(g3.id().key());
-        user.categories
-            .entry("RPGs".into())
-            .or_default()
-            .extend([g1.id().key(), g2.id().key()]);
-
-        let cats = CategoryIndex::default();
-
-        let installed = scope_games(&lib, &user, &cats, &NewsScope::Installed, false);
-        assert_eq!(installed.len(), 1);
-        assert_eq!(installed[0].id(), g1.id());
-
-        let favs = scope_games(&lib, &user, &cats, &NewsScope::Favorites, false);
-        assert_eq!(favs.len(), 1);
-        assert_eq!(favs[0].id(), g2.id());
-
-        let col = scope_games(
-            &lib,
-            &user,
-            &cats,
-            &NewsScope::Collection(CategoryRef::Manual("RPGs".into())),
-            false,
-        );
-        assert_eq!(col.len(), 2);
-
-        // Hidden lock hides hidden games from every scope.
-        user.hidden.insert(g1.id().key());
-        let locked = scope_games(&lib, &user, &cats, &NewsScope::Installed, true);
-        assert!(locked.is_empty());
-    }
-
-    #[tokio::test]
-    async fn caches_and_preserves_posts_on_rate_limit() {
-        let tmp = tempfile::tempdir().unwrap();
-        Paths::init(Paths::under(tmp.path()));
-
-        let server = TestServer::start(|req| {
-            if req.path.contains("appid=1086940") {
-                Resp::json(json!({
-                    "appnews": {
-                        "appid": 1086940,
-                        "newsitems": [{
-                            "gid": "9001",
-                            "title": "Hotfix #36 Now Live!",
-                            "url": "https://store.steampowered.com/news/app/1086940",
-                            "is_external_url": false,
-                            "author": "Larian",
-                            "contents": "Fixed crash",
-                            "feedlabel": "Community Announcements",
-                            "date": 1730000000,
-                            "feedname": "steam_community_announcements",
-                            "appid": 1086940,
-                            "tags": ["patchnotes"]
-                        }]
-                    }
-                }))
-            } else {
-                Resp::status(429)
-            }
-        });
-
-        let api = irori_steam_api::Client::with_endpoints(irori_steam_api::Endpoints {
-            api: server.base(),
-            store: server.base(),
-            login: server.base(),
-            assets: server.base(),
-        })
-        .unwrap();
-
-        let items = api.app_news(1086940, 10, 0).await.unwrap();
-        write_cached_app(1086940, &items, now_unix());
-
-        let cached = read_cached_app(1086940).unwrap();
-        assert_eq!(cached.items.len(), 1);
-        assert_eq!(cached.items[0].gid, "9001");
-        assert!(is_fresh(&cached, now_unix()));
-    }
-}
+mod tests;

@@ -312,7 +312,7 @@ impl AccountsView {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let runner = Runner::Steam;
-        let found = card_data.user.is_some();
+        let found = card_data.local_library_available();
         let refreshing =
             self.refreshing.contains(&(runner, STORE_WIDE.to_string())) || self.syncing_all;
         let steam_store = crate::steam_library::steam_store(cx);
@@ -338,7 +338,7 @@ impl AccountsView {
         let effective_default = explicit_default.or(first_signed_in);
 
         let steam_accounts_body: AnyElement = if !card_data.accounts.is_empty() {
-            let mut rows: Vec<AnyElement> = card_data
+            let rows: Vec<AnyElement> = card_data
                 .accounts
                 .iter()
                 .map(|account| {
@@ -347,23 +347,6 @@ impl AccountsView {
                     self.render_account(runner, account, several, is_default, auto_switch, cx)
                 })
                 .collect();
-            let total: usize = card_data.accounts.iter().map(|a| a.games).sum();
-            let summary = match total {
-                1 => t("manage.accounts.optional_games_one"),
-                n => t_args(
-                    "manage.accounts.optional_games_other",
-                    &[("count", &n.to_string())],
-                ),
-            };
-            rows.push(
-                div()
-                    .px_3p5()
-                    .py_2()
-                    .text_xs()
-                    .text_color(c.muted)
-                    .child(summary)
-                    .into_any_element(),
-            );
             divided_stack(rows, cx)
         } else {
             h_flex()
@@ -400,7 +383,7 @@ impl AccountsView {
         let add_steam_account_btn = (!card_data.disabled && card_data.can_add).then(|| {
             CapsuleBtn {
                 debug_id: Some("add-account".into()),
-                size: Size::XSmall,
+                size: Size::Small,
                 icon: Some(IconName::Plus),
                 disabled: !self.online,
                 on_click: Some(Box::new(|_, window, cx| {
@@ -413,12 +396,11 @@ impl AccountsView {
 
         let steam_accounts_card = card(cx)
             .id("steam-accounts-card")
-            .h_full()
             .p_4()
             .gap_3()
             .child(card_header(
                 card_title(
-                    t("manage.accounts.steam_account_title"),
+                    t("manage.accounts.section.accounts"),
                     Some((
                         "steam-account-tip".into(),
                         t("manage.accounts.steam_account_tip"),
@@ -427,20 +409,19 @@ impl AccountsView {
                 ),
                 add_steam_account_btn,
             ))
-            .child(inner_box(cx).child(steam_accounts_body));
+            .child(inner_box(cx).flex_none().child(steam_accounts_body));
 
         let steam_dir_for_open = steam_dir.clone();
         let steam_folder_card = card(cx)
             .id("store-install-folder-steam")
             .debug_selector(|| "store-install-folder-steam".into())
-            .h_full()
             .p_4()
             .gap_3()
             .child(card_header(
                 card_title(t("manage.accounts.folder.steam_title"), None, cx),
                 Some(
                     CapsuleBtn {
-                        size: Size::XSmall,
+                        size: Size::Small,
                         icon: Some(IconName::FolderOpen),
                         on_click: Some(Box::new(move |_, _, cx| {
                             cx.reveal_path(&steam_dir_for_open)
@@ -479,23 +460,24 @@ impl AccountsView {
             ))
             .child(self.render_steam_launch_controls(app, window, cx));
 
-        let local_count_label = found.then(|| match card_data.installed {
-            1 => t("manage.accounts.installed_one"),
-            n => t_args(
-                "manage.accounts.installed_other",
-                &[("count", &n.to_string())],
-            ),
-        });
-        let local_subtitle = if found {
-            t_args(
-                "manage.accounts.local_hint",
-                &[("store", runner.store_name())],
-            )
-        } else {
-            t_args(
+        let hint = t_args(
+            "manage.accounts.local_hint",
+            &[("store", runner.store_name())],
+        );
+        let local_message = if !card_data.steam_local && card_data.installed == 0 {
+            Some(t("manage.accounts.steam_available_hint"))
+        } else if !found && card_data.installed == 0 {
+            Some(t_args(
                 "manage.accounts.local_missing",
                 &[("store", runner.store_name())],
-            )
+            ))
+        } else if card_data.installed == 0 {
+            Some(t_args(
+                "manage.accounts.local_empty",
+                &[("store", runner.store_name())],
+            ))
+        } else {
+            None
         };
         let hidden_chip = card_data.steam_hidden.clone().map(|full_text| {
             let chip_label = card_data
@@ -514,7 +496,7 @@ impl AccountsView {
             format!("rescan-tip-{}", runner.id()).into(),
             t("manage.accounts.rescan_tooltip"),
             CapsuleBtn {
-                size: Size::XSmall,
+                size: Size::Small,
                 icon: Some(IconName::RefreshCw),
                 loading: refreshing,
                 disabled: refreshing,
@@ -526,24 +508,26 @@ impl AccountsView {
             .into_any_element(),
         );
 
-        let local_row = steam_info_box(
-            icon_halo(
-                IconName::HardDrive,
-                if found { c.info } else { c.muted },
-                rems(1.85),
+        let local_row = local_message.map(|message| {
+            steam_info_box(
+                icon_halo(
+                    IconName::HardDrive,
+                    if found { c.info } else { c.muted },
+                    rems(1.85),
+                    cx,
+                )
+                .into_any_element(),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(c.muted)
+                    .child(message)
+                    .into_any_element(),
+                None,
                 cx,
             )
-            .into_any_element(),
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(c.muted)
-                .child(local_subtitle)
-                .into_any_element(),
-            hidden_chip,
-            cx,
-        );
+        });
 
         let reading = self.steam_ops.read(cx).reading;
         let client_row = card_data
@@ -560,7 +544,6 @@ impl AccountsView {
         let collections_card = card(cx)
             .id("steam-collections-card")
             .debug_selector(|| "steam-collections-card".into())
-            .h_full()
             .p_4()
             .gap_3()
             .child(card_header(
@@ -628,27 +611,22 @@ impl AccountsView {
             ));
 
         let local_card = card(cx)
-            .h_full()
             .p_4()
             .gap_3()
             .child(card_header(
                 h_flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(card_title(
                         t("manage.accounts.local_source_title"),
-                        None,
+                        Some(("steam-installed-info".into(), hint)),
                         cx,
                     ))
-                    .when_some(local_count_label, |row, count| {
-                        row.child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(c.info)
-                                .child(count),
-                        )
+                    .when(card_data.installed > 0, |row| {
+                        row.child(Pill::neutral(card_data.installed.to_string().into()))
                     })
+                    .children(hidden_chip)
                     .into_any_element(),
                 Some(rescan_btn),
             ))
@@ -662,32 +640,33 @@ impl AccountsView {
                     .child(Icon::new(IconName::Clock).xsmall())
                     .child(div().min_w_0().child(text))
             }))
-            .child(local_row)
+            .children(self.installed_shelf(window, cx))
+            .children(local_row)
             .children(client_row);
 
-        let cell = |min_rem: f32, el: AnyElement| div().flex_1().min_w(rems(min_rem)).child(el);
-        v_flex()
+        h_flex()
             .w_full()
+            .flex_wrap()
+            .items_start()
             .gap_4()
             .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_stretch()
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(20.))
                     .gap_4()
-                    .child(cell(20., steam_accounts_card.into_any_element()))
-                    .child(cell(20., local_card.into_any_element()))
-                    .child(cell(20., steam_folder_card.into_any_element())),
+                    .child(steam_accounts_card)
+                    .child(local_card)
+                    .child(collections_card),
             )
             .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_stretch()
+                v_flex()
+                    .w(rems(25.))
+                    .max_w_full()
+                    .flex_shrink_0()
                     .gap_4()
-                    .child(cell(20., collections_card.into_any_element()))
-                    .when_some(bottle_card, |row, bc| row.child(cell(22., bc)))
-                    .child(cell(22., self.render_aurelia_card(app, cx))),
+                    .child(steam_folder_card)
+                    .children(bottle_card)
+                    .child(self.render_aurelia_card(app, cx)),
             )
             .into_any_element()
     }

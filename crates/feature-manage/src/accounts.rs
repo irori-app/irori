@@ -17,7 +17,7 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::Runner;
-use irori_ui::components::{CapsuleBtn, PillTone, StoreLogo, status_banner};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone, StoreLogo, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;
@@ -33,6 +33,7 @@ mod detail;
 pub(crate) mod epic_tools;
 mod importers;
 mod model;
+mod preview;
 mod romm_detail;
 #[cfg(test)]
 pub(crate) use detail::aurelia::aurelia_ops;
@@ -45,12 +46,15 @@ mod widgets;
 mod xbox_rows;
 
 pub use detail::aurelia_login::open_aurelia_login_dialog;
+pub(crate) use detail::hero::activity_layers;
 use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
-    AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card, classify_romm,
+    AccountSection, SourceSelection, StoreCard, classify_card, classify_romm,
     connect_steam_one_click, connected_summary_text, sort_connected_by_priority, store_cards,
     store_icon,
 };
+pub(crate) use preview::Session;
+pub(crate) use widgets::{SourceHeroSpec, render_source_hero, source_columns};
 
 /// Master-Detail Stores & Accounts hub view.
 pub struct AccountsView {
@@ -58,6 +62,11 @@ pub struct AccountsView {
     launchers: Option<Entity<crate::launchers::LaunchersSection>>,
     cards: Vec<StoreCard>,
     selected: Option<SourceSelection>,
+    preview: preview::Preview,
+    shelf_offset: usize,
+    show_library: bool,
+    shelf_width: std::rc::Rc<std::cell::Cell<gpui_kit::Pixels>>,
+    aurelia_open: bool,
     importers: HashMap<ExternalLauncher, ImporterProbe>,
     scummvm_configs: Vec<irori_extras::scummvm_import::ScummvmConfigLocation>,
     launcher_paths: irori_core::LauncherPaths,
@@ -145,7 +154,10 @@ impl AccountsView {
         });
         let mut subscriptions = vec![
             cx.observe(&m.accounts, |this, _, cx| this.rebuild(cx)),
-            cx.observe(&m.library, |this, _, cx| this.rebuild(cx)),
+            cx.observe(&m.library, |this, _, cx| {
+                this.rebuild(cx);
+                this.sync_preview(cx);
+            }),
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
                 this.sync_steam_client_args(window, cx);
                 this.sync_xbox_market(window, cx);
@@ -191,6 +203,11 @@ impl AccountsView {
             launchers,
             cards: Vec::new(),
             selected: None,
+            preview: Default::default(),
+            shelf_offset: 0,
+            show_library: false,
+            shelf_width: Default::default(),
+            aurelia_open: false,
             importers: HashMap::new(),
             scummvm_configs: Vec::new(),
             launcher_paths: m.settings.read(cx).app.launcher_paths.clone(),
@@ -246,20 +263,66 @@ impl AccountsView {
         self.select_source(SourceSelection::XboxApp, cx);
     }
 
-    pub(crate) fn header_state(&self) -> AccountsHeaderState {
-        let connected_runners = self
+    /// Keep the embedded and standalone Stores toolbars in sync.
+    pub(crate) fn header_actions(&self, owner: gpui_kit::WeakEntity<Self>) -> Vec<AnyElement> {
+        let mut actions = Vec::new();
+        if let Some(summary) = connected_summary_text(&self.cards) {
+            actions.push(
+                div()
+                    .debug_selector(|| "accounts-summary".into())
+                    .child(Pill::neutral(summary))
+                    .into_any_element(),
+            );
+        }
+        let runners: Vec<_> = self
             .cards
             .iter()
-            .filter(|c| classify_card(c) == AccountSection::Connected)
-            .map(|c| c.runner)
+            .filter(|card| classify_card(card) == AccountSection::Connected)
+            .map(|card| card.runner)
             .collect();
-        AccountsHeaderState {
-            summary: connected_summary_text(&self.cards),
-            connected_runners,
-            online: self.online,
-            syncing_all: self.syncing_all,
-            disconnecting_all: self.disconnecting_all,
+        if runners.is_empty() {
+            return actions;
         }
+        let sync_owner = owner.clone();
+        let busy = self.syncing_all || self.disconnecting_all;
+        actions.push(
+            CapsuleBtn {
+                debug_id: Some("accounts-sync-all".into()),
+                icon: Some(IconName::RefreshCw),
+                loading: self.syncing_all,
+                disabled: !self.online || busy,
+                tooltip: (!self.online).then(|| t("manage.accounts.offline")),
+                on_click: Some(Box::new(move |_, window, cx| {
+                    if let Some(view) = sync_owner.upgrade() {
+                        view.update(cx, |this, cx| this.refresh_all(window, cx));
+                    }
+                })),
+                ..CapsuleBtn::primary("accounts-sync-all", t("manage.accounts.sync_all"))
+            }
+            .into_any_element(),
+        );
+        actions.push(
+            CapsuleBtn {
+                debug_id: Some("accounts-disconnect-all".into()),
+                icon: Some(IconName::Unlink),
+                loading: self.disconnecting_all,
+                disabled: busy,
+                tooltip: Some(t("manage.accounts.disconnect_all_confirm.description")),
+                on_click: Some(Box::new(move |_, window, cx| {
+                    if let Some(view) = owner.upgrade() {
+                        view.update(cx, |this, cx| {
+                            this.confirm_disconnect_all(runners.clone(), window, cx)
+                        });
+                    }
+                })),
+                ..CapsuleBtn::ghost(
+                    "accounts-disconnect-all",
+                    t("manage.accounts.disconnect_all"),
+                )
+            }
+            .into_any_element(),
+        );
+        actions
     }
 }
 
@@ -300,7 +363,6 @@ impl Render for AccountsView {
             }
         }
         sort_connected_by_priority(&mut connected_cards, &store_priority);
-        let connected_runners: Vec<Runner> = connected_cards.iter().map(|c| c.runner).collect();
         let can_reorder_connected = connected_cards.len() > 1;
 
         let mut detected_importers = Vec::new();
@@ -496,59 +558,7 @@ impl Render for AccountsView {
         }
 
         // Standalone mode (used by direct AccountsView UI tests).
-        let summary_text = connected_summary_text(&snapshot);
-        let has_connected = !connected_cards.is_empty();
-        let mut actions: Vec<AnyElement> = Vec::new();
-        if let Some(summary) = summary_text {
-            actions.push(
-                div()
-                    .debug_selector(|| "accounts-summary".into())
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .bg(c.muted_bg.opacity(0.55))
-                    .border_1()
-                    .border_color(c.hairline)
-                    .text_xs()
-                    .font_medium()
-                    .text_color(c.muted)
-                    .child(summary)
-                    .into_any_element(),
-            );
-        }
-        if has_connected {
-            let runners_to_disconnect = connected_runners.clone();
-            actions.push(
-                CapsuleBtn {
-                    debug_id: Some("accounts-sync-all".into()),
-                    icon: Some(IconName::RefreshCw),
-                    loading: self.syncing_all,
-                    disabled: !self.online || self.syncing_all,
-                    on_click: Some(Box::new(
-                        cx.listener(|this, _, window, cx| this.refresh_all(window, cx)),
-                    )),
-                    ..CapsuleBtn::outline("accounts-sync-all", t("manage.accounts.sync_all"))
-                }
-                .into_any_element(),
-            );
-            actions.push(
-                CapsuleBtn {
-                    debug_id: Some("accounts-disconnect-all".into()),
-                    icon: Some(IconName::Unlink),
-                    loading: self.disconnecting_all,
-                    disabled: self.disconnecting_all,
-                    on_click: Some(Box::new(cx.listener(move |this, _, window, cx| {
-                        this.confirm_disconnect_all(runners_to_disconnect.clone(), window, cx)
-                    }))),
-                    ..CapsuleBtn::ghost(
-                        "accounts-disconnect-all",
-                        t("manage.accounts.disconnect_all"),
-                    )
-                }
-                .into_any_element(),
-            );
-        }
-
+        let actions = self.header_actions(cx.entity().downgrade());
         v_flex()
             .id("accounts-page")
             .size_full()
