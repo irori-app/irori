@@ -40,6 +40,15 @@ impl FrameGenPanel {
         let c = UiColors::of(cx);
         let logo = method_logo(method, rems(2.5)).unwrap_or_else(|| div().into_any_element());
         let ready = self.method_ready(method).unwrap_or(true);
+        let version_pill = self
+            .graphics()
+            .and_then(|g| match method {
+                Method::LsfgVk => g.lsfg.as_ref()?.version.as_deref(),
+                Method::Mako => g.mako_version.as_deref(),
+                Method::Afmf => g.afmf_version.as_deref(),
+                Method::Off | Method::SmoothMotion => None,
+            })
+            .map(|v| Pill::neutral(format!("v{v}").into()));
         let summary_pill = Self::active_summary(method, lsfg, afmf, smooth_queue).map(|text| {
             if ready {
                 Pill::tonal(text, PillTone::Primary)
@@ -137,6 +146,7 @@ impl FrameGenPanel {
                                                     .font_semibold()
                                                     .child(method_display_name(method)),
                                             )
+                                            .children(version_pill)
                                             .children(summary_pill),
                                     )
                                     .child(legend),

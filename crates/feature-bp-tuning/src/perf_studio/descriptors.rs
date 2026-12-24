@@ -11,12 +11,13 @@ use irori_ui::perf::perf_domain::{
     PercentRowSpec as DomainPercentSpec, STR_CHOICE_SPECS, StrChoiceSpec as DomainStrChoiceSpec,
 };
 
-use super::PerfRow;
 use super::actions::PerfSnapshot;
 use super::rows::{
     afmf_mode_label, afmf_search_label, fg_input_label, fg_output_label, gamescope_window_label,
-    low_latency_label, mako_scaler_label, proxy_dll_label, upscaler_label,
+    low_latency_label, lsfg_hdr_label, lsfg_model_label, mako_scaler_label, proxy_dll_label,
+    upscaler_label,
 };
+use super::{LSFG_COLOR_SPACES, LSFG_MODELS, PerfRow};
 use crate::picker::{PerfChoiceRow, PerfSliderRow};
 
 /// Pure `GameSettings` boolean toggle row backed by `perf_domain::BOOL_ROW_SPECS`.
@@ -165,11 +166,20 @@ pub(crate) fn find_percent_slider(slider: PerfSliderRow) -> Option<&'static Perc
     PERCENT_ROWS.iter().find(|spec| spec.slider == slider)
 }
 
-/// String-slice discrete choice backed by `perf_domain::STR_CHOICE_SPECS`.
+enum StrChoiceSource {
+    Domain(&'static DomainStrChoiceSpec),
+    Local {
+        label_key: &'static str,
+        get: fn(&PerfSnapshot) -> &str,
+    },
+}
+
+/// String-slice discrete choice backed by `perf_domain::STR_CHOICE_SPECS` or
+/// a local `LsfgSettings` accessor.
 pub(crate) struct StrChoiceSpec {
     pub(crate) row: PerfRow,
     pub(crate) choice: PerfChoiceRow,
-    domain: &'static DomainStrChoiceSpec,
+    source: StrChoiceSource,
     pub(crate) options: &'static [&'static str],
     pub(crate) sync_opti: bool,
     pub(crate) set: fn(&mut GameSettings, &'static str),
@@ -178,11 +188,17 @@ pub(crate) struct StrChoiceSpec {
 
 impl StrChoiceSpec {
     pub(crate) fn label(&self) -> SharedString {
-        t(self.domain.label_key)
+        match self.source {
+            StrChoiceSource::Domain(d) => t(d.label_key),
+            StrChoiceSource::Local { label_key, .. } => t(label_key),
+        }
     }
 
     pub(crate) fn get<'a>(&self, snap: &'a PerfSnapshot) -> &'a str {
-        snap.str_choice_value(self.domain.id)
+        match self.source {
+            StrChoiceSource::Domain(d) => snap.str_choice_value(d.id),
+            StrChoiceSource::Local { get, .. } => get(snap),
+        }
     }
 }
 
@@ -196,7 +212,7 @@ const fn str_choice(
     StrChoiceSpec {
         row,
         choice,
-        domain,
+        source: StrChoiceSource::Domain(domain),
         options: domain.options,
         sync_opti: domain.sync_opti,
         set: domain.set,
@@ -204,7 +220,58 @@ const fn str_choice(
     }
 }
 
+type StrChoiceGet = fn(&PerfSnapshot) -> &str;
+type StrChoiceSet = fn(&mut GameSettings, &'static str);
+
+const fn local_str_choice(
+    row: PerfRow,
+    choice: PerfChoiceRow,
+    label_key: &'static str,
+    options: &'static [&'static str],
+    get_set: (StrChoiceGet, StrChoiceSet),
+    format: fn(&str) -> SharedString,
+) -> StrChoiceSpec {
+    StrChoiceSpec {
+        row,
+        choice,
+        source: StrChoiceSource::Local {
+            label_key,
+            get: get_set.0,
+        },
+        options,
+        sync_opti: false,
+        set: get_set.1,
+        format,
+    }
+}
+
 pub(crate) const STR_CHOICES: &[StrChoiceSpec] = &[
+    local_str_choice(
+        PerfRow::LsfgModel,
+        PerfChoiceRow::LsfgModel,
+        "bigpicture.perf.lsfg_model",
+        &LSFG_MODELS,
+        (
+            |s| s.lsfg.normalized_lsfg_model(),
+            |g, v| g.lsfg.lsfg_model = v.into(),
+        ),
+        lsfg_model_label,
+    ),
+    local_str_choice(
+        PerfRow::LsfgHdr,
+        PerfChoiceRow::LsfgHdr,
+        "bigpicture.perf.lsfg_color",
+        &LSFG_COLOR_SPACES,
+        (
+            |s| s.lsfg.normalized_color_space(),
+            |g, v| {
+                g.lsfg.color_space = v.into();
+                g.lsfg.transfer_function =
+                    irori_core::LsfgSettings::default_transfer_for_color_space(v).into();
+            },
+        ),
+        lsfg_hdr_label,
+    ),
     str_choice(
         PerfRow::MakoScalingMethod,
         PerfChoiceRow::MakoScalingMethod,

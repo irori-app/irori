@@ -145,6 +145,16 @@ impl PerfStudioState {
     }
 }
 
+pub(crate) const LSFG_MODELS: [&str; 3] =
+    ["", irori_core::LSFG_MODEL_4_0, irori_core::LSFG_MODEL_3_1];
+
+pub(crate) const LSFG_COLOR_SPACES: [&str; 4] = [
+    "",
+    irori_core::LSFG_COLOR_SPACE_SCRGB,
+    irori_core::LSFG_COLOR_SPACE_HDR10,
+    irori_core::LSFG_COLOR_SPACE_DCIP3,
+];
+
 /// Build the visible rows for `PerfTab::FrameGen` given current settings and
 /// detected tool installation status.
 pub(crate) fn frame_gen_rows(
@@ -157,14 +167,18 @@ pub(crate) fn frame_gen_rows(
     match method {
         FrameGenMethod::Off | FrameGenMethod::SmoothMotion => {}
         FrameGenMethod::LsfgVk => {
-            if !status.lsfg_vk_installed {
+            if !status.lsfg_vk_installed || status.lsfg_vk_update_available.is_some() {
                 rows.push(PerfRow::FgInstall(FrameGenInstallKind::LsfgVk));
             }
             rows.extend([
+                PerfRow::LsfgModel,
                 PerfRow::LsfgMultiplier,
                 PerfRow::LsfgFlowScale,
-                PerfRow::LsfgPerfMode,
+                PerfRow::LsfgHdr,
             ]);
+            if lsfg.normalized_lsfg_model() != irori_core::LSFG_MODEL_4_0 {
+                rows.push(PerfRow::LsfgPerfMode);
+            }
         }
         FrameGenMethod::Mako => {
             rows.push(PerfRow::MakoAdaptive);
@@ -180,7 +194,7 @@ pub(crate) fn frame_gen_rows(
             rows.push(PerfRow::MakoUltraPerf);
         }
         FrameGenMethod::Afmf => {
-            if !status.afmf_installed {
+            if !status.afmf_installed || status.afmf_update_available.is_some() {
                 rows.push(PerfRow::FgInstall(FrameGenInstallKind::Afmf));
             }
             rows.extend([

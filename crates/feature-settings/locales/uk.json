@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Ігри з інших комп’ютерів",
   "settings.sync.game_settings": "Налаштування ігор",
   "settings.sync.game_settings_help": "Синхронізує параметри запуску, прив’язки каталогу та параметри виконання. Локальні шляхи, скрипти, збірки Wine і вибір GPU залишаються на цьому комп’ютері.",
-  "settings.sync.conflict.game_setting": "{game} (налаштування гри): збережено зміну з {device} о {time}"
+  "settings.sync.conflict.game_setting": "{game} (налаштування гри): збережено зміну з {device} о {time}",
+  "settings.framegen.lsfg.card.color": "HDR і колір",
+  "settings.framegen.lsfg.color_space": "Колірний простір",
+  "settings.framegen.lsfg.color_space_help": "Узгодьте з виводом HDR гри. Використовуйте scRGB для HDR-ігор або HDR10 для вмісту Rec. 2020.",
+  "settings.framegen.lsfg.model": "Модель",
+  "settings.framegen.lsfg.model_auto": "Авто",
+  "settings.framegen.lsfg.model_help": "Авто надає перевагу LSFG 4.0 і за потреби повертається до 3.1.",
+  "settings.framegen.lsfg.transfer_function": "Функція передачі",
+  "settings.framegen.lsfg.transfer_function_help": "Крива яскравості для обраного колірного простору. Лінійна є стандартом для HDR-ігор scRGB.",
+  "settings.framegen.lsfg.transfer_linear": "Лінійна",
+  "settings.framegen.lsfg.transfer_nonlinear": "Нелінійна",
+  "settings.framegen.status.tool_update_available": "Доступна версія {name} {version}",
+  "settings.framegen.update_tool": "Оновити {name}"
 }

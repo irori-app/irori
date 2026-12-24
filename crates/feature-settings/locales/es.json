@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Juegos de otros equipos",
   "settings.sync.game_settings": "Ajustes por juego",
   "settings.sync.game_settings_help": "Sincroniza opciones de lanzamiento, vínculos de catálogo y ajustes de ejecución. Rutas locales, scripts, versiones de Wine y selección de GPU permanecen en este equipo.",
-  "settings.sync.conflict.game_setting": "{game} (ajustes del juego): se conservó el cambio hecho en {device} a las {time}"
+  "settings.sync.conflict.game_setting": "{game} (ajustes del juego): se conservó el cambio hecho en {device} a las {time}",
+  "settings.framegen.lsfg.card.color": "HDR y color",
+  "settings.framegen.lsfg.color_space": "Espacio de color",
+  "settings.framegen.lsfg.color_space_help": "Coincide con la salida HDR del juego. Usa scRGB para juegos HDR o HDR10 para contenido Rec. 2020.",
+  "settings.framegen.lsfg.model": "Modelo",
+  "settings.framegen.lsfg.model_auto": "Automático",
+  "settings.framegen.lsfg.model_help": "Automático prefiere LSFG 4.0 y recurre a 3.1 cuando es necesario.",
+  "settings.framegen.lsfg.transfer_function": "Función de transferencia",
+  "settings.framegen.lsfg.transfer_function_help": "Curva de brillo para el espacio de color seleccionado. Lineal es el estándar para juegos HDR en scRGB.",
+  "settings.framegen.lsfg.transfer_linear": "Lineal",
+  "settings.framegen.lsfg.transfer_nonlinear": "No lineal",
+  "settings.framegen.status.tool_update_available": "{name} {version} está disponible",
+  "settings.framegen.update_tool": "Actualizar {name}"
 }

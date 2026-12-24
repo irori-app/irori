@@ -24,7 +24,10 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::{AfmfSettings, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings};
-use irori_runtime::frame_gen_install::{FrameGenTool, install_frame_gen_layer};
+use irori_runtime::frame_gen_install::{
+    FrameGenTool, check_frame_gen_update, install_frame_gen_layer, is_newer_frame_gen_version,
+    load_tool_update_state,
+};
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
 use irori_ui::components::{SectionCard, SettingRow, divided_stack};
@@ -53,6 +56,9 @@ pub struct FrameGenPanel {
     id: GameId,
     optiscaler_fg_display: Option<AppOptLabel>,
     graphics: Option<Arc<HostGraphics>>,
+    pub(super) lsfg_update_available: Option<String>,
+    pub(super) mako_update_available: Option<String>,
+    pub(super) afmf_update_available: Option<String>,
     probed: bool,
     pub(super) installing: Option<FrameGenTool>,
     pub(super) advanced_open: bool,
@@ -76,6 +82,9 @@ impl FrameGenPanel {
             id,
             optiscaler_fg_display: None,
             graphics: None,
+            lsfg_update_available: None,
+            mako_update_available: None,
+            afmf_update_available: None,
             probed: false,
             installing: None,
             advanced_open: false,
@@ -156,15 +165,86 @@ impl FrameGenPanel {
     fn probe_graphics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let app = b.settings.app();
-        let job = b.spawn_blocking(move || HostGraphics::probe(&app));
+        let online = b.is_online();
+        let job = b.spawn_blocking(move || {
+            let g = HostGraphics::probe(&app);
+            let lsfg_p = load_tool_update_state(FrameGenTool::LsfgVk).available_update;
+            let mako_p = load_tool_update_state(FrameGenTool::Mako).available_update;
+            let afmf_p = load_tool_update_state(FrameGenTool::Afmf).available_update;
+            (g, lsfg_p, mako_p, afmf_p)
+        });
         let task = irori_ui::run(cx, async move { Ok(job.await?) });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(g) = task.await else { return };
+            let Ok((g, lsfg_p, mako_p, afmf_p)) = task.await else {
+                return;
+            };
+            let lsfg_managed = g.lsfg.as_ref().is_some_and(|l| l.current && l.managed);
+            let mako_managed = g.mako.is_some() && g.mako_managed;
+            let afmf_managed = g.afmf && g.afmf_managed;
+
+            let lsfg_avail = g
+                .lsfg
+                .as_ref()
+                .filter(|l| l.current && l.managed)
+                .and_then(|l| {
+                    lsfg_p.filter(|ver| is_newer_frame_gen_version(l.version.as_deref(), ver))
+                });
+            let mako_avail = mako_managed
+                .then_some(mako_p)
+                .flatten()
+                .filter(|ver| is_newer_frame_gen_version(g.mako_version.as_deref(), ver));
+            let afmf_avail = afmf_managed
+                .then_some(afmf_p)
+                .flatten()
+                .filter(|ver| is_newer_frame_gen_version(g.afmf_version.as_deref(), ver));
+
             this.update_in(cx, |this, _, cx| {
                 this.graphics = Some(Arc::new(g));
+                this.lsfg_update_available = lsfg_avail;
+                this.mako_update_available = mako_avail;
+                this.afmf_update_available = afmf_avail;
                 cx.notify();
             })
             .ok();
+
+            if !online {
+                return;
+            }
+            let managed_tools: Vec<FrameGenTool> = [
+                (lsfg_managed, FrameGenTool::LsfgVk),
+                (mako_managed, FrameGenTool::Mako),
+                (afmf_managed, FrameGenTool::Afmf),
+            ]
+            .into_iter()
+            .filter_map(|(ok, tool)| ok.then_some(tool))
+            .collect();
+            for tool in managed_tools {
+                let check_task = cx
+                    .update(|_, cx| {
+                        irori_ui::run(cx, async move {
+                            check_frame_gen_update(
+                                tool,
+                                irori_core::github_releases::CheckKind::Automatic,
+                            )
+                            .await
+                        })
+                    })
+                    .ok();
+                if let Some(check_task) = check_task
+                    && let Ok(update) = check_task.await
+                {
+                    let ver = update.map(|u| u.latest);
+                    this.update_in(cx, |this, _, cx| {
+                        match tool {
+                            FrameGenTool::LsfgVk => this.lsfg_update_available = ver,
+                            FrameGenTool::Mako => this.mako_update_available = ver,
+                            FrameGenTool::Afmf => this.afmf_update_available = ver,
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            }
         })
         .detach();
     }
@@ -467,7 +547,7 @@ impl Render for FrameGenPanel {
         }
         let method = self.current_method_app(cx);
         let game = backend(cx).settings.game(&self.id);
-        let max_w = if matches!(method, Method::Mako | Method::Afmf) {
+        let max_w = if matches!(method, Method::LsfgVk | Method::Mako | Method::Afmf) {
             rems(72.)
         } else {
             rems(52.)

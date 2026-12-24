@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Jocuri de pe alte computere",
   "settings.sync.game_settings": "Setări per joc",
   "settings.sync.game_settings_help": "Sincronizează opțiunile de lansare, potrivirile de catalog și ajustările de rulare. Căile locale, scripturile, versiunile Wine și selecția GPU rămân pe acest calculator.",
-  "settings.sync.conflict.game_setting": "{game} (setări joc): s-a păstrat modificarea făcută pe {device} la {time}"
+  "settings.sync.conflict.game_setting": "{game} (setări joc): s-a păstrat modificarea făcută pe {device} la {time}",
+  "settings.framegen.lsfg.card.color": "HDR și culoare",
+  "settings.framegen.lsfg.color_space": "Spațiu de culoare",
+  "settings.framegen.lsfg.color_space_help": "Potrivește ieșirea HDR a jocului. Folosește scRGB pentru jocuri HDR sau HDR10 pentru conținut Rec. 2020.",
+  "settings.framegen.lsfg.model": "Model",
+  "settings.framegen.lsfg.model_auto": "Automat",
+  "settings.framegen.lsfg.model_help": "Automat preferă LSFG 4.0 și revine la 3.1 când este necesar.",
+  "settings.framegen.lsfg.transfer_function": "Funcție de transfer",
+  "settings.framegen.lsfg.transfer_function_help": "Curba de luminozitate pentru spațiul de culoare ales. Liniar este standard pentru jocuri HDR scRGB.",
+  "settings.framegen.lsfg.transfer_linear": "Liniar",
+  "settings.framegen.lsfg.transfer_nonlinear": "Neliniar",
+  "settings.framegen.status.tool_update_available": "{name} {version} este disponibil",
+  "settings.framegen.update_tool": "Actualizează {name}"
 }

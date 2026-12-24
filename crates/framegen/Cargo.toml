@@ -1,0 +1,26 @@
+[package]
+name = "irori-framegen"
+description = "Linux Vulkan implicit frame generation layer installer and update checker (lsfg-vk, MAKO Renderer, afmf-linux)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-depot.workspace = true
+anyhow.workspace = true
+dirs.workspace = true
+lazy-regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+xz2.workspace = true
+
+[lints]
+workspace = true

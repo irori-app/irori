@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Diğer bilgisayarlardaki oyunlar",
   "settings.sync.game_settings": "Oyun ayarları",
   "settings.sync.game_settings_help": "Başlatma seçeneklerini, katalog eşleşmelerini ve çalışma zamanı ayarlarını eşitler. Yerel yollar, betikler, Wine sürümleri ve GPU seçimleri bu bilgisayarda kalır.",
-  "settings.sync.conflict.game_setting": "{game} (oyun ayarları): {device} üzerinde {time} saatinde yapılan değişiklik korundu"
+  "settings.sync.conflict.game_setting": "{game} (oyun ayarları): {device} üzerinde {time} saatinde yapılan değişiklik korundu",
+  "settings.framegen.lsfg.card.color": "HDR ve renk",
+  "settings.framegen.lsfg.color_space": "Renk uzayı",
+  "settings.framegen.lsfg.color_space_help": "Oyunun HDR çıkışıyla eşleştirin. HDR oyunlar için scRGB veya Rec. 2020 içerik için HDR10 kullanın.",
+  "settings.framegen.lsfg.model": "Model",
+  "settings.framegen.lsfg.model_auto": "Otomatik",
+  "settings.framegen.lsfg.model_help": "Otomatik, LSFG 4.0'ı tercih eder ve gerektiğinde 3.1'e döner.",
+  "settings.framegen.lsfg.transfer_function": "Aktarım işlevi",
+  "settings.framegen.lsfg.transfer_function_help": "Seçilen renk uzayı için parlaklık eğrisi. scRGB HDR oyunlar için Doğrusal standarttır.",
+  "settings.framegen.lsfg.transfer_linear": "Doğrusal",
+  "settings.framegen.lsfg.transfer_nonlinear": "Doğrusal olmayan",
+  "settings.framegen.status.tool_update_available": "{name} {version} kullanılabilir",
+  "settings.framegen.update_tool": "{name} güncelle"
 }

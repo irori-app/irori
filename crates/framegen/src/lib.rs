@@ -1,10 +1,31 @@
 //! One-click user-scope installer for Linux Frame Generation Vulkan implicit
-//! layers (`afmf-linux`, `lsfg-vk` v2, and `MAKO Renderer`) from their official
-//! GitHub Releases.
+//! layers (`afmf-linux`, `lsfg-vk` v2+, and `MAKO Renderer`) from their official
+//! release channels.
 //!
 //! Installs into `~/.local/{bin,lib,lib32,share}/` and registers Vulkan implicit
 //! layer manifests in `${XDG_DATA_HOME:-~/.local/share}/vulkan/implicit_layer.d/`
 //! with no root privileges required.
+
+#![forbid(unsafe_code)]
+
+mod lsfg;
+mod updates;
+
+pub use lsfg::{
+    LSFG_AUTO_UPDATE_INTERVAL_SECS, LSFG_BUILDS_BASE_URL, LSFG_NOTES_URL, LsfgUpdateInfo,
+    LsfgUpdateState, check_lsfg_update, current_data_home, current_home, fetch_latest_lsfg_release,
+    fetch_latest_lsfg_release_from, is_lsfg_auto_update_due, is_managed_lsfg_installed,
+    is_managed_lsfg_manifest, is_newer_lsfg_version, load_lsfg_update_state, managed_lsfg_lib_dir,
+    normalize_lsfg_version, parse_lsfg_builds_index, read_managed_lsfg_version,
+    record_lsfg_installed, resolve_data_home, save_lsfg_update_state, write_managed_lsfg_version,
+};
+pub use updates::{
+    AFMF_NOTES_URL, MAKO_NOTES_URL, check_frame_gen_update, is_managed_tool_installed,
+    is_newer_frame_gen_version, load_tool_update_state, managed_tool_meta_dir,
+    normalize_frame_gen_version, read_managed_tool_version, record_tool_installed,
+    save_tool_update_state, should_auto_check_tool, tool_component_id, tool_notes_url,
+    write_managed_tool_version,
+};
 
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
@@ -14,18 +35,67 @@ use irori_core::archive_guard;
 use irori_core::github_releases::{self, CheckKind, GuardedFetch};
 use serde::Deserialize;
 
-use crate::env::HostEnv;
-
-const AFMF_RELEASE_URL: &str =
+pub(crate) const AFMF_RELEASE_URL: &str =
     "https://api.github.com/repos/serialexperimentslainnnn/afmf-linux/releases/latest";
-const LSFG_RELEASES_URL: &str =
-    "https://api.github.com/repos/PancakeTAS/lsfg-vk/releases?per_page=10";
-const MAKO_RELEASES_URL: &str =
+pub(crate) const MAKO_RELEASES_URL: &str =
     "https://api.github.com/repos/eugeniosegala/MAKO/releases?per_page=15";
 
-const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: usize = 128 * 1024 * 1024;
-const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+
+/// Frame generation Vulkan implicit layers installable in one click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameGenInstallKind {
+    LsfgVk,
+    Afmf,
+}
+
+impl FrameGenInstallKind {
+    pub fn into_tool(self) -> FrameGenTool {
+        match self {
+            FrameGenInstallKind::LsfgVk => FrameGenTool::LsfgVk,
+            FrameGenInstallKind::Afmf => FrameGenTool::Afmf,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FrameGenInstallKind::LsfgVk => "LSFG-VK",
+            FrameGenInstallKind::Afmf => "AFMF",
+        }
+    }
+}
+
+/// Snapshot of host frame-generation tool availability.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FrameGenToolStatus {
+    pub lsfg_vk_installed: bool,
+    pub lsfg_vk_version: Option<String>,
+    pub lsfg_vk_update_available: Option<String>,
+    pub lsfg_dll_found: bool,
+    pub mako_installed: bool,
+    pub mako_version: Option<String>,
+    pub mako_update_available: Option<String>,
+    pub afmf_installed: bool,
+    pub afmf_version: Option<String>,
+    pub afmf_update_available: Option<String>,
+    pub has_amd_gpu: bool,
+    pub has_nvidia_gpu: bool,
+}
+
+/// Filter an available update string to only strictly newer versions when the
+/// tool is installed and managed by Irori.
+pub fn filter_managed_update(
+    installed_and_managed: bool,
+    current_version: Option<&str>,
+    available: Option<String>,
+) -> Option<String> {
+    installed_and_managed
+        .then_some(available)
+        .flatten()
+        .filter(|latest| is_newer_frame_gen_version(current_version, latest))
+}
 
 /// A Linux Vulkan implicit frame generation layer installable in one click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +106,9 @@ pub enum FrameGenTool {
 }
 
 impl FrameGenTool {
+    pub const ALL: [FrameGenTool; 3] =
+        [FrameGenTool::LsfgVk, FrameGenTool::Mako, FrameGenTool::Afmf];
+
     pub fn label(self) -> &'static str {
         match self {
             FrameGenTool::LsfgVk => "LSFG-VK",
@@ -60,7 +133,7 @@ impl FrameGenTool {
         }
     }
 
-    fn manifest_filename(self) -> &'static str {
+    pub(crate) fn manifest_filename(self) -> &'static str {
         match self {
             FrameGenTool::LsfgVk => "VkLayer_LSFGVK_frame_generation.json",
             FrameGenTool::Mako => "VkLayer_MAKO_render.json",
@@ -70,17 +143,17 @@ impl FrameGenTool {
 }
 
 #[derive(Debug, Deserialize)]
-struct GhAsset {
-    name: String,
-    browser_download_url: String,
+pub(crate) struct GhAsset {
+    pub(crate) name: String,
+    pub(crate) browser_download_url: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct GhRelease {
+pub(crate) struct GhRelease {
     #[serde(default)]
-    tag_name: String,
+    pub(crate) tag_name: String,
     #[serde(default)]
-    assets: Vec<GhAsset>,
+    pub(crate) assets: Vec<GhAsset>,
 }
 
 /// Download and install the latest official Linux x86_64 release of `tool`
@@ -101,24 +174,58 @@ pub async fn install_frame_gen_layer(tool: FrameGenTool) -> Result<String> {
     let (tag, asset_url) = resolve_release_asset(tool).await?;
     let archive_bytes = download_bounded(&asset_url, tool.label()).await?;
 
-    let host = HostEnv::current();
-    let home = crate::locations::home();
-    let data_home = host
-        .get("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"));
+    let home = current_home();
+    let data_home = current_data_home(&home);
+    let version = tag.clone();
 
     irori_core::task::spawn_blocking(move || match tool {
-        FrameGenTool::Mako => install_mako_from_tar_xz(&archive_bytes, &home, &data_home),
-        FrameGenTool::LsfgVk | FrameGenTool::Afmf => {
-            install_from_tar_xz(tool, &archive_bytes, &home, &data_home)
+        FrameGenTool::Mako => {
+            install_mako_from_tar_xz(&archive_bytes, &home, &data_home)?;
+            write_managed_tool_version(FrameGenTool::Mako, &home, &version)
+        }
+        FrameGenTool::LsfgVk => {
+            lsfg::install_lsfg_from_tar_xz(&archive_bytes, &version, &home, &data_home)
+        }
+        FrameGenTool::Afmf => {
+            install_from_tar_xz(tool, &archive_bytes, &home, &data_home)?;
+            write_managed_tool_version(FrameGenTool::Afmf, &home, &version)
         }
     })
     .await
     .context("Frame generation installer worker failed")??;
 
+    record_tool_installed(tool, &tag);
+
     Ok(tag)
+}
+
+pub(crate) fn parse_afmf_release(release: GhRelease) -> Result<(String, String)> {
+    let asset = release
+        .assets
+        .iter()
+        .find(|a| {
+            a.name.starts_with("afmf-linux-")
+                && !a.name.contains("debug")
+                && a.name.ends_with("-x86_64.tar.xz")
+        })
+        .context("No x86_64 tar.xz release archive found for afmf-linux")?;
+    Ok((release.tag_name, asset.browser_download_url.clone()))
+}
+
+pub(crate) fn parse_mako_releases(releases: Vec<GhRelease>) -> Result<(String, String)> {
+    for release in releases {
+        if !release.tag_name.starts_with("render-v") {
+            continue;
+        }
+        if let Some(asset) = release
+            .assets
+            .iter()
+            .find(|a| a.name.starts_with("MAKO-Renderer-v") && a.name.ends_with("-linux.tar.xz"))
+        {
+            return Ok((release.tag_name, asset.browser_download_url.clone()));
+        }
+    }
+    bail!("No MAKO Renderer Linux tar.xz release archive was found on GitHub")
 }
 
 async fn resolve_release_asset(tool: FrameGenTool) -> Result<(String, String)> {
@@ -127,48 +234,15 @@ async fn resolve_release_asset(tool: FrameGenTool) -> Result<(String, String)> {
             let body = fetch_release_body(AFMF_RELEASE_URL, "framegen:afmf-linux", "AFMF").await?;
             let release: GhRelease = irori_core::json_store::from_str(&body)
                 .context("Invalid GitHub release JSON for afmf-linux")?;
-            let asset = release
-                .assets
-                .iter()
-                .find(|a| {
-                    a.name.starts_with("afmf-linux-")
-                        && !a.name.contains("debug")
-                        && a.name.ends_with("-x86_64.tar.xz")
-                })
-                .context("No x86_64 tar.xz release archive found for afmf-linux")?;
-            Ok((release.tag_name, asset.browser_download_url.clone()))
+            parse_afmf_release(release)
         }
         FrameGenTool::Mako => {
             let body = fetch_release_body(MAKO_RELEASES_URL, "framegen:mako", "MAKO").await?;
             let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
                 .context("Invalid GitHub releases JSON for MAKO")?;
-            for release in releases {
-                if !release.tag_name.starts_with("render-v") {
-                    continue;
-                }
-                if let Some(asset) = release.assets.iter().find(|a| {
-                    a.name.starts_with("MAKO-Renderer-v") && a.name.ends_with("-linux.tar.xz")
-                }) {
-                    return Ok((release.tag_name, asset.browser_download_url.clone()));
-                }
-            }
-            bail!("No MAKO Renderer Linux tar.xz release archive was found on GitHub")
+            parse_mako_releases(releases)
         }
-        FrameGenTool::LsfgVk => {
-            let body = fetch_release_body(LSFG_RELEASES_URL, "framegen:lsfg-vk", "LSFG-VK").await?;
-            let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
-                .context("Invalid GitHub releases JSON for lsfg-vk")?;
-            for release in releases {
-                if let Some(asset) = release
-                    .assets
-                    .iter()
-                    .find(|a| a.name.starts_with("lsfg-vk-2.") && a.name.ends_with("-linux.tar.xz"))
-                {
-                    return Ok((release.tag_name, asset.browser_download_url.clone()));
-                }
-            }
-            bail!("No lsfg-vk v2 Linux tar.xz release archive was found on GitHub")
-        }
+        FrameGenTool::LsfgVk => fetch_latest_lsfg_release().await,
     }
 }
 
@@ -441,7 +515,7 @@ fn install_mako_from_tar_xz(tar_xz: &[u8], home: &Path, data_home: &Path) -> Res
     Ok(())
 }
 
-fn write_atomic(dest: &Path, bytes: &[u8], executable: bool) -> Result<()> {
+pub(crate) fn write_atomic(dest: &Path, bytes: &[u8], _executable: bool) -> Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let parent = dest.parent().context("Missing parent directory")?;
@@ -454,14 +528,14 @@ fn write_atomic(dest: &Path, bytes: &[u8], executable: bool) -> Result<()> {
     ));
     std::fs::write(&tmp, bytes)?;
     #[cfg(unix)]
-    if executable {
+    if _executable {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
     }
-    #[cfg(not(unix))]
-    let _ = executable;
     if let Err(e) = std::fs::rename(&tmp, dest) {
-        let _ = std::fs::remove_file(&tmp);
+        if let Err(rm_err) = std::fs::remove_file(&tmp) {
+            tracing::debug!(?rm_err, path = %tmp.display(), "cleanup of temp framegen file failed");
+        }
         return Err(e.into());
     }
     Ok(())

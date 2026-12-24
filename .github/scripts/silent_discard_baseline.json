@@ -350,7 +350,6 @@
   "crates/romm/src/types.rs": 2,
   "crates/runtime/src/download.rs": 1,
   "crates/runtime/src/dxmt.rs": 6,
-  "crates/runtime/src/frame_gen_install.rs": 2,
   "crates/runtime/src/hud/mangohud_conf.rs": 32,
   "crates/runtime/src/launch_prep.rs": 1,
   "crates/runtime/src/lib.rs": 1,

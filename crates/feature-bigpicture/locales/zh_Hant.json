@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "喚醒",
   "bigpicture.search.recent": "最近搜尋",
   "bigpicture.manage.hide_from_home": "從首頁隱藏",
-  "bigpicture.manage.show_on_home": "在首頁顯示"
+  "bigpicture.manage.show_on_home": "在首頁顯示",
+  "bigpicture.perf.lsfg_color": "HDR 色彩",
+  "bigpicture.perf.lsfg_model": "模型",
+  "bigpicture.perf.update": "更新",
+  "bigpicture.perf.update_tool": "更新 {name}"
 }

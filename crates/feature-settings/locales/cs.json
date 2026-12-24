@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Hry z ostatních počítačů",
   "settings.sync.game_settings": "Nastavení her",
   "settings.sync.game_settings_help": "Synchronizuje možnosti spuštění, párování v katalogu a úpravy běhu. Lokální cesty, skripty, verze Wine a volba GPU zůstávají na tomto počítači.",
-  "settings.sync.conflict.game_setting": "{game} (nastavení hry): ponechána změna ze zařízení {device} v {time}"
+  "settings.sync.conflict.game_setting": "{game} (nastavení hry): ponechána změna ze zařízení {device} v {time}",
+  "settings.framegen.lsfg.card.color": "HDR a barvy",
+  "settings.framegen.lsfg.color_space": "Barevný prostor",
+  "settings.framegen.lsfg.color_space_help": "Přizpůsobte HDR výstupu hry. Pro HDR hry použijte scRGB nebo HDR10 pro obsah Rec. 2020.",
+  "settings.framegen.lsfg.model": "Model",
+  "settings.framegen.lsfg.model_auto": "Automaticky",
+  "settings.framegen.lsfg.model_help": "Automaticky upřednostňuje LSFG 4.0 a v případě potřeby přepne na 3.1.",
+  "settings.framegen.lsfg.transfer_function": "Přenosová funkce",
+  "settings.framegen.lsfg.transfer_function_help": "Křivka jasu pro zvolený barevný prostor. Lineární je standardem pro scRGB HDR hry.",
+  "settings.framegen.lsfg.transfer_linear": "Lineární",
+  "settings.framegen.lsfg.transfer_nonlinear": "Nelineární",
+  "settings.framegen.status.tool_update_available": "Je k dispozici {name} {version}",
+  "settings.framegen.update_tool": "Aktualizovat {name}"
 }

@@ -55,6 +55,22 @@ pub(super) fn fps_or_uncapped(fps: u32) -> SharedString {
     }
 }
 
+pub(crate) fn lsfg_model_label(raw: &str) -> SharedString {
+    match raw {
+        irori_core::LSFG_MODEL_4_0 => SharedString::new_static("LSFG 4.0"),
+        irori_core::LSFG_MODEL_3_1 => SharedString::new_static("LSFG 3.1"),
+        _ => t("bigpicture.perf.auto"),
+    }
+}
+
+pub(crate) fn lsfg_hdr_label(raw: &str) -> SharedString {
+    match raw {
+        irori_core::LSFG_COLOR_SPACE_SCRGB => SharedString::new_static("scRGB (HDR)"),
+        irori_core::LSFG_COLOR_SPACE_HDR10 => SharedString::new_static("HDR10 (PQ)"),
+        irori_core::LSFG_COLOR_SPACE_DCIP3 => SharedString::new_static("DCI-P3"),
+        _ => SharedString::new_static("sRGB"),
+    }
+}
 pub(crate) fn mako_scaler_label(raw: &str) -> SharedString {
     if raw.trim().is_empty() {
         t("bigpicture.toggle.off")
@@ -182,6 +198,40 @@ impl BpTuningView {
         )
     }
 
+    fn fg_install_row_meta(
+        &self,
+        kind: irori_services::frame_gen::FrameGenInstallKind,
+    ) -> (SharedString, RowControl) {
+        let is_update = self.perf_studio.as_ref().is_some_and(|s| match kind {
+            irori_services::frame_gen::FrameGenInstallKind::LsfgVk => {
+                s.frame_gen_status.lsfg_vk_installed
+                    && s.frame_gen_status.lsfg_vk_update_available.is_some()
+            }
+            irori_services::frame_gen::FrameGenInstallKind::Afmf => {
+                s.frame_gen_status.afmf_installed
+                    && s.frame_gen_status.afmf_update_available.is_some()
+            }
+        });
+        let (row_label, btn_label) = if is_update {
+            (
+                t_args("bigpicture.perf.update_tool", &[("name", kind.label())]),
+                t("bigpicture.perf.update"),
+            )
+        } else {
+            (
+                t_args("bigpicture.perf.install_tool", &[("name", kind.label())]),
+                t("bigpicture.perf.install"),
+            )
+        };
+        (
+            row_label,
+            RowControl::Action {
+                label: btn_label,
+                installed: false,
+            },
+        )
+    }
+
     #[doc(hidden)]
     pub fn perf_row_meta(&self, row: &PerfRow, snap: &PerfSnapshot) -> (SharedString, RowControl) {
         let p = &snap.hud_profile;
@@ -288,13 +338,7 @@ impl BpTuningView {
                     &snap.lsfg, &snap.afmf,
                 ))),
             ),
-            PerfRow::FgInstall(kind) => (
-                t_args("bigpicture.perf.install_tool", &[("name", kind.label())]),
-                RowControl::Action {
-                    label: t("bigpicture.perf.install"),
-                    installed: false,
-                },
-            ),
+            PerfRow::FgInstall(kind) => self.fg_install_row_meta(*kind),
             PerfRow::LsfgMultiplier => (
                 t("bigpicture.perf.multiplier"),
                 stepper(format!("{}x", snap.lsfg.multiplier.clamp(2, 4)).into()),

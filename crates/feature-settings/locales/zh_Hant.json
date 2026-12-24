@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "其他電腦上的遊戲",
   "settings.sync.game_settings": "單一遊戲設定",
   "settings.sync.game_settings_help": "同步啟動選項、目錄比對與執行調整。本機路徑、腳本、Wine 版本與 GPU 選擇會保留於此電腦。",
-  "settings.sync.conflict.game_setting": "{game}（遊戲設定）：保留了 {device} 於 {time} 所做的變更"
+  "settings.sync.conflict.game_setting": "{game}（遊戲設定）：保留了 {device} 於 {time} 所做的變更",
+  "settings.framegen.lsfg.card.color": "HDR 與色彩",
+  "settings.framegen.lsfg.color_space": "色彩空間",
+  "settings.framegen.lsfg.color_space_help": "配合遊戲的 HDR 輸出。HDR 遊戲使用 scRGB，Rec. 2020 內容使用 HDR10。",
+  "settings.framegen.lsfg.model": "模型",
+  "settings.framegen.lsfg.model_auto": "自動",
+  "settings.framegen.lsfg.model_help": "自動優先使用 LSFG 4.0，必要時回退至 3.1。",
+  "settings.framegen.lsfg.transfer_function": "傳輸函式",
+  "settings.framegen.lsfg.transfer_function_help": "所選色彩空間的亮度曲線。scRGB HDR 遊戲的標準為線性。",
+  "settings.framegen.lsfg.transfer_linear": "線性",
+  "settings.framegen.lsfg.transfer_nonlinear": "非線性",
+  "settings.framegen.status.tool_update_available": "{name} {version} 可供更新",
+  "settings.framegen.update_tool": "更新 {name}"
 }

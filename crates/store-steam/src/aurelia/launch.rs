@@ -518,16 +518,10 @@ pub fn build_aurelia_launch_options(
                     );
                 }
                 FrameGenLayer::LsfgVk => {
-                    let flow =
-                        (f64::from(settings.lsfg.flow_scale.clamp(25, 100)) / 100.0).to_string();
-                    push_env("LSFGVK_ENV".into(), "1".into());
-                    push_env(
-                        "LSFGVK_MULTIPLIER".into(),
-                        settings.lsfg.multiplier.clamp(2, 20).to_string(),
-                    );
-                    push_env("LSFGVK_FLOW_SCALE".into(), flow);
-                    if settings.lsfg.performance_mode {
-                        push_env("LSFGVK_PERFORMANCE_MODE".into(), "1".into());
+                    let mut lsfg_vars = irori_runtime::env::EnvMap::new();
+                    irori_runtime::mako_env::apply_lsfg_vk_env(&settings.lsfg, &mut lsfg_vars);
+                    for (k, v) in lsfg_vars {
+                        push_env(k, v);
                     }
                 }
             }

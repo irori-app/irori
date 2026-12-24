@@ -71,12 +71,39 @@ pub struct LsfgSettings {
     pub overlay_style: String,
     /// MAKO HDR buffer precision (`""` / `"performance"` default, `"balanced"`, `"quality"`).
     pub hdr_quality: String,
+    /// `lsfg-vk` 2.1+ frame generation model (`""` = Auto/Default: prefer LSFG 4.0 with 3.1
+    /// fallback, `"lsfg-4.0"`, or `"lsfg-3.1"`).
+    pub lsfg_model: String,
+    /// `lsfg-vk` 2.1+ HDR color space (`""` / `"srgb"` default SDR, `"scrgb"` for HDR games,
+    /// `"hdr10"` for Rec. 2020 HDR10, `"dcip3"` for DCI-P3).
+    pub color_space: String,
+    /// `lsfg-vk` 2.1+ transfer function (`""` / `"srgb"` default non-linear, `"linear"`,
+    /// `"pq"`, `"hlg"`, `"scrgbnl"`, `"dcip3"`).
+    pub transfer_function: String,
 }
 
 /// [`LsfgSettings::layer`] for lsfg-vk.
 pub const LAYER_LSFG_VK: &str = "lsfg-vk";
 /// [`LsfgSettings::layer`] for MAKO Renderer.
 pub const LAYER_MAKO: &str = "mako";
+
+/// `lsfg-vk` 2.1+ model values accepted by `LSFGVK_MODEL`.
+pub const LSFG_MODEL_4_0: &str = "lsfg-4.0";
+pub const LSFG_MODEL_3_1: &str = "lsfg-3.1";
+
+/// `lsfg-vk` 2.1+ color space values accepted by `LSFGVK_COLOR_SPACE`.
+pub const LSFG_COLOR_SPACE_SRGB: &str = "srgb";
+pub const LSFG_COLOR_SPACE_SCRGB: &str = "scrgb";
+pub const LSFG_COLOR_SPACE_HDR10: &str = "hdr10";
+pub const LSFG_COLOR_SPACE_DCIP3: &str = "dcip3";
+
+/// `lsfg-vk` 2.1+ transfer function values accepted by `LSFGVK_TRANSFER_FUNCTION`.
+pub const LSFG_TRANSFER_SRGB: &str = "srgb";
+pub const LSFG_TRANSFER_LINEAR: &str = "linear";
+pub const LSFG_TRANSFER_PQ: &str = "pq";
+pub const LSFG_TRANSFER_HLG: &str = "hlg";
+pub const LSFG_TRANSFER_SCRGBNL: &str = "scrgbnl";
+pub const LSFG_TRANSFER_DCIP3: &str = "dcip3";
 
 /// The frame generation layer [`LsfgSettings::layer`] names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +127,60 @@ impl LsfgSettings {
     /// The layer that runs for this game, when frame generation is on.
     pub fn active_layer(&self) -> Option<FrameGenLayer> {
         self.enabled.then(|| self.chosen_layer()).flatten()
+    }
+
+    /// Canonical `LSFGVK_MODEL` value, or `""` for upstream `Default`
+    /// (prefer LSFG 4.0, fallback to LSFG 3.1).
+    pub fn normalized_lsfg_model(&self) -> &'static str {
+        match self.lsfg_model.trim().to_ascii_lowercase().as_str() {
+            LSFG_MODEL_4_0 => LSFG_MODEL_4_0,
+            LSFG_MODEL_3_1 => LSFG_MODEL_3_1,
+            _ => "",
+        }
+    }
+
+    /// Canonical `LSFGVK_COLOR_SPACE` value, or `""` for default `srgb`.
+    pub fn normalized_color_space(&self) -> &'static str {
+        match self.color_space.trim().to_ascii_lowercase().as_str() {
+            LSFG_COLOR_SPACE_SCRGB => LSFG_COLOR_SPACE_SCRGB,
+            LSFG_COLOR_SPACE_HDR10 => LSFG_COLOR_SPACE_HDR10,
+            LSFG_COLOR_SPACE_DCIP3 => LSFG_COLOR_SPACE_DCIP3,
+            _ => "",
+        }
+    }
+
+    /// Canonical `LSFGVK_TRANSFER_FUNCTION` value, or `""` for default `srgb`.
+    pub fn normalized_transfer_function(&self) -> &'static str {
+        match self.transfer_function.trim().to_ascii_lowercase().as_str() {
+            LSFG_TRANSFER_LINEAR => LSFG_TRANSFER_LINEAR,
+            LSFG_TRANSFER_PQ => LSFG_TRANSFER_PQ,
+            LSFG_TRANSFER_HLG => LSFG_TRANSFER_HLG,
+            LSFG_TRANSFER_SCRGBNL => LSFG_TRANSFER_SCRGBNL,
+            LSFG_TRANSFER_DCIP3 => LSFG_TRANSFER_DCIP3,
+            _ => "",
+        }
+    }
+
+    /// Whether an HDR color space (`scrgb` or `hdr10`) is selected for `lsfg-vk`.
+    pub fn is_hdr_color_space(&self) -> bool {
+        matches!(
+            self.normalized_color_space(),
+            LSFG_COLOR_SPACE_SCRGB | LSFG_COLOR_SPACE_HDR10
+        )
+    }
+
+    /// Recommended default transfer function when switching `color_space` in UI.
+    ///
+    /// Matches `lsfg-vk` 2.1.0 HDR recommendations: HDR games (`scrgb`) default
+    /// to `linear`, HDR10 defaults to `pq`, DCI-P3 defaults to `dcip3`, and
+    /// standard sRGB defaults to `""` (`srgb` non-linear).
+    pub fn default_transfer_for_color_space(space: &str) -> &'static str {
+        match space.trim().to_ascii_lowercase().as_str() {
+            LSFG_COLOR_SPACE_SCRGB => LSFG_TRANSFER_LINEAR,
+            LSFG_COLOR_SPACE_HDR10 => LSFG_TRANSFER_PQ,
+            LSFG_COLOR_SPACE_DCIP3 => LSFG_TRANSFER_DCIP3,
+            _ => "",
+        }
     }
 }
 
@@ -135,6 +216,9 @@ impl Default for LsfgSettings {
             scaling_supersampling: false,
             overlay_style: String::new(),
             hdr_quality: String::new(),
+            lsfg_model: String::new(),
+            color_space: String::new(),
+            transfer_function: String::new(),
         }
     }
 }

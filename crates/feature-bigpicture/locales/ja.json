@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "解除",
   "bigpicture.search.recent": "最近の検索",
   "bigpicture.manage.hide_from_home": "ホームから隠す",
-  "bigpicture.manage.show_on_home": "ホームに表示"
+  "bigpicture.manage.show_on_home": "ホームに表示",
+  "bigpicture.perf.lsfg_color": "HDR カラー",
+  "bigpicture.perf.lsfg_model": "モデル",
+  "bigpicture.perf.update": "更新",
+  "bigpicture.perf.update_tool": "{name} を更新"
 }

@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Spel från andra datorer",
   "settings.sync.game_settings": "Spelinställningar",
   "settings.sync.game_settings_help": "Synkroniserar startalternativ, katalogmatchningar och körtidsval. Lokala sökvägar, skript, Wine-versioner och GPU-val stannar på den här datorn.",
-  "settings.sync.conflict.game_setting": "{game} (spelinställningar): behöll ändringen från {device} kl. {time}"
+  "settings.sync.conflict.game_setting": "{game} (spelinställningar): behöll ändringen från {device} kl. {time}",
+  "settings.framegen.lsfg.card.color": "HDR och färg",
+  "settings.framegen.lsfg.color_space": "Färgrymd",
+  "settings.framegen.lsfg.color_space_help": "Matcha spelets HDR-utdata. Använd scRGB för HDR-spel eller HDR10 för Rec. 2020-innehåll.",
+  "settings.framegen.lsfg.model": "Modell",
+  "settings.framegen.lsfg.model_auto": "Automatisk",
+  "settings.framegen.lsfg.model_help": "Automatisk föredrar LSFG 4.0 och faller tillbaka på 3.1 vid behov.",
+  "settings.framegen.lsfg.transfer_function": "Överföringsfunktion",
+  "settings.framegen.lsfg.transfer_function_help": "Ljusstyrkekurva för vald färgrymd. Linjär är standard för scRGB HDR-spel.",
+  "settings.framegen.lsfg.transfer_linear": "Linjär",
+  "settings.framegen.lsfg.transfer_nonlinear": "Icke-linjär",
+  "settings.framegen.status.tool_update_available": "{name} {version} finns tillgänglig",
+  "settings.framegen.update_tool": "Uppdatera {name}"
 }

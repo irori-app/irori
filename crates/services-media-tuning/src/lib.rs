@@ -9,6 +9,7 @@ use std::sync::Arc;
 use irori_services::Backend;
 
 mod ext;
+mod frame_gen_updates;
 pub mod hex_patch;
 mod hooks;
 pub mod optiscaler;

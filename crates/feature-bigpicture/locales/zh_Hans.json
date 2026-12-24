@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "唤醒",
   "bigpicture.search.recent": "最近搜索",
   "bigpicture.manage.hide_from_home": "从主页隐藏",
-  "bigpicture.manage.show_on_home": "在主页显示"
+  "bigpicture.manage.show_on_home": "在主页显示",
+  "bigpicture.perf.lsfg_color": "HDR 色彩",
+  "bigpicture.perf.lsfg_model": "模型",
+  "bigpicture.perf.update": "更新",
+  "bigpicture.perf.update_tool": "更新 {name}"
 }

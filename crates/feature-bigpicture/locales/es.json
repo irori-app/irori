@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "Volver",
   "bigpicture.search.recent": "Recientes",
   "bigpicture.manage.hide_from_home": "Ocultar de Inicio",
-  "bigpicture.manage.show_on_home": "Mostrar en Inicio"
+  "bigpicture.manage.show_on_home": "Mostrar en Inicio",
+  "bigpicture.perf.lsfg_color": "Color HDR",
+  "bigpicture.perf.lsfg_model": "Modelo",
+  "bigpicture.perf.update": "Actualizar",
+  "bigpicture.perf.update_tool": "Actualizar {name}"
 }

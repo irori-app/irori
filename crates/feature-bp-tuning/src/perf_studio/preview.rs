@@ -186,16 +186,24 @@ fn render_framegen_preview(
     let method = active_frame_gen_method(&snap.lsfg, &snap.afmf);
     let summary: SharedString = match method {
         FrameGenMethod::Off => t("bigpicture.toggle.off"),
-        FrameGenMethod::LsfgVk => format!(
-            "LSFG-VK · {}x · {}%",
-            snap.lsfg.multiplier.max(2),
-            if snap.lsfg.flow_scale == 0 {
+        FrameGenMethod::LsfgVk => {
+            let flow = if snap.lsfg.flow_scale == 0 {
                 100
             } else {
                 snap.lsfg.flow_scale
-            }
-        )
-        .into(),
+            };
+            let hdr_suffix = if snap.lsfg.is_hdr_color_space() {
+                " · HDR"
+            } else {
+                ""
+            };
+            format!(
+                "LSFG-VK · {}x · {}%{hdr_suffix}",
+                snap.lsfg.multiplier.max(2),
+                flow
+            )
+            .into()
+        }
         FrameGenMethod::Mako if snap.lsfg.adaptive_mode => {
             format!("MAKO · {} FPS", snap.lsfg.target_fps.max(60)).into()
         }
@@ -239,12 +247,33 @@ fn render_framegen_preview(
         ))
         .children(
             [
-                ("LSFG-VK", status.lsfg_vk_installed),
-                ("MAKO", status.mako_installed),
-                ("AFMF", status.afmf_installed),
+                (
+                    status
+                        .lsfg_vk_version
+                        .as_deref()
+                        .map(|v| format!("LSFG-VK v{v}"))
+                        .unwrap_or_else(|| "LSFG-VK".to_string()),
+                    status.lsfg_vk_installed,
+                ),
+                (
+                    status
+                        .mako_version
+                        .as_deref()
+                        .map(|v| format!("MAKO v{v}"))
+                        .unwrap_or_else(|| "MAKO".to_string()),
+                    status.mako_installed,
+                ),
+                (
+                    status
+                        .afmf_version
+                        .as_deref()
+                        .map(|v| format!("AFMF v{v}"))
+                        .unwrap_or_else(|| "AFMF".to_string()),
+                    status.afmf_installed,
+                ),
             ]
             .into_iter()
-            .map(|(name, ok)| tool_status_row(name, ok, c, is_dark)),
+            .map(|(name, ok)| tool_status_row(&name, ok, c, is_dark)),
         )
         .child(bp_muted_xs(t("bigpicture.perf.next_launch_note"), c))
         .into_any_element()
@@ -484,7 +513,12 @@ fn kv_list(
         .children(rows.into_iter().map(|(k, v)| pill_kv(k, v, c, is_dark)))
 }
 
-fn tool_status_row(label: &str, installed: bool, c: Colors, is_dark: bool) -> impl IntoElement {
+fn tool_status_row(
+    label: &str,
+    installed: bool,
+    c: Colors,
+    is_dark: bool,
+) -> impl IntoElement + use<> {
     let badge = t(if installed {
         "bigpicture.perf.installed"
     } else {
@@ -499,7 +533,7 @@ fn tool_status_row_label(
     badge: SharedString,
     c: Colors,
     is_dark: bool,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     h_flex()
         .w_full()
         .px_3()

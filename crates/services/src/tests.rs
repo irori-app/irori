@@ -3727,3 +3727,21 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
         hades_pfx.display().to_string()
     );
 }
+
+#[test]
+fn apply_extra_component_update_errors_when_unhandled() {
+    isolate_paths();
+    let b = Backend::start_headless(|_, _| Vec::new()).unwrap();
+    let rt = b.runtime();
+    let err = rt
+        .block_on(b.apply_extra_component_update_hook(
+            "anr-fg:unknown:game",
+            Arc::new(|_| {}),
+            irori_core::process::CancellationToken::new(),
+        ))
+        .expect_err("unhandled satellite component update must error");
+    assert!(
+        err.to_string().contains("anr-fg:unknown:game"),
+        "unexpected error: {err}"
+    );
+}
