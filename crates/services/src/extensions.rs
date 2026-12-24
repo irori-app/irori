@@ -9,6 +9,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
+use irori_core::github_releases::CheckKind;
+use irori_core::install::ProgressSink;
+use irori_core::process::CancellationToken;
 use irori_core::{
     AppSettings, GameId, GameInfo, GameSettings, MangoHudProfile, OptiscalerDefaults,
     RtssLimiterOptions, async_trait,
@@ -18,6 +21,18 @@ use parking_lot::RwLock;
 
 use crate::Backend;
 use crate::steam_launch_compose::SteamGameLaunchExtras;
+use crate::updates::ComponentKind;
+
+/// Component update discovered by a service satellite (frame-gen layers, ANR FG).
+#[derive(Debug, Clone)]
+pub struct ExtraComponentUpdate {
+    pub id: String,
+    pub kind: ComponentKind,
+    pub name: String,
+    pub installed: String,
+    pub latest: String,
+    pub notes_url: Option<String>,
+}
 
 /// Active per-session background guard (replay recorder, periodic Ludusavi
 /// backup task) stopped cleanly when the game session ends.
@@ -201,6 +216,24 @@ pub trait TuningSyncHook: Send + Sync {
         _add: &[String],
         _remove: &[String],
     ) {
+    }
+
+    async fn check_extra_component_updates(
+        &self,
+        _backend: &Backend,
+        _check: CheckKind,
+    ) -> (Vec<ExtraComponentUpdate>, Vec<anyhow::Error>) {
+        (Vec::new(), Vec::new())
+    }
+
+    async fn apply_extra_component_update(
+        &self,
+        _backend: &Backend,
+        _id: &str,
+        _progress: ProgressSink,
+        _cancel: CancellationToken,
+    ) -> Result<bool> {
+        Ok(false)
     }
 }
 
@@ -424,6 +457,37 @@ impl Backend {
         for hook in self.extensions.tuning_sync_hooks() {
             hook.sync_steam_user_reg(self, id, add, remove).await;
         }
+    }
+
+    pub(crate) async fn check_extra_component_updates_hook(
+        &self,
+        check: CheckKind,
+    ) -> (Vec<ExtraComponentUpdate>, Vec<anyhow::Error>) {
+        let mut updates = Vec::new();
+        let mut errors = Vec::new();
+        for hook in self.extensions.tuning_sync_hooks() {
+            let (u, e) = hook.check_extra_component_updates(self, check).await;
+            updates.extend(u);
+            errors.extend(e);
+        }
+        (updates, errors)
+    }
+
+    pub(crate) async fn apply_extra_component_update_hook(
+        &self,
+        id: &str,
+        progress: ProgressSink,
+        cancel: CancellationToken,
+    ) -> Result<()> {
+        for hook in self.extensions.tuning_sync_hooks() {
+            if hook
+                .apply_extra_component_update(self, id, progress.clone(), cancel.clone())
+                .await?
+            {
+                return Ok(());
+            }
+        }
+        anyhow::bail!("No registered handler for component update {id}")
     }
 
     pub(crate) async fn before_prefix_tool_hook(&self, prefix: &Path, tool: &str) {

@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "깨우기",
   "bigpicture.search.recent": "최근 검색",
   "bigpicture.manage.hide_from_home": "홈에서 숨기기",
-  "bigpicture.manage.show_on_home": "홈에 표시"
+  "bigpicture.manage.show_on_home": "홈에 표시",
+  "bigpicture.perf.lsfg_color": "HDR 색상",
+  "bigpicture.perf.lsfg_model": "모델",
+  "bigpicture.perf.update": "업데이트",
+  "bigpicture.perf.update_tool": "{name} 업데이트"
 }

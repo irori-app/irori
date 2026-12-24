@@ -6,15 +6,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use irori_core::github_releases::CheckKind;
+use irori_core::install::ProgressSink;
+use irori_core::process::CancellationToken;
 use irori_core::{
     AppSettings, GameId, GameInfo, GameSettings, MangoHudProfile, OptiscalerDefaults,
-    RtssLimiterOptions, async_trait,
+    RtssLimiterOptions, Runner, async_trait,
 };
 use irori_reshade::GraphicsMod;
 use irori_runtime::mangohud::MangoState;
 use irori_services::Backend;
-use irori_services::extensions::{LaunchHook, PeriodicTask, SessionHandle, TuningSyncHook};
+use irori_services::extensions::{
+    ExtraComponentUpdate, LaunchHook, PeriodicTask, SessionHandle, TuningSyncHook,
+};
 use irori_services::steam_launch_compose::{SteamGameLaunchExtras, normalize_dll_name};
+use irori_services::updates::ComponentKind;
 
 use crate::{Svc, reshade};
 
@@ -256,6 +262,59 @@ impl TuningSyncHook for MediaTuningSyncHook {
             .sync_steam_user_reg(id, add, remove)
             .await;
     }
+
+    async fn check_extra_component_updates(
+        &self,
+        backend: &Backend,
+        check: CheckKind,
+    ) -> (Vec<ExtraComponentUpdate>, Vec<anyhow::Error>) {
+        let (mut updates, mut errors) = Svc::check_frame_gen_component_updates(check).await;
+        match Svc(backend.clone()).check_anr_fg_updates(check).await {
+            Ok(anr_list) => {
+                for (id, title, installed, latest) in anr_list {
+                    updates.push(ExtraComponentUpdate {
+                        id: format!("anr-fg:{}", id.key()),
+                        kind: ComponentKind::Translation,
+                        name: format!("ANR FG ({title})"),
+                        installed,
+                        latest,
+                        notes_url: Some("https://github.com/apex-compute/ANR/releases".to_string()),
+                    });
+                }
+            }
+            Err(e) => errors.push(e),
+        }
+        (updates, errors)
+    }
+
+    async fn apply_extra_component_update(
+        &self,
+        backend: &Backend,
+        id: &str,
+        progress: ProgressSink,
+        cancel: CancellationToken,
+    ) -> Result<bool> {
+        if Svc::apply_frame_gen_component_update(id).await? {
+            return Ok(true);
+        }
+        if let Some(game_id) = parse_anr_fg_update_id(id) {
+            Svc(backend.clone())
+                .update_anr_fg_for_game(&game_id, progress, cancel)
+                .await?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}
+
+fn parse_anr_fg_update_id(id: &str) -> Option<GameId> {
+    let rest = id.strip_prefix("anr-fg:")?;
+    let (runner_id, app_name) = rest.split_once(':')?;
+    if app_name.is_empty() {
+        return None;
+    }
+    let runner = Runner::from_id(runner_id)?;
+    Some(GameId::new(runner, app_name))
 }
 
 /// Register RTSS, Sunshine, replay, and graphics-mod lifecycle hooks on `backend`.
@@ -271,6 +330,9 @@ pub fn register(backend: &Backend) {
     if !backend.is_isolated() && cfg!(windows) {
         rtss.reconcile_on_startup();
         svc.spawn_rtss_auto_update_if_due();
+    }
+    if !backend.is_isolated() && cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        svc.spawn_frame_gen_auto_updates_if_due();
     }
 
     if backend.is_interactive() && !backend.is_isolated() {
@@ -288,5 +350,25 @@ pub fn register(backend: &Backend) {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_anr_fg_update_id_accepts_valid_and_rejects_malformed() {
+        assert_eq!(
+            parse_anr_fg_update_id("anr-fg:steam:12345"),
+            Some(GameId::new(Runner::Steam, "12345"))
+        );
+        assert_eq!(
+            parse_anr_fg_update_id("anr-fg:sideload:game:with:colons"),
+            Some(GameId::new(Runner::Sideload, "game:with:colons"))
+        );
+        assert_eq!(parse_anr_fg_update_id("lsfg-vk"), None);
+        assert_eq!(parse_anr_fg_update_id("anr-fg:steam:"), None);
+        assert_eq!(parse_anr_fg_update_id("anr-fg:bogus:12345"), None);
     }
 }

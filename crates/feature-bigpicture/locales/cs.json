@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "Probudit",
   "bigpicture.search.recent": "Nedávné",
   "bigpicture.manage.hide_from_home": "Skrýt z Domů",
-  "bigpicture.manage.show_on_home": "Zobrazit na Domů"
+  "bigpicture.manage.show_on_home": "Zobrazit na Domů",
+  "bigpicture.perf.lsfg_color": "HDR barva",
+  "bigpicture.perf.lsfg_model": "Model",
+  "bigpicture.perf.update": "Aktualizovat",
+  "bigpicture.perf.update_tool": "Aktualizovat {name}"
 }

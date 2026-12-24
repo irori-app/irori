@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "Вернуться",
   "bigpicture.search.recent": "Недавние",
   "bigpicture.manage.hide_from_home": "Скрыть с главной",
-  "bigpicture.manage.show_on_home": "Показать на главной"
+  "bigpicture.manage.show_on_home": "Показать на главной",
+  "bigpicture.perf.lsfg_color": "Цвет HDR",
+  "bigpicture.perf.lsfg_model": "Модель",
+  "bigpicture.perf.update": "Обновить",
+  "bigpicture.perf.update_tool": "Обновить {name}"
 }

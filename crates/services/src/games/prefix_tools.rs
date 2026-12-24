@@ -405,9 +405,11 @@ impl Backend {
             platform: InstallPlatform::Windows,
         };
         let ctx = self.op_context(id, CancellationToken::new());
-        irori_runtime::winetricks(&app, &settings, target, verbs, ctx)
-            .await?
-            .check()
+        Box::pin(irori_runtime::winetricks(
+            &app, &settings, target, verbs, ctx,
+        ))
+        .await?
+        .check()
     }
 
     /// Run protontricks on the Proton prefix Steam made for one of its games

@@ -5,6 +5,8 @@
 //! graphics mod journal, and assembling Wine/Proton launch environment
 //! variables.
 
+mod anr_updates;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -247,6 +249,7 @@ impl Svc {
         .await
         .context("Global OptiScaler shortcut sync stopped")?
     }
+
     /// Read the OptiScaler install state, detected target executable,
     /// anticheat list, and latest release for `channel`.
     ///

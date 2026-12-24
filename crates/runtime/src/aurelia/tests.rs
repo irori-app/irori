@@ -143,3 +143,144 @@ async fn check_update_from_api_reports_managed_external_and_up_to_date() {
     server.await.unwrap();
     assert_eq!(got, None);
 }
+
+async fn serve_aurelia_release(
+    asset_name: &'static str,
+    payload: Vec<u8>,
+) -> (String, tokio::task::JoinHandle<()>) {
+    use sha2::Digest as _;
+    let hex_sha = hex::encode(sha2::Sha256::digest(&payload));
+    let sums = format!("{hex_sha}  {asset_name}\n").into_bytes();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let release_json = serde_json::json!({
+        "tag_name": "v0.6.1",
+        "html_url": "https://github.com/Drackrath/Aurelia/releases/tag/v0.6.1",
+        "assets": [
+            {"name": asset_name, "browser_download_url": format!("http://{addr}/bin")},
+            {"name": "SHA256SUMS", "browser_download_url": format!("http://{addr}/sums")}
+        ]
+    })
+    .to_string()
+    .into_bytes();
+
+    let handle = tokio::spawn(async move {
+        for _ in 0..3 {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = [0u8; 4096];
+            let n = sock.read(&mut req).await.unwrap();
+            let head = String::from_utf8_lossy(&req[..n]);
+            let first_line = head.lines().next().unwrap_or("");
+            let (ctype, body): (&str, &[u8]) = if first_line.contains(" /releases/latest ") {
+                ("application/json", &release_json)
+            } else if first_line.contains(" /sums ") {
+                ("text/plain", &sums)
+            } else {
+                ("application/octet-stream", &payload)
+            };
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(header.as_bytes()).await.unwrap();
+            sock.write_all(body).await.unwrap();
+        }
+    });
+    (format!("http://{addr}/releases/latest"), handle)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn install_stops_existing_daemon_before_replacing_binary() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = TempDir::new().unwrap();
+    let dest = dir.path().join("aurelia-tools");
+    std::fs::create_dir_all(&dest).unwrap();
+    let existing = dest.join("aurelia");
+    let marker = dir.path().join("daemon-stop-args.txt");
+
+    // Seed an existing executable that records any CLI arguments invoked before replacement.
+    let script = format!("#!/bin/sh\necho \"$*\" > \"{}\"\n", marker.display());
+    std::fs::write(&existing, script).unwrap();
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let new_binary = b"#!/bin/sh\necho new-aurelia-0.6.1\n".to_vec();
+    let (api_url, server) = serve_aurelia_release("aurelia_linux_x86_64", new_binary.clone()).await;
+
+    let installed = install_from_api(
+        InstallTarget {
+            api_url: &api_url,
+            asset: "aurelia_linux_x86_64",
+            bin_name: "aurelia",
+            dest: &dest,
+            state_path: &dir.path().join("gh-state.json"),
+            verify_host: false,
+        },
+        &irori_core::install::ignore_progress(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+
+    assert_eq!(installed, existing);
+    assert_eq!(
+        std::fs::read_to_string(&marker).unwrap().trim(),
+        "daemon stop",
+        "updating an existing Aurelia binary must stop the running daemon first"
+    );
+    assert_eq!(std::fs::read(&existing).unwrap(), new_binary);
+    assert!(!dest.join("aurelia.part").exists());
+    assert!(!dest.join(".download").exists());
+}
+
+#[tokio::test]
+async fn install_succeeds_on_fresh_install_without_existing_binary() {
+    let dir = TempDir::new().unwrap();
+    let dest = dir.path().join("aurelia-fresh");
+    let payload = b"aurelia-fresh-payload".to_vec();
+    let (api_url, server) = serve_aurelia_release("aurelia_linux_x86_64", payload.clone()).await;
+
+    let installed = install_from_api(
+        InstallTarget {
+            api_url: &api_url,
+            asset: "aurelia_linux_x86_64",
+            bin_name: "aurelia",
+            dest: &dest,
+            state_path: &dir.path().join("gh-state.json"),
+            verify_host: false,
+        },
+        &irori_core::install::ignore_progress(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+
+    assert_eq!(std::fs::read(&installed).unwrap(), payload);
+    assert!(!dest.join(".download").exists());
+}
+
+#[test]
+fn locked_binary_error_classification_and_clear_message() {
+    let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Access is denied");
+    assert!(is_binary_locked_error(&denied));
+    let msg = format!("{:#}", format_finalize_error(denied, true));
+    assert!(
+        msg.contains("Aurelia daemon is still running"),
+        "expected actionable daemon lock message, got: {msg}"
+    );
+
+    let denied_fresh =
+        std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Access is denied");
+    let fresh_msg = format!("{:#}", format_finalize_error(denied_fresh, false));
+    assert!(
+        fresh_msg.contains("Couldn't save Aurelia binary"),
+        "fresh install should not blame a running daemon: {fresh_msg}"
+    );
+
+    let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
+    assert!(!is_binary_locked_error(&not_found));
+}

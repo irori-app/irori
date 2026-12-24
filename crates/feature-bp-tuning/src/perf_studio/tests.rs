@@ -97,6 +97,20 @@ fn frame_gen_method_switching_and_row_filtering() {
         !frame_gen_rows(&lsfg, &afmf, &installed)
             .contains(&PerfRow::FgInstall(FrameGenInstallKind::LsfgVk))
     );
+    let lsfg_rows = frame_gen_rows(&lsfg, &afmf, &installed);
+    assert!(lsfg_rows.contains(&PerfRow::LsfgModel));
+    assert!(lsfg_rows.contains(&PerfRow::LsfgHdr));
+    assert!(lsfg_rows.contains(&PerfRow::LsfgPerfMode));
+
+    lsfg.lsfg_model = irori_core::LSFG_MODEL_4_0.into();
+    assert!(!frame_gen_rows(&lsfg, &afmf, &installed).contains(&PerfRow::LsfgPerfMode));
+    let mut with_update = installed.clone();
+    with_update.lsfg_vk_update_available = Some("2.1.0".into());
+    assert!(
+        frame_gen_rows(&lsfg, &afmf, &with_update)
+            .contains(&PerfRow::FgInstall(FrameGenInstallKind::LsfgVk))
+    );
+    lsfg.lsfg_model.clear();
 
     apply_frame_gen_method(&mut lsfg, &mut afmf, FrameGenMethod::Mako);
     lsfg.adaptive_mode = true;
@@ -110,6 +124,16 @@ fn frame_gen_method_switching_and_row_filtering() {
     assert!(!lsfg.enabled && afmf.enabled);
     assert!(
         frame_gen_rows(&lsfg, &afmf, &missing)
+            .contains(&PerfRow::FgInstall(FrameGenInstallKind::Afmf))
+    );
+    assert!(
+        !frame_gen_rows(&lsfg, &afmf, &installed)
+            .contains(&PerfRow::FgInstall(FrameGenInstallKind::Afmf))
+    );
+    let mut afmf_update = installed.clone();
+    afmf_update.afmf_update_available = Some("1.4.0".into());
+    assert!(
+        frame_gen_rows(&lsfg, &afmf, &afmf_update)
             .contains(&PerfRow::FgInstall(FrameGenInstallKind::Afmf))
     );
 }

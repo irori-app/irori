@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "他のコンピューターのゲーム",
   "settings.sync.game_settings": "ゲーム別設定",
   "settings.sync.game_settings_help": "起動オプション、カタログ一致、実行時の調整を同期します。ローカルパス、スクリプト、Wine ビルド、GPU 選択はこのコンピューターに残ります。",
-  "settings.sync.conflict.game_setting": "{game}（ゲーム設定）：{time} に {device} で行われた変更を採用しました"
+  "settings.sync.conflict.game_setting": "{game}（ゲーム設定）：{time} に {device} で行われた変更を採用しました",
+  "settings.framegen.lsfg.card.color": "HDR とカラー",
+  "settings.framegen.lsfg.color_space": "色空間",
+  "settings.framegen.lsfg.color_space_help": "ゲームの HDR 出力に合わせます。HDR ゲームには scRGB、Rec. 2020 コンテンツには HDR10 を使用します。",
+  "settings.framegen.lsfg.model": "モデル",
+  "settings.framegen.lsfg.model_auto": "自動",
+  "settings.framegen.lsfg.model_help": "自動は LSFG 4.0 を優先し、必要に応じて 3.1 にフォールバックします。",
+  "settings.framegen.lsfg.transfer_function": "伝達関数",
+  "settings.framegen.lsfg.transfer_function_help": "選択した色空間の輝度カーブです。scRGB HDR ゲームではリニアが標準です。",
+  "settings.framegen.lsfg.transfer_linear": "リニア",
+  "settings.framegen.lsfg.transfer_nonlinear": "非リニア",
+  "settings.framegen.status.tool_update_available": "{name} {version} が利用可能です",
+  "settings.framegen.update_tool": "{name} を更新"
 }

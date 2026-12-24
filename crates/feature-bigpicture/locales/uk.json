@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "Повернутися",
   "bigpicture.search.recent": "Нещодавні",
   "bigpicture.manage.hide_from_home": "Сховати з головної",
-  "bigpicture.manage.show_on_home": "Показати на головній"
+  "bigpicture.manage.show_on_home": "Показати на головній",
+  "bigpicture.perf.lsfg_color": "Колір HDR",
+  "bigpicture.perf.lsfg_model": "Модель",
+  "bigpicture.perf.update": "Оновити",
+  "bigpicture.perf.update_tool": "Оновити {name}"
 }

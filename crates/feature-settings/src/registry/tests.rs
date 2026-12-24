@@ -288,6 +288,8 @@ fn needs_say_what_is_missing() {
     two.lsfg = Some(LsfgVk {
         manifest: "/m.json".into(),
         current: false,
+        version: None,
+        managed: false,
         dll: None,
     });
     let two: &'static HostGraphics = Box::leak(Box::new(two));

@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Jeux d’autres ordinateurs",
   "settings.sync.game_settings": "Paramètres par jeu",
   "settings.sync.game_settings_help": "Synchronise les options de lancement, correspondances de catalogue et réglages d’exécution. Chemins locaux, scripts, versions de Wine et choix de GPU restent sur cet ordinateur.",
-  "settings.sync.conflict.game_setting": "{game} (paramètres du jeu) : modification conservée depuis {device} à {time}"
+  "settings.sync.conflict.game_setting": "{game} (paramètres du jeu) : modification conservée depuis {device} à {time}",
+  "settings.framegen.lsfg.card.color": "HDR et couleur",
+  "settings.framegen.lsfg.color_space": "Espace colorimétrique",
+  "settings.framegen.lsfg.color_space_help": "Correspond à la sortie HDR du jeu. Utilisez scRGB pour les jeux HDR ou HDR10 pour le contenu Rec. 2020.",
+  "settings.framegen.lsfg.model": "Modèle",
+  "settings.framegen.lsfg.model_auto": "Auto",
+  "settings.framegen.lsfg.model_help": "Auto privilégie LSFG 4.0 et bascule sur 3.1 si nécessaire.",
+  "settings.framegen.lsfg.transfer_function": "Fonction de transfert",
+  "settings.framegen.lsfg.transfer_function_help": "Courbe de luminosité pour l'espace colorimétrique choisi. Linéaire est standard pour les jeux HDR scRGB.",
+  "settings.framegen.lsfg.transfer_linear": "Linéaire",
+  "settings.framegen.lsfg.transfer_nonlinear": "Non linéaire",
+  "settings.framegen.status.tool_update_available": "{name} {version} est disponible",
+  "settings.framegen.update_tool": "Mettre à jour {name}"
 }

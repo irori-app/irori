@@ -335,75 +335,144 @@ impl FrameGenPanel {
         let g = self.graphics()?;
         let busy = self.installing.is_some();
 
-        let (text, action): (SharedString, Option<AnyElement>) = match method {
-            Method::Off => return None,
-            Method::LsfgVk => match g.lsfg_blocker()? {
-                LsfgBlocker::NotInstalled => (
-                    t("settings.framegen.status.lsfg_missing"),
-                    self.install_button(
-                        "fg-install-lsfg",
-                        FrameGenTool::LsfgVk,
-                        t("settings.framegen.install_lsfg"),
-                        busy,
-                        cx,
+        let (tone, icon, text, action): (PillTone, IconName, SharedString, Option<AnyElement>) =
+            match method {
+                Method::Off => return None,
+                Method::LsfgVk => match g.lsfg_blocker() {
+                    Some(LsfgBlocker::NotInstalled) => (
+                        PillTone::Warning,
+                        IconName::TriangleAlert,
+                        t("settings.framegen.status.lsfg_missing"),
+                        self.install_button(
+                            "fg-install-lsfg",
+                            FrameGenTool::LsfgVk,
+                            t("settings.framegen.install_lsfg"),
+                            busy,
+                            cx,
+                        ),
                     ),
-                ),
-                LsfgBlocker::Outdated => (
-                    t("settings.framegen.status.lsfg_outdated"),
-                    self.install_button(
-                        "fg-install-lsfg",
-                        FrameGenTool::LsfgVk,
-                        t("settings.framegen.update_lsfg"),
-                        busy,
-                        cx,
+                    Some(LsfgBlocker::Outdated) => (
+                        PillTone::Warning,
+                        IconName::TriangleAlert,
+                        t("settings.framegen.status.lsfg_outdated"),
+                        self.install_button(
+                            "fg-install-lsfg",
+                            FrameGenTool::LsfgVk,
+                            t("settings.framegen.update_lsfg"),
+                            busy,
+                            cx,
+                        ),
                     ),
-                ),
-                LsfgBlocker::NoLosslessScaling => (
-                    format!(
-                        "{} {}",
-                        t("settings.framegen.status.lsfg_needs_dll"),
-                        t("settings.needs.lossless_scaling")
+                    Some(LsfgBlocker::NoLosslessScaling) => (
+                        PillTone::Warning,
+                        IconName::TriangleAlert,
+                        format!(
+                            "{} {}",
+                            t("settings.framegen.status.lsfg_needs_dll"),
+                            t("settings.needs.lossless_scaling")
+                        )
+                        .into(),
+                        None,
+                    ),
+                    None => {
+                        let ver = self.lsfg_update_available.as_deref()?;
+                        (
+                            PillTone::Primary,
+                            IconName::Download,
+                            t_args(
+                                "settings.framegen.status.tool_update_available",
+                                &[("name", "LSFG-VK"), ("version", ver)],
+                            ),
+                            self.install_button(
+                                "fg-update-lsfg",
+                                FrameGenTool::LsfgVk,
+                                t("settings.framegen.update_lsfg"),
+                                busy,
+                                cx,
+                            ),
+                        )
+                    }
+                },
+                Method::Mako if g.mako.is_some() => {
+                    let ver = self.mako_update_available.as_deref()?;
+                    (
+                        PillTone::Primary,
+                        IconName::Download,
+                        t_args(
+                            "settings.framegen.status.tool_update_available",
+                            &[("name", "MAKO"), ("version", ver)],
+                        ),
+                        self.install_button(
+                            "fg-update-mako",
+                            FrameGenTool::Mako,
+                            t_args("settings.framegen.update_tool", &[("name", "MAKO")]),
+                            busy,
+                            cx,
+                        ),
                     )
-                    .into(),
-                    None,
-                ),
-            },
-            Method::Mako if g.mako.is_some() => return None,
-            Method::Mako => (
-                t("settings.framegen.status.mako_missing"),
-                self.install_button(
-                    "fg-install-mako",
-                    FrameGenTool::Mako,
-                    t("settings.framegen.install_mako"),
-                    busy,
-                    cx,
-                ),
-            ),
-            Method::Afmf if g.afmf => return None,
-            Method::Afmf => (
-                t("settings.framegen.status.afmf_missing"),
-                self.install_button(
-                    "fg-install-afmf",
-                    FrameGenTool::Afmf,
-                    t("settings.framegen.install_afmf"),
-                    busy,
-                    cx,
-                ),
-            ),
-            Method::SmoothMotion => match g.smooth_motion_blocker()? {
-                SmoothMotionBlocker::OldDriver => {
-                    (t("settings.framegen.status.smooth_old_driver"), None)
                 }
-                SmoothMotionBlocker::NoNvidia | SmoothMotionBlocker::OldCard => {
-                    (t("settings.framegen.status.smooth_missing"), None)
+                Method::Mako => (
+                    PillTone::Warning,
+                    IconName::TriangleAlert,
+                    t("settings.framegen.status.mako_missing"),
+                    self.install_button(
+                        "fg-install-mako",
+                        FrameGenTool::Mako,
+                        t("settings.framegen.install_mako"),
+                        busy,
+                        cx,
+                    ),
+                ),
+                Method::Afmf if g.afmf => {
+                    let ver = self.afmf_update_available.as_deref()?;
+                    (
+                        PillTone::Primary,
+                        IconName::Download,
+                        t_args(
+                            "settings.framegen.status.tool_update_available",
+                            &[("name", "AFMF"), ("version", ver)],
+                        ),
+                        self.install_button(
+                            "fg-update-afmf",
+                            FrameGenTool::Afmf,
+                            t_args("settings.framegen.update_tool", &[("name", "AFMF")]),
+                            busy,
+                            cx,
+                        ),
+                    )
                 }
-            },
-        };
+                Method::Afmf => (
+                    PillTone::Warning,
+                    IconName::TriangleAlert,
+                    t("settings.framegen.status.afmf_missing"),
+                    self.install_button(
+                        "fg-install-afmf",
+                        FrameGenTool::Afmf,
+                        t("settings.framegen.install_afmf"),
+                        busy,
+                        cx,
+                    ),
+                ),
+                Method::SmoothMotion => match g.smooth_motion_blocker()? {
+                    SmoothMotionBlocker::OldDriver => (
+                        PillTone::Warning,
+                        IconName::TriangleAlert,
+                        t("settings.framegen.status.smooth_old_driver"),
+                        None,
+                    ),
+                    SmoothMotionBlocker::NoNvidia | SmoothMotionBlocker::OldCard => (
+                        PillTone::Warning,
+                        IconName::TriangleAlert,
+                        t("settings.framegen.status.smooth_missing"),
+                        None,
+                    ),
+                },
+            };
 
         Some(status_banner(
             "fg-blocker-banner".into(),
-            IconName::TriangleAlert,
-            PillTone::Warning,
+            icon,
+            tone,
             text,
             action,
             cx,
@@ -426,6 +495,9 @@ impl FrameGenPanel {
                     || lsfg.fp16_acceleration != d.fp16_acceleration
                     || lsfg.override_present_mode != d.override_present_mode
                     || lsfg.preserve_swapchain_image_count != d.preserve_swapchain_image_count
+                    || !lsfg.normalized_lsfg_model().is_empty()
+                    || !lsfg.normalized_color_space().is_empty()
+                    || !lsfg.normalized_transfer_function().is_empty()
             }
             Method::Mako => {
                 *lsfg
@@ -455,16 +527,24 @@ impl FrameGenPanel {
         match method {
             Method::Off => None,
             Method::LsfgVk => {
-                let base = format!(
-                    "{}× · {}%",
-                    lsfg.multiplier.clamp(2, 20),
-                    lsfg.flow_scale.clamp(25, 100)
-                );
-                Some(if lsfg.performance_mode {
-                    format!("{base} · {}", t("settings.framegen.afmf.mode_performance")).into()
-                } else {
-                    base.into()
-                })
+                let mut parts = vec![
+                    format!("{}×", lsfg.multiplier.clamp(2, 20)),
+                    format!("{}%", lsfg.flow_scale.clamp(25, 100)),
+                ];
+                match lsfg.normalized_lsfg_model() {
+                    irori_core::LSFG_MODEL_4_0 => parts.push("LSFG 4.0".into()),
+                    irori_core::LSFG_MODEL_3_1 => parts.push("LSFG 3.1".into()),
+                    _ => {}
+                }
+                if lsfg.is_hdr_color_space() {
+                    parts.push("HDR".into());
+                }
+                if lsfg.performance_mode
+                    && lsfg.normalized_lsfg_model() != irori_core::LSFG_MODEL_4_0
+                {
+                    parts.push(t("settings.framegen.afmf.mode_performance").to_string());
+                }
+                Some(parts.join(" · ").into())
             }
             Method::Mako => {
                 let rate = if lsfg.adaptive_mode && lsfg.adaptive_target_refresh_rate {

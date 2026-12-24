@@ -199,17 +199,30 @@ pub fn apply_mako_env(lsfg: &LsfgSettings, env: &mut EnvMap) {
     }
 }
 
-/// Populate `env` with `lsfg-vk` v2 environment-only profile variables.
+/// Populate `env` with `lsfg-vk` v2/v2.1+ environment-only profile variables.
 pub fn apply_lsfg_vk_env(lsfg: &LsfgSettings, env: &mut EnvMap) {
     let flow_scale = (f64::from(lsfg.flow_scale.clamp(25, 100)) / 100.0).to_string();
     env.insert("LSFGVK_ENV".into(), "1".into());
+    let model = lsfg.normalized_lsfg_model();
+    if !model.is_empty() {
+        env.insert("LSFGVK_MODEL".into(), model.into());
+    }
     env.insert(
         "LSFGVK_MULTIPLIER".into(),
         lsfg.multiplier.clamp(2, 20).to_string(),
     );
     env.insert("LSFGVK_FLOW_SCALE".into(), flow_scale);
-    if lsfg.performance_mode {
+    // In lsfg-vk 2.1+, performance mode applies to LSFG 3.1 (and Default fallback).
+    if lsfg.performance_mode && model != irori_core::LSFG_MODEL_4_0 {
         env.insert("LSFGVK_PERFORMANCE_MODE".into(), "1".into());
+    }
+    let color_space = lsfg.normalized_color_space();
+    if !color_space.is_empty() {
+        env.insert("LSFGVK_COLOR_SPACE".into(), color_space.into());
+    }
+    let transfer = lsfg.normalized_transfer_function();
+    if !transfer.is_empty() {
+        env.insert("LSFGVK_TRANSFER_FUNCTION".into(), transfer.into());
     }
     if !lsfg.fp16_acceleration {
         env.insert("LSFGVK_NO_FP16".into(), "1".into());
@@ -383,6 +396,42 @@ mod tests {
         assert_eq!(env["LSFGVK_NO_FP16"], "1");
         assert_eq!(env["LSFGVK_OVERRIDE_PRESENT_MODE"], "0");
         assert_eq!(env["LSFGVK_PRESERVE_SWAPCHAIN_IMAGE_COUNT"], "1");
+        assert!(!env.contains_key("LSFGVK_MODEL"));
+        assert!(!env.contains_key("LSFGVK_COLOR_SPACE"));
+        assert!(!env.contains_key("LSFGVK_TRANSFER_FUNCTION"));
+    }
+
+    #[test]
+    fn emits_lsfg_vk_2_1_model_and_hdr_vars() {
+        let lsfg_hdr = LsfgSettings {
+            enabled: true,
+            lsfg_model: irori_core::LSFG_MODEL_4_0.into(),
+            performance_mode: true, // ignored for explicit LSFG 4.0
+            color_space: irori_core::LSFG_COLOR_SPACE_SCRGB.into(),
+            transfer_function: irori_core::LSFG_TRANSFER_LINEAR.into(),
+            ..Default::default()
+        };
+        let mut env = EnvMap::new();
+        apply_lsfg_vk_env(&lsfg_hdr, &mut env);
+        assert_eq!(env["LSFGVK_MODEL"], "lsfg-4.0");
+        assert_eq!(env["LSFGVK_COLOR_SPACE"], "scrgb");
+        assert_eq!(env["LSFGVK_TRANSFER_FUNCTION"], "linear");
+        assert!(!env.contains_key("LSFGVK_PERFORMANCE_MODE"));
+
+        let lsfg_31 = LsfgSettings {
+            enabled: true,
+            lsfg_model: irori_core::LSFG_MODEL_3_1.into(),
+            performance_mode: true,
+            color_space: irori_core::LSFG_COLOR_SPACE_HDR10.into(),
+            transfer_function: irori_core::LSFG_TRANSFER_PQ.into(),
+            ..Default::default()
+        };
+        let mut env31 = EnvMap::new();
+        apply_lsfg_vk_env(&lsfg_31, &mut env31);
+        assert_eq!(env31["LSFGVK_MODEL"], "lsfg-3.1");
+        assert_eq!(env31["LSFGVK_PERFORMANCE_MODE"], "1");
+        assert_eq!(env31["LSFGVK_COLOR_SPACE"], "hdr10");
+        assert_eq!(env31["LSFGVK_TRANSFER_FUNCTION"], "pq");
     }
 
     #[test]

@@ -38,6 +38,7 @@ irori-extensions = { path = "crates/extensions" }
 irori-helper-ipc = { path = "crates/helper-ipc" }
 irori-secrets = { path = "crates/secrets" }
 irori-runtime = { path = "crates/runtime" }
+irori-framegen = { path = "crates/framegen" }
 irori-engines = { path = "crates/engines" }
 irori-epic = { path = "crates/store-epic" }
 irori-gog = { path = "crates/store-gog" }

@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "Väck",
   "bigpicture.search.recent": "Senaste",
   "bigpicture.manage.hide_from_home": "Dölj från Hem",
-  "bigpicture.manage.show_on_home": "Visa på Hem"
+  "bigpicture.manage.show_on_home": "Visa på Hem",
+  "bigpicture.perf.lsfg_color": "HDR-färg",
+  "bigpicture.perf.lsfg_model": "Modell",
+  "bigpicture.perf.update": "Uppdatera",
+  "bigpicture.perf.update_tool": "Uppdatera {name}"
 }

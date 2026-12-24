@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "다른 컴퓨터의 게임",
   "settings.sync.game_settings": "게임별 설정",
   "settings.sync.game_settings_help": "실행 옵션, 카탈로그 매칭, 런타임 조정을 동기화합니다. 로컬 경로, 스크립트, Wine 빌드, GPU 선택은 이 컴퓨터에 유지됩니다.",
-  "settings.sync.conflict.game_setting": "{game} (게임 설정): {time}에 {device}에서 변경한 내용을 유지했습니다"
+  "settings.sync.conflict.game_setting": "{game} (게임 설정): {time}에 {device}에서 변경한 내용을 유지했습니다",
+  "settings.framegen.lsfg.card.color": "HDR 및 색상",
+  "settings.framegen.lsfg.color_space": "색 공간",
+  "settings.framegen.lsfg.color_space_help": "게임의 HDR 출력에 맞춥니다. HDR 게임은 scRGB, Rec. 2020 콘텐츠는 HDR10을 사용하세요.",
+  "settings.framegen.lsfg.model": "모델",
+  "settings.framegen.lsfg.model_auto": "자동",
+  "settings.framegen.lsfg.model_help": "자동은 LSFG 4.0을 우선 사용하고 필요할 때 3.1로 대체합니다.",
+  "settings.framegen.lsfg.transfer_function": "전달 함수",
+  "settings.framegen.lsfg.transfer_function_help": "선택한 색 공간의 밝기 곡선입니다. scRGB HDR 게임은 선형이 표준입니다.",
+  "settings.framegen.lsfg.transfer_linear": "선형",
+  "settings.framegen.lsfg.transfer_nonlinear": "비선형",
+  "settings.framegen.status.tool_update_available": "{name} {version} 사용 가능",
+  "settings.framegen.update_tool": "{name} 업데이트"
 }

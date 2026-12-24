@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Игры с других компьютеров",
   "settings.sync.game_settings": "Настройки игр",
   "settings.sync.game_settings_help": "Синхронизирует параметры запуска, привязки каталога и настройки среды выполнения. Локальные пути, скрипты, сборки Wine и выбор GPU остаются на этом компьютере.",
-  "settings.sync.conflict.game_setting": "{game} (настройки игры): сохранено изменение с {device} от {time}"
+  "settings.sync.conflict.game_setting": "{game} (настройки игры): сохранено изменение с {device} от {time}",
+  "settings.framegen.lsfg.card.color": "HDR и цвет",
+  "settings.framegen.lsfg.color_space": "Цветовое пространство",
+  "settings.framegen.lsfg.color_space_help": "Согласуйте с выводом HDR игры. Используйте scRGB для HDR-игр или HDR10 для контента Rec. 2020.",
+  "settings.framegen.lsfg.model": "Модель",
+  "settings.framegen.lsfg.model_auto": "Авто",
+  "settings.framegen.lsfg.model_help": "Авто предпочитает LSFG 4.0 и при необходимости переключается на 3.1.",
+  "settings.framegen.lsfg.transfer_function": "Передаточная функция",
+  "settings.framegen.lsfg.transfer_function_help": "Кривая яркости для выбранного цветового пространства. Линейная используется по умолчанию для HDR-игр scRGB.",
+  "settings.framegen.lsfg.transfer_linear": "Линейная",
+  "settings.framegen.lsfg.transfer_nonlinear": "Нелинейная",
+  "settings.framegen.status.tool_update_available": "Доступна версия {name} {version}",
+  "settings.framegen.update_tool": "Обновить {name}"
 }

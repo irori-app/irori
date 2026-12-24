@@ -1132,5 +1132,9 @@
   "bigpicture.idle.hint_wake": "Trezește",
   "bigpicture.search.recent": "Recente",
   "bigpicture.manage.hide_from_home": "Ascunde de pe Acasă",
-  "bigpicture.manage.show_on_home": "Afișează pe Acasă"
+  "bigpicture.manage.show_on_home": "Afișează pe Acasă",
+  "bigpicture.perf.lsfg_color": "Culoare HDR",
+  "bigpicture.perf.lsfg_model": "Model",
+  "bigpicture.perf.update": "Actualizează",
+  "bigpicture.perf.update_tool": "Actualizează {name}"
 }

@@ -227,6 +227,32 @@ fn gpu_and_frame_generation_keys() {
     assert_eq!(gs.hide_gpu, r"PCI\VEN_10DE&DEV_2484\4&1");
     assert_eq!(json["iroriLsfg"]["multiplier"], 2);
     assert_eq!(json["iroriLsfg"]["performanceMode"], false);
+    assert_eq!(json["iroriLsfg"]["lsfgModel"], "");
+    assert_eq!(json["iroriLsfg"]["colorSpace"], "");
+    assert_eq!(json["iroriLsfg"]["transferFunction"], "");
+
+    // lsfg-vk 2.1.0 model + HDR color management helpers and round-trip.
+    let hdr: LsfgSettings = serde_json::from_str(
+        r#"{"enabled": true, "lsfgModel": "LSFG-4.0", "colorSpace": "scRGB", "transferFunction": "Linear"}"#,
+    )
+    .unwrap();
+    assert_eq!(hdr.normalized_lsfg_model(), LSFG_MODEL_4_0);
+    assert_eq!(hdr.normalized_color_space(), LSFG_COLOR_SPACE_SCRGB);
+    assert_eq!(hdr.normalized_transfer_function(), LSFG_TRANSFER_LINEAR);
+    assert!(hdr.is_hdr_color_space());
+    assert_eq!(
+        LsfgSettings::default_transfer_for_color_space(LSFG_COLOR_SPACE_SCRGB),
+        LSFG_TRANSFER_LINEAR
+    );
+    assert_eq!(
+        LsfgSettings::default_transfer_for_color_space(LSFG_COLOR_SPACE_HDR10),
+        LSFG_TRANSFER_PQ
+    );
+    assert_eq!(
+        LsfgSettings::default_transfer_for_color_space(LSFG_COLOR_SPACE_DCIP3),
+        LSFG_TRANSFER_DCIP3
+    );
+    assert_eq!(LsfgSettings::default_transfer_for_color_space("srgb"), "");
 }
 
 #[test]

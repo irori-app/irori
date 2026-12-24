@@ -3490,5 +3490,17 @@
   "settings.sync.sideloads.title": "Games van andere computers",
   "settings.sync.game_settings": "Spelinstellingen",
   "settings.sync.game_settings_help": "Synchroniseert startopties, cataloguskoppelingen en runtime-instellingen. Lokale paden, scripts, Wine-versies en GPU-keuzes blijven op deze computer.",
-  "settings.sync.conflict.game_setting": "{game} (spelinstellingen): wijziging van {device} om {time} behouden"
+  "settings.sync.conflict.game_setting": "{game} (spelinstellingen): wijziging van {device} om {time} behouden",
+  "settings.framegen.lsfg.card.color": "HDR en kleur",
+  "settings.framegen.lsfg.color_space": "Kleurruimte",
+  "settings.framegen.lsfg.color_space_help": "Stem af op de HDR-uitvoer van het spel. Gebruik scRGB voor HDR-games of HDR10 voor Rec. 2020-inhoud.",
+  "settings.framegen.lsfg.model": "Model",
+  "settings.framegen.lsfg.model_auto": "Automatisch",
+  "settings.framegen.lsfg.model_help": "Automatisch geeft de voorkeur aan LSFG 4.0 en valt indien nodig terug op 3.1.",
+  "settings.framegen.lsfg.transfer_function": "Overdrachtsfunctie",
+  "settings.framegen.lsfg.transfer_function_help": "Helderheidscurve voor de gekozen kleurruimte. Lineair is standaard voor scRGB-HDR-games.",
+  "settings.framegen.lsfg.transfer_linear": "Lineair",
+  "settings.framegen.lsfg.transfer_nonlinear": "Niet-lineair",
+  "settings.framegen.status.tool_update_available": "{name} {version} is beschikbaar",
+  "settings.framegen.update_tool": "{name} bijwerken"
 }

@@ -93,6 +93,7 @@ enum Target {
     ManagedFlatpak(String),
     Runtime(runtimes::RuntimeName),
     Aurelia,
+    Satellite(String),
     Cores(Vec<String>),
     /// Something else installs it; Irori only tells.
     External,
@@ -897,10 +898,39 @@ impl Backend {
             Ok(None) => {}
             Err(e) => record_err(e),
         }
+        let (extra_updates, extra_errors) = self.collect_extra_component_updates(check).await;
+        found.extend(extra_updates);
+        for e in extra_errors {
+            record_err(e);
+        }
         if let Err(e) = tools::refresh_winetricks().await {
             record_err(e);
         }
         (found, errors, rate_limited_until)
+    }
+
+    async fn collect_extra_component_updates(
+        &self,
+        check: irori_core::github_releases::CheckKind,
+    ) -> (Vec<ComponentUpdate>, Vec<anyhow::Error>) {
+        let (extra, errors) = self.check_extra_component_updates_hook(check).await;
+        let updates = extra
+            .into_iter()
+            .map(|u| ComponentUpdate {
+                id: u.id.clone(),
+                kind: u.kind,
+                name: u.name,
+                installed: u.installed,
+                latest: u.latest.clone(),
+                skip_key: u.latest,
+                skipped: false,
+                external: false,
+                in_place: true,
+                notes_url: u.notes_url,
+                target: Target::Satellite(u.id),
+            })
+            .collect();
+        (updates, errors)
     }
 
     /// The daily check: online, once a session and when a day has passed.
@@ -1036,6 +1066,10 @@ impl Backend {
             Target::Aurelia => irori_runtime::aurelia::install(&progress, &cancel)
                 .await
                 .map(|_| ()),
+            Target::Satellite(sat_id) => {
+                self.apply_extra_component_update_hook(sat_id, progress.clone(), cancel.clone())
+                    .await
+            }
             Target::External => Ok(()),
             Target::Cores(cores) => self.update_cores(cores, &progress, &cancel).await,
         };

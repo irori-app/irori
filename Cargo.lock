@@ -5773,6 +5773,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-framegen"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "irori-core",
+ "irori-depot",
+ "lazy-regex",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tracing",
+ "xz2",
+]
+
+[[package]]
 name = "irori-game"
 version = "1.6.8"
 dependencies = [
@@ -6485,6 +6502,7 @@ dependencies = [
  "hex",
  "irori-core",
  "irori-depot",
+ "irori-framegen",
  "lazy-regex",
  "nix 0.32.0",
  "once_cell",

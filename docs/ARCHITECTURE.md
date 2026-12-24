@@ -29,6 +29,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/gog-galaxy` | `irori-gog-galaxy` | Out-of-process `irori --galaxy-service` client/host wrapper isolating vendored `crates/comet` (client default-features off; `host` feature linked only in `irori`) |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
 | `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
+| `crates/framegen` | `irori-framegen` | `#![forbid(unsafe_code)]` Linux Vulkan implicit frame generation layer installer, version tracker, and update checker (`lsfg-vk`, MAKO Renderer, `afmf-linux`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
 | `crates/extensions` | `irori-extensions` | `#![forbid(unsafe_code)]` unified declarative packs (`manifest_version: 1`, `archive_guard`/`fs_guard`, WCAG contrast), boot-sentinel safe-mode recovery, declarative UI slot validation, and lazy `irori-ext-host` supervisor |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
@@ -146,6 +147,7 @@ flowchart TD
 
     subgraph Domain["3. Runtime and domain engines"]
         Runtime["irori-runtime (crates/runtime)"]
+        Framegen["irori-framegen (crates/framegen)"]
         Engines["irori-engines (crates/engines)"]
         Extensions["irori-extensions (crates/extensions)"]
         Scripts["irori-scripts (crates/scripts)"]
@@ -241,6 +243,8 @@ flowchart TD
 
     Core --> Domain
     Depot --> Runtime
+    Depot --> Framegen
+    Framegen --> Runtime
     Depot --> Engines
     Depot --> Scripts
     Depot --> Mods

@@ -12,7 +12,7 @@ pub mod discovery;
 pub mod download;
 pub mod dxmt;
 pub mod env;
-pub mod frame_gen_install;
+pub use irori_framegen as frame_gen_install;
 pub mod frame_limit;
 pub mod graphics;
 pub mod hooks;
