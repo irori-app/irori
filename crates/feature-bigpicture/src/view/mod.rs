@@ -1253,7 +1253,9 @@ impl Render for BigPictureView {
                 s.set_placeholder(t("bigpicture.search.placeholder"), window, cx);
             });
         }
-        let c = Colors::of(cx, self.look.theme());
+        let c = self
+            .look
+            .resolved_colors(self.tab_game().map(|g| g.as_ref()), cx);
         let metrics = self.metrics(window);
         let font = self.look.theme().font.family(&cx.theme().mono_font_family);
         let empty = models(cx).library.read(cx).snapshot.games.is_empty();

@@ -225,24 +225,35 @@ fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
         }
         *last = Some(now);
     }
-    let (style, volume, gain) = (
+    let (style, volume, gain, custom_pack) = (
         prefs.sounds,
         prefs.sound_volume.clamp(1, 100),
         prefs.sound_gain(),
+        prefs
+            .custom_sound_pack
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from),
     );
     let backend = irori_ui::backend(cx);
     let blocking = backend.clone();
     PLAYER.sounding.store(true, Ordering::Relaxed);
     backend.spawn(async move {
-        let path = file(style, cue, volume);
-        let written = {
-            let path = path.clone();
-            blocking
-                .spawn_blocking(move || ensure(&path, style, cue, gain))
-                .await
-        };
-        match written {
-            Ok(Ok(())) => sound(&path).await,
+        let resolved = blocking
+            .spawn_blocking(move || -> anyhow::Result<PathBuf> {
+                if let Some(dir) = custom_pack.as_deref()
+                    && let Some(custom) = crate::nav_sound_pack::resolve_custom_cue(dir, cue)
+                {
+                    return Ok(custom);
+                }
+                let path = file(style, cue, volume);
+                ensure(&path, style, cue, gain)?;
+                Ok(path)
+            })
+            .await;
+        match resolved {
+            Ok(Ok(path)) => sound(&path).await,
             Ok(Err(e)) => tracing::debug!("navigation sound: {e:#}"),
             Err(e) => tracing::debug!("navigation sound: {e}"),
         }

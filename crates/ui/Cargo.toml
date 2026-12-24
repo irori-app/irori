@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-services.workspace = true
+irori-services-media-tuning.workspace = true
 irori-engines.workspace = true
 irori-gamepad.workspace = true
 irori-platform.workspace = true

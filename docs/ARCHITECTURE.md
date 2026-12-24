@@ -288,6 +288,8 @@ flowchart TD
     Ui --> UiBp
     Services --> Ui
     Services --> UiBp
+    SvcMediaTuning --> Ui
+    SvcMediaTuning --> UiBp
     Core --> Ui
     Core --> UiBp
     Runtime --> Ui

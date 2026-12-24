@@ -18,6 +18,7 @@ pub mod layout;
 pub mod media;
 pub mod model;
 pub mod nav_sound;
+pub mod nav_sound_pack;
 mod nav_sound_synth;
 pub mod osk;
 pub mod osk_deck;

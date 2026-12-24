@@ -196,8 +196,8 @@ impl Metrics {
 
 // ---- wall --------------------------------------------------------------------
 
-/// Scale of the focused cover on the wall: small, as neighbours are close.
-pub const WALL_FOCUS_SCALE: f32 = 1.08;
+/// Scale of the focused cover on the wall and tile grids.
+pub const WALL_FOCUS_SCALE: f32 = 1.12;
 /// Space between covers on the wall, in rem.
 pub const WALL_GAP: f32 = 0.75;
 
@@ -396,9 +396,12 @@ impl Metrics {
         let list_h = self.area() - SHELF_CHIPS;
         let list_w = (self.width * 0.44).clamp(18.0, 36.0);
         let side = self.width - list_w - 3.0 * self.gutter;
-        let cover_w = (side * 0.48)
-            .min((list_h - 1.0) * 0.9 / self.ratio)
-            .max(3.0);
+        let info_reserve = if self.compact { 8.5 } else { 13.5 };
+        let cover_max_h = (list_h - info_reserve)
+            .min(list_h * 0.62)
+            .max(list_h * 0.45)
+            .min((list_h - 1.0).max(3.0));
+        let cover_w = (side * 0.48).min(cover_max_h / self.ratio).max(3.0);
         Compact {
             list_w,
             list_h,

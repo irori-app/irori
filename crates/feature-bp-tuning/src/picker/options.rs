@@ -110,12 +110,21 @@ impl BpTuningView {
         let return_overlay = self.captured_return_overlay(cx);
         let scroll = ScrollHandle::new();
         scroll.scroll_to_item(ix);
+        let accent_hue_deg = self.host.read_snapshot(cx).editor_accent_hue_deg;
+        if super::visual::is_visual_editor_picker(&kind) {
+            self.host.run_app_action(
+                irori_ui_bigpicture::hooks::BpHostAction::CaptureVisualEditorSnapshot,
+                cx,
+            );
+        }
         self.set_picker_overlay(
             PickerState {
                 kind,
                 ix,
                 scroll,
                 slider: None,
+                accent_hue_focus: false,
+                accent_hue_deg,
                 return_overlay,
             },
             cue,
@@ -170,6 +179,8 @@ impl BpTuningView {
                     state,
                     _sub: sub,
                 }),
+                accent_hue_focus: false,
+                accent_hue_deg: 24,
                 return_overlay,
             },
             true,

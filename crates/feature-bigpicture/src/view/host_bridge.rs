@@ -15,7 +15,7 @@ use bridge::DeferredOp;
 use gpui_kit::{App, Context, WeakEntity, Window};
 use irori_core::{GameId, GameSettings};
 use irori_ui_bigpicture::hooks::{
-    BpHost, BpHostSnapshot, PageBackupInfo, SystemHubSnapshot, SystemSheet,
+    BpHost, BpHostSnapshot, EditorThemeChoice, PageBackupInfo, SystemHubSnapshot, SystemSheet,
 };
 use irori_ui_bigpicture::nav_sound::Cue;
 use irori_ui_bigpicture::quick_types::QuickTab;
@@ -212,6 +212,7 @@ impl BigPictureView {
                 }
             ),
             run_action: cbs.run_action,
+            run_app_action: cbs.run_app_action,
             read_snapshot: cbs.read_snapshot,
             editor_choice_options: cbs.editor_choice_options,
             install_choice_options: cbs.install_choice_options,
@@ -351,6 +352,51 @@ impl BigPictureView {
         } else {
             SystemHubSnapshot::default()
         };
+        let editor_accent_hue_deg = self
+            .look
+            .editor
+            .as_ref()
+            .and_then(|ed| ed.accent_override)
+            .or(self.look.accent)
+            .map(irori_ui_bigpicture::theme::looks::hue_from_rgb)
+            .unwrap_or(24);
+        let editor_theme_choices = if self.look.editor.is_some() {
+            self.look
+                .choices()
+                .into_iter()
+                .map(|choice| {
+                    let theme = self.look.find(&choice);
+                    let label = match &choice {
+                        crate::theme::store::ThemeRef::BuiltIn(id)
+                            if id == crate::theme::gallery::DEFAULT_ID =>
+                        {
+                            irori_ui::i18n::t("bigpicture.editor.scheme_follow_app")
+                        }
+                        _ => theme
+                            .as_ref()
+                            .map(|th| gpui_kit::SharedString::from(th.name.clone()))
+                            .unwrap_or_else(|| gpui_kit::SharedString::from(choice.setting())),
+                    };
+                    EditorThemeChoice {
+                        label,
+                        bg: theme
+                            .as_ref()
+                            .and_then(|th| th.palette.background)
+                            .map(|r| r.hsla()),
+                        surface: theme
+                            .as_ref()
+                            .and_then(|th| th.palette.surface)
+                            .map(|r| r.hsla()),
+                        accent: theme
+                            .as_ref()
+                            .and_then(|th| th.palette.accent)
+                            .map(|r| r.hsla()),
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         BpHostSnapshot {
             tab: self.tab,
             layout: self.look.layout,
@@ -374,6 +420,8 @@ impl BigPictureView {
             has_bp_tuning: self.tuning.is_some(),
             has_bp_store: self.store.is_some(),
             has_mod_store: self.store.as_ref().is_some_and(|s| s.supports_mod_store()),
+            editor_accent_hue_deg,
+            editor_theme_choices,
         }
     }
 

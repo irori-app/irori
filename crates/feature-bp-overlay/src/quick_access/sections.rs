@@ -33,7 +33,7 @@ fn row_group(tab: QuickTab, row: &QuickRow) -> u8 {
             | QuickRow::MarkMoment
             | QuickRow::StopGame(_),
         ) => 0,
-        (QuickTab::Menu, QuickRow::OpenWindowRow(_)) => 1,
+        (QuickTab::Menu, QuickRow::OpenWindowRow(_)) => 5,
         (
             QuickTab::Menu,
             QuickRow::NavHome
@@ -59,7 +59,7 @@ fn row_group(tab: QuickTab, row: &QuickRow) -> u8 {
 fn menu_group_heading(tab: QuickTab, group: u8) -> Option<&'static str> {
     match (tab, group) {
         (QuickTab::Menu, 0) => Some("bigpicture.quick.group_now_playing"),
-        (QuickTab::Menu, 1) => Some("bigpicture.quick.group_open_windows"),
+        (QuickTab::Menu, 5) => Some("bigpicture.quick.group_open_windows"),
         _ => None,
     }
 }
@@ -73,7 +73,7 @@ impl QuickAccessDrawer {
         c: Colors,
         cx: &mut Context<Self>,
     ) -> (Vec<AnyElement>, Option<AnyElement>) {
-        let mut row_els: Vec<AnyElement> = Vec::with_capacity(rows.len() + 4);
+        let mut row_els: Vec<AnyElement> = Vec::with_capacity(rows.len());
         let mut pinned_footer: Option<AnyElement> = None;
         let mut prev_group: Option<u8> = None;
         for (i, row) in rows.into_iter().enumerate() {
@@ -83,25 +83,36 @@ impl QuickAccessDrawer {
                 continue;
             }
             let group = row_group(self.tab, &row);
-            if prev_group != Some(group) {
-                if prev_group.is_some() {
-                    row_els.push(bp_divider(c));
-                }
-                if let Some(key) = menu_group_heading(self.tab, group) {
-                    row_els.push(
-                        div()
-                            .px_1()
-                            .pt_0p5()
-                            .text_xs()
-                            .font_bold()
-                            .text_color(c.muted_foreground)
-                            .child(t(key))
-                            .into_any_element(),
-                    );
-                }
-            }
+            let show_divider = prev_group.is_some() && prev_group != Some(group);
+            let heading = (prev_group != Some(group))
+                .then(|| menu_group_heading(self.tab, group))
+                .flatten();
             prev_group = Some(group);
-            row_els.push(self.render_quick_row(snap, i, row, i == ix, c, cx));
+            let item = self.render_quick_row(snap, i, row, i == ix, c, cx);
+            // Keep one direct child per scrollable QuickRow so `qa_scroll.scroll_to_item(ix)` maps 1:1.
+            if show_divider || heading.is_some() {
+                row_els.push(
+                    v_flex()
+                        .w_full()
+                        .gap_1()
+                        .when(show_divider, |d| d.child(bp_divider(c)))
+                        .when_some(heading, |d, key| {
+                            d.child(
+                                div()
+                                    .px_1()
+                                    .pt_0p5()
+                                    .text_xs()
+                                    .font_bold()
+                                    .text_color(c.muted_foreground)
+                                    .child(t(key)),
+                            )
+                        })
+                        .child(item)
+                        .into_any_element(),
+                );
+            } else {
+                row_els.push(item);
+            }
         }
         (row_els, pinned_footer)
     }

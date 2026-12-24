@@ -34,11 +34,15 @@ async fn list_kwin_windows(own_pid: u32) -> Option<Vec<OpenWindow>> {
         .await
         .ok()?;
     let matches: Vec<RunnerMatch> = runner.call("Match", &(" ",)).await.ok()?;
+    let mut seen_uuids = std::collections::HashSet::new();
     let mut windows = Vec::new();
     for (match_id, text, ..) in matches {
         let Some(uuid) = match_id.strip_prefix("0_") else {
             continue;
         };
+        if !seen_uuids.insert(uuid.to_owned()) {
+            continue;
+        }
         let Ok(info) = kwin
             .call::<_, _, HashMap<String, OwnedValue>>("getWindowInfo", &(uuid,))
             .await

@@ -20,6 +20,7 @@ mod modals;
 mod options;
 pub mod perf_choice;
 mod render;
+mod visual;
 
 pub struct SliderModalState {
     pub row: PerfSliderRow,
@@ -34,6 +35,11 @@ pub struct PickerState {
     pub ix: usize,
     pub scroll: ScrollHandle,
     pub slider: Option<SliderModalState>,
+    /// True when focus in the visual Accent picker is on the Hue slider bar
+    /// below the curated swatch grid.
+    pub accent_hue_focus: bool,
+    /// Current hue degree (`0..360`) on the Accent picker's Hue bar.
+    pub accent_hue_deg: u16,
     /// Parent overlay to restore when this picker closes (e.g. `PerfStudio`,
     /// `HudCustomizer`, `Overlay::Menu`, `InstallSheet`, `ManageGame`).
     pub return_overlay: Option<Overlay>,

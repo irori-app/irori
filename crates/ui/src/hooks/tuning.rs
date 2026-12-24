@@ -292,3 +292,49 @@ pub fn drop_frame_gen_cached_logos(window: &mut Window, cx: &mut App) {
         f(window, cx);
     }
 }
+
+/// Which Big Picture appearance control Desktop Settings wants rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BpAppearanceField {
+    Layout,
+    CoverShape,
+    Theme,
+    Accent,
+    SoundPack,
+}
+
+/// Callback invoked by embedded appearance controls to write a settings path.
+pub type SettingsWriteFn = Rc<dyn Fn(&'static str, serde_json::Value, &mut Window, &mut App)>;
+
+/// Renderer registered by `feature-bp-tuning` for Desktop Big Picture appearance fields.
+pub type BpAppearanceFieldFn = Rc<
+    dyn Fn(
+        BpAppearanceField,
+        &'static str,
+        String,
+        SettingsWriteFn,
+        &mut Window,
+        &mut App,
+    ) -> AnyElement,
+>;
+
+struct BpAppearanceHook(BpAppearanceFieldFn);
+impl gpui_kit::Global for BpAppearanceHook {}
+
+/// Register the Desktop Big Picture appearance control renderer.
+pub fn set_bp_appearance_field(f: BpAppearanceFieldFn, cx: &mut App) {
+    cx.set_global(BpAppearanceHook(f));
+}
+
+/// Render a Desktop Big Picture appearance field when `feature-bp-tuning` is registered.
+pub fn render_bp_appearance_field(
+    field: BpAppearanceField,
+    path: &'static str,
+    current: String,
+    write: SettingsWriteFn,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let f = cx.try_global::<BpAppearanceHook>()?.0.clone();
+    Some(f(field, path, current, write, window, cx))
+}

@@ -27,6 +27,7 @@ pub use irori_services::art_cache::{Ambient, AmbientBlur, dominant_color};
 
 mod cache;
 mod cover;
+mod logo;
 mod notify;
 mod physical;
 mod scheduler;
@@ -89,6 +90,7 @@ pub struct ArtStore {
     physical_ready: HashMap<(SharedString, u32), Arc<Path>>,
     physical_pending: HashSet<(SharedString, u32)>,
     physical_rejected: HashSet<(SharedString, u32)>,
+    logo: logo::LogoCache,
     /// When thumbnails freshly produced in this session became ready (art
     /// already on disk is not listed: it shows without a fade).
     arrived: HashMap<ArtKey, Instant>,
@@ -194,6 +196,7 @@ pub(crate) fn install(cx: &mut App) {
         physical_ready: HashMap::new(),
         physical_pending: HashSet::new(),
         physical_rejected: HashSet::new(),
+        logo: logo::LogoCache::default(),
         arrived: HashMap::new(),
         ambient: HashMap::new(),
         aspects: HashMap::new(),
@@ -253,6 +256,7 @@ impl ArtStore {
         self.physical_ready.shrink_to_fit();
         self.physical_rejected.clear();
         self.physical_rejected.shrink_to_fit();
+        self.logo.clear_volatile();
         self.arrived.clear();
         self.arrived.shrink_to_fit();
         self.ambient.clear();
@@ -526,8 +530,10 @@ impl ArtStore {
             return;
         }
         let url_list: Vec<String> = urls.iter().cloned().collect();
-        let job = backend(cx)
-            .spawn_blocking(move || irori_services::art_cache::paths::forget_files(&url_list));
+        let job = backend(cx).spawn_blocking(move || {
+            irori_services::art_cache::paths::forget_files(&url_list);
+            irori_services_media_tuning::logo_art::forget_logo_files(&url_list);
+        });
         cx.spawn(async move |this, cx| {
             if let Err(e) = job.await {
                 tracing::debug!("forgetting cached art files failed: {e:#}");
@@ -542,8 +548,12 @@ impl ArtStore {
                 store.physical_rejected.retain(|k| !known(&k.0));
                 store.ambient.retain(|k, _| !known(&k.url));
                 store.aspects.retain(|k, _| !known(k));
+                store.logo.forget(&urls);
                 for u in &urls {
                     store.aspects_by_digest.remove(&digest(u));
+                    store
+                        .aspects_by_digest
+                        .remove(&irori_services_media_tuning::logo_art::logo_aspect_key(u));
                 }
                 store.shown.retain(|k, _| !known(k));
                 cx.notify();
@@ -556,9 +566,11 @@ impl ArtStore {
     pub fn retry_failed(&mut self, cx: &mut Context<Self>) {
         let before = self.ambient.len();
         self.ambient.retain(|_, a| a.is_some());
+        let logo_retried = self.logo.retry_failed();
         if !self.failed.is_empty()
             || !self.cover_failed.is_empty()
             || !self.physical_rejected.is_empty()
+            || logo_retried
             || self.ambient.len() != before
         {
             self.failed.clear();
@@ -578,6 +590,7 @@ impl ArtStore {
         self.cover_stood_in.clear();
         self.physical_ready.clear();
         self.physical_rejected.clear();
+        self.logo.clear_memory();
         self.arrived.clear();
         self.ambient.clear();
         self.aspects.clear();

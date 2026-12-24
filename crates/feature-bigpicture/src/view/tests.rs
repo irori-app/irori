@@ -1049,16 +1049,17 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     cx.read(|cx| assert!(view.read(cx).look.editor.is_some()));
     draw(cx);
 
-    // Left / Right never mutate Appearance rows; row 0 is Layout, Confirm opens centered Picker.
+    // Left / Right never mutate Appearance rows; row 0 is Looks, row 1 is Layout.
     cx.simulate_keystrokes(handle, "right");
     cx.read(|cx| {
         let look = &view.read(cx).look;
         assert_eq!(look.layout(), HomeLayout::Shelves);
     });
+    cx.dispatch_action(handle, gamepad::Down); // Layout (row 1)
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
     // Visible layouts: Cinema (0), Shelves (1), Wall (2), Compact (3).
-    cx.dispatch_action(handle, gamepad::Down); // Wall
+    cx.dispatch_action(handle, gamepad::Right); // Wall
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         let look = &view.read(cx).look;
@@ -1070,20 +1071,22 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
 
     // Pick Hearth (index 2 in 4-scheme gallery: Follow app, Noir, Hearth, Glacier) via Picker.
     // Switching colour scheme must NOT change Layout.
+    cx.dispatch_action(handle, gamepad::Down); // Cover shape
     cx.dispatch_action(handle, gamepad::Down); // Colour scheme row
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.dispatch_action(handle, gamepad::Down); // Noir
-    cx.dispatch_action(handle, gamepad::Down); // Hearth
+    cx.dispatch_action(handle, gamepad::Right); // Noir
+    cx.dispatch_action(handle, gamepad::Right); // Hearth
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         let look = &view.read(cx).look;
         assert_eq!(look.theme().name, "Hearth");
         assert_eq!(look.layout(), HomeLayout::Wall);
     });
-    // Pick a new accent color via centered Picker.
+    // Pick a new accent color via visual Picker (including Hue bar slide via Down + Right).
     cx.dispatch_action(handle, gamepad::Down); // Accent
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.dispatch_action(handle, gamepad::Down); // first hue swatch
+    cx.dispatch_action(handle, gamepad::Down); // focus continuous Hue bar
+    cx.dispatch_action(handle, gamepad::Right); // slide Hue +5 deg
     cx.dispatch_action(handle, gamepad::Confirm);
     draw(cx);
 
@@ -1105,6 +1108,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     draw(cx);
 
     // Open Home shelves sub-picker (5 primary shelves) and toggle Favourites without closing picker.
+    cx.dispatch_action(handle, gamepad::Down); // Expand cover
     cx.dispatch_action(handle, gamepad::Down); // Background
     cx.dispatch_action(handle, gamepad::Down); // Home shelves
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -1157,7 +1161,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         cx.dispatch_action(handle, gamepad::Down);
     }
     cx.dispatch_action(handle, gamepad::Confirm);
-    for _ in 0..10 {
+    for _ in 0..9 {
         cx.simulate_keystrokes(handle, "down");
     }
     cx.simulate_keystrokes(handle, "enter"); // Reset to defaults

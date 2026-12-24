@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 #[doc(hidden)]
+pub mod desktop_appearance;
+#[doc(hidden)]
 pub mod perf_studio;
 #[doc(hidden)]
 pub mod picker;
@@ -679,9 +681,11 @@ impl BpTuningController for BpTuningHandle {
     }
 }
 
-/// Register the [`BpTuningView`] factory with `irori_ui_bigpicture::hooks`.
+/// Register the [`BpTuningView`] factory with `irori_ui_bigpicture::hooks`
+/// and the Desktop Big Picture appearance controls with `irori_ui::hooks`.
 pub fn init(cx: &mut App) {
     irori_ui_bigpicture::register_catalogs();
+    irori_ui::hooks::set_bp_appearance_field(Rc::new(desktop_appearance::render_field), cx);
     register_hooks(
         |hooks| {
             hooks.tuning = Some(Rc::new(|host, _window, cx| {

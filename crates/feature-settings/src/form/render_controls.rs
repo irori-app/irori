@@ -16,7 +16,7 @@ use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::t;
 use serde_json::Value;
 
-use crate::registry::{ActionKind, CustomKind, FieldKind, FieldSpec, TextKind};
+use crate::registry::{ActionKind, FieldKind, FieldSpec, TextKind};
 use crate::widgets::{
     RowState, SegmentedOption, capsule_choice, capsule_input_shell, neutral_pill_tag,
     segmented_choice, semantic_pill_tag,
@@ -24,6 +24,25 @@ use crate::widgets::{
 
 use super::SettingsForm;
 use super::render::capsule_btn;
+
+fn is_stacked_custom_kind(kind: crate::registry::CustomKind) -> bool {
+    use crate::registry::CustomKind as K;
+    matches!(
+        kind,
+        K::EnvVars
+            | K::DllOverrides
+            | K::Wrappers
+            | K::GogSaves
+            | K::ThemeName
+            | K::AccentColor
+            | K::DownloadSpeed
+            | K::PrefixProfile
+            | K::BigPictureLayout
+            | K::BigPictureCoverShape
+            | K::BigPictureTheme
+            | K::BigPictureAccent
+    )
+}
 
 impl SettingsForm {
     pub(super) fn render_control(
@@ -393,17 +412,7 @@ impl SettingsForm {
             FieldKind::Custom(kind) => {
                 let mut fallback = RowState::default();
                 let row = row.unwrap_or(&mut fallback);
-                if matches!(
-                    kind,
-                    CustomKind::EnvVars
-                        | CustomKind::DllOverrides
-                        | CustomKind::Wrappers
-                        | CustomKind::GogSaves
-                        | CustomKind::ThemeName
-                        | CustomKind::AccentColor
-                        | CustomKind::DownloadSpeed
-                        | CustomKind::PrefixProfile
-                ) {
+                if is_stacked_custom_kind(kind) {
                     row.stacked = true;
                 }
                 self.render_custom(spec, kind, row, window, cx)

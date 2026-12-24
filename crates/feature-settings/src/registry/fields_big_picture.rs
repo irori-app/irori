@@ -17,6 +17,74 @@ const fn bp(p: &'static str, l: &'static str, k: FieldKind) -> FieldSpec {
 
 pub(super) const FIELDS: &[FieldSpec] = &[
     bp(
+        "iroriUi.bigPictureLayout",
+        "settings.field.bp_layout.label",
+        Custom(CustomKind::BigPictureLayout),
+    )
+    .tooltip("settings.field.bp_layout.tip")
+    .keywords(&[
+        "big picture",
+        "layout",
+        "shelves",
+        "cinema",
+        "spotlight",
+        "wall",
+        "carousel",
+        "compact",
+    ]),
+    bp(
+        "iroriBigPicture.coverShape",
+        "settings.field.bp_cover_shape.label",
+        Custom(CustomKind::BigPictureCoverShape),
+    )
+    .tooltip("settings.field.bp_cover_shape.tip")
+    .keywords(&[
+        "big picture",
+        "cover",
+        "shape",
+        "aspect",
+        "original",
+        "portrait",
+        "square",
+        "landscape",
+        "retro",
+    ]),
+    bp(
+        "iroriUi.bigPictureTheme",
+        "settings.field.bp_theme.label",
+        Custom(CustomKind::BigPictureTheme),
+    )
+    .tooltip("settings.field.bp_theme.tip")
+    .keywords(&[
+        "big picture",
+        "theme",
+        "noir",
+        "hearth",
+        "glacier",
+        "palette",
+    ]),
+    bp(
+        "iroriUi.bigPictureAccent",
+        "settings.field.bp_accent.label",
+        Custom(CustomKind::BigPictureAccent),
+    )
+    .tooltip("settings.field.bp_accent.tip")
+    .keywords(&[
+        "big picture",
+        "accent",
+        "color",
+        "colour",
+        "auto",
+        "artwork",
+    ]),
+    bp(
+        "iroriBigPicture.expandFocusedCover",
+        "settings.field.bp_expand_cover.label",
+        Toggle,
+    )
+    .tooltip("settings.field.bp_expand_cover.tip")
+    .keywords(&["big picture", "expand", "cover", "banner", "shelves"]),
+    bp(
         "iroriUi.bigPictureScale",
         "settings.field.ui_big_picture_scale.label",
         Choice(BIG_PICTURE_SCALE),
@@ -85,6 +153,20 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.nav_sound_volume.help")
     .keywords(&["sound", "volume", "loudness", "big picture"]),
+    bp(
+        "iroriBigPicture.customSoundPack",
+        "settings.field.bp_sound_pack.label",
+        Custom(CustomKind::BigPictureSoundPack),
+    )
+    .tooltip("settings.field.bp_sound_pack.tip")
+    .keywords(&[
+        "sound",
+        "pack",
+        "audioloader",
+        "wav",
+        "custom",
+        "big picture",
+    ]),
     bp(
         "iroriBigPicture.idleMinutes",
         "settings.field.idle_minutes.label",

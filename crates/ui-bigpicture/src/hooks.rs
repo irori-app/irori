@@ -114,6 +114,15 @@ pub struct PagePerfSnapshot {
     pub mako_installed: bool,
 }
 
+/// Visual colour summary for one Big Picture theme card in the Appearance picker.
+#[derive(Debug, Clone)]
+pub struct EditorThemeChoice {
+    pub label: SharedString,
+    pub bg: Option<Hsla>,
+    pub surface: Option<Hsla>,
+    pub accent: Option<Hsla>,
+}
+
 /// Read-only host state queried by Big Picture satellites while rendering or
 /// computing picker/menu choices.
 #[derive(Clone, Default)]
@@ -140,6 +149,8 @@ pub struct BpHostSnapshot {
     pub has_bp_tuning: bool,
     pub has_bp_store: bool,
     pub has_mod_store: bool,
+    pub editor_accent_hue_deg: u16,
+    pub editor_theme_choices: Vec<EditorThemeChoice>,
 }
 
 /// Host-level side effects requested by a satellite controller on `BigPictureView`.
@@ -189,6 +200,16 @@ pub enum BpHostAction {
         row: EditorRow,
         ix: usize,
     },
+    CaptureVisualEditorSnapshot,
+    PreviewEditorChoice {
+        row: EditorRow,
+        ix: usize,
+    },
+    ApplyEditorAccentHue {
+        hue_deg: u16,
+    },
+    CommitVisualPickerHistory,
+    CancelVisualPicker,
     ApplyInstallChoice {
         row: InstallChoiceRow,
         ix: usize,
@@ -220,6 +241,7 @@ pub type BpOpenSystemSheetFn = Rc<dyn Fn(SystemSheet, &mut App)>;
 pub type BpOpenFilePickerFn =
     Rc<dyn Fn(FilePickerTarget, FilePickerMode, Option<PathBuf>, SharedString, &mut App)>;
 pub type BpRunActionFn = Rc<dyn Fn(BpHostAction, &mut Window, &mut App)>;
+pub type BpRunAppActionFn = Rc<dyn Fn(BpHostAction, &mut App)>;
 pub type BpReadSnapshotFn = Rc<dyn Fn(&App) -> BpHostSnapshot>;
 pub type BpEditorOptionsFn = Rc<dyn Fn(EditorRow, &App) -> Vec<PickerOption>>;
 pub type BpInstallOptionsFn = Rc<dyn Fn(InstallChoiceRow, &App) -> Vec<PickerOption>>;
@@ -253,6 +275,7 @@ pub struct BpHost {
     pub open_system_sheet: BpOpenSystemSheetFn,
     pub open_file_picker: BpOpenFilePickerFn,
     pub run_action: BpRunActionFn,
+    pub run_app_action: BpRunAppActionFn,
     pub read_snapshot: BpReadSnapshotFn,
     pub editor_choice_options: BpEditorOptionsFn,
     pub install_choice_options: BpInstallOptionsFn,
@@ -355,6 +378,10 @@ impl BpHost {
         (self.run_action)(action, window, cx);
     }
 
+    pub fn run_app_action(&self, action: BpHostAction, cx: &mut App) {
+        (self.run_app_action)(action, cx);
+    }
+
     pub fn read_snapshot(&self, cx: &App) -> BpHostSnapshot {
         (self.read_snapshot)(cx)
     }
@@ -427,6 +454,7 @@ impl BpHost {
             open_system_sheet: Rc::new(|_, _| {}),
             open_file_picker: Rc::new(|_, _, _, _, _| {}),
             run_action: Rc::new(|_, _, _| {}),
+            run_app_action: Rc::new(|_, _| {}),
             read_snapshot: Rc::new(|_| BpHostSnapshot::default()),
             editor_choice_options: Rc::new(|_, _| Vec::new()),
             install_choice_options: Rc::new(|_, _| Vec::new()),

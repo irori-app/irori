@@ -78,6 +78,22 @@ impl Colors {
         }
     }
 
+    /// Override primary/ring accents from a tinted artwork color,
+    /// contrast-clamped against `background` for both dark and light themes.
+    pub fn with_auto_accent(mut self, tint: Hsla) -> Self {
+        let toward = away_from(self.background);
+        let accent = legible_towards(tint, &[self.background], ICON_CONTRAST, toward);
+        self.primary = accent;
+        self.ring = accent;
+        self.primary_foreground = legible_towards(
+            away_from(self.primary),
+            &[self.primary],
+            TEXT_CONTRAST,
+            away_from(self.primary),
+        );
+        self
+    }
+
     /// The interface theme's colours under `theme`.
     pub fn of(cx: &App, theme: &Theme) -> Self {
         Self::base(cx).themed(&theme.palette, theme.covers.corners)
@@ -235,6 +251,26 @@ mod tests {
             assert!(contrast(c.ring, c.background) >= ICON_CONTRAST - 0.01);
             assert!(contrast(c.primary_foreground, c.primary) >= TEXT_CONTRAST - 0.01);
             assert!(contrast(c.green, c.background) >= ICON_CONTRAST - 0.01);
+        }
+    }
+
+    #[test]
+    fn auto_accent_clamps_contrast_on_dark_and_light_surfaces() {
+        let light_base = dark().themed(
+            &Palette {
+                background: Some(Rgb([246, 244, 240])),
+                foreground: Some(Rgb([24, 24, 28])),
+                accent: None,
+                surface: Some(Rgb([255, 255, 255])),
+            },
+            Corners::Rounded,
+        );
+        for base in [dark(), light_base] {
+            for rgb in [[0, 0, 0], [255, 255, 255], [255, 240, 20], [35, 110, 240]] {
+                let c = base.with_auto_accent(Rgb(rgb).hsla());
+                assert!(contrast(c.ring, c.background) >= ICON_CONTRAST - 0.01);
+                assert!(contrast(c.primary_foreground, c.primary) >= TEXT_CONTRAST - 0.01);
+            }
         }
     }
 }

@@ -29,7 +29,7 @@ use irori_ui_bigpicture::types::{
 };
 
 /// Pure row order for `QuickTab::Menu` (1D vertical list: Now playing,
-/// Open windows, navigation, appearance when idle, refresh, pinned Power).
+/// navigation, appearance when idle, refresh, Open windows, pinned Power).
 pub(crate) fn build_menu_rows(
     running: &[GameId],
     open_windows: &[OpenWindow],
@@ -53,19 +53,6 @@ pub(crate) fn build_menu_rows(
     for id in running {
         rows.push(QuickRow::StopGame(id.clone()));
     }
-    for win in open_windows {
-        if win.is_irori {
-            continue;
-        }
-        if win.pid.is_some_and(|p| running_pids.contains(&p)) {
-            continue;
-        }
-        let title_lc = win.title.trim().to_lowercase();
-        if !title_lc.is_empty() && running_titles.contains(&title_lc) {
-            continue;
-        }
-        rows.push(QuickRow::OpenWindowRow(win.clone()));
-    }
     rows.extend([QuickRow::NavHome, QuickRow::NavLibrary, QuickRow::NavMods]);
     if has_downloads {
         rows.push(QuickRow::ToggleDownloads);
@@ -80,7 +67,21 @@ pub(crate) fn build_menu_rows(
             }
         }
     }
-    rows.extend([QuickRow::RefreshLibrary, QuickRow::OpenPower]);
+    rows.push(QuickRow::RefreshLibrary);
+    for win in open_windows {
+        if win.is_irori {
+            continue;
+        }
+        if win.pid.is_some_and(|p| running_pids.contains(&p)) {
+            continue;
+        }
+        let title_lc = win.title.trim().to_lowercase();
+        if !title_lc.is_empty() && running_titles.contains(&title_lc) {
+            continue;
+        }
+        rows.push(QuickRow::OpenWindowRow(win.clone()));
+    }
+    rows.push(QuickRow::OpenPower);
     rows
 }
 
@@ -134,6 +135,7 @@ impl QuickAccessDrawer {
         let switched_tab = was_open && self.tab != tab;
         self.tab = tab;
         self.host.set_overlay(Some(Overlay::Menu { ix: 0 }), cx);
+        self.qa_scroll.scroll_to_item(0);
         if !was_open {
             self.host.emit_cue(Cue::MenuOpen, cx);
         } else if switched_tab {

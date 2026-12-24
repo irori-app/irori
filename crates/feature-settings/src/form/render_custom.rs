@@ -33,7 +33,7 @@ impl SettingsForm {
         spec: &'static FieldSpec,
         kind: CustomKind,
         row: &mut RowState,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = spec.path;
@@ -281,58 +281,7 @@ impl SettingsForm {
                     cx,
                 )
             }
-            CustomKind::TrayIcon => {
-                let host = HostPlatform::current();
-                let current = TrayIconMode::from_flags(
-                    self.bool_value("noTrayIcon"),
-                    self.bool_value("darkTrayIcon"),
-                    self.bool_value("iroriGenericTrayIcon"),
-                    host,
-                );
-                row.help = t(match current {
-                    TrayIconMode::Off => "settings.tray_icon.hint.off",
-                    TrayIconMode::Show => "settings.tray_icon.hint.show",
-                    TrayIconMode::Generic => "settings.tray_icon.hint.generic",
-                    TrayIconMode::Silhouette => "settings.tray_icon.hint.silhouette",
-                });
-                let mut options = vec![
-                    (TrayIconMode::Off, "off", t("settings.option.tray_icon.off")),
-                    (
-                        TrayIconMode::Show,
-                        "show",
-                        t("settings.option.tray_icon.show"),
-                    ),
-                ];
-                if host == HostPlatform::Linux {
-                    options.push((
-                        TrayIconMode::Generic,
-                        "generic",
-                        t("settings.option.tray_icon.generic"),
-                    ));
-                }
-                options.push((
-                    TrayIconMode::Silhouette,
-                    "silhouette",
-                    t("settings.option.tray_icon.silhouette"),
-                ));
-                capsule_choice(
-                    options.into_iter().map(|(mode, key, label)| {
-                        let seg_id = format!("tray-icon-{key}");
-                        SegmentedOption {
-                            id: ElementId::Name(seg_id.clone().into()),
-                            debug_id: seg_id,
-                            label,
-                            tooltip: None,
-                            selected: current == mode,
-                            on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                                this.write_tray_icon_mode(mode, window, cx);
-                            })),
-                        }
-                    }),
-                    row.disabled_reason.is_some(),
-                    cx,
-                )
-            }
+            CustomKind::TrayIcon => self.render_tray_icon(row, cx),
             CustomKind::ControllerProfile => {
                 self.render_controller_profile(path, row.disabled_reason.is_some(), cx)
             }
@@ -342,7 +291,93 @@ impl SettingsForm {
             CustomKind::VirtualXboxPad => {
                 self.render_virtual_xbox_pad(path, row.disabled_reason.is_some(), cx)
             }
+            CustomKind::BigPictureLayout
+            | CustomKind::BigPictureCoverShape
+            | CustomKind::BigPictureTheme
+            | CustomKind::BigPictureAccent
+            | CustomKind::BigPictureSoundPack => self.render_bp_appearance(kind, path, window, cx),
         }
+    }
+
+    fn render_tray_icon(&self, row: &mut RowState, cx: &mut Context<Self>) -> AnyElement {
+        let host = HostPlatform::current();
+        let current = TrayIconMode::from_flags(
+            self.bool_value("noTrayIcon"),
+            self.bool_value("darkTrayIcon"),
+            self.bool_value("iroriGenericTrayIcon"),
+            host,
+        );
+        row.help = t(match current {
+            TrayIconMode::Off => "settings.tray_icon.hint.off",
+            TrayIconMode::Show => "settings.tray_icon.hint.show",
+            TrayIconMode::Generic => "settings.tray_icon.hint.generic",
+            TrayIconMode::Silhouette => "settings.tray_icon.hint.silhouette",
+        });
+        let mut options = vec![
+            (TrayIconMode::Off, "off", t("settings.option.tray_icon.off")),
+            (
+                TrayIconMode::Show,
+                "show",
+                t("settings.option.tray_icon.show"),
+            ),
+        ];
+        if host == HostPlatform::Linux {
+            options.push((
+                TrayIconMode::Generic,
+                "generic",
+                t("settings.option.tray_icon.generic"),
+            ));
+        }
+        options.push((
+            TrayIconMode::Silhouette,
+            "silhouette",
+            t("settings.option.tray_icon.silhouette"),
+        ));
+        capsule_choice(
+            options.into_iter().map(|(mode, key, label)| {
+                let seg_id = format!("tray-icon-{key}");
+                SegmentedOption {
+                    id: ElementId::Name(seg_id.clone().into()),
+                    debug_id: seg_id,
+                    label,
+                    tooltip: None,
+                    selected: current == mode,
+                    on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                        this.write_tray_icon_mode(mode, window, cx);
+                    })),
+                }
+            }),
+            row.disabled_reason.is_some(),
+            cx,
+        )
+    }
+
+    fn render_bp_appearance(
+        &self,
+        kind: CustomKind,
+        path: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let field = match kind {
+            CustomKind::BigPictureLayout => irori_ui::hooks::BpAppearanceField::Layout,
+            CustomKind::BigPictureCoverShape => irori_ui::hooks::BpAppearanceField::CoverShape,
+            CustomKind::BigPictureTheme => irori_ui::hooks::BpAppearanceField::Theme,
+            CustomKind::BigPictureAccent => irori_ui::hooks::BpAppearanceField::Accent,
+            _ => irori_ui::hooks::BpAppearanceField::SoundPack,
+        };
+        let current = self.string_value(path);
+        let form = cx.entity().downgrade();
+        let write: irori_ui::hooks::SettingsWriteFn =
+            std::rc::Rc::new(move |key, value, window, cx| {
+                if let Err(err) = form.update(cx, |this, cx| {
+                    this.write(key, value, window, cx);
+                }) {
+                    tracing::debug!(?err, "settings form dropped before BP appearance write");
+                }
+            });
+        irori_ui::hooks::render_bp_appearance_field(field, path, current, write, window, cx)
+            .unwrap_or_else(|| div().into_any_element())
     }
 
     fn render_controller_profile(

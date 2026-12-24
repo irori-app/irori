@@ -497,7 +497,8 @@ impl BigPictureView {
             target @ (FilePickerTarget::PreviewVideo(_)
             | FilePickerTarget::ThemeMusic(_)
             | FilePickerTarget::CollectionMusic(_)
-            | FilePickerTarget::LibraryMusic) => {
+            | FilePickerTarget::LibraryMusic
+            | FilePickerTarget::SoundPack) => {
                 self.finish_media_picker_target(chosen, target, cx);
             }
         }

@@ -57,6 +57,7 @@ impl BigPictureView {
             .children(art.map(|img| {
                 img.image_cache(&self.image_cache)
                     .size_full()
+                    .rounded(radius)
                     .object_fit(ObjectFit::Cover)
             }))
     }
