@@ -47,11 +47,20 @@ pub(super) struct Cover {
     pub(crate) scale: f32,
     /// The art's shape; the cover is `width × ratio` tall.
     pub(crate) shape: CoverShape,
+    /// Optional aspect ratio override (`height / width`), used by
+    /// `CoverShape::Auto` for authentic console box-art proportions.
+    pub(crate) ratio_override: Option<f32>,
     /// Space around the cover in its slot, in rem.
     pub(crate) gap: f32,
     pub(crate) focused: bool,
     /// Where it sits, so a click can focus it.
     pub(crate) slot: CoverSlot,
+}
+
+impl Cover {
+    pub(crate) fn effective_ratio(&self) -> f32 {
+        self.ratio_override.unwrap_or_else(|| self.shape.ratio())
+    }
 }
 
 /// Where a cover sits: a shelf on Home, or the Library grid.
@@ -122,6 +131,53 @@ impl BigPictureView {
 }
 
 impl BigPictureView {
+    /// Resolve `(tile_width, ratio_override)` for a Home shelf strip. When
+    /// `shape == CoverShape::Auto` and the shelf represents a single emulated
+    /// system, returns authentic console box-art proportions while keeping
+    /// cover height within the shelf's uniform baseline.
+    pub(super) fn row_cover_dims(
+        &self,
+        row_ix: usize,
+        base_tile: f32,
+        shape: CoverShape,
+        m: crate::layout::Metrics,
+        cx: &gpui_kit::App,
+    ) -> (f32, Option<f32>) {
+        if shape != CoverShape::Auto {
+            return (base_tile, None);
+        }
+        let Some(row) = self.rows.get(row_ix) else {
+            return (base_tile, None);
+        };
+        let system = match row.kind {
+            crate::model::RowKind::System(id) => Some(id),
+            _ => None,
+        };
+        let games = self.home_games(row_ix);
+        let ratio = crate::theme::cover_aspect::console_cover_ratio(games, system, |url| {
+            irori_ui::art::cached_aspect(url, cx)
+        });
+        let max_w =
+            ((m.width - m.gutter) / 2.0 - crate::layout::TILE_GAP) / crate::layout::FOCUS_SCALE;
+        let (w, r) = crate::theme::cover_aspect::auto_strip_tile_size(base_tile, ratio, max_w);
+        (w, Some(r))
+    }
+
+    /// Resolve optional `ratio_override` for the Library grid when
+    /// `CoverShape::Auto` is active on a homogeneous console view.
+    pub(super) fn library_cover_ratio(&self, shape: CoverShape, cx: &gpui_kit::App) -> Option<f32> {
+        if shape != CoverShape::Auto {
+            return None;
+        }
+        let games = &self.library.games;
+        let sys = crate::theme::cover_aspect::homogeneous_system(games)?;
+        Some(crate::theme::cover_aspect::console_cover_ratio(
+            games,
+            Some(sys),
+            |url| irori_ui::art::cached_aspect(url, cx),
+        ))
+    }
+
     /// The cover in a slot sized for its focused scale, so neighbours never
     /// move when it grows.
     pub(super) fn render_cover(
@@ -131,7 +187,8 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (width, scale, ratio, gap) = (cover.width, cover.scale, cover.shape.ratio(), cover.gap);
+        let (width, scale, ratio, gap) =
+            (cover.width, cover.scale, cover.effective_ratio(), cover.gap);
         let id = cover.id.clone();
         let focused = cover.focused;
         let playing = Self::game_state(&cover.game, cx).playing;
@@ -194,7 +251,8 @@ impl BigPictureView {
         let state = Self::game_state(&game, cx);
         let status = models(cx).statuses.read(cx).get(&game.id()).cloned();
         let tile_w = width * scale;
-        let tile_h = tile_w * shape.ratio();
+        let ratio = cover.effective_ratio();
+        let tile_h = tile_w * ratio;
         let image = match shape.art(&game) {
             Some(url) => art_image_cover(
                 url,
@@ -206,7 +264,7 @@ impl BigPictureView {
             None => ArtImage::Missing,
         };
         let icon = matches!(image, ArtImage::Missing)
-            .then(|| program_icon_img(&game, rems(width * scale), shape.ratio(), window, cx))
+            .then(|| program_icon_img(&game, rems(width * scale), ratio, window, cx))
             .flatten();
 
         let badge: Option<AnyElement> = if state.playing {
@@ -276,7 +334,7 @@ impl BigPictureView {
                     icon,
                     &game.title.clone().into(),
                     rems(width * scale),
-                    shape.ratio(),
+                    ratio,
                     c.foreground,
                     cx,
                 )),

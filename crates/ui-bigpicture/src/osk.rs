@@ -3,6 +3,46 @@
 
 use irori_ui::gamepad::GamepadInput;
 
+/// Alphabetic key arrangement for the virtual keyboard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum OskLayout {
+    #[default]
+    Qwerty,
+    Azerty,
+    Qwertz,
+}
+
+impl OskLayout {
+    /// Pick the default layout from the active UI language code.
+    pub fn from_language(lang: &str) -> Self {
+        let lower = lang.trim().to_ascii_lowercase();
+        if lower.starts_with("fr") {
+            Self::Azerty
+        } else if lower.starts_with("de") {
+            Self::Qwertz
+        } else {
+            Self::Qwerty
+        }
+    }
+
+    /// Advance to the next layout (`QWERTY -> AZERTY -> QWERTZ -> QWERTY`).
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Qwerty => Self::Azerty,
+            Self::Azerty => Self::Qwertz,
+            Self::Qwertz => Self::Qwerty,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Qwerty => "QWERTY",
+            Self::Azerty => "AZERTY",
+            Self::Qwertz => "QWERTZ",
+        }
+    }
+}
+
 /// Active key layer on the virtual keyboard.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum OskLayer {
@@ -24,6 +64,7 @@ pub enum OskKey {
     Escape,
     Clear,
     ToggleLayer,
+    CycleLayout,
     Done,
 }
 
@@ -50,22 +91,49 @@ const ALPHA_0: [OskKey; 10] = key_row(["Q", "W", "E", "R", "T", "Y", "U", "I", "
 const ALPHA_1: [OskKey; 10] = key_row(["A", "S", "D", "F", "G", "H", "J", "K", "L", "BKSP"]);
 const ALPHA_2: [OskKey; 10] =
     key_row(["SHIFT", "Z", "X", "C", "V", "B", "N", "M", "LAYER", "CLEAR"]);
+
+const AZERTY_0: [OskKey; 10] = key_row(["A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P"]);
+const AZERTY_1: [OskKey; 10] = key_row(["Q", "S", "D", "F", "G", "H", "J", "K", "L", "M"]);
+const AZERTY_2: [OskKey; 10] = key_row([
+    "SHIFT", "W", "X", "C", "V", "B", "N", "BKSP", "LAYER", "CLEAR",
+]);
+
+const QWERTZ_0: [OskKey; 10] = key_row(["Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P"]);
+const QWERTZ_1: [OskKey; 10] = key_row(["A", "S", "D", "F", "G", "H", "J", "K", "L", "BKSP"]);
+const QWERTZ_2: [OskKey; 10] =
+    key_row(["SHIFT", "Y", "X", "C", "V", "B", "N", "M", "LAYER", "CLEAR"]);
+
 const ACCENT_0: [OskKey; 10] = key_row(["á", "à", "â", "ã", "é", "ê", "í", "ó", "ô", "õ"]);
 const ACCENT_1: [OskKey; 10] = key_row(["ú", "ü", "ç", "ñ", "ä", "ö", "ß", "é", "è", "BKSP"]);
 const ACCENT_2: [OskKey; 10] = key_row(["LAYER", "Á", "Ã", "É", "Í", "Ó", "Õ", "Ú", "Ç", "CLEAR"]);
 const SYMBOL_0: [OskKey; 10] = key_row(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
 const SYMBOL_1: [OskKey; 10] = key_row(["-", "/", ":", ";", "(", ")", "&", "@", "\"", "BKSP"]);
 const SYMBOL_2: [OskKey; 9] = key_row(["LAYER", ".", "!", "?", "'", "[", "]", "#", "CLEAR"]);
-const ACTION_ROW: [OskKey; 2] = [OskKey::Space, OskKey::Done];
+const ACTION_ROW: [OskKey; 4] = [
+    OskKey::CycleLayout,
+    OskKey::Space,
+    OskKey::Char("."),
+    OskKey::Done,
+];
 
-const IN_GAME_ACTION_ROW: [OskKey; 4] =
-    [OskKey::Space, OskKey::Enter, OskKey::Escape, OskKey::Done];
+const IN_GAME_ACTION_ROW: [OskKey; 6] = [
+    OskKey::CycleLayout,
+    OskKey::Space,
+    OskKey::Char("."),
+    OskKey::Enter,
+    OskKey::Escape,
+    OskKey::Done,
+];
 
-const ALPHA_ROWS: &[&[OskKey]] = &[&ALPHA_0, &ALPHA_1, &ALPHA_2, &ACTION_ROW];
+const QWERTY_ROWS: &[&[OskKey]] = &[&ALPHA_0, &ALPHA_1, &ALPHA_2, &ACTION_ROW];
+const AZERTY_ROWS: &[&[OskKey]] = &[&AZERTY_0, &AZERTY_1, &AZERTY_2, &ACTION_ROW];
+const QWERTZ_ROWS: &[&[OskKey]] = &[&QWERTZ_0, &QWERTZ_1, &QWERTZ_2, &ACTION_ROW];
 const ACCENT_ROWS: &[&[OskKey]] = &[&ACCENT_0, &ACCENT_1, &ACCENT_2, &ACTION_ROW];
 const SYMBOL_ROWS: &[&[OskKey]] = &[&SYMBOL_0, &SYMBOL_1, &SYMBOL_2, &ACTION_ROW];
 
-const ALPHA_GAME_ROWS: &[&[OskKey]] = &[&ALPHA_0, &ALPHA_1, &ALPHA_2, &IN_GAME_ACTION_ROW];
+const QWERTY_GAME_ROWS: &[&[OskKey]] = &[&ALPHA_0, &ALPHA_1, &ALPHA_2, &IN_GAME_ACTION_ROW];
+const AZERTY_GAME_ROWS: &[&[OskKey]] = &[&AZERTY_0, &AZERTY_1, &AZERTY_2, &IN_GAME_ACTION_ROW];
+const QWERTZ_GAME_ROWS: &[&[OskKey]] = &[&QWERTZ_0, &QWERTZ_1, &QWERTZ_2, &IN_GAME_ACTION_ROW];
 const SYMBOL_GAME_ROWS: &[&[OskKey]] = &[&SYMBOL_0, &SYMBOL_1, &SYMBOL_2, &IN_GAME_ACTION_ROW];
 const ACCENT_GAME_ROWS: &[&[OskKey]] = &[&ACCENT_0, &ACCENT_1, &ACCENT_2, &IN_GAME_ACTION_ROW];
 
@@ -80,9 +148,10 @@ pub enum OskOutcome {
     None,
 }
 
-/// Focused key and active layer of the on-screen keyboard.
+/// Focused key, active layout, and active layer of the on-screen keyboard.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct OskState {
+    pub layout: OskLayout,
     pub layer: OskLayer,
     pub row: usize,
     pub col: usize,
@@ -91,12 +160,25 @@ pub struct OskState {
     /// When true, pressing `Up` from row 0 stays on row 0 instead of returning
     /// `CloseToGrid` (used for modal password entry and in-game typing).
     pub keep_open_on_top_up: bool,
+    /// When `Some(ix)`, controller focus is on the recent-search chip row
+    /// above the OSK (`0..recents.len()` = chips, `recents.len()` = Clear).
+    pub recent_ix: Option<usize>,
 }
 
 impl OskState {
-    /// Construct an OSK configured for in-game typing (`Space`, `Enter`, `Esc`, `Done`).
+    /// Construct an OSK whose default alphabetic layout follows the active UI
+    /// language (`fr` -> AZERTY, `de` -> QWERTZ, others -> QWERTY).
+    pub fn for_locale() -> Self {
+        Self {
+            layout: OskLayout::from_language(&irori_ui::i18n::language()),
+            ..Self::default()
+        }
+    }
+
+    /// Construct an OSK configured for in-game typing (`Space`, `.`, `Enter`, `Esc`, `Done`).
     pub fn for_in_game() -> Self {
         Self {
+            layout: OskLayout::from_language(&irori_ui::i18n::language()),
             in_game: true,
             keep_open_on_top_up: true,
             ..Self::default()
@@ -107,6 +189,7 @@ impl OskState {
     /// from row 0 must never submit or dismiss the dialog.
     pub fn for_password() -> Self {
         Self {
+            layout: OskLayout::from_language(&irori_ui::i18n::language()),
             keep_open_on_top_up: true,
             ..Self::default()
         }
@@ -115,13 +198,21 @@ impl OskState {
     pub fn rows(&self) -> &'static [&'static [OskKey]] {
         if self.in_game {
             match self.layer {
-                OskLayer::Alpha | OskLayer::Upper => ALPHA_GAME_ROWS,
+                OskLayer::Alpha | OskLayer::Upper => match self.layout {
+                    OskLayout::Qwerty => QWERTY_GAME_ROWS,
+                    OskLayout::Azerty => AZERTY_GAME_ROWS,
+                    OskLayout::Qwertz => QWERTZ_GAME_ROWS,
+                },
                 OskLayer::Symbols => SYMBOL_GAME_ROWS,
                 OskLayer::Accents => ACCENT_GAME_ROWS,
             }
         } else {
             match self.layer {
-                OskLayer::Alpha | OskLayer::Upper => ALPHA_ROWS,
+                OskLayer::Alpha | OskLayer::Upper => match self.layout {
+                    OskLayout::Qwerty => QWERTY_ROWS,
+                    OskLayout::Azerty => AZERTY_ROWS,
+                    OskLayout::Qwertz => QWERTZ_ROWS,
+                },
                 OskLayer::Symbols => SYMBOL_ROWS,
                 OskLayer::Accents => ACCENT_ROWS,
             }
@@ -176,6 +267,11 @@ impl OskState {
             OskKey::Backspace | OskKey::Clear => OskOutcome::None,
             OskKey::ToggleLayer => {
                 self.toggle_layer();
+                OskOutcome::LayerChanged
+            }
+            OskKey::CycleLayout => {
+                self.layout = self.layout.cycle();
+                self.clamp();
                 OskOutcome::LayerChanged
             }
             OskKey::Done => OskOutcome::CloseToGrid,
@@ -330,11 +426,13 @@ mod tests {
     #[test]
     fn vertical_moves_map_cleanly_to_action_row() {
         let mut osk = OskState {
+            layout: OskLayout::Qwerty,
             layer: OskLayer::Alpha,
             row: 2,
             col: 8,
             in_game: false,
             keep_open_on_top_up: false,
+            recent_ix: None,
         };
         let mut q = String::new();
         assert_eq!(
@@ -413,5 +511,34 @@ mod tests {
             pw_osk.activate_key(OskKey::Done, &mut pw),
             OskOutcome::CloseToGrid
         );
+    }
+
+    #[test]
+    fn layout_cycles_between_qwerty_azerty_qwertz_and_action_row_has_period() {
+        assert_eq!(OskLayout::from_language("fr"), OskLayout::Azerty);
+        assert_eq!(OskLayout::from_language("de"), OskLayout::Qwertz);
+        assert_eq!(OskLayout::from_language("pt_BR"), OskLayout::Qwerty);
+
+        let mut osk = OskState::default();
+        let mut q = String::new();
+        assert_eq!(osk.focused_key(), Some(OskKey::Char("Q")));
+        assert_eq!(
+            osk.activate_key(OskKey::CycleLayout, &mut q),
+            OskOutcome::LayerChanged
+        );
+        assert_eq!(osk.layout, OskLayout::Azerty);
+        assert_eq!(osk.focused_key(), Some(OskKey::Char("A")));
+        assert_eq!(
+            osk.activate_key(OskKey::CycleLayout, &mut q),
+            OskOutcome::LayerChanged
+        );
+        assert_eq!(osk.layout, OskLayout::Qwertz);
+        assert_eq!(osk.rows()[0][5], OskKey::Char("Z"));
+        assert!(osk.rows()[3].contains(&OskKey::Char(".")));
+        assert_eq!(
+            osk.activate_key(OskKey::Char("."), &mut q),
+            OskOutcome::QueryChanged
+        );
+        assert_eq!(q, ".");
     }
 }

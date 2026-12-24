@@ -360,6 +360,7 @@ pub fn shared_overrides(o: &GameOverrides) -> Option<GameOverrides> {
         genres: o.genres.clone(),
         preview_video: None,
         preview_audio: None,
+        hide_from_home: o.hide_from_home,
     };
     (!shared.is_empty()).then_some(shared)
 }
@@ -390,6 +391,7 @@ fn with_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverrides
         genres: shared.genres,
         preview_video: local.preview_video.clone(),
         preview_audio: local.preview_audio.clone(),
+        hide_from_home: shared.hide_from_home,
     }
 }
 
@@ -427,6 +429,7 @@ fn keep_all_local_art(shared: GameOverrides, local: &GameOverrides) -> GameOverr
         genres: shared.genres,
         preview_video: local.preview_video.clone(),
         preview_audio: local.preview_audio.clone(),
+        hide_from_home: shared.hide_from_home,
     }
 }
 
@@ -478,6 +481,7 @@ fn overrides_without_local_art(
             genres: loc.and_then(|o| o.genres.clone()),
             preview_video: None,
             preview_audio: None,
+            hide_from_home: loc.map(|o| o.hide_from_home).unwrap_or_default(),
         };
         if !merged.is_empty() {
             out.insert(key.clone(), Some(merged));

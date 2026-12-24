@@ -4,12 +4,13 @@
 //! editor's draft while it is open.
 
 use irori_core::UiPrefs;
+use irori_core::big_picture_prefs::BigPicturePrefs;
 pub(crate) use irori_ui_bigpicture::Colors;
 
 use super::editor::{Editor, apply_appearance_overrides};
 use crate::layout::HomeLayout;
 use crate::theme::store::{ThemeRef, UserTheme};
-use crate::theme::{Rgb, ShelfKind, Theme, gallery};
+use crate::theme::{CoverShape, Rgb, ShelfKind, Theme, gallery};
 
 /// The theme and layout in use, the user's own themes, and the editor.
 pub(crate) struct Look {
@@ -23,6 +24,8 @@ pub(crate) struct Look {
     pub backdrop: Option<String>,
     /// Optional enabled Home shelves saved directly in `UiPrefs`.
     pub shelves: Option<Vec<ShelfKind>>,
+    /// Optional cover shape override saved in `BigPicturePrefs::cover_shape`.
+    pub cover_shape: Option<CoverShape>,
     /// The active theme, resolved with overrides applied.
     pub theme: Theme,
     /// Genuine external `.irori-theme.json` themes read from disk.
@@ -52,6 +55,12 @@ fn parse_shelves_setting(raw: Option<&[String]>) -> Option<Vec<ShelfKind>> {
 }
 
 impl Look {
+    pub fn from_app(app: &irori_core::AppSettings) -> Self {
+        let mut look = Self::new(&app.ui);
+        look.follow_big_picture_prefs(&app.big_picture);
+        look
+    }
+
     pub fn new(ui: &UiPrefs) -> Self {
         let mut look = Self {
             layout: HomeLayout::default(),
@@ -59,6 +68,7 @@ impl Look {
             accent: None,
             backdrop: None,
             shelves: None,
+            cover_shape: None,
             theme: Theme::default(),
             user: Vec::new(),
             loaded: false,
@@ -108,18 +118,40 @@ impl Look {
         true
     }
 
+    /// Take up changed UI and Big Picture settings. Returns whether anything changed.
+    pub fn follow_app(&mut self, app: &irori_core::AppSettings) -> bool {
+        let a = self.follow_settings(&app.ui);
+        let b = self.follow_big_picture_prefs(&app.big_picture);
+        a || b
+    }
+
+    /// Take up changed `BigPicturePrefs` appearance overrides (cover shape).
+    pub fn follow_big_picture_prefs(&mut self, bp: &BigPicturePrefs) -> bool {
+        let shape = bp.cover_shape.as_deref().and_then(CoverShape::from_id);
+        if shape == self.cover_shape {
+            return false;
+        }
+        self.cover_shape = shape;
+        self.resolve();
+        true
+    }
+
     /// Find the active colour scheme and layer direct `UiPrefs` overrides on
     /// top; falls back to Irori's own while user themes load or if missing.
     pub fn resolve(&mut self) {
         let base = self
             .find(&self.active)
             .unwrap_or_else(|| gallery::all()[0].theme.clone());
-        self.theme = apply_appearance_overrides(
+        let mut theme = apply_appearance_overrides(
             base,
             self.accent,
             self.backdrop.as_deref(),
             self.shelves.as_deref(),
         );
+        if let Some(shape) = self.cover_shape {
+            theme.covers.shape = shape;
+        }
+        self.theme = theme;
     }
 
     pub fn find(&self, r: &ThemeRef) -> Option<Theme> {

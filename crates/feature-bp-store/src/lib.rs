@@ -339,6 +339,7 @@ impl BpStoreView {
                 placeholder,
                 matches,
                 is_filename: false,
+                recent_strip: None,
                 on_key,
             },
             c,

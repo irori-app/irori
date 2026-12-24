@@ -39,6 +39,7 @@ pub(crate) enum ManageRow {
     PreviewVideo,
     ThemeMusic,
     DownloadMedia,
+    HideFromHome,
 }
 
 impl BigPictureView {
@@ -87,6 +88,7 @@ impl BigPictureView {
         if id.runner == Runner::Emulation || irori_services::screenscraper::is_configured() {
             rows.push(ManageRow::DownloadMedia);
         }
+        rows.push(ManageRow::HideFromHome);
         rows
     }
 
@@ -247,6 +249,23 @@ impl BigPictureView {
                 })
                 .detach();
             }
+            ManageRow::HideFromHome => {
+                let mut overrides = irori_ui::models(cx)
+                    .library
+                    .read(cx)
+                    .user
+                    .overrides
+                    .get(&id.key())
+                    .cloned()
+                    .unwrap_or_default();
+                overrides.hide_from_home = !overrides.hide_from_home;
+                let b = irori_ui::backend(cx);
+                let gid = id.clone();
+                irori_ui::state::run_infallible(cx, async move {
+                    b.set_game_overrides(&gid, overrides).await;
+                })
+                .detach();
+            }
         }
     }
 
@@ -375,6 +394,21 @@ impl BigPictureView {
                 "bigpicture.media.download_media",
                 false,
             ),
+            ManageRow::HideFromHome => {
+                let hidden = irori_ui::models(cx)
+                    .library
+                    .read(cx)
+                    .user
+                    .overrides
+                    .get(&id.key())
+                    .is_some_and(|o| o.hide_from_home);
+                let (icon, key) = if hidden {
+                    (IconName::Eye, "bigpicture.manage.show_on_home")
+                } else {
+                    (IconName::EyeOff, "bigpicture.manage.hide_from_home")
+                };
+                return ("bp-mng-hide-from-home", icon, t(key), false);
+            }
         };
         (row_id, icon, t(key), danger)
     }

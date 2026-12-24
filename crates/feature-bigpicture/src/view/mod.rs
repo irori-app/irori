@@ -39,6 +39,7 @@ mod overlay;
 mod page;
 mod page_actions;
 mod power_menu;
+mod recent_search;
 mod sound;
 mod spotlight;
 mod system;
@@ -520,11 +521,11 @@ impl BigPictureView {
                 cx.notify();
             }),
             cx.observe(&m.settings, |this, settings, cx| {
-                let ui = settings.read(cx).app.ui.clone();
-                let zoom = ui.big_picture_zoom_for(this.last_viewport_h);
+                let app = settings.read(cx).app.clone();
+                let zoom = app.ui.big_picture_zoom_for(this.last_viewport_h);
                 this.applied_zoom = Some(zoom);
                 irori_ui::theme::set_zoom(Some(zoom), cx);
-                this.look.follow_settings(&ui);
+                this.look.follow_app(&app);
                 this.refresh(cx);
                 this.schedule_idle(cx);
                 cx.notify();
@@ -640,7 +641,7 @@ impl BigPictureView {
         });
 
         focus.focus(window, cx);
-        let look = Look::new(&m.settings.read(cx).app.ui);
+        let look = Look::from_app(&m.settings.read(cx).app);
         let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| this.cleanup_on_release(window_handle, cx))
             .detach();
@@ -979,7 +980,7 @@ impl BigPictureView {
         let from_controller = self.last_input_source == gamepad::InputSource::Controller;
         if from_controller {
             self.home_search.searching = false;
-            self.home_search.osk = Some(crate::osk::OskState::default());
+            self.home_search.osk = Some(crate::osk::OskState::for_locale());
         } else {
             self.home_search.osk = None;
             self.home_search.searching = true;
@@ -995,9 +996,12 @@ impl BigPictureView {
             return;
         }
         self.home_search.searching = false;
-        if self.home_search.query.is_empty() {
+        let q = self.home_search.query.clone();
+        if q.is_empty() {
             self.home_search.row_id = None;
             self.home_search.games.clear();
+        } else {
+            self.record_recent_search(&q, cx);
         }
         self.focus.focus(window, cx);
         self.after_focus_change(cx);

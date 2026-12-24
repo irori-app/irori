@@ -132,7 +132,9 @@ impl AmbientMediaController {
             && (target.video_path.is_some()
                 || (prefs.store_trailer_fallback && target.remote_url.is_some()));
         let want_audio = prefs.theme_music && prefs.preview_sound && target.audio_path.is_some();
-        self.disarm_game_preview_inner(false, cx);
+        let had_theme = self.preview_theme_audio.is_some() || self.theme_handoff_hold;
+        let keep_hold = had_theme && want_audio && self.surface_allows_music(&prefs);
+        self.disarm_game_preview_inner(false, keep_hold, cx);
         if !want_video && !want_audio {
             return;
         }
@@ -212,10 +214,15 @@ impl AmbientMediaController {
     }
 
     pub fn disarm_game_preview(&mut self, cx: &mut Context<Self>) {
-        self.disarm_game_preview_inner(true, cx);
+        self.disarm_game_preview_inner(true, false, cx);
     }
 
-    fn disarm_game_preview_inner(&mut self, clear_focus_clock: bool, cx: &mut Context<Self>) {
+    fn disarm_game_preview_inner(
+        &mut self,
+        clear_focus_clock: bool,
+        keep_theme_hold: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.preview_target = None;
         if clear_focus_clock {
             self.focused_game_since = None;
@@ -223,11 +230,13 @@ impl AmbientMediaController {
         self.preview_dwell = None;
         self.preview_idle_timer = None;
         self.preview_gen += 1;
+        let hold_changed = self.theme_handoff_hold != keep_theme_hold;
+        self.theme_handoff_hold = keep_theme_hold;
         let had_theme = self.preview_theme_audio.take().is_some();
         let had_audio = self.preview.as_ref().is_some_and(|p| p.has_audio);
         self.drop_preview_images(cx);
         let had_preview = self.preview.take().is_some();
-        if had_theme || had_audio {
+        if had_theme || had_audio || hold_changed {
             self.reconcile(cx);
         } else if had_preview {
             cx.notify();
@@ -324,6 +333,7 @@ impl AmbientMediaController {
         prewarm: Duration,
         cx: &mut Context<Self>,
     ) {
+        self.theme_handoff_hold = false;
         if cfg!(test)
             || self.active_surface != Some(Surface::BigPicture)
             || self.is_blocked_by_scene()

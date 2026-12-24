@@ -35,7 +35,7 @@ pub use cache::{
     BIG_PICTURE_IMAGE_BUDGET_BYTES, DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES,
     GRID_IMAGE_BUDGET_BYTES, LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
-pub use cover::prefetch_cover;
+pub use cover::{cached_aspect, prefetch_cover};
 pub(crate) use notify::notification_thumb;
 pub use physical::{
     physical_art_for_game, physical_art_img, validate_and_trim_cutout,

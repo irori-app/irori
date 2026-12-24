@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "모션 서버 (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "에뮬레이터 모션 설정",
   "bigpicture.quick.dsu_configure_done": "DSU 모션 설정 완료: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "지원되는 에뮬레이터(Dolphin, Azahar)가 설치되어 있지 않습니다."
+  "bigpicture.quick.dsu_configure_none": "지원되는 에뮬레이터(Dolphin, Azahar)가 설치되어 있지 않습니다.",
+  "bigpicture.idle.hint_open": "게임 열기",
+  "bigpicture.idle.hint_browse": "탐색",
+  "bigpicture.idle.hint_wake": "깨우기",
+  "bigpicture.search.recent": "최근 검색",
+  "bigpicture.manage.hide_from_home": "홈에서 숨기기",
+  "bigpicture.manage.show_on_home": "홈에 표시"
 }

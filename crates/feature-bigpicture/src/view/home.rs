@@ -563,6 +563,7 @@ impl BigPictureView {
                 .child(t("bigpicture.library.empty"))
                 .into_any_element();
         }
+        let (tile, ratio_override) = self.row_cover_dims(row_ix, tile, shape, m, cx);
         let col = self.grid.column(row_ix).min(games.len().saturating_sub(1));
         let slot = tile * FOCUS_SCALE + TILE_GAP;
         let shown = strip_tiles(m.width, m.gutter, tile);
@@ -582,6 +583,7 @@ impl BigPictureView {
                         width: tile,
                         scale: FOCUS_SCALE,
                         shape,
+                        ratio_override,
                         gap: TILE_GAP,
                         focused: games_focused
                             && focused == Some((row_ix, ix))

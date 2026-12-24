@@ -65,6 +65,7 @@ impl BigPictureView {
                     width: w,
                     scale: 1.0,
                     shape,
+                    ratio_override: None,
                     gap: 0.0,
                     focused: ix == col && wheel_focused,
                     slot: CoverSlot::Shelf {

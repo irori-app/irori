@@ -10,6 +10,7 @@
 //! JPEG or WebP of bounded size. A file never names a path or an address, so
 //! importing one reads nothing else and writes only Irori's own copy.
 
+pub mod cover_aspect;
 pub mod gallery;
 pub mod store;
 
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use gpui_kit::{Hsla, Image, ImageFormat, Rgba, SharedString};
-use irori_core::{GameInfo, json_store};
+use irori_core::json_store;
 use irori_ui::i18n::{t, t_args};
 use serde::{Deserialize, Serialize};
 
@@ -266,50 +267,14 @@ pub fn kind_label(kind: &str) -> SharedString {
 /// The shape of covers, and the art that fills it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum CoverShape {
+    /// Original console box-art aspect per homogeneous system shelf/grid.
+    Auto,
     /// Box art, 2:3.
     #[default]
     Portrait,
     Square,
     /// Wide art, 16:9.
     Landscape,
-}
-
-impl CoverShape {
-    pub const ALL: [CoverShape; 3] = [
-        CoverShape::Portrait,
-        CoverShape::Square,
-        CoverShape::Landscape,
-    ];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            CoverShape::Portrait => "portrait",
-            CoverShape::Square => "square",
-            CoverShape::Landscape => "landscape",
-        }
-    }
-
-    /// Height over width.
-    pub fn ratio(self) -> f32 {
-        match self {
-            CoverShape::Portrait => 1.5,
-            CoverShape::Square => 1.0,
-            CoverShape::Landscape => 0.5625,
-        }
-    }
-
-    /// The game's art that suits the shape best.
-    pub fn art(self, game: &GameInfo) -> Option<&str> {
-        match self {
-            CoverShape::Portrait => game.cover_art(),
-            CoverShape::Square => game
-                .art_square
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .or_else(|| game.cover_art()),
-            CoverShape::Landscape => game.wide_cover_art(),
-        }
-    }
 }
 
 /// How large covers are next to what the layout would choose.

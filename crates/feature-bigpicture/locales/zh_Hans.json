@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "体感服务器 (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "为模拟器配置体感",
   "bigpicture.quick.dsu_configure_done": "已为以下模拟器配置 DSU 体感: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "未安装支持的模拟器 (Dolphin、Azahar)。"
+  "bigpicture.quick.dsu_configure_none": "未安装支持的模拟器 (Dolphin、Azahar)。",
+  "bigpicture.idle.hint_open": "打开游戏",
+  "bigpicture.idle.hint_browse": "浏览",
+  "bigpicture.idle.hint_wake": "唤醒",
+  "bigpicture.search.recent": "最近搜索",
+  "bigpicture.manage.hide_from_home": "从主页隐藏",
+  "bigpicture.manage.show_on_home": "在主页显示"
 }

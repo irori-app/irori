@@ -26,7 +26,11 @@ use irori_ui_bigpicture::layout::Metrics;
 use irori_ui_bigpicture::osk::{OskKey, OskLayer, OskOutcome, OskState};
 use irori_ui_bigpicture::{Colors, Overlay};
 
-fn game_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<IconName>, bool) {
+fn game_osk_key_meta(
+    key: OskKey,
+    layout: irori_ui_bigpicture::osk::OskLayout,
+    layer: OskLayer,
+) -> (SharedString, Option<IconName>, bool) {
     match key {
         OskKey::Char(ch) => {
             let shown = if layer == OskLayer::Alpha {
@@ -42,6 +46,7 @@ fn game_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<Icon
         OskKey::Enter => (t("bigpicture.osk.enter"), None, false),
         OskKey::Escape => (t("bigpicture.osk.esc"), None, false),
         OskKey::Clear => (t("bigpicture.osk.clear"), None, false),
+        OskKey::CycleLayout => (SharedString::new_static(layout.label()), None, false),
         OskKey::ToggleLayer => (
             t(match layer {
                 OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
@@ -192,9 +197,11 @@ impl BpTuningView {
             let mut key_els = Vec::with_capacity(row.len());
             for (ci, &key) in row.iter().enumerate() {
                 let focused = ri == osk.row && ci == osk.col;
-                let (label, icon, is_done) = game_osk_key_meta(key, osk.layer);
+                let (label, icon, is_done) = game_osk_key_meta(key, osk.layout, osk.layer);
                 let fixed_w: Option<f32> = match key {
                     OskKey::Backspace | OskKey::Shift | OskKey::ToggleLayer => Some(5.4),
+                    OskKey::CycleLayout => Some(5.4),
+                    OskKey::Char(".") => Some(3.4),
                     OskKey::Clear | OskKey::Enter | OskKey::Escape => Some(4.8),
                     OskKey::Done => Some(8.5),
                     _ => None,

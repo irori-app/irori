@@ -143,6 +143,7 @@ pub struct EditGameDialog {
     art: [Option<String>; 6],
     preview_video: Option<String>,
     preview_audio: Option<String>,
+    hide_from_home: bool,
     video_probe: SlotProbe,
     audio_probe: SlotProbe,
     ffmpeg_status: Option<irori_services::media::FfmpegStatus>,
@@ -183,6 +184,7 @@ impl EditGameDialog {
         let has_overrides = !current.is_empty();
         let existing_game_modes = current.game_modes.clone();
         let existing_cleared_art = current.cleared_art.clone();
+        let hide_from_home = current.hide_from_home;
         let preview_video = current
             .preview_video
             .as_deref()
@@ -242,6 +244,7 @@ impl EditGameDialog {
             art,
             preview_video,
             preview_audio,
+            hide_from_home,
             video_probe: SlotProbe::default(),
             audio_probe: SlotProbe::default(),
             ffmpeg_status: None,
@@ -310,6 +313,7 @@ impl EditGameDialog {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        o.hide_from_home = self.hide_from_home;
         o
     }
 
@@ -551,6 +555,7 @@ impl EditGameDialog {
         self.art = Default::default();
         self.preview_video = None;
         self.preview_audio = None;
+        self.hide_from_home = false;
         self.video_probe = SlotProbe::default();
         self.audio_probe = SlotProbe::default();
         self.existing_game_modes = None;
@@ -676,76 +681,4 @@ fn show(view: Entity<EditGameDialog>, window: &mut Window, cx: &mut App) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overrides_skip_unchanged_fields() {
-        let original = GameInfo {
-            title: "Hades".into(),
-            art_cover: Some("https://cdn/cover.jpg".into()),
-            ..Default::default()
-        };
-        let o = overrides_for(
-            &original,
-            " Hades ",
-            ["https://cdn/cover.jpg", "", "", "", "", ""],
-            None,
-        );
-        assert!(o.is_empty());
-        let o = overrides_for(
-            &original,
-            "Hades II",
-            [" /home/me/cover.png ", "", "", "", "", ""],
-            None,
-        );
-        assert_eq!(o.title.as_deref(), Some("Hades II"));
-        assert_eq!(o.art_cover.as_deref(), Some("/home/me/cover.png"));
-        assert_eq!(
-            overrides_for(&original, "  ", ["", "", "", "", "", ""], None).title,
-            None
-        );
-    }
-
-    #[test]
-    fn overrides_cover_background_logo_and_preserve_modes() {
-        let original = GameInfo {
-            title: "Hades".into(),
-            art_logo: Some("https://cdn/logo.png".into()),
-            ..Default::default()
-        };
-        let art = [
-            "",
-            "",
-            "/home/me/wide.jpg",
-            "/home/me/hero.jpg",
-            "https://cdn/logo.png",
-            "https://cdn2.steamgriddb.com/icon/hades.png",
-        ];
-        let o = overrides_for(
-            &original,
-            "Hades",
-            art,
-            Some(vec![GameMode::Single, GameMode::Coop]),
-        );
-        assert_eq!(o.art_wide.as_deref(), Some("/home/me/wide.jpg"));
-        assert_eq!(o.art_background.as_deref(), Some("/home/me/hero.jpg"));
-        assert_eq!(o.art_logo, None);
-        assert_eq!(
-            o.art_icon.as_deref(),
-            Some("https://cdn2.steamgriddb.com/icon/hades.png")
-        );
-        assert_eq!(o.game_modes, Some(vec![GameMode::Single, GameMode::Coop]));
-    }
-
-    #[test]
-    fn cleared_art_tombstones_survive_unrelated_edits_and_clear_on_fill() {
-        let mut existing = BTreeSet::new();
-        existing.insert(ArtSlotKind::Logo);
-        existing.insert(ArtSlotKind::Icon);
-        // Logo stays empty (tombstone preserved); Icon gets filled (tombstone removed).
-        let kept = preserve_cleared_art(&existing, ["", "", "", "", "", "https://cdn/icon.png"]);
-        assert!(kept.contains(&ArtSlotKind::Logo));
-        assert!(!kept.contains(&ArtSlotKind::Icon));
-    }
-}
+mod tests;

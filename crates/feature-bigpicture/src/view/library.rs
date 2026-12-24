@@ -170,6 +170,13 @@ impl BigPictureView {
                 &[("count", count.to_string().as_str())],
             )
         };
+        let recents = self
+            .library
+            .filter
+            .query
+            .is_empty()
+            .then(|| self.render_recent_search_chips(false, None, c, cx))
+            .flatten();
         h_flex()
             .id("bp-search")
             .key_context(crate::SEARCH_CONTEXT)
@@ -202,6 +209,9 @@ impl BigPictureView {
                     .py_1()
                     .text_sm(),
             )
+            .when_some(recents, |d, chips| {
+                d.child(div().flex_1().min_w_0().overflow_hidden().child(chips))
+            })
     }
 
     pub(super) fn render_library(
@@ -233,6 +243,8 @@ impl BigPictureView {
         let range = strip_range(start, rows, shown + 1, 1);
         let first = range.start;
         let row_h = m.grid_row();
+        let shape = self.look.theme().covers.shape;
+        let ratio_override = self.library_cover_ratio(shape, cx);
         let grid_rows: Vec<_> = range
             .map(|row| {
                 let tiles: Vec<AnyElement> = (row * cols..((row + 1) * cols).min(len))
@@ -245,7 +257,8 @@ impl BigPictureView {
                                 id: SharedString::from(format!("bp-grid-{key}")),
                                 width: m.grid_tile,
                                 scale: GRID_FOCUS_SCALE,
-                                shape: self.look.theme().covers.shape,
+                                shape,
+                                ratio_override,
                                 gap: TILE_GAP,
                                 focused: in_grid && i == ix && self.overlay.is_none(),
                                 slot: CoverSlot::Grid(i),

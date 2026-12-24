@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "Загрузка приложений Microsoft Store…",
   "library.sideload.ms_store.no_match": "Нет установленных приложений Microsoft Store по вашему запросу.",
   "library.sideload.ms_store.search": "Поиск приложений Microsoft Store…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "Скрыть с главной Big Picture",
+  "library.edit.hide_from_home_help": "Убирает игру с полок главной страницы Big Picture, оставляя её видимой в библиотеке."
 }

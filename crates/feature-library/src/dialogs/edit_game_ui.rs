@@ -398,6 +398,7 @@ impl EditGameDialog {
     }
 
     fn render_details_tab(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
         let fields = [
             (
                 t("library.metadata.developer"),
@@ -411,6 +412,55 @@ impl EditGameDialog {
                 &self.genres,
             ),
         ];
+        let hidden = self.hide_from_home;
+        let hide_row = h_flex()
+            .id("edit-hide-from-home")
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3()
+            .py_2p5()
+            .rounded_xl()
+            .bg(c.secondary.opacity(0.45))
+            .border_1()
+            .border_color(if hidden {
+                c.primary.opacity(0.55)
+            } else {
+                c.hairline
+            })
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.hide_from_home = !this.hide_from_home;
+                cx.notify();
+            }))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .text_color(c.fg)
+                            .child(t("library.edit.hide_from_home")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(t("library.edit.hide_from_home_help")),
+                    ),
+            )
+            .child(
+                gpui_kit::component::switch::Switch::new("edit-hide-from-home-switch")
+                    .checked(hidden)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.hide_from_home = *checked;
+                        cx.notify();
+                    })),
+            );
         v_flex()
             .w_full()
             .gap_3p5()
@@ -423,6 +473,7 @@ impl EditGameDialog {
                 )
                 .w_full()
             }))
+            .child(hide_row)
             .into_any_element()
     }
 }

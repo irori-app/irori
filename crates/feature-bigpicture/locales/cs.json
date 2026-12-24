@@ -1126,5 +1126,11 @@
   "bigpicture.quick.dsu_server_active": "Pohybovy server (DSU / Cemuhook) (127.0.0.1:{port} ({slots} IMU))",
   "bigpicture.quick.dsu_configure_emulators": "Nastavit emulatory pro pohyb",
   "bigpicture.quick.dsu_configure_done": "DSU pohyb nastaven pro: {emulators}",
-  "bigpicture.quick.dsu_configure_none": "Nejsou nainstalovany zadne podporovane emulatory (Dolphin, Azahar)."
+  "bigpicture.quick.dsu_configure_none": "Nejsou nainstalovany zadne podporovane emulatory (Dolphin, Azahar).",
+  "bigpicture.idle.hint_open": "Otevřít hru",
+  "bigpicture.idle.hint_browse": "Procházet",
+  "bigpicture.idle.hint_wake": "Probudit",
+  "bigpicture.search.recent": "Nedávné",
+  "bigpicture.manage.hide_from_home": "Skrýt z Domů",
+  "bigpicture.manage.show_on_home": "Zobrazit na Domů"
 }

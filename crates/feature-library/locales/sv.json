@@ -1641,5 +1641,7 @@
   "library.sideload.ms_store.loading": "Läser in Microsoft Store-appar…",
   "library.sideload.ms_store.no_match": "Ingen installerad Microsoft Store-app matchar din sökning.",
   "library.sideload.ms_store.search": "Sök Microsoft Store-appar…",
-  "library.sideload.platform.ms_store": "Microsoft Store"
+  "library.sideload.platform.ms_store": "Microsoft Store",
+  "library.edit.hide_from_home": "Dölj från Big Picture-hemskärmen",
+  "library.edit.hide_from_home_help": "Håller spelet borta från Big Pictures hemskärm men behåller det synligt i biblioteket."
 }

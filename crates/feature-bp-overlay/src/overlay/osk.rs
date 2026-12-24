@@ -318,6 +318,11 @@ impl LiveOskView {
                 cx.notify();
                 false
             }
+            OskKey::CycleLayout => {
+                self.osk.layout = self.osk.layout.cycle();
+                cx.notify();
+                false
+            }
             OskKey::Done => true,
         }
     }
@@ -357,7 +362,8 @@ impl LiveOskView {
             let mut key_els = Vec::with_capacity(row.len());
             for (ci, &key) in row.iter().enumerate() {
                 let focused = ri == self.osk.row && ci == self.osk.col;
-                let (label, icon, is_char, is_done) = live_osk_key_meta(key, self.osk.layer);
+                let (label, icon, is_char, is_done) =
+                    live_osk_key_meta(key, self.osk.layout, self.osk.layer);
                 let fixed_w = live_osk_fixed_width(key);
                 key_els.push(
                     h_flex()
@@ -415,7 +421,11 @@ impl LiveOskView {
     }
 }
 
-fn live_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<IconName>, bool, bool) {
+fn live_osk_key_meta(
+    key: OskKey,
+    layout: irori_ui_bigpicture::osk::OskLayout,
+    layer: OskLayer,
+) -> (SharedString, Option<IconName>, bool, bool) {
     match key {
         OskKey::Char(ch) => {
             let shown = if layer == OskLayer::Alpha {
@@ -441,6 +451,7 @@ fn live_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<Icon
         OskKey::Enter => (t("bigpicture.osk.enter"), None, false, false),
         OskKey::Escape => (t("bigpicture.osk.esc"), None, false, false),
         OskKey::Clear => (t("bigpicture.osk.clear"), None, false, false),
+        OskKey::CycleLayout => (SharedString::new_static(layout.label()), None, false, false),
         OskKey::ToggleLayer => (
             t(match layer {
                 OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
@@ -463,6 +474,8 @@ fn live_osk_key_meta(key: OskKey, layer: OskLayer) -> (SharedString, Option<Icon
 fn live_osk_fixed_width(key: OskKey) -> Option<f32> {
     match key {
         OskKey::Backspace | OskKey::Shift => Some(5.2),
+        OskKey::CycleLayout => Some(5.4),
+        OskKey::Char(".") => Some(3.4),
         OskKey::ToggleLayer | OskKey::Enter | OskKey::Escape => Some(5.0),
         OskKey::Clear => Some(4.6),
         OskKey::Done => Some(8.2),

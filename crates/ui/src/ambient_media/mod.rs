@@ -260,6 +260,9 @@ pub struct AmbientMediaController {
     pub(super) collection_target: Option<(CategoryRef, PathBuf, SharedString)>,
     pub(super) game_page_audio: Option<(GameId, PathBuf, SharedString)>,
     pub(super) preview_theme_audio: Option<(GameId, PathBuf, SharedString)>,
+    /// True while dwelling between two games that both have theme music,
+    /// preventing collection/library BGM from flickering on between themes.
+    pub(super) theme_handoff_hold: bool,
     pub(in crate::ambient_media) bgm: Option<ActiveBgm>,
     pub(super) paused_pill: Option<MusicPillInfo>,
     pub(super) bgm_settle: Option<Task<()>>,
@@ -344,6 +347,7 @@ impl AmbientMediaController {
             collection_target: None,
             game_page_audio: None,
             preview_theme_audio: None,
+            theme_handoff_hold: false,
             bgm: None,
             paused_pill: None,
             bgm_settle: None,

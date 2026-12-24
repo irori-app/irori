@@ -180,7 +180,7 @@ pub fn build_rows_on(
     let visible: Vec<&Arc<GameInfo>> = library
         .games
         .iter()
-        .filter(|g| !user.hidden.contains(&g.id().key()))
+        .filter(|g| !user.is_hidden_from_home(&g.id().key()))
         .collect();
     let by_key: HashMap<String, &Arc<GameInfo>> =
         visible.iter().map(|g| (g.id().key(), *g)).collect();
@@ -296,10 +296,10 @@ pub fn build_rows_on(
             }
         }
     }
-    // User collections (manual and smart, pinned first then alphabetical)
-    // follow the theme's built-in shelves; empty ones are dropped below.
+    // User collections (manual and smart, pinned first then alphabetical).
     for (category, name) in user.categories_in_order() {
-        let games = irori_ui::categories::games_in(&category, library, user, index);
+        let mut games = irori_ui::categories::games_in(&category, library, user, index);
+        games.retain(|g| !user.is_hidden_from_home(&g.id().key()));
         push_row(RowKind::Category(category, name.into()), games);
     }
     rows.retain(|r| !r.games.is_empty());
