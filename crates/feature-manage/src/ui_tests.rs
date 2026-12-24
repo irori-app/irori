@@ -57,6 +57,7 @@ fn install_stub_store_tab_hooks(cx: &mut gpui_kit::App) {
                 ModStoreTabHandle {
                     view: entity.into(),
                     select_game: Rc::new(|_, _, _| {}),
+                    open_collection: Rc::new(|_, _, _| {}),
                     clear_image_cache: Rc::new(|_, _| {}),
                     observe: Rc::new(move |f, cx| cx.observe(&obs_entity, move |_, cx| f(cx))),
                     render_hub_actions: Rc::new(|_, _| Vec::new()),

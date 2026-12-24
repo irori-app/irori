@@ -9,7 +9,7 @@ use irori_services_mods::FomodPrompt;
 use irori_ui::components::fomod::{FomodCallbacks, FomodLabels, open_fomod_dialog_any};
 use irori_ui::i18n::{t, t_args};
 
-use crate::ops::{notify_error, notify_success};
+use super::helpers::{notify_error, notify_success};
 
 /// Ask the installer's questions, then install.
 pub(crate) fn open_fomod_dialog(prompt: FomodPrompt, window: &mut Window, cx: &mut App) {

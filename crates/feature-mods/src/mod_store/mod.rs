@@ -5,6 +5,7 @@
 use irori_services_mods::ModsServiceExt as _;
 mod actions;
 mod catalog;
+pub(crate) mod collections;
 mod config;
 mod detail_page;
 mod fomod;
@@ -16,6 +17,7 @@ mod installed;
 mod nexus_connect;
 mod nexus_window;
 pub use nexus_window::open_nexus_companion;
+mod render;
 mod scope;
 mod ui;
 
@@ -26,14 +28,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{EditorState, InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Size, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Task, UniformListScrollHandle, Window, div,
+    App, AppContext as _, Context, Entity, FocusHandle, SharedString, Subscription, Task,
+    UniformListScrollHandle, Window,
 };
 use irori_core::{AureliaAuthRequired, AureliaUnavailable, Event, GameId, GameInfo, Runner};
 use irori_services::Backend;
@@ -43,13 +41,9 @@ use irori_services_mods::{
 };
 use irori_services_mods::{ModStoreSearchPage, ModsView};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
-use irori_ui::focus_zones::{ZoneSlot, register_zone};
-use irori_ui::i18n::{t, t_args};
-use irori_ui::theme::UiColors;
+use irori_ui::i18n::t;
 use irori_ui::{backend, models, run};
 use scope::GameScope;
-
-use crate::common::{cap_icon_btn, muted_sm};
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -100,6 +94,7 @@ pub(crate) struct ModStoreSection {
     provider: StoreModProviderKind,
     workshop_scope: WorkshopScope,
     workshop_next_cursor: Option<String>,
+    collections: collections::CollectionsState,
     aurelia_enabled: bool,
     sort: StoreModSort,
     selected_category: Option<String>,
@@ -239,7 +234,11 @@ impl ModStoreSection {
                     InputEvent::PressEnter { .. } => {
                         this.query = state.read(cx).value().to_string();
                         this.selected_category = None;
-                        this.load_catalog(1, false, w, cx);
+                        if collections::is_collections_view(this) {
+                            this.load_collections(0, false, w, cx);
+                        } else {
+                            this.load_catalog(1, false, w, cx);
+                        }
                     }
                     _ => {}
                 },
@@ -275,35 +274,7 @@ impl ModStoreSection {
             cx.observe(&m.statuses, |_, _, cx| cx.notify()),
         ];
 
-        let mut rx = backend(cx).subscribe();
-        let events = cx.spawn_in(window, async move |this, cx| {
-            loop {
-                match rx.recv().await {
-                    Ok(Event::ModsChanged(changed)) => {
-                        let _ = this.update_in(cx, |this, w, cx| {
-                            this.game_update_counts.remove(&changed);
-                            this.sync_game_mod_counts(w, cx);
-                            if this.selected_game.as_ref() == Some(&changed) {
-                                this.waiting_nxm = None;
-                                this.nexus_download_progress = None;
-                                this.load_installed(w, cx);
-                                if matches!(
-                                    this.sub_view,
-                                    ModStoreSubView::Config | ModStoreSubView::Installed
-                                ) || this.detail_page.is_some()
-                                {
-                                    this.load_configs(w, cx);
-                                } else {
-                                    this.clear_config_state();
-                                }
-                            }
-                        });
-                    }
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(_) => break,
-                }
-            }
-        });
+        let events = Self::spawn_mod_events(window, cx);
 
         let mut this = Self {
             scope: initial_scope,
@@ -319,6 +290,7 @@ impl ModStoreSection {
             provider: StoreModProviderKind::All,
             workshop_scope: WorkshopScope::Browse,
             workshop_next_cursor: None,
+            collections: collections::CollectionsState::default(),
             aurelia_enabled,
             sort: StoreModSort::Popular,
             selected_category: None,
@@ -448,7 +420,11 @@ impl ModStoreSection {
             self.load_configs(window, cx);
         }
         if self.sub_view == ModStoreSubView::Catalog {
-            self.load_catalog(1, false, window, cx);
+            if collections::is_collections_view(self) {
+                self.load_collections(0, false, window, cx);
+            } else {
+                self.load_catalog(1, false, window, cx);
+            }
         } else {
             self.catalog_gen = self.catalog_gen.wrapping_add(1);
             self.catalog = CatalogLoad::Idle;
@@ -542,7 +518,11 @@ impl ModStoreSection {
         let task = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(SEARCH_DEBOUNCE).await;
             let _ = this.update_in(cx, |this, w, cx| {
-                this.load_catalog(1, false, w, cx);
+                if collections::is_collections_view(this) {
+                    this.load_collections(0, false, w, cx);
+                } else {
+                    this.load_catalog(1, false, w, cx);
+                }
             });
         });
         self._search_debounce = Some(task);
@@ -686,113 +666,39 @@ impl ModStoreSection {
         );
     }
 
+    fn spawn_mod_events(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+        let mut rx = backend(cx).subscribe();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                match rx.recv().await {
+                    Ok(Event::ModsChanged(changed)) => {
+                        let _ = this.update_in(cx, |this, w, cx| {
+                            this.game_update_counts.remove(&changed);
+                            this.sync_game_mod_counts(w, cx);
+                            if this.selected_game.as_ref() == Some(&changed) {
+                                this.waiting_nxm = None;
+                                this.nexus_download_progress = None;
+                                this.load_installed(w, cx);
+                                if matches!(
+                                    this.sub_view,
+                                    ModStoreSubView::Config | ModStoreSubView::Installed
+                                ) || this.detail_page.is_some()
+                                {
+                                    this.load_configs(w, cx);
+                                } else {
+                                    this.clear_config_state();
+                                }
+                            }
+                        });
+                    }
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                }
+            }
+        })
+    }
+
     pub(super) fn selected_game_title(&self) -> Option<SharedString> {
         self.selected_game_info().map(|g| g.title.clone().into())
-    }
-}
-
-impl Render for ModStoreSection {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        register_zone(ZoneSlot::Content, &self.focus_handle, window, cx);
-        let running = self.is_selected_running(cx);
-        let show_rail = !(self.detail_page.is_some() && ui::window_rem_width(window) < 68.0);
-        let rail = show_rail.then(|| self.render_game_rail(window, cx));
-        let mut right = v_flex().flex_1().min_w_0().h_full().min_h_0().gap_3();
-
-        let c = UiColors::of(cx);
-        if running {
-            right = right.child(ui::status_banner(
-                "mod-store-running-lock",
-                IconName::TriangleAlert,
-                c.warning,
-                t("manage.mod_store.running_lock"),
-                None,
-                cx,
-            ));
-        }
-
-        if let Some(prog) = &self.nexus_download_progress {
-            right = right.child(ui::nexus_download_banner(prog, cx));
-        } else if let Some((mod_name, _)) = &self.waiting_nxm {
-            let dismiss_btn = cap_icon_btn(
-                "mod-store-dismiss-nxm",
-                Size::XSmall,
-                IconName::X,
-                t("manage.mod_store.cancel"),
-                cx.listener(|this, _, _, cx| {
-                    this.waiting_nxm = None;
-                    cx.notify();
-                }),
-            )
-            .into_any_element();
-            right = right.child(ui::status_banner(
-                "mod-store-waiting-nxm",
-                IconName::Loader,
-                c.primary,
-                t_args(
-                    "manage.mod_store.waiting_nxm",
-                    &[("name", mod_name.as_str())],
-                ),
-                Some(dismiss_btn),
-                cx,
-            ));
-        }
-
-        let body: AnyElement = if self.selected_game.is_none() {
-            let empty_msg = match &self.scope {
-                GameScope::Collection(_) => t("manage.mod_store.no_games_in_collection"),
-                _ => t("manage.mod_store.no_games"),
-            };
-            muted_sm(empty_msg, cx).p_6().into_any_element()
-        } else if self.detail_page.is_some() {
-            self.render_detail_page(window, cx)
-        } else {
-            match self.sub_view {
-                ModStoreSubView::Catalog => self.render_catalog(window, cx),
-                ModStoreSubView::Installed => self.render_installed(window, cx),
-                ModStoreSubView::Config => v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .gap_3()
-                    .children(self.render_game_hero(window, cx))
-                    .child(
-                        div()
-                            .id("mod-store-config-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .overflow_y_scrollbar()
-                            .child(self.render_config_editor(window, cx)),
-                    )
-                    .into_any_element(),
-            }
-        };
-
-        h_flex()
-            .image_cache(self.images.clone())
-            .id("mod-store-root")
-            .track_focus(&self.focus_handle)
-            .size_full()
-            .min_h_0()
-            .items_stretch()
-            .gap_3p5()
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape"
-                    && this.detail_page.is_some()
-                    && !gpui_kit::component::WindowExt::has_active_dialog(window, cx)
-                {
-                    this.close_detail_page(cx);
-                }
-            }))
-            .on_drop(cx.listener(Self::on_paths_dropped))
-            .drag_over::<ExternalPaths>(|style, _, _, cx| {
-                style
-                    .bg(cx.theme().drop_target)
-                    .rounded(cx.theme().radius_lg)
-            })
-            .children(rail)
-            .child(right.child(body))
-            .into_any_element()
     }
 }

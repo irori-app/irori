@@ -73,6 +73,24 @@ pub(crate) struct GameModDrag;
 /// A mod being dragged to a new place.
 pub(crate) type DraggedMod = DraggedItem<GameModDrag>;
 
+fn render_row_icon(icon_img: Option<gpui_kit::Img>, cx: &gpui_kit::App) -> gpui_kit::Div {
+    let c = UiColors::of(cx);
+    let icon_box = div()
+        .size(rems(2.))
+        .flex_shrink_0()
+        .rounded(cx.theme().radius)
+        .overflow_hidden();
+    match icon_img {
+        Some(img) => icon_box.child(img.size_full().object_fit(ObjectFit::Cover)),
+        None => icon_box
+            .bg(c.secondary)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(Icon::new(IconName::Puzzle).small().text_color(c.muted)),
+    }
+}
+
 impl ModsPanel {
     pub(super) fn render_list(
         &mut self,
@@ -141,26 +159,14 @@ impl ModsPanel {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" · ");
-                let icon_img = view
-                    .icons
-                    .get(&m.id)
-                    .and_then(|path| art_img_path(path, icon_px, true, cx));
+                let icon = render_row_icon(
+                    view.icons
+                        .get(&m.id)
+                        .and_then(|path| art_img_path(path, icon_px, true, cx)),
+                    cx,
+                );
                 let c = UiColors::of(cx);
-                let (radius, accent) = (cx.theme().radius, cx.theme().accent);
-                let icon_box = div()
-                    .size(rems(2.))
-                    .flex_shrink_0()
-                    .rounded(radius)
-                    .overflow_hidden();
-                let icon = match icon_img {
-                    Some(img) => icon_box.child(img.size_full().object_fit(ObjectFit::Cover)),
-                    None => icon_box
-                        .bg(c.secondary)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(Icon::new(IconName::Puzzle).small().text_color(c.muted)),
-                };
+                let accent = cx.theme().accent;
                 let can_drag = !locked && count > 1;
                 let (select_id, toggle_id, menu_id) = (m.id.clone(), m.id.clone(), m.id.clone());
                 let entity = cx.entity();

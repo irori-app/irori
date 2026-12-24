@@ -33,12 +33,12 @@ pub use imports::{
     import_steam_collections, lutris_detected, romm_configured, steam_launch_state, sync_romm,
 };
 pub use manage::{
-    CacheableTabHandle, DealsTabHandle, FriendsSourceKind, GameWindowCallback, ModStoreTabHandle,
-    OnAppDone, OnScummvmDone, RenderHubActionsFn, clear_deals_cache, deals_tab, has_discover,
-    has_mod_store, has_recomps, mod_store_tab, news_tab, open_friends_dialog, open_login_dialog,
-    open_rom_sources_dialog, open_scummvm_import_dialog, open_steam_library_dialog, recomps_tab,
-    request_store_launcher, request_store_runner, request_store_xbox_app, request_stores_tab,
-    start_scummvm_import_with_toast,
+    CacheableTabHandle, DealsTabHandle, FriendsSourceKind, GameWindowCallback, ModCollectionRef,
+    ModHooks, ModStoreTabHandle, OnAppDone, OnScummvmDone, RenderHubActionsFn, clear_deals_cache,
+    deals_tab, has_discover, has_mod_store, has_recomps, mod_hooks, mod_store_tab, news_tab,
+    open_friends_dialog, open_login_dialog, open_rom_sources_dialog, open_scummvm_import_dialog,
+    open_steam_library_dialog, recomps_tab, request_store_launcher, request_store_runner,
+    request_store_xbox_app, request_stores_tab, start_scummvm_import_with_toast,
 };
 pub use media::{download_media_for_game, open_scrape_dialog};
 pub use tuning::{
@@ -133,6 +133,7 @@ pub struct Hooks {
     pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
     pub open_mod_store: Option<GameFn>,
+    pub mods: ModHooks,
     pub download_media_for_game: Option<GameFn>,
     pub open_scrape_dialog: Option<GamesFn>,
     /// Open Irori's in-app `irori-sign-in --store` Nexus Mods companion window

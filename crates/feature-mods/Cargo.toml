@@ -9,12 +9,14 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-mods.workspace = true
 irori-services.workspace = true
 irori-services-mods.workspace = true
 irori-ui.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 futures.workspace = true
+open.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true

@@ -23,8 +23,8 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{surface, surface_box, surface_inset};
 use irori_ui::theme::UiColors;
 
+use super::helpers::{notify_success, open_path, run_reporting};
 use super::{ModsPanel, btn_ghost, btn_outline, btn_primary, icon_note, muted_sm, muted_xs};
-use crate::ops::{notify_success, open_path, run_reporting};
 
 impl ModsPanel {
     pub(super) fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -82,6 +82,11 @@ impl ModsPanel {
                     IconName::Link,
                     ModsPanel::open_nexus,
                 ))
+                .item(item(
+                    t("game.mods.add_collection"),
+                    IconName::Package,
+                    ModsPanel::open_collections,
+                ))
             });
         let folder_btn = self.view.ready().map(|v| {
             let dir = v.folder.clone();
@@ -106,8 +111,15 @@ impl ModsPanel {
                     .detach();
                 })
         });
+        let collection_pill = crate::collection_modal::render_active_collection_pill(
+            "game-coll-pill",
+            &self.id,
+            false,
+            cx,
+        );
         v_flex()
             .gap_2()
+            .children(collection_pill)
             .child(
                 h_flex()
                     .gap_3()

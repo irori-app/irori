@@ -24,9 +24,9 @@ use irori_ui::style::max_h_scroll;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
 
+use super::helpers::Load;
+use super::helpers::{notify_error, notify_success};
 use super::{ModsPanel, btn_ghost, btn_outline, btn_primary, muted_sm, muted_xs, spawn_update};
-use crate::load::Load;
-use crate::ops::{notify_error, notify_success};
 
 const KEY_PAGE: &str = "https://www.nexusmods.com/settings/api-keys";
 
@@ -129,20 +129,24 @@ impl NexusDialog {
         let (b1, b2) = (backend(cx), backend(cx));
         let domain_task = irori_ui::run(cx, async move { b1.mod_nexus_domain(&domain_game).await });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(domain) = domain_task.await {
-                let _ = this.update_in(cx, |this, w, cx| {
+            if let Ok(domain) = domain_task.await
+                && let Err(err) = this.update_in(cx, |this, w, cx| {
                     this.domain.update(cx, |d, cx| d.set_value(domain, w, cx));
-                });
+                })
+            {
+                tracing::debug!(?err, "nexus view dropped before domain loaded");
             }
         })
         .detach();
         let user_task = irori_ui::state::run_infallible(cx, async move { b2.nexus_user().await });
         cx.spawn_in(window, async move |this, cx| {
             let user = user_task.await.flatten();
-            let _ = this.update(cx, |this, cx| {
+            if let Err(err) = this.update(cx, |this, cx| {
                 this.user = Load::Ready(user);
                 cx.notify();
-            });
+            }) {
+                tracing::debug!(?err, "nexus view dropped before user loaded");
+            }
         })
         .detach();
         Self {
@@ -171,13 +175,15 @@ impl NexusDialog {
     ) {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
+            if let Err(err) = this.update_in(cx, |this, w, cx| {
                 match result {
                     Ok(()) => on_ok(this, w, cx),
                     Err(e) => notify_error(err_msg, &e, w, cx),
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!(?err, "nexus view dropped before action completed");
+            }
         })
         .detach();
     }
@@ -193,7 +199,7 @@ impl NexusDialog {
         let task = irori_ui::run(cx, async move { b.set_nexus_key(key).await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
+            if let Err(err) = this.update_in(cx, |this, w, cx| {
                 this.saving = false;
                 match result {
                     Ok(user) => {
@@ -203,7 +209,9 @@ impl NexusDialog {
                     Err(e) => notify_error(t("game.mods.nexus_key_failed"), &e, w, cx),
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!(?err, "nexus view dropped before saving key completed");
+            }
         })
         .detach();
     }
@@ -251,8 +259,10 @@ impl NexusDialog {
         let (b, id) = (backend(cx), self.game.clone());
         let task = irori_ui::run(cx, async move {
             let page = b.search_nexus(&domain, &query, offset).await?;
-            if !page.mods.is_empty() {
-                let _ = b.set_mod_nexus_domain(&id, domain).await;
+            if !page.mods.is_empty()
+                && let Err(err) = b.set_mod_nexus_domain(&id, domain).await
+            {
+                tracing::debug!(?err, "failed to remember nexus domain");
             }
             Ok((page, offset))
         });

@@ -123,6 +123,7 @@ mod tests {
                 source: crate::ModSource::Archive {
                     file_name: format!("{name}.zip"),
                 },
+                addon: false,
                 enabled: true,
                 installed_at: String::new(),
                 size: 0,

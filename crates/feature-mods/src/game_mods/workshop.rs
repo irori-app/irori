@@ -20,8 +20,8 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;
 use irori_ui::theme::UiColors;
 
+use super::helpers::{notify_error, notify_success};
 use super::{btn_outline, btn_primary, muted_sm, muted_xs, spawn_update};
-use crate::ops::{notify_error, notify_success};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum ModsTab {
@@ -173,7 +173,7 @@ impl WorkshopPanel {
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
+            if let Err(err) = this.update_in(cx, |this, w, cx| {
                 this.busy_item = None;
                 match res {
                     Ok(()) => {
@@ -210,7 +210,9 @@ impl WorkshopPanel {
                     }
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!(?err, "workshop view dropped before subscribe completed");
+            }
         })
         .detach();
     }

@@ -241,7 +241,7 @@ pub struct GamePage {
     ra_game_id: Option<u64>,
     overlay: Option<Entity<EosOverlayPanel>>,
     setup: Option<gpui_kit::AnyView>,
-    mods: Option<Entity<crate::mods::ModsPanel>>,
+    mods: Option<gpui_kit::AnyView>,
     files_available: bool,
     shortcuts_exist: Option<bool>,
     measured_size: Option<u64>,

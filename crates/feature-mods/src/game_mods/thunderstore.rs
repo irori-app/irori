@@ -28,11 +28,11 @@ use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 
+use super::helpers::Load;
 use super::{
     ModsPanel, btn_ghost, btn_outline, load_error_retry, muted_sm, muted_xs, spawn_update,
     vlist_sizes,
 };
-use crate::load::Load;
 
 const RESULT_ROW_REMS: f32 = 4.5;
 const COMMUNITY_ROW_REMS: f32 = 2.5;
@@ -126,7 +126,9 @@ impl Browser {
         }
         self.search = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(SEARCH_DELAY).await;
-            let _ = this.update_in(cx, |this, w, cx| this.search_now(w, cx));
+            if let Err(err) = this.update_in(cx, |this, w, cx| this.search_now(w, cx)) {
+                tracing::debug!(?err, "thunderstore view dropped before debounced search");
+            }
         }));
     }
 
@@ -150,7 +152,7 @@ impl Browser {
         });
         self.search = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |this, cx| {
+            if let Err(err) = this.update(cx, |this, cx| {
                 this.loading_more = false;
                 match result {
                     Ok(found) => {
@@ -164,7 +166,9 @@ impl Browser {
                     Err(e) => this.results = Load::Failed(format!("{e:#}").into()),
                 }
                 cx.notify();
-            });
+            }) {
+                tracing::debug!(?err, "thunderstore view dropped before search completed");
+            }
         }));
     }
 

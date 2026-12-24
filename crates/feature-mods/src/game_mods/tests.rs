@@ -96,7 +96,9 @@ fn settle() {
 #[gpui_kit::test]
 fn open_nexus_from_panel_update_does_not_panic(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let root = crate::ui_tests::test_root();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().to_path_buf();
+    let _ = Paths::init(Paths::under(&root));
     let install_dir = root.join("nexus-regression-game");
     std::fs::create_dir_all(&install_dir).expect("create install dir");
 
@@ -181,4 +183,122 @@ fn open_nexus_from_panel_update_does_not_panic(cx: &mut TestAppContext) {
         still_open,
         "Nexus Mods dialog should remain open after render"
     );
+}
+
+#[gpui_kit::test]
+fn mods_sheet_and_mod_manager_links_work_offline(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().to_path_buf();
+    let _ = Paths::init(Paths::under(&root));
+    let install_dir = root.join("stardew-valley");
+    std::fs::create_dir_all(&install_dir).expect("create install dir");
+
+    let ts_cache = Paths::get()
+        .cache
+        .join("thunderstore")
+        .join("ecosystem.json");
+    irori_core::json_store::write(
+        &ts_cache,
+        &serde_json::json!({ "communities": [], "loaderPackages": [] }),
+    )
+    .expect("seed thunderstore cache");
+
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "413150".into(),
+            title: "Stardew Valley".into(),
+            is_installed: true,
+            is_linux_native: true,
+            platforms: vec![InstallPlatform::Linux],
+            install: Some(InstalledInfo {
+                install_path: install_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let game_id = game.id();
+    let store_game = game.clone();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(SingleGameStore { game: store_game }) as DynStore]
+    })
+    .expect("start offline backend");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while backend.library().get(&game_id).is_none() {
+        assert!(Instant::now() < deadline, "library never populated");
+        settle();
+    }
+
+    let shared = backend.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        cx.set_reduce_motion(true);
+        crate::init(cx);
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            let empty = cx.new(|_| gpui_kit::Empty);
+            cx.new(|cx| gpui_kit::component::Root::new(empty, window, cx))
+        })
+        .expect("open window")
+    });
+
+    cx.update_window(handle, |_, window, cx| {
+        crate::open_mods_sheet(game.clone(), window, cx);
+    })
+    .expect("open mods sheet");
+    settle();
+    cx.run_until_parked();
+    assert!(
+        cx.update_window(handle, |_, window, cx| window.has_active_sheet(cx))
+            .expect("mods sheet active")
+    );
+    cx.update_window(handle, |_, window, cx| window.close_sheet(cx))
+        .expect("close mods sheet");
+    cx.run_until_parked();
+    assert!(
+        !cx.update_window(handle, |_, window, cx| window.has_active_sheet(cx))
+            .expect("mods sheet closed")
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.clear_notifications(cx);
+        let before = window.notifications(cx).len();
+        crate::open_nxm_dialog("not-an-nxm-url", window, cx);
+        assert!(!window.has_active_dialog(cx));
+        let after_nxm = window.notifications(cx).len();
+        assert_eq!(after_nxm, before + 1);
+        crate::open_thunderstore_link_dialog("bad://url", window, cx);
+        assert!(!window.has_active_dialog(cx));
+        assert_eq!(window.notifications(cx).len(), after_nxm + 1);
+        window.clear_notifications(cx);
+    })
+    .expect("bad mod links");
+
+    for url in [
+        "nxm://stardewvalley/mods/1234/files/5678",
+        "nxm://unmatchedgame/mods/99/files/100",
+    ] {
+        cx.update_window(handle, |_, window, cx| {
+            crate::open_nxm_dialog(url, window, cx);
+        })
+        .expect("valid nxm");
+        cx.run_until_parked();
+        assert!(
+            cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+                .expect("nxm modal open")
+        );
+        cx.update_window(handle, |_, window, cx| window.close_dialog(cx))
+            .expect("close nxm dialog");
+        cx.run_until_parked();
+        assert!(
+            !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+                .expect("nxm modal closed")
+        );
+    }
 }
