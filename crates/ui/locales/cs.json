@@ -153,6 +153,7 @@
   "ui.collections.cancel": "Zrušit",
   "ui.collections.choose": "Vybrat možnosti",
   "ui.collections.close": "Zavřít",
+  "ui.collections.connect_hint": "Pro zobrazení souborů kolekce připojte účet Nexus Mods. Stačí bezplatný účet. Automaticky se sem vrátíte.",
   "ui.collections.count": "Kolekce: {count}",
   "ui.collections.dedicated_profile": "Vytvořit čistý profil „Collection: {name}“",
   "ui.collections.download_in_irori": "Stáhnout v Irori",

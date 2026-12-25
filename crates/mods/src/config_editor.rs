@@ -49,6 +49,7 @@ pub struct ConfigFileSummary {
     pub path: PathBuf,
     pub label: String,
     pub format: ConfigFormat,
+    pub package: Option<String>,
     pub has_default_backup: bool,
 }
 
@@ -96,6 +97,10 @@ pub struct ConfigEntry {
     pub label: String,
     pub value: ConfigValue,
     pub comment: Option<String>,
+    /// Original value from the same backup used by per-key reset.
+    pub original: Option<ConfigValue>,
+    /// Documented default when a BepInEx entry has no backup yet.
+    pub declared: Option<ConfigValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -120,7 +125,7 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    let mut scan_root = |root: PathBuf, prefix: &str| {
+    let mut scan_root = |root: PathBuf, prefix: &str, package: bool| {
         if !root.is_dir() || out.len() >= MAX_DISCOVERED_FILES {
             return;
         }
@@ -161,6 +166,7 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
                 };
                 let has_default_backup = backup_path(&full).is_file();
                 out.push(ConfigFileSummary {
+                    package: package.then(|| prefix.to_string()),
                     path: full,
                     label,
                     format,
@@ -170,18 +176,22 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
         }
     };
 
-    scan_root(lib.written_dir(), "Written");
+    scan_root(lib.written_dir(), "Written", false);
     if let Some(dir) = game_dir {
-        scan_root(dir.join("BepInEx").join("config"), "BepInEx/config");
+        scan_root(dir.join("BepInEx").join("config"), "BepInEx/config", false);
     }
     if let Ok(list) = lib.load() {
         for m in list.mods.iter().filter(|m| m.enabled) {
             if let Ok(files_dir) = lib.files_dir(&m.id) {
-                scan_root(files_dir, &m.name);
+                scan_root(files_dir, &m.name, true);
             }
         }
     }
-    irori_core::util::sort_by(&mut out, |a, b| a.label.cmp(&b.label));
+    irori_core::util::sort_by(&mut out, |a, b| {
+        a.package
+            .cmp(&b.package)
+            .then_with(|| a.label.cmp(&b.label))
+    });
     out
 }
 
@@ -191,8 +201,42 @@ pub fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Read and parse a config file into section-grouped typed entries.
+/// Compare against the restorable backup first, then documented defaults.
+impl ConfigEntry {
+    pub fn modified(&self) -> bool {
+        self.original
+            .as_ref()
+            .or(self.declared.as_ref())
+            .is_some_and(|v| v != &self.value)
+    }
+}
+
 pub fn read_config(path: &Path, label: String) -> Result<ConfigDocument> {
+    let mut doc = read_document(path, label)?;
+    if doc.has_default_backup
+        && let Ok(backup) = read_document(&backup_path(path), String::new())
+    {
+        let mut defaults = std::collections::HashMap::new();
+        for section in &backup.sections {
+            for entry in &section.entries {
+                defaults
+                    .entry((section.name.as_str(), entry.key.as_str()))
+                    .or_insert(&entry.value);
+            }
+        }
+        for section in &mut doc.sections {
+            for entry in &mut section.entries {
+                entry.original = defaults
+                    .get(&(section.name.as_str(), entry.key.as_str()))
+                    .copied()
+                    .cloned();
+            }
+        }
+    }
+    Ok(doc)
+}
+
+fn read_document(path: &Path, label: String) -> Result<ConfigDocument> {
     let format = ConfigFormat::from_path(path)
         .with_context(|| format!("unsupported config format: {}", path.display()))?;
     let meta = std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
@@ -263,7 +307,7 @@ pub fn reset_config_key(path: &Path, section: &str, key: &str) -> Result<bool> {
     if !bak.is_file() {
         return Ok(false);
     }
-    let bak_doc = read_config(&bak, String::new())?;
+    let bak_doc = read_document(&bak, String::new())?;
     let Some(orig_val) = bak_doc
         .sections
         .iter()
@@ -606,8 +650,26 @@ fn parse_ini_like_sections(raw: &str, is_toml: bool) -> Vec<ConfigSection> {
                 {
                     comment_parts.push(inline.to_string());
                 }
-                let comment = (!comment_parts.is_empty()).then(|| comment_parts.join(" "));
+                let declared = comment_parts.iter().find_map(|line| {
+                    line.strip_prefix("Default value: ")
+                        .map(|v| infer_value(v, is_toml))
+                });
+                let comment = (!comment_parts.is_empty()).then(|| {
+                    comment_parts.join(
+                        if declared.is_some()
+                            || comment_parts
+                                .iter()
+                                .any(|line| line.starts_with("Setting type:"))
+                        {
+                            "\n"
+                        } else {
+                            " "
+                        },
+                    )
+                });
                 current_entries.push(ConfigEntry {
+                    original: None,
+                    declared,
                     key: key.to_string(),
                     label: humanize_key(key),
                     value: infer_value(val_part, is_toml),
@@ -719,6 +781,8 @@ fn parse_json_sections(raw: &str) -> Result<Vec<ConfigSection>> {
                         label: humanize_key(sk),
                         value: cv,
                         comment: None,
+                        original: None,
+                        declared: None,
                     });
                 }
             }
@@ -734,6 +798,8 @@ fn parse_json_sections(raw: &str) -> Result<Vec<ConfigSection>> {
                 label: humanize_key(k),
                 value: cv,
                 comment: None,
+                original: None,
+                declared: None,
             });
         }
     }
@@ -821,6 +887,23 @@ mod tests {
 
         assert!(reset_config_file(&path).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn compares_keys_by_section_and_preserves_bepinex_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.cfg");
+        let raw = "[One]\n## Keep this\n# Setting type: Boolean\n# Default value: true\nEnabled = false\n[Two]\nEnabled = false\n";
+        std::fs::write(&path, raw).unwrap();
+        let doc = read_config(&path, String::new()).unwrap();
+        assert!(doc.sections[0].entries[0].modified());
+        assert!(!doc.sections[1].entries[0].modified());
+        save_config_key(&path, "Two", "Enabled", &ConfigValue::Bool(true)).unwrap();
+        let doc = read_config(&path, String::new()).unwrap();
+        assert!(!doc.sections[0].entries[0].modified());
+        assert!(doc.sections[1].entries[0].modified());
+        assert!(reset_config_key(&path, "Two", "Enabled").unwrap());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), raw);
     }
 
     #[test]

@@ -591,7 +591,7 @@
   "game.mods.coll_uninstall_count": "Remover {count} mods",
   "game.mods.coll_uninstall_failed": "Falha ao desinstalar a coleção",
   "game.mods.coll_uninstall_in_use": "{count} dos mods assinalados são usados noutro lado. Removê-los pode impedir outras listas ou perfis de funcionar.",
-  "game.mods.coll_uninstall_intro": "Os mods assinalados são removidos. Os outros ficam instalados. São removidos de todos os perfis.",
+  "game.mods.coll_uninstall_intro": "Os mods selecionados serão removidos de todos os perfis. Os restantes continuarão instalados.",
   "game.mods.coll_uninstall_title": "Desinstalar «{name}»",
   "game.mods.coll_uninstalled": "{count} mods removidos",
   "game.mods.coll_used_collections": "Também em: {names}",

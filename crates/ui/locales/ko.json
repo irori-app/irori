@@ -153,6 +153,7 @@
   "ui.collections.cancel": "취소",
   "ui.collections.choose": "옵션 선택",
   "ui.collections.close": "닫기",
+  "ui.collections.connect_hint": "컬렉션 파일을 보려면 Nexus Mods 계정을 연결하세요. 무료 계정으로도 가능하며 연결 후 자동으로 돌아옵니다.",
   "ui.collections.count": "컬렉션 {count}개",
   "ui.collections.dedicated_profile": "전용 프로필 “Collection: {name}” 만들기",
   "ui.collections.download_in_irori": "Irori에서 다운로드",

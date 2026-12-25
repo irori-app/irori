@@ -4,6 +4,7 @@
 
 use irori_services_mods::ModsServiceExt as _;
 mod editor;
+mod files;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -23,14 +24,12 @@ use gpui_kit::{
 use irori_services_mods::{ModConfigDocument, ModConfigValue};
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible, max_h_scroll};
-use irori_ui::surface::{hover_wash, icon_halo, surface_box};
+
+use irori_ui::surface::{icon_halo, surface_box};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, run};
 
-use crate::common::{
-    cap_icon_btn, muted_xs, notify_success, segmented_pill, segmented_track, tonal_pill_surface,
-};
+use crate::common::{cap_icon_btn, muted_xs, notify_success, segmented_pill, segmented_track};
 
 use super::detail_page::ModDetailTab;
 use super::{ModStoreSection, ModStoreSubView, ui};
@@ -42,7 +41,113 @@ fn config_file_name(path: &Path, fallback: &str) -> String {
         .to_string()
 }
 
+type Continue = Box<dyn FnOnce(&mut ModStoreSection, &mut Window, &mut Context<ModStoreSection>)>;
+#[derive(Default)]
+pub(super) struct Session {
+    pub(super) side: bool,
+    pub(super) revision: u64,
+    pub(super) pending: Option<Continue>,
+    chain: Option<futures::channel::oneshot::Receiver<()>>,
+    saving: bool,
+    only_modified: bool,
+    show_files: bool,
+    collapsed: std::collections::HashSet<usize>,
+}
 impl ModStoreSection {
+    fn config_files_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .child(crate::common::cap_btn(
+                "mods-show-files",
+                irori_ui::components::CapsuleBtnVariant::Outline,
+                Some(if self.editor.show_files {
+                    IconName::ChevronUp
+                } else {
+                    IconName::ChevronDown
+                }),
+                t_args(
+                    "manage.mod_store.config.files_heading",
+                    &[("count", &self.config_files.len().to_string())],
+                ),
+                cx.listener(|this, _, _, cx| {
+                    this.editor.show_files = !this.editor.show_files;
+                    cx.notify();
+                }),
+            ))
+            .into_any_element()
+    }
+
+    pub(super) fn guard_editor(
+        &mut self,
+        next: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.compact_picker = false;
+        self.editor.pending = Some(Box::new(next));
+        cx.notify();
+    }
+    pub(super) fn close_side(&mut self, cx: &mut Context<Self>) {
+        if self.config_raw_dirty {
+            self.guard_editor(|s, _, c| s.close_side(c), cx);
+            return;
+        }
+        self.editor.side = false;
+        cx.notify()
+    }
+    pub(super) fn editor_guard_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        use crate::common::cap_btn;
+        use irori_ui::components::CapsuleBtnVariant as V;
+        h_flex()
+            .flex_wrap()
+            .gap_2()
+            .child(muted_xs(
+                t_args(
+                    "manage.mod_store.config.leave",
+                    &[(
+                        "file",
+                        &self
+                            .selected_config
+                            .as_ref()
+                            .map(|p| config_file_name(p, ""))
+                            .unwrap_or_default(),
+                    )],
+                ),
+                cx,
+            ))
+            .child(cap_btn(
+                "continue-edit",
+                V::Ghost,
+                None,
+                t("manage.mod_store.config.stay"),
+                cx.listener(|s, _, _, cx| {
+                    s.editor.pending = None;
+                    cx.notify()
+                }),
+            ))
+            .child(cap_btn(
+                "drop-edit",
+                V::Outline,
+                None,
+                t("manage.mod_store.config.leave_discard"),
+                cx.listener(|s, _, w, cx| {
+                    s.discard_raw(w, cx);
+                    if let Some(next) = s.editor.pending.take() {
+                        next(s, w, cx)
+                    }
+                }),
+            ))
+            .child(CapsuleBtn {
+                disabled: self.editor.saving || self.is_selected_running(cx),
+                ..cap_btn(
+                    "save-edit",
+                    V::Primary,
+                    Some(IconName::Check),
+                    t("manage.mod_store.config.leave_save"),
+                    cx.listener(|s, _, w, cx| s.save_raw(w, cx)),
+                )
+            })
+            .into_any_element()
+    }
+
     pub(super) fn load_configs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.configs_gen = self.configs_gen.wrapping_add(1);
         let generation = self.configs_gen;
@@ -60,6 +165,10 @@ impl ModStoreSection {
                     return;
                 }
                 this.config_files = files;
+                if this.config_raw_dirty {
+                    cx.notify();
+                    return;
+                }
                 let open_target =
                     if this.sub_view == ModStoreSubView::Config && this.detail_page.is_none() {
                         this.selected_config
@@ -97,15 +206,42 @@ impl ModStoreSection {
     ) {
         self.configs_gen = self.configs_gen.wrapping_add(1);
         let generation = self.configs_gen;
+        if self.config_raw_dirty {
+            if self.selected_config.as_ref() != Some(&path) {
+                self.guard_editor(move |s, w, c| s.open_config_file(path, label, w, c), cx);
+            }
+            return;
+        }
+        self.editor.show_files = false;
+        if self.selected_config.as_ref() != Some(&path) {
+            self.config_doc = None;
+            self.editor.only_modified = false;
+            self.editor.collapsed.clear();
+            self.config_raw_mode = false;
+            self.config_search
+                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+        let revision = self.editor.revision;
         self.selected_config = Some(path.clone());
         let b = backend(cx).clone();
         let task = run(cx, async move { b.read_mod_config(path, label).await });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(doc) = task.await {
+            let result = task.await;
+            {
                 let _ = this.update_in(cx, |this, w, cx| {
-                    if this.configs_gen != generation {
+                    if this.configs_gen != generation
+                        || this.editor.revision != revision
+                        || this.config_raw_dirty
+                    {
                         return;
                     }
+                    let doc = match result {
+                        Ok(d) => d,
+                        Err(e) => {
+                            ui::push_error_toast(&e, w, cx);
+                            return;
+                        }
+                    };
                     this.hydrate_config_inputs(&doc, w, cx);
                     this.config_doc = Some(doc);
                     cx.notify();
@@ -182,17 +318,74 @@ impl ModStoreSection {
             .as_ref()
             .map(|d| d.label.clone())
             .unwrap_or_default();
-        let task = run(cx, make_fut(backend(cx), path.clone()));
+        if self.is_selected_running(cx) {
+            return;
+        }
+        let raw = self.config_raw_dirty;
+        if raw && self.editor.saving {
+            return;
+        }
+        self.editor.saving = true;
+        self.editor.revision = self.editor.revision.wrapping_add(1);
+        let revision = self.editor.revision;
+        let game = self.selected_game.clone();
+        let profile = self
+            .mods_view
+            .as_ref()
+            .and_then(|v| v.list.active_profile.clone());
+        let (sent, wait) = futures::channel::oneshot::channel();
+        let previous = self.editor.chain.replace(wait);
+        let operation = make_fut(backend(cx), path.clone());
+        let task = run(cx, async move {
+            if let Some(prev) = previous {
+                let _previous_finished = prev.await;
+            }
+            let result = operation.await;
+            let _next_waiting = sent.send(());
+            result
+        });
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            let _ = this.update_in(cx, |this, w, cx| match res {
-                Ok(_) => {
-                    if let Some(msg) = success_msg {
-                        notify_success(msg, w, cx);
-                    }
-                    this.open_config_file(path, label, w, cx);
+            let _ = this.update_in(cx, |this, w, cx| {
+                if this
+                    .editor
+                    .chain
+                    .as_mut()
+                    .is_some_and(|wait| !matches!(wait.try_recv(), Ok(None)))
+                {
+                    this.editor.saving = false;
+                    this.editor.chain = None;
+                    cx.notify();
                 }
-                Err(e) => ui::push_error_toast(&e, w, cx),
+                let current = this.selected_game == game
+                    && this.selected_config.as_ref() == Some(&path)
+                    && this.editor.revision == revision
+                    && profile
+                        == this
+                            .mods_view
+                            .as_ref()
+                            .and_then(|v| v.list.active_profile.clone());
+                match res {
+                    Ok(_) => {
+                        if !current {
+                            return;
+                        }
+                        if raw {
+                            this.config_raw_dirty = false;
+                            if let Some(next) = this.editor.pending.take() {
+                                next(this, w, cx);
+                                return;
+                            }
+                        }
+
+                        if let Some(msg) = success_msg {
+                            notify_success(msg, w, cx);
+                        }
+                        this.open_config_file(path, label, w, cx);
+                    }
+                    Err(e) => ui::push_error_toast(&e, w, cx),
+                }
             });
         })
         .detach();
@@ -258,6 +451,10 @@ impl ModStoreSection {
     }
 
     fn reset_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.config_raw_dirty {
+            self.guard_editor(move |s, w, c| s.reset_file(path, w, c), cx);
+            return;
+        }
         self.run_config_mutation(
             path,
             Some(t("manage.mod_store.config.reset_done")),
@@ -272,162 +469,95 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let radius = cx.theme().radius;
-        let hover = hover_wash(cx);
-        let active_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
         let running = self.is_selected_running(cx);
         let vis = irori_ui::style::visible_size(window);
         let vp_w: f32 = vis.width.into();
+        let vp_w = if self.editor.side {
+            vp_w.min(500.)
+        } else {
+            vp_w
+        };
         let vp_h: f32 = vis.height.into();
-        let use_sidebar = self.config_files.len() > 1 && vp_w >= 1120.0;
+        let use_sidebar =
+            !self.editor.side && self.config_files.len() > 1 && ui::window_rem_width(window) >= 64.;
 
         if self.config_files.is_empty() {
             return ui::empty_surface(t("manage.mod_store.config.empty"), cx).into_any_element();
         }
 
-        let sidebar: Option<AnyElement> = use_sidebar.then(|| {
-            let count_str = self.config_files.len().to_string();
-            let heading = t_args(
-                "manage.mod_store.config.files_heading",
-                &[("count", count_str.as_str())],
-            );
-            let file_items = self.config_files.iter().enumerate().map(|(ix, f)| {
-                let active = self.selected_config.as_ref() == Some(&f.path);
-                let (path, label) = (f.path.clone(), f.label.clone());
-                let short_name = config_file_name(&f.path, &f.label);
-                let parent_hint = f
-                    .label
-                    .rsplit_once('/')
-                    .map(|(dir, _)| dir.to_string())
-                    .unwrap_or_default();
-                h_flex()
-                    .id(ElementId::Name(format!("mod-cfg-side-{ix}").into()))
-                    .w_full()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded(radius)
-                    .border_1()
-                    .cursor_pointer()
-                    .when(active, |r| {
-                        r.bg(c.primary.opacity(0.16))
-                            .border_color(c.primary.opacity(0.55))
-                    })
-                    .when(!active, |r| {
-                        r.border_color(gpui_kit::transparent_black())
-                            .hover(move |s| s.bg(hover))
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.open_config_file(path.clone(), label.clone(), w, cx);
-                    }))
-                    .child(
-                        Icon::new(IconName::FileText)
-                            .xsmall()
-                            .text_color(if active { active_fg } else { c.muted }),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .when(active, |el| el.font_semibold())
-                                    .when(!active, |el| el.font_medium())
-                                    .truncate()
-                                    .text_color(if active { active_fg } else { c.fg.opacity(0.9) })
-                                    .child(short_name),
-                            )
-                            .when(!parent_hint.is_empty(), |col| {
-                                col.child(
-                                    div()
-                                        .text_xs()
-                                        .truncate()
-                                        .text_color(c.muted.opacity(0.8))
-                                        .child(parent_hint),
-                                )
-                            }),
-                    )
-            });
-            surface_box(cx)
-                .flex()
-                .flex_col()
-                .w(rems(19.0))
-                .flex_shrink_0()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .px_3p5()
-                        .py_2p5()
-                        .bg(c.bg.opacity(0.30))
-                        .border_b_1()
-                        .border_color(c.hairline)
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(c.muted)
-                        .child(heading),
-                )
-                .child(max_h_scroll(
-                    "mod-cfg-sidebar-list",
-                    rems(((vp_h / 16.0) - 16.0).clamp(20.0, 44.0)),
-                    v_flex().w_full().p_1p5().gap_1().children(file_items),
-                ))
-                .into_any_element()
-        });
-
-        let mut col = v_flex().flex_1().min_w_0().w_full().gap_3p5().pb_6();
-        if self.config_files.len() > 1 && !use_sidebar {
-            let file_pills = self.config_files.iter().enumerate().map(|(ix, f)| {
-                let active = self.selected_config.as_ref() == Some(&f.path);
-                let (path, label) = (f.path.clone(), f.label.clone());
-                let short_name = config_file_name(&f.path, &f.label);
-                let tip = SharedString::from(f.label.clone());
-                tonal_pill_surface(
-                    ElementId::Name(format!("mod-cfg-file-{ix}").into()),
-                    active,
-                    c.primary,
-                    cx,
-                )
-                .tooltip(move |w, cx| crate::common::plain_tooltip(tip.clone(), w, cx))
-                .child(Icon::new(IconName::FileText).xsmall())
-                .child(SharedString::from(short_name))
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    this.open_config_file(path.clone(), label.clone(), w, cx);
-                }))
-            });
-            col = col.child(
-                surface_box(cx)
-                    .flex()
-                    .flex_row()
-                    .w_full()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .p_2()
-                    .children(file_pills),
-            );
-        }
-
-        let wrap_layout = |pane: AnyElement| -> AnyElement {
-            match sidebar {
-                Some(side) => h_flex()
-                    .w_full()
-                    .items_start()
-                    .gap_4()
-                    .child(side)
-                    .child(pane)
-                    .into_any_element(),
-                None => pane,
+        // The detail page owns a document scroll. Standalone and side editors
+        // instead receive a bounded viewport from their parent.
+        let bounded = self.detail_page.is_none();
+        let sidebar = use_sidebar.then(|| self.file_picker(vp_h, window, cx));
+        let short = vis.height < window.rem_size() * 41.;
+        let mut col = v_flex()
+            .flex_1()
+            .min_w_0()
+            .w_full()
+            .gap_2()
+            .when(short, |c| c.gap_1())
+            .when(bounded, |el| el.h_full().min_h_0());
+        if !self.editor.side && self.config_files.len() > 1 && !use_sidebar {
+            col = col.child(self.config_files_toggle(cx));
+            if self.editor.show_files || self.config_doc.is_none() {
+                col = col.child(self.file_picker(0., window, cx));
+                if bounded {
+                    return col.into_any_element();
+                }
             }
+        }
+        let wrap_layout = |pane: AnyElement| -> AnyElement {
+            let layout = h_flex()
+                .w_full()
+                .max_w(rems(if use_sidebar { 83. } else { 66. }))
+                .when(bounded, |el| el.h_full().min_h_0())
+                .items_start()
+                .gap_3()
+                .children(sidebar)
+                .child(pane);
+            div()
+                .w_full()
+                .flex()
+                .justify_center()
+                .when(bounded, |el| el.h_full().min_h_0())
+                .child(layout)
+                .into_any_element()
         };
 
         let Some(doc) = &self.config_doc else {
             return wrap_layout(col.into_any_element());
         };
 
-        let file_name = config_file_name(&doc.path, &doc.label);
+        let header = self.config_header(doc, short, running, cx);
+        let body = if self.config_raw_mode {
+            self.render_config_raw(doc, running, cx)
+        } else {
+            self.render_config_visual(doc, vp_w, running, window, cx)
+        };
+        wrap_layout(
+            col.child(header)
+                .children(
+                    self.editor
+                        .pending
+                        .is_some()
+                        .then(|| self.editor_guard_bar(cx)),
+                )
+                .child(body)
+                .into_any_element(),
+        )
+    }
+}
+
+impl ModStoreSection {
+    fn config_header(
+        &self,
+        doc: &ModConfigDocument,
+        short: bool,
+        running: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let file_name = files::title(&config_file_name(&doc.path, &doc.label));
         let format_badge = doc
             .path
             .extension()
@@ -441,6 +571,118 @@ impl ModStoreSection {
             .unwrap_or_else(|| doc.path.clone());
         let reset_path = doc.path.clone();
 
+        let mode_switch = self.mode_switch(cx);
+        let header = surface_box(cx)
+            .flex_shrink_0()
+            .flex()
+            .flex_row()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_4()
+            .py_2()
+            .when(short, |r| r.py_1())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2p5()
+                    .child(icon_halo(IconName::FileText, c.primary, rems(1.85), cx))
+                    .child(
+                        v_flex()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_semibold()
+                                            .text_color(c.fg)
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(file_name),
+                                    )
+                                    .child(ui::neutral_badge(format_badge, None, true, cx)),
+                            )
+                            .child(muted_xs(doc.label.clone(), cx).truncate()),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(CapsuleBtn {
+                        compact: false,
+                        ..cap_icon_btn(
+                            "mod-cfg-open-folder",
+                            Size::XSmall,
+                            IconName::FolderOpen,
+                            t("manage.mod_store.config.open_folder"),
+                            move |_, _, cx| cx.open_with_system(&folder_path),
+                        )
+                    })
+                    .when(doc.has_default_backup && !self.editor.side, |r| {
+                        r.child(
+                            Button::new("mod-cfg-reset-all")
+                                .outline()
+                                .danger()
+                                .xsmall()
+                                .rounded_full()
+                                .icon(IconName::RotateCcw)
+                                .disabled(running)
+                                .label(t("manage.mod_store.config.reset_all"))
+                                .on_click(cx.listener(move |_, _, w, cx| {
+                                    let file = reset_path.clone();
+                                    let section = cx.entity().downgrade();
+                                    let spec = irori_ui::components::ConfirmModalSpec::new(
+                                        "mod-reset-file",
+                                        IconName::RotateCcw,
+                                        t("manage.mod_store.config.reset_all"),
+                                        t_args(
+                                            "manage.mod_store.picker.restore",
+                                            &[("file", &config_file_name(&file, ""))],
+                                        ),
+                                        t("manage.mod_store.cancel"),
+                                        t("manage.mod_store.config.reset_all"),
+                                    )
+                                    .danger(true);
+                                    irori_ui::components::open_confirm_modal(
+                                        spec,
+                                        std::rc::Rc::new(move |w, cx| {
+                                            if let Err(err) = section.update(cx, |s, cx| {
+                                                if s.selected_config.as_ref() == Some(&file)
+                                                    && !s.is_selected_running(cx)
+                                                {
+                                                    s.reset_file(file.clone(), w, cx);
+                                                }
+                                            }) {
+                                                tracing::debug!(
+                                                    ?err,
+                                                    "Mods view closed before action"
+                                                );
+                                            }
+                                        }),
+                                        w,
+                                        cx,
+                                    );
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(mode_switch),
+            );
+
+        header.into_any_element()
+    }
+    fn mode_switch(&self, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
         let modes = [
             (
                 "mod-cfg-mode-visual",
@@ -463,87 +705,22 @@ impl ModStoreSection {
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.config_raw_mode != raw {
+                            if this.config_raw_dirty {
+                                this.guard_editor(
+                                    move |s, _, c| {
+                                        s.config_raw_mode = raw;
+                                        c.notify()
+                                    },
+                                    cx,
+                                );
+                                return;
+                            }
                             this.config_raw_mode = raw;
                             cx.notify();
                         }
                     }))
             }));
 
-        let header = surface_box(cx)
-            .flex()
-            .flex_row()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2p5()
-                    .child(icon_halo(IconName::FileText, c.primary, rems(1.85), cx))
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .text_color(c.fg)
-                                            .child(file_name),
-                                    )
-                                    .child(ui::neutral_badge(format_badge, None, true, cx)),
-                            )
-                            .child(muted_xs(doc.label.clone(), cx).truncate()),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .child(CapsuleBtn {
-                        compact: false,
-                        ..cap_icon_btn(
-                            "mod-cfg-open-folder",
-                            Size::XSmall,
-                            IconName::FolderOpen,
-                            t("manage.mod_store.config.open_folder"),
-                            move |_, _, cx| cx.open_with_system(&folder_path),
-                        )
-                    })
-                    .when(doc.has_default_backup, |r| {
-                        r.child(
-                            Button::new("mod-cfg-reset-all")
-                                .outline()
-                                .danger()
-                                .xsmall()
-                                .rounded_full()
-                                .icon(IconName::RotateCcw)
-                                .disabled(running)
-                                .label(t("manage.mod_store.config.reset_all"))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.reset_file(reset_path.clone(), w, cx);
-                                })),
-                        )
-                    })
-                    .child(mode_switch),
-            );
-
-        let body = if self.config_raw_mode {
-            self.render_config_raw(doc, vp_h, running, cx)
-        } else {
-            self.render_config_visual(doc, vp_w, running, window, cx)
-        };
-        wrap_layout(col.child(header).child(body).into_any_element())
+        mode_switch.into_any_element()
     }
 }

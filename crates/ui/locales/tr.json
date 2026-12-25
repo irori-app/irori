@@ -153,6 +153,7 @@
   "ui.collections.cancel": "İptal",
   "ui.collections.choose": "Seçenekleri belirle",
   "ui.collections.close": "Kapat",
+  "ui.collections.connect_hint": "Koleksiyon dosyalarını görmek için Nexus Mods hesabını bağla. Ücretsiz hesap yeterli. Buraya otomatik olarak döneceksin.",
   "ui.collections.count": "{count} koleksiyon",
   "ui.collections.dedicated_profile": "Temiz profil oluştur: “Collection: {name}”",
   "ui.collections.download_in_irori": "Irori’de indir",

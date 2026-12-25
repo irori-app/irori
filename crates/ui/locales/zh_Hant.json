@@ -153,6 +153,7 @@
   "ui.collections.cancel": "取消",
   "ui.collections.choose": "選擇選項",
   "ui.collections.close": "關閉",
+  "ui.collections.connect_hint": "連結 Nexus Mods 帳號即可檢視合集檔案。免費帳號也可以，完成後會自動返回此處。",
   "ui.collections.count": "{count} 個合集",
   "ui.collections.dedicated_profile": "建立乾淨設定檔「Collection: {name}」",
   "ui.collections.download_in_irori": "在 Irori 中下載",

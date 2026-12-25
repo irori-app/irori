@@ -11,7 +11,7 @@ use crate::collection_tile::collection_tile;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
@@ -28,9 +28,7 @@ use irori_ui::theme::UiColors;
 use std::collections::HashMap;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::common::{
-    muted_sm, notify_warning, row_between, segmented_pill, segmented_track, tonal_secondary_btn,
-};
+use crate::common::{muted_sm, notify_warning, tonal_secondary_btn};
 
 use super::{ModStoreSection, ModStoreSubView, ui};
 
@@ -53,6 +51,9 @@ pub(super) enum CollectionsLoad {
 #[derive(Default)]
 pub(super) struct CollectionsState {
     pub scope: NexusScope,
+    pub other_query: String,
+    pub previous_filters: Option<(StoreModProviderKind, Option<String>)>,
+    undo: Option<(irori_core::GameId, String, String)>,
     pub load: CollectionsLoad,
     pub offset: u32,
     pub loading_more: bool,
@@ -85,6 +86,13 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.config_raw_dirty {
+            self.guard_editor(
+                move |this, w, cx| this.open_collection_from_link(col, w, cx),
+                cx,
+            );
+            return;
+        }
         let target = squash(&col.domain);
         let matched = self
             .games
@@ -104,8 +112,9 @@ impl ModStoreSection {
             self.select_game(gid.clone(), window, cx);
         }
         self.sub_view = ModStoreSubView::Catalog;
-        self.provider = StoreModProviderKind::Nexus;
-        self.collections.scope = NexusScope::Collections;
+        if !is_collections_view(self) {
+            self.switch_collection_scope(true, window, cx);
+        }
         self.load_collections(0, false, window, cx);
         open_collection_modal(
             gid,
@@ -185,6 +194,17 @@ impl ModStoreSection {
 
     fn load_installed_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wanted = self.selected_game.clone();
+        self.spawn_game_ok(
+            |b, gid| async move { Ok((gid.clone(), b.last_collection_removal(&gid).await?)) },
+            |s, (gid, recovery), _, cx| {
+                if s.selected_game.as_ref() == Some(&gid) {
+                    s.collections.undo = recovery.map(|(id, name)| (gid, id, name));
+                    cx.notify()
+                }
+            },
+            window,
+            cx,
+        );
         self.spawn_game_op(
             |b, gid| async move { b.installed_collections(&gid).await },
             move |this, found, _, cx| {
@@ -231,41 +251,23 @@ impl ModStoreSection {
     }
 
     pub(super) fn render_nexus_subbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let c = UiColors::of(cx);
-        let scope = self.collections.scope;
-        let toggle = segmented_track(cx)
-            .id("mod-store-nexus-scope")
-            .child(
-                segmented_pill(
-                    "mod-store-nexus-mods",
-                    scope == NexusScope::Mods,
-                    c.primary,
+        let undo = self
+            .collections
+            .undo
+            .clone()
+            .filter(|(id, _, _)| Some(id) == self.selected_game.as_ref())
+            .map(|(game, token, name)| {
+                tonal_secondary_btn(
+                    "undo-collection",
+                    IconName::Undo2,
+                    format!("{} · {}", t("manage.mod_store.undo"), name).into(),
+                    0.75,
                     cx,
                 )
-                .child(t("manage.mod_store.collections.tab_mods"))
-                .on_click(cx.listener(|this, _, w, cx| {
-                    if this.collections.scope != NexusScope::Mods {
-                        this.collections.scope = NexusScope::Mods;
-                        this.load_catalog(1, false, w, cx);
-                    }
-                })),
-            )
-            .child(
-                segmented_pill(
-                    "mod-store-nexus-collections",
-                    scope == NexusScope::Collections,
-                    c.primary,
-                    cx,
-                )
-                .child(Icon::new(IconName::Package).xsmall())
-                .child(t("manage.mod_store.collections.tab_collections"))
-                .on_click(cx.listener(|this, _, w, cx| {
-                    if this.collections.scope != NexusScope::Collections {
-                        this.collections.scope = NexusScope::Collections;
-                        this.load_collections(0, false, w, cx);
-                    }
-                })),
-            );
+                .on_click(cx.listener(move |_, _, w, cx| {
+                    crate::collection_manage::restore(game.clone(), token.clone(), w, cx)
+                }))
+            });
         let import_btn = tonal_secondary_btn(
             "mod-store-import-collection",
             IconName::Link,
@@ -280,10 +282,12 @@ impl ModStoreSection {
             };
             open_import_collection_modal(gid, w, cx);
         }));
-        row_between()
+        h_flex()
+            .items_center()
+            .flex_wrap()
             .flex_shrink_0()
             .gap_2()
-            .child(toggle)
+            .children(undo)
             .child(import_btn)
             .into_any_element()
     }
@@ -315,7 +319,7 @@ impl ModStoreSection {
                     .into_any_element()
             }
             CollectionsLoad::Ready(page) => {
-                let cols = ui::grid_cols_for_pane(window, 19.0, 4) as u16;
+                let cols = ui::grid_cols_for_pane(window, 19.0, 6) as u16;
                 let has_more = u64::from(self.collections.offset) + u64::from(COLLECTION_PAGE_SIZE)
                     < u64::from(page.total);
                 let next_offset = self.collections.offset + COLLECTION_PAGE_SIZE;
@@ -371,11 +375,18 @@ impl ModStoreSection {
         let installed = self.collections.installed.get(&item.slug).map(|found| {
             let (mark, tone) = activity_mark(found);
             h_flex()
-                .gap_2()
+                .w_full()
                 .flex_wrap()
+                .gap_2()
+                .justify_between()
                 .items_center()
                 .child(Pill::tonal(mark, tone))
-                .children(collection_buttons(&gid, found, ix))
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(collection_buttons(&gid, found, ix)),
+                )
                 .into_any_element()
         });
         collection_tile(("mod-store-col-card", ix), item, installed, cx)

@@ -29,6 +29,25 @@ impl ModsServiceExt for Backend {
     async fn mods(&self, id: &GameId) -> Result<ModsView> {
         Svc(self).mods(id).await
     }
+    async fn edit_mod_groups(
+        &self,
+        id: &GameId,
+        expected: irori_mods::ModList,
+        edit: irori_mods::groups::Edit,
+    ) -> Result<()> {
+        let mut result = Ok(());
+        Svc(self)
+            .edit_mods(id, |list| {
+                result = if *list != expected {
+                    Err(anyhow::anyhow!("Mods changed. Review the selection again."))
+                } else {
+                    list.edit_groups(edit)
+                };
+                result.is_ok()
+            })
+            .await?;
+        result
+    }
     async fn set_mod_enabled(&self, id: &GameId, mod_id: &str, enabled: bool) -> Result<()> {
         Svc(self).set_mod_enabled(id, mod_id, enabled).await
     }
@@ -461,6 +480,23 @@ impl ModsServiceExt for Backend {
     }
     async fn set_collection_enabled(&self, id: &GameId, slug: String, on: bool) -> Result<usize> {
         Svc(self).set_collection_enabled(id, slug, on).await
+    }
+    async fn remove_reviewed(
+        &self,
+        id: &GameId,
+        slug: String,
+        remove: Vec<String>,
+        review: Vec<crate::CollectionRemovalMod>,
+    ) -> Result<String> {
+        Svc(self)
+            .remove_reviewed(id, slug, remove, Some(review))
+            .await
+    }
+    async fn restore_collection(&self, id: &GameId, token: String) -> Result<()> {
+        Svc(self).restore_collection(id, token).await
+    }
+    async fn last_collection_removal(&self, id: &GameId) -> Result<Option<(String, String)>> {
+        Svc(self).last_collection_removal(id).await
     }
     async fn uninstall_collection(
         &self,

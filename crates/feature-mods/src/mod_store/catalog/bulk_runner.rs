@@ -195,6 +195,8 @@ impl ModStoreSection {
         }
         self.selection.end();
         self.bulk_failures = None;
+        self.bulk_retry = None;
+        self.bulk_folded = false;
         self.bulk = Some(BulkQueue::new(game_id, game_title, items));
         self.bulk_step(window, cx);
     }
@@ -323,9 +325,12 @@ impl ModStoreSection {
     }
 
     fn finish_bulk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(queue) = self.bulk.take() else {
+        let Some(mut queue) = self.bulk.take() else {
             return;
         };
+        if !queue.retry.is_empty() {
+            self.bulk_retry = Some((queue.game.clone(), std::mem::take(&mut queue.retry)));
+        }
         let summary = queue.into_summary();
         if !summary.failed.is_empty() {
             self.bulk_failures = Some(BulkFailureReport {

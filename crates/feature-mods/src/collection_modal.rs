@@ -31,6 +31,7 @@ use irori_services_mods::{
     ModsServiceExt as _, StoreNexusUser, parse_collection_url,
 };
 
+use crate::mod_store::nexus_connect::{self, NexusConnected};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShellSpec, PillTone, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
@@ -162,6 +163,12 @@ impl<T> LoadState<T> {
 }
 
 pub(super) enum Stage {
+    Connect {
+        slug: String,
+        revision: Option<u32>,
+        allow_back: bool,
+        input: Entity<InputState>,
+    },
     Browse,
     Preview {
         load: LoadState<Arc<CollectionPreview>>,
@@ -218,6 +225,19 @@ impl CollectionModal {
             })
         };
         let subscriptions = vec![
+            cx.observe_global_in::<NexusConnected>(window, |this, w, cx| {
+                this.user = LoadState::Ready(Some(cx.global::<NexusConnected>().0.clone()));
+                if let Stage::Connect {
+                    slug,
+                    revision,
+                    allow_back,
+                    ..
+                } = &this.stage
+                {
+                    this.view(slug.clone(), *revision, *allow_back, w, cx);
+                }
+                cx.notify();
+            }),
             on_enter(&link, window, cx, Self::open_link),
             on_enter(&query, window, cx, |t, w, cx| t.search(0, w, cx)),
         ];
@@ -226,7 +246,9 @@ impl CollectionModal {
         cx.spawn_in(window, async move |this, cx| {
             let user = user_task.await.ok().flatten();
             let _ok = this.update(cx, |this, cx| {
-                this.user = LoadState::Ready(user);
+                if this.user.is_loading() {
+                    this.user = LoadState::Ready(user);
+                }
                 cx.notify();
             });
         })
@@ -344,12 +366,36 @@ impl CollectionModal {
         };
         cx.notify();
         let (b, game) = (backend(cx), self.game.clone());
+        let current = cancel.clone();
+        let target = slug.clone();
         let task = irori_ui::run(cx, async move {
-            b.collection_preview(&game, &slug, revision, cancel).await
+            if b.nexus_user().await.is_none() {
+                return Ok(None);
+            }
+            b.collection_preview(&game, &target, revision, cancel)
+                .await
+                .map(Some)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ok = this.update(cx, |this, cx| {
+            let _ok = this.update_in(cx, |this, w, cx| {
+                if current.is_cancelled() {
+                    return;
+                }
+                let result = match result {
+                    Ok(Some(preview)) => Ok(preview),
+                    Ok(None) => {
+                        this.stage = Stage::Connect {
+                            slug,
+                            revision,
+                            allow_back,
+                            input: nexus_connect::key_field(w, cx),
+                        };
+                        cx.notify();
+                        return;
+                    }
+                    Err(error) => Err(error),
+                };
                 if let Stage::Preview {
                     load,
                     dedicated_profile,
@@ -400,6 +446,18 @@ impl Render for CollectionModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match &self.stage {
             Stage::Browse => self.render_browse(cx),
+            Stage::Connect {
+                input, allow_back, ..
+            } => gpui_kit::component::v_flex()
+                .w_full()
+                .gap_3()
+                .children(allow_back.then(|| {
+                    btn_ghost("coll-back", t("ui.collections.back"))
+                        .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
+                }))
+                .child(div().text_sm().child(t("ui.collections.connect_hint")))
+                .child(nexus_connect::connection_form(input, true, window, cx))
+                .into_any_element(),
             Stage::Preview { .. } => self.render_preview(window, cx),
             Stage::Run { .. } => self.render_run(window, cx),
         }

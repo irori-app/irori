@@ -153,6 +153,7 @@
   "ui.collections.cancel": "キャンセル",
   "ui.collections.choose": "オプションを選択",
   "ui.collections.close": "閉じる",
+  "ui.collections.connect_hint": "コレクションのファイルを確認するには Nexus Mods アカウントを連携してください。無料アカウントで利用でき、連携後は自動でここに戻ります。",
   "ui.collections.count": "コレクション {count} 件",
   "ui.collections.dedicated_profile": "専用プロファイル「Collection: {name}」を作成",
   "ui.collections.download_in_irori": "Iroriでダウンロード",

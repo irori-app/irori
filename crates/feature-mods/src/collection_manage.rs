@@ -90,6 +90,7 @@ pub(crate) fn collection_buttons(
     let (game, slug, name) = (game.clone(), found.slug.clone(), found.name.clone());
     buttons.push(
         button(("coll-remove-open", ix), t("game.mods.coll_uninstall"))
+            .icon(IconName::Trash)
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 open_collection_removal(game.clone(), slug.clone(), name.clone(), window, cx);
@@ -305,6 +306,10 @@ impl RemovalDialog {
         if self.removing {
             return;
         }
+        let Some(review) = self.load.ready().map(|r| r.mods.clone()) else {
+            return;
+        };
+        let target = self.game.clone();
         self.removing = true;
         cx.notify();
         let (b, game, slug) = (backend(cx), self.game.clone(), self.slug.clone());
@@ -314,11 +319,23 @@ impl RemovalDialog {
             window,
             cx,
             t("game.mods.coll_uninstall_failed"),
-            async move { b.uninstall_collection(&game, slug, remove).await },
-            move |(), window, cx| {
+            async move { b.remove_reviewed(&game, slug, remove, review).await },
+            move |token, window, cx| {
                 window.close_dialog(cx);
                 let text = t_args("game.mods.coll_uninstalled", &[("count", &count)]);
-                notify_success(text, window, cx);
+                irori_ui::toast::Toast::info(text)
+                    .action(move |_, _, _| {
+                        let game = target.clone();
+                        let id = token.clone();
+                        Button::new("collection-undo")
+                            .primary()
+                            .xsmall()
+                            .rounded_full()
+                            .icon(IconName::Undo2)
+                            .label(t("manage.mod_store.undo"))
+                            .on_click(move |_, w, c| restore(game.clone(), id.clone(), w, c))
+                    })
+                    .push(window, cx);
             },
         );
         cx.spawn(async move |this, cx| {
@@ -410,10 +427,16 @@ impl RemovalDialog {
                 .on_click(cx.listener(|this, _, w, cx| this.remove_all(w, cx)))
         });
         let warning = (in_use > 0).then(|| {
-            div().text_sm().text_color(c.danger).child(t_args(
-                "game.mods.coll_uninstall_in_use",
-                &[("count", &in_use.to_string())],
-            ))
+            div()
+                .rounded_lg()
+                .p_3()
+                .bg(c.danger.opacity(0.09))
+                .text_sm()
+                .text_color(c.danger)
+                .child(t_args(
+                    "game.mods.coll_uninstall_in_use",
+                    &[("count", &in_use.to_string())],
+                ))
         });
         let list = v_virtual_list(
             cx.entity(),
@@ -440,15 +463,21 @@ impl RemovalDialog {
             )
             .children(warning)
             .child(
-                h_flex().justify_end().gap_2().children(everything).child(
-                    Button::new("coll-uninstall-go")
-                        .small()
-                        .primary()
-                        .rounded(CAPSULE_RADIUS)
-                        .label(label)
-                        .loading(self.removing)
-                        .on_click(cx.listener(|this, _, w, cx| this.remove(w, cx))),
-                ),
+                h_flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_2()
+                    .children(everything)
+                    .child(
+                        Button::new("coll-uninstall-go")
+                            .small()
+                            .danger()
+                            .icon(IconName::Trash)
+                            .rounded(CAPSULE_RADIUS)
+                            .label(label)
+                            .loading(self.removing)
+                            .on_click(cx.listener(|this, _, w, cx| this.remove(w, cx))),
+                    ),
             )
     }
 }
@@ -472,3 +501,15 @@ impl Render for RemovalDialog {
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) fn restore(game: GameId, token: String, w: &mut Window, cx: &mut App) {
+    let b = backend(cx);
+    run_reporting(
+        w,
+        cx,
+        t("game.mods.coll_switch_failed"),
+        async move { b.restore_collection(&game, token).await },
+        |(), w, cx| notify_success(t("manage.mod_store.restored"), w, cx),
+    )
+    .detach();
+}

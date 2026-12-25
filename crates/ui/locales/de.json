@@ -153,6 +153,7 @@
   "ui.collections.cancel": "Abbrechen",
   "ui.collections.choose": "Optionen wählen",
   "ui.collections.close": "Schließen",
+  "ui.collections.connect_hint": "Verbinde dein Nexus-Mods-Konto, um die Dateien zu sehen. Ein kostenloses Konto reicht. Du kehrst automatisch hierher zurück.",
   "ui.collections.count": "{count} Collections",
   "ui.collections.dedicated_profile": "Sauberes Profil „Collection: {name}“ erstellen",
   "ui.collections.download_in_irori": "In Irori laden",

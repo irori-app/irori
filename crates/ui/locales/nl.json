@@ -153,6 +153,7 @@
   "ui.collections.cancel": "Annuleren",
   "ui.collections.choose": "Opties kiezen",
   "ui.collections.close": "Sluiten",
+  "ui.collections.connect_hint": "Koppel je Nexus Mods-account om de bestanden te bekijken. Een gratis account volstaat. Je keert automatisch terug.",
   "ui.collections.count": "{count} collecties",
   "ui.collections.dedicated_profile": "Schoon profiel “Collection: {name}” maken",
   "ui.collections.download_in_irori": "Downloaden in Irori",

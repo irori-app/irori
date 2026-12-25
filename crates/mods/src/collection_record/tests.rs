@@ -37,14 +37,14 @@ fn member(id: &str, file_id: u64, added: bool) -> CollectionMember {
     }
 }
 
-fn list() -> ModList {
+pub(super) fn list() -> ModList {
     ModList {
         mods: vec![entry("own", 1), entry("shared", 2), entry("old", 3)],
         ..ModList::default()
     }
 }
 
-fn record() -> Vec<InstalledCollection> {
+pub(super) fn record() -> Vec<InstalledCollection> {
     let mut all = Vec::new();
     for (id, file, added) in [("own", 1, true), ("shared", 2, true), ("old", 3, false)] {
         record_member(&mut all, "a", "A", None, member(id, file, added));
@@ -156,4 +156,37 @@ fn switching_off_leaves_what_an_active_collection_or_the_user_needs() {
             .filter(|m| m.id != "other")
             .all(|m| m.enabled)
     );
+}
+#[test]
+fn removal_checks_review_and_undo_survives_restart() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let lib = super::ModLibrary::new(temp.path());
+    lib.save(&list())?;
+    lib.save_collections(&record())?;
+    for id in ["own", "shared", "old"] {
+        std::fs::create_dir(lib.mod_dir(id)?)?;
+    }
+    let review = removals(&list(), &record(), "a", &[]);
+    assert!(
+        lib.remove_collection_checked("a".into(), vec!["own".into()], Some(&[]))
+            .is_err()
+    );
+    let token = lib.remove_collection_checked("a".into(), vec!["own".into()], Some(&review))?;
+    let lib = super::ModLibrary::new(temp.path());
+    assert!(lib.load()?.get("own").is_none());
+    assert!(lib.mod_dir("shared")?.is_dir());
+    assert_eq!(
+        lib.last_collection_removal()?,
+        Some((token.clone(), "A".into()))
+    );
+    std::fs::create_dir(lib.mod_dir("own")?)?;
+    assert!(lib.undo_collection_removal(&token).is_err());
+    std::fs::remove_dir(lib.mod_dir("own")?)?;
+    lib.undo_collection_removal(&token)?;
+    assert_eq!(lib.load()?, list());
+    assert_eq!(lib.collections()?, record());
+    let unlink = lib.remove_collection_checked("a".into(), vec![], Some(&review))?;
+    assert_eq!(lib.load()?, list());
+    lib.undo_collection_removal(&unlink)?;
+    Ok(())
 }

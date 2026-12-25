@@ -153,6 +153,7 @@
   "ui.collections.cancel": "Anulează",
   "ui.collections.choose": "Alege opțiunile",
   "ui.collections.close": "Închide",
+  "ui.collections.connect_hint": "Conectează contul Nexus Mods pentru a vedea fișierele colecției. Un cont gratuit este suficient. Vei reveni automat aici.",
   "ui.collections.count": "{count} colecții",
   "ui.collections.dedicated_profile": "Creează profil curat „Collection: {name}”",
   "ui.collections.download_in_irori": "Descarcă în Irori",

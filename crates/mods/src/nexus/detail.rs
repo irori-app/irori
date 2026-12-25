@@ -152,17 +152,70 @@ pub async fn fetch_detail_graphql(
 ) -> Result<NexusModDetail> {
     check_domain(domain)?;
     let base = base.trim_end_matches('/');
-    let live = base == API;
-    before_nexus_request(live).await?;
-    let payload = serde_json::json!({
+    let game_id = match game_ids()
+        .read()
+        .ok()
+        .and_then(|ids| ids.get(domain).copied())
+        .filter(|_| base == API)
+    {
+        Some(id) => id,
+        None => {
+            let lookup = serde_json::json!({
+                "query":"query IroriGameId($filter: ModsFilter) { mods(filter: $filter, count: 1) { nodes { game { id domainName } } } }",
+                "variables":{"filter":{"gameDomainName":[{"value":domain,"op":"EQUALS"}]}}
+            });
+            let response = post_graphql(base, key, lookup).await?;
+            game_id_from_result(domain, &response, base == API)
+                .context("Nexus Mods returned no matching game")?
+        }
+    };
+    let v = post_graphql(base, key, detail_payload(game_id, mod_id)).await?;
+    parse_detail_graphql(&v)
+}
+
+fn game_ids() -> &'static std::sync::RwLock<BTreeMap<String, u64>> {
+    static IDS: std::sync::OnceLock<std::sync::RwLock<BTreeMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    IDS.get_or_init(Default::default)
+}
+
+// Nexus scopes mod IDs to a numeric game ID. Reuse the catalog's game
+// identity only when its domain matches the requested game.
+pub(super) fn game_id_from_result(domain: &str, v: &Value, live: bool) -> Option<u64> {
+    let game = v.pointer("/data/mods/nodes/0/game")?;
+    if !game
+        .get("domainName")?
+        .as_str()?
+        .eq_ignore_ascii_case(domain)
+    {
+        return None;
+    }
+    let id = game.get("id")?;
+    let id = id
+        .as_u64()
+        .or_else(|| id.as_str()?.parse().ok())
+        .filter(|id| *id > 0)?;
+    if live && let Ok(mut ids) = game_ids().write() {
+        ids.insert(domain.to_string(), id);
+    }
+    Some(id)
+}
+
+fn detail_payload(game_id: u64, mod_id: u64) -> Value {
+    serde_json::json!({
         "query": MOD_DETAIL_QUERY,
         "variables": {
             "filter": {
-                "gameDomainName": [{ "value": domain, "op": "EQUALS" }],
+                "gameId": [{ "value": game_id.to_string(), "op": "EQUALS" }],
                 "modId": [{ "value": mod_id.to_string(), "op": "EQUALS" }],
             }
         }
-    });
+    })
+}
+
+async fn post_graphql(base: &str, key: Option<&ApiKey>, payload: Value) -> Result<Value> {
+    let live = base == API;
+    before_nexus_request(live).await?;
     let mut req = irori_core::http::client()
         .post(format!("{base}/v2/graphql"))
         .header("Application-Name", "Irori")
@@ -185,7 +238,7 @@ pub async fn fetch_detail_graphql(
     }
     let v: Value =
         crate::net::read_json_bounded(response, crate::net::MAX_API_BYTES, "Nexus Mods").await?;
-    parse_detail_graphql(&v)
+    Ok(v)
 }
 
 /// Parse Nexus v1 `/changelogs.json` (`{"1.2.0": ["line 1", ...]}`).
@@ -229,6 +282,16 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detail_uses_numeric_game_scope_and_rejects_cross_game_matches() {
+        let result = serde_json::json!({"data":{"mods":{"nodes":[{"game":{"domainName":"cyberpunk2077","id":3333}}]}}});
+        assert_eq!(game_id_from_result("repo", &result, false), None);
+        let id = game_id_from_result("cyberpunk2077", &result, false).unwrap();
+        let payload = detail_payload(id, 107);
+        assert_eq!(payload["variables"]["filter"]["gameId"][0]["value"], "3333");
+        assert_eq!(payload["variables"]["filter"]["modId"][0]["value"], "107");
+    }
 
     #[test]
     fn parses_graphql_detail_and_changelogs() {

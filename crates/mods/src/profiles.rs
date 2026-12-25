@@ -263,6 +263,39 @@ pub fn export_profile_json(list: &ModList, profile_id: Option<&str>) -> Result<S
     serde_json::to_string_pretty(&doc).context("serializing mod profile")
 }
 
+fn match_profile_mod<'a>(
+    list: &'a ModList,
+    item: &ExportedModRef,
+) -> Option<&'a crate::model::ModEntry> {
+    // The id first: a mod and its additional files share a source key.
+    list.mods.iter().find(|m| m.id == item.id).or_else(|| {
+        list.mods.iter().find(|m| {
+            (item.source_key.is_some() && m.source.key() == item.source_key)
+                || m.name.eq_ignore_ascii_case(&item.name)
+        })
+    })
+}
+
+/// Preview the same matches used by import without activating a profile.
+pub fn preview_profile_json(list: &ModList, json: &str) -> Result<(String, usize, usize)> {
+    let doc: ExportedProfile =
+        irori_core::json_store::from_str(json).context("invalid mod profile JSON format")?;
+    let missing = doc
+        .mods
+        .iter()
+        .filter(|item| match_profile_mod(list, item).is_none())
+        .count();
+    Ok((
+        if doc.name.trim().is_empty() {
+            "Imported".into()
+        } else {
+            doc.name
+        },
+        doc.mods.len() - missing,
+        missing,
+    ))
+}
+
 /// Import a portable profile JSON into `list`, matching installed mods by id,
 /// provider source key, or name, and switching to the newly created profile.
 pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile> {
@@ -274,13 +307,7 @@ pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile>
     let mut order = Vec::new();
     let mut enabled = Vec::new();
     for item in &doc.mods {
-        // The id first: a mod and its additional files share a source key.
-        let matched = list.mods.iter().find(|m| m.id == item.id).or_else(|| {
-            list.mods.iter().find(|m| {
-                (item.source_key.is_some() && m.source.key() == item.source_key)
-                    || m.name.eq_ignore_ascii_case(&item.name)
-            })
-        });
+        let matched = match_profile_mod(list, item);
         if let Some(m) = matched {
             order.push(m.id.clone());
             if item.enabled {
@@ -369,6 +396,21 @@ mod tests {
     }
 
     #[test]
+    fn preview_reports_missing_mods_without_switching_profile() {
+        let list = ModList {
+            mods: vec![entry("a", "One", true)],
+            ..Default::default()
+        };
+        let doc = r#"{"version":1,"name":"Co-op","mods":[{"id":"a","name":"One","enabled":true},{"id":"b","name":"Two","enabled":false}]}"#;
+        assert_eq!(
+            preview_profile_json(&list, doc).unwrap(),
+            ("Co-op".into(), 1, 1)
+        );
+        assert!(list.active_profile.is_none());
+        assert!(preview_profile_json(&list, "[]").is_err());
+    }
+
+    #[test]
     fn dependent_enabled_mods_only_reports_enabled_dependents() {
         let mut a = entry("bep-1", "BepInExPack", true);
         a.source = ModSource::Thunderstore {
@@ -407,5 +449,118 @@ mod tests {
         switch_profile(&mut list, &col.id).unwrap();
         assert!(!list.get("a-1").unwrap().enabled);
         assert_eq!(list.plugin_order, vec!["Pack.esp"]);
+    }
+
+    #[test]
+    fn shared_groups_restore_each_profile_after_reload() -> Result<()> {
+        use crate::groups::Edit;
+        let mut list = ModList {
+            mods: vec![
+                entry("car", "Car", true),
+                entry("audio", "Audio", true),
+                entry("garage", "Garage", true),
+                entry("dealer", "Dealer", false),
+            ],
+            plugin_order: vec!["car.esp".into()],
+            ..Default::default()
+        };
+        list.disabled_files
+            .insert("car".into(), vec!["a.ini".into()]);
+        let photo = create_profile(&mut list, "Photo")?;
+        list.reorder(&["garage".into(), "car".into()]);
+        list.get_mut("audio").unwrap().enabled = false;
+        list.get_mut("garage").unwrap().enabled = false;
+        list.plugin_order.clear();
+        list.disabled_files.clear();
+        switch_profile(&mut list, DEFAULT_PROFILE_ID)?;
+        let before = list.clone();
+        list.edit_groups(Edit::Create {
+            parent: None,
+            name: "Vehicles".into(),
+            ids: vec![],
+        })?;
+        let parent = list.groups.folders.keys().next().unwrap().clone();
+        list.edit_groups(Edit::Create {
+            parent: Some(parent.clone()),
+            name: "Skyline".into(),
+            ids: list.mods.iter().map(|m| m.id.clone()).collect(),
+        })?;
+        let child = list.groups.membership["car"].clone();
+        assert!(
+            list.edit_groups(Edit::Create {
+                parent: Some(child.clone()),
+                name: "Invalid".into(),
+                ids: vec![]
+            })
+            .is_err()
+        );
+        for (off, on) in [(&parent, &child), (&child, &parent)] {
+            list.edit_groups(Edit::Toggle(off.clone(), false))?;
+            list.edit_groups(Edit::Toggle(on.clone(), false))?;
+            assert_eq!(list.mods, before.mods);
+        }
+        list.edit_groups(Edit::Toggle(parent.clone(), false))?;
+        assert!(!list.any_enabled());
+        switch_profile(&mut list, &photo.id)?;
+        list.edit_groups(Edit::Rename(child.clone(), "R33".into()))?;
+        list.edit_groups(Edit::Toggle(child.clone(), false))?;
+        sync_active_profile(&mut list);
+        let mut list: ModList = serde_json::from_slice(&serde_json::to_vec(&list)?)?;
+        list.edit_groups(Edit::Toggle(child.clone(), false))?;
+        assert_eq!(list.mods.iter().filter(|m| m.enabled).count(), 1);
+        assert!(list.get("car").unwrap().enabled);
+        assert_eq!(list.mods[0].id, "garage");
+        switch_profile(&mut list, DEFAULT_PROFILE_ID)?;
+        list.edit_groups(Edit::Toggle(parent, false))?;
+        assert_eq!(list.mods, before.mods);
+        assert_eq!(list.plugin_order, before.plugin_order);
+        assert_eq!(list.disabled_files, before.disabled_files);
+        assert_eq!(list.groups.folders[&child].name, "R33");
+        list.edit_groups(Edit::Dissolve(child))?;
+        assert_eq!(list.mods, before.mods);
+        Ok(())
+    }
+
+    #[test]
+    fn group_keeps_transitive_dependencies_and_suggests_only_exact_sources() -> Result<()> {
+        use crate::groups::Edit;
+        let mut list = ModList {
+            mods: vec![
+                entry("base", "Base", true),
+                entry("a", "A", true),
+                entry("b", "B", true),
+                entry("c", "C", true),
+            ],
+            ..Default::default()
+        };
+        list.mods[1].dependencies.push("Author-Base".into());
+        list.mods[2].dependencies.push("a".into());
+        for i in [2, 3] {
+            list.mods[i].source = ModSource::Nexus {
+                domain: "game".into(),
+                mod_id: 1,
+                file_id: i as u64,
+            };
+        }
+        assert_eq!(list.group_suggestions().len(), 1);
+        list.edit_groups(Edit::Dismiss("nexus:game:1".into()))?;
+        assert!(list.group_suggestions().is_empty());
+        list.edit_groups(Edit::Create {
+            parent: None,
+            name: "Resources".into(),
+            ids: vec!["base".into(), "a".into(), "c".into()],
+        })?;
+        let id = list.groups.membership["a"].clone();
+        let impact = list.group_impact(&id, false)?;
+        assert_eq!(impact.protected.len(), 2);
+        list.edit_groups(Edit::Toggle(id.clone(), false))?;
+        assert!(list.mods[0].enabled && list.mods[1].enabled && !list.mods[3].enabled);
+        list.mods[3].dependencies.push("missing".into());
+        assert!(list.edit_groups(Edit::Toggle(id.clone(), false)).is_err());
+        assert!(!list.mods[3].enabled);
+        list.mods[3].dependencies.clear();
+        list.edit_groups(Edit::Toggle(id, false))?;
+        assert!(list.mods[3].enabled);
+        Ok(())
     }
 }

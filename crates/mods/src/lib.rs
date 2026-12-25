@@ -31,6 +31,7 @@ pub mod deploy;
 pub mod fomod;
 mod fsutil;
 pub mod gamebanana;
+pub mod groups;
 pub mod layout;
 mod library;
 pub mod loot;

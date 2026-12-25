@@ -153,6 +153,7 @@
   "ui.collections.cancel": "Отмена",
   "ui.collections.choose": "Выбрать параметры",
   "ui.collections.close": "Закрыть",
+  "ui.collections.connect_hint": "Подключите аккаунт Nexus Mods для просмотра файлов коллекции. Подойдёт бесплатный аккаунт. Вы вернётесь сюда автоматически.",
   "ui.collections.count": "Коллекций: {count}",
   "ui.collections.dedicated_profile": "Создать чистый профиль «Collection: {name}»",
   "ui.collections.download_in_irori": "Скачать в Irori",

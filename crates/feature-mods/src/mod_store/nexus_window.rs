@@ -84,6 +84,7 @@ enum HelperEvent {
 
 #[derive(Default)]
 struct NexusModWindowState {
+    inline_capture: bool,
     commands: Option<mpsc::UnboundedSender<WindowCommand>>,
     active_job: Arc<Mutex<Option<PendingNexusJob>>>,
 }
@@ -111,11 +112,12 @@ pub(super) fn open_nexus_page(
 
 pub(super) fn open_nexus_key_capture(
     url: String,
-    section: WeakEntity<ModStoreSection>,
+    inline: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    open_window_inner(None, url, true, Some(section), None, window, cx).is_some()
+    cx.default_global::<NexusModWindowState>().inline_capture = inline;
+    open_window_inner(None, url, true, None, None, window, cx).is_some()
 }
 
 pub fn open_nexus_companion(
@@ -294,7 +296,9 @@ fn open_window_inner(
                         let _ = cx.update(|w, cx| match res {
                             Ok(user) => {
                                 let _ = cmd_tx_close.unbounded_send(WindowCommand::Close);
-                                w.close_dialog(cx);
+                                if !cx.global::<NexusModWindowState>().inline_capture {
+                                    w.close_dialog(cx);
+                                }
                                 notify_success(
                                     t_args(
                                         "manage.mod_store.nexus.saved",
@@ -303,11 +307,7 @@ fn open_window_inner(
                                     w,
                                     cx,
                                 );
-                                if let Some(sec) = &section {
-                                    let _ = sec.update(cx, |s, cx| {
-                                        s.set_nexus_user_and_reload(Some(user), w, cx);
-                                    });
-                                }
+                                cx.set_global(super::nexus_connect::NexusConnected(user));
                             }
                             Err(e) => ui::push_error_toast(&e, w, cx),
                         });

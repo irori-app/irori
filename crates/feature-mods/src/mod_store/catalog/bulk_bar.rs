@@ -389,6 +389,21 @@ impl ModStoreSection {
             t_args("manage.mod_store.bulk.installing", &[("name", name)])
         };
         let counter = format!("{step}/{total}");
+        if self.bulk_folded {
+            return Some(
+                cap_btn_xs(
+                    "show-bulk",
+                    CapsuleBtnVariant::Outline,
+                    Some(IconName::ChevronDown),
+                    format!("{label} · {counter}").into(),
+                    cx.listener(|this, _, _, cx| {
+                        this.bulk_folded = false;
+                        cx.notify()
+                    }),
+                )
+                .into_any_element(),
+            );
+        }
         let other_game = self.selected_game.as_ref() != Some(&queue.game);
         let c = UiColors::of(cx);
         let frac = queue.progress_fraction();
@@ -448,7 +463,17 @@ impl ModStoreSection {
                                 .items_center()
                                 .gap_2()
                                 .child(ui::neutral_badge(counter, None, true, cx))
-                                .child(cancel_btn),
+                                .child(cancel_btn)
+                                .child(cap_icon_btn(
+                                    "fold-bulk",
+                                    Size::XSmall,
+                                    IconName::ChevronUp,
+                                    t("manage.mod_store.details_btn"),
+                                    cx.listener(|this, _, _, cx| {
+                                        this.bulk_folded = true;
+                                        cx.notify()
+                                    }),
+                                )),
                         ),
                 )
                 .child(
@@ -510,6 +535,7 @@ impl ModStoreSection {
             t("manage.mod_store.cancel"),
             cx.listener(|this, _, _, cx| {
                 this.bulk_failures = None;
+                this.bulk_retry = None;
                 cx.notify();
             }),
         )
@@ -521,7 +547,38 @@ impl ModStoreSection {
             IconName::TriangleAlert,
             c.danger,
             headline,
-            Some(dismiss_btn),
+            Some(
+                h_flex()
+                    .gap_2()
+                    .when(
+                        self.bulk_retry
+                            .as_ref()
+                            .is_some_and(|(gid, _)| self.selected_game.as_ref() == Some(gid))
+                            && !self.is_selected_running(cx),
+                        |r| {
+                            r.child(cap_btn_xs(
+                                "retry-bulk",
+                                CapsuleBtnVariant::Outline,
+                                Some(IconName::Undo2),
+                                t("manage.mod_store.workshop.retry"),
+                                cx.listener(|this, _, w, cx| {
+                                    if this.bulk.is_none()
+                                        && let Some((game, items)) = this.bulk_retry.take()
+                                    {
+                                        let title = this
+                                            .bulk_failures
+                                            .as_ref()
+                                            .map(|f| f.game_title.clone())
+                                            .unwrap_or_default();
+                                        this.start_bulk(game, title, items, w, cx);
+                                    }
+                                }),
+                            ))
+                        },
+                    )
+                    .child(dismiss_btn)
+                    .into_any_element(),
+            ),
             cx,
         );
         if let Some(tip) = detail_tip {

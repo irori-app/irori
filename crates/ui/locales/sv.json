@@ -153,6 +153,7 @@
   "ui.collections.cancel": "Avbryt",
   "ui.collections.choose": "Välj alternativ",
   "ui.collections.close": "Stäng",
+  "ui.collections.connect_hint": "Anslut ditt Nexus Mods-konto för att se samlingens filer. Ett gratiskonto räcker. Du kommer automatiskt tillbaka hit.",
   "ui.collections.count": "{count} samlingar",
   "ui.collections.dedicated_profile": "Skapa ren profil ”Collection: {name}”",
   "ui.collections.download_in_irori": "Ladda ner i Irori",

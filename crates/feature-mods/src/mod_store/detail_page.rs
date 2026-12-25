@@ -17,7 +17,6 @@ use irori_ui::i18n::{t, t_args};
 
 use crate::common::{segmented_pill, segmented_track};
 
-use super::game_rail::GAME_RAIL_WIDTH_REM;
 use super::{ModStoreSection, ui};
 
 /// Available width threshold (rem) below which the 2-column detail body stacks vertically.
@@ -44,6 +43,8 @@ pub(super) struct ModDetailState {
     pub load: DetailLoad,
     pub tab: ModDetailTab,
     pub gallery_idx: usize,
+    pub technical_open: bool,
+    pub scroll: gpui_kit::ScrollHandle,
     pub generation: u64,
     pub installing_version: Option<usize>,
 }
@@ -66,6 +67,8 @@ impl ModStoreSection {
             load: DetailLoad::Loading,
             tab: ModDetailTab::Overview,
             gallery_idx: 0,
+            technical_open: false,
+            scroll: gpui_kit::ScrollHandle::new(),
             generation,
             installing_version: None,
         });
@@ -148,6 +151,10 @@ impl ModStoreSection {
     }
 
     pub(super) fn close_detail_page(&mut self, cx: &mut Context<Self>) {
+        if self.config_raw_dirty {
+            self.guard_editor(|s, _, c| s.close_detail_page(c), cx);
+            return;
+        }
         if self.detail_page.take().is_some() {
             cx.notify();
         }
@@ -247,9 +254,18 @@ impl ModStoreSection {
             .as_ref()
             .and_then(|_| self.config_file_for_mod(&card.name).cloned());
 
-        let (show_gallery, show_deps, show_config) =
-            (gallery_count > 1, deps_count > 3, mod_config.is_some());
+        let (show_gallery, show_deps, show_config) = (
+            gallery_count > 1,
+            deps_count > 0 || detail.tab == ModDetailTab::Dependencies,
+            mod_config.is_some(),
+        );
+        let show_versions = loaded.is_some_and(|d| {
+            !d.versions.is_empty()
+                || d.nexus_auth_required_for_files
+                || d.changelog.as_deref().is_some_and(|s| !s.trim().is_empty())
+        });
         let active_tab = match detail.tab {
+            ModDetailTab::Versions if !show_versions => ModDetailTab::Overview,
             ModDetailTab::Gallery if !show_gallery => ModDetailTab::Overview,
             ModDetailTab::Dependencies if !show_deps => ModDetailTab::Overview,
             ModDetailTab::Configuration if !show_config => ModDetailTab::Overview,
@@ -277,6 +293,9 @@ impl ModStoreSection {
                 versions_label,
             ),
         ];
+        if !show_versions {
+            tabs_data.truncate(1);
+        }
         if show_deps {
             tabs_data.push((
                 "mod-detail-tab-deps",
@@ -297,19 +316,22 @@ impl ModStoreSection {
                 ),
             ));
         }
-        let mut tabs =
-            segmented_track(cx)
-                .id("mod-detail-tabs")
-                .children(tabs_data.into_iter().map(|(id, target, label)| {
-                    segmented_pill(id, active_tab == target, primary, cx)
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(d) = &mut this.detail_page {
-                                d.tab = target;
-                                cx.notify();
-                            }
-                        }))
-                }));
+        let show_tabs = tabs_data.len() > 1 || show_config;
+        let mut tabs = segmented_track(cx)
+            .id("mod-detail-tabs")
+            .flex_wrap()
+            .max_w_full()
+            .children(tabs_data.into_iter().map(|(id, target, label)| {
+                segmented_pill(id, active_tab == target, primary, cx)
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(d) = &mut this.detail_page {
+                            d.tab = target;
+                            d.scroll.set_offset(Default::default());
+                            cx.notify();
+                        }
+                    }))
+            }));
         if let Some(cfg) = mod_config {
             tabs = tabs.child(
                 segmented_pill(
@@ -322,6 +344,7 @@ impl ModStoreSection {
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if let Some(d) = &mut this.detail_page {
                         d.tab = ModDetailTab::Configuration;
+                        d.scroll.set_offset(Default::default());
                     }
                     this.open_config_file(cfg.path.clone(), cfg.label.clone(), w, cx);
                     cx.notify();
@@ -330,50 +353,90 @@ impl ModStoreSection {
         }
 
         let main_pane = self.render_detail_tab_body(detail, active_tab, window, cx);
+        let install = self.render_install_panel(card, loaded, cx);
         let side_pane = self.render_detail_sidebar(detail, cx);
-
         let win_rem = ui::window_rem_width(window);
-        let chrome_rem = if win_rem >= 68.0 {
-            4.25 + GAME_RAIL_WIDTH_REM + 4.5
+        let chrome_rem = if win_rem >= 68.0 { 4.25 + 4.5 } else { 4.5 };
+        let stacked = win_rem - chrome_rem < DETAIL_STACK_BELOW_REM;
+        let mut content = v_flex().w_full().flex_shrink_0().gap_3().pb_6().pr_1();
+        let rail = if stacked {
+            content = content.child(install).child(main_pane).child(side_pane);
+            None
         } else {
-            4.5
+            content = content.child(main_pane);
+            Some(detail_rail(install, side_pane))
         };
-        let stack_columns = (win_rem - chrome_rem).max(16.0) < DETAIL_STACK_BELOW_REM;
-
-        let body_grid: AnyElement = if stack_columns {
-            v_flex()
-                .w_full()
-                .gap_3p5()
-                .child(main_pane)
-                .child(side_pane)
-                .into_any_element()
-        } else {
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_3p5()
-                .child(div().flex_1().min_w_0().child(main_pane))
-                .child(div().w(rems(17.5)).flex_shrink_0().child(side_pane))
-                .into_any_element()
-        };
-
-        v_flex()
+        let page = v_flex()
             .id("mod-detail-page-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&detail.scroll)
+            .child(content);
+        let column = v_flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .gap_2()
+            .children(show_tabs.then(|| h_flex().w_full().flex_shrink_0().child(tabs)))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .debug_selector(|| "mod-detail-viewport".into())
+                    .child(page)
+                    .vertical_scrollbar(&detail.scroll),
+            );
+        v_flex()
             .flex_1()
             .min_h_0()
             .w_full()
-            .overflow_y_scrollbar()
+            .items_center()
             .child(
                 v_flex()
-                    .w_full()
-                    .gap_3()
-                    .pb_6()
-                    .pr_1()
+                    .size_full()
+                    .max_w(rems(69.))
+                    .min_h_0()
+                    .gap_2()
                     .child(top_bar)
                     .child(header_card)
-                    .child(h_flex().w_full().flex_shrink_0().child(tabs))
-                    .child(body_grid),
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .items_start()
+                            .gap_3()
+                            .child(column)
+                            .children(rail),
+                    ),
             )
             .into_any_element()
     }
+}
+
+fn detail_rail(install: AnyElement, side_pane: AnyElement) -> gpui_kit::Div {
+    div()
+        .w(rems(19.5))
+        .h_full()
+        .flex_shrink_0()
+        .debug_selector(|| "mod-detail-rail".into())
+        .child(
+            v_flex()
+                .id("mod-detail-rail-scroll")
+                .size_full()
+                .overflow_y_scrollbar()
+                .child(
+                    v_flex()
+                        .w_full()
+                        .flex_shrink_0()
+                        .pr_1()
+                        .gap_3()
+                        .pb_4()
+                        .child(install)
+                        .child(side_pane),
+                ),
+        )
 }

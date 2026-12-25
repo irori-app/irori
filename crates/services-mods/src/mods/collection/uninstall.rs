@@ -125,23 +125,48 @@ impl Svc<'_> {
         slug: String,
         remove: Vec<String>,
     ) -> Result<()> {
+        self.remove_reviewed(id, slug, remove, None)
+            .await
+            .map(|_| ())
+    }
+    pub(crate) async fn remove_reviewed(
+        &self,
+        id: &GameId,
+        slug: String,
+        remove: Vec<String>,
+        review: Option<Vec<CollectionRemovalMod>>,
+    ) -> Result<String> {
+        let lock = lock_for(id);
+        let _guard = lock.lock().await;
         if self.is_running(id) {
             bail!("mods can't change while the game runs");
         }
-        for mod_id in &remove {
-            self.remove_mod(id, mod_id).await?;
-        }
+        let lib = ModLibrary::for_game(id);
+        let result = self
+            .spawn_blocking(move || lib.remove_collection_checked(slug, remove, review.as_deref()))
+            .await?;
+        self.mods_changed(id);
+        result
+    }
+    pub(crate) async fn restore_collection(&self, id: &GameId, token: String) -> Result<()> {
         let lock = lock_for(id);
         let _guard = lock.lock().await;
+        if self.is_running(id) {
+            bail!("mods can't change while the game runs");
+        }
         let lib = ModLibrary::for_game(id);
-        self.spawn_blocking(move || -> Result<()> {
-            let mut all = lib.collections()?;
-            all.retain(|c| c.slug != slug);
-            lib.save_collections(&all)
-        })
-        .await??;
+        self.spawn_blocking(move || lib.undo_collection_removal(&token))
+            .await??;
         self.mods_changed(id);
         Ok(())
+    }
+    pub(crate) async fn last_collection_removal(
+        &self,
+        id: &GameId,
+    ) -> Result<Option<(String, String)>> {
+        let lib = ModLibrary::for_game(id);
+        self.spawn_blocking(move || lib.last_collection_removal())
+            .await?
     }
 
     /// Note a collection that was installed completely before Irori kept a

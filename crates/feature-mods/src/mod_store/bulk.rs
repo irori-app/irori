@@ -177,6 +177,7 @@ pub(super) struct BulkSummary {
 
 #[derive(Debug, Clone)]
 struct ActiveItem {
+    item: BulkItem,
     name: String,
     workshop_card_id: Option<String>,
 }
@@ -190,6 +191,7 @@ pub(super) struct BulkQueue {
     total: usize,
     processed: usize,
     current: Option<ActiveItem>,
+    pub(super) retry: Vec<BulkItem>,
     waiting_fomod: bool,
     fomod_was_installed: bool,
     cancel_requested: bool,
@@ -209,6 +211,7 @@ impl BulkQueue {
             total,
             processed: 0,
             current: None,
+            retry: Vec::new(),
             waiting_fomod: false,
             fomod_was_installed: false,
             cancel_requested: false,
@@ -230,6 +233,7 @@ impl BulkQueue {
         }
         let item = self.pending.pop_front()?;
         self.current = Some(ActiveItem {
+            item: item.clone(),
             name: item.display_name().to_string(),
             workshop_card_id: item.workshop_card_id().map(str::to_string),
         });
@@ -251,6 +255,7 @@ impl BulkQueue {
 
     pub(super) fn record_err(&mut self, error: String) {
         if let Some(active) = self.current.take() {
+            self.retry.push(active.item);
             self.failed.push((active.name, error));
             self.processed += 1;
         }
@@ -452,6 +457,8 @@ mod tests {
         // Item 4 errors
         assert_eq!(q.next().unwrap().display_name(), "broken");
         q.record_err("HTTP 503".into());
+        assert_eq!(q.retry.len(), 1);
+        assert_eq!(q.retry[0].display_name(), "broken");
 
         assert!(q.next().is_none());
         assert!(q.is_finished());

@@ -898,14 +898,24 @@ impl Svc<'_> {
         let lib = ModLibrary::for_game(&undo.game_id);
         let mut list = lib.load()?;
         let dst_dir = lib.mod_dir(&undo.entry.id)?;
-        if undo.trash_dir.exists() && !dst_dir.exists() {
+        if list.get(&undo.entry.id).is_some() || dst_dir.try_exists()? {
+            bail!("The mod has already been restored or reinstalled");
+        }
+        let staged = undo.trash_dir.try_exists()?;
+        if staged {
             std::fs::rename(&undo.trash_dir, &dst_dir)
                 .with_context(|| format!("restoring {}", dst_dir.display()))?;
         }
         let insert_at = undo.index.min(list.mods.len());
         list.mods.insert(insert_at, undo.entry);
         profiles::sync_active_profile(&mut list);
-        lib.save(&list)?;
+        if let Err(error) = lib.save(&list) {
+            if staged {
+                std::fs::rename(&dst_dir, &undo.trash_dir)
+                    .context("rolling back mod restoration")?;
+            }
+            return Err(error);
+        }
         self.mods_changed(&undo.game_id);
         Ok(())
     }

@@ -153,6 +153,7 @@
   "ui.collections.cancel": "Annulla",
   "ui.collections.choose": "Scegli le opzioni",
   "ui.collections.close": "Chiudi",
+  "ui.collections.connect_hint": "Collega il tuo account Nexus Mods per vedere i file della raccolta. Basta un account gratuito. Tornerai qui automaticamente.",
   "ui.collections.count": "{count} raccolte",
   "ui.collections.dedicated_profile": "Crea un profilo pulito «Collection: {name}»",
   "ui.collections.download_in_irori": "Scarica in Irori",
