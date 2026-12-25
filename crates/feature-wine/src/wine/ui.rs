@@ -422,11 +422,11 @@ where
                 Select::new(state)
                     .small()
                     .appearance(false)
-                    .placeholder(t(if recessed {
-                        "manage.wine.controls.default_label"
+                    .placeholder(if recessed {
+                        t("manage.wine.controls.default_label")
                     } else {
-                        "manage.wine.choose"
-                    })),
+                        t("manage.wine.choose")
+                    }),
             ),
         )
         .into_any_element()
