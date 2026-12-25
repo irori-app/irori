@@ -282,7 +282,12 @@ pub(super) async fn spawn_game(
 
     #[cfg(windows)]
     let app_firewall: Option<SandboxFirewallGuard> = match windows_launch_route(true, sandbox) {
-        WindowsSandboxMode::RestrictedAccount { .. } => {
+        mode @ WindowsSandboxMode::RestrictedAccount { .. } => {
+            if mode.clears_app_firewall_on_launch() {
+                backend
+                    .clear_windows_app_firewall_for_unblocked_launch(id, command)
+                    .await?;
+            }
             if let Some(sb) = sandbox {
                 let prepared = backend
                     .prepare_windows_sandbox_for_launch(id, game, sb)

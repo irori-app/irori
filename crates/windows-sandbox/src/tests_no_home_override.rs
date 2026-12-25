@@ -17,8 +17,8 @@ use super::windows_firewall::{
     IRORI_WFP_FILTER_CONNECT_V6_U128, IRORI_WFP_FILTER_RECV_ACCEPT_V4_U128,
     IRORI_WFP_FILTER_RECV_ACCEPT_V6_U128, IRORI_WFP_PROVIDER_KEY_U128, IRORI_WFP_SUBLAYER_KEY_U128,
     WFP_ACTION_BLOCK_CODE, WFP_FILTER_FLAG_PERSISTENT, WfpAleLayer, app_wfp_filter_key,
-    build_app_wfp_filter_specs, cleanup_for_removed_games, cleanup_on_mode_or_global_change_split,
-    normalize_app_exe_key,
+    build_app_wfp_filter_specs, cleanup_for_removed_games, cleanup_for_removed_games_split,
+    cleanup_on_mode_or_global_change_split, normalize_app_exe_key,
 };
 use super::*;
 
@@ -564,4 +564,183 @@ fn app_firewall_lifecycle_persistent_temporary_recovery_and_cleanup() {
             .app_blocks
             .is_empty()
     );
+}
+
+#[test]
+fn mode_switch_to_temporary_while_app_game_runs_clears_on_exit_and_recovery() {
+    let tmp = tempfile::tempdir().unwrap();
+    let journal = tmp.path().join("state").join("sandbox-firewall.json");
+    let exe = tmp.path().join("games").join("Hades").join("Hades.exe");
+    let id = GameId::new(Runner::Gog, "hades");
+    let fake = Arc::new(RecordingSystem::default());
+    let sys: Arc<dyn SandboxSystem> = fake.clone();
+
+    // Start in Persistent mode -> record has `persistent: true`.
+    let running =
+        prepare_app_firewall_launch(&sys, &journal, &id, &exe, FirewallMode::Persistent).unwrap();
+
+    // User switches FirewallMode to Temporary while the game is still running:
+    // journal mode flips to Temporary while active_app defers clearing.
+    fake.log.lock().clear();
+    cleanup_on_mode_or_global_change_split(
+        &*sys,
+        &journal,
+        FirewallMode::Temporary,
+        |_| true,
+        |_| true,
+        false,
+        true,
+    )
+    .unwrap();
+    assert!(fake.log.lock().is_empty());
+    let mid: FirewallJournal = json_store::read_or_default(&journal);
+    assert_eq!(mid.mode, FirewallMode::Temporary);
+    assert!(mid.app_blocks.get(&id.key()).is_some_and(|r| r.persistent));
+
+    // (a) Exiting the game clears the per-app WFP filter even though rec.persistent was true.
+    running.firewall.end().unwrap();
+    assert_eq!(
+        *fake.log.lock(),
+        vec![format!("firewall-app-clear {}", exe.display())]
+    );
+    assert!(
+        json_store::read_or_default::<FirewallJournal>(&journal)
+            .app_blocks
+            .is_empty()
+    );
+
+    // (b) If the app crashed instead of exiting cleanly, startup recovery also clears it.
+    update_firewall_journal(&journal, |j| {
+        j.mode = FirewallMode::Temporary;
+        j.app_blocks.insert(
+            id.key(),
+            AppFirewallRecord {
+                exe: exe.to_string_lossy().into_owned(),
+                persistent: true,
+            },
+        );
+    })
+    .unwrap();
+    fake.log.lock().clear();
+    recover_firewall_rules(&*sys, &journal).unwrap();
+    assert_eq!(
+        *fake.log.lock(),
+        vec![format!("firewall-app-clear {}", exe.display())]
+    );
+    assert!(
+        json_store::read_or_default::<FirewallJournal>(&journal)
+            .app_blocks
+            .is_empty()
+    );
+}
+
+#[test]
+fn restricted_account_without_network_block_clears_lingering_app_firewall_first() {
+    let mode = WindowsSandboxMode::from_settings(SandboxSettings {
+        no_network: false,
+        no_home: true,
+    });
+    assert!(mode.clears_app_firewall_on_launch());
+    assert!(WindowsSandboxMode::Disabled.clears_app_firewall_on_launch());
+    assert!(!WindowsSandboxMode::NormalUserAppFirewall.clears_app_firewall_on_launch());
+    assert!(
+        !WindowsSandboxMode::RestrictedAccount {
+            block_network: true
+        }
+        .clears_app_firewall_on_launch()
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    let journal = tmp.path().join("state").join("sandbox-firewall.json");
+    let exe = tmp.path().join("games").join("Hades").join("Hades.exe");
+    let id = GameId::new(Runner::Gog, "hades");
+    let fake = Arc::new(RecordingSystem::default());
+    let sys: Arc<dyn SandboxSystem> = fake.clone();
+
+    prepare_app_firewall_launch(&sys, &journal, &id, &exe, FirewallMode::Persistent)
+        .unwrap()
+        .firewall
+        .end()
+        .unwrap();
+    fake.log.lock().clear();
+
+    // Launching under `{no_network: false, no_home: true}` clears the lingering
+    // per-executable WFP rule so `irori-sandbox` is not silently blocked.
+    clear_app_firewall_if_needed(&*sys, &journal, &id, &exe, None).unwrap();
+    assert_eq!(
+        *fake.log.lock(),
+        vec![format!("firewall-app-clear {}", exe.display())]
+    );
+    assert!(
+        json_store::read_or_default::<FirewallJournal>(&journal)
+            .app_blocks
+            .is_empty()
+    );
+}
+
+#[test]
+fn split_removed_game_cleanup_decouples_sid_and_app_active_scopes_without_orphaning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let journal = tmp.path().join("state").join("sandbox-firewall.json");
+    let exe = tmp.path().join("games").join("Hades").join("Hades.exe");
+    let sid_game = GameId::new(Runner::Itch, "celeste");
+    let app_game = GameId::new(Runner::Gog, "hades");
+    let fake = Arc::new(RecordingSystem::default());
+    let sys: Arc<dyn SandboxSystem> = fake.clone();
+
+    update_firewall_journal(&journal, |j| {
+        j.mode = FirewallMode::Persistent;
+        j.sid_blocked = true;
+        j.blocked_games.insert(sid_game.key());
+        j.app_blocks.insert(
+            app_game.key(),
+            AppFirewallRecord {
+                exe: exe.to_string_lossy().into_owned(),
+                persistent: true,
+            },
+        );
+    })
+    .unwrap();
+
+    // 1. Active SID game must NOT block clearing an unrelated disabled app-firewalled game.
+    cleanup_for_removed_games_split(&*sys, &journal, &[app_game.key()], true, false).unwrap();
+    assert_eq!(
+        *fake.log.lock(),
+        vec![format!("firewall-app-clear {}", exe.display())]
+    );
+    let after_app: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(after_app.sid_blocked);
+    assert!(after_app.blocked_games.contains(&sid_game.key()));
+    assert!(after_app.app_blocks.is_empty());
+
+    // 2. Removing the last SID game while a SID game is active must NOT orphan
+    // `sid_blocked = true` with an empty `blocked_games` set.
+    fake.log.lock().clear();
+    cleanup_for_removed_games_split(&*sys, &journal, &[sid_game.key()], true, false).unwrap();
+    assert!(fake.log.lock().is_empty());
+    let deferred: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(deferred.sid_blocked);
+    assert!(
+        deferred.blocked_games.contains(&sid_game.key()),
+        "blocked_games must not be emptied while sid_blocked cleanup is deferred"
+    );
+
+    // 3. Active app game must NOT prevent clearing an idle SID game's filter.
+    update_firewall_journal(&journal, |j| {
+        j.app_blocks.insert(
+            app_game.key(),
+            AppFirewallRecord {
+                exe: exe.to_string_lossy().into_owned(),
+                persistent: true,
+            },
+        );
+    })
+    .unwrap();
+    fake.log.lock().clear();
+    cleanup_for_removed_games_split(&*sys, &journal, &[sid_game.key()], false, true).unwrap();
+    assert_eq!(*fake.log.lock(), vec!["firewall-clear".to_string()]);
+    let after_sid: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(!after_sid.sid_blocked);
+    assert!(after_sid.blocked_games.is_empty());
+    assert!(after_sid.app_blocks.contains_key(&app_game.key()));
 }

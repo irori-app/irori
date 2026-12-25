@@ -105,6 +105,18 @@ impl WindowsSandboxMode {
     pub fn uses_sandbox_account(self) -> bool {
         matches!(self, Self::RestrictedAccount { .. })
     }
+
+    /// Whether launching in this mode allows network access and must clear any
+    /// lingering persistent per-executable WFP rule for the game first.
+    pub fn clears_app_firewall_on_launch(self) -> bool {
+        matches!(
+            self,
+            Self::Disabled
+                | Self::RestrictedAccount {
+                    block_network: false
+                }
+        )
+    }
 }
 
 /// Persisted per-executable WFP rule metadata tracked inside [`FirewallJournal`].

@@ -13,7 +13,7 @@ pub(crate) use app_block::{app_wfp_filter_key, build_app_wfp_filter_specs, norma
 #[cfg(windows)]
 pub(crate) use app_block::{helper_firewall_app_block, helper_firewall_app_clear};
 pub use state::{
-    cleanup_for_removed_games, cleanup_on_mode_or_global_change,
+    cleanup_for_removed_games, cleanup_for_removed_games_split, cleanup_on_mode_or_global_change,
     cleanup_on_mode_or_global_change_split,
 };
 pub(super) use state::{

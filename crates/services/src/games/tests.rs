@@ -465,6 +465,21 @@ mod launch_tests {
                 block_network: false,
             }
         );
+        assert!(
+            windows_launch_route(
+                true,
+                Some(SandboxSettings {
+                    no_network: false,
+                    no_home: true,
+                })
+            )
+            .clears_app_firewall_on_launch()
+        );
+        assert!(windows_launch_route(true, None).clears_app_firewall_on_launch());
+        assert!(!windows_launch_route(true, Some(resolved)).clears_app_firewall_on_launch());
+        assert!(
+            !windows_launch_route(true, Some(defaults.sandbox)).clears_app_firewall_on_launch()
+        );
         assert_eq!(
             windows_launch_route(false, Some(resolved)),
             WindowsSandboxMode::Disabled

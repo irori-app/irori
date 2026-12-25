@@ -107,14 +107,15 @@ impl crate::Backend {
             return Ok(());
         }
         let game_key = id.key();
-        let active_no_network = self.active_no_network_sandbox_game(Some(id)).is_some()
-            || self.active_app_firewall_game(Some(id)).is_some();
+        let active_sid = self.active_no_network_sandbox_game(Some(id)).is_some();
+        let active_app = self.active_app_firewall_game(Some(id)).is_some();
         self.spawn_blocking(move || {
-            windows_firewall::cleanup_for_removed_games(
+            windows_firewall::cleanup_for_removed_games_split(
                 &*sys,
                 &journal,
                 &[game_key],
-                active_no_network,
+                active_sid,
+                active_app,
             )
         })
         .await?
@@ -137,13 +138,13 @@ impl crate::Backend {
             let active_app = b.active_app_firewall_game(None).is_some();
             let res = match action {
                 FirewallCleanupAction::GameDisabled { game_key } => {
-                    let active_any = active_sid || active_app;
                     b.spawn_blocking(move || {
-                        windows_firewall::cleanup_for_removed_games(
+                        windows_firewall::cleanup_for_removed_games_split(
                             &*sys,
                             &journal,
                             &[game_key],
-                            active_any,
+                            active_sid,
+                            active_app,
                         )
                     })
                     .await

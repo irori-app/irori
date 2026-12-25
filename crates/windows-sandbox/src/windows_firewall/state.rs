@@ -243,11 +243,12 @@ pub(crate) fn release_app_firewall_on_exit(
     exe: &Path,
 ) -> Result<()> {
     let current = read_firewall_journal(journal_path);
-    let is_persistent = current
-        .app_blocks
-        .get(game_key)
-        .map_or(current.mode == FirewallMode::Persistent, |r| r.persistent);
-    if is_persistent {
+    let keep_persistent = current.mode == FirewallMode::Persistent
+        && current
+            .app_blocks
+            .get(game_key)
+            .is_none_or(|r| r.persistent);
+    if keep_persistent {
         return Ok(());
     }
     let exe_key = normalize_app_exe_key(exe);
@@ -296,17 +297,21 @@ pub(crate) fn recover_firewall_state(sys: &dyn SandboxSystem, journal_path: &Pat
         }
     }
 
-    let persistent_exe_keys: BTreeSet<String> = current
-        .app_blocks
-        .values()
-        .filter(|rec| rec.persistent)
-        .map(|rec| normalize_app_exe_key(Path::new(&rec.exe)))
-        .collect();
+    let persistent_exe_keys: BTreeSet<String> = if current.mode == FirewallMode::Temporary {
+        BTreeSet::new()
+    } else {
+        current
+            .app_blocks
+            .values()
+            .filter(|rec| rec.persistent)
+            .map(|rec| normalize_app_exe_key(Path::new(&rec.exe)))
+            .collect()
+    };
     let mut temp_games = Vec::new();
     let mut exes_to_clear = Vec::new();
     let mut seen_clear = BTreeSet::new();
     for (game, rec) in &current.app_blocks {
-        if !rec.persistent {
+        if current.mode == FirewallMode::Temporary || !rec.persistent {
             temp_games.push(game.clone());
             let key = normalize_app_exe_key(Path::new(&rec.exe));
             if !persistent_exe_keys.contains(&key) && seen_clear.insert(key) {
@@ -360,6 +365,26 @@ pub fn cleanup_for_removed_games(
     removed_games: &[String],
     active_no_network: bool,
 ) -> Result<()> {
+    cleanup_for_removed_games_split(
+        sys,
+        journal_path,
+        removed_games,
+        active_no_network,
+        active_no_network,
+    )
+}
+
+/// Reconcile SID-scoped and per-executable firewall state independently when
+/// games are uninstalled or disabled, using separate active-session flags for
+/// SID-blocked (`noNetwork && noHome`) and app-blocked (`noNetwork && !noHome`)
+/// sessions so one scope never stalls or orphans the other.
+pub fn cleanup_for_removed_games_split(
+    sys: &dyn SandboxSystem,
+    journal_path: &Path,
+    removed_games: &[String],
+    active_sid_no_network: bool,
+    active_app_no_network: bool,
+) -> Result<()> {
     if !journal_path.exists() {
         return Ok(());
     }
@@ -371,9 +396,10 @@ pub fn cleanup_for_removed_games(
         .filter(|g| !removed_games.iter().any(|r| r == *g))
         .count();
 
-    let should_clear =
-        remaining_after == 0 && !active_no_network && (current.sid_blocked || !legacy.is_empty());
-    if should_clear {
+    let sid_should_clear = remaining_after == 0
+        && !active_sid_no_network
+        && (current.sid_blocked || !legacy.is_empty());
+    if sid_should_clear {
         sys.firewall_clear(&legacy)?;
     }
 
@@ -383,7 +409,7 @@ pub fn cleanup_for_removed_games(
         .filter(|(g, _)| !removed_games.iter().any(|r| r == *g))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let app_exes_to_clear = if active_no_network {
+    let app_exes_to_clear = if active_app_no_network {
         Vec::new()
     } else {
         exes_removed_from_app_blocks(&current.app_blocks, &retained_apps)
@@ -392,22 +418,27 @@ pub fn cleanup_for_removed_games(
         sys.firewall_app_clear(&app_exes_to_clear)?;
     }
 
-    let sid_changed = removed_games
-        .iter()
-        .any(|g| current.blocked_games.contains(g))
-        || should_clear;
-    let app_changed = retained_apps.len() != current.app_blocks.len();
+    let sid_changed = !active_sid_no_network
+        && (removed_games
+            .iter()
+            .any(|g| current.blocked_games.contains(g))
+            || sid_should_clear);
+    let app_changed = !active_app_no_network && retained_apps.len() != current.app_blocks.len();
     if sid_changed || app_changed {
         update_firewall_journal(journal_path, |j| {
-            for g in removed_games {
-                j.blocked_games.remove(g);
-                if !active_no_network {
-                    j.app_blocks.remove(g);
+            if sid_changed {
+                for g in removed_games {
+                    j.blocked_games.remove(g);
+                }
+                if sid_should_clear {
+                    j.sid_blocked = false;
+                    j.rules.clear();
                 }
             }
-            if should_clear {
-                j.sid_blocked = false;
-                j.rules.clear();
+            if app_changed {
+                for g in removed_games {
+                    j.app_blocks.remove(g);
+                }
             }
         })?;
     }
