@@ -12,7 +12,9 @@ use crate::common::{
     capsule_input, info_tip, notify_error, notify_info, notify_success, notify_warning,
 };
 
-use super::super::widgets::{card_header, card_title, inner_box, inner_row, tip_wrap, toggle_row};
+use super::super::widgets::{
+    INSET_RADIUS_REM, card_header, card_title, inner_box, inner_row, tip_wrap, toggle_row,
+};
 use super::*;
 
 fn steam_info_box(
@@ -177,6 +179,10 @@ impl AccountsView {
                             .gap_2()
                             .px_3p5()
                             .py_2p5()
+                            .rounded_t(rems(INSET_RADIUS_REM))
+                            .when(!self.steam_flags_open, |row| {
+                                row.rounded_b(rems(INSET_RADIUS_REM))
+                            })
                             .cursor_pointer()
                             .hover(move |s| s.bg(hover_bg))
                             .on_click(cx.listener(|this, _, _, cx| {

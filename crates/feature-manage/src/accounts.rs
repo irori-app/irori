@@ -391,7 +391,7 @@ impl Render for AccountsView {
             inactive_cards.len() + usize::from(romm_inactive) + undetected_importers.len();
         let c = UiColors::of(cx);
         let group_bg = cx.theme().group_box;
-        let radius = rems(0.9);
+        let radius = rems(widgets::PANEL_RADIUS_REM);
 
         let rail = v_flex()
             .id("stores-source-rail")

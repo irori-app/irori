@@ -1,6 +1,6 @@
 # Store and launcher marks
 
-The SVG files in this folder are copied unchanged from
+The SVG files in the first table are copied unchanged from
 [Simple Icons](https://simpleicons.org) 16.38.1, the npm package `simple-icons`
 (`https://registry.npmjs.org/simple-icons/-/simple-icons-16.38.1.tgz`, checked against
 the registry's sha512 integrity), file `icons/<slug>.svg`.
@@ -53,3 +53,14 @@ To update: download the `simple-icons` package from npm or the official
 `simple-icons/simple-icons` repository only, check that each slug is still in its
 `simple-icons.json`, copy the file unchanged and update the version above. Remove a mark
 the package no longer contains.
+
+## Deals store marks
+
+The following marks identify the respective stores. Standalone symbols use the original path geometry fitted to the 24-unit monochrome icon grid. Nuuvem and Fanatical use the symbol from their wordmarks. Humble Bundle is from Simple Icons 16.38.1.
+
+- [Nuuvem](https://assets.nuuvem.com/assets/fe/nuuvem-logo-white-FpGoeFVy.svg)
+- [GamersGate](https://www.gamersgate.com/favicon/safari-pinned-tab.svg)
+- [GreenManGaming](https://commons.wikimedia.org/wiki/File:Green_Man_Gaming_Icon.svg)
+- [Fanatical](https://logo-index.com/wp-content/uploads/2026/05/fanatical.svg)
+- [HumbleBundle](https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/humblebundle.svg)
+- [IndieGala](https://www.indiegala.com/favicon.ico) uses a monochrome SVG rendition of the IG glyph from its favicon, without the red disc.

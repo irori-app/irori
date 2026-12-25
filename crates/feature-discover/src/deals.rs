@@ -61,7 +61,6 @@ const ENRICH_BATCH: usize = 48;
 pub(super) const PROTONDB_SVG: &[u8] = irori_ui::components::PROTONDB_SVG;
 pub(super) const PRICE_SLIDER_STEPS: u32 = 30;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(350);
-const SIDE_PANEL_MIN_PX: f32 = 1040.0;
 
 pub(super) fn price_step_to_major(step: u32, region: &'static DealsRegion) -> Option<u64> {
     (step > 0).then(|| u64::from(step) * (region.price_caps[0] / 5).max(1))
@@ -147,7 +146,7 @@ pub(crate) struct DealsSection {
     alert_on_low: bool,
     grid_width: Rc<Cell<Pixels>>,
     list_state: ListState,
-    list_key: (DealsScopeTab, usize, bool, bool, bool, usize),
+    list_key: (DealsScopeTab, usize, bool, bool, usize),
     list_count: usize,
     placeholder_language: String,
     images: Entity<LruImageCache>,
@@ -307,7 +306,7 @@ impl DealsSection {
             alert_on_low: true,
             grid_width: Rc::new(Cell::new(px(0.))),
             list_state: ListState::new(0, ListAlignment::Top, px(240.)),
-            list_key: (DealsScopeTab::Sales, 0, false, false, false, 0),
+            list_key: (DealsScopeTab::Sales, 0, false, false, 0),
             list_count: 0,
             placeholder_language: irori_ui::i18n::language(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
@@ -388,16 +387,13 @@ impl DealsSection {
         &mut self,
         p: &CatalogProduct,
         region: &'static DealsRegion,
-        compact_modal: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.selected_deal_id = Some(p.id.clone());
         self.editing_alert = false;
         fetch_byok_history(self.cache.clone(), p, region, cx);
-        if compact_modal {
-            self.open_compact_comparison_dialog(p, region, window, cx);
-        }
+        self.open_compact_comparison_dialog(p, region, window, cx);
         cx.notify();
     }
 
@@ -592,20 +588,11 @@ impl DealsSection {
                 dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
             let visible_products =
                 Self::collect_visible_products(&deduped, self.shown, &alt_offers, products);
-            let next_sel = self
-                .selected_deal_id
-                .clone()
-                .filter(|sel| {
-                    deduped
-                        .iter()
-                        .any(|&i| products.get(i).is_some_and(|p| p.id == *sel))
-                })
-                .or_else(|| {
-                    deduped
-                        .first()
-                        .and_then(|&i| products.get(i))
-                        .map(|p| p.id.clone())
-                });
+            let next_sel = self.selected_deal_id.clone().filter(|sel| {
+                deduped
+                    .iter()
+                    .any(|&i| products.get(i).is_some_and(|p| p.id == *sel))
+            });
             let cached = CachedView {
                 loaded: true,
                 empty_products: products.is_empty(),

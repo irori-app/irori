@@ -502,27 +502,7 @@ fn deals_free_claim_and_store_deals_open_default_browser(cx: &mut TestAppContext
         );
     });
 
-    let options = cx.update(|cx| WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1400.), px(900.)),
-            cx,
-        ))),
-        ..Default::default()
-    });
-    let (handle, _view) = cx.update(|cx| {
-        gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| crate::deals::DealsSection::new(window, cx))
-        })
-        .expect("window opens")
-    });
-    let mut vcx = VisualTestContext::from_window(handle, cx);
-    vcx.run_until_parked();
-    vcx.update(|window, cx| {
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
-
+    let (mut vcx, _view) = open_root_window(cx, 1400., 900., crate::deals::DealsSection::new);
     click(&mut vcx, "deal-grid-art-gog-deal");
     click(&mut vcx, "deals-buy-best");
     assert_eq!(
@@ -531,6 +511,7 @@ fn deals_free_claim_and_store_deals_open_default_browser(cx: &mut TestAppContext
         "clicking Buy on a connected GOG deal falls back to default browser without helper"
     );
 
+    click(&mut vcx, "deals-compact-close");
     click(&mut vcx, "deals-tab-free");
     click(&mut vcx, "free-claim-epic-free");
     assert_eq!(
