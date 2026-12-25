@@ -153,6 +153,38 @@ pub fn open_add_game_dialog(window: &mut Window, cx: &mut App) {
     open(None, None, window, cx);
 }
 
+/// Open the add-game dialog pre-targeted at an existing Wine/Proton prefix.
+///
+/// Pre-fills `winePrefix` (leaving `wineVersion` inherited from the prefix
+/// unless changed by the user) and pre-sets the "Prefix tool" toggle to
+/// `as_tool`.
+pub fn open_add_game_in_prefix_dialog(
+    prefix: PathBuf,
+    _wine: Option<irori_core::settings::WineInstallation>,
+    as_tool: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_with(
+        |w, cx| {
+            let prefill = SideloadApp {
+                platform: SideloadPlatform::Windows,
+                ..Default::default()
+            };
+            let mut dialog = SideloadDialog::with_app(None, Some(prefill), w, cx);
+            dialog.s.preset_prefix = Some(prefix.clone());
+            dialog.s.is_prefix_tool = as_tool;
+            dialog.compat_expanded = true;
+            if let Some(wine_choice) = &dialog.wine {
+                wine_choice.update(cx, |choice, cx| choice.set_prefix(&prefix, w, cx));
+            }
+            dialog
+        },
+        window,
+        cx,
+    );
+}
+
 pub fn open_add_emulated_game_dialog(system_id: String, window: &mut Window, cx: &mut App) {
     open_with(
         |w, cx| {

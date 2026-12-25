@@ -1778,5 +1778,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "전체",
   "library.art.filter_static": "정적",
-  "library.art.filter_animated": "애니메이션"
+  "library.art.filter_animated": "애니메이션",
+  "library.filters.section.prefix": "Wine 프리픽스",
+  "library.group.palette.prefix": "Wine 프리픽스별로 라이브러리 그룹화",
+  "library.group.prefix.none": "Wine 프리픽스 없음",
+  "library.group.prefix.own": "개별 프리픽스",
+  "library.sideload.prefix_tool_toggle": "프리픽스 도구(메인 라이브러리에서 숨기기)",
+  "library.smart.rule.prefix": "Wine 프리픽스",
+  "library.toolbar.group.prefix": "프리픽스"
 }

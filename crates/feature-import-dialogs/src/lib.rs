@@ -32,7 +32,8 @@ pub use dialogs::lutris::open_lutris_installer;
 pub use dialogs::metadata_fetch::open_metadata_fetch_dialog;
 pub use dialogs::sideload::{
     open_add_dropped_file_dialog, open_add_emulated_game_dialog, open_add_game_dialog,
-    open_edit_app_dialog, open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
+    open_add_game_in_prefix_dialog, open_edit_app_dialog, open_play_as_pc_game_dialog,
+    open_sideload_dialog_for_path,
 };
 pub use dialogs::steamgrid::{ART_PICKER_CONTEXT, open_art_picker_dialog};
 

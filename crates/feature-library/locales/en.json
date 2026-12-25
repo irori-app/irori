@@ -1778,5 +1778,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "All",
   "library.art.filter_static": "Static",
-  "library.art.filter_animated": "Animated"
+  "library.art.filter_animated": "Animated",
+  "library.filters.section.prefix": "Wine prefix",
+  "library.group.palette.prefix": "Group the library by Wine prefix",
+  "library.group.prefix.none": "No Wine prefix",
+  "library.group.prefix.own": "Own prefix",
+  "library.sideload.prefix_tool_toggle": "Prefix tool (hide from main library)",
+  "library.smart.rule.prefix": "Wine prefix",
+  "library.toolbar.group.prefix": "Prefix"
 }

@@ -34,6 +34,7 @@ fn read_paths_do_not_insert_empty_overrides_into_cache() {
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
+        extensions: std::sync::Arc::default(),
         bus: irori_core::EventBus::new(),
     };
     let id = irori_core::GameId::new(
@@ -58,6 +59,7 @@ fn settings_changes_emit_firewall_cleanup_actions() {
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
+        extensions: std::sync::Arc::default(),
         bus: irori_core::EventBus::new(),
     };
     let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -149,6 +151,7 @@ fn game_and_set_game_preserve_explicit_false_overrides_over_store_sandbox() {
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
+        extensions: std::sync::Arc::default(),
         bus: irori_core::EventBus::new(),
     };
     let store_sb = irori_core::SandboxSettings {

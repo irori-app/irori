@@ -17,6 +17,7 @@ use irori_core::{WineInstallation, util};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::links::{ExternalSymlinkEntry, scan_external_symlinks};
 use super::{PrefixLayout, prefix_layout};
 
 mod unpack;
@@ -94,6 +95,15 @@ pub struct PrefixManifest {
     pub skipped_caches: bool,
     /// Uncompressed payload bytes included in this archive.
     pub payload_bytes: u64,
+    /// Optional managed prefix display name (when registered in `prefixes.json`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix_name: Option<String>,
+    /// Optional prefix-level settings overrides saved in `prefixes.json`.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub prefix_settings: Map<String, Value>,
+    /// User-created external symlinks recorded by path/target only (never packed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub external_symlinks: Vec<ExternalSymlinkEntry>,
 }
 
 /// Size breakdown of a prefix prior to archiving.
@@ -318,6 +328,15 @@ pub fn pack_prefix(
         .iter()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .collect();
+    if final_manifest.external_symlinks.is_empty() {
+        final_manifest.external_symlinks = scan_external_symlinks(prefix)
+            .into_iter()
+            .map(|l| ExternalSymlinkEntry {
+                rel_path: l.rel_path,
+                target: l.target.display().to_string(),
+            })
+            .collect();
+    }
 
     if let Some(parent) = dest_archive.parent()
         && !parent.as_os_str().is_empty()

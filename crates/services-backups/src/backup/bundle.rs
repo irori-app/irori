@@ -247,6 +247,7 @@ impl Svc {
                         skipped_install_dirs: Vec::new(),
                         skipped_caches: true,
                         payload_bytes: est_bytes,
+                        ..Default::default()
                     };
                     let base_done = packed_so_far;
                     pack_prefix(

@@ -60,6 +60,7 @@ pub(crate) fn setup_with(cx: &mut TestAppContext, stores: impl FnOnce() -> Vec<D
             .unwrap_or_else(|e| e.into_inner());
         Backend::start_for_tests(|_, _| stores()).expect("backend starts")
     };
+    irori_services_prefixes::register(&backend);
     backend.set_power_system(Arc::new(FakePower));
     cx.update(|cx| {
         gpui_kit::init(cx);

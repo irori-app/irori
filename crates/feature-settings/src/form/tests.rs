@@ -650,3 +650,237 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
     assert!(!ms_vis.contains(&"launcherArgs"));
     assert!(!ms_vis.contains(&"iroriWorkingDir"));
 }
+
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn game_settings_form_reflects_prefix_provenance_reset_and_shared_build_warning(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::path::Path;
+    use std::sync::{Arc, OnceLock};
+
+    use gpui_kit::{AppContext as _, WindowOptions};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, WineInstallation, WineKind,
+        async_trait,
+    };
+    use irori_services::Backend;
+    use irori_services_prefixes::{PrefixServiceExt as _, SettingSource};
+    use serde_json::json;
+
+    use super::{FormTarget, SettingsForm};
+
+    struct SharedPrefixStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for SharedPrefixStore {
+        fn runner(&self) -> Runner {
+            Runner::Sideload
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
+    let root = ROOT
+        .get_or_init(|| {
+            let r = tempfile::tempdir().expect("tempdir").keep();
+            Paths::init(Paths::under(&r));
+            r
+        })
+        .clone();
+
+    cx.executor().allow_parking();
+    let shared_pfx = root.join("SharedRPGs");
+    std::fs::create_dir_all(shared_pfx.join("drive_c")).expect("prefix dir");
+
+    let mk = |app: &str, title: &str| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Sideload),
+                app_name: app.into(),
+                title: title.into(),
+                is_installed: true,
+                platforms: vec![InstallPlatform::Windows],
+                install: Some(InstalledInfo {
+                    install_path: root.join(app).to_string_lossy().into_owned(),
+                    executable: format!("{app}.exe"),
+                    platform: InstallPlatform::Windows,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let skyrim = mk("skyrim_pfx_test", "Skyrim");
+    let fallout = mk("fallout_pfx_test", "Fallout");
+    let skyrim_id = skyrim.id();
+    let fallout_id = fallout.id();
+    let games = vec![skyrim, fallout];
+
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(SharedPrefixStore {
+            games: games.clone(),
+        }) as DynStore]
+    })
+    .expect("backend");
+    irori_services_prefixes::register(&backend);
+    let rt = backend.runtime();
+    assert!(rt.block_on(backend.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+
+    let proton_a = WineInstallation {
+        name: "GE-Proton-A".into(),
+        bin: "/opt/proton-a/proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    let proton_b = WineInstallation {
+        name: "GE-Proton-B".into(),
+        bin: "/opt/proton-b/proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+
+    backend
+        .rename_prefix(&shared_pfx, "Bethesda")
+        .expect("rename");
+    rt.block_on(backend.update_prefix_settings(&shared_pfx, "useGameMode", Some(json!(true))))
+        .expect("prefix gamemode");
+    rt.block_on(backend.update_prefix_settings(
+        &shared_pfx,
+        "wineVersion",
+        Some(serde_json::to_value(&proton_a).unwrap()),
+    ))
+    .expect("prefix wine");
+    backend
+        .move_game_to_prefix(&skyrim_id, Some(shared_pfx.clone()))
+        .expect("move skyrim");
+    backend
+        .move_game_to_prefix(&fallout_id, Some(shared_pfx.clone()))
+        .expect("move fallout");
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+    });
+
+    let (win, form) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| SettingsForm::new(FormTarget::Game(skyrim_id.clone()), window, cx))
+        })
+        .expect("open window")
+    });
+
+    cx.read(|cx| {
+        let f = form.read(cx);
+        let prov = f.prefix_provenance.as_ref().expect("prefix provenance");
+        assert!(matches!(
+            prov.sources.get("useGameMode"),
+            Some(SettingSource::Prefix { prefix_name, .. }) if prefix_name == "Bethesda"
+        ));
+        assert!(
+            f.defaults.use_game_mode,
+            "reset base for game must inherit prefix value (true)"
+        );
+        assert!(f.shared_build_conflict.is_none());
+    });
+
+    // Overriding wineVersion on Skyrim inside a shared prefix triggers the shared-build warning.
+    cx.update_window(win, |_, window, cx| {
+        form.update(cx, |f, cx| {
+            f.write_for_test(
+                "wineVersion",
+                serde_json::to_value(&proton_b).unwrap(),
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let conflict = form
+            .read(cx)
+            .shared_build_conflict
+            .as_ref()
+            .expect("shared build conflict warning must trigger");
+        assert_eq!(conflict.prefix_name, "Bethesda");
+        assert!(conflict.other_games.contains(&"Fallout".to_string()));
+    });
+}

@@ -237,6 +237,31 @@ pub trait TuningSyncHook: Send + Sync {
     }
 }
 
+type JsonMap = serde_json::Map<String, serde_json::Value>;
+type Ov = irori_core::settings::GameSettingsOverrides;
+pub type PrefixResolveFn = Arc<dyn Fn(&AppSettings, &GameId, &Ov) -> Option<Ov> + Send + Sync>;
+pub type PrefixExportMetaFn = Arc<dyn Fn(&Path) -> Option<(String, JsonMap)> + Send + Sync>;
+pub type PrefixImportMetaFn = Arc<dyn Fn(&Path, Option<&str>, &JsonMap) + Send + Sync>;
+pub type PrefixGameKeysFn =
+    Arc<dyn Fn(&Backend) -> Arc<HashMap<GameId, Vec<String>>> + Send + Sync>;
+pub type PrefixChoiceNameFn = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+
+/// Zero-method hook table registered by `irori-services-prefixes` via
+/// [`Backend::register_extension`] (adds zero `pub fn` items to `irori-services`).
+pub struct PrefixHooks {
+    pub resolve_settings: PrefixResolveFn,
+    pub is_managed: Arc<dyn Fn(&Path) -> bool + Send + Sync>,
+    pub choice_name: PrefixChoiceNameFn,
+    pub export_meta: PrefixExportMetaFn,
+    pub import_meta: PrefixImportMetaFn,
+    pub export_store: Arc<dyn Fn() -> Option<serde_json::Value> + Send + Sync>,
+    pub import_store: Arc<dyn Fn(&serde_json::Value) -> usize + Send + Sync>,
+    pub game_prefixes: PrefixGameKeysFn,
+}
+
+/// Extension wrapper exposing the registered [`SaveSnapshotHook`] to other satellites.
+pub struct SaveSnapshotHookRef(pub Arc<dyn SaveSnapshotHook>);
+
 /// Hook decoupling `Backend::snapshot_saves` and `prefix_tools` in Core from
 /// `services-backups`.
 #[async_trait]
@@ -369,6 +394,8 @@ impl Backend {
 
     /// Register a [`SaveSnapshotHook`] implemented by `services-backups`.
     pub fn register_save_snapshot_hook(&self, hook: Arc<dyn SaveSnapshotHook>) {
+        self.extensions
+            .register_extension(Arc::new(SaveSnapshotHookRef(hook.clone())));
         self.extensions.register_save_snapshot_hook(hook);
     }
 

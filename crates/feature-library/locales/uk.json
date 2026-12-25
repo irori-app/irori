@@ -1778,5 +1778,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Усі",
   "library.art.filter_static": "Статичні",
-  "library.art.filter_animated": "Анімовані"
+  "library.art.filter_animated": "Анімовані",
+  "library.filters.section.prefix": "Префікс Wine",
+  "library.group.palette.prefix": "Групувати бібліотеку за префіксом Wine",
+  "library.group.prefix.none": "Без префікса Wine",
+  "library.group.prefix.own": "Власний префікс",
+  "library.sideload.prefix_tool_toggle": "Інструмент префікса (приховати з основної бібліотеки)",
+  "library.smart.rule.prefix": "Префікс Wine",
+  "library.toolbar.group.prefix": "Префікс"
 }

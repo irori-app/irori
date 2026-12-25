@@ -125,6 +125,7 @@ fn restore_dialog_handles_stacked_confirm_restoring_lock_cancel_reopen_and_wine_
         origin: None,
         installs: Vec::new(),
         wine_prefixes: Vec::new(),
+        prefixes: None,
     };
     let make_checks = || {
         let mut checks: Vec<PathCheck> = (0..10)

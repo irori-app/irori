@@ -150,11 +150,34 @@ impl SettingsForm {
             } else {
                 (spec.label_text(), spec.tooltip_text())
             };
+        let prefix_badge = (!overridden)
+            .then(|| {
+                self.prefix_provenance
+                    .as_ref()?
+                    .sources
+                    .get(spec.override_key())
+                    .and_then(|src| match src {
+                        irori_services_prefixes::SettingSource::Prefix { prefix_name, .. } => Some(
+                            crate::widgets::semantic_pill_tag(
+                                irori_ui::i18n::t_args(
+                                    "settings.field.from_prefix",
+                                    &[("name", prefix_name)],
+                                ),
+                                cx.theme().primary,
+                                cx,
+                            )
+                            .into_any_element(),
+                        ),
+                        _ => None,
+                    })
+            })
+            .flatten();
         let mut row = RowState {
             label,
             help: self.field_help(spec),
             tooltip: (!tooltip.is_empty()).then(|| (SharedString::new_static(path), tooltip)),
             tag: spec.tag.map(|tag| tag.text()),
+            status: prefix_badge,
             reset,
             changed_from_default,
             disabled_reason,

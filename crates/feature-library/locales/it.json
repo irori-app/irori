@@ -1778,5 +1778,12 @@
   "library.art.animated_badge": "ANIM",
   "library.art.filter_all": "Tutto",
   "library.art.filter_static": "Statico",
-  "library.art.filter_animated": "Animato"
+  "library.art.filter_animated": "Animato",
+  "library.filters.section.prefix": "Prefisso Wine",
+  "library.group.palette.prefix": "Raggruppa la libreria per prefisso Wine",
+  "library.group.prefix.none": "Nessun prefisso Wine",
+  "library.group.prefix.own": "Prefisso dedicato",
+  "library.sideload.prefix_tool_toggle": "Strumento prefisso (nascondi dalla libreria principale)",
+  "library.smart.rule.prefix": "Prefisso Wine",
+  "library.toolbar.group.prefix": "Prefisso"
 }
