@@ -9,7 +9,81 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::{SteamGameLaunchExtras, SteamLaunchComposition, format_env_token};
+use irori_core::GameSettings;
+
+use super::{SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchFeature, format_env_token};
+
+pub(super) struct WrapperChainInput<'a> {
+    pub game: &'a GameSettings,
+    pub effective_game: &'a GameSettings,
+    pub is_linux: bool,
+    pub is_per_game: bool,
+    pub gamescope_on: bool,
+    pub mangohud_active_in_gamescope: bool,
+    pub has_gamemode_bin: bool,
+    pub mako_wrapper: Option<String>,
+    pub mangohud_wrapper: Vec<String>,
+}
+
+pub(super) fn append_canonical_wrappers(
+    input: WrapperChainInput<'_>,
+    wrappers: &mut Vec<String>,
+    features: &mut Vec<SteamLaunchFeature>,
+) -> Vec<Vec<String>> {
+    if input.gamescope_on {
+        wrappers.push("gamescope".into());
+        wrappers.extend(irori_runtime::wrappers::gamescope_args(
+            &input.effective_game.gamescope,
+            input.mangohud_active_in_gamescope,
+            true,
+        ));
+        features.push(SteamLaunchFeature::Gamescope);
+    }
+    let mut argvs = Vec::new();
+    let mut user_has_mangohud = false;
+    let mut user_has_gamemode = false;
+    if input.is_per_game {
+        for w in &input.game.wrapper_options {
+            let argv = irori_runtime::wrappers::parse_wrapper_argv(w);
+            if argv.is_empty() {
+                continue;
+            }
+            if let Some(base) = argv
+                .first()
+                .and_then(|exe| Path::new(exe).file_name())
+                .and_then(|n| n.to_str())
+            {
+                if base == "mangohud" {
+                    user_has_mangohud = true;
+                } else if base == "gamemoderun" {
+                    user_has_gamemode = true;
+                }
+            }
+            let quoted: Vec<String> = argv
+                .into_iter()
+                .map(|tok| irori_runtime::wrappers::shell_join(&[tok]))
+                .collect();
+            wrappers.extend(quoted.iter().cloned());
+            argvs.push(quoted);
+        }
+    }
+    if input.is_linux
+        && input.is_per_game
+        && input.game.use_game_mode
+        && input.has_gamemode_bin
+        && !user_has_gamemode
+    {
+        wrappers.push("gamemoderun".into());
+        features.push(SteamLaunchFeature::GameMode);
+    }
+    if let Some(mako) = input.mako_wrapper {
+        wrappers.push(mako);
+    }
+    if !user_has_mangohud {
+        wrappers.extend(input.mangohud_wrapper);
+    }
+    argvs
+}
 
 const COMMAND_TOKEN: &str = "%command%";
 
@@ -325,6 +399,26 @@ pub fn merge_into_steam_line(
     for arg in &comp.trailing_args {
         if !post_args.iter().any(|existing_arg| existing_arg == arg) {
             post_args.push(arg.clone());
+        }
+    }
+
+    // Deduplicate user-configured Irori wrappers already emitted in
+    // `comp.wrappers` so repeated Save to Steam runs stay idempotent while
+    // keeping custom Steam-only wrappers.
+    for seq in &comp.user_wrapper_argvs {
+        if seq.is_empty() {
+            continue;
+        }
+        let mut i: usize = 0;
+        while let Some(window) = i
+            .checked_add(seq.len())
+            .and_then(|end| user_wrappers.get(i..end))
+        {
+            if window == seq.as_slice() {
+                user_wrappers.drain(i..i + seq.len());
+            } else {
+                i += 1;
+            }
         }
     }
 

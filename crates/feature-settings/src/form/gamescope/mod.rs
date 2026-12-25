@@ -54,6 +54,28 @@ const GAMESCOPE_PATHS: [&str; 19] = [
     "gamescope.additionalOptions",
 ];
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum GamescopeStatus {
+    Pending,
+    Version(String),
+    InstalledUnknownVersion,
+    MissingInFlatpak,
+    NotInstalled,
+}
+
+pub(super) fn gamescope_status(
+    probed: Option<&Option<String>>,
+    in_flatpak: bool,
+) -> GamescopeStatus {
+    match probed {
+        None => GamescopeStatus::Pending,
+        Some(Some(ver)) if ver.trim().is_empty() => GamescopeStatus::InstalledUnknownVersion,
+        Some(Some(ver)) => GamescopeStatus::Version(ver.clone()),
+        Some(None) if in_flatpak => GamescopeStatus::MissingInFlatpak,
+        Some(None) => GamescopeStatus::NotInstalled,
+    }
+}
+
 pub(super) fn aspect_tag(w: u32, h: u32) -> SharedString {
     if w == 0 || h == 0 {
         return t("settings.gamescope.auto_short");
@@ -228,14 +250,30 @@ impl SettingsForm {
             parts.join(" · ")
         });
 
-        let version_badge = match &self.gamescope_version {
-            Some(Some(ver)) => Some(semantic_pill_tag(format!("gamescope {ver}"), c.success, cx)),
-            Some(None) => Some(semantic_pill_tag(
+        let status = gamescope_status(
+            self.gamescope_version.as_ref(),
+            irori_core::host::is_flatpak(),
+        );
+        let version_badge = match &status {
+            GamescopeStatus::Version(ver) => {
+                Some(semantic_pill_tag(format!("gamescope {ver}"), c.success, cx))
+            }
+            GamescopeStatus::InstalledUnknownVersion => Some(semantic_pill_tag(
+                t("settings.gamescope.installed"),
+                c.success,
+                cx,
+            )),
+            GamescopeStatus::MissingInFlatpak => Some(semantic_pill_tag(
+                t("settings.gamescope.flatpak_unavailable"),
+                c.warning,
+                cx,
+            )),
+            GamescopeStatus::NotInstalled => Some(semantic_pill_tag(
                 t("settings.gamescope.not_installed"),
                 c.warning,
                 cx,
             )),
-            None => None,
+            GamescopeStatus::Pending => None,
         };
 
         let reset_btn = has_reset.then(|| {
@@ -294,6 +332,11 @@ impl SettingsForm {
                             )
                             .when_some(display_summary, |col, summary| {
                                 col.child(muted(summary, cx).text_xs().min_w_0().truncate())
+                            })
+                            .when(status == GamescopeStatus::MissingInFlatpak, |col| {
+                                col.child(div().pt_0p5().child(
+                                    muted(t("settings.gamescope.flatpak_note"), cx).text_xs(),
+                                ))
                             })
                             .when(enabled && self.bool_value("enableWineWayland"), |col| {
                                 col.child(div().pt_0p5().child(semantic_pill_tag(
@@ -588,5 +631,32 @@ impl SettingsForm {
             Box::new(cx.listener(move |this, _, window, cx| on_click(this, window, cx))),
             cx,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GamescopeStatus, gamescope_status};
+
+    #[test]
+    fn gamescope_status_distinguishes_flatpak_missing_and_unknown_version() {
+        assert_eq!(gamescope_status(None, false), GamescopeStatus::Pending);
+        assert_eq!(gamescope_status(None, true), GamescopeStatus::Pending);
+        assert_eq!(
+            gamescope_status(Some(&Some("3.17.1".into())), true),
+            GamescopeStatus::Version("3.17.1".into())
+        );
+        assert_eq!(
+            gamescope_status(Some(&Some(String::new())), false),
+            GamescopeStatus::InstalledUnknownVersion
+        );
+        assert_eq!(
+            gamescope_status(Some(&None), true),
+            GamescopeStatus::MissingInFlatpak
+        );
+        assert_eq!(
+            gamescope_status(Some(&None), false),
+            GamescopeStatus::NotInstalled
+        );
     }
 }

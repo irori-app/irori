@@ -9,10 +9,51 @@ pub fn has_mangohud_bin() -> bool {
     *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("mangohud").is_ok())
 }
 
-/// Cached host binary check for `gamescope` on Linux.
+static HOST_GAMESCOPE: OnceLock<bool> = OnceLock::new();
+
+pub(crate) fn record_gamescope_bin(found: bool) {
+    HOST_GAMESCOPE.get_or_init(|| found);
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn has_command_v_path(stdout: &str) -> bool {
+    stdout
+        .lines()
+        .map(str::trim)
+        .any(|line| line.starts_with('/'))
+}
+
+/// Cached host binary check for `gamescope` on Linux (including host
+/// `gamescope` via `flatpak-spawn --host` when running inside a Flatpak with
+/// host-spawn access).
 pub fn has_gamescope_bin() -> bool {
-    static HAS: OnceLock<bool> = OnceLock::new();
-    *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("gamescope").is_ok())
+    static LOCAL: OnceLock<bool> = OnceLock::new();
+    let local =
+        *LOCAL.get_or_init(|| cfg!(target_os = "linux") && which::which("gamescope").is_ok());
+    if local || !cfg!(target_os = "linux") || !irori_core::host::is_flatpak() {
+        return local;
+    }
+    *HOST_GAMESCOPE.get_or_init(|| {
+        std::process::Command::new("flatpak-spawn")
+            .args([
+                "--host",
+                "sh",
+                "-c",
+                r#"command -v "$1""#,
+                "sh",
+                "gamescope",
+            ])
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .is_some_and(|out| has_command_v_path(&String::from_utf8_lossy(&out.stdout)))
+    })
+}
+
+/// Async probe for `gamescope` availability on Linux, matching
+/// [`crate::wrappers::find_gamescope`].
+pub async fn has_gamescope_bin_async() -> bool {
+    cfg!(target_os = "linux") && crate::wrappers::find_gamescope().await.is_some()
 }
 
 /// Cached host binary check for Feral GameMode's `gamemoderun` on Linux.
@@ -90,5 +131,13 @@ mod tests {
         assert_eq!(has_gamescope_bin(), has_gamescope_bin());
         assert_eq!(cached_has_gamemode_bin(), cached_has_gamemode_bin());
         assert_eq!(has_mesa_anti_lag_layer(), has_mesa_anti_lag_layer());
+    }
+
+    #[test]
+    fn command_v_path_requires_absolute_executable_path() {
+        assert!(has_command_v_path("/usr/bin/gamescope\n"));
+        assert!(has_command_v_path("  /usr/local/bin/gamescope \n"));
+        assert!(!has_command_v_path(""));
+        assert!(!has_command_v_path("gamescope\n"));
     }
 }

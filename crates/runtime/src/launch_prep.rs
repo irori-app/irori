@@ -169,16 +169,19 @@ pub(crate) async fn wrapper_parts(
         parts.frame_generation = vec![bin.to_string_lossy().into_owned()];
     }
     if wrappers::gamescope_enabled(&settings.gamescope) && !gamescope_session {
-        let bin = which::which("gamescope").map_err(|_| {
-            let hint = if locations::is_flatpak() {
+        let found = wrappers::find_gamescope().await.ok_or_else(|| {
+            let hint = if irori_core::host::is_flatpak() {
                 ". Make sure to install the gamescope Flatpak extension matching Irori's runtime and restart Irori."
             } else {
                 ""
             };
             anyhow!("Gamescope is enabled, but `gamescope` executable could not be found on $PATH{hint}")
         })?;
-        let new_cli = gamescope_new_cli(&bin).await;
-        let mut cmd = vec![bin.to_string_lossy().into_owned()];
+        let new_cli = match &found {
+            wrappers::GamescopeBin::Local(bin) => gamescope_new_cli(bin).await,
+            wrappers::GamescopeBin::Host(bin) => wrappers::gamescope_host_new_cli(bin).await,
+        };
+        let mut cmd = gamescope_wrapper_prefix(&found);
         cmd.extend(wrappers::gamescope_args(
             &settings.gamescope,
             hud_plan.use_mangoapp || limit_only,
@@ -187,6 +190,18 @@ pub(crate) async fn wrapper_parts(
         parts.gamescope = cmd;
     }
     Ok(parts)
+}
+
+fn gamescope_wrapper_prefix(found: &wrappers::GamescopeBin) -> Vec<String> {
+    match found {
+        wrappers::GamescopeBin::Local(bin) => vec![bin.to_string_lossy().into_owned()],
+        wrappers::GamescopeBin::Host(bin) => vec![
+            "flatpak-spawn".into(),
+            "--host".into(),
+            "--watch-bus".into(),
+            bin.to_string_lossy().into_owned(),
+        ],
+    }
 }
 
 /// Resolve the effective Performance HUD for `target`, write any Irori-managed
@@ -728,4 +743,32 @@ pub async fn prefetch_runtime_tools(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn gamescope_wrapper_prefix_wraps_host_binary_in_flatpak_spawn() {
+        assert_eq!(
+            gamescope_wrapper_prefix(&wrappers::GamescopeBin::Local(PathBuf::from(
+                "/usr/bin/gamescope"
+            ))),
+            vec!["/usr/bin/gamescope"]
+        );
+        assert_eq!(
+            gamescope_wrapper_prefix(&wrappers::GamescopeBin::Host(PathBuf::from(
+                "/usr/bin/gamescope"
+            ))),
+            vec![
+                "flatpak-spawn",
+                "--host",
+                "--watch-bus",
+                "/usr/bin/gamescope"
+            ]
+        );
+    }
 }

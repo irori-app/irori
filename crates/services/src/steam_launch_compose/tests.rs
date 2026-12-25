@@ -429,3 +429,57 @@ fn missing_gamemode_bin_omits_wrapper_and_cleans_stale_token() {
         merge_into_steam_line(Some("gamemoderun %command% -novid"), &comp, &extras).unwrap();
     assert_eq!(cleaned, "-novid");
 }
+
+#[test]
+fn user_wrappers_are_composed_before_command_and_merged_idempotently() {
+    use irori_core::Wrapper;
+
+    let app = AppSettings::default();
+    let game = GameSettings {
+        wrapper_options: vec![
+            Wrapper {
+                exe: "scb --".into(),
+                args: String::new(),
+            },
+            Wrapper {
+                exe: "game-performance %command%".into(),
+                args: String::new(),
+            },
+            Wrapper {
+                exe: "strace".into(),
+                args: r#"-o "/tmp/a b""#.into(),
+            },
+        ],
+        launcher_args: "-novid".into(),
+        ..Default::default()
+    };
+    let extras = SteamGameLaunchExtras {
+        is_proton_build: true,
+        has_gamemode_bin: false,
+        ..Default::default()
+    };
+    let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
+    let comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        false,
+        None,
+        &extras,
+    );
+    assert_eq!(
+        comp.command.as_deref(),
+        Some("scb -- game-performance strace -o '/tmp/a b' %command% -novid")
+    );
+
+    // Repeated merges keep user-configured wrappers idempotent without losing Steam-only wrappers.
+    let first = merge_into_steam_line(Some("prime-run %command% -skipintro"), &comp, &extras)
+        .expect("first merge");
+    assert_eq!(
+        first,
+        "scb -- game-performance strace -o '/tmp/a b' prime-run %command% -skipintro -novid"
+    );
+    let second = merge_into_steam_line(Some(&first), &comp, &extras).expect("second merge");
+    assert_eq!(second, first);
+}
