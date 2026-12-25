@@ -29,6 +29,9 @@ fn matches_folded(q: &str, text: &str) -> bool {
 }
 
 fn section_matches_query(s: SettingsSection, q: &str) -> bool {
+    if s == SettingsSection::Advanced {
+        return false;
+    }
     let extra = if s == SettingsSection::Logs {
         format!(
             " {} {}",
@@ -50,6 +53,20 @@ fn section_matches_query(s: SettingsSection, q: &str) -> bool {
     )
 }
 
+fn general_matches(q: &str) -> Vec<crate::layout::SubTab> {
+    crate::layout::GENERAL_TABS
+        .iter()
+        .copied()
+        .filter(|tab| {
+            tab.id != "app"
+                && !q.is_empty()
+                && matches_folded(
+                    q,
+                    &format!("{} {} {}", t(tab.label_key), english(tab.label_key), tab.id),
+                )
+        })
+        .collect()
+}
 fn match_action(q: &str, key: &str, tip_key: Option<&str>, kw: &str) -> bool {
     let tip = tip_key.map(t).unwrap_or_default();
     matches_folded(q, &format!("{} {} {} {kw}", t(key), english(key), tip))
@@ -116,6 +133,11 @@ impl SettingsView {
             crate::form::open_config_folder(window, cx);
             return;
         }
+        if let Some(tab) = general_matches(&q).first() {
+            self.general_tab = tab.id;
+            self.open(SettingsSection::General, true, window, cx);
+            return;
+        }
         if let Some(section) = SettingsSection::ALL
             .into_iter()
             .filter(|s| s.supported_on_host())
@@ -150,8 +172,12 @@ impl SettingsView {
                 .defaults_form
                 .as_ref()
                 .map_or(0, |f| f.read(cx).visible_count());
-        let has_pages =
-            !pages.is_empty() || stores_match || config_folder_match || highlight_changed_match;
+        let direct = general_matches(&q);
+        let has_pages = !direct.is_empty()
+            || !pages.is_empty()
+            || stores_match
+            || config_folder_match
+            || highlight_changed_match;
         if count == 0 && !has_pages {
             return EmptyState::new(
                 IconName::Search,
@@ -206,6 +232,21 @@ impl SettingsView {
                                     ),
                                 )
                             })
+                            .children(direct.into_iter().map(|tab| {
+                                Button::new(ElementId::Name(
+                                    format!("search-page-{}", tab.id).into(),
+                                ))
+                                .outline()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(tab.icon)
+                                .label(t(tab.label_key))
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.general_tab = tab.id;
+                                        this.open(SettingsSection::General, true, window, cx)
+                                    },
+                                ))
+                            }))
                             .children(pages.into_iter().map(|s| {
                                 Button::new(ElementId::Name(
                                     format!("search-page-{}", s.id()).into(),

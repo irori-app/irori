@@ -25,10 +25,10 @@ use super::{SettingsSection, SettingsView};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingsMemory {
     pub(super) section: SettingsSection,
+    pub(super) defaults_expanded: bool,
     pub(super) general_tab: &'static str,
     pub(super) controller_tab: &'static str,
     pub(super) defaults_tab: &'static str,
-    pub(super) advanced_tab: &'static str,
 }
 
 impl SettingsView {
@@ -66,14 +66,9 @@ impl SettingsView {
             .first()
             .map(|tab| tab.id)
             .unwrap_or("launch");
-        let (general_tab, controller_tab, defaults_tab, advanced_tab) = match memory {
-            Some(m) => (
-                m.general_tab,
-                m.controller_tab,
-                m.defaults_tab,
-                m.advanced_tab,
-            ),
-            None => ("app", "overview", default_defaults_tab, "artwork"),
+        let (general_tab, controller_tab, defaults_tab) = match memory {
+            Some(m) => (m.general_tab, m.controller_tab, m.defaults_tab),
+            None => ("app", "overview", default_defaults_tab),
         };
         let initial_changed_index = {
             let app = settings_model.read(cx).app.clone();
@@ -83,10 +78,10 @@ impl SettingsView {
         };
         let mut this = Self {
             section: memory.map_or(SettingsSection::General, |m| m.section),
+            defaults_expanded: memory.is_some_and(|m| m.defaults_expanded),
             general_tab,
             controller_tab,
             defaults_tab,
-            advanced_tab,
             search,
             query: String::new(),
             app_form: app_form.clone(),
@@ -130,10 +125,10 @@ impl SettingsView {
     pub fn snapshot_memory(&self) -> SettingsMemory {
         SettingsMemory {
             section: self.section,
+            defaults_expanded: self.defaults_expanded,
             general_tab: self.general_tab,
             controller_tab: self.controller_tab,
             defaults_tab: self.defaults_tab,
-            advanced_tab: self.advanced_tab,
         }
     }
 

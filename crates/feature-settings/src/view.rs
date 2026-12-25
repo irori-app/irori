@@ -36,10 +36,10 @@ use crate::widgets::CAPSULE_RADIUS;
 /// field, and the selected section.
 pub struct SettingsView {
     pub(super) section: SettingsSection,
+    pub(super) defaults_expanded: bool,
     pub(super) general_tab: &'static str,
     pub(super) controller_tab: &'static str,
     pub(super) defaults_tab: &'static str,
-    pub(super) advanced_tab: &'static str,
     pub(super) search: Entity<InputState>,
     pub(super) query: String,
     pub(super) app_form: Entity<SettingsForm>,
@@ -153,17 +153,11 @@ impl SettingsView {
         self.storage.as_ref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn advanced_tab_for_test(&self) -> &'static str {
-        self.advanced_tab
-    }
-
     fn set_subtab(&mut self, tab: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         match self.section {
             SettingsSection::General => self.general_tab = tab,
             SettingsSection::Controller => self.controller_tab = tab,
             SettingsSection::GameDefaults => self.defaults_tab = tab,
-            SettingsSection::Advanced => self.advanced_tab = tab,
             _ => return,
         }
         self.open(self.section, false, window, cx);
@@ -193,6 +187,18 @@ impl SettingsView {
         {
             storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
         }
+        let section = if section == SettingsSection::Advanced {
+            self.general_tab = "app";
+            SettingsSection::General
+        } else {
+            section
+        };
+        if matches!(
+            section,
+            SettingsSection::GameDefaults | SettingsSection::PerformanceHud
+        ) {
+            self.defaults_expanded = true;
+        }
         self.section = section;
         if !self.query.is_empty() {
             self.query.clear();
@@ -202,11 +208,21 @@ impl SettingsView {
             let subtab = match section {
                 SettingsSection::General => Some(self.general_tab),
                 SettingsSection::Controller => Some(self.controller_tab),
-                SettingsSection::Advanced => Some(self.advanced_tab),
+                SettingsSection::Media => Some("artwork"),
+                SettingsSection::Advanced => Some("system"),
                 _ => None,
             };
             self.app_form.update(cx, |f, cx| {
-                f.set_sections(vec![fs], cx);
+                let sections =
+                    if matches!(section, SettingsSection::General | SettingsSection::Media) {
+                        vec![
+                            crate::registry::FieldSection::General,
+                            crate::registry::FieldSection::Advanced,
+                        ]
+                    } else {
+                        vec![fs]
+                    };
+                f.set_sections(sections, cx);
                 f.set_subtab(subtab, cx);
             });
         }
@@ -322,13 +338,11 @@ impl SettingsView {
                 ),
                 SettingsSection::GameDefaults => (
                     "settings-defaults-tabs",
-                    crate::layout::supported_defaults_tabs(),
+                    crate::layout::supported_defaults_tabs()
+                        .into_iter()
+                        .filter(|t| matches!(t.id, "performance" | "gamescope"))
+                        .collect(),
                     self.defaults_tab,
-                ),
-                SettingsSection::Advanced => (
-                    "settings-advanced-tabs",
-                    crate::layout::supported_advanced_tabs(),
-                    self.advanced_tab,
                 ),
                 _ => return None,
             };
@@ -404,6 +418,52 @@ impl SettingsView {
             .into_any_element()
     }
 
+    fn embedded_content(&self, section: SettingsSection, cx: &mut Context<Self>) -> AnyElement {
+        if section.is_embedded() {
+            match self.embedded_view(section) {
+                Some(view) => div()
+                    .id("settings-embedded-content")
+                    .debug_selector(|| "settings-embedded-content".into())
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .h_full()
+                    .child(view)
+                    .into_any_element(),
+                None => v_flex()
+                    .id("settings-embedded-fallback")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .p_6()
+                    .child(PageHeader::new(section.label()))
+                    .into_any_element(),
+            }
+        } else if section == SettingsSection::Logs {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .p_5()
+                .children(self.log.clone())
+                .into_any_element()
+        } else {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .w_full()
+                .max_w(rems(84.))
+                .px_5()
+                .pt_4()
+                .pb_4()
+                .gap_2()
+                .child(PageHeader::new(section.label()).action(self.render_hud_reset_action(cx)))
+                .child(div().flex_1().min_h_0().children(self.hud_view()))
+                .into_any_element()
+        }
+    }
+
     fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         match self.section {
             SettingsSection::GameDefaults => Some(self.render_game_defaults_header_action(cx)),
@@ -468,48 +528,13 @@ impl Render for SettingsView {
         }
         let searching = !self.query.trim().is_empty();
         let section = self.section;
-        let content: AnyElement = if !searching && section.is_embedded() {
-            match self.embedded_view(section) {
-                Some(view) => div()
-                    .id("settings-embedded-content")
-                    .debug_selector(|| "settings-embedded-content".into())
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .h_full()
-                    .child(view)
-                    .into_any_element(),
-                None => v_flex()
-                    .id("settings-embedded-fallback")
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .p_6()
-                    .child(PageHeader::new(section.label()))
-                    .into_any_element(),
-            }
-        } else if !searching && section == SettingsSection::Logs {
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .p_5()
-                .children(self.log.clone())
-                .into_any_element()
-        } else if !searching && section == SettingsSection::PerformanceHud {
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .w_full()
-                .max_w(rems(84.))
-                .px_5()
-                .pt_4()
-                .pb_4()
-                .gap_2()
-                .child(PageHeader::new(section.label()).action(self.render_hud_reset_action(cx)))
-                .child(div().flex_1().min_h_0().children(self.hud_view()))
-                .into_any_element()
+        let content: AnyElement = if !searching
+            && (section.is_embedded()
+                || matches!(
+                    section,
+                    SettingsSection::Logs | SettingsSection::PerformanceHud
+                )) {
+            self.embedded_content(section, cx)
         } else if !searching && section == SettingsSection::Appearance {
             let wide_split = crate::appearance::use_wide_split(window);
             if wide_split {
@@ -594,11 +619,34 @@ impl Render for SettingsView {
             }
         } else {
             let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
-            let subtabs = (!searching).then(|| self.render_subtabs(cx)).flatten();
+            let subtabs = (!searching
+                && (section == SettingsSection::Controller
+                    || (section == SettingsSection::GameDefaults
+                        && matches!(self.defaults_tab, "performance" | "gamescope"))))
+            .then(|| self.render_subtabs(cx))
+            .flatten();
             let title = if searching {
                 t("settings.common.search_results")
             } else {
-                section.label()
+                match section {
+                    SettingsSection::General => crate::layout::GENERAL_TABS
+                        .iter()
+                        .find(|tab| tab.id == self.general_tab)
+                        .map(|tab| t(tab.label_key)),
+                    SettingsSection::GameDefaults => crate::layout::supported_defaults_tabs()
+                        .iter()
+                        .find(|tab| {
+                            tab.id
+                                == if self.defaults_tab == "gamescope" {
+                                    "performance"
+                                } else {
+                                    self.defaults_tab
+                                }
+                        })
+                        .map(|tab| t(tab.label_key)),
+                    _ => None,
+                }
+                .unwrap_or_else(|| section.label())
             };
             let mut page_header = PageHeader::new(title);
             if let Some(actions) = header_actions {
@@ -613,6 +661,7 @@ impl Render for SettingsView {
                     SettingsSection::General
                     | SettingsSection::Appearance
                     | SettingsSection::Controller
+                    | SettingsSection::Media
                     | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
                     SettingsSection::Storage => {
                         opt_el(self.storage.clone().map(IntoElement::into_any_element))

@@ -3,12 +3,14 @@
 //! while active sections are grouped into `Run`, `Graphics & overlay`,
 //! `Extras`, and `System`.
 
+mod activation;
 mod changed;
 mod changed_index;
 mod header;
 mod routing;
 mod sections;
 mod sidebar;
+mod steam_proton;
 mod steam_sync;
 mod tools;
 
@@ -83,6 +85,8 @@ pub struct GameSettingsView {
     /// nothing leads off that screen.
     pub(super) on_close: Option<CloseFn>,
     pub(super) changed_index: Option<changed_index::GameChangedIndex>,
+    graphics_open: bool,
+    proton: steam_proton::SteamProton,
     steam_sync: steam_sync::SteamSyncState,
     _subscriptions: Vec<Subscription>,
 }
@@ -176,6 +180,8 @@ impl GameSettingsView {
             language: LanguageStamp::new(),
             on_close: None,
             changed_index: None,
+            graphics_open: false,
+            proton: Default::default(),
             steam_sync: steam_sync::SteamSyncState::default(),
             _subscriptions: [sub, form_obs, jump_sub]
                 .into_iter()
@@ -416,6 +422,12 @@ impl GameSettingsView {
         if self.section == GameSection::Log && section != GameSection::Log {
             self.log.update(cx, |l, _| l.stop());
         }
+        if matches!(
+            section,
+            GameSection::OptiScaler | GameSection::FrameGen | GameSection::ShadersHdr
+        ) {
+            self.graphics_open = true;
+        }
         self.section = section;
         match section {
             GameSection::Wine => {
@@ -474,71 +486,15 @@ impl GameSettingsView {
         self.apply_filter(window, cx);
     }
 
-    fn activate_section(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.section {
-            GameSection::Log => {
-                self.log.update(cx, |l, cx| l.start(window, cx));
-            }
-            GameSection::Wine
-                if self.wine_tab == "tools"
-                    && self.id.runner != Runner::Steam
-                    && self.uses_wine(cx) =>
-            {
-                self.winetricks.update(cx, |w, cx| w.activate(window, cx));
-            }
-            GameSection::ShadersHdr => {
-                if self.supports_graphics_mods(cx) {
-                    if let Some(rs) = &self.reshade {
-                        (rs.activate)(window, cx);
-                    }
-                    if let Some(rn) = &self.renodx {
-                        (rn.activate)(window, cx);
-                    }
-                }
-                if self.supports_vkbasalt(cx)
-                    && let Some(vk) = &self.vkbasalt
-                {
-                    (vk.activate)(window, cx);
-                }
-            }
-            GameSection::Mods => {
-                if let Some(mq) = &self.mods_quick {
-                    (mq.activate)(window, cx);
-                }
-            }
-            GameSection::HexPatches => {
-                if let Some(hp) = &self.hex_patches {
-                    (hp.activate)(window, cx);
-                }
-            }
-            GameSection::Cheats => {
-                if let Some(c) = &self.emu_cheats {
-                    (c.activate)(window, cx);
-                }
-            }
-            GameSection::Textures => {
-                if let Some(t) = &self.emu_textures {
-                    (t.activate)(window, cx);
-                }
-            }
-            GameSection::OptiScaler => {
-                self.activate_optiscaler(window, cx);
-            }
-            GameSection::FrameGen => {
-                if let Some(fg) = &self.frame_gen {
-                    (fg.activate)(window, cx);
-                }
-            }
-            _ => {}
-        }
-    }
-
     fn resolved_form_filter(&self) -> Option<(Vec<FieldSection>, Option<&'static str>)> {
         match self.section {
             GameSection::Wine if self.wine_tab != "tools" => Some((vec![FieldSection::Wine], None)),
             GameSection::Launch => Some((vec![FieldSection::Launch], None)),
             GameSection::DisplayPerformance => match self.display_perf_tab {
-                "gamescope" => Some((vec![FieldSection::Performance], Some("gamescope"))),
+                "gamescope" => Some((
+                    vec![FieldSection::Performance, FieldSection::Gpu],
+                    Some("gamescope"),
+                )),
                 _ => Some((
                     vec![FieldSection::Performance, FieldSection::Gpu],
                     Some("display-perf"),
@@ -668,6 +624,15 @@ impl Render for GameSettingsView {
                 / f32::from(window.rem_size());
             let max_w = if searching {
                 rems(56.)
+            } else if matches!(
+                self.section,
+                GameSection::Launch
+                    | GameSection::DisplayPerformance
+                    | GameSection::CloudSaves
+                    | GameSection::Replay
+                    | GameSection::HexPatches
+            ) {
+                rems(82.)
             } else if viewport_rem >= 132.0 {
                 rems(136.)
             } else {
@@ -705,6 +670,12 @@ impl Render for GameSettingsView {
                                 .children(subtabs)
                                 .children(wine_note)
                                 .children(steam_note)
+                                .children(
+                                    (!searching
+                                        && self.section == GameSection::Launch
+                                        && self.id.runner == Runner::Emulation)
+                                        .then(|| self.emulator_card(cx)),
+                                )
                                 .child(body),
                         ),
                 )

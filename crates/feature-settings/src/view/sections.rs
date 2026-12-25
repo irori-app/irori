@@ -18,6 +18,7 @@ pub enum SettingsSection {
     GameDefaults,
     PerformanceHud,
     Appearance,
+    Media,
     Storage,
     Advanced,
     Backup,
@@ -26,7 +27,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 12] = [
+    pub const ALL: [SettingsSection; 13] = [
         SettingsSection::WineManager,
         SettingsSection::Emulators,
         SettingsSection::General,
@@ -34,6 +35,7 @@ impl SettingsSection {
         SettingsSection::GameDefaults,
         SettingsSection::PerformanceHud,
         SettingsSection::Appearance,
+        SettingsSection::Media,
         SettingsSection::Storage,
         SettingsSection::Advanced,
         SettingsSection::Backup,
@@ -69,6 +71,7 @@ impl SettingsSection {
             SettingsSection::GameDefaults => "game-defaults",
             SettingsSection::PerformanceHud => "hud",
             SettingsSection::Appearance => "appearance",
+            SettingsSection::Media => "media",
             SettingsSection::Storage => "storage",
             SettingsSection::Advanced => "advanced",
             SettingsSection::Backup => "backup",
@@ -95,7 +98,8 @@ impl SettingsSection {
             | "accessibility"
             | "theme" => SettingsSection::Appearance,
             "storage" | "storage-caches" | "disks" | "cleanup" => SettingsSection::Storage,
-            "advanced" => SettingsSection::Advanced,
+            "media" | "advanced/artwork" | "advanced/media" => SettingsSection::Media,
+            "advanced" | "advanced/system" | "advanced/compat" => SettingsSection::Advanced,
             "backup" | "restore" | "export" | "sync" | "saves" | "ludusavi" | "save-backups" => {
                 SettingsSection::Backup
             }
@@ -126,6 +130,7 @@ impl SettingsSection {
             SettingsSection::PerformanceHud => "settings.page.performance_hud",
             SettingsSection::Appearance => "settings.page.appearance",
             SettingsSection::Storage => "settings.page.storage",
+            SettingsSection::Media => "settings.subtab.advanced.artwork",
             SettingsSection::Advanced => "settings.page.advanced",
             SettingsSection::Backup => "settings.page.backup",
             SettingsSection::Logs => "settings.page.logs",
@@ -180,6 +185,15 @@ impl SettingsSection {
             | "iroriCrossoverBottlesPath"
             | "iroriProtonCpuLevel"
             | "showValveProton" => (SettingsSection::WineManager, Some("settings")),
+            _ if crate::layout::subtab_of(spec) == Some("artwork") => (Self::Media, None),
+            _ if spec.section == FieldSection::Advanced => {
+                let page = if crate::layout::subtab_of(spec) == Some("artwork") {
+                    Self::Media
+                } else {
+                    Self::General
+                };
+                (page, crate::layout::subtab_of(spec))
+            }
             _ => (
                 Self::from_field_section(spec.section),
                 crate::layout::subtab_of(spec),
@@ -198,6 +212,7 @@ impl SettingsSection {
             SettingsSection::PerformanceHud => IconName::Activity,
             SettingsSection::Appearance => IconName::Palette,
             SettingsSection::Storage => IconName::HardDrive,
+            SettingsSection::Media => IconName::Images,
             SettingsSection::Advanced => IconName::Wrench,
             SettingsSection::Backup => IconName::DatabaseBackup,
             SettingsSection::Logs => IconName::ScrollText,
@@ -216,7 +231,7 @@ impl SettingsSection {
                 "emulators emulation rom roms bios retroarch cores retroachievements console systems"
             }
             SettingsSection::General => {
-                "general app language folder install updates tray window autostart startup big screen big picture console tv quick launch stores shortcuts downloads network discord sunshine library achievements notifications news deals recomp"
+                "reset factory redefinir general app language folder install updates tray window autostart startup big screen big picture console tv quick launch stores shortcuts downloads network discord sunshine library achievements notifications news deals recomp"
             }
             SettingsSection::Controller => {
                 "controller controllers gamepad buttons mapping pointer overlay guide chord remap calibrate test"
@@ -230,6 +245,9 @@ impl SettingsSection {
             SettingsSection::Appearance => {
                 "appearance theme colors accent translucency font size layout covers library accessibility reduce motion"
             }
+            SettingsSection::Media => {
+                "media artwork metadata screenscraper steamgriddb igdb vndb launchbox gamedb lutris wikipedia steam tags covers videos roms"
+            }
             SettingsSection::Storage => {
                 "storage disk drive space size free clean cleanup delete prefix cache clear artwork stores stale metadata"
             }
@@ -237,7 +255,7 @@ impl SettingsSection {
                 "game saves save backups ludusavi snapshots cloud backup restore sync export csv json schedule automatic computers devices webdav rclone settings library"
             }
             SettingsSection::Advanced => {
-                "advanced artwork metadata igdb steamgriddb vndb launchbox github token api rate limit paths reset defaults factory redefinir danger system"
+                "advanced steam folder windows files anti-cheat github token api rate limit paths reset defaults factory redefinir danger system"
             }
             SettingsSection::Logs => {
                 "logs log launcher debug diagnostics disablelogs disable_logs write diagnostic logs turn off logs logs folder open logs folder show file report problem crash panic backtrace show open launch game starts output console"
@@ -253,7 +271,7 @@ impl SettingsSection {
             SettingsSection::General => Some(FieldSection::General),
             SettingsSection::Controller => Some(FieldSection::Controller),
             SettingsSection::Appearance => Some(FieldSection::Appearance),
-            SettingsSection::Advanced => Some(FieldSection::Advanced),
+            SettingsSection::Media | SettingsSection::Advanced => Some(FieldSection::Advanced),
             _ => None,
         }
     }

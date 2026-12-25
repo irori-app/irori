@@ -70,6 +70,18 @@ pub(super) const TRANSLUCENCY: &[ChoiceOption] = &[
     str_opt("strong", "settings.option.translucency.strong"),
 ];
 
+pub(super) const OVERLAY_TRIGGER: &[ChoiceOption] = &[
+    raw_opt("guide", "Guide"),
+    raw_opt("selectStart", "Select + Start"),
+];
+
+pub(super) const BIG_SCREEN_TRIGGER: &[ChoiceOption] = &[
+    raw_opt("start", "Start"),
+    raw_opt("select", "Select"),
+    raw_opt("guide", "Guide"),
+    str_opt("off", "settings.controller_map.overview.off"),
+];
+
 pub(super) const BIG_PICTURE_SCALE: &[ChoiceOption] = &[
     num_raw(100, "100%"),
     num_raw(125, "125%"),

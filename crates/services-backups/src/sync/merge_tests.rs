@@ -792,6 +792,12 @@ fn smart_categories_and_category_looks_travel_and_deletions_arrive() {
         "rules": [{"rule": "hltb", "maxHours": 10}], "leaveOut": []
     }));
     a.data.smart_categories.insert("s-1".into(), short.clone());
+    a.data
+        .smart_categories
+        .get_mut("s-1")
+        .unwrap()
+        .extra
+        .insert("collectionBanner".into(), "file:/local/banner.png".into());
     a.data.categories.insert("RPG".into(), BTreeSet::new());
     a.data.category_looks.insert(
         "RPG".into(),
@@ -814,6 +820,9 @@ fn smart_categories_and_category_looks_travel_and_deletions_arrive() {
         .insert("s-1".into(), renamed.clone());
     b.tick(t(30));
     round(&mut b, &mut a, t(40));
+    renamed
+        .extra
+        .insert("collectionBanner".into(), "file:/local/banner.png".into());
     assert_eq!(a.data.smart_categories["s-1"], renamed);
     a.data.smart_categories.remove("s-1");
     a.data.categories.remove("RPG");

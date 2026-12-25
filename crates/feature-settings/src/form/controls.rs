@@ -81,6 +81,20 @@ impl SettingsForm {
             if f.native_only && matches!(self.target, FormTarget::Game(_)) && !self.native {
                 return false;
             }
+            if matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Emulation)
+                && matches!(
+                    f.path,
+                    "panel.launchPresets"
+                        | "targetExe"
+                        | "steamRuntime"
+                        | "iroriSteamOverlay"
+                        | "iroriSteamAppId"
+                        | "panel.howItStarts"
+                )
+                && !matches!(self.filter, FormFilter::Changed)
+            {
+                return false;
+            }
             // A game started without Wine has no use for the Wine fields.
             if matches!(self.target, FormTarget::Game(_))
                 && f.section == FieldSection::Wine
@@ -106,6 +120,9 @@ impl SettingsForm {
                     };
                     if let Some(tab) = self.subtab
                         && field_tab != Some(tab)
+                        && !(matches!(self.target, FormTarget::Game(_))
+                            && matches!(tab, "display-perf" | "gamescope")
+                            && matches!(field_tab, Some("display-perf" | "gamescope")))
                     {
                         return false;
                     }
@@ -194,6 +211,13 @@ impl SettingsForm {
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
                 self.snapshot = serde_json::to_value(&self.effective).unwrap_or_default();
+                self.pinned_fields.clear();
+                for group in ["gamescope", "iroriReplay"] {
+                    if let Some(Value::Object(fields)) = overrides.0.get(group) {
+                        self.pinned_fields
+                            .extend(fields.keys().map(|k| format!("{group}.{k}")));
+                    }
+                }
                 self.overridden = effective_overrides(&self.defaults, &overrides)
                     .into_iter()
                     .collect();
@@ -213,7 +237,9 @@ impl SettingsForm {
     pub(super) fn is_overridden(&self, spec: &FieldSpec) -> bool {
         matches!(self.target, FormTarget::Game(_))
             && self.overridden.contains(spec.override_key())
-            && get_path(&self.defaults_json, spec.path) != self.value(spec.path)
+            && (spec.path == spec.override_key()
+                || self.pinned_fields.contains(spec.path)
+                || get_path(&self.defaults_json, spec.path) != self.value(spec.path))
     }
 
     /// Whether this field should be highlighted as differing from its baseline

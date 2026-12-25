@@ -18,30 +18,30 @@ pub(crate) struct SidebarGroup {
 /// Sidebar sections grouped for quick scanning without changing route IDs.
 pub(crate) const SIDEBAR_GROUPS: &[SidebarGroup] = &[
     SidebarGroup {
+        label_key: "settings.sidebar.preferences",
+        sections: &[
+            SettingsSection::General,
+            SettingsSection::Appearance,
+            SettingsSection::Controller,
+            SettingsSection::GameDefaults,
+            SettingsSection::PerformanceHud,
+        ],
+    },
+    SidebarGroup {
         label_key: "settings.sidebar.setup",
         sections: &[SettingsSection::WineManager, SettingsSection::Emulators],
     },
     SidebarGroup {
-        label_key: "settings.sidebar.preferences",
-        sections: &[
-            SettingsSection::General,
-            SettingsSection::Controller,
-            SettingsSection::GameDefaults,
-            SettingsSection::PerformanceHud,
-            SettingsSection::Appearance,
-        ],
-    },
-    SidebarGroup {
         label_key: "settings.sidebar.data",
-        sections: &[SettingsSection::Storage, SettingsSection::Backup],
+        sections: &[
+            SettingsSection::Media,
+            SettingsSection::Storage,
+            SettingsSection::Backup,
+        ],
     },
     SidebarGroup {
         label_key: "settings.sidebar.system",
-        sections: &[
-            SettingsSection::Advanced,
-            SettingsSection::Logs,
-            SettingsSection::About,
-        ],
+        sections: &[SettingsSection::Logs, SettingsSection::About],
     },
 ];
 
@@ -63,11 +63,16 @@ const fn tab(id: &'static str, label_key: &'static str, icon: IconName) -> SubTa
 
 /// Sub-tabs of Settings -> General.
 pub(crate) const GENERAL_TABS: &[SubTab] = &[
-    tab("app", "settings.subtab.general.app", IconName::AppWindow),
+    tab("app", "settings.page.general", IconName::AppWindow),
     tab(
         "library",
         "settings.subtab.general.library",
         IconName::LibraryBig,
+    ),
+    tab(
+        "big-picture",
+        "settings.group.big_picture",
+        IconName::Monitor,
     ),
     tab(
         "downloads",
@@ -94,16 +99,16 @@ pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
         IconName::SlidersHorizontal,
     ),
     tab("test", "settings.subtab.controller.test", IconName::Gauge),
-    tab(
-        "overlay",
-        "settings.subtab.controller.overlay",
-        IconName::Keyboard,
-    ),
 ];
 
 /// Sub-tabs of Settings -> Game defaults (mirrors revamped Game Settings).
 pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
     tab("wine", "settings.subtab.defaults.wine", IconName::Wine),
+    tab(
+        "launch",
+        "settings.subtab.defaults.launch",
+        IconName::Rocket,
+    ),
     tab(
         "performance",
         "settings.subtab.defaults.performance",
@@ -115,9 +120,9 @@ pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
         IconName::Monitor,
     ),
     tab(
-        "launch",
-        "settings.subtab.defaults.launch",
-        IconName::Rocket,
+        "graphics",
+        "settings.visual.enhancements",
+        IconName::Scaling,
     ),
     tab("replay", "settings.game.section.clips", IconName::Video),
 ];
@@ -170,25 +175,11 @@ pub(crate) const BACKUP_TABS: &[SubTab] = &[
     tab("sync", "settings.subtab.backup.sync", IconName::RefreshCw),
 ];
 
-/// Sub-tabs of Settings -> Advanced.
-pub(crate) const ADVANCED_TABS: &[SubTab] = &[
-    tab(
-        "artwork",
-        "settings.subtab.advanced.artwork",
-        IconName::Image,
-    ),
-    tab("system", "settings.sidebar.system", IconName::Wrench),
-];
-
-/// Sub-tabs of Settings -> Advanced adjusted for the current host.
-pub(crate) fn supported_advanced_tabs() -> Vec<SubTab> {
-    ADVANCED_TABS.to_vec()
-}
-
 /// Map a Game defaults sub-tab ID to its [`FieldSection`] list.
 pub(crate) fn defaults_sections_for_tab(tab: &str) -> &'static [FieldSection] {
     match tab {
         "wine" => &[FieldSection::Wine],
+        "graphics" => &[FieldSection::Gpu],
         "performance" => &[FieldSection::Gpu, FieldSection::Performance],
         "gamescope" | "replay" => &[FieldSection::Performance],
         "launch" => &[FieldSection::Launch],

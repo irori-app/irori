@@ -215,6 +215,7 @@ fn manage_hooks() -> Hooks {
                 .into()
         })),
         #[cfg(feature = "feature-emulators")]
+        open_play_with: Some(Arc::new(irori_game::open_play_with_dialog)),
         open_emulation_setup: Some(Arc::new(irori_emulators::open_emulation_setup)),
         #[cfg(feature = "feature-emulators")]
         open_rom_sources_dialog: Some(Arc::new(irori_emulators::open_rom_sources_dialog)),

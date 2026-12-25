@@ -10,10 +10,9 @@ use serde_json::Value;
 
 use crate::registry::{self, CustomKind, FieldKind, TextKind};
 use crate::value::{
-    env_text, get_path, override_key, parse_env_text, plan_game_write, remove_row,
-    split_assignment, text_to_value, upsert_row, validate_discord_client_id, validate_dll_override,
-    validate_env_key, validate_launcher_args, validate_session_track_process, value_to_text,
-    with_path,
+    env_text, explicit_edit, get_path, override_key, parse_env_text, remove_row, split_assignment,
+    text_to_value, upsert_row, validate_discord_client_id, validate_dll_override, validate_env_key,
+    validate_launcher_args, validate_session_track_process, value_to_text, with_path,
 };
 
 use super::controls::slider_json;
@@ -117,6 +116,9 @@ impl SettingsForm {
                 let mut result = Ok(());
                 b.settings.update_app(|s| match with_path(s, path, value) {
                     Ok(mut next) => {
+                        if path == "iroriUi.bigPictureScale" {
+                            next.ui.big_picture_scale_auto = false;
+                        }
                         if clearing_motion {
                             // Also clear the legacy Heroic animation flag so Reduce motion
                             // cannot stay pinned on after being turned off.
@@ -137,8 +139,14 @@ impl SettingsForm {
                 }
                 result
             }
-            FormTarget::Game(id) => plan_game_write(&self.defaults, &self.effective, path, value)
-                .map(|plan| b.settings.set_game_value(id, override_key(path), plan)),
+            FormTarget::Game(id) => explicit_edit(
+                &self.defaults,
+                &self.effective,
+                &b.settings.overrides(id),
+                path,
+                value,
+            )
+            .map(|plan| b.settings.set_game_value(id, override_key(path), plan)),
         };
         if let Err(ref e) = result {
             window.push_notification(
@@ -208,7 +216,27 @@ impl SettingsForm {
         match &self.target {
             FormTarget::Game(id) => {
                 let key = override_key(path);
-                if key == path {
+                if let Some((parent, leaf)) = path.split_once('.')
+                    && matches!(parent, "gamescope" | "iroriReplay")
+                {
+                    let b = backend(cx);
+                    let mut fields = b
+                        .settings
+                        .overrides(id)
+                        .0
+                        .get(key)
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    fields.remove(leaf);
+                    b.settings.set_game_value(
+                        id,
+                        key,
+                        (!fields.is_empty()).then_some(Value::Object(fields)),
+                    );
+                    self.errors.remove(path);
+                    self.reload(window, cx);
+                } else if key == path {
                     backend(cx).settings.set_game_value(id, key, None);
                     self.errors.remove(path);
                     self.reload(window, cx);

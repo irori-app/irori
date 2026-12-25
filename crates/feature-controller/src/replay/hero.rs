@@ -199,6 +199,12 @@ impl ReplayPanel {
 
         group_panel(cx)
             .child(head)
+            .children(matches!(self.recorder, Some(None)).then(|| {
+                muted(t("settings.replay.off_sub"), cx)
+                    .text_sm()
+                    .px_4()
+                    .pb_2()
+            }))
             .child(self.render_recorder_footer(settings, recording, cx))
             .into_any_element()
     }

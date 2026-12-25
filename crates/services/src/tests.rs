@@ -3410,6 +3410,8 @@ fn art_icon_override_sets_and_clears_custom_art_icon_flag() {
     });
     let b = Backend::start_for_tests(move |_, _| vec![store]).unwrap();
     let rt = b.runtime();
+    // Let the startup snapshot finish before testing consecutive overrides.
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
 
     let initial = b.game(&id).unwrap();
     assert_eq!(initial.art_icon.as_deref(), Some("https://store/icon.png"));

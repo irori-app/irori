@@ -2183,7 +2183,6 @@
   "manage.wine.tab.settings": "Opties",
   "manage.wine.tag.default": "Standaard",
   "manage.wine.tag.installed": "Geïnstalleerd",
-  "manage.wine.tag.rolling_channel": "Rolling",
   "manage.wine.title": "Wine en Proton",
   "manage.wine.title_macos": "Wine-beheer",
   "manage.wine.update": "Bijwerken",
@@ -2204,5 +2203,10 @@
   "manage.xbox.offline.title": "Offline spelen",
   "manage.xbox.offline.turn_off": "Offline spelen stoppen",
   "manage.xbox.offline.turn_on": "Offline pc maken",
-  "manage.xbox.offline.unreadable": "Het antwoord van Microsoft kon niet worden gelezen. Probeer het later opnieuw."
+  "manage.xbox.offline.unreadable": "Het antwoord van Microsoft kon niet worden gelezen. Probeer het later opnieuw.",
+  "manage.wine.fixed": "Vaste versie",
+  "manage.wine.external": "Extern beheerd",
+  "manage.wine.split": "Gesplitste weergave",
+  "manage.wine.choose": "Versie kiezen",
+  "manage.wine.tag.auto_updates": "Automatische updates"
 }

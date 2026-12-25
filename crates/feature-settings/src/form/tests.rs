@@ -650,3 +650,27 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
     assert!(!ms_vis.contains(&"launcherArgs"));
     assert!(!ms_vis.contains(&"iroriWorkingDir"));
 }
+
+#[gpui_kit::test]
+fn emulated_launch_excludes_pc_presets(cx: &mut gpui_kit::TestAppContext) {
+    use super::{FormTarget, SettingsForm};
+    let id = irori_core::GameId::new(irori_core::Runner::Emulation, "rom-launch");
+    let (_, form) = crate::ui_tests::open(cx, move |window, cx| {
+        SettingsForm::new(FormTarget::Game(id), window, cx)
+    });
+    cx.update(|cx| {
+        form.update(cx, |f, cx| {
+            f.set_sections(vec![crate::registry::FieldSection::Launch], cx)
+        });
+        let fields: Vec<_> = form.read(cx).visible_fields().map(|f| f.path).collect();
+        assert!(fields.contains(&"launcherArgs"));
+        for hidden in [
+            "panel.launchPresets",
+            "steamRuntime",
+            "targetExe",
+            "iroriSteamOverlay",
+        ] {
+            assert!(!fields.contains(&hidden));
+        }
+    });
+}

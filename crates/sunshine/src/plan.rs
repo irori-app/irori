@@ -85,7 +85,7 @@ pub fn wanted(
     if let Some(cmd) = big_picture {
         out.push(Wanted {
             id: BIG_PICTURE.into(),
-            name: "Irori Big Picture".into(),
+            name: "Irori Big Screen".into(),
             cmd,
             cover: None,
         });
@@ -148,7 +148,10 @@ pub fn mark_of(app: &Value, program: &str) -> Option<String> {
     if first != program {
         return None;
     }
-    if rest.iter().any(|w| w == "--big-picture") {
+    if rest
+        .iter()
+        .any(|w| w == "--big-picture" || w == "--big-screen")
+    {
         return Some(BIG_PICTURE.into());
     }
     let ix = rest.iter().position(|w| w == "--launch")?;
@@ -391,6 +394,7 @@ mod tests {
         );
         let ids: Vec<&str> = wanted.iter().map(|w| w.id.as_str()).collect();
         assert_eq!(ids, [BIG_PICTURE, "gog:2"]);
+        assert_eq!(wanted[0].name, "Irori Big Screen");
     }
 
     #[test]

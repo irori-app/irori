@@ -330,8 +330,22 @@ impl DetectedBottle {
 
 /// Capability trait exposing Steam operations to feature UI crates without
 /// depending on `irori-steam`.
+#[derive(Debug, Clone, Default)]
+pub struct CompatTools {
+    pub installed: Vec<(String, String)>,
+    pub current: Option<String>,
+    pub running: bool,
+    pub can_close: bool,
+}
+
 #[irori_core::async_trait]
 pub trait SteamPort: Send + Sync {
+    async fn compat_tools(&self, _app: &str) -> Result<CompatTools> {
+        bail!("Steam compatibility tools unavailable")
+    }
+    async fn set_compat_tool(&self, _app: &str, _tool: Option<&str>) -> Result<()> {
+        bail!("Steam compatibility tools unavailable")
+    }
     async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState>;
     async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()>;
     async fn close_steam(&self) -> Result<()>;

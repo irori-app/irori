@@ -40,9 +40,9 @@ const STORAGE_IMAGE_CACHE_CAPACITY: usize = 36;
 /// The treemap's width over its height, for the tiles' shapes.
 const TREEMAP_ASPECT: f64 = 3.1;
 /// Height of the treemap on desktop viewports, in rem.
-const TREEMAP_REM: f32 = 14.;
+const TREEMAP_REM: f32 = 15.5;
 /// Compact height of the treemap on Steam Deck / narrow viewports, in rem.
-const TREEMAP_COMPACT_REM: f32 = 11.5;
+const TREEMAP_COMPACT_REM: f32 = 13.;
 /// Viewport width threshold (in rem) below which compact layout adjustments apply.
 const COMPACT_VIEWPORT_REM: f32 = 72.;
 /// Tiles narrower or shorter than this share of the treemap carry no label.
@@ -196,7 +196,7 @@ impl StoragePanel {
     }
 
     /// Jump directly to Free Up Space, optionally expanding and highlighting a
-    /// category (used by Settings -> Advanced -> Artwork & metadata and drive holdings).
+    /// category (used by Settings -> Media & metadata and drive holdings).
     pub(crate) fn open_cleanup_focus(
         &mut self,
         focus: Option<CleanupKind>,
@@ -429,8 +429,17 @@ impl Render for StoragePanel {
                     v.child(self.render_drives(&report, cx))
                         .children(self.render_treemap_card(&report, window, cx))
                 })
-                .when(report.disks.iter().any(|d| !d.games.is_empty()), |v| {
-                    v.child(self.render_games(&report, window, cx))
+                .when(
+                    (self.treemap_collapsed
+                        || report
+                            .disks
+                            .get(self.selected_drive.unwrap_or(self.treemap_drive))
+                            .is_some_and(|d| d.games.is_empty()))
+                        && report.disks.iter().any(|d| !d.games.is_empty()),
+                    |v| v.child(self.render_games(&report, window, cx)),
+                )
+                .when(!report.disks.is_empty(), |v| {
+                    v.child(self.storage_actions(&report, cx))
                 })
                 .into_any_element(),
             StorageTab::Cleanup => self.render_cleanup_tab(&report, cx),

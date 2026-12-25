@@ -50,17 +50,27 @@ impl SettingsView {
             nav::navigate(nav::Route::Stores, cx);
             return;
         }
-        if id == "downloads" {
-            self.general_tab = "downloads";
+        if let Some(tab) = crate::layout::GENERAL_TABS.iter().find(|tab| tab.id == id) {
+            self.general_tab = tab.id;
             self.open(SettingsSection::General, false, window, cx);
             return;
         }
         if let Some((sec, sub)) = id.split_once('/') {
-            let target = SettingsSection::from_id(sec);
+            let target = SettingsSection::from_id(
+                if sec == "advanced" && matches!(sub, "artwork" | "media" | "system" | "compat") {
+                    id
+                } else {
+                    sec
+                },
+            );
+            if target == SettingsSection::Controller && matches!(sub, "overlay" | "shortcuts") {
+                self.open_field("panel.overlay", window, cx);
+                return;
+            }
             if target == SettingsSection::Controller
                 && matches!(sub, "big-picture" | "big_picture" | "bigpicture")
             {
-                self.general_tab = "app";
+                self.general_tab = "big-picture";
                 self.open(SettingsSection::General, false, window, cx);
                 return;
             }
@@ -120,7 +130,8 @@ impl SettingsView {
         match section {
             SettingsSection::General => {
                 let normalized = match tab {
-                    "basics" | "window" | "big-picture" | "big_picture" | "bigpicture" => "app",
+                    "basics" | "window" => "app",
+                    "big_picture" | "bigpicture" => "big-picture",
                     other => other,
                 };
                 if let Some(found) = crate::layout::GENERAL_TABS
@@ -169,18 +180,6 @@ impl SettingsView {
                 if let Some(backup_tab) = backup_tab {
                     let backup = self.ensure_backup(window, cx);
                     backup.update(cx, |b, cx| b.set_tab(backup_tab, cx));
-                }
-            }
-            SettingsSection::Advanced => {
-                let normalized = match tab {
-                    "compat" => "system",
-                    other => other,
-                };
-                if let Some(found) = crate::layout::ADVANCED_TABS
-                    .iter()
-                    .find(|t| t.id == normalized)
-                {
-                    self.advanced_tab = found.id;
                 }
             }
             _ => {}
@@ -257,8 +256,8 @@ impl SettingsView {
             backup.update(cx, |b, cx| b.reveal_field(spec.path, window, cx));
             return true;
         }
-        let target = SettingsSection::from_field_section(spec.section);
-        if let Some(tab) = crate::layout::subtab_of(spec) {
+        let (target, tab) = SettingsSection::home_for_spec(spec);
+        if let Some(tab) = tab {
             self.apply_subtab_id(target, tab, window, cx);
         }
         self.open(target, false, window, cx);
@@ -300,9 +299,6 @@ impl SettingsView {
             }
             SettingsSection::GameDefaults => {
                 (crate::layout::supported_defaults_tabs(), self.defaults_tab)
-            }
-            SettingsSection::Advanced => {
-                (crate::layout::supported_advanced_tabs(), self.advanced_tab)
             }
             _ => return,
         };

@@ -7,9 +7,8 @@ mod tabs;
 mod tests;
 
 pub(crate) use tabs::{
-    ADVANCED_TABS, BACKUP_TABS, CONTROLLER_TABS, DEFAULTS_TABS, GAME_DISPLAY_PERF_TABS,
-    GAME_WINE_TABS, GENERAL_TABS, SIDEBAR_GROUPS, SubTab, defaults_sections_for_tab,
-    supported_advanced_tabs, supported_defaults_tabs,
+    BACKUP_TABS, CONTROLLER_TABS, DEFAULTS_TABS, GAME_DISPLAY_PERF_TABS, GAME_WINE_TABS,
+    GENERAL_TABS, SIDEBAR_GROUPS, SubTab, defaults_sections_for_tab, supported_defaults_tabs,
 };
 #[cfg(test)]
 pub(crate) use tabs::{
@@ -39,6 +38,14 @@ pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
                 Some("performance")
             }
         }
+        FieldSection::Gpu
+            if matches!(
+                spec.group,
+                "settings.group.frame_generation" | "settings.group.upscalers"
+            ) || matches!(spec.path, "enableFSR" | "maxSharpness") =>
+        {
+            Some("graphics")
+        }
         FieldSection::Gpu => Some("performance"),
         FieldSection::Launch => Some("launch"),
         FieldSection::General => general_subtab(spec.path),
@@ -55,7 +62,7 @@ fn controller_subtab(path: &str) -> Option<&'static str> {
         "panel.button-map" => Some("overview"),
         "panel.game-remaps" => Some("in-game-remaps"),
         "panel.controllers" | "panel.controller-test" => Some("test"),
-        "panel.overlay" => Some("overlay"),
+
         _ => None,
     }
 }
@@ -63,6 +70,7 @@ fn controller_subtab(path: &str) -> Option<&'static str> {
 fn advanced_subtab(path: &str) -> Option<&'static str> {
     match path {
         "iroriAutoFillArtwork"
+        | "panel.score-refresh"
         | "panel.artwork-backlog"
         | "steamGridDbApiKey"
         | "iroriIgdb"
@@ -78,11 +86,11 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "iroriPhysicalMediaLogos"
         | "panel.screenscraper"
         | "iroriUi.programIconArt" => Some("artwork"),
-        "githubApiToken"
-        | "defaultSteamPath"
+        "githubApiToken" => Some("integrations"),
+        "defaultSteamPath"
         | "action.open-windows-files"
         | "allowInstallationBrokenAnticheat"
-        | "action.reset-settings" => Some("system"),
+        | "action.reset-settings" => Some("app"),
         // Relocated to their dedicated pages (`Logs`, `Storage`, `Wine & Proton`).
         "disableLogs"
         | "iroriShowLogOnLaunch"
@@ -150,8 +158,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "hideWindowOnProtocolLaunch"
         | "iroriUi.middleClickScroll"
         | "iroriUi.quickLaunchShortcut"
-        | "panel.quick_launch"
-        | "iroriUi.bigPictureLayout"
+        | "panel.quick_launch" => Some("app"),
+        "iroriUi.bigPictureLayout"
         | "iroriBigPicture.coverShape"
         | "iroriUi.bigPictureTheme"
         | "iroriUi.bigPictureAccent"
@@ -159,14 +167,18 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriBigPicture.customSoundPack"
         | "iroriUi.bigPictureScale"
         | "startInConsoleMode"
+        | "iroriUi.bigPictureHoldButton"
+        | "iroriOverlay.toggleTrigger"
+        | "panel.overlay"
+        | "panel.big-screen-navigation"
         | "iroriUi.bigPictureInGameMode"
         | "iroriUi.bigPictureOnController"
         | "iroriUi.bigPictureFullscreen"
         | "iroriBigPicture.sounds"
         | "iroriBigPicture.soundVolume"
         | "iroriBigPicture.idleMinutes"
-        | "iroriBigPicture.idleScreen"
-        | "iroriAmbientMedia.scope"
+        | "iroriBigPicture.idleScreen" => Some("big-picture"),
+        "iroriAmbientMedia.scope"
         | "iroriAmbientMedia.gamePreviews"
         | "iroriAmbientMedia.previewDelayMs"
         | "iroriAmbientMedia.storeTrailerFallback"
@@ -174,7 +186,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriAmbientMedia.previewVolume"
         | "iroriAmbientMedia.collectionMusic"
         | "iroriAmbientMedia.themeMusic"
-        | "iroriAmbientMedia.musicVolume" => Some("app"),
+        | "iroriAmbientMedia.musicVolume" => Some("artwork"),
         "panel.libraryFolders"
         | "iroriInstallPerStore"
         | "addDesktopShortcuts"
@@ -254,7 +266,6 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
         "iroriSessionTrackFolder" => {
             get_path(snapshot, "iroriSessionTrackMode").and_then(Value::as_str) != Some("folder")
         }
-        "panel.igdb" => !bool_at(snapshot, "iroriIgdb"),
         "iroriBigPicture.soundVolume" => {
             get_path(snapshot, "iroriBigPicture.sounds").and_then(Value::as_str) == Some("off")
         }

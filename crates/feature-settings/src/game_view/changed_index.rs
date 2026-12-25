@@ -36,7 +36,7 @@ impl GameChangedIndex {
         let mut index = Self {
             sections: HashSet::new(),
             subtabs: HashSet::new(),
-            total_count: keys.len(),
+            total_count: crate::form::preference_count(keys.iter().map(String::as_str)),
         };
         for key in keys {
             if let Some((section, subtab)) = section_and_subtab_for_key(key) {
@@ -93,7 +93,7 @@ fn home_for_spec(spec: &registry::FieldSpec) -> (GameSection, Option<&'static st
             Some("hud") => (GameSection::PerformanceHud, None),
             Some("optiscaler") => (GameSection::OptiScaler, None),
             Some("replay") => (GameSection::Replay, None),
-            _ if cfg!(windows) && matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") => {
+            _ if matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") => {
                 (GameSection::PerformanceHud, None)
             }
             _ => (GameSection::DisplayPerformance, Some("display-gpu")),
@@ -105,76 +105,4 @@ fn home_for_spec(spec: &registry::FieldSpec) -> (GameSection, Option<&'static st
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn empty_overrides_report_zero_sections_and_total() {
-        let defaults = GameSettings::default();
-        let overrides = GameSettingsOverrides::default();
-        let idx = GameChangedIndex::compute(&defaults, &overrides);
-        assert_eq!(idx.total_count(), 0);
-        for s in GameSection::ALL {
-            assert!(!idx.has_section(s), "unexpected changed section {s:?}");
-        }
-    }
-
-    #[test]
-    fn maps_form_fields_gamescope_and_dedicated_panels_accurately() {
-        let defaults = GameSettings::default();
-        let mut overrides = GameSettingsOverrides::default();
-        overrides.set("showFps", json!(true));
-        overrides.set("launcherArgs", json!("--skip"));
-        overrides.set("gamescope", json!({ "enableHdr": true }));
-        overrides.set("iroriGameHud", json!({ "mode": "custom" }));
-        overrides.set("iroriLsfg", json!({ "enabled": true }));
-        overrides.set("iroriOptiscaler", json!({ "forceReflex": 2 }));
-        overrides.set("iroriVkBasalt", json!({ "enabled": true }));
-        overrides.set("iroriReplay", json!({ "enabled": true }));
-        overrides.set(
-            "iroriLaunchPrograms",
-            json!([{ "path": "/bin/true", "args": "", "delaySeconds": 0 }]),
-        );
-
-        let idx = GameChangedIndex::compute(&defaults, &overrides);
-        assert_eq!(
-            idx.total_count(),
-            effective_overrides(&defaults, &overrides).len()
-        );
-        assert!(idx.has_section(GameSection::Launch));
-        assert!(idx.has_section(GameSection::DisplayPerformance));
-        assert!(idx.has_subtab(GameSection::DisplayPerformance, "gamescope"));
-        assert!(idx.has_section(GameSection::PerformanceHud));
-        assert!(idx.has_section(GameSection::FrameGen));
-        assert!(idx.has_section(GameSection::OptiScaler));
-        assert!(idx.has_section(GameSection::ShadersHdr));
-        assert!(idx.has_section(GameSection::Replay));
-        // On-disk panels must never be flagged.
-        assert!(!idx.has_section(GameSection::Mods));
-        assert!(!idx.has_section(GameSection::HexPatches));
-        assert!(!idx.has_section(GameSection::Artwork));
-        assert!(!idx.has_section(GameSection::Changed));
-    }
-
-    #[test]
-    fn wine_and_display_gpu_overrides_map_to_expected_subtabs() {
-        let defaults = GameSettings::default();
-        let mut overrides = GameSettingsOverrides::default();
-        overrides.set("enableEsync", json!(!defaults.enable_esync));
-        overrides.set("enableDXVKFpsLimit", json!(true));
-
-        let idx = GameChangedIndex::compute(&defaults, &overrides);
-        assert_eq!(idx.total_count(), 2);
-        assert!(idx.has_section(GameSection::Wine));
-        assert!(idx.has_subtab(GameSection::Wine, "compatibility"));
-        assert!(!idx.has_subtab(GameSection::Wine, "tools"));
-        if cfg!(windows) {
-            assert!(idx.has_section(GameSection::PerformanceHud));
-        } else {
-            assert!(idx.has_section(GameSection::DisplayPerformance));
-            assert!(idx.has_subtab(GameSection::DisplayPerformance, "display-gpu"));
-            assert!(!idx.has_subtab(GameSection::DisplayPerformance, "gamescope"));
-        }
-    }
-}
+mod tests;

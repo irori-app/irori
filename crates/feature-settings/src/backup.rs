@@ -29,6 +29,13 @@ use irori_services_backups::backup::LibraryPrefixesEstimate;
 use irori_services_backups::{
     Backup, BackupEntry, BackupParts, BackupsServiceExt as _, ExportFormat,
 };
+const NO_PARTS: BackupParts = BackupParts {
+    settings: false,
+    game_settings: false,
+    library: false,
+    playtime: false,
+    installs: false,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::save_backups::{LudusaviPanelHandle, ludusavi_panel};
 use irori_ui::{backend, models};
@@ -197,7 +204,7 @@ impl BackupPanel {
             included_open: false,
             show_all_backups: false,
             chosen: None,
-            restore_parts: BackupParts::ALL,
+            restore_parts: NO_PARTS,
             restore_wine_prefixes: false,
             paths: RestorePaths::default(),
             restoring: false,

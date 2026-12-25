@@ -2183,7 +2183,6 @@
   "manage.wine.tab.settings": "Opcje",
   "manage.wine.tag.default": "Domyślna",
   "manage.wine.tag.installed": "Zainstalowano",
-  "manage.wine.tag.rolling_channel": "Ciągły",
   "manage.wine.title": "Wine i Proton",
   "manage.wine.title_macos": "Menedżer Wine",
   "manage.wine.update": "Aktualizuj",
@@ -2204,5 +2203,10 @@
   "manage.xbox.offline.title": "Granie offline",
   "manage.xbox.offline.turn_off": "Zakończ granie offline",
   "manage.xbox.offline.turn_on": "Ustaw jako komputer offline",
-  "manage.xbox.offline.unreadable": "Nie udało się odczytać odpowiedzi Microsoftu. Spróbuj później."
+  "manage.xbox.offline.unreadable": "Nie udało się odczytać odpowiedzi Microsoftu. Spróbuj później.",
+  "manage.wine.fixed": "Stała wersja",
+  "manage.wine.external": "Zarządzanie zewnętrzne",
+  "manage.wine.split": "Widok dzielony",
+  "manage.wine.choose": "Wybierz wersję",
+  "manage.wine.tag.auto_updates": "Automatyczne aktualizacje"
 }

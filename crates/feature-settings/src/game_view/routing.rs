@@ -117,7 +117,7 @@ impl GameSettingsView {
         cfg!(target_os = "linux") && self.linux_graphics(cx)
     }
 
-    fn steam_aurelia_launch(&self, cx: &Context<Self>) -> bool {
+    pub(super) fn steam_aurelia_launch(&self, cx: &Context<Self>) -> bool {
         if self.id.runner != Runner::Steam {
             return false;
         }
@@ -151,7 +151,7 @@ impl GameSettingsView {
     pub(super) fn wine_tabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
         let is_steam = self.id.runner == Runner::Steam;
         let is_emulation = self.id.runner == Runner::Emulation;
-        if cfg!(windows) || is_steam || is_emulation {
+        if cfg!(windows) || (is_steam && !cfg!(target_os = "linux")) || is_emulation {
             return Vec::new();
         }
         let uses_wine = self.uses_wine(cx);
@@ -161,7 +161,7 @@ impl GameSettingsView {
             .copied()
             .filter(|tab| match tab.id {
                 "compatibility" => show_compat,
-                "tools" => uses_wine,
+                "tools" => uses_wine && !is_steam,
                 _ => false,
             })
             .collect()
@@ -194,7 +194,7 @@ impl GameSettingsView {
     pub(super) fn active_subtabs(&self, cx: &Context<Self>) -> Vec<SubTab> {
         match self.section {
             GameSection::Wine => self.wine_tabs(cx),
-            GameSection::DisplayPerformance => self.display_perf_tabs(cx),
+
             _ => Vec::new(),
         }
     }
@@ -226,9 +226,10 @@ impl GameSettingsView {
         let supports_mods = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services_mods::supports_mods(&g));
-        let supports_hex = backend(cx)
-            .game(&self.id)
-            .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
+        let supports_hex = self.id.runner != Runner::Emulation
+            && backend(cx)
+                .game(&self.id)
+                .is_some_and(|g| irori_services_media_tuning::hex_patch::supports_hex_patches(&g));
         let supports_cheats = backend(cx).supports_emu_cheats(&self.id);
         let supports_textures = backend(cx).supports_emu_textures(&self.id);
         let has_display_perf = !self.display_perf_tabs(cx).is_empty();
@@ -238,7 +239,7 @@ impl GameSettingsView {
         let has_shaders = self.supports_graphics_mods(cx) || self.supports_vkbasalt(cx);
         let has_replay = self.has_subtab_fields("replay", cx);
         let is_steam = self.id.runner == Runner::Steam;
-        let show_wine = !self.wine_tabs(cx).is_empty();
+        let show_wine = !self.official_proton(cx) && !self.wine_tabs(cx).is_empty();
         let show_saves = {
             let b = backend(cx);
             let game = b.game(&self.id);
@@ -314,7 +315,20 @@ impl GameSettingsView {
             );
         }
         let wine_tabs = self.wine_tabs(cx);
-        if wine_tabs.iter().any(|tab| tab.id == "compatibility") {
+        if self.official_proton(cx) && self.uses_wine(cx) {
+            push_if(
+                PageMatch {
+                    id: "proton",
+                    section: GameSection::Launch,
+                    subtab: None,
+                    highlight: None,
+                    icon: GameSection::Wine.icon(),
+                    label: t("settings.proton.title"),
+                },
+                "settings.proton.title",
+                "compatibility steam play proton wine",
+            );
+        } else if wine_tabs.iter().any(|tab| tab.id == "compatibility") {
             push_if(
                 PageMatch {
                     id: "compatibility",
@@ -624,7 +638,17 @@ impl GameSettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !searching && self.section == GameSection::Mods {
+        if !searching
+            && self.section == GameSection::Launch
+            && self.official_proton(cx)
+            && self.uses_wine(cx)
+        {
+            v_flex()
+                .gap_3()
+                .child(self.render_proton(cx))
+                .child(self.form.clone())
+                .into_any_element()
+        } else if !searching && self.section == GameSection::Mods {
             self.mods_quick
                 .as_ref()
                 .map(|m| m.view.clone().into_any_element())
