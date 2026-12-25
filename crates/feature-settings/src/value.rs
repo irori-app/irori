@@ -90,8 +90,36 @@ pub fn plan_game_write(
     Ok(GameSettingsOverrides::override_value(defaults, key, new))
 }
 
-/// Keys of `overrides` that actually differ from `defaults`. Stale entries
-/// (written before a default changed to the same value) are not reported.
+/// A user edit pins even a matching value. Reset is a separate operation.
+pub(crate) fn explicit_edit(
+    defaults: &GameSettings,
+    effective: &GameSettings,
+    overrides: &GameSettingsOverrides,
+    path: &str,
+    value: Value,
+) -> Result<Option<Value>> {
+    let key = override_key(path);
+    if let Some((parent, leaf)) = path.split_once('.')
+        && matches!(parent, "gamescope" | "iroriReplay")
+    {
+        let next = serde_json::to_value(with_path(effective, path, value)?)?;
+        let mut fields = overrides
+            .0
+            .get(key)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        fields.insert(leaf.into(), next[key][leaf].clone());
+        return Ok(Some(Value::Object(fields)));
+    }
+    if key == path && !value.is_array() && !value.is_null() {
+        let next = serde_json::to_value(with_path(effective, path, value)?)?;
+        return Ok(next.get(key).cloned());
+    }
+    plan_game_write(defaults, effective, path, value)
+}
+
+/// Include explicit choices even when the global value later coincides.
 pub fn effective_overrides(
     defaults: &GameSettings,
     overrides: &GameSettingsOverrides,
@@ -99,11 +127,11 @@ pub fn effective_overrides(
     let Ok(Value::Object(d)) = serde_json::to_value(defaults) else {
         return Vec::new();
     };
-    let effective = serde_json::to_value(overrides.apply(defaults)).unwrap_or_default();
+
     overrides
         .0
         .keys()
-        .filter(|k| d.get(k.as_str()) != effective.get(k.as_str()))
+        .filter(|k| d.contains_key(k.as_str()))
         .cloned()
         .collect()
 }
@@ -607,17 +635,32 @@ mod tests {
     }
 
     #[test]
-    fn stale_overrides_are_not_reported() {
+    fn explicit_choices_survive_default_changes() {
         let mut defaults = GameSettings::default();
         let mut o = GameSettingsOverrides::default();
         o.set("showFps", Value::Bool(true));
         o.set("enableEsync", Value::Bool(true));
         assert_eq!(
             effective_overrides(&defaults, &o),
-            vec!["showFps".to_string()]
+            vec!["showFps".to_string(), "enableEsync".to_string()]
         );
         defaults.show_fps = true;
-        assert!(effective_overrides(&defaults, &o).is_empty());
+        assert_eq!(effective_overrides(&defaults, &o).len(), 2);
+        let choice = explicit_edit(
+            &defaults,
+            &defaults,
+            &o,
+            "gamescope.fpsLimiter",
+            Value::from("60"),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(choice.get("windowType").is_none());
+        o.set("gamescope", choice);
+        defaults.gamescope.window_type = "borderless".into();
+        let game = o.apply(&defaults);
+        assert_eq!(game.gamescope.fps_limiter, "60");
+        assert_eq!(game.gamescope.window_type, "borderless");
     }
 
     #[test]

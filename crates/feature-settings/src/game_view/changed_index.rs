@@ -36,7 +36,7 @@ impl GameChangedIndex {
         let mut index = Self {
             sections: HashSet::new(),
             subtabs: HashSet::new(),
-            total_count: keys.len(),
+            total_count: crate::form::preference_count(keys.iter().map(String::as_str)),
         };
         for key in keys {
             if let Some((section, subtab)) = section_and_subtab_for_key(key) {

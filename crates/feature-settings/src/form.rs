@@ -510,7 +510,7 @@ impl SettingsForm {
 
     /// Number of fields that differ from the global defaults (game target).
     pub fn overridden_count(&self) -> usize {
-        self.overridden.len()
+        preference_count(self.overridden.iter().map(String::as_str))
     }
 
     /// Root override keys that differ from defaults but have no visible row in
@@ -573,6 +573,15 @@ impl SettingsForm {
     pub(crate) fn highlighted_field_for_test(&self) -> Option<&'static str> {
         self.highlighted_field
     }
+}
+
+/// Enabling the limit and setting its value are a single user action.
+pub(crate) fn preference_count<'a>(keys: impl Iterator<Item = &'a str>) -> usize {
+    let mut seen = false;
+    keys.filter(|k| {
+        !matches!(*k, "enableDXVKFpsLimit" | "DXVKFpsCap") || !std::mem::replace(&mut seen, true)
+    })
+    .count()
 }
 
 impl Render for SettingsForm {
