@@ -304,10 +304,13 @@ fn app_firewall_helper_args_and_exe_resolution_validate_strictly() {
     let exe = game_dir.join("Hades.exe");
     std::fs::write(&exe, b"MZ").unwrap();
 
-    // Relative program resolves against absolute cwd.
+    // Relative program resolves against absolute cwd without a `\\?\` verbatim prefix.
     let spec = CommandSpec::new("Hades.exe").cwd(&game_dir);
     let resolved = resolve_app_firewall_exe(&spec).unwrap();
-    assert_eq!(resolved, std::fs::canonicalize(&exe).unwrap());
+    let expected = PathBuf::from(crate::config::strip_verbatim_prefix(
+        &std::fs::canonicalize(&exe).unwrap(),
+    ));
+    assert_eq!(resolved, expected);
 
     // Relative program without cwd fails.
     assert!(resolve_app_firewall_exe(&CommandSpec::new("Hades.exe")).is_err());
