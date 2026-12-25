@@ -1,5 +1,5 @@
 //! Library backups, Ludusavi save backups, prefix backups and snapshots,
-//! save snapshots, and library sync service extensions for
+//! save snapshots, library sync, and removed store games service extensions for
 //! [`irori_services::Backend`].
 
 #![forbid(unsafe_code)]
@@ -29,6 +29,7 @@ pub mod ludusavi;
 mod ludusavi_actions;
 pub mod prefix_backup;
 pub mod prefix_snapshots;
+pub mod removed_games;
 pub mod save_snapshots;
 pub mod sync;
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub use ludusavi::{
 };
 pub use prefix_backup::*;
 pub use prefix_snapshots::PrefixSnapshot;
+pub use removed_games::{RemovalReport, RemovedGamesServiceExt};
 pub use save_snapshots::SaveSnapshot;
 pub use sync::copies::{CopyKind, CopyReport, CopySize, CopyStatus};
 pub use sync::{
