@@ -2209,5 +2209,11 @@
   "manage.wine.external": "外部管理",
   "manage.wine.split": "分栏视图",
   "manage.wine.choose": "选择版本",
-  "manage.wine.tag.auto_updates": "自动更新"
+  "manage.wine.tag.auto_updates": "自动更新",
+  "manage.next.reinstall": "重新安装",
+  "manage.next.test": "在 Vulkan 窗口中测试",
+  "manage.next.checked": "上次检查：{when}",
+  "manage.next.auto": "自动更新",
+  "manage.next.pacing": "自动帧节奏",
+  "manage.next.pacing_help": "限制帧率时，Next 自动调整帧间隔。Early 和 Late 仅适用于 Classic。"
 }

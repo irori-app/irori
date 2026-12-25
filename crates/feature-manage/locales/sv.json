@@ -2209,5 +2209,11 @@
   "manage.wine.external": "Hanteras utanför Irori",
   "manage.wine.split": "Delad vy",
   "manage.wine.choose": "Välj version",
-  "manage.wine.tag.auto_updates": "Automatiska uppdateringar"
+  "manage.wine.tag.auto_updates": "Automatiska uppdateringar",
+  "manage.next.reinstall": "Installera om",
+  "manage.next.test": "Testa i Vulkan-fönster",
+  "manage.next.checked": "Senast kontrollerad {when}",
+  "manage.next.auto": "Automatiska uppdateringar",
+  "manage.next.pacing": "Automatisk bildrutetakt",
+  "manage.next.pacing_help": "Med en FPS-gräns reglerar Next bildrutornas intervall automatiskt. Early och Late gäller endast Classic."
 }

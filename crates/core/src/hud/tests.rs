@@ -282,6 +282,7 @@ fn global_custom_slots_propagate_to_per_game_custom_and_fallback_legacy_saved_cu
         mode: GameHudMode::Custom,
         custom_mangohud: Some(game_profile),
         custom_metal: None,
+        ..Default::default()
     };
 
     let ResolvedHud::MangoHudProfile(resolved) =
@@ -618,4 +619,22 @@ fn built_in_presets_match_expected_metric_sets() {
     let full = MangoHudProfile::from_preset(HudPreset::FullDiagnostics);
     assert!(!full.refresh_rate && !full.fps_0_1_low && !full.resolution);
     assert!(!full.core_load && !full.histogram);
+}
+
+#[test]
+fn switching_order_modes_and_reloading_preserves_each_order() {
+    let mut p = MangoHudProfile::default();
+    p.move_reading(1, 0);
+    let groups = p.ordered_readings();
+    assert_eq!(groups, [1, 5, 0, 4, 2, 3]);
+    p.ungrouped = true;
+    p.move_reading(4, 1);
+    let single = p.ordered_readings();
+    assert_eq!(single, [4, 1, 5, 0, 2, 3]);
+    p.ungrouped = false;
+    let mut saved: MangoHudProfile =
+        serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+    assert_eq!(saved.ordered_readings(), groups);
+    saved.ungrouped = true;
+    assert_eq!(saved.ordered_readings(), single);
 }

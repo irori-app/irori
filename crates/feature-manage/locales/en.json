@@ -2209,5 +2209,11 @@
   "manage.wine.external": "Managed outside Irori",
   "manage.wine.split": "Split view",
   "manage.wine.choose": "Choose a version",
-  "manage.wine.tag.auto_updates": "Automatic updates"
+  "manage.wine.tag.auto_updates": "Automatic updates",
+  "manage.next.reinstall": "Reinstall",
+  "manage.next.test": "Live test",
+  "manage.next.checked": "Last checked {when}",
+  "manage.next.auto": "Automatic updates",
+  "manage.next.pacing": "Automatic frame pacing",
+  "manage.next.pacing_help": "With an FPS cap, Next handles frame timing automatically. Early and Late only apply to Classic."
 }

@@ -2209,5 +2209,11 @@
   "manage.wine.external": "Irori 外で管理",
   "manage.wine.split": "分割表示",
   "manage.wine.choose": "バージョンを選択",
-  "manage.wine.tag.auto_updates": "自動更新"
+  "manage.wine.tag.auto_updates": "自動更新",
+  "manage.next.reinstall": "再インストール",
+  "manage.next.test": "Vulkan ウィンドウでテスト",
+  "manage.next.checked": "最終確認: {when}",
+  "manage.next.auto": "自動更新",
+  "manage.next.pacing": "自動フレームペーシング",
+  "manage.next.pacing_help": "FPS 制限時は Next がフレーム間隔を自動調整します。Early と Late は Classic 専用です。"
 }

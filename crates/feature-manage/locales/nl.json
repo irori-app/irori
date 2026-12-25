@@ -2209,5 +2209,11 @@
   "manage.wine.external": "Extern beheerd",
   "manage.wine.split": "Gesplitste weergave",
   "manage.wine.choose": "Versie kiezen",
-  "manage.wine.tag.auto_updates": "Automatische updates"
+  "manage.wine.tag.auto_updates": "Automatische updates",
+  "manage.next.reinstall": "Opnieuw installeren",
+  "manage.next.test": "Testen in Vulkan-venster",
+  "manage.next.checked": "Laatst gecontroleerd: {when}",
+  "manage.next.auto": "Automatische updates",
+  "manage.next.pacing": "Automatische frametiming",
+  "manage.next.pacing_help": "Met een FPS-limiet regelt Next de frametiming automatisch. Early en Late gelden alleen voor Classic."
 }

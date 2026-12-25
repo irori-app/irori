@@ -2209,5 +2209,11 @@
   "manage.wine.external": "Gestionat extern",
   "manage.wine.split": "Vizualizare divizată",
   "manage.wine.choose": "Alege versiunea",
-  "manage.wine.tag.auto_updates": "Actualizări automate"
+  "manage.wine.tag.auto_updates": "Actualizări automate",
+  "manage.next.reinstall": "Reinstalează",
+  "manage.next.test": "Testează în fereastră Vulkan",
+  "manage.next.checked": "Ultima verificare: {when}",
+  "manage.next.auto": "Actualizări automate",
+  "manage.next.pacing": "Ritm automat al cadrelor",
+  "manage.next.pacing_help": "Cu o limită FPS, Next reglează automat intervalul dintre cadre. Early și Late se aplică doar în Classic."
 }

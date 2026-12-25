@@ -2209,5 +2209,11 @@
   "manage.wine.external": "Gerenciado fora do Irori",
   "manage.wine.split": "Visão dividida",
   "manage.wine.choose": "Escolher versão",
-  "manage.wine.tag.auto_updates": "Atualizações automáticas"
+  "manage.wine.tag.auto_updates": "Atualizações automáticas",
+  "manage.next.reinstall": "Reinstalar",
+  "manage.next.test": "Teste ao vivo",
+  "manage.next.checked": "Última verificação: {when}",
+  "manage.next.auto": "Atualizações automáticas",
+  "manage.next.pacing": "Frame pacing automático",
+  "manage.next.pacing_help": "Com um limite de FPS, o Next ajusta automaticamente o intervalo entre quadros. Early e Late só se aplicam ao Classic."
 }

@@ -47,6 +47,8 @@ pub mod media_picker;
 mod missing_files;
 pub mod models;
 pub mod nav;
+#[cfg(target_os = "linux")]
+pub mod next_hud;
 mod omarchy;
 pub mod perf;
 pub mod play_status;
