@@ -461,3 +461,160 @@ fn pass2_shell_palette_opens_closes_and_dispatches_toggle_sidebar(cx: &mut TestA
     redraw(cx, shell_handle);
     assert!(!cx.read(irori_ui::tour::running));
 }
+
+#[gpui_kit::test]
+fn desktop_gamepad_hint_bar_global_pointer_clear_and_modal_back(cx: &mut TestAppContext) {
+    let _tour_guard = lock_tour_test();
+    let (backend, _) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.sidebar_collapsed = false;
+        s.controller.desktop_navigation = true;
+    });
+    cx.update(init_shell_features);
+
+    let shell_handle = open_shell(1440.0, 900.0, cx);
+    cx.update(|cx| nav::navigate(Route::Library, cx));
+    redraw(cx, shell_handle);
+    let mut vcx = VisualTestContext::from_window(shell_handle, cx);
+    vcx.run_until_parked();
+
+    // 1. Desktop hint bar is hidden until controller input activates it.
+    assert!(vcx.debug_bounds("desktop-controller-hints").is_none());
+
+    vcx.update(|_, cx| {
+        irori_ui::controller_hint::set_active(irori_ui::controller_hint::HintFamily::Xbox, cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("desktop-controller-hints").is_some(),
+        "desktop controller hint bar should show on Library when pad is active"
+    );
+
+    // 2. Navigating to Settings keeps the desktop hint bar visible.
+    vcx.update(|_, cx| nav::navigate(Route::Settings("general".into()), cx));
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    assert!(
+        vcx.debug_bounds("desktop-controller-hints").is_some(),
+        "desktop controller hint bar should show on Settings when pad is active"
+    );
+
+    // 3. Focusing into Settings with pad D-pad Down lands in Content; verify
+    //    SettingsView's inner Content bounds override AppShell's outer pane
+    //    bounds so right-stick scroll_target aims inside the right Content pane
+    //    (not the combined SubNav+Content center), and moving Left aims at SubNav.
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Down,
+            window,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let content_scroll = vcx.update(irori_ui::focus_zones::scroll_target);
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Left,
+            window,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    let subnav_scroll = vcx.update(irori_ui::focus_zones::scroll_target);
+    assert!(
+        subnav_scroll.x < px(400.),
+        "SubNav focus should target Settings SubNav rail, got x={:?}",
+        subnav_scroll.x
+    );
+    // At 1440px wide with collapsed sidebar (~76px) + 15rem SubNav (~270px),
+    // the combined outer pane center is ~758px while the inner Content pane
+    // center is ~893px.
+    assert!(
+        content_scroll.x > px(820.),
+        "Content focus must target inner Settings Content pane (not clobbered outer shell center ~758px), got x={:?}",
+        content_scroll.x
+    );
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Right,
+            window,
+            cx,
+        );
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Menu,
+            window,
+            cx,
+        );
+    });
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    assert!(vcx.update(|window, cx| window.has_active_dialog(cx)));
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Back,
+            window,
+            cx,
+        );
+    });
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        vcx.read(|cx| navigator(cx).read(cx).current().section()),
+        "settings",
+        "Back should close Command Palette before navigating back"
+    );
+
+    // 4. Pressing GamepadInput::Back again navigates back to Library.
+    vcx.update(|window, cx| {
+        irori_bp_overlay::gamepad::route_in_window(
+            irori_ui::gamepad::GamepadInput::Back,
+            window,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read(|cx| navigator(cx).read(cx).current().section()),
+        "library"
+    );
+
+    // 5. Real mouse movement clears the desktop hint bar globally via PointerActivity.
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent {
+                position: gpui_kit::point(px(240.), px(240.)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        !vcx.read(|cx| irori_ui::controller_hint::current(cx).active),
+        "PointerActivity must clear controller hints globally on mouse motion"
+    );
+    assert!(vcx.debug_bounds("desktop-controller-hints").is_none());
+}

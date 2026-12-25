@@ -99,7 +99,6 @@
   "crates/feature-settings/src/storage/cleanup_view.rs::render_cleanup": 333,
   "crates/feature-settings/src/storage/overview.rs::render_disk": 215,
   "crates/feature-settings/src/sync/connection.rs::render_connection_card": 331,
-  "crates/feature-settings/src/view.rs::render": 275,
   "crates/feature-settings/src/winetricks.rs::render": 217,
   "crates/feature-stats/src/stats/journeys_view.rs::render_journey_lane": 244,
   "crates/feature-stats/src/stats/lightbox_view.rs::render_lightbox": 223,

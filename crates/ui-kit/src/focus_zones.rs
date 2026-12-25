@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::{AnyWindowHandle, App, FocusHandle, Global, InteractiveElement, Window, actions};
+use gpui_kit::{
+    AnyElement, AnyWindowHandle, App, Bounds, FocusHandle, Global, InteractiveElement,
+    IntoElement as _, Pixels, Point, Styled as _, Window, actions, canvas, px,
+};
 
 actions!(
     irori_focus_zones,
@@ -12,6 +15,8 @@ actions!(
         PrevTab,
         /// Switch to the next horizontal tab on the active screen (`RB`).
         NextTab,
+        /// Focus the active screen's inline search input (`Y` / `Triangle`).
+        FocusSearch,
     ]
 );
 
@@ -45,6 +50,7 @@ struct WindowZones {
     containers: [Option<FocusHandle>; 3],
     default_focus: [Option<FocusHandle>; 3],
     last_focused: [Option<FocusHandle>; 3],
+    bounds: [Option<Bounds<Pixels>>; 3],
 }
 
 #[derive(Default)]
@@ -69,8 +75,93 @@ fn ensure_global(cx: &mut App) -> &mut FocusZonesGlobal {
 pub fn clear_sub_nav(window: &Window, cx: &mut App) {
     if let Some(z) = ensure_global(cx).windows.get_mut(&window.window_handle()) {
         z.containers[ZoneSlot::SubNav.index()] = None;
+        z.bounds[ZoneSlot::SubNav.index()] = None;
         z.default_focus = Default::default();
     }
+}
+
+/// Clear a single [`ZoneSlot`] (e.g. `Sidebar` on routes that hide the main rail).
+pub fn clear_zone(slot: ZoneSlot, window: &Window, cx: &mut App) {
+    if let Some(z) = ensure_global(cx).windows.get_mut(&window.window_handle()) {
+        let idx = slot.index();
+        z.containers[idx] = None;
+        z.default_focus[idx] = None;
+        z.bounds[idx] = None;
+    }
+}
+
+/// Register the painted window bounds for `slot` so right-stick scrolling hits
+/// the currently focused zone even if the pointer sits elsewhere.
+pub fn register_zone_bounds(slot: ZoneSlot, bounds: Bounds<Pixels>, window: &Window, cx: &mut App) {
+    ensure_global(cx)
+        .windows
+        .entry(window.window_handle())
+        .or_default()
+        .bounds[slot.index()] = Some(bounds);
+}
+
+/// Zero-interference overlay child that records its parent's bounds for `slot`.
+pub fn track_zone_bounds(slot: ZoneSlot) -> AnyElement {
+    canvas(
+        move |bounds, window, cx| register_zone_bounds(slot, bounds, window, cx),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+/// Whether `window` currently has an open `gpui-kit` modal dialog or sheet.
+/// Safe when a test window does not wrap its root in [`gpui_kit::component::Root`].
+pub fn has_active_modal(window: &mut Window, cx: &mut App) -> bool {
+    use gpui_kit::component::{Root, WindowExt as _};
+    if window.root::<Root>().flatten().is_none() {
+        return false;
+    }
+    window.has_active_dialog(cx) || window.has_active_sheet(cx)
+}
+
+/// Close the active `gpui-kit` dialog or sheet, returning whether one was open.
+pub fn close_active_modal(window: &mut Window, cx: &mut App) -> bool {
+    use gpui_kit::component::{Root, WindowExt as _};
+    if window.root::<Root>().flatten().is_none() {
+        return false;
+    }
+    if window.has_active_dialog(cx) {
+        window.close_dialog(cx);
+        return true;
+    }
+    if window.has_active_sheet(cx) {
+        window.close_sheet(cx);
+        return true;
+    }
+    false
+}
+
+/// Window-coordinate target point for synthesized controller scroll-wheel
+/// events: uses the visible center while a modal is open, otherwise the center
+/// of the focused zone's recorded bounds, falling back to `Content` or visible
+/// center.
+pub fn scroll_target(window: &mut Window, cx: &mut App) -> Point<Pixels> {
+    let fallback = crate::style::visible_bounds(window).center();
+    if has_active_modal(window, cx) {
+        return fallback;
+    }
+    let Some(zones) = cx
+        .try_global::<FocusZonesGlobal>()
+        .and_then(|g| g.windows.get(&window.window_handle()))
+    else {
+        return fallback;
+    };
+    let non_empty = |slot: ZoneSlot| {
+        zones.bounds[slot.index()]
+            .filter(|b| b.size.width > px(0.) && b.size.height > px(0.))
+            .map(|b| b.center())
+    };
+    resolve_slot(&zones.containers, window, cx)
+        .and_then(non_empty)
+        .or_else(|| non_empty(ZoneSlot::Content))
+        .unwrap_or(fallback)
 }
 
 /// Register the container [`FocusHandle`] for `slot` in `window`.
@@ -257,9 +348,12 @@ pub fn handle_row_arrow(
 }
 
 /// Route an unhandled cardinal direction through the active window's focus
-/// zones. Returns `false` when no zones are registered so standalone windows
-/// keep default Tab order.
+/// zones. Returns `false` when a modal dialog/sheet is open or no zones are
+/// registered so dialogs and standalone windows keep default Tab order.
 pub fn route_direction(dir: Direction, window: &mut Window, cx: &mut App) -> bool {
+    if has_active_modal(window, cx) {
+        return false;
+    }
     let win = window.window_handle();
     let Some(zones) = cx
         .try_global::<FocusZonesGlobal>()
@@ -371,7 +465,9 @@ pub fn grid_card_focus<E: InteractiveElement>(el: E, handle: &FocusHandle) -> E 
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{Context, IntoElement, ParentElement as _, Render, TestAppContext, div};
+    use gpui_kit::{
+        AppContext as _, Context, IntoElement, ParentElement as _, Render, TestAppContext, div,
+    };
 
     use super::*;
 
@@ -487,5 +583,63 @@ mod tests {
                 assert!(route_direction(Direction::Left, w, cx) && s[0].is_focused(w));
             })
             .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn route_direction_does_not_escape_active_dialog_and_scroll_target_tracks_zones(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_kit::component::{Root, WindowExt as _};
+        use gpui_kit::{Bounds, point, px, size};
+
+        cx.update(gpui_kit::init);
+        let zones_view = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let holder = zones_view.clone();
+        let window = cx.add_window(move |window, cx| {
+            let v = cx.new(|cx| Zones::new(false, cx));
+            *holder.borrow_mut() = Some(v.clone());
+            Root::new(v, window, cx)
+        });
+        cx.run_until_parked();
+        let v = zones_view.borrow().clone().expect("zones view");
+
+        let sb_bounds = Bounds::new(point(px(0.), px(0.)), size(px(200.), px(600.)));
+        let ct_bounds = Bounds::new(point(px(200.), px(0.)), size(px(800.), px(600.)));
+
+        cx.update_window(window.into(), |_, w, cx| {
+            register_zone_bounds(ZoneSlot::Sidebar, sb_bounds, w, cx);
+            register_zone_bounds(ZoneSlot::Content, ct_bounds, w, cx);
+            let s0 = v.read(cx).items[0][0].clone();
+            let c0 = v.read(cx).items[2][0].clone();
+            s0.focus(w, cx);
+            assert_eq!(scroll_target(w, cx), sb_bounds.center());
+            c0.focus(w, cx);
+            assert_eq!(scroll_target(w, cx), ct_bounds.center());
+
+            // Open a modal dialog: route_direction must yield (false) so
+            // focus stays inside the dialog instead of escaping to Content.
+            let dlg_btn = cx.focus_handle().tab_stop(true);
+            let dlg_btn_render = dlg_btn.clone();
+            w.open_dialog(cx, move |d, _, _| {
+                d.title("Modal")
+                    .child(div().id("dlg-btn").track_focus(&dlg_btn_render).child("OK"))
+            });
+            assert!(has_active_modal(w, cx));
+            dlg_btn.focus(w, cx);
+            assert!(!route_direction(Direction::Left, w, cx));
+            assert!(!route_direction(Direction::Down, w, cx));
+            assert!(
+                !v.read(cx).items[2][0].is_focused(w),
+                "focus must not escape dialog back to Content"
+            );
+            assert_eq!(
+                scroll_target(w, cx),
+                crate::style::visible_bounds(w).center()
+            );
+
+            assert!(close_active_modal(w, cx));
+            assert!(!has_active_modal(w, cx));
+        })
+        .unwrap();
     }
 }

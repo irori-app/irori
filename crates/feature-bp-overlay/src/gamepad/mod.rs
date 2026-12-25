@@ -46,6 +46,7 @@ use irori_services_media_tuning::MediaTuningServiceExt as _;
 mod hint;
 #[doc(hidden)]
 pub mod pointer;
+mod routing;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -54,9 +55,7 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use futures::StreamExt as _;
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, KeyUpEvent, Keystroke, PlatformInput, Window,
-};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity};
 use irori_ui::Route;
 pub use irori_ui::gamepad::*;
 use irori_ui::nav::{self, navigator};
@@ -67,6 +66,7 @@ pub use irori_ui_bigpicture::gamepad_ext::{
 use parking_lot::RwLock;
 
 pub use hint::HoldHintView;
+pub use routing::{route_in_window, scroll_in_window};
 
 /// Minimum interval between consecutive `Select + Start` game<->Big Picture
 /// switches so holding the chord across the focus/grab handoff cannot bounce
@@ -182,6 +182,7 @@ pub fn install(cx: &mut App) {
                 return;
             }
             set_last_input_source(InputSource::Keyboard);
+            irori_ui::controller_hint::clear(cx);
             if keystroke.modifiers.modified() {
                 return;
             }
@@ -406,6 +407,9 @@ fn on_message(
             }
             on_hold(event, disabled, model, cx);
         }
+        Message::Scroll { dx, dy, kind } => {
+            routing::dispatch_scroll(dx, dy, kind, disabled, model, cx);
+        }
         Message::Input { input, kind } => {
             if disabled
                 || capture::is_capturing(cx)
@@ -415,8 +419,10 @@ fn on_message(
             {
                 return;
             }
-            let shown = bindings::current().display_kind(kind);
-            irori_ui::controller_hint::set_active(hint_family(shown), cx);
+            if routing::should_activate_hints(input, cx) {
+                let shown = bindings::current().display_kind(kind);
+                irori_ui::controller_hint::set_active(hint_family(shown), cx);
+            }
             model.update(cx, |m, cx| {
                 if m.set_last_kind(kind) {
                     cx.notify();
@@ -569,13 +575,11 @@ fn guide_opens_big_picture(cx: &App) -> bool {
 /// Route one input to the active window (see the module docs).
 /// Suppressed while a [`ButtonCapture`] guard is active.
 ///
-/// Outside Big Picture (desktop screens), controllers do not hijack desktop
-/// mouse/keyboard navigation and `Guide`/`Home` is left untouched for Steam by
-/// default: `iroriUi.bigPictureHoldButton` opens Big Picture from Desktop
-/// (hold Start/Select by default, or short-press Guide when explicitly chosen
-/// while an Irori window is focused and no game is running), and
-/// `Select + Start` switches between a running game and Big Picture. Inside
-/// Big Picture, every controller input routes normally.
+/// Outside Big Picture (desktop screens), controllers navigate Irori whenever
+/// an Irori window is focused, no game is running, and
+/// `iroriController.desktopNavigation` is enabled (the default). `Guide`/`Home`
+/// stays free for Steam unless `iroriUi.bigPictureHoldButton` is explicitly set
+/// to `guide`. Inside Big Picture, every controller input routes normally.
 pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     if capture::is_capturing(cx) {
         return;
@@ -600,108 +604,29 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
         }
         return;
     }
-    let in_desktop_mode = cx.has_global::<irori_ui::nav::NavigatorHandle>()
-        && navigator(cx).read(cx).current() != &Route::BigPicture;
-    if in_desktop_mode {
-        if input == GamepadInput::Guide
-            && guide_opens_big_picture(cx)
-            && !game_running(cx)
-            && let Some(handle) = active_window(cx)
-        {
-            activate_window_handle(handle, cx);
-            nav::navigate(Route::BigPicture, cx);
+    if routing::in_desktop_mode(cx) {
+        if input == GamepadInput::Guide {
+            if guide_opens_big_picture(cx)
+                && !game_running(cx)
+                && let Some(handle) = active_window(cx)
+            {
+                activate_window_handle(handle, cx);
+                nav::navigate(Route::BigPicture, cx);
+            }
+            return;
         }
-        return;
+        if game_running(cx) || !routing::desktop_navigation_enabled(cx) {
+            return;
+        }
     }
     if let Some(handle) = active_window(cx) {
         let hide = hides_pointer(cx);
         let _ = handle.update(cx, |_, window, cx| {
+            pointer::mark_keyboard(window, cx);
             pointer::hide(hide, window, cx);
             route_in_window(input, window, cx);
         });
     }
-}
-
-/// Route one input inside `window`: the matching action when the focused
-/// element handles it, otherwise the keyboard/focus translation.
-pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
-    set_last_input_source(InputSource::Controller);
-    let action = action_for(input);
-    if window.is_action_available(action.as_ref(), cx) {
-        window.dispatch_action(action, cx);
-        return;
-    }
-    match input {
-        GamepadInput::Guide => irori_ui_bigpicture::toggle_big_picture(cx),
-        GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right => {
-            let (key, dir, forward) = match input {
-                GamepadInput::Up => ("up", irori_ui::focus_zones::Direction::Up, false),
-                GamepadInput::Down => ("down", irori_ui::focus_zones::Direction::Down, true),
-                GamepadInput::Left => ("left", irori_ui::focus_zones::Direction::Left, false),
-                GamepadInput::Right => ("right", irori_ui::focus_zones::Direction::Right, true),
-                _ => unreachable!(),
-            };
-            if !press(window, key, cx) && !irori_ui::focus_zones::route_direction(dir, window, cx) {
-                if forward {
-                    window.focus_next(cx);
-                } else {
-                    window.focus_prev(cx);
-                }
-            }
-        }
-        GamepadInput::Confirm => activate(window, cx),
-        GamepadInput::Back => {
-            if !press(window, "escape", cx) {
-                nav::go_back(cx);
-            }
-        }
-        GamepadInput::Alt => {
-            press(window, "ctrl-enter", cx);
-        }
-        GamepadInput::Menu | GamepadInput::Search => {
-            press(window, "ctrl-k", cx);
-        }
-        GamepadInput::PrevPage => {
-            if window.is_action_available(&irori_ui::focus_zones::PrevTab, cx) {
-                window.dispatch_action(Box::new(irori_ui::focus_zones::PrevTab), cx);
-            } else if !press(window, "pageup", cx) {
-                window.focus_prev(cx);
-            }
-        }
-        GamepadInput::NextPage => {
-            if window.is_action_available(&irori_ui::focus_zones::NextTab, cx) {
-                window.dispatch_action(Box::new(irori_ui::focus_zones::NextTab), cx);
-            } else if !press(window, "pagedown", cx) {
-                window.focus_next(cx);
-            }
-        }
-        GamepadInput::PrevTrigger | GamepadInput::NextTrigger => {}
-    }
-}
-
-/// Press a key as if typed; returns whether something handled it.
-fn press(window: &mut Window, key: &str, cx: &mut App) -> bool {
-    match Keystroke::parse(key) {
-        Ok(keystroke) => synthesize(|| window.dispatch_keystroke(keystroke, cx)),
-        Err(_) => false,
-    }
-}
-
-/// Run `f`, which types keys for a controller input, past the echo filter.
-fn synthesize<R>(f: impl FnOnce() -> R) -> R {
-    irori_ui_bigpicture::gamepad_ext::with_synthesizing(f)
-}
-
-/// Press and release Enter, which activates the focused control (GPUI
-/// clicks a focused element on the release of Enter after its press).
-fn activate(window: &mut Window, cx: &mut App) {
-    let Ok(keystroke) = Keystroke::parse("enter") else {
-        return;
-    };
-    if synthesize(|| window.dispatch_keystroke(keystroke.clone(), cx)) {
-        return;
-    }
-    window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
 }
 
 #[cfg(test)]

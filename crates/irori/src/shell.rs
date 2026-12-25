@@ -186,6 +186,7 @@ pub struct AppShell {
     pending_placement: PendingPlacement,
     start_maximized: bool,
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
+    pointer_activity: irori_ui::pointer_activity::PointerActivity,
     /// Fallback LRU image cache so shell images never hit GPUI's unbounded cache.
     images: Entity<irori_ui::art::LruImageCache>,
     /// Follows library filters once the library view mounts so the top Library
@@ -206,7 +207,7 @@ impl AppShell {
         let m = models(cx).clone();
         let nav = navigator(cx);
         let saved_views_model = irori_library::saved_views(cx);
-        let subs = vec![
+        let mut subs = vec![
             cx.observe_in(&nav, window, |this, _, window, cx| {
                 this.sync_glass(window, cx);
                 cx.notify();
@@ -314,6 +315,9 @@ impl AppShell {
                 }
             }),
         ];
+        if let Some(hints) = irori_ui::controller_hint::model(cx) {
+            subs.push(cx.observe(&hints, |_, _, cx| cx.notify()));
+        }
         let pending_placement: PendingPlacement = Default::default();
         // The root view exists once this effect cycle ends, before the first
         // frame is drawn.
@@ -368,6 +372,7 @@ impl AppShell {
             pending_placement,
             start_maximized,
             middle_scroll: Default::default(),
+            pointer_activity: Default::default(),
             images: irori_ui::art::LruImageCache::new(12, cx),
             library_filters: None,
             _subscriptions: subs,

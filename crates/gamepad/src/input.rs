@@ -6,7 +6,9 @@
 use std::time::{Duration, Instant};
 
 mod chords;
+mod scroll;
 pub use chords::*;
+pub use scroll::*;
 
 /// A normalized controller input, independent of the physical layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Potvrdit",
   "settings.controller_map.overview.connected_hint": "Kliknutím na akci nebo tlačítko v diagramu jej přeřadíte, nebo stiskněte tlačítko na ovladači",
   "settings.controller_map.overview.custom_confirm": "Vlastní",
+  "settings.controller_map.overview.desktop_nav": "Navigace na ploše",
+  "settings.controller_map.overview.desktop_nav_desc": "Ovládejte desktopové obrazovky Irori ovladačem, když neběží žádná hra.",
   "settings.controller_map.overview.fixed": "Pevná",
   "settings.controller_map.overview.fixed_tag": "Pevné",
   "settings.controller_map.overview.icons_short": "Ikony",

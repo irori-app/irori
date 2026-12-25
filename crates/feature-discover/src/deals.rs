@@ -43,8 +43,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, ListAlignment, ListState, Pixels,
-    Subscription, Task, Window, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, ListAlignment, ListState,
+    Pixels, Subscription, Task, Window, px,
 };
 #[cfg(test)]
 use irori_extras::discounts::DealStore;
@@ -129,6 +129,7 @@ pub(super) struct CachedView {
 /// The Deals tab of the Stores page.
 pub(crate) struct DealsSection {
     embedded: bool,
+    pub(super) focus_handle: FocusHandle,
     cache: Entity<DealsCache>,
     search: Entity<InputState>,
     alert_input: Entity<InputState>,
@@ -281,6 +282,7 @@ impl DealsSection {
         }
         let mut this = Self {
             embedded,
+            focus_handle: cx.focus_handle(),
             cache,
             search,
             alert_input,

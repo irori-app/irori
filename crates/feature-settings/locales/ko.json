@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "확인",
   "settings.controller_map.overview.connected_hint": "다이어그램의 동작이나 버튼을 클릭해 재매핑하거나 컨트롤러 버튼을 누르세요",
   "settings.controller_map.overview.custom_confirm": "사용자 지정",
+  "settings.controller_map.overview.desktop_nav": "데스크톱 탐색",
+  "settings.controller_map.overview.desktop_nav_desc": "게임이 실행 중이 아닐 때 컨트롤러로 Irori 데스크톱 화면을 탐색합니다.",
   "settings.controller_map.overview.fixed": "고정",
   "settings.controller_map.overview.fixed_tag": "고정",
   "settings.controller_map.overview.icons_short": "아이콘",

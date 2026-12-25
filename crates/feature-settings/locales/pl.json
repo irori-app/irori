@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Potwierdź",
   "settings.controller_map.overview.connected_hint": "Kliknij akcję lub przycisk na schemacie, aby zmienić przypisanie, albo naciśnij przycisk na kontrolerze",
   "settings.controller_map.overview.custom_confirm": "Własne",
+  "settings.controller_map.overview.desktop_nav": "Nawigacja na pulpicie",
+  "settings.controller_map.overview.desktop_nav_desc": "Obsługuj ekrany pulpitu Irori kontrolerem, gdy nie działa żadna gra.",
   "settings.controller_map.overview.fixed": "Stały",
   "settings.controller_map.overview.fixed_tag": "Stały",
   "settings.controller_map.overview.icons_short": "Ikony",

@@ -150,6 +150,7 @@ impl SettingsView {
             .child(highlight_btn)
             .child(folder_btn);
         v_flex()
+            .relative()
             .track_focus(&self.nav_focus)
             .w(rems(15.))
             .h_full()
@@ -179,5 +180,8 @@ impl SettingsView {
             )
             .child(list)
             .child(config_footer)
+            .child(irori_ui::focus_zones::track_zone_bounds(
+                irori_ui::focus_zones::ZoneSlot::SubNav,
+            ))
     }
 }

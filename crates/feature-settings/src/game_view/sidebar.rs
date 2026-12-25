@@ -312,6 +312,7 @@ impl GameSettingsView {
                 cx,
             ));
         v_flex()
+            .relative()
             .track_focus(&self.nav_focus)
             .w(rems(15.))
             .h_full()
@@ -343,5 +344,8 @@ impl GameSettingsView {
             .child(list)
             .children(steam_card)
             .child(highlight_footer)
+            .child(irori_ui::focus_zones::track_zone_bounds(
+                irori_ui::focus_zones::ZoneSlot::SubNav,
+            ))
     }
 }

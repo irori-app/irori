@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Bevestigen",
   "settings.controller_map.overview.connected_hint": "Klik op een actie of knop in het diagram om opnieuw toe te wijzen, of druk op je controller",
   "settings.controller_map.overview.custom_confirm": "Aangepast",
+  "settings.controller_map.overview.desktop_nav": "Bureaubladnavigatie",
+  "settings.controller_map.overview.desktop_nav_desc": "Navigeer met een controller door de bureaubladschermen van Irori wanneer er geen spel draait.",
   "settings.controller_map.overview.fixed": "Vast",
   "settings.controller_map.overview.fixed_tag": "Vast",
   "settings.controller_map.overview.icons_short": "Iconen",

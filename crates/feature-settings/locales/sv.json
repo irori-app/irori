@@ -509,6 +509,8 @@
   "settings.controller_map.overview.confirm_short": "Bekräfta",
   "settings.controller_map.overview.connected_hint": "Klicka på en åtgärd eller knapp i diagrammet för att ändra, eller tryck på handkontrollen",
   "settings.controller_map.overview.custom_confirm": "Anpassad",
+  "settings.controller_map.overview.desktop_nav": "Skrivbordsnavigering",
+  "settings.controller_map.overview.desktop_nav_desc": "Navigera i Iroris skrivbordsvyer med handkontroll när inget spel körs.",
   "settings.controller_map.overview.fixed": "Fast",
   "settings.controller_map.overview.fixed_tag": "Fast",
   "settings.controller_map.overview.icons_short": "Ikoner",

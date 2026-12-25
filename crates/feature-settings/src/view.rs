@@ -455,6 +455,106 @@ impl SettingsView {
             _ => None,
         }
     }
+
+    fn render_standard_section(
+        &self,
+        searching: bool,
+        section: SettingsSection,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
+        let subtabs = (!searching).then(|| self.render_subtabs(cx)).flatten();
+        let title = if searching {
+            t("settings.common.search_results")
+        } else {
+            section.label()
+        };
+        let mut page_header = PageHeader::new(title);
+        if let Some(actions) = header_actions {
+            page_header = page_header.action(actions);
+        }
+        let opt_el = |el: Option<AnyElement>| el.unwrap_or_else(|| div().into_any_element());
+        let body: AnyElement = if searching {
+            self.render_search(cx)
+        } else {
+            match section {
+                SettingsSection::General
+                | SettingsSection::Appearance
+                | SettingsSection::Controller
+                | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
+                SettingsSection::Storage => {
+                    opt_el(self.storage.clone().map(IntoElement::into_any_element))
+                }
+                SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
+                SettingsSection::PerformanceHud => {
+                    opt_el(self.hud_view().map(IntoElement::into_any_element))
+                }
+                SettingsSection::Backup => {
+                    opt_el(self.backup.clone().map(IntoElement::into_any_element))
+                }
+                SettingsSection::About => {
+                    opt_el(self.about_system.clone().map(IntoElement::into_any_element))
+                }
+                SettingsSection::WineManager
+                | SettingsSection::Emulators
+                | SettingsSection::Logs => div().into_any_element(),
+            }
+        };
+        let max_width = if searching {
+            rems(64.)
+        } else {
+            match section {
+                SettingsSection::Storage => rems(STORAGE_MAX_WIDTH_REM),
+                SettingsSection::Controller => {
+                    rems(irori_ui::controller_ui::CONTROLLER_MAX_WIDTH_REM)
+                }
+                SettingsSection::GameDefaults => rems(84.),
+                SettingsSection::About => rems(72.),
+                _ => rems(64.),
+            }
+        };
+        let hairline = irori_ui::surface::hairline_color(cx);
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(
+                div()
+                    .w_full()
+                    .flex_shrink_0()
+                    .border_b_1()
+                    .border_color(hairline)
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(max_width)
+                            .px_5()
+                            .pt_4()
+                            .pb_1p5()
+                            .gap_2()
+                            .child(page_header)
+                            .children(subtabs),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings-content")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(max_width)
+                            .px_5()
+                            .pt_3()
+                            .pb_10()
+                            .child(body),
+                    ),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for SettingsView {
@@ -593,99 +693,7 @@ impl Render for SettingsView {
                     .into_any_element()
             }
         } else {
-            let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
-            let subtabs = (!searching).then(|| self.render_subtabs(cx)).flatten();
-            let title = if searching {
-                t("settings.common.search_results")
-            } else {
-                section.label()
-            };
-            let mut page_header = PageHeader::new(title);
-            if let Some(actions) = header_actions {
-                page_header = page_header.action(actions);
-            }
-            let header = Some(page_header);
-            let opt_el = |el: Option<AnyElement>| el.unwrap_or_else(|| div().into_any_element());
-            let body: AnyElement = if searching {
-                self.render_search(cx)
-            } else {
-                match section {
-                    SettingsSection::General
-                    | SettingsSection::Appearance
-                    | SettingsSection::Controller
-                    | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
-                    SettingsSection::Storage => {
-                        opt_el(self.storage.clone().map(IntoElement::into_any_element))
-                    }
-                    SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
-                    SettingsSection::PerformanceHud => {
-                        opt_el(self.hud_view().map(IntoElement::into_any_element))
-                    }
-                    SettingsSection::Backup => {
-                        opt_el(self.backup.clone().map(IntoElement::into_any_element))
-                    }
-                    SettingsSection::About => {
-                        opt_el(self.about_system.clone().map(IntoElement::into_any_element))
-                    }
-                    SettingsSection::WineManager
-                    | SettingsSection::Emulators
-                    | SettingsSection::Logs => div().into_any_element(),
-                }
-            };
-            let max_width = if searching {
-                rems(64.)
-            } else {
-                match section {
-                    SettingsSection::Storage => rems(STORAGE_MAX_WIDTH_REM),
-                    SettingsSection::Controller => {
-                        rems(irori_ui::controller_ui::CONTROLLER_MAX_WIDTH_REM)
-                    }
-                    SettingsSection::GameDefaults => rems(84.),
-                    SettingsSection::About => rems(72.),
-                    _ => rems(64.),
-                }
-            };
-            let hairline = irori_ui::surface::hairline_color(cx);
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .child(
-                    div()
-                        .w_full()
-                        .flex_shrink_0()
-                        .border_b_1()
-                        .border_color(hairline)
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .max_w(max_width)
-                                .px_5()
-                                .pt_4()
-                                .pb_1p5()
-                                .gap_2()
-                                .children(header)
-                                .children(subtabs),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("settings-content")
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .overflow_y_scrollbar()
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .max_w(max_width)
-                                .px_5()
-                                .pt_3()
-                                .pb_10()
-                                .child(body),
-                        ),
-                )
-                .into_any_element()
+            self.render_standard_section(searching, section, cx)
         };
         irori_ui::focus_zones::register_zone(
             irori_ui::focus_zones::ZoneSlot::SubNav,
@@ -721,16 +729,25 @@ impl Render for SettingsView {
                     this.step_subtab(1, window, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, window, cx| {
+                    this.search.update(cx, |s, cx| s.focus(window, cx));
+                }),
+            )
             .child(self.render_nav(cx))
             .child(
                 div()
+                    .relative()
                     .track_focus(&self.content_focus)
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .h_full()
                     .flex()
-                    .child(content),
+                    .child(content)
+                    .child(irori_ui::focus_zones::track_zone_bounds(
+                        irori_ui::focus_zones::ZoneSlot::Content,
+                    )),
             )
     }
 }

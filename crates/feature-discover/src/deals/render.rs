@@ -491,6 +491,12 @@ impl Render for DealsSection {
             .size_full()
             .min_h_0()
             .gap_3()
+            .track_focus(&self.focus_handle)
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, window, cx| {
+                    this.search.update(cx, |s, cx| s.focus(window, cx));
+                }),
+            )
             .image_cache(self.images.clone())
             .children(standalone_header)
             .children(pinned_toolbar)
