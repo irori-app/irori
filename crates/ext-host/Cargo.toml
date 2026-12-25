@@ -21,6 +21,9 @@ tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt", "sy
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[dev-dependencies]
+parking_lot.workspace = true
+
 [target.'cfg(windows)'.build-dependencies]
 winresource.workspace = true
 

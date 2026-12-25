@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Verificato",
   "game.compat.empty": "Ancora nessuna segnalazione per questo gioco.",
   "game.compat.engine": "Motore",
+  "game.compat.ext_action_failed": "Azione dell’estensione non riuscita",
+  "game.compat.ext_copied": "Copiato negli appunti",
   "game.compat.failed": "Impossibile caricare le segnalazioni di compatibilità. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Controller",

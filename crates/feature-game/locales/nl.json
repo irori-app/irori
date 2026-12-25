@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Geverifieerd",
   "game.compat.empty": "Nog geen rapporten voor deze game.",
   "game.compat.engine": "Engine",
+  "game.compat.ext_action_failed": "Extensieactie mislukt",
+  "game.compat.ext_copied": "Gekopieerd naar klembord",
   "game.compat.failed": "Compatibiliteitsrapporten konden niet worden geladen. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Controller",

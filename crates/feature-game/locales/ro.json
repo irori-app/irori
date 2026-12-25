@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Verificat",
   "game.compat.empty": "Încă nu există rapoarte pentru acest joc.",
   "game.compat.engine": "Motor",
+  "game.compat.ext_action_failed": "Acțiunea extensiei a eșuat",
+  "game.compat.ext_copied": "Copiat în clipboard",
   "game.compat.failed": "Rapoartele de compatibilitate nu au putut fi încărcate. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Controler",

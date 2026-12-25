@@ -1,0 +1,20 @@
+{
+  "$schema": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "manifest_version": 1,
+  "id": "community.launchfix",
+  "name": "Launchfix Proton Options",
+  "version": "1.0.0",
+  "api_version": "1",
+  "entry": "index.js",
+  "permissions": {
+    "hosts": [
+      "https://raw.githubusercontent.com",
+      "https://api.github.com"
+    ],
+    "library_read": true,
+    "kv": true,
+    "ui_slots": [
+      "game_page_section"
+    ]
+  }
+}

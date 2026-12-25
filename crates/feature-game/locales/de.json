@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Verifiziert",
   "game.compat.empty": "Für dieses Spiel gibt es noch keine Berichte.",
   "game.compat.engine": "Engine",
+  "game.compat.ext_action_failed": "Erweiterungsaktion fehlgeschlagen",
+  "game.compat.ext_copied": "In die Zwischenablage kopiert",
   "game.compat.failed": "Kompatibilitätsberichte konnten nicht geladen werden. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Controller",

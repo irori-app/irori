@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "已驗證",
   "game.compat.empty": "此遊戲尚無回報。",
   "game.compat.engine": "引擎",
+  "game.compat.ext_action_failed": "擴充功能操作失敗",
+  "game.compat.ext_copied": "已複製到剪貼簿",
   "game.compat.failed": "無法載入相容性回報。{error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "控制器",

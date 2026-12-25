@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Verificado",
   "game.compat.empty": "Ainda não há relatórios para este jogo.",
   "game.compat.engine": "Motor",
+  "game.compat.ext_action_failed": "Ação da extensão falhou",
+  "game.compat.ext_copied": "Copiado para a área de transferência",
   "game.compat.failed": "Não foi possível carregar os relatórios de compatibilidade. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Comando",

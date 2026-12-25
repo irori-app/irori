@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "已验证",
   "game.compat.empty": "此游戏还没有报告。",
   "game.compat.engine": "引擎",
+  "game.compat.ext_action_failed": "扩展操作失败",
+  "game.compat.ext_copied": "已复制到剪贴板",
   "game.compat.failed": "无法加载兼容性报告。{error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "手柄",

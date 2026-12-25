@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Проверено",
   "game.compat.empty": "Для этой игры пока нет отчётов.",
   "game.compat.engine": "Движок",
+  "game.compat.ext_action_failed": "Не удалось выполнить действие расширения",
+  "game.compat.ext_copied": "Скопировано в буфер обмена",
   "game.compat.failed": "Не удалось загрузить отчёты о совместимости. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Геймпад",

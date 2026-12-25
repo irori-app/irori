@@ -237,6 +237,8 @@ flowchart TD
     HelperIpc --> ExtHostBin
     GogGalaxy --> AppBin
     Extensions --> AppBin
+    Extensions --> Ui
+    Extensions --> FeatGame
     Packs --> AppBin
     Packs --> Ui
     Ui --> FeatImportDialogs

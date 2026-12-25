@@ -94,6 +94,8 @@
   "game.compat.deck.verified": "Vérifié",
   "game.compat.empty": "Aucun rapport pour ce jeu pour l’instant.",
   "game.compat.engine": "Moteur",
+  "game.compat.ext_action_failed": "Échec de l’action de l’extension",
+  "game.compat.ext_copied": "Copié dans le presse-papiers",
   "game.compat.failed": "Impossible de charger les rapports de compatibilité. {error}",
   "game.compat.feature.4k": "4K",
   "game.compat.feature.controller": "Manette",

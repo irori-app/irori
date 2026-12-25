@@ -16,6 +16,7 @@ pub(crate) mod compat;
 mod copies;
 mod details;
 mod drawer;
+mod ext_slots;
 mod extras;
 mod focus_body;
 mod focus_screenshots;
@@ -229,6 +230,7 @@ pub struct GamePage {
     launch_select: Entity<ChoiceSelect>,
     selected_option: Option<LaunchOption>,
     compat: Load<CompatibilityInfo>,
+    ext_slots: ext_slots::ExtSlotsState,
     /// Fast-path ProtonDB + Steam Deck summary from cache or `fetch_compat`.
     quick_compat: Option<crate::compat_source::QuickSteamCompat>,
     /// Steam reception (reviews, players now); `Ready(None)` if not on Steam.
@@ -245,8 +247,7 @@ pub struct GamePage {
     files_available: bool,
     shortcuts_exist: Option<bool>,
     measured_size: Option<u64>,
-    /// Games that may be other copies of this one, as of the last library
-    /// change.
+    /// Games that may be other copies of this one, as of the last library change.
     possible_copies: Vec<Arc<GameInfo>>,
     tab: InfoTab,
     pending_tab: Option<InfoTab>,
@@ -264,14 +265,11 @@ pub struct GamePage {
     /// User dismissed the inline bundled-redistributables strip this session.
     bundled_dismissed: bool,
     scroll: ScrollHandle,
-    /// Where the primary action ends in the scrolled content, measured each
-    /// frame; past it the sticky bar shows.
+    /// Where the primary action ends in the scrolled content; past it the sticky bar shows.
     header_height: Rc<Cell<Pixels>>,
-    /// Width of the page, measured each frame; layouts that adapt to the
-    /// window (header, screenshot grid) read it.
+    /// Width of the page, measured each frame for responsive layouts.
     page_width: Rc<Cell<Pixels>>,
-    /// Bottom edge of the "More actions" trigger button in window coordinates,
-    /// updated during trigger prepaint so the dropdown sizes to the room below.
+    /// Bottom edge of "More actions" in window coordinates for dropdown sizing.
     more_anchor_bottom: Rc<Cell<Option<Pixels>>>,
     /// The About card's full description height, as last laid out.
     about_height: Rc<Cell<Option<Pixels>>>,
@@ -330,15 +328,12 @@ fn steam_link_of(game: Option<&Arc<GameInfo>>, cx: &App) -> irori_services::Stea
 }
 
 impl GamePage {
-    /// Create the page for `id` and start loading store details,
-    /// achievements, launch options and compatibility data.
+    /// Create the page for `id` and start loading its data.
     pub fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(id, None, window, cx)
     }
 
-    /// The page for `id` inside the library, shaped as `panel`. It leaves
-    /// keyboard focus where it is, and in [`GamePanel::Focus`] draws no
-    /// backdrop: the library draws one behind its covers and the page.
+    /// The page for `id` inside the library (`GamePanel::Focus` draws no backdrop).
     pub fn embedded(
         id: GameId,
         panel: GamePanel,
@@ -389,6 +384,7 @@ impl GamePage {
                 this.possible_copies = backend(cx).possible_copies(&this.id);
                 this.load_install_state(window, cx);
                 this.load_ra_game_id(true, window, cx);
+                this.sync_ext_slots(window, cx);
                 cx.notify()
             }),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
@@ -446,6 +442,7 @@ impl GamePage {
             launch_select,
             selected_option: None,
             compat: Load::Idle,
+            ext_slots: ext_slots::ExtSlotsState::default(),
             quick_compat: None,
             reception: Load::Idle,
             this_pc: None,
@@ -541,6 +538,7 @@ impl GamePage {
         self.load_extra(window, cx);
         self.load_achievements(window, cx);
         self.load_compat(window, cx);
+        self.load_ext_slots(window, cx);
         self.load_reception(window, cx);
         self.load_this_pc(window, cx);
         self.load_install_state(window, cx);

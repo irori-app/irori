@@ -342,6 +342,16 @@ impl ExtHostManager {
         self.pool.set_consent_store(store);
     }
 
+    /// Return the configured [`ConsentStore`], if one was attached.
+    pub fn consent_store(&self) -> Option<Arc<ConsentStore>> {
+        self.pool.consent_store()
+    }
+
+    /// Return the registered manifest for `key`, if already registered.
+    pub fn registered_manifest(&self, key: &WorkerKey) -> Option<ExtensionManifest> {
+        self.pool.registered_manifest(key)
+    }
+
     /// Suppress helper spawning (used under `--safe-mode` or crash recovery).
     pub fn set_suppressed(&self, suppressed: bool) {
         self.suppressed.store(suppressed, Ordering::Relaxed);
@@ -404,6 +414,11 @@ impl ExtHostManager {
     /// Extensions tripped by the 3-failures-in-60s kill-switch.
     pub fn auto_disabled_extensions(&self) -> Vec<String> {
         self.auto_disabled.lock().iter().cloned().collect()
+    }
+
+    /// True if `id` is currently auto-disabled by the kill-switch.
+    pub fn is_auto_disabled(&self, id: &str) -> bool {
+        self.auto_disabled.lock().contains(id)
     }
 
     /// Re-enable an extension after the user resets the kill-switch.
