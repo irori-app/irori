@@ -1,7 +1,7 @@
 //! Full-bleed widescreen hero cards for the top showcase of `Stores -> Recomp`.
 
 use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -103,7 +103,7 @@ pub(crate) fn render_hero_card(
         .relative()
         .w_full()
         .h(rems(11.4))
-        .rounded(cx.theme().radius_lg)
+        .rounded(rems(0.8))
         .overflow_hidden()
         .bg(c.muted_bg)
         .border_1()

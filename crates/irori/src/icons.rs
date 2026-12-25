@@ -161,6 +161,7 @@ define_irori_icons!(
     LayoutGrid,
     LayoutPanelLeft,
     LibraryBig,
+    Smartphone,
     Lightbulb,
     Link,
     Link2,
