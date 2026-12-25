@@ -327,7 +327,7 @@ pub trait FrameRateHost {
     fn cap(&self, cx: &App) -> Option<u32>;
     fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement;
     fn open_gamescope(&self, cx: &mut App);
-    fn observe(&self, notify: AppCallback, cx: &mut App) -> Subscription;
+    fn observe(&self, notify: AppCallback, cx: &mut App) -> Option<Subscription>;
 }
 pub type FrameRateBinding = Rc<dyn FrameRateHost>;
 pub type BindFrameRate = Rc<dyn Fn(FrameRateBinding, &mut App)>;

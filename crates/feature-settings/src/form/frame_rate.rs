@@ -591,28 +591,26 @@ impl SettingsForm {
                     .into_any_element(),
             );
 
-            if active_cap.is_some() {
-                if resolved == Some(Limiter::MangoHud) {
-                    if self.hud_next_active(cx) {
-                        rows.push(
-                            h_flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .px_4()
-                                .py_3()
-                                .justify_between()
-                                .text_sm()
-                                .child(label_with_tooltip(
-                                    t("settings.hud.fps_limit_method.pacing"),
-                                    Some(("next-pacing".into(), t("manage.next.pacing_help"))),
-                                    cx,
-                                ))
-                                .child(muted(t("settings.option.fps_limiter.auto"), cx))
-                                .into_any_element(),
-                        );
-                    } else {
-                        rows.push(self.classic_pacing(cx));
-                    }
+            if active_cap.is_some() && resolved == Some(Limiter::MangoHud) {
+                if self.hud_next_active(cx) {
+                    rows.push(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .px_4()
+                            .py_3()
+                            .justify_between()
+                            .text_sm()
+                            .child(label_with_tooltip(
+                                t("settings.hud.fps_limit_method.pacing"),
+                                Some(("next-pacing".into(), t("manage.next.pacing_help"))),
+                                cx,
+                            ))
+                            .child(muted(t("settings.option.fps_limiter.auto"), cx))
+                            .into_any_element(),
+                    );
+                } else {
+                    rows.push(self.classic_pacing(cx));
                 }
             }
         }

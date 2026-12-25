@@ -117,7 +117,7 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is rendered"));
     cx.simulate_click(bounds.center(), Modifiers::none());
-    crate::pass2_ui_tests::draw(cx);
+    crate::ui_tests::draw(cx);
 }
 
 /// Wait for a Tokio-backed async load (such as the lazy Recomp catalog read)

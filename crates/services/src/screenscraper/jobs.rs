@@ -87,7 +87,6 @@ impl Backend {
                 needs_login: q.login_required,
                 total: q.in_batch.len(),
                 done: q.in_batch.len().saturating_sub(q.items.len()),
-                ..Default::default()
             });
             drop(self.spawn(runner::run_batch(self.clone(), cancel)));
         } else if added > 0 {

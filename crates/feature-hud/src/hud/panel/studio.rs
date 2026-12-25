@@ -368,13 +368,11 @@ impl HudPanel {
             )
         });
         row = row.child(self.studio_choice("MangoHud".into(), choices, cx));
-        if next {
-            if let Some(panel) = &self.next_manager {
-                let mut profile = self.active_mangohud().clone();
-                profile.fps_limit = self.preview_cap(cx);
-                panel.update(cx, |m, _| m.profile = Some(profile));
-                row = row.child(panel.clone());
-            }
+        if next && let Some(panel) = &self.next_manager {
+            let mut profile = self.active_mangohud().clone();
+            profile.fps_limit = self.preview_cap(cx);
+            panel.update(cx, |m, _| m.profile = Some(profile));
+            row = row.child(panel.clone());
         }
         row
     }

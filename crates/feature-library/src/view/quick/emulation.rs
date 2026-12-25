@@ -214,8 +214,8 @@ impl LibraryView {
                     .collect::<std::collections::BTreeSet<_>>())
             });
             cx.spawn(async move |this, cx| {
-                if let Ok(pending) = task.await {
-                    if this
+                if let Ok(pending) = task.await
+                    && this
                         .update(cx, |this, cx| {
                             if this.rom_setup.checked == Some(stamp) {
                                 this.rom_setup.pending = pending;
@@ -223,9 +223,8 @@ impl LibraryView {
                             }
                         })
                         .is_err()
-                    {
-                        tracing::debug!("library closed during ROM setup check");
-                    }
+                {
+                    tracing::debug!("library closed during ROM setup check");
                 }
             })
             .detach();
@@ -240,8 +239,12 @@ impl LibraryView {
         let c = UiColors::of(cx);
         use gpui_kit::{Image, ImageFormat, img, linear_color_stop, linear_gradient};
         static SUNSET: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
-        let system =
-            (filter.systems.len() == 1).then(|| filter.systems.iter().next().unwrap().clone());
+        let system = filter
+            .systems
+            .iter()
+            .next()
+            .filter(|_| filter.systems.len() == 1)
+            .cloned();
         let single = system.clone().unwrap_or_default();
         let label = if empty {
             t("library.emulated.welcome")

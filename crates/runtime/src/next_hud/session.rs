@@ -228,60 +228,6 @@ pub(crate) async fn apply(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    #[ignore = "requires release archive, private D-Bus, Vulkan and X11"]
-    fn next_vulkan_session() -> Result<()> {
-        let source = PathBuf::from(std::env::var_os("IRORI_NEXT_FIXTURES").context("fixtures")?);
-        let temp = tempfile::tempdir()?;
-        let version = super::super::Version {
-            tag: "v0.8.5-rc2".into(),
-            digest: "84824b820fcc7d286abb1423e56a13724dd2edf07b874c1845d13ba30c1bd3b5".into(),
-        };
-        fs::copy(source.join("rc2.tar.gz"), path(temp.path(), &version)?)?;
-        fs::copy(source.join("yaml.deb"), temp.path().join("yaml.deb"))?;
-        super::super::save(
-            temp.path(),
-            &super::super::State {
-                current: Some(version),
-                ..Default::default()
-            },
-        )?;
-        let layer = activate(
-            temp.path(),
-            Some(super::super::preview_config(&Default::default(), Some(60))),
-        )?;
-        let mut env = crate::env::EnvMap::new();
-        enable(&mut env, &layer);
-        let mut cube = Command::new("/usr/bin/vkcube")
-            .envs(env)
-            .env_remove("DISABLE_MANGOHUD_NEXT")
-            .args(["--width", "400", "--height", "300", "--c", "120"])
-            .spawn()?;
-        std::thread::sleep(Duration::from_millis(600));
-        let maps = fs::read_to_string(format!("/proc/{}/maps", cube.id()));
-        ensure!(cube.wait()?.success(), "vkcube");
-        ensure!(maps?.contains("layer-x86_64.so"), "Next layer not loaded");
-        Ok(())
-    }
-
-    #[test]
-    fn next_preserves_layers_and_desktop_bus() {
-        let mut vars = crate::env::EnvMap::from([
-            ("VK_ADD_IMPLICIT_LAYER_PATH".into(), "/other".into()),
-            ("DBUS_SESSION_BUS_ADDRESS".into(), "original".into()),
-            ("MANGOHUD".into(), "1".into()),
-        ]);
-        enable(&mut vars, Path::new("/managed"));
-        assert_eq!(vars["VK_ADD_IMPLICIT_LAYER_PATH"], "/managed:/other");
-        assert_eq!(vars["DBUS_SESSION_BUS_ADDRESS"], "original");
-        assert_eq!(vars["MANGOHUD"], "0");
-        assert_eq!(vars["MANGOHUD_NEXT"], "1");
-    }
-}
-
 /// Steam starts this helper through its Launch Options. Keep the arguments
 /// as OS strings, never reparse the game's command with a shell.
 pub fn steam_command(args: &[std::ffi::OsString]) -> Result<i32> {
@@ -348,4 +294,58 @@ pub fn steam_command(args: &[std::ffi::OsString]) -> Result<i32> {
         }
     }
     Ok(cmd.status()?.code().unwrap_or(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires release archive, private D-Bus, Vulkan and X11"]
+    fn next_vulkan_session() -> Result<()> {
+        let source = PathBuf::from(std::env::var_os("IRORI_NEXT_FIXTURES").context("fixtures")?);
+        let temp = tempfile::tempdir()?;
+        let version = super::super::Version {
+            tag: "v0.8.5-rc2".into(),
+            digest: "84824b820fcc7d286abb1423e56a13724dd2edf07b874c1845d13ba30c1bd3b5".into(),
+        };
+        fs::copy(source.join("rc2.tar.gz"), path(temp.path(), &version)?)?;
+        fs::copy(source.join("yaml.deb"), temp.path().join("yaml.deb"))?;
+        super::super::save(
+            temp.path(),
+            &super::super::State {
+                current: Some(version),
+                ..Default::default()
+            },
+        )?;
+        let layer = activate(
+            temp.path(),
+            Some(super::super::preview_config(&Default::default(), Some(60))),
+        )?;
+        let mut env = crate::env::EnvMap::new();
+        enable(&mut env, &layer);
+        let mut cube = Command::new("/usr/bin/vkcube")
+            .envs(env)
+            .env_remove("DISABLE_MANGOHUD_NEXT")
+            .args(["--width", "400", "--height", "300", "--c", "120"])
+            .spawn()?;
+        std::thread::sleep(Duration::from_millis(600));
+        let maps = fs::read_to_string(format!("/proc/{}/maps", cube.id()));
+        ensure!(cube.wait()?.success(), "vkcube");
+        ensure!(maps?.contains("layer-x86_64.so"), "Next layer not loaded");
+        Ok(())
+    }
+
+    #[test]
+    fn next_preserves_layers_and_desktop_bus() {
+        let mut vars = crate::env::EnvMap::from([
+            ("VK_ADD_IMPLICIT_LAYER_PATH".into(), "/other".into()),
+            ("DBUS_SESSION_BUS_ADDRESS".into(), "original".into()),
+            ("MANGOHUD".into(), "1".into()),
+        ]);
+        enable(&mut vars, Path::new("/managed"));
+        assert_eq!(vars["VK_ADD_IMPLICIT_LAYER_PATH"], "/managed:/other");
+        assert_eq!(vars["DBUS_SESSION_BUS_ADDRESS"], "original");
+        assert_eq!(vars["MANGOHUD"], "0");
+        assert_eq!(vars["MANGOHUD_NEXT"], "1");
+    }
 }

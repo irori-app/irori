@@ -290,7 +290,7 @@ async fn run_in(dir: std::path::PathBuf, action: Action, profile: Option<String>
                 Ok(list)=>newest(list)?,
                 Err(_) if matches!(action,Action::Install(_)) && s.current.is_none() =>
                  (Version{tag:"v0.8.5-rc2".into(),digest:"84824b820fcc7d286abb1423e56a13724dd2edf07b874c1845d13ba30c1bd3b5".into()},"https://github.com/flightlessmango/MangoHud/releases/download/v0.8.5-rc2/MangoHud-0.8.5.rc2.r0.gb8a1936.tar.gz".to_owned()),
-                Err(err)=>return Err(err.into()),
+                Err(err) => return Err(err),
             };
             if daily && !s.current.as_ref().is_some_and(|old| advances(old, &v)) {
                 return Ok(s);
@@ -336,21 +336,23 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires installed Next, Vulkan and a desktop session"]
     async fn installed_next_cube() -> Result<()> {
-        let mut p = irori_core::MangoHudProfile::default();
-        p.gpu_stats = true;
-        p.gpu_junction_temp = true;
-        p.gpu_mem_temp = true;
-        p.vram = true;
-        p.frame_timing = true;
-        p.fps = true;
-        p.frametime = true;
-        p.orientation = irori_core::HudOrientation::Horizontal;
-        p.next_auto_wrap = true;
-        p.gpu_core_clock = true;
-        p.gpu_power = true;
-        p.cpu_stats = true;
-        p.cpu_mhz = true;
-        p.ram = true;
+        let mut p = irori_core::MangoHudProfile {
+            gpu_stats: true,
+            gpu_junction_temp: true,
+            gpu_mem_temp: true,
+            vram: true,
+            frame_timing: true,
+            fps: true,
+            frametime: true,
+            orientation: irori_core::HudOrientation::Horizontal,
+            next_auto_wrap: true,
+            gpu_core_clock: true,
+            gpu_power: true,
+            cpu_stats: true,
+            cpu_mhz: true,
+            ram: true,
+            ..Default::default()
+        };
         set_display_size(960, 600);
         let (sender, rx) = std::sync::mpsc::channel();
         let run = live_test(preview_config(&p, Some(60)), rx);
@@ -374,10 +376,12 @@ mod tests {
     }
     #[test]
     fn next_values_keep_separate_colors() {
-        let mut p = irori_core::MangoHudProfile::default();
-        p.gpu_stats = true;
-        p.gpu_temp = true;
-        p.palette = irori_core::HudColorPalette::Custom;
+        let mut p = irori_core::MangoHudProfile {
+            gpu_stats: true,
+            gpu_temp: true,
+            palette: irori_core::HudColorPalette::Custom,
+            ..Default::default()
+        };
         p.value_colors.insert("gpu_temp".into(), "12AB34".into());
         p.value_colors.insert("gpu_stats".into(), "56CD78".into());
         let config: serde_json::Value =

@@ -275,7 +275,9 @@ pub fn bar_plan(p: &Profile, rows: &[Row], width: u32) -> BarPlan {
         if i == 0 || group(rows[i - 1].id) != group(row.id) {
             blocks.push((i, vec![]));
         }
-        let cols = &mut blocks.last_mut().unwrap().1;
+        let Some((_, cols)) = blocks.last_mut() else {
+            continue;
+        };
         cols.push(row.label.chars().count() as f32 * em + 12.);
         for cell in &row.cells {
             let chars = cell.sample.chars().count().max(3) + cell.unit.chars().count();
@@ -335,7 +337,9 @@ pub fn config_with_theme(p: &Profile, cap: Option<u32>, theme: Option<&ThemeHudC
             if plan.row_starts.contains(&i) {
                 lines.push(Vec::new());
             }
-            lines.last_mut().unwrap().extend(cells);
+            if let Some(line) = lines.last_mut() {
+                line.extend(cells);
+            }
         }
         rows = lines;
     }
@@ -353,17 +357,19 @@ mod tests {
     use super::*;
     #[test]
     fn auto_wrap_preserves_group_boundaries_and_manual_bars_do_not_wrap() {
-        let mut p = Profile::default();
-        p.orientation = HudOrientation::Horizontal;
-        p.gpu_stats = true;
-        p.gpu_temp = true;
-        p.vram = true;
-        p.cpu_stats = true;
-        p.ram = true;
-        p.fps = true;
-        p.frametime = true;
-        p.frame_timing = true;
-        p.ungrouped = false;
+        let mut p = Profile {
+            orientation: HudOrientation::Horizontal,
+            gpu_stats: true,
+            gpu_temp: true,
+            vram: true,
+            cpu_stats: true,
+            ram: true,
+            fps: true,
+            frametime: true,
+            frame_timing: true,
+            ungrouped: false,
+            ..Default::default()
+        };
         let rows = layout(&p, &LinuxHudEnv::default(), None);
         let manual = bar_plan(&p, &rows, 350);
         assert!(manual.overflow);
@@ -385,17 +391,19 @@ mod tests {
     }
     #[test]
     fn next_groups_and_individual_readings_roundtrip() {
-        let mut p = Profile::default();
-        p.gpu_stats = true;
-        p.gpu_junction_temp = true;
-        p.gpu_mem_temp = true;
-        p.gpu_temp = false;
-        p.vram = true;
-        p.fps = true;
-        p.frametime = true;
-        p.fps_use_label = false;
-        p.frame_timing = true;
-        p.ungrouped = false;
+        let mut p = Profile {
+            gpu_stats: true,
+            gpu_junction_temp: true,
+            gpu_mem_temp: true,
+            gpu_temp: false,
+            vram: true,
+            fps: true,
+            frametime: true,
+            fps_use_label: false,
+            frame_timing: true,
+            ungrouped: false,
+            ..Default::default()
+        };
         let env = LinuxHudEnv::default();
         let rows = layout(&p, &env, None);
         assert!(

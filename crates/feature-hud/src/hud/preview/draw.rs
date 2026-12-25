@@ -365,7 +365,7 @@ fn metric_target(
     div().child(
         div()
             .id(("hud-value", idx))
-            .debug_selector(move || format!("hud-value-{idx}").into())
+            .debug_selector(move || format!("hud-value-{idx}"))
             .cursor_pointer()
             .rounded_sm()
             .relative()
@@ -520,7 +520,7 @@ fn ordered_preview(
             div()
                 .id(("hud-reading", i))
                 .flex_shrink_0()
-                .debug_selector(move || format!("hud-reading-{i}").into())
+                .debug_selector(move || format!("hud-reading-{i}"))
                 .rounded_sm()
                 .cursor_grab()
                 .keyboard_focusable(cx)

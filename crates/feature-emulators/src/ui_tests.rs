@@ -149,7 +149,7 @@ fn open_dialog_host(cx: &mut TestAppContext, w: f32, h: f32) -> VisualTestContex
     vcx
 }
 
-fn draw(vcx: &mut VisualTestContext) {
+pub(crate) fn draw(vcx: &mut VisualTestContext) {
     vcx.update(|window, cx| {
         window.refresh();
         let _ = window.draw(cx);

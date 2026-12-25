@@ -596,7 +596,7 @@ impl HudPanel {
             p.set_scene(crate::hud::preview::PreviewScene::Mixed, cx);
         });
         let weak = cx.entity().downgrade();
-        self._subscriptions.push(form.observe(
+        self._subscriptions.extend(form.observe(
             std::rc::Rc::new(move |cx| {
                 let Some(entity) = weak.upgrade() else { return };
                 entity.update(cx, |panel, cx| {
@@ -662,17 +662,6 @@ impl HudPanel {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn preview_limit_for_test(&self, cx: &gpui_kit::App) -> Option<u32> {
-        self.preview.read(cx).profile.fps_limit
-    }
-    #[cfg(test)]
-    pub(crate) fn palette_hover_for_test(
-        &self,
-        cx: &gpui_kit::App,
-    ) -> Option<irori_core::HudColorPalette> {
-        self.preview.read(cx).inspect_palette
-    }
     #[cfg(test)]
     pub(crate) fn set_global_mode_for_test(
         &mut self,

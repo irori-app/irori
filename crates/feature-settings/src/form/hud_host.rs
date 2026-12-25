@@ -34,11 +34,9 @@ impl FrameRateHost for Host {
             form.update(cx, |_, cx| cx.emit(JumpToField(spec)));
         }
     }
-    fn observe(&self, notify: AppCallback, cx: &mut App) -> Subscription {
-        cx.observe(
-            &self.0.upgrade().expect("form is alive during HUD creation"),
-            move |_, cx| notify(cx),
-        )
+    fn observe(&self, notify: AppCallback, cx: &mut App) -> Option<Subscription> {
+        let form = self.0.upgrade()?;
+        Some(cx.observe(&form, move |_, cx| notify(cx)))
     }
 }
 impl SettingsForm {
