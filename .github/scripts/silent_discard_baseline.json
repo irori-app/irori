@@ -276,8 +276,6 @@
   "crates/feature-settings/src/windows_sandbox.rs": 4,
   "crates/feature-stats/src/stats/achievements_view.rs": 1,
   "crates/feature-stats/src/stats/mod.rs": 1,
-  "crates/feature-stats/src/stats/year_card.rs": 9,
-  "crates/feature-stats/src/stats/year_view.rs": 1,
   "crates/feature-wine/src/wine/catalog.rs": 2,
   "crates/feature-wine/src/wine/data.rs": 3,
   "crates/feature-wine/src/wine/modals.rs": 5,
