@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "Музична тема",
   "library.media.tracks_one": "{count} трек",
   "library.media.tracks_other": "{count} треків",
+  "library.media.main_track": "Головна доріжка",
+  "library.media.main_track_none": "Немає (випадково)",
   "library.scrape.account_heading": "Обліковий запис",
   "library.scrape.api_id": "ID API",
   "library.scrape.api_password": "Пароль API",

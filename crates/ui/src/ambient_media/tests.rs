@@ -218,3 +218,207 @@ fn folder_queue_never_repeats_last_track_across_reshuffle() {
         prev = Some(cur);
     }
 }
+
+#[test]
+fn folder_queue_start_with_main_track_pins_first_and_falls_back_when_missing() {
+    let tracks: Vec<PathBuf> = vec![
+        PathBuf::from("/ost/01_intro.mp3"),
+        PathBuf::from("/ost/02_main.mp3"),
+        PathBuf::from("/ost/03_boss.mp3"),
+        PathBuf::from("/ost/04_credits.mp3"),
+    ];
+    let mut q = queue::FolderQueue::new(tracks.clone());
+
+    // Repeated starts always pick the chosen main track first and follow with
+    // a distinct track, visiting every track in the folder once per cycle.
+    for _ in 0..20 {
+        let first = q.start_with_main_track("02_main.mp3").unwrap();
+        assert_eq!(first, PathBuf::from("/ost/02_main.mp3"));
+        let second = q.next_track().unwrap();
+        assert_ne!(second, first);
+        // Stepping back from track 2 returns to the main track.
+        assert_eq!(q.prev_track().unwrap(), first);
+        // Stepping forward again returns to the second track and finishes the cycle.
+        assert_eq!(q.next_track().unwrap(), second);
+        let third = q.next_track().unwrap();
+        let fourth = q.next_track().unwrap();
+        let mut cycle = vec![first, second, third, fourth];
+        cycle.sort();
+        assert_eq!(cycle, tracks);
+    }
+
+    // Missing or deleted main track gracefully falls back to normal shuffle.
+    let fallback = q.start_with_main_track("deleted_track.mp3").unwrap();
+    assert!(tracks.contains(&fallback));
+    assert!(!q.contains_file_name("deleted_track.mp3"));
+    assert!(q.contains_file_name("02_main.mp3"));
+}
+
+#[gpui_kit::test]
+fn theme_main_track_restarts_on_fresh_arrival_resumes_after_interruptions_and_coexists_with_pack_ambient(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let paths_root = std::env::temp_dir().join(format!("irori-ui-ambient-{}", std::process::id()));
+    let _ = irori_core::Paths::init(irori_core::Paths::under(&paths_root));
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend starts");
+    let game_a = GameId::new(Runner::Steam, "101");
+    let game_b = GameId::new(Runner::Steam, "202");
+    let folder_a = PathBuf::from("/ost/game_a");
+    let tracks_a = vec![
+        folder_a.join("01_calm.mp3"),
+        folder_a.join("02_main.mp3"),
+        folder_a.join("03_finale.mp3"),
+    ];
+    backend.userdata.set_overrides(
+        &game_a,
+        irori_core::GameOverrides {
+            preview_audio: Some(folder_a.to_string_lossy().into_owned()),
+            preview_audio_main_track: Some("02_main.mp3".into()),
+            ..Default::default()
+        },
+    );
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::init(backend.clone(), cx);
+        let ctrl = controller(cx);
+        ctrl.update(cx, |this, cx| {
+            this.set_surface(Surface::BigPicture, cx);
+            this.set_pack_ambient(
+                Some((
+                    "community.ember".into(),
+                    PathBuf::from("/packs/ember/ambient.ogg"),
+                    SharedString::from("Ember"),
+                )),
+                cx,
+            );
+
+            let key_a = queue::BgmSource::Theme(game_a.clone()).key();
+            // Seed a stale saved position on track 3 from an earlier visit.
+            this.saved_positions.insert(
+                key_a.clone(),
+                queue::SavedPos {
+                    track: folder_a.join("03_finale.mp3"),
+                    offset: Duration::from_secs(42),
+                    duration: Some(Duration::from_secs(120)),
+                },
+            );
+
+            // 1. Fresh arrival at Game A clears SavedPos and updates last_active_source_key.
+            this.set_game_page_audio(
+                Surface::BigPicture,
+                Some((
+                    game_a.clone(),
+                    folder_a.clone(),
+                    SharedString::from("Game A"),
+                )),
+                cx,
+            );
+            assert_eq!(this.last_active_source_key.as_deref(), Some(key_a.as_str()));
+            assert!(
+                !this.saved_positions.contains_key(&key_a),
+                "fresh arrival with main track must clear prior SavedPos"
+            );
+
+            // pick_bgm_track with main_track always starts 02_main.mp3 at 0:00.
+            let generation = this.bgm_gen;
+            let picked = this
+                .pick_bgm_track(
+                    bgm::BgmPick {
+                        generation,
+                        source_key: &key_a,
+                        source_path: &folder_a,
+                        label: &SharedString::from("Game A"),
+                        kind: MusicSourceKind::Theme(game_a.clone()),
+                        is_dir: true,
+                        probed_duration: None,
+                        tracks: tracks_a.clone(),
+                        saved: None,
+                        main_track: Some("02_main.mp3"),
+                    },
+                    cx,
+                )
+                .expect("main track picked");
+            assert_eq!(picked.0, folder_a.join("02_main.mp3"));
+            assert_eq!(picked.1, Duration::ZERO);
+
+            // 2. Scene block (launching game), trailer, and mute interruptions
+            // preserve last_active_source_key and SavedPos for the same game.
+            this.saved_positions.insert(
+                key_a.clone(),
+                queue::SavedPos {
+                    track: folder_a.join("03_finale.mp3"),
+                    offset: Duration::from_secs(19),
+                    duration: Some(Duration::from_secs(120)),
+                },
+            );
+            this.bgm = None;
+            this.bgm_pending_key = None;
+            this.trailer_playing = true;
+            this.reconcile(cx);
+            assert_eq!(this.last_active_source_key.as_deref(), Some(key_a.as_str()));
+            this.trailer_playing = false;
+            this.reconcile(cx);
+            assert!(
+                this.saved_positions.contains_key(&key_a),
+                "returning after trailer interruption must preserve SavedPos"
+            );
+
+            // 3. Leaving Game A falls back to lowest-priority PackAmbient and
+            // transitions last_active_source_key away from Game A.
+            this.set_game_page_audio(Surface::BigPicture, None, cx);
+            assert_eq!(
+                this.last_active_source_key.as_deref(),
+                Some("pack_ambient:community.ember")
+            );
+            assert!(this.saved_positions.contains_key(&key_a));
+
+            // 4. Returning to Game A from PackAmbient is a fresh arrival -> clears SavedPos again.
+            this.set_game_page_audio(
+                Surface::BigPicture,
+                Some((
+                    game_a.clone(),
+                    folder_a.clone(),
+                    SharedString::from("Game A"),
+                )),
+                cx,
+            );
+            assert_eq!(this.last_active_source_key.as_deref(), Some(key_a.as_str()));
+            assert!(
+                !this.saved_positions.contains_key(&key_a),
+                "returning to Game A from another screen must restart main track"
+            );
+
+            // 5. Switching to Game B and back to Game A also restarts Game A's main track.
+            this.saved_positions.insert(
+                key_a.clone(),
+                queue::SavedPos {
+                    track: folder_a.join("01_calm.mp3"),
+                    offset: Duration::from_secs(10),
+                    duration: None,
+                },
+            );
+            this.set_game_page_audio(
+                Surface::BigPicture,
+                Some((
+                    game_b.clone(),
+                    PathBuf::from("/ost/game_b.mp3"),
+                    SharedString::from("Game B"),
+                )),
+                cx,
+            );
+            this.set_game_page_audio(
+                Surface::BigPicture,
+                Some((
+                    game_a.clone(),
+                    folder_a.clone(),
+                    SharedString::from("Game A"),
+                )),
+                cx,
+            );
+            assert!(!this.saved_positions.contains_key(&key_a));
+        });
+    });
+}

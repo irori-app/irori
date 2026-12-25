@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "Themamuziek",
   "library.media.tracks_one": "{count} nummer",
   "library.media.tracks_other": "{count} nummers",
+  "library.media.main_track": "Hoofdnummer",
+  "library.media.main_track_none": "Geen (willekeurig)",
   "library.scrape.account_heading": "Account",
   "library.scrape.api_id": "API-ID",
   "library.scrape.api_password": "API-wachtwoord",

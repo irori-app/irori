@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "Temamusik",
   "library.media.tracks_one": "{count} spår",
   "library.media.tracks_other": "{count} spår",
+  "library.media.main_track": "Huvudspår",
+  "library.media.main_track_none": "Inget (blanda)",
   "library.scrape.account_heading": "Konto",
   "library.scrape.api_id": "API-ID",
   "library.scrape.api_password": "API-lösenord",

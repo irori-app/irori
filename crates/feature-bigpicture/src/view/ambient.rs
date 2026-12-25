@@ -517,6 +517,36 @@ impl BigPictureView {
             .is_some_and(|f| !self.backdrop_handles_frame(&f))
     }
 
+    pub(crate) fn open_game_media_picker(
+        &mut self,
+        id: GameId,
+        is_video: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let prefs = &models(cx).settings.read(cx).app.ambient_media;
+        let raw = if is_video {
+            prefs.last_video_dir.as_deref()
+        } else {
+            prefs.last_music_dir.as_deref()
+        };
+        let start = raw
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_default();
+        let (key, target) = if is_video {
+            (
+                "bigpicture.media.preview_video",
+                FilePickerTarget::PreviewVideo(id),
+            )
+        } else {
+            (
+                "bigpicture.media.theme_music",
+                FilePickerTarget::ThemeMusic(id),
+            )
+        };
+        self.open_file_picker(irori_ui::i18n::t(key), start, target, cx);
+    }
+
     pub(super) fn clear_media_picker_target(
         &mut self,
         target: &FilePickerTarget,
@@ -527,7 +557,8 @@ impl BigPictureView {
                 set_game_media_override(id.clone(), true, None, cx)
             }
             FilePickerTarget::ThemeMusic(id) => {
-                set_game_media_override(id.clone(), false, None, cx)
+                set_game_media_override(id.clone(), false, None, cx);
+                self.reload_page_theme_tracks(id, None, cx);
             }
             FilePickerTarget::CollectionMusic(cat) => set_category_music(cat.clone(), None, cx),
             FilePickerTarget::LibraryMusic => persist_ambient(cx, |p| p.global_music = None),
@@ -573,7 +604,8 @@ impl BigPictureView {
                     let s = d.to_string_lossy().into_owned();
                     persist_ambient(cx, move |p| p.last_music_dir = Some(s));
                 }
-                set_game_media_override(id, false, Some(val), cx);
+                set_game_media_override(id.clone(), false, Some(val.clone()), cx);
+                self.reload_page_theme_tracks(&id, Some(val), cx);
             }
             FilePickerTarget::CollectionMusic(cat) => {
                 if let Some(d) = dir {
@@ -654,7 +686,7 @@ fn set_game_media_override(id: GameId, is_video: bool, val: Option<String>, cx: 
     if is_video {
         o.preview_video = val;
     } else {
-        o.preview_audio = val;
+        o.set_preview_audio(val);
     }
     let b = irori_ui::backend(cx);
     irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, o).await }).detach();

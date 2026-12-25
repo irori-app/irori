@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "主题音乐",
   "library.media.tracks_one": "{count} 首曲目",
   "library.media.tracks_other": "{count} 首曲目",
+  "library.media.main_track": "主曲目",
+  "library.media.main_track_none": "无 (随机播放)",
   "library.scrape.account_heading": "账号",
   "library.scrape.api_id": "API 编号",
   "library.scrape.api_password": "API 密码",
