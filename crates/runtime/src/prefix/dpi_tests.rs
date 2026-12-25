@@ -305,8 +305,8 @@ async fn apply_wine_dpi_imports_reg_once_and_becomes_idempotent() {
     let fake_wine = dir.path().join("fake-wine.sh");
     let script = format!(
         "#!/bin/sh\n\
-         echo \"$@\" >> \"{}\"\n\
-         reg_name=\"$(basename \"$(echo \"$3\" | tr '\\\\' '/')\")\"\n\
+         printf '%s\\n' \"$*\" >> \"{}\"\n\
+         reg_name=\"$(basename \"$(printf '%s' \"$3\" | tr '\\\\' '/')\")\"\n\
          cp \"$WINEPREFIX/drive_c/windows/temp/$reg_name\" \"{}\"\n\
          cat > \"$WINEPREFIX/user.reg\" <<'EOF'\n\
          WINE REGISTRY Version 2\n\

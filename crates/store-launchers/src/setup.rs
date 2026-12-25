@@ -14,7 +14,7 @@ use irori_launchers_data::Launcher;
 
 mod prefix_validate;
 pub(crate) use prefix_validate::resolve_setup_prefix;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) use prefix_validate::validate_setup_prefix;
 
 use crate::{INSTALL_POLL, LaunchersStore, Setup};
