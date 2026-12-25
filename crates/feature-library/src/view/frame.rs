@@ -131,7 +131,38 @@ impl Default for Frame {
     }
 }
 
+type LibFilterInputs<'a> = (
+    &'a irori_services::LibrarySnapshot,
+    &'a Arc<irori_services::UserData>,
+    &'a Arc<irori_services::CategoryIndex>,
+    &'a Arc<HashSet<GameId>>,
+    &'a Arc<HashSet<GameId>>,
+);
+
 impl LibraryView {
+    fn filtered_games_and_groups(
+        &mut self,
+        filter: &filter::ViewFilter,
+        stores: &[Runner],
+        lib: LibFilterInputs<'_>,
+        cx: &App,
+    ) -> (Arc<[Arc<irori_core::GameInfo>]>, Arc<[filter::StatusGroup]>) {
+        let (snapshot, user, categories, updates, missing) = lib;
+        let b = backend(cx);
+        let achievements = b.cached_achievement_index();
+        let prefixes = irori_services_prefixes::PrefixServiceExt::cached_library_prefix_index(&b);
+        let extras = filter::PrefixFilterExtras {
+            updates,
+            missing,
+            achievements: &achievements,
+            prefixes: Some(&prefixes),
+        };
+        let games = self
+            .games
+            .get_in_with_prefixes(filter, stores, snapshot, user, categories, extras);
+        (games, self.games.groups())
+    }
+
     pub(super) fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let m = models(cx).clone();
         let (snapshot, user, updates, categories) = {
@@ -195,18 +226,12 @@ impl LibraryView {
             }
         }
 
-        let achievements = backend(cx).cached_achievement_index();
-        let games = self.games.get_in_with_achievements(
+        let (games, groups) = self.filtered_games_and_groups(
             &filter,
             &stores,
-            &snapshot,
-            &user,
-            &categories,
-            &updates,
-            &missing,
-            &achievements,
+            (&snapshot, &user, &categories, &updates, &missing),
+            cx,
         );
-        let groups = self.games.groups();
         if filter.group != self.grouping {
             if self.frame.key.is_some() {
                 self.scroll.scroll_to_item(0, ScrollStrategy::Top);

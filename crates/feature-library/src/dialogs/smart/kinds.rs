@@ -45,6 +45,7 @@ pub enum Kind {
     System,
     ExoCollection,
     RetroAchievementsSupported,
+    Prefix,
     Query,
     Playtime,
     TimesPlayed,
@@ -73,7 +74,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 35] = [
+    pub const ALL: [Kind; 36] = [
         Kind::Store,
         Kind::Installed,
         Kind::Update,
@@ -84,6 +85,7 @@ impl Kind {
         Kind::System,
         Kind::ExoCollection,
         Kind::RetroAchievementsSupported,
+        Kind::Prefix,
         Kind::Query,
         Kind::Playtime,
         Kind::TimesPlayed,
@@ -160,6 +162,7 @@ impl Kind {
             Rule::HasAchievements {} => Kind::HasAchievements,
             Rule::AchievementStatus { .. } => Kind::AchievementStatus,
             Rule::RetroAchievementsSupported {} => Kind::RetroAchievementsSupported,
+            Rule::Prefix { .. } => Kind::Prefix,
         }
     }
 
@@ -200,6 +203,7 @@ impl Kind {
             Kind::HasAchievements => "library.smart.rule.has_achievements",
             Kind::AchievementStatus => "library.smart.rule.achievement_status",
             Kind::RetroAchievementsSupported => "library.smart.rule.ra_supported",
+            Kind::Prefix => "library.smart.rule.prefix",
         })
     }
 
@@ -296,6 +300,9 @@ impl Kind {
                 statuses: BTreeSet::new(),
             },
             Kind::RetroAchievementsSupported => Rule::RetroAchievementsSupported {},
+            Kind::Prefix => Rule::Prefix {
+                prefix: String::new(),
+            },
         }
     }
 
@@ -472,6 +479,7 @@ pub fn texts_of(rule: &Rule) -> (String, String) {
         | Rule::Developer { names: list }
         | Rule::Publisher { names: list } => (list.join(", "), String::new()),
         Rule::Query { query } => (query.clone(), String::new()),
+        Rule::Prefix { prefix } => (prefix.clone(), String::new()),
         _ => (String::new(), String::new()),
     }
 }
@@ -541,6 +549,9 @@ pub fn with_texts(rule: &Rule, a: &str, b: &str) -> Rule {
         Rule::Genre { .. } => Rule::Genre { genres: list(a) },
         Rule::Query { .. } => Rule::Query {
             query: a.trim().to_owned(),
+        },
+        Rule::Prefix { .. } => Rule::Prefix {
+            prefix: a.trim().to_owned(),
         },
         other => other.clone(),
     }

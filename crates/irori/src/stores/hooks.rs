@@ -39,22 +39,19 @@ pub fn hooks() -> Hooks {
             })
         })),
         import_from_bottles: Some(Arc::new(|cx| {
-            let b = irori_ui::backend(cx);
-            irori_ui::run(cx, async move {
-                crate::lutris::import_bottles(&b, SIDELOAD.get().cloned()).await
-            })
+            let (b, s) = (irori_ui::backend(cx), SIDELOAD.get().cloned());
+            irori_ui::run(
+                cx,
+                async move { crate::lutris::import_bottles(&b, s).await },
+            )
         })),
         import_from_faugus: Some(Arc::new(|cx| {
-            let b = irori_ui::backend(cx);
-            irori_ui::run(cx, async move {
-                crate::lutris::import_faugus(&b, SIDELOAD.get().cloned()).await
-            })
+            let (b, s) = (irori_ui::backend(cx), SIDELOAD.get().cloned());
+            irori_ui::run(cx, async move { crate::lutris::import_faugus(&b, s).await })
         })),
         import_from_playnite: Some(Arc::new(|cx| {
-            let b = irori_ui::backend(cx);
-            irori_ui::run(cx, async move {
-                crate::playnite::import(&b, SIDELOAD.get().cloned()).await
-            })
+            let (b, s) = (irori_ui::backend(cx), SIDELOAD.get().cloned());
+            irori_ui::run(cx, async move { crate::playnite::import(&b, s).await })
         })),
         game_panel: Some(Arc::new(crate::routing::game_panel)),
         game_settings: Some(Arc::new(crate::routing::game_settings)),
@@ -198,17 +195,27 @@ fn tuning_hooks() -> Hooks {
 }
 
 fn manage_hooks() -> Hooks {
+    use irori_import_dialogs::open_add_game_in_prefix_dialog as add_in_pfx;
+    use irori_manage as mg;
     let hooks = Hooks {
         #[cfg(feature = "feature-wine")]
         wine_manager_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_wine::WineManagerView::new(w, cx)).into()
         })),
         #[cfg(feature = "feature-wine")]
-        set_wine_manager_tab: Some(Arc::new(|view, tab, window, cx| {
+        set_wine_manager_tab: Some(Arc::new(|view, tab, w, cx| {
             if let Ok(wine) = view.clone().downcast::<irori_wine::WineManagerView>() {
-                wine.update(cx, |v, cx| v.set_tab_by_id(tab, window, cx));
+                wine.update(cx, |v, cx| v.set_tab_by_id(tab, w, cx));
             }
         })),
+        #[cfg(feature = "feature-wine")]
+        prefix_detail_view: Some(Arc::new(|p, w, cx| {
+            cx.new(|cx| irori_wine::PrefixDetailView::new(p, w, cx))
+                .into()
+        })),
+        #[cfg(feature = "feature-wine")]
+        open_move_to_prefix: Some(Arc::new(irori_wine::open_move_to_prefix_modal)),
+        open_add_game_in_prefix: Some(Arc::new(add_in_pfx)),
         #[cfg(feature = "feature-emulators")]
         emulators_view: Some(Arc::new(|w, cx| {
             cx.new(|cx| irori_emulators::EmulatorsView::new(w, cx))
@@ -234,18 +241,17 @@ fn manage_hooks() -> Hooks {
         news_tab: Some(Arc::new(irori_discover::news_tab_handle)),
         #[cfg(feature = "feature-discover")]
         open_friends_dialog: Some(Arc::new(irori_discover::open_friends_dialog_kind)),
-        request_store_runner: Some(Arc::new(irori_manage::request_store_runner)),
-        request_store_launcher: Some(Arc::new(irori_manage::request_store_launcher)),
-        request_store_xbox_app: Some(Arc::new(irori_manage::request_store_xbox_app)),
-        request_stores_tab: Some(Arc::new(irori_manage::request_stores_tab)),
-        open_steam_library_dialog: Some(Arc::new(irori_manage::open_steam_library_dialog)),
-        open_login_dialog: Some(Arc::new(irori_manage::open_login_dialog)),
+        request_store_runner: Some(Arc::new(mg::request_store_runner)),
+        request_store_launcher: Some(Arc::new(mg::request_store_launcher)),
+        request_store_xbox_app: Some(Arc::new(mg::request_store_xbox_app)),
+        request_stores_tab: Some(Arc::new(mg::request_stores_tab)),
+        open_steam_library_dialog: Some(Arc::new(mg::open_steam_library_dialog)),
+        open_login_dialog: Some(Arc::new(mg::open_login_dialog)),
         backups: irori_backups_ui::hooks(),
         ..Hooks::default()
     };
     #[cfg(feature = "feature-mods")]
-    let hooks =
-        irori_feature_mods::with_hooks(hooks, Arc::new(irori_manage::open_mod_store_collection));
+    let hooks = irori_feature_mods::with_hooks(hooks, Arc::new(mg::open_mod_store_collection));
     hooks
 }
 

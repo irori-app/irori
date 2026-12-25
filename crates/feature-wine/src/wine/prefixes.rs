@@ -9,14 +9,14 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     SharedString, Size, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems, size,
 };
-use irori_services::prefixes::PrefixEntry;
+use irori_services_prefixes::{ManagedPrefixSummary, PrefixServiceExt as _};
 use irori_ui::Route;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hover_wash;
@@ -24,6 +24,8 @@ use irori_ui::theme::UiColors;
 
 use super::WineManagerView;
 use super::installed::shorten_home;
+use super::new_prefix_modal::open_new_prefix_modal;
+use super::prefix_menu::{PrefixRowMenuSpec, prefix_more_button};
 use super::ui::{
     PillTone, add_game_menu_items, circle_halo, danger_ghost_button, eid, empty_state_box,
     loading_row, muted_xs, no_match_row, pill, pill_btn, search_input, seg_button, seg_group,
@@ -50,7 +52,7 @@ pub(super) enum PrefixFilter {
 pub(super) enum PrefixState {
     Loading,
     Loaded {
-        list: Rc<Vec<PrefixEntry>>,
+        list: Rc<Vec<ManagedPrefixSummary>>,
         visible: Rc<Vec<usize>>,
         sizes: Rc<Vec<Size<Pixels>>>,
         row_height: Pixels,
@@ -59,7 +61,7 @@ pub(super) enum PrefixState {
 
 /// Indices into `list` matching `query` and `filter`.
 pub(super) fn filter_prefixes(
-    list: &[PrefixEntry],
+    list: &[ManagedPrefixSummary],
     query: &str,
     filter: PrefixFilter,
 ) -> Vec<usize> {
@@ -73,7 +75,7 @@ pub(super) fn filter_prefixes(
         })
         .filter(|(_, entry)| {
             needle.is_empty()
-                || entry.name().to_lowercase().contains(&needle)
+                || entry.name.to_lowercase().contains(&needle)
                 || entry
                     .path
                     .display()
@@ -84,6 +86,10 @@ pub(super) fn filter_prefixes(
                     .games
                     .iter()
                     .any(|(_, title)| title.to_lowercase().contains(&needle))
+                || entry
+                    .tools
+                    .iter()
+                    .any(|tool| tool.title.to_lowercase().contains(&needle))
                 || entry
                     .former
                     .iter()
@@ -96,7 +102,7 @@ pub(super) fn filter_prefixes(
 /// Optional text subtitle for a prefix with no currently installed games.
 /// Omits redundant subtitles already communicated by status pills (`Default`,
 /// `Launcher`, `Unused`).
-pub(super) fn former_subtitle(entry: &PrefixEntry) -> Option<SharedString> {
+pub(super) fn former_subtitle(entry: &ManagedPrefixSummary) -> Option<SharedString> {
     if entry.games.is_empty() && !entry.former.is_empty() {
         Some(t_args(
             "manage.wine.prefixes.former",
@@ -157,7 +163,7 @@ impl WineManagerView {
         }
         let backend = irori_ui::backend(cx);
         let task =
-            irori_ui::state::run_infallible(cx, async move { backend.wine_prefixes().await });
+            irori_ui::state::run_infallible(cx, async move { backend.list_all_prefixes().await });
         self.prefixes_task = Some(cx.spawn_in(window, async move |this, cx| {
             let list = task.await.unwrap_or_default();
             let _ = this.update_in(cx, |this, window, cx| {
@@ -214,7 +220,7 @@ impl WineManagerView {
     fn render_prefix_actions(
         &self,
         ix: usize,
-        entry: &PrefixEntry,
+        entry: &ManagedPrefixSummary,
         wide_actions: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -225,17 +231,17 @@ impl WineManagerView {
         let default_path = entry.path.clone();
         let is_default = entry.is_default;
         let snap_path = entry.path.clone();
-        let snap_name = entry.name();
+        let snap_name = entry.name.clone();
         let trash_path = entry.path.clone();
-        let trash_name = entry.name();
-        let more_btn = prefix_more_button(
+        let trash_name = entry.name.clone();
+        let more_btn = prefix_more_button(PrefixRowMenuSpec {
             ix,
-            entry.path.clone(),
-            entry.name(),
-            entry.is_default,
-            !entry.is_launcher && !promote_default,
-            !promote_snapshots,
-        );
+            path: entry.path.clone(),
+            name: entry.name.clone(),
+            is_default: entry.is_default,
+            include_default_item: !entry.is_launcher && !promote_default,
+            include_snapshots_item: !promote_snapshots,
+        });
 
         h_flex()
             .gap_1()
@@ -312,7 +318,7 @@ impl WineManagerView {
     fn render_prefix_row(
         &self,
         ix: usize,
-        entry: &PrefixEntry,
+        entry: &ManagedPrefixSummary,
         max_chips: usize,
         wide_actions: bool,
         cx: &mut Context<Self>,
@@ -385,6 +391,7 @@ impl WineManagerView {
         };
 
         let hover_full_path = full_path.clone();
+        let detail_path = entry.path.clone();
         h_flex()
             .id(eid("prefix-row", ix))
             .w_full()
@@ -392,6 +399,10 @@ impl WineManagerView {
             .gap_3()
             .px_4()
             .items_center()
+            .cursor_pointer()
+            .on_click(move |_, _, cx| {
+                irori_ui::navigate(Route::WinePrefix(detail_path.clone()), cx)
+            })
             .when(ix > 0, |r| r.border_t_1().border_color(c.hairline))
             .when(entry.is_default, |r| r.bg(c.primary.opacity(0.05)))
             .hover(move |s| s.bg(hover))
@@ -406,7 +417,13 @@ impl WineManagerView {
                             .gap_1p5()
                             .min_w_0()
                             .items_center()
-                            .child(title_sm(entry.name()).min_w_0())
+                            .child(title_sm(entry.name.clone()).min_w_0())
+                            .when_some(entry.wine_name.clone(), |r, wn| {
+                                r.child(pill(wn.into(), PillTone::Neutral, false, cx))
+                            })
+                            .when_some(entry.arch.clone(), |r, arch| {
+                                r.child(pill(arch.into(), PillTone::Neutral, false, cx))
+                            })
                             .when(entry.is_default, |r| {
                                 r.child(pill(
                                     t("manage.wine.prefixes.default"),
@@ -476,14 +493,30 @@ impl WineManagerView {
                     t("manage.wine.prefixes.empty.description"),
                 ))
                 .child(
-                    pill_btn("prefixes-empty-import", t("manage.wine.prefixes.import"))
-                        .outline()
-                        .icon(IconName::ArchiveRestore)
-                        .on_click(|_, window, cx| {
-                            irori_ui::prefix_backup::open_restore_prefix_picker(
-                                None, None, window, cx,
-                            );
-                        }),
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .when(!cfg!(windows), |row| {
+                            row.child(
+                                pill_btn(
+                                    "prefixes-empty-new",
+                                    t("manage.wine.prefixes.new.button"),
+                                )
+                                .primary()
+                                .icon(IconName::FolderPlus)
+                                .on_click(|_, window, cx| open_new_prefix_modal(window, cx)),
+                            )
+                        })
+                        .child(
+                            pill_btn("prefixes-empty-import", t("manage.wine.prefixes.import"))
+                                .outline()
+                                .icon(IconName::ArchiveRestore)
+                                .on_click(|_, window, cx| {
+                                    irori_ui::prefix_backup::open_restore_prefix_picker(
+                                        None, None, window, cx,
+                                    );
+                                }),
+                        ),
                 )
                 .into_any_element(),
             Some(PrefixState::Loaded {
@@ -560,6 +593,9 @@ impl WineManagerView {
                                     .gap_2()
                                     .items_center()
                                     .flex_shrink_0()
+                                    .when(!cfg!(windows), |row| {
+                                        row.child(self.render_new_prefix_btn())
+                                    })
                                     .child(
                                         pill_btn(
                                             "prefixes-import-btn",
@@ -625,90 +661,13 @@ impl WineManagerView {
             )
             .into_any_element()
     }
-}
 
-fn prefix_more_button(
-    ix: usize,
-    path: std::path::PathBuf,
-    name: String,
-    is_default: bool,
-    include_default_item: bool,
-    include_snapshots_item: bool,
-) -> impl IntoElement {
-    Button::new(eid("prefix-more", ix))
-        .ghost()
-        .small()
-        .rounded_full()
-        .icon(IconName::Ellipsis)
-        .tooltip(t("manage.wine.prefixes.actions"))
-        .accessibility_label(t("manage.wine.prefixes.actions"))
-        .dropdown_menu(move |mut menu, _, _| {
-            let bp = path.clone();
-            let bn = name.clone();
-            let rp = path.clone();
-            let sp = path.clone();
-            let sn = name.clone();
-            let mut has_top_group = false;
-            if include_default_item {
-                let dp = path.clone();
-                let (label, icon) = if is_default {
-                    (t("manage.wine.prefixes.clear_default"), IconName::X)
-                } else {
-                    (t("manage.wine.prefixes.set_default"), IconName::Star)
-                };
-                menu = menu.item(PopupMenuItem::new(label).icon(icon).on_click(
-                    move |_, window, cx| {
-                        let next = (!is_default).then(|| dp.to_string_lossy().into_owned());
-                        irori_ui::default_prefix_switch::request_default_prefix_switch(
-                            next, None, window, cx,
-                        );
-                    },
-                ));
-                has_top_group = true;
-            }
-            if include_snapshots_item {
-                menu = menu.item(
-                    PopupMenuItem::new(t("manage.wine.prefixes.snapshots"))
-                        .icon(IconName::Clock)
-                        .on_click(move |_, window, cx| {
-                            irori_ui::prefix_backup::open_prefix_snapshots_dialog(
-                                sp.clone(),
-                                Some(sn.clone()),
-                                window,
-                                cx,
-                            );
-                        }),
-                );
-                has_top_group = true;
-            }
-            if has_top_group {
-                menu = menu.separator();
-            }
-            menu.item(
-                PopupMenuItem::new(t("manage.wine.prefixes.backup"))
-                    .icon(IconName::FileArchive)
-                    .on_click(move |_, window, cx| {
-                        irori_ui::prefix_backup::open_backup_prefix_dialog(
-                            bp.clone(),
-                            Some(bn.clone()),
-                            window,
-                            cx,
-                        );
-                    }),
-            )
-            .item(
-                PopupMenuItem::new(t("manage.wine.prefixes.restore"))
-                    .icon(IconName::ArchiveRestore)
-                    .on_click(move |_, window, cx| {
-                        irori_ui::prefix_backup::open_restore_prefix_picker(
-                            Some(rp.clone()),
-                            None,
-                            window,
-                            cx,
-                        );
-                    }),
-            )
-        })
+    fn render_new_prefix_btn(&self) -> impl IntoElement {
+        pill_btn("prefixes-new-btn", t("manage.wine.prefixes.new.button"))
+            .primary()
+            .icon(IconName::FolderPlus)
+            .on_click(|_, window, cx| open_new_prefix_modal(window, cx))
+    }
 }
 
 #[cfg(test)]
@@ -717,16 +676,23 @@ mod tests {
     use irori_core::{GameId, Runner};
     use std::path::PathBuf;
 
-    fn entry(games: &[&str], former: &[&str]) -> PrefixEntry {
-        PrefixEntry {
+    fn entry(games: &[&str], former: &[&str]) -> ManagedPrefixSummary {
+        ManagedPrefixSummary {
+            id: None,
+            name: "x".into(),
             path: PathBuf::from("/p/x"),
+            is_managed: false,
+            is_default: false,
+            is_launcher: false,
+            wine_name: None,
+            arch: None,
             games: games
                 .iter()
                 .map(|g| (GameId::new(Runner::Gog, *g), g.to_string()))
                 .collect(),
+            tools: Vec::new(),
             former: former.iter().map(|s| s.to_string()).collect(),
-            is_default: false,
-            is_launcher: false,
+            settings_count: 0,
         }
     }
 
@@ -755,19 +721,33 @@ mod tests {
 
     #[test]
     fn filter_prefixes_matches_status_and_search() {
-        let used = PrefixEntry {
+        let used = ManagedPrefixSummary {
+            id: Some("hades".into()),
+            name: "Hades Box".into(),
             path: PathBuf::from("/prefixes/hades"),
+            is_managed: true,
+            is_default: false,
+            is_launcher: false,
+            wine_name: None,
+            arch: None,
             games: vec![(GameId::new(Runner::Gog, "h"), "Hades II".into())],
+            tools: Vec::new(),
             former: Vec::new(),
-            is_default: false,
-            is_launcher: false,
+            settings_count: 0,
         };
-        let unused = PrefixEntry {
+        let unused = ManagedPrefixSummary {
+            id: None,
+            name: "old".into(),
             path: PathBuf::from("/prefixes/old"),
-            games: Vec::new(),
-            former: vec!["Cyberpunk 2077".into()],
+            is_managed: false,
             is_default: false,
             is_launcher: false,
+            wine_name: None,
+            arch: None,
+            games: Vec::new(),
+            tools: Vec::new(),
+            former: vec!["Cyberpunk 2077".into()],
+            settings_count: 0,
         };
         let list = vec![used, unused];
         assert_eq!(filter_prefixes(&list, "", PrefixFilter::All), vec![0, 1]);

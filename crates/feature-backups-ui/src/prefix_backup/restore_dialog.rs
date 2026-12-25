@@ -45,6 +45,7 @@ pub(super) struct PrefixRestoreDialog {
     overwrite: bool,
     attach_matched: bool,
     apply_settings: bool,
+    recreate_links: std::collections::BTreeSet<String>,
     starting: bool,
 }
 
@@ -76,6 +77,7 @@ impl PrefixRestoreDialog {
             overwrite: false,
             attach_matched: true,
             apply_settings: true,
+            recreate_links: std::collections::BTreeSet::new(),
             starting: false,
         };
         this.load_plan(window, cx);
@@ -173,6 +175,7 @@ impl PrefixRestoreDialog {
             overwrite: self.overwrite,
             attach_games,
             apply_settings_games,
+            recreate_external_symlinks: self.recreate_links.iter().cloned().collect(),
         };
         self.starting = true;
         cx.notify();
@@ -408,7 +411,7 @@ impl PrefixRestoreDialog {
                 .overflow_hidden()
                 .child(toggle_row(
                     ToggleRowSpec {
-                        id: "prefix-restore-overwrite",
+                        id: "prefix-restore-overwrite".into(),
                         label: t("ui.prefix_backup.overwrite_label"),
                         detail: t("ui.prefix_backup.overwrite_help"),
                         checked: self.overwrite,
@@ -449,7 +452,7 @@ impl PrefixRestoreDialog {
                 .overflow_hidden()
                 .child(toggle_row(
                     ToggleRowSpec {
-                        id: "prefix-restore-attach",
+                        id: "prefix-restore-attach".into(),
                         label: t("ui.prefix_backup.attach_label"),
                         detail: attach_detail,
                         checked: self.attach_matched,
@@ -465,7 +468,7 @@ impl PrefixRestoreDialog {
                 .when(self.attach_matched && has_settings, |card| {
                     card.child(toggle_row(
                         ToggleRowSpec {
-                            id: "prefix-restore-settings",
+                            id: "prefix-restore-settings".into(),
                             label: t("ui.prefix_backup.apply_settings_label"),
                             detail: t("ui.prefix_backup.apply_settings_help"),
                             checked: self.apply_settings,
@@ -481,6 +484,8 @@ impl PrefixRestoreDialog {
                 })
         });
 
+        let links_card = self.render_external_symlinks_card(plan, cx);
+
         let can_confirm = !self.starting
             && !self.dest_dir.as_os_str().is_empty()
             && (!self.dest_exists || self.overwrite);
@@ -492,7 +497,8 @@ impl PrefixRestoreDialog {
             .child(summary_card)
             .child(dest_card)
             .children(overwrite_card)
-            .children(games_card);
+            .children(games_card)
+            .children(links_card);
 
         v_flex()
             .w_full()
@@ -527,6 +533,69 @@ impl PrefixRestoreDialog {
                     ),
             )
             .into_any_element()
+    }
+
+    fn render_external_symlinks_card(
+        &self,
+        plan: &PrefixRestorePlan,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if plan.external_symlinks.is_empty() {
+            return None;
+        }
+        let c = UiColors::of(cx);
+        let mut card = v_flex()
+            .w_full()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(c.hairline)
+            .overflow_hidden()
+            .child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(c.muted)
+                    .child(t("ui.prefix_backup.restore_links_header")),
+            );
+        for (ix, link) in plan.external_symlinks.iter().enumerate() {
+            let rel = link.rel_path.clone();
+            let checked = self.recreate_links.contains(&rel);
+            let target_str = link.effective_target.display().to_string();
+            let detail = if link.target_exists {
+                t_args(
+                    "ui.prefix_backup.restore_link_target",
+                    &[("target", &target_str)],
+                )
+            } else {
+                t_args(
+                    "ui.prefix_backup.restore_link_missing",
+                    &[("target", &target_str)],
+                )
+            };
+            let rel_toggle = rel.clone();
+            card = card.child(toggle_row(
+                ToggleRowSpec {
+                    id: format!("prefix-restore-link-{ix}").into(),
+                    label: rel.into(),
+                    detail,
+                    checked,
+                    disabled: self.starting,
+                    top_border: true,
+                },
+                cx.listener(move |this, on: &bool, _, cx| {
+                    if *on {
+                        this.recreate_links.insert(rel_toggle.clone());
+                    } else {
+                        this.recreate_links.remove(&rel_toggle);
+                    }
+                    cx.notify();
+                }),
+                cx,
+            ));
+        }
+        Some(card.into_any_element())
     }
 }
 

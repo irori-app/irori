@@ -80,8 +80,8 @@ use helpers::{
 pub use helpers::{SaveMode, save_mode};
 pub use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
 pub use openers::{
-    open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
-    open_sideload_dialog_for_path,
+    open_add_emulated_game_dialog, open_add_game_dialog, open_add_game_in_prefix_dialog,
+    open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
 };
 
 #[derive(Default)]
@@ -117,6 +117,8 @@ struct SideloadState {
     saving: bool,
     saved: bool,
     provisional: Option<String>,
+    preset_prefix: Option<PathBuf>,
+    is_prefix_tool: bool,
     prefix_state: prefix::PrefixCreateState,
     finding_prefix_exe: bool,
     prefix_found_exe: Option<SharedString>,
@@ -664,6 +666,7 @@ impl SideloadDialog {
             .flatten();
         let (preview_video, preview_audio) =
             (self.s.preview_video.clone(), self.s.preview_audio.clone());
+        let (is_prefix_tool, preset_prefix) = (self.s.is_prefix_tool, self.s.preset_prefix.clone());
         (self.s.saving, self.error) = (true, None);
         cx.notify();
 
@@ -674,7 +677,15 @@ impl SideloadDialog {
             let id = persist_app(store.as_ref(), mode, kind, app).await?;
             if !not_installed {
                 if let (Some(setup), Some(game)) = (&setup, store.game(&id.app_name)) {
-                    setup.apply(&b, &id, &game);
+                    prefix::apply_saved_wine_setup(
+                        &b,
+                        &id,
+                        &game,
+                        setup,
+                        platform,
+                        is_prefix_tool,
+                        preset_prefix.as_deref(),
+                    );
                 }
                 if !env_vars.is_empty() {
                     if let Ok(val) = serde_json::to_value(&env_vars) {
@@ -708,27 +719,12 @@ impl SideloadDialog {
             }
             let mut own = game_overrides(&b, &id).unwrap_or_default();
             let mut ov_changed = sync_saved_sideload_overrides(&mut own, modes);
-            let (sq, wide, logo) = pending_extra_art;
-            if let Some(u) = sq {
-                own.art_square = Some(u);
-                ov_changed = true;
-            }
-            if let Some(u) = wide {
-                own.art_wide = Some(u);
-                ov_changed = true;
-            }
-            if let Some(u) = logo {
-                own.art_logo = Some(u);
-                ov_changed = true;
-            }
-            if own.preview_video != preview_video {
-                own.preview_video = preview_video;
-                ov_changed = true;
-            }
-            if own.preview_audio != preview_audio {
-                own.preview_audio = preview_audio;
-                ov_changed = true;
-            }
+            ov_changed |= helpers::apply_saved_sideload_media(
+                &mut own,
+                pending_extra_art,
+                preview_video,
+                preview_audio,
+            );
             if ov_changed {
                 b.userdata.set_overrides(&id, own);
             }

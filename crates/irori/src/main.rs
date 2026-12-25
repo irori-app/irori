@@ -162,6 +162,8 @@ pub(crate) fn register_service_satellites(_backend: &Backend) {
     irori_services_discover::register(_backend);
     #[cfg(feature = "services-media-tuning")]
     irori_services_media_tuning::register(_backend);
+    #[cfg(feature = "services-prefixes")]
+    irori_services_prefixes::register(_backend);
 }
 
 pub(crate) fn save_clip(_backend: &Backend) {

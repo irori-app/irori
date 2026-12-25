@@ -87,7 +87,7 @@ impl SettingsForm {
                             "settings.wine.choose_build"
                         })),
                 );
-                if matches!(self.target, super::FormTarget::Defaults)
+                let picker = if matches!(self.target, super::FormTarget::Defaults)
                     && crate::view::SettingsSection::WineManager.supported_on_host()
                 {
                     h_flex()
@@ -105,6 +105,26 @@ impl SettingsForm {
                         .into_any_element()
                 } else {
                     select.into_any_element()
+                };
+                if let Some(conflict) = &self.shared_build_conflict {
+                    let msg = t_args(
+                        "settings.wine.shared_build_warning",
+                        &[
+                            ("prefix", &conflict.prefix_name),
+                            ("games", &conflict.other_games.join(", ")),
+                        ],
+                    );
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(picker)
+                        .child(gpui_kit::component::alert::Alert::warning(
+                            "shared-prefix-build-warning",
+                            msg,
+                        ))
+                        .into_any_element()
+                } else {
+                    picker
                 }
             }
             CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {

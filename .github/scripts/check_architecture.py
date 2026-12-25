@@ -77,6 +77,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-emulation",
     "crates/services-media-tuning",
     "crates/services-mods",
+    "crates/services-prefixes",
     "crates/steam-controller",
     "crates/store-extension",
     "crates/ui-bigpicture",
@@ -149,6 +150,7 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-emulation",
     "crates/services-media-tuning",
     "crates/services-mods",
+    "crates/services-prefixes",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
 LAYER_5_UI = frozenset({"crates/ui"})

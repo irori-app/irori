@@ -274,6 +274,22 @@ impl PrefixBackupDialog {
                             &[("games", &names.join(", "))],
                         )),
                 )
+            })
+            .when(!info.external_symlinks.is_empty(), |card| {
+                let count = info.external_symlinks.len();
+                let key = if count == 1 {
+                    "ui.prefix_backup.linked_folders_note_one"
+                } else {
+                    "ui.prefix_backup.linked_folders_note_other"
+                };
+                card.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(c.muted)
+                        .child(t_args(key, &[("count", &count.to_string())])),
+                )
             });
 
         let install_detail = if info.estimate.install_dirs_bytes > 0 {
@@ -302,7 +318,7 @@ impl PrefixBackupDialog {
             .overflow_hidden()
             .child(toggle_row(
                 ToggleRowSpec {
-                    id: "prefix-backup-skip-installs",
+                    id: "prefix-backup-skip-installs".into(),
                     label: t("ui.prefix_backup.skip_install_dirs"),
                     detail: install_detail,
                     checked: self.options.skip_install_dirs,
@@ -317,7 +333,7 @@ impl PrefixBackupDialog {
             ))
             .child(toggle_row(
                 ToggleRowSpec {
-                    id: "prefix-backup-skip-caches",
+                    id: "prefix-backup-skip-caches".into(),
                     label: t("ui.prefix_backup.skip_caches"),
                     detail: caches_detail,
                     checked: self.options.skip_caches,
@@ -488,7 +504,7 @@ impl Render for PrefixBackupDialog {
 }
 
 pub(super) struct ToggleRowSpec {
-    pub(super) id: &'static str,
+    pub(super) id: SharedString,
     pub(super) label: SharedString,
     pub(super) detail: SharedString,
     pub(super) checked: bool,

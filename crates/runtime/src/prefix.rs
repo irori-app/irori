@@ -728,6 +728,7 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
 pub mod archive;
 pub mod bundle;
 mod create;
+pub mod links;
 mod relocate;
 pub mod repair;
 pub mod wineserver;
@@ -743,9 +744,14 @@ pub use bundle::{
     is_zstd_archive, read_bundle_json, write_library_bundle,
 };
 pub use create::{
-    CreatedPrefix, PreparedPrefix, apply_umu_game_id, attach_umu_identity, create_game_prefix,
-    create_wine_prefix, ensure_prefix_games_dir, sanitized_game_folder_name, validate_prefix_path,
-    validate_resolved_prefix_path, wait_with_timeout, wine_context_for_target,
+    CreatedPrefix, PreparedPrefix, StandalonePrefixResult, apply_umu_game_id, attach_umu_identity,
+    create_game_prefix, create_standalone_prefix, create_wine_prefix, ensure_prefix_games_dir,
+    sanitized_game_folder_name, validate_prefix_path, validate_resolved_prefix_path,
+    wait_with_timeout, wine_context_for_target,
+};
+pub use links::{
+    ExternalSymlinkEntry, LinkedFolderInfo, normalize_rel_inside_prefix,
+    recreate_external_symlinks, resolve_restore_link_target, scan_external_symlinks,
 };
 pub use repair::{HostUserDirs, repair_restored_prefix};
 pub use wineserver::{is_prefix_active, prefix_wineserver_pids_in, stop_prefix_servers};

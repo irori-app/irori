@@ -11,6 +11,7 @@ publish.workspace = true
 irori-core.workspace = true
 irori-services.workspace = true
 irori-services-backups.workspace = true
+irori-services-prefixes.workspace = true
 irori-engines.workspace = true
 irori-ui.workspace = true
 irori-extras.workspace = true

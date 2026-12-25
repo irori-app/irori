@@ -70,6 +70,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/services-discover` | `irori-services-discover` | `#![forbid(unsafe_code)]` optional (`services-discover`, default-on) `DiscoverServiceExt` satellite: ITAD wishlist/deal alerts, Steam news, and upcoming release feeds |
 | `crates/services-emulation` | `irori-services-emulation` | `#![forbid(unsafe_code)]` `EmulationServiceExt` satellite: per-game emulation cheats, 60 FPS/widescreen patches, and HD texture packs |
 | `crates/services-media-tuning` | `irori-services-media-tuning` | `#![forbid(unsafe_code)]` optional (`services-media-tuning`, default-on) `MediaTuningServiceExt` satellite: OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, RTSS HUD/limiter, Sunshine/Apollo sync, and replay capture |
+| `crates/services-prefixes` | `irori-services-prefixes` | `#![forbid(unsafe_code)]` optional (`services-prefixes`, default-on) `PrefixServiceExt` satellite: managed Wine/Proton prefix registry (`prefixes.json`), 3-layer settings inheritance (`Global -> Prefix -> Game`), standalone create/clone/delete, prefix tools, linked folders, and library prefix indexing |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
 | `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (Windows `PlaySoundW` FFI), and domain components (re-exports `irori-ui-kit` and `irori-rich-text`) |
 | `crates/ui-bigpicture` | `irori-ui-bigpicture` | `#![forbid(unsafe_code)]` Layer 5b Big Picture shared UI foundation: themes (`theme/`), responsive layout (`layout/`), headless model (`model.rs`), navigation sounds (`nav_sound.rs`), OSK, glyphs, row helpers, tab rail, `hooks` (`BpHost`, `BpOverlayHandle`, `BpTuningHandle`, `BpStoreHandle`), and shared types (`types.rs`) |
@@ -198,6 +199,7 @@ flowchart TD
         SvcDiscover["irori-services-discover (crates/services-discover)"]
         SvcEmulation["irori-services-emulation (crates/services-emulation)"]
         SvcMediaTuning["irori-services-media-tuning (crates/services-media-tuning)"]
+        SvcPrefixes["irori-services-prefixes (crates/services-prefixes)"]
     end
 
     subgraph UiAndBinaries["5. Shared UI, feature crates, and binaries"]
@@ -299,6 +301,7 @@ flowchart TD
     Services --> SvcDiscover
     Services --> SvcEmulation
     Services --> SvcMediaTuning
+    Services --> SvcPrefixes
     UiKit --> Ui
     RichText --> Ui
     Ui --> UiBp
@@ -333,6 +336,8 @@ flowchart TD
     Services --> FeatBpStore
     SvcMediaTuning --> FeatBpOverlay
     SvcMediaTuning --> FeatBpTuning
+    Runtime --> FeatBpTuning
+    SvcPrefixes --> FeatBpTuning
     SvcMods --> FeatBpStore
     SvcMods --> FeatBp
     SvcBackups --> FeatBpStore
@@ -360,6 +365,11 @@ flowchart TD
     SvcMods --> FeatGame
     SvcMods --> FeatGfxTuning
     SvcMods --> FeatSettings
+    SvcPrefixes --> FeatGame
+    SvcPrefixes --> FeatImportDialogs
+    SvcPrefixes --> FeatLib
+    SvcPrefixes --> FeatSettings
+    SvcPrefixes --> FeatWine
     Ui -- "models + focus_zones + hooks" --> FeatLib
     Ui -- "models + focus_zones + hooks" --> FeatStats
     Ui -- "models + focus_zones + hooks" --> FeatGame

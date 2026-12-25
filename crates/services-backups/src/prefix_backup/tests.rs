@@ -183,6 +183,7 @@ fn backend_prefix_backup_inspect_and_restore_attaches_prefix_and_settings() {
             overwrite: false,
             attach_games: vec![game_id.clone()],
             apply_settings_games: vec![game_id.clone()],
+            recreate_external_symlinks: Vec::new(),
         }))
         .unwrap();
 
@@ -228,10 +229,130 @@ fn backend_prefix_backup_inspect_and_restore_attaches_prefix_and_settings() {
             overwrite: true,
             attach_games: Vec::new(),
             apply_settings_games: Vec::new(),
+            recreate_external_symlinks: Vec::new(),
         }))
         .unwrap_err();
     assert!(
         sentinel.is_file(),
         "protected directory must remain untouched (err: {err:#})"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn prefix_backup_records_external_symlinks_and_restore_recreates_only_on_opt_in() {
+    crate::tests::isolate_paths();
+    let tmp = tempfile::tempdir().unwrap();
+    let external_mods = tmp.path().join("ExternalMods");
+    std::fs::create_dir_all(&external_mods).unwrap();
+    std::fs::write(external_mods.join("pack.esp"), b"mod-data").unwrap();
+
+    let src_prefix = tmp.path().join("ModdedPrefix");
+    std::fs::create_dir_all(src_prefix.join("dosdevices")).unwrap();
+    std::fs::create_dir_all(src_prefix.join("drive_c")).unwrap();
+    std::fs::write(
+        src_prefix.join("system.reg"),
+        "WINE REGISTRY Version 2\n#arch=win64\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&external_mods, src_prefix.join("drive_c/Mods")).unwrap();
+
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let rt = b.runtime();
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+
+    let inspection = rt
+        .block_on(b.inspect_prefix_for_backup(&src_prefix))
+        .unwrap();
+    assert_eq!(inspection.external_symlinks.len(), 1);
+    assert_eq!(inspection.external_symlinks[0].rel_path, "drive_c/Mods");
+
+    let archive = tmp.path().join("modded.tar.zst");
+    let task_id = rt
+        .block_on(b.start_prefix_backup(PrefixBackupRequest {
+            prefix: src_prefix.clone(),
+            dest_archive: archive.clone(),
+            options: PrefixBackupOptions::default(),
+            stop_running: false,
+        }))
+        .unwrap();
+    rt.block_on(async {
+        for _ in 0..100 {
+            if b.local_tasks()
+                .finished
+                .iter()
+                .any(|t| t.id == task_id && t.state == LocalTaskState::Done)
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("backup task did not finish");
+    });
+
+    let plan = rt.block_on(b.inspect_prefix_archive(&archive)).unwrap();
+    assert_eq!(plan.external_symlinks.len(), 1);
+    assert!(plan.external_symlinks[0].target_exists);
+
+    // Default restore (empty recreate_external_symlinks) must NOT recreate the symlink.
+    let restored_default = tmp.path().join("RestoredDefault");
+    let r1 = rt
+        .block_on(b.start_prefix_restore(PrefixRestoreRequest {
+            archive: archive.clone(),
+            dest_dir: restored_default.clone(),
+            overwrite: false,
+            attach_games: Vec::new(),
+            apply_settings_games: Vec::new(),
+            recreate_external_symlinks: Vec::new(),
+        }))
+        .unwrap();
+    rt.block_on(async {
+        for _ in 0..100 {
+            if b.local_tasks()
+                .finished
+                .iter()
+                .any(|t| t.id == r1 && t.state == LocalTaskState::Done)
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("default restore task did not finish");
+    });
+    assert!(
+        std::fs::symlink_metadata(restored_default.join("drive_c/Mods")).is_err(),
+        "external symlink must not be recreated without explicit opt-in"
+    );
+
+    // Explicit opt-in recreates the symlink pointing to the existing target.
+    let restored_opt_in = tmp.path().join("RestoredOptIn");
+    let r2 = rt
+        .block_on(b.start_prefix_restore(PrefixRestoreRequest {
+            archive: archive.clone(),
+            dest_dir: restored_opt_in.clone(),
+            overwrite: false,
+            attach_games: Vec::new(),
+            apply_settings_games: Vec::new(),
+            recreate_external_symlinks: vec!["drive_c/Mods".into()],
+        }))
+        .unwrap();
+    rt.block_on(async {
+        for _ in 0..100 {
+            if b.local_tasks()
+                .finished
+                .iter()
+                .any(|t| t.id == r2 && t.state == LocalTaskState::Done)
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("opt-in restore task did not finish");
+    });
+    let link_meta = std::fs::symlink_metadata(restored_opt_in.join("drive_c/Mods")).unwrap();
+    assert!(link_meta.file_type().is_symlink());
+    assert_eq!(
+        std::fs::read_link(restored_opt_in.join("drive_c/Mods")).unwrap(),
+        external_mods
     );
 }

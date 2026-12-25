@@ -490,6 +490,7 @@
   "game.menu.mods": "Mod…",
   "game.menu.mods_store": "Mod",
   "game.menu.move": "インストールを移動…",
+  "game.menu.move_to_prefix": "プレフィックスへ移動...",
   "game.menu.no_collections": "コレクションはまだありません",
   "game.menu.open_install_folder": "インストールフォルダーを開く",
   "game.menu.open_page": "ゲームページを開く",

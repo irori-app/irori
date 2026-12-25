@@ -571,7 +571,9 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
                     cx.notify();
                 });
             }
-            Event::WineVersionsChanged | Event::EnginesChanged => settings = true,
+            Event::WineVersionsChanged | Event::PrefixesChanged | Event::EnginesChanged => {
+                settings = true;
+            }
             // The mods tab listens on the bus itself.
             Event::ModsChanged(_) | Event::ModToolFinished { .. } => {}
             // Services follow it; screens wait for what it unlocked.

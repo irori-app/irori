@@ -549,6 +549,15 @@ impl SideloadDialog {
         };
         let prefix_tools =
             (expanded && self.editing.is_none()).then(|| self.render_prefix_tools(no_builds, cx));
+        let tool_toggle = (expanded && self.editing.is_none()).then(|| {
+            Switch::new("sideload-prefix-tool")
+                .label(t("library.sideload.prefix_tool_toggle"))
+                .checked(self.s.is_prefix_tool)
+                .on_change(cx.listener(|t, v: &bool, _, cx| {
+                    t.s.is_prefix_tool = *v;
+                    cx.notify();
+                }))
+        });
         let body = expanded.then(|| {
             v_flex()
                 .id("sideload-compatibility-body")
@@ -560,6 +569,7 @@ impl SideloadDialog {
                 .border_t_1()
                 .border_color(c.hairline)
                 .child(wine)
+                .children(tool_toggle)
                 .children(prefix_tools)
                 .into_any_element()
         });

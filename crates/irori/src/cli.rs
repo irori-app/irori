@@ -179,6 +179,10 @@ impl Cli {
                 });
             }
             "wine" => self.route = Some(Route::WineManager),
+            "wine-prefix" if !decode(raw).contains("..") => {
+                self.route = irori_core::paths::parse_prefix_deep_link(&decode(url.path()))
+                    .map(Route::WinePrefix);
+            }
             "emulators" => self.route = Some(Route::Emulators),
             "lutris" => self.lutris = first_slug(),
             "addon" => {

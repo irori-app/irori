@@ -233,6 +233,12 @@ fn append_troubleshoot_wine_shortcuts(
             ops::open_prefix_folder,
         ));
     }
+    wine.push_owned(
+        uses_wine,
+        "game.menu.move_to_prefix",
+        IconName::FolderInput,
+        irori_ui::hooks::open_move_to_prefix,
+    );
     wine.push_ref(
         uses_wine,
         "game.menu.run_exe",

@@ -118,7 +118,9 @@ mod tests {
         }
         let mut used = BTreeSet::new();
         for (file, text) in &files {
-            let is_feature_mods = file.replace('\\', "/").contains("feature-mods/src/");
+            let norm = file.replace('\\', "/");
+            let is_feature_mods = norm.contains("feature-mods/src/");
+            let is_feature_wine = norm.contains("feature-wine/src/");
             // Per-game emulation settings panels hosted in `feature-emulators`
             // intentionally use `settings.*` keys verified by `feature-settings`.
             let is_emulators_settings_panel =
@@ -126,6 +128,7 @@ mod tests {
             for c in re.captures_iter(text) {
                 let key = c[1].to_string();
                 if (is_feature_mods && (key.starts_with("game.") || key.starts_with("ui.")))
+                    || (is_feature_wine && key.starts_with("ui."))
                     || (is_emulators_settings_panel && key.starts_with("settings."))
                 {
                     continue;

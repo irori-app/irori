@@ -76,7 +76,8 @@ use launch_sandbox::sandbox_wrapper;
 pub use launch_sandbox::{sandbox_wine_parts, umu_data_dir};
 pub use manager::{Release, ReleaseKind, available_releases};
 pub use prefix::{
-    CreatedPrefix, PrefixWaitOutcome, PreparedPrefix, WineContext, create_game_prefix,
+    CreatedPrefix, ExternalSymlinkEntry, LinkedFolderInfo, PrefixWaitOutcome, PreparedPrefix,
+    StandalonePrefixResult, WineContext, create_game_prefix, create_standalone_prefix,
     create_wine_prefix,
 };
 use prefix_ops::compat_mounts_for_args;
@@ -91,7 +92,10 @@ pub use prefix_ops::{
 };
 #[cfg(test)]
 use prefix_ops::{build_prefix_command_with_home, resolve_for_settings};
-pub use prefix_run::{open_uri_in_prefix_dir, run_in_prefix_dir, wine_context_for_prefix};
+pub use prefix_run::{
+    apply_profile_in_prefix_dir, open_uri_in_prefix_dir, run_in_prefix_dir,
+    run_installer_in_prefix_dir, run_winetricks_in_prefix_dir, wine_context_for_prefix,
+};
 pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;

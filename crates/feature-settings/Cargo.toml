@@ -14,6 +14,7 @@ irori-services-backups.workspace = true
 irori-services-emulation.workspace = true
 irori-services-media-tuning.workspace = true
 irori-services-mods.workspace = true
+irori-services-prefixes.workspace = true
 irori-ui.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true

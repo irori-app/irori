@@ -732,12 +732,12 @@ impl GamePage {
                     add(&mut rows, "Wine".into(), wine);
                 }
                 if shows(DetailRow::Prefix) {
+                    use irori_services_prefixes::PrefixServiceExt as _;
                     let prefix = irori_runtime::prefix_path(&b.settings.app(), &settings, game);
-                    add(
-                        &mut rows,
-                        t("game.common.prefix"),
-                        prefix.display().to_string().into(),
-                    );
+                    let display = b
+                        .prefix_display_name(&prefix)
+                        .unwrap_or_else(|| prefix.display().to_string());
+                    add(&mut rows, t("game.common.prefix"), display.into());
                 }
             }
         }

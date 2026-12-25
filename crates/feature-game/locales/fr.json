@@ -490,6 +490,7 @@
   "game.menu.mods": "Mods…",
   "game.menu.mods_store": "Mods",
   "game.menu.move": "Déplacer l’installation…",
+  "game.menu.move_to_prefix": "Déplacer vers un préfixe...",
   "game.menu.no_collections": "Aucune collection pour le moment",
   "game.menu.open_install_folder": "Ouvrir le dossier d’installation",
   "game.menu.open_page": "Ouvrir la page du jeu",

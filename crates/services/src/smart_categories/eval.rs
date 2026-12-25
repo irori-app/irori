@@ -93,6 +93,8 @@ pub struct Inputs {
     pub updates: Arc<HashSet<GameId>>,
     /// Per-game achievement progress index; a new `Arc` per change.
     pub achievements: Arc<AchievementIndex>,
+    /// Per-game Wine/Proton prefix identifiers (managed id and/or canonical path).
+    pub game_prefixes: Arc<HashMap<GameId, Vec<String>>>,
 }
 
 /// How many local calendar days before `today` the time `stamp` was:
@@ -124,6 +126,8 @@ pub struct IndexKey {
     pub updates: usize,
     /// The achievement index's identity.
     pub achievements: usize,
+    /// The prefix map's identity.
+    pub prefixes: usize,
 }
 
 impl IndexKey {
@@ -136,6 +140,7 @@ impl IndexKey {
             plays: inputs.plays.revision,
             updates: Arc::as_ptr(&inputs.updates) as *const () as usize,
             achievements: Arc::as_ptr(&inputs.achievements) as *const () as usize,
+            prefixes: Arc::as_ptr(&inputs.game_prefixes) as *const () as usize,
         }
     }
 }
@@ -421,6 +426,7 @@ enum Test<'a> {
     HasAchievements,
     AchievementStatus(&'a BTreeSet<AchievementStatus>),
     RetroAchievementsSupported,
+    Prefix(&'a str),
 }
 
 fn company_keys(names: &[String]) -> Vec<String> {
@@ -508,6 +514,7 @@ impl<'a> Test<'a> {
             Rule::HasAchievements {} => Test::HasAchievements,
             Rule::AchievementStatus { statuses } => Test::AchievementStatus(statuses),
             Rule::RetroAchievementsSupported {} => Test::RetroAchievementsSupported,
+            Rule::Prefix { prefix } => Test::Prefix(prefix.as_str()),
         }
     }
 
@@ -677,6 +684,10 @@ impl<'a> Test<'a> {
                         .as_deref()
                         .is_some_and(is_retroachievements_supported_system)
             }
+            Test::Prefix(wanted) => inp
+                .game_prefixes
+                .get(&game.id())
+                .is_some_and(|keys| keys.iter().any(|k| k == wanted)),
         })
     }
 }
@@ -753,8 +764,6 @@ impl<'a> Compiled<'a> {
         }
     }
 
-    /// Every copy of the entries in the category, and how many of those
-    /// entries aren't hidden.
     fn members<Tz: TimeZone>(
         &self,
         f: &Facts<'_, Tz>,

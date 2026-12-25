@@ -183,6 +183,13 @@ impl Backend {
                 "{} is shared by other games. Keep the prefix when uninstalling.",
                 prefix.display()
             );
+            anyhow::ensure!(
+                !self
+                    .extension::<crate::extensions::PrefixHooks>()
+                    .is_some_and(|h| (h.is_managed)(&prefix)),
+                "{} is a managed prefix. Keep the prefix when uninstalling.",
+                prefix.display()
+            );
             let sharing = self.games_sharing_prefix(id, &prefix);
             anyhow::ensure!(
                 sharing.is_empty(),

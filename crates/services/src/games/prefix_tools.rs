@@ -493,78 +493,15 @@ impl Backend {
             if !missing.is_empty() && !ctx.cancel.is_cancelled() {
                 self.before_prefix_tool_hook(&prefix, "protontricks").await;
             }
-            let missing_set: std::collections::HashSet<String> =
-                missing.iter().map(|v| v.to_ascii_lowercase()).collect();
-            let mut outcomes = Vec::with_capacity(wanted.len());
-            for verb in &wanted {
-                if !missing_set.contains(&verb.to_ascii_lowercase()) {
-                    outcomes.push(irori_runtime::VerbOutcome {
-                        verb: verb.clone(),
-                        installed: false,
-                        skipped: true,
-                        error: None,
-                    });
-                }
-            }
-            let total = missing.len();
-            let mut newly_installed = Vec::new();
-            for (idx, verb) in missing.iter().enumerate() {
-                if ctx.cancel.is_cancelled() {
-                    return Err(irori_runtime::download::Cancelled.into());
-                }
-                (ctx.step)(&format!("Installing {} ({}/{})...", verb, idx + 1, total));
-                match irori_runtime::protontricks::run(
-                    &steam_dir,
-                    &id.app_name,
-                    std::slice::from_ref(verb),
-                    &ctx,
-                )
-                .await
-                {
-                    Ok(res) if res.aborted => {
-                        return Err(irori_runtime::download::Cancelled.into());
-                    }
-                    Ok(res) if res.success() => {
-                        newly_installed.push(verb.clone());
-                        outcomes.push(irori_runtime::VerbOutcome {
-                            verb: verb.clone(),
-                            installed: true,
-                            skipped: false,
-                            error: None,
-                        });
-                    }
-                    Ok(res) => {
-                        outcomes.push(irori_runtime::VerbOutcome {
-                            verb: verb.clone(),
-                            installed: false,
-                            skipped: false,
-                            error: Some(res.error_summary()),
-                        });
-                    }
-                    Err(e) if irori_runtime::is_cancelled(&e) => return Err(e),
-                    Err(e) => {
-                        outcomes.push(irori_runtime::VerbOutcome {
-                            verb: verb.clone(),
-                            installed: false,
-                            skipped: false,
-                            error: Some(format!("{e:#}")),
-                        });
-                    }
-                }
-            }
-            let mut installed_after = irori_runtime::tools::read_winetricks_log(&prefix).await;
-            installed_after.extend(newly_installed);
-            let marker = irori_runtime::tools::build_marker(&profile.id, installed_after);
-            if let Err(e) =
-                irori_runtime::tools::write_prefix_profile_marker_async(&prefix, marker).await
-            {
-                tracing::warn!("could not save prefix profile marker: {e:#}");
-            }
-            return Ok(irori_runtime::PrefixProfileReport {
-                profile_id: profile.id,
-                profile_name: profile.name,
-                outcomes,
-            });
+            return irori_runtime::tools::apply_protontricks_profile(
+                &steam_dir,
+                &id.app_name,
+                &prefix,
+                profile_id,
+                &app.prefix_profiles,
+                &ctx,
+            )
+            .await;
         }
 
         let game = self.game(id).context("unknown game")?;

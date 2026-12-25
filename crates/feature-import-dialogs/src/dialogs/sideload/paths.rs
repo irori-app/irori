@@ -71,6 +71,7 @@ impl SideloadDialog {
     ) {
         if matches!(event, InputEvent::Change)
             && self.s.provisional.is_none()
+            && self.s.preset_prefix.is_none()
             && self.created_prefix.is_none()
             && !self.s.prefix_state.is_busy()
             && !self.installer.is_busy()
@@ -88,7 +89,17 @@ impl SideloadDialog {
         cx: &mut Context<Self>,
     ) {
         let start_dir = (!directories && std::ptr::eq(target(self), &self.executable))
-            .then(|| self.created_prefix.as_ref().map(|c| c.games_dir.clone()))
+            .then(|| {
+                self.created_prefix
+                    .as_ref()
+                    .map(|c| c.games_dir.clone())
+                    .or_else(|| {
+                        self.s.preset_prefix.as_ref().map(|p| {
+                            let drive_c = p.join("drive_c");
+                            if drive_c.is_dir() { drive_c } else { p.clone() }
+                        })
+                    })
+            })
             .flatten();
         let prompt = t("library.sideload.picker.select");
         if let Some(dir) = start_dir {
