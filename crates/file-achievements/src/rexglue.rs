@@ -279,17 +279,19 @@ fn resolve_metadata_icon(base_dir: &Path, rel: &str) -> String {
         return String::new();
     }
     let rel_path = Path::new(rel);
-    if rel_path.is_absolute()
-        || rel_path.components().any(|c| {
-            matches!(
-                c,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
+    if rel_path.is_absolute() {
         return String::new();
     }
-    let candidate = base_dir.join(rel_path);
+    let mut candidate = base_dir.to_path_buf();
+    for component in rel_path.components() {
+        match component {
+            Component::Normal(part) => candidate.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return String::new();
+            }
+        }
+    }
     if candidate.is_file() {
         format!("file://{}", candidate.display())
     } else {
