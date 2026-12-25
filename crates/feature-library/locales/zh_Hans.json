@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "登录免费 ScreenScraper 账号以下载视频、封面和游戏信息。",
   "library.scrape.options": "选项",
   "library.scrape.password": "密码",
-  "library.scrape.paused": "游玩时已暂停",
-  "library.scrape.progress": "正在下载媒体 ({done}/{total})",
   "library.scrape.quota": "今日剩余请求：{remaining} / {max}",
   "library.scrape.replace": "替换已下载项",
   "library.scrape.replace_tip": "不会替换您手动选择的文件。",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "下载媒体",
   "library.scrape.start_count": "下载媒体 ({count})",
   "library.scrape.started_one": "正在后台下载媒体。",
-  "library.scrape.stop": "停止",
   "library.scrape.title": "下载媒体",
   "library.scrape.tooltip": "通过 ScreenScraper 获取视频、封面和游戏信息。",
   "library.scrape.username": "用户名",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "需要 BIOS · 启动时设置",
   "library.folder.fetch_media": "查找游戏图片和信息",
   "library.emulated.pending": "待设置",
-  "library.emulated.welcome": "经典游戏齐聚一处"
+  "library.emulated.welcome": "经典游戏齐聚一处",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

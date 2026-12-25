@@ -44,6 +44,7 @@ pub enum ArtSource {
     Lutris,
     Vndb,
     Web,
+    ScreenScraper,
 }
 
 /// Which parent dialog hosts a `MetadataFetcher`.

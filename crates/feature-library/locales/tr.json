@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Video, görsel ve oyun bilgilerini indirmek için ücretsiz ScreenScraper hesabıyla giriş yapın.",
   "library.scrape.options": "Seçenekler",
   "library.scrape.password": "Şifre",
-  "library.scrape.paused": "Oynarken duraklatıldı",
-  "library.scrape.progress": "Medya indiriliyor ({done}/{total})",
   "library.scrape.quota": "Bugün {max} istekten {remaining} kaldı",
   "library.scrape.replace": "İndirilenleri değiştir",
   "library.scrape.replace_tip": "Elle seçtiğiniz dosyalar asla değiştirilmez.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Medya indir",
   "library.scrape.start_count": "Medya indir ({count})",
   "library.scrape.started_one": "Medya arka planda indiriliyor.",
-  "library.scrape.stop": "Durdur",
   "library.scrape.title": "Medya indir",
   "library.scrape.tooltip": "ScreenScraper üzerinden videolar, görseller ve oyun bilgileri.",
   "library.scrape.username": "Kullanıcı adı",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS gerekli · Başlatırken ayarla",
   "library.folder.fetch_media": "Görselleri ve oyun bilgilerini ara",
   "library.emulated.pending": "Kurulum gerekli",
-  "library.emulated.welcome": "Klasiklerin bir arada"
+  "library.emulated.welcome": "Klasiklerin bir arada",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

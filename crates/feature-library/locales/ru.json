@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Войдите в бесплатный аккаунт ScreenScraper, чтобы загружать видео, обложки и информацию об играх.",
   "library.scrape.options": "Параметры",
   "library.scrape.password": "Пароль",
-  "library.scrape.paused": "Приостановлено во время игры",
-  "library.scrape.progress": "Загрузка медиа ({done}/{total})",
   "library.scrape.quota": "Сегодня осталось {remaining} из {max} запросов",
   "library.scrape.replace": "Заменить скачанные",
   "library.scrape.replace_tip": "Файлы, выбранные вручную, никогда не заменяются.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Загрузить медиа",
   "library.scrape.start_count": "Загрузить медиа ({count})",
   "library.scrape.started_one": "Загрузка медиа в фоновом режиме.",
-  "library.scrape.stop": "Остановить",
   "library.scrape.title": "Скачать медиа",
   "library.scrape.tooltip": "Видео, обложки и информация об играх через ScreenScraper.",
   "library.scrape.username": "Имя пользователя",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "Нужна BIOS · Настройте при запуске",
   "library.folder.fetch_media": "Найти изображения и сведения об играх",
   "library.emulated.pending": "Требуется настройка",
-  "library.emulated.welcome": "Любимые игры в одном месте"
+  "library.emulated.welcome": "Любимые игры в одном месте",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

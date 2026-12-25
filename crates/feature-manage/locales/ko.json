@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요.",
   "manage.setup.media.paused": "플레이 중 일시 중지됨",
   "manage.setup.media.progress": "미디어 다운로드 중 ({done}/{total})",
-  "manage.setup.media.stop": "중지"
+  "manage.setup.media.stop": "중지",
+  "manage.media.counts": "{updated} 개 업데이트 · {same} 개 변경 없음 · {failed} 개 실패",
+  "manage.media.stopped": "업데이트 중지됨"
 }

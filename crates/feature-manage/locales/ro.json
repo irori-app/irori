@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu.",
   "manage.setup.media.paused": "În pauză în timpul jocului",
   "manage.setup.media.progress": "Se descarcă media ({done}/{total})",
-  "manage.setup.media.stop": "Oprește"
+  "manage.setup.media.stop": "Oprește",
+  "manage.media.counts": "{updated} actualizate · {same} neschimbate · {failed} erori",
+  "manage.media.stopped": "Actualizare oprită"
 }

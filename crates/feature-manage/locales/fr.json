@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "La réponse de Microsoft est illisible. Réessayez plus tard.",
   "manage.setup.media.paused": "En pause pendant le jeu",
   "manage.setup.media.progress": "Téléchargement des médias ({done}/{total})",
-  "manage.setup.media.stop": "Arrêter"
+  "manage.setup.media.stop": "Arrêter",
+  "manage.media.counts": "{updated} mis à jour · {same} inchangés · {failed} échecs",
+  "manage.media.stopped": "Mise à jour interrompue"
 }

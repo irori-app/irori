@@ -3633,5 +3633,6 @@
   "settings.media.dismiss": "Niet nu",
   "settings.media.configure": "Configureren",
   "settings.media.move_up": "Omhoog verplaatsen",
-  "settings.media.move_down": "Omlaag verplaatsen"
+  "settings.media.move_down": "Omlaag verplaatsen",
+  "settings.media.default_videos": "Include videos by default"
 }

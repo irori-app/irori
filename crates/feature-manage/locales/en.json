@@ -2205,5 +2205,7 @@
   "manage.steam_collections.select_collections": "Select all collections",
   "manage.setup.media.paused": "Paused while playing",
   "manage.setup.media.progress": "Downloading media ({done}/{total})",
-  "manage.setup.media.stop": "Stop"
+  "manage.setup.media.stop": "Stop",
+  "manage.media.counts": "{updated} updated · {same} unchanged · {failed} failed",
+  "manage.media.stopped": "Update stopped"
 }

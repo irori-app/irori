@@ -1,5 +1,6 @@
 //! Per-game context menus, collection/copy/manage submenus, and the "…" action button.
 
+use irori_services::screenscraper::RomMedia as _;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -75,6 +76,28 @@ fn populate_manage_submenu(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     let gid = input.game.id();
+    if !input.state.viewer_mode {
+        let game = gid.clone();
+        if game.runner == irori_core::Runner::Emulation
+            && irori_ui::backend(cx).settings.app().screenscraper.enabled
+        {
+            let review = gid.clone();
+            sub = sub.item(
+                PopupMenuItem::new(format!(
+                    "ScreenScraper · {}",
+                    t("manage.rom_sources.review")
+                ))
+                .on_click(move |_, w, cx| {
+                    irori_ui::backend(cx).reset_media_match(review.clone());
+                    crate::open_scrape_dialog(vec![], None, w, cx);
+                }),
+            );
+        }
+        sub = sub.item(
+            PopupMenuItem::new(t("library.scrape.button"))
+                .on_click(move |_, w, cx| crate::download_media_for_game(game.clone(), w, cx)),
+        );
+    }
     let can_prepare = super::menu_header::can_prepare_prefix(&input.game, &input.state);
     let has_files_group = !input.files.is_empty() || can_prepare;
     if has_files_group {
@@ -435,40 +458,8 @@ pub(super) fn game_menu(
     menu
 }
 
-/// The game's copies on other stores: a submenu to open, prefer or
-/// separate them, or, for a game of one copy, combining it with others
-/// (picked in selection mode, then combined from the bar).
-fn copies_menu(
-    menu: PopupMenu,
-    view: &WeakEntity<LibraryView>,
-    game: &Arc<GameInfo>,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let id = game.id();
-    if irori_ui::copies::of(&id, cx).len() > 1 {
-        return menu.submenu_with_icon(
-            Some(Icon::new(IconName::Layers)),
-            t("ui.copies.title"),
-            window,
-            cx,
-            move |sub, _, cx| irori_ui::copies::menu_items(sub, &id, cx),
-        );
-    }
-    let (view, title) = (view.clone(), game.title.clone());
-    menu.item(
-        PopupMenuItem::new(t("library.menu.combine"))
-            .icon(Icon::new(IconName::Combine))
-            .on_click(move |_, window, cx| {
-                let _ = view.update(cx, |this, cx| this.start_combining(&id, cx));
-                window.push_notification(
-                    Notification::info(t_args("library.combine.hint", &[("title", &title)])),
-                    cx,
-                );
-            }),
-    )
-}
-
+mod copies;
+use copies::copies_menu;
 /// Toggle `game` in or out of hybrid collection `smart_id` with atomic Undo.
 fn toggle_collection_item(
     smart_id: String,

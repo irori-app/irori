@@ -3633,5 +3633,6 @@
   "settings.media.dismiss": "나중에",
   "settings.media.configure": "구성",
   "settings.media.move_up": "위로 이동",
-  "settings.media.move_down": "아래로 이동"
+  "settings.media.move_down": "아래로 이동",
+  "settings.media.default_videos": "Include videos by default"
 }

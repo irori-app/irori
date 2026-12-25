@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Het antwoord van Microsoft kon niet worden gelezen. Probeer het later opnieuw.",
   "manage.setup.media.paused": "Gepauzeerd tijdens spelen",
   "manage.setup.media.progress": "Media downloaden ({done}/{total})",
-  "manage.setup.media.stop": "Stoppen"
+  "manage.setup.media.stop": "Stoppen",
+  "manage.media.counts": "{updated} bijgewerkt · {same} ongewijzigd · {failed} mislukt",
+  "manage.media.stopped": "Update gestopt"
 }

@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Odpověď Microsoftu nelze přečíst. Zkuste to později.",
   "manage.setup.media.paused": "Pozastaveno při hraní",
   "manage.setup.media.progress": "Stahování médií ({done}/{total})",
-  "manage.setup.media.stop": "Zastavit"
+  "manage.setup.media.stop": "Zastavit",
+  "manage.media.counts": "{updated} aktualizováno · {same} beze změny · {failed} chyb",
+  "manage.media.stopped": "Aktualizace zastavena"
 }

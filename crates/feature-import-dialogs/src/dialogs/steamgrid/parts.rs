@@ -91,7 +91,7 @@ pub(super) fn source_icon(source: ArtSource, color: gpui_kit::Hsla) -> AnyElemen
         ArtSource::SteamGridDb => IconName::LayoutGrid,
         ArtSource::Igdb => IconName::DatabaseBackup,
         ArtSource::Vndb => IconName::BookOpen,
-        ArtSource::Web => IconName::Globe,
+        ArtSource::ScreenScraper | ArtSource::Web => IconName::Globe,
     };
     Icon::new(icon)
         .xsmall()

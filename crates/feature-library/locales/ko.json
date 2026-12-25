@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "무료 ScreenScraper 계정으로 로그인해 동영상, 아트워크 및 게임 정보를 다운로드하세요.",
   "library.scrape.options": "옵션",
   "library.scrape.password": "비밀번호",
-  "library.scrape.paused": "플레이 중 일시 중지됨",
-  "library.scrape.progress": "미디어 다운로드 중 ({done}/{total})",
   "library.scrape.quota": "오늘 남은 요청: {remaining} / {max}",
   "library.scrape.replace": "다운로드된 항목 바꾸기",
   "library.scrape.replace_tip": "직접 선택한 파일은 절대 덮어쓰지 않습니다.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "미디어 다운로드",
   "library.scrape.start_count": "미디어 다운로드 ({count})",
   "library.scrape.started_one": "백그라운드에서 미디어를 다운로드하고 있습니다.",
-  "library.scrape.stop": "중지",
   "library.scrape.title": "미디어 다운로드",
   "library.scrape.tooltip": "ScreenScraper를 통한 동영상, 아트워크 및 게임 정보.",
   "library.scrape.username": "사용자 이름",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS 필요 · 실행 시 설정",
   "library.folder.fetch_media": "이미지와 게임 정보 찾기",
   "library.emulated.pending": "설정 필요",
-  "library.emulated.welcome": "추억의 게임을 한곳에"
+  "library.emulated.welcome": "추억의 게임을 한곳에",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

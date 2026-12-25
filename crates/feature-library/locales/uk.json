@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Увійдіть у безкоштовний акаунт ScreenScraper, щоб завантажувати відео, ілюстрації та інформацію про ігри.",
   "library.scrape.options": "Параметри",
   "library.scrape.password": "Пароль",
-  "library.scrape.paused": "Призупинено під час гри",
-  "library.scrape.progress": "Завантаження медіа ({done}/{total})",
   "library.scrape.quota": "Сьогодні залишилося {remaining} із {max} запитів",
   "library.scrape.replace": "Замінити завантажені",
   "library.scrape.replace_tip": "Файли, вибрані вручну, ніколи не замінюються.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Завантажити медіа",
   "library.scrape.start_count": "Завантажити медіа ({count})",
   "library.scrape.started_one": "Завантаження медіа у фоновому режимі.",
-  "library.scrape.stop": "Зупинити",
   "library.scrape.title": "Завантажити медіа",
   "library.scrape.tooltip": "Відео, ілюстрації та інформація про ігри через ScreenScraper.",
   "library.scrape.username": "Ім'я користувача",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "Потрібен BIOS · Налаштуйте під час запуску",
   "library.folder.fetch_media": "Знайти зображення й дані ігор",
   "library.emulated.pending": "Потребують налаштування",
-  "library.emulated.welcome": "Улюблені ігри в одному місці"
+  "library.emulated.welcome": "Улюблені ігри в одному місці",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Přihlaste se bezplatným účtem ScreenScraper ke stažení videí, grafiky a informací o hrách.",
   "library.scrape.options": "Možnosti",
   "library.scrape.password": "Heslo",
-  "library.scrape.paused": "Pozastaveno během hraní",
-  "library.scrape.progress": "Stahování médií ({done}/{total})",
   "library.scrape.quota": "Dnes zbývá {remaining} z {max} požadavků",
   "library.scrape.replace": "Nahradit stažené",
   "library.scrape.replace_tip": "Ručně vybrané soubory se nikdy nenahrazují.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Stáhnout média",
   "library.scrape.start_count": "Stáhnout média ({count})",
   "library.scrape.started_one": "Média se stahují na pozadí.",
-  "library.scrape.stop": "Zastavit",
   "library.scrape.title": "Stáhnout média",
   "library.scrape.tooltip": "Videa, grafika a informace o hrách přes ScreenScraper.",
   "library.scrape.username": "Uživatelské jméno",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS je nutný · Nastavte při spuštění",
   "library.folder.fetch_media": "Vyhledat obaly a informace",
   "library.emulated.pending": "Vyžaduje nastavení",
-  "library.emulated.welcome": "Vaše klasiky pohromadě"
+  "library.emulated.welcome": "Vaše klasiky pohromadě",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

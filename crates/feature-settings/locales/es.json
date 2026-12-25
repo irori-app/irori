@@ -3633,5 +3633,6 @@
   "settings.media.dismiss": "Ahora no",
   "settings.media.configure": "Configurar",
   "settings.media.move_up": "Subir",
-  "settings.media.move_down": "Bajar"
+  "settings.media.move_down": "Bajar",
+  "settings.media.default_videos": "Include videos by default"
 }

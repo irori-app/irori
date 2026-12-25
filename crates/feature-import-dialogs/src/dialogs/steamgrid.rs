@@ -127,6 +127,7 @@ struct Sources {
     rom: Option<String>,
     launchbox_pc: bool,
     web_first: bool,
+    screenscraper: bool,
 }
 
 fn steam_supported(kind: ArtKind) -> bool {
@@ -148,6 +149,8 @@ impl ArtPicker {
             Sources {
                 key: backend(cx).cached_steamgrid_api_key(),
                 web_first: true,
+                screenscraper: backend(cx).settings.app().screenscraper.enabled
+                    && matches!(kind, ArtKind::Cover | ArtKind::Logo | ArtKind::Background),
                 ..Default::default()
             },
             window,
@@ -197,6 +200,7 @@ impl ArtPicker {
                 key,
                 steam_on: steam_supported(kind),
                 linked_steam_app,
+                screenscraper: app.screenscraper.enabled && lb_kind,
                 gamedb_on: gamedb_on && rom.is_none() && cover_or_bg,
                 igdb_on,
                 lutris_on: lutris_on && cover_or_bg,
@@ -256,6 +260,8 @@ impl ArtPicker {
     ) -> Self {
         let source = if sources.web_first {
             ArtSource::Web
+        } else if sources.rom.is_some() && sources.screenscraper {
+            ArtSource::All
         } else if sources.rom.is_some() {
             ArtSource::LaunchBox
         } else {
@@ -396,6 +402,7 @@ impl ArtPicker {
     fn searchable(&self) -> Vec<ArtSource> {
         let s = &self.sources;
         [
+            (s.screenscraper && s.rom.is_some(), ArtSource::ScreenScraper),
             (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),
             (s.gamedb_on, ArtSource::GameDb),
@@ -412,6 +419,7 @@ impl ArtPicker {
         let s = &self.sources;
         [
             (s.web_first, ArtSource::Web),
+            (s.screenscraper, ArtSource::ScreenScraper),
             (self.searchable().len() >= 2, ArtSource::All),
             (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),

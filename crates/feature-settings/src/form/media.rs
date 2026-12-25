@@ -103,7 +103,8 @@ impl SettingsForm {
             "SteamGridDB" if !backend(cx).steamgrid_key_saved_cached() => Some("steamGridDbApiKey"),
             "ScreenScraper"
                 if !backend(cx).settings.app().screenscraper.enabled
-                    || !self.scraper_connected(cx) =>
+                    || !self.scraper_connected(cx)
+                    || backend(cx).screenscraper_progress().needs_login =>
             {
                 Some("panel.screenscraper")
             }
@@ -129,7 +130,9 @@ impl SettingsForm {
             Area::Roms => {
                 let progress = backend(cx).screenscraper_progress();
                 let linked = self.scraper_connected(cx);
-                let title = if progress.active && !backend(cx).is_online() {
+                let title = if progress.needs_login {
+                    connect.clone()
+                } else if progress.active && !backend(cx).is_online() {
                     t("settings.media.wait_online")
                 } else if progress.quota_reached {
                     t_args(
@@ -294,7 +297,9 @@ impl SettingsForm {
         let selected = self.media_open == Some(item);
         let (status, download) = self.media_status(item, cx);
         let linked = match item {
-            Area::Roms => self.scraper_connected(cx),
+            Area::Roms => {
+                self.scraper_connected(cx) && !backend(cx).screenscraper_progress().needs_login
+            }
             Area::Grid => backend(cx).steamgrid_key_saved_cached(),
             Area::Igdb => self.igdb_connected(cx),
             Area::Local => self
@@ -459,6 +464,7 @@ impl SettingsForm {
         }
         if item.is_none() {
             let c = UiColors::of(cx);
+            let reviews = backend(cx).media_review().0;
             let lib = models(cx).library.read(cx);
             let (total, covers, backgrounds) = lib
                 .snapshot
@@ -537,6 +543,21 @@ impl SettingsForm {
                                         true,
                                     );
                                 }
+                            }),
+                        )
+                    })
+                    .when(reviews > 0, |row| {
+                        row.child(
+                            CapsuleBtn::outline(
+                                "media-review",
+                                format!(
+                                    "ScreenScraper · {} ({reviews})",
+                                    t("manage.rom_sources.review")
+                                )
+                                .into(),
+                            )
+                            .on_press(|_, w, cx| {
+                                irori_ui::hooks::open_scrape_dialog(vec![], w, cx)
                             }),
                         )
                     }),

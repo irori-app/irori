@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Microsoft の応答を読み取れませんでした。後でもう一度お試しください。",
   "manage.setup.media.paused": "プレイ中は一時停止",
   "manage.setup.media.progress": "メディアをダウンロード中 ({done}/{total})",
-  "manage.setup.media.stop": "停止"
+  "manage.setup.media.stop": "停止",
+  "manage.media.counts": "{updated} 件更新 · {same} 件変更なし · {failed} 件失敗",
+  "manage.media.stopped": "更新を停止しました"
 }

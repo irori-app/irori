@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Sign in with a free ScreenScraper account to download videos, artwork and game info.",
   "library.scrape.options": "Options",
   "library.scrape.password": "Password",
-  "library.scrape.paused": "Paused while playing",
-  "library.scrape.progress": "Downloading media ({done}/{total})",
   "library.scrape.quota": "{remaining} of {max} requests remaining today",
   "library.scrape.replace": "Replace downloaded",
   "library.scrape.replace_tip": "Files you chose manually are never replaced.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Download media",
   "library.scrape.start_count": "Download media ({count})",
   "library.scrape.started_one": "Downloading media in the background.",
-  "library.scrape.stop": "Stop",
   "library.scrape.title": "Download media",
   "library.scrape.tooltip": "Videos, artwork and game info via ScreenScraper.",
   "library.scrape.username": "Username",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS required · Set up when you play",
   "library.folder.fetch_media": "Find artwork and game details",
   "library.emulated.pending": "Needs setup",
-  "library.emulated.welcome": "Your classics in one place"
+  "library.emulated.welcome": "Your classics in one place",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

@@ -3633,5 +3633,6 @@
   "settings.media.dismiss": "Şimdi değil",
   "settings.media.configure": "Yapılandır",
   "settings.media.move_up": "Yukarı taşı",
-  "settings.media.move_down": "Aşağı taşı"
+  "settings.media.move_down": "Aşağı taşı",
+  "settings.media.default_videos": "Include videos by default"
 }

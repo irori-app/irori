@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Inicia sesión con una cuenta gratuita de ScreenScraper para descargar vídeos, artes e información de juegos.",
   "library.scrape.options": "Opciones",
   "library.scrape.password": "Contraseña",
-  "library.scrape.paused": "En pausa durante el juego",
-  "library.scrape.progress": "Descargando multimedia ({done}/{total})",
   "library.scrape.quota": "{remaining} de {max} solicitudes restantes hoy",
   "library.scrape.replace": "Reemplazar descargados",
   "library.scrape.replace_tip": "Los archivos que elegiste manualmente nunca se reemplazan.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Descargar medios",
   "library.scrape.start_count": "Descargar medios ({count})",
   "library.scrape.started_one": "Descargando multimedia en segundo plano.",
-  "library.scrape.stop": "Detener",
   "library.scrape.title": "Descargar multimedia",
   "library.scrape.tooltip": "Vídeos, artes e información de juegos vía ScreenScraper.",
   "library.scrape.username": "Usuario",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS necesaria · Configúrala al jugar",
   "library.folder.fetch_media": "Buscar imágenes e información",
   "library.emulated.pending": "Por configurar",
-  "library.emulated.welcome": "Tus clásicos en un solo lugar"
+  "library.emulated.welcome": "Tus clásicos en un solo lugar",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

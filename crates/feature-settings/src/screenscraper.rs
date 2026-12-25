@@ -1,4 +1,4 @@
-//! ScreenScraper settings panel (Advanced -> Media) and the `Downloaded media`
+//! ScreenScraper settings panel (Media & metadata) and the `Downloaded media`
 //! cleanup card shared with `StoragePanel`.
 
 use gpui_kit::assets::IconName;
@@ -20,7 +20,7 @@ use irori_core::util::format_bytes;
 use irori_core::{GameId, Runner};
 use irori_extras::screenscraper::{DEV_FORUM_URL, DevCredentials, SIGNUP_URL};
 use irori_services::screenscraper::RomMedia as _;
-use irori_services::screenscraper::{ScrapeOptions, ScreenScraperStatus};
+use irori_services::screenscraper::ScreenScraperStatus;
 use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
@@ -271,7 +271,7 @@ impl ScreenScraperPanel {
         }
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            b.screenscraper_start(ids, ScrapeOptions::default())
+            b.screenscraper_start(ids, b.screenscraper_options())
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -289,6 +289,7 @@ impl ScreenScraperPanel {
     pub(super) fn connected(&self) -> bool {
         self.status.as_ref().is_some_and(|s| s.username.is_some())
     }
+
     fn render_account(&self, status: &ScreenScraperStatus, cx: &mut Context<Self>) -> AnyElement {
         match &status.username {
             Some(user) => self.render_connected_account(user, status, cx),
@@ -320,7 +321,9 @@ impl ScreenScraperPanel {
             .count();
         let progress = backend(cx).screenscraper_progress();
         let batch_row: Option<AnyElement> = if progress.active {
-            let label = if progress.paused {
+            let label = if !backend(cx).is_online() {
+                t("settings.media.wait_online")
+            } else if progress.paused {
                 t("settings.screenscraper.paused")
             } else {
                 let done = progress.done.to_string();
@@ -494,61 +497,68 @@ impl ScreenScraperPanel {
                             ),
                     ),
             )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex().items_center().child(
-                            CapsuleBtn::ghost(
-                                "ss-dev-toggle",
-                                t("settings.screenscraper.dev_key_heading"),
-                            )
-                            .xs()
-                            .btn_icon(dev_icon)
-                            .on_press(cx.listener(|this, _, _, cx| {
-                                this.show_dev_key = !this.show_dev_key;
-                                cx.notify();
-                            })),
-                        ),
-                    )
-                    .when(dev_expanded, |col| {
-                        col.child(
-                            h_flex()
-                                .gap_2()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_between()
-                                .child(muted(t("settings.screenscraper.dev_key_hint"), cx))
-                                .child(
+            .when(
+                !status.has_embedded_dev || status.custom_dev_id.is_some(),
+                |body| {
+                    body.child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(
+                                h_flex().items_center().child(
                                     CapsuleBtn::ghost(
-                                        "ss-dev-forum",
-                                        t("settings.screenscraper.dev_key_forum"),
+                                        "ss-dev-toggle",
+                                        t("settings.screenscraper.dev_key_heading"),
                                     )
                                     .xs()
-                                    .btn_icon(IconName::ExternalLink)
-                                    .on_press(|_, _, cx| cx.open_url(DEV_FORUM_URL)),
+                                    .btn_icon(dev_icon)
+                                    .on_press(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.show_dev_key = !this.show_dev_key;
+                                            cx.notify();
+                                        },
+                                    )),
                                 ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .flex_wrap()
-                                .items_center()
-                                .child(
-                                    capsule_input_shell(cx)
-                                        .flex_1()
-                                        .min_w_32()
-                                        .child(Input::new(&self.dev_id).appearance(false)),
+                            )
+                            .when(dev_expanded, |col| {
+                                col.child(
+                                    h_flex()
+                                        .gap_2()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(muted(t("settings.screenscraper.dev_key_hint"), cx))
+                                        .child(
+                                            CapsuleBtn::ghost(
+                                                "ss-dev-forum",
+                                                t("settings.screenscraper.dev_key_forum"),
+                                            )
+                                            .xs()
+                                            .btn_icon(IconName::ExternalLink)
+                                            .on_press(|_, _, cx| cx.open_url(DEV_FORUM_URL)),
+                                        ),
                                 )
                                 .child(
-                                    capsule_input_shell(cx).flex_1().min_w_32().child(
-                                        Input::new(&self.dev_password)
-                                            .appearance(false)
-                                            .mask_toggle(),
-                                    ),
-                                ),
-                        )
-                    }),
+                                    h_flex()
+                                        .gap_2()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .child(
+                                            capsule_input_shell(cx)
+                                                .flex_1()
+                                                .min_w_32()
+                                                .child(Input::new(&self.dev_id).appearance(false)),
+                                        )
+                                        .child(
+                                            capsule_input_shell(cx).flex_1().min_w_32().child(
+                                                Input::new(&self.dev_password)
+                                                    .appearance(false)
+                                                    .mask_toggle(),
+                                            ),
+                                        ),
+                                )
+                            }),
+                    )
+                },
             )
             .into_any_element()
     }
@@ -573,32 +583,56 @@ impl Render for ScreenScraperPanel {
             .child(self.render_account(&status, cx))
             .child(
                 h_flex()
-                    .id("ss-quality-row")
+                    .id("ss-opt-in-row")
                     .gap_2()
                     .items_center()
                     .justify_between()
-                    .tooltip(move |w, cx| Tooltip::new(compact_tip.clone()).build(w, cx))
+                    .child(div().text_sm().child(t("settings.media.default_videos")))
                     .child(
-                        div()
-                            .text_sm()
-                            .child(t("settings.screenscraper.compact_label")),
-                    )
-                    .child(
-                        Switch::new("ss-compact-video")
+                        Switch::new("ss-download-video")
                             .small()
-                            .checked(prefs.prefer_compact_video)
+                            .checked(prefs.download_videos)
                             .on_click(|next: &bool, _, cx| {
                                 let v = *next;
                                 let b = backend(cx);
                                 irori_ui::state::run_infallible(cx, async move {
-                                    b.settings.update_app(move |s| {
-                                        s.screenscraper.prefer_compact_video = v
-                                    })
+                                    b.settings
+                                        .update_app(move |s| s.screenscraper.download_videos = v)
                                 })
                                 .detach();
                             }),
                     ),
             )
+            .when(prefs.download_videos, |body| {
+                body.child(
+                    h_flex()
+                        .id("ss-quality-row")
+                        .gap_2()
+                        .items_center()
+                        .justify_between()
+                        .tooltip(move |w, cx| Tooltip::new(compact_tip.clone()).build(w, cx))
+                        .child(
+                            div()
+                                .text_sm()
+                                .child(t("settings.screenscraper.compact_label")),
+                        )
+                        .child(
+                            Switch::new("ss-compact-video")
+                                .small()
+                                .checked(prefs.prefer_compact_video)
+                                .on_click(|next: &bool, _, cx| {
+                                    let v = *next;
+                                    let b = backend(cx);
+                                    irori_ui::state::run_infallible(cx, async move {
+                                        b.settings.update_app(move |s| {
+                                            s.screenscraper.prefer_compact_video = v
+                                        })
+                                    })
+                                    .detach();
+                                }),
+                        ),
+                )
+            })
             .child(
                 v_flex()
                     .gap_1()

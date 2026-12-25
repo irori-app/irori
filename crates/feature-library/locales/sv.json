@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Logga in med ett gratis ScreenScraper-konto för att ladda ner videor, bilder och spelinfo.",
   "library.scrape.options": "Alternativ",
   "library.scrape.password": "Lösenord",
-  "library.scrape.paused": "Pausad under spel",
-  "library.scrape.progress": "Laddar ner media ({done}/{total})",
   "library.scrape.quota": "{remaining} av {max} förfrågningar kvar idag",
   "library.scrape.replace": "Ersätt nedladdade",
   "library.scrape.replace_tip": "Filer du valt manuellt ersätts aldrig.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Ladda ner media",
   "library.scrape.start_count": "Ladda ner media ({count})",
   "library.scrape.started_one": "Laddar ner media i bakgrunden.",
-  "library.scrape.stop": "Stoppa",
   "library.scrape.title": "Ladda ner media",
   "library.scrape.tooltip": "Videor, bilder och spelinfo via ScreenScraper.",
   "library.scrape.username": "Användarnamn",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS krävs · Ställ in vid start",
   "library.folder.fetch_media": "Hämta bilder och spelinformation",
   "library.emulated.pending": "Kräver inställning",
-  "library.emulated.welcome": "Dina klassiker på ett ställe"
+  "library.emulated.welcome": "Dina klassiker på ett ställe",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

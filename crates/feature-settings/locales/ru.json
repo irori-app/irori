@@ -3633,5 +3633,6 @@
   "settings.media.dismiss": "Не сейчас",
   "settings.media.configure": "Настроить",
   "settings.media.move_up": "Переместить вверх",
-  "settings.media.move_down": "Переместить вниз"
+  "settings.media.move_down": "Переместить вниз",
+  "settings.media.default_videos": "Include videos by default"
 }

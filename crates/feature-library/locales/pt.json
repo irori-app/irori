@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Inicie sessão com uma conta gratuita do ScreenScraper para transferir vídeos, arte e informações dos jogos.",
   "library.scrape.options": "Opções",
   "library.scrape.password": "Palavra-passe",
-  "library.scrape.paused": "Pausado durante o jogo",
-  "library.scrape.progress": "A transferir multimédia ({done}/{total})",
   "library.scrape.quota": "{remaining} de {max} requisições restantes hoje",
   "library.scrape.replace": "Substituir transferidos",
   "library.scrape.replace_tip": "Os ficheiros que escolheu manualmente nunca são substituídos.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Transferir multimédia",
   "library.scrape.start_count": "Transferir multimédia ({count})",
   "library.scrape.started_one": "A transferir multimédia em segundo plano.",
-  "library.scrape.stop": "Parar",
   "library.scrape.title": "Transferir multimédia",
   "library.scrape.tooltip": "Vídeos, arte e informações dos jogos via ScreenScraper.",
   "library.scrape.username": "Utilizador",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS necessária · Configurar ao jogar",
   "library.folder.fetch_media": "Procurar imagens e informações",
   "library.emulated.pending": "Por configurar",
-  "library.emulated.welcome": "Os teus clássicos num só lugar"
+  "library.emulated.welcome": "Os teus clássicos num só lugar",
+  "library.scrape.connect_scope": "A conexão completa as ROMs atuais e futuras. Cancelar este lote mantém a conta conectada.",
+  "library.scrape.default_videos": "Incluir vídeos por padrão"
 }

@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Conectează-te cu un cont ScreenScraper gratuit pentru a descărca videoclipuri, grafică și informații despre jocuri.",
   "library.scrape.options": "Opțiuni",
   "library.scrape.password": "Parolă",
-  "library.scrape.paused": "În pauză în timpul jocului",
-  "library.scrape.progress": "Se descarcă media ({done}/{total})",
   "library.scrape.quota": "{remaining} din {max} cereri rămase azi",
   "library.scrape.replace": "Înlocuiește cele descărcate",
   "library.scrape.replace_tip": "Fișierele alese manual nu sunt înlocuite niciodată.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Descarcă media",
   "library.scrape.start_count": "Descarcă media ({count})",
   "library.scrape.started_one": "Se descarcă media în fundal.",
-  "library.scrape.stop": "Oprește",
   "library.scrape.title": "Descarcă media",
   "library.scrape.tooltip": "Videoclipuri, grafică și informații despre jocuri prin ScreenScraper.",
   "library.scrape.username": "Nume de utilizator",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS necesar · Configurează la pornire",
   "library.folder.fetch_media": "Caută imagini și informații",
   "library.emulated.pending": "De configurat",
-  "library.emulated.welcome": "Clasicii tăi într-un singur loc"
+  "library.emulated.welcome": "Clasicii tăi într-un singur loc",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

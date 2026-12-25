@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "No se pudo leer la respuesta de Microsoft. Inténtalo más tarde.",
   "manage.setup.media.paused": "En pausa mientras juegas",
   "manage.setup.media.progress": "Descargando medios ({done}/{total})",
-  "manage.setup.media.stop": "Detener"
+  "manage.setup.media.stop": "Detener",
+  "manage.media.counts": "{updated} actualizados · {same} sin cambios · {failed} errores",
+  "manage.media.stopped": "Actualización detenida"
 }

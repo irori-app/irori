@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Microsoft’un yanıtı okunamadı. Daha sonra yeniden deneyin.",
   "manage.setup.media.paused": "Oyun oynarken duraklatıldı",
   "manage.setup.media.progress": "Medya indiriliyor ({done}/{total})",
-  "manage.setup.media.stop": "Durdur"
+  "manage.setup.media.stop": "Durdur",
+  "manage.media.counts": "{updated} güncellendi · {same} değişmedi · {failed} başarısız",
+  "manage.media.stopped": "Güncelleme durduruldu"
 }

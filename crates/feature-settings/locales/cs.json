@@ -3633,5 +3633,6 @@
   "settings.media.dismiss": "Teď ne",
   "settings.media.configure": "Nastavit",
   "settings.media.move_up": "Posunout nahoru",
-  "settings.media.move_down": "Posunout dolů"
+  "settings.media.move_down": "Posunout dolů",
+  "settings.media.default_videos": "Include videos by default"
 }

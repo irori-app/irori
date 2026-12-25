@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Microsofts svar gick inte att läsa. Försök igen senare.",
   "manage.setup.media.paused": "Pausad medan du spelar",
   "manage.setup.media.progress": "Laddar ner media ({done}/{total})",
-  "manage.setup.media.stop": "Stoppa"
+  "manage.setup.media.stop": "Stoppa",
+  "manage.media.counts": "{updated} uppdaterade · {same} oförändrade · {failed} misslyckade",
+  "manage.media.stopped": "Uppdateringen stoppades"
 }

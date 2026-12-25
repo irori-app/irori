@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "無料の ScreenScraper アカウントでサインインして、動画・アートワーク・ゲーム情報をダウンロードします。",
   "library.scrape.options": "オプション",
   "library.scrape.password": "パスワード",
-  "library.scrape.paused": "プレイ中は一時停止",
-  "library.scrape.progress": "メディアをダウンロード中 ({done}/{total})",
   "library.scrape.quota": "本日の残りリクエスト数: {remaining} / {max}",
   "library.scrape.replace": "ダウンロード済みを置換",
   "library.scrape.replace_tip": "手動で選択したファイルは置き換えられません。",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "メディアをダウンロード",
   "library.scrape.start_count": "メディアをダウンロード ({count})",
   "library.scrape.started_one": "バックグラウンドでメディアをダウンロードしています。",
-  "library.scrape.stop": "停止",
   "library.scrape.title": "メディアをダウンロード",
   "library.scrape.tooltip": "ScreenScraper 経由で動画・アートワーク・ゲーム情報を取得します。",
   "library.scrape.username": "ユーザー名",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS が必要です · 起動時に設定",
   "library.folder.fetch_media": "画像とゲーム情報を検索",
   "library.emulated.pending": "要設定",
-  "library.emulated.welcome": "懐かしのゲームをひとまとめに"
+  "library.emulated.welcome": "懐かしのゲームをひとまとめに",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

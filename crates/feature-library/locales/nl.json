@@ -1603,8 +1603,6 @@
   "library.scrape.login_hint": "Log in met een gratis ScreenScraper-account om video's, artwork en spelinfo te downloaden.",
   "library.scrape.options": "Opties",
   "library.scrape.password": "Wachtwoord",
-  "library.scrape.paused": "Gepauzeerd tijdens het spelen",
-  "library.scrape.progress": "Media downloaden ({done}/{total})",
   "library.scrape.quota": "Nog {remaining} van {max} verzoeken over vandaag",
   "library.scrape.replace": "Gedownloade vervangen",
   "library.scrape.replace_tip": "Handmatig gekozen bestanden worden nooit vervangen.",
@@ -1612,7 +1610,6 @@
   "library.scrape.start": "Media downloaden",
   "library.scrape.start_count": "Media downloaden ({count})",
   "library.scrape.started_one": "Media worden op de achtergrond gedownload.",
-  "library.scrape.stop": "Stoppen",
   "library.scrape.title": "Media downloaden",
   "library.scrape.tooltip": "Video's, artwork en spelinfo via ScreenScraper.",
   "library.scrape.username": "Gebruikersnaam",
@@ -1635,5 +1632,7 @@
   "library.folder.bios_notice": "BIOS vereist · Instellen bij starten",
   "library.folder.fetch_media": "Afbeeldingen en spelinformatie zoeken",
   "library.emulated.pending": "Instellen nodig",
-  "library.emulated.welcome": "Je klassiekers bij elkaar"
+  "library.emulated.welcome": "Je klassiekers bij elkaar",
+  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
+  "library.scrape.default_videos": "Include videos by default"
 }

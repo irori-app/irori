@@ -129,7 +129,6 @@ impl LibraryView {
         let emulated_bar = self.render_emulated_systems_bar(filter, cx);
         let score_banner = self.render_score_fetch_banner(filter, cx);
         let art_banner = self.render_art_fetch_banner(cx);
-        let scrape_banner = crate::dialogs::scrape::render_scrape_banner(cx);
         v_flex()
             .w_full()
             .gap_2()
@@ -138,7 +137,6 @@ impl LibraryView {
             .children(parts.chips_row)
             .children(score_banner)
             .children(art_banner)
-            .children(scrape_banner)
             .into_any_element()
     }
 

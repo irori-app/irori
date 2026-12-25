@@ -2205,5 +2205,7 @@
   "manage.xbox.offline.unreadable": "Не вдалося прочитати відповідь Microsoft. Спробуйте пізніше.",
   "manage.setup.media.paused": "Пауза під час гри",
   "manage.setup.media.progress": "Завантаження медіа ({done}/{total})",
-  "manage.setup.media.stop": "Зупинити"
+  "manage.setup.media.stop": "Зупинити",
+  "manage.media.counts": "{updated} оновлено · {same} без змін · {failed} помилок",
+  "manage.media.stopped": "Оновлення зупинено"
 }
