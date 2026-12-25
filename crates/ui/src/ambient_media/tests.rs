@@ -35,7 +35,9 @@ fn theme_handoff_hold_prevents_collection_bgm_flicker_between_themed_games(
         irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend starts");
     cx.update(|cx| {
         gpui_kit::init(cx);
-        crate::init(backend.clone(), cx);
+        // Avoid starting desktop watchers that race the GPUI test scheduler.
+        crate::state::AppState::install(backend.clone(), cx);
+        crate::models::install(cx);
         let ctrl = controller(cx);
         ctrl.update(cx, |this, cx| {
             this.set_surface(Surface::BigPicture, cx);
