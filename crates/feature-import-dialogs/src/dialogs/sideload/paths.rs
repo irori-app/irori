@@ -208,6 +208,8 @@ impl SideloadDialog {
     }
 
     pub(super) fn browse_rom_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let system = self.selected_rom_system(cx);
+        let hint = system.clone();
         let picked = pick_path(true, t("library.sideload.picker.select"), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = picked.await else { return };
@@ -226,9 +228,9 @@ impl SideloadDialog {
                     {
                         return (Some(sys), false);
                     }
-                    let has_roms = emulation
-                        .as_ref()
-                        .is_some_and(|e| !e.scan_folder_preview(&check).is_empty());
+                    let has_roms = emulation.as_ref().is_some_and(|e| {
+                        !e.preview_for_system(&check, hint.as_deref()).0.is_empty()
+                    });
                     let has_pc = sideload
                         .as_ref()
                         .is_some_and(|s| !s.scan_folder(&check).is_empty());
@@ -242,7 +244,7 @@ impl SideloadDialog {
                     window.close_dialog(cx);
                     cx.defer(move |cx| {
                         let _ = handle.update(cx, |_, w, cx| {
-                            irori_ui::import_dialogs::open_add_dropped_folder_dialog(path, w, cx);
+                            irori_ui::import_dialogs::open_rom_folder_dialog(path, system, w, cx);
                         });
                     });
                     return;
