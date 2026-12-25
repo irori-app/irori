@@ -32,7 +32,7 @@ mod cards;
 mod detail;
 pub(crate) mod epic_tools;
 mod importers;
-mod model;
+pub(crate) mod model;
 mod preview;
 mod romm_detail;
 #[cfg(test)]

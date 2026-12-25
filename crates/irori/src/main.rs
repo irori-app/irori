@@ -477,6 +477,7 @@ fn init_features(cx: &mut gpui_kit::App) {
     opt!("feature-emulators", irori_emulators::init(cx));
     opt!("feature-wine", irori_wine::init(cx));
     irori_settings::init(cx);
+    opt!("feature-extensions", irori_extensions_ui::init(cx));
     opt!("feature-hud", irori_hud::init(cx));
     opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
     opt!("feature-controller", irori_controller::init(cx));
@@ -714,8 +715,10 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         open_launcher(id, app, cx);
     }
     if cli.addon.is_some() {
-        open_route(app, Route::Settings("appearance".into()), cx);
+        open_route(app, Route::Settings("addons".into()), cx);
     }
+    #[cfg(feature = "feature-extensions")]
+    helpers::open_cli_addons(cli, |f| open_deferred_dialog(app, cx, f));
     if let Some(id) = &cli.launch {
         if cli.launch_from_link {
             confirm_link_launch(id.clone(), app, cx);

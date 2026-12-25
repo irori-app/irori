@@ -488,6 +488,107 @@ impl ExtensionStoreAdapter {
     }
 }
 
+/// Build an [`ExtensionStoreContext`] from either an installed `ext_id` or a
+/// `--ext-dev` directory using the global `Paths` root.
+pub fn build_extension_store_context_for(
+    installed_id: Option<&str>,
+    dev_dir: Option<&std::path::Path>,
+    ext_host: Arc<ExtHostManager>,
+    suppressed: Option<SuppressionCheck>,
+) -> Result<ExtensionStoreContext> {
+    let paths = Arc::new(Paths::get().clone());
+    match (installed_id, dev_dir) {
+        (Some(id), _) => build_extension_store_context(id, paths, ext_host, suppressed),
+        (None, Some(dir)) => build_dev_extension_store_context(dir, paths, ext_host, suppressed),
+        (None, None) => bail!("missing extension store source"),
+    }
+}
+
+/// Build an [`ExtensionStoreContext`] for one installed, grant-verified
+/// store-adapter extension so it can be hot-registered at runtime without
+/// restarting Irori.
+pub fn build_extension_store_context(
+    ext_id: &str,
+    paths: Arc<Paths>,
+    ext_host: Arc<ExtHostManager>,
+    suppressed: Option<SuppressionCheck>,
+) -> Result<ExtensionStoreContext> {
+    let (consent, host_caps) = shared_runtime_handles(&paths, &ext_host);
+    let (mut manifest, source, grant) = consent.verify_installed_before_spawn(ext_id)?;
+    manifest.permissions.hosts = grant.effective_hosts();
+    let bundle_dir = consent.layout().bundle_dir(ext_id);
+    ExtensionStoreContext::new(
+        manifest, source, bundle_dir, ext_host, host_caps, paths, suppressed,
+    )
+}
+
+/// Build an [`ExtensionStoreContext`] for an ephemeral `--ext-dev <dir>`
+/// store-adapter extension after in-memory session consent has been recorded
+/// on `ext_host`.
+pub fn build_dev_extension_store_context(
+    dir: &std::path::Path,
+    paths: Arc<Paths>,
+    ext_host: Arc<ExtHostManager>,
+    suppressed: Option<SuppressionCheck>,
+) -> Result<ExtensionStoreContext> {
+    let (_consent, host_caps) = shared_runtime_handles(&paths, &ext_host);
+    let (mut manifest, source) = irori_extensions::load_extension_dir(dir)?;
+    let Some(grant) = ext_host.dev_session_grant(&manifest.id) else {
+        bail!(
+            "dev extension `{}` has no approved session consent",
+            manifest.id
+        );
+    };
+    let actual_sha = irori_extensions::sha256_hex(source.as_bytes());
+    if actual_sha != grant.bundle_sha256 {
+        bail!(
+            "dev extension `{}` bundle changed on disk after session consent (SHA-256 mismatch)",
+            manifest.id
+        );
+    }
+    let diff = irori_extensions::PermissionDiff::compute(
+        &grant.granted_permissions,
+        &manifest.permissions,
+    );
+    if !diff.is_empty() {
+        bail!(
+            "dev extension `{}` permissions changed on disk after session consent",
+            manifest.id
+        );
+    }
+    manifest.permissions.hosts = grant.effective_hosts();
+    ExtensionStoreContext::new(
+        manifest,
+        source,
+        dir.to_path_buf(),
+        ext_host,
+        host_caps,
+        paths,
+        suppressed,
+    )
+}
+
+fn shared_runtime_handles(
+    paths: &Arc<Paths>,
+    ext_host: &Arc<ExtHostManager>,
+) -> (Arc<ConsentStore>, Arc<HostCapabilities>) {
+    let consent = ext_host.consent_store().unwrap_or_else(|| {
+        let store = Arc::new(ConsentStore::new(ExtensionStorageLayout::from_paths(paths)));
+        ext_host.set_consent_store(Arc::clone(&store));
+        store
+    });
+    let host_caps = ext_host.host_capabilities().unwrap_or_else(|| {
+        let storage = Arc::new(ExtensionStorageLayout::from_paths(paths));
+        let caps = Arc::new(HostCapabilities::new(
+            storage,
+            irori_extensions::ConfinedFsPolicy::from_paths(paths),
+        ));
+        ext_host.set_host_capabilities(Arc::clone(&caps));
+        caps
+    });
+    (consent, host_caps)
+}
+
 /// Discover all enabled, grant-verified store-adapter extensions under `paths`
 /// without spawning any `irori-ext-host` worker processes.
 ///
@@ -502,16 +603,7 @@ pub fn discover_enabled_extension_stores(
     if enabled_ids.is_empty() {
         return Vec::new();
     }
-    let storage = Arc::new(ExtensionStorageLayout::from_paths(&paths));
-    let consent = Arc::new(ConsentStore::new(ExtensionStorageLayout::from_paths(
-        &paths,
-    )));
-    let host_caps = Arc::new(HostCapabilities::new(
-        Arc::clone(&storage),
-        irori_extensions::ConfinedFsPolicy::from_paths(&paths),
-    ));
-    ext_host.set_host_capabilities(Arc::clone(&host_caps));
-    ext_host.set_consent_store(Arc::clone(&consent));
+    let (consent, host_caps) = shared_runtime_handles(&paths, &ext_host);
 
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -521,8 +613,9 @@ pub fn discover_enabled_extension_stores(
             continue;
         }
         match consent.verify_installed_before_spawn(ext_id) {
-            Ok((manifest, source, _grant)) if manifest.permissions.store_adapter => {
-                let bundle_dir = storage.bundle_dir(ext_id);
+            Ok((mut manifest, source, grant)) if manifest.permissions.store_adapter => {
+                manifest.permissions.hosts = grant.effective_hosts();
+                let bundle_dir = consent.layout().bundle_dir(ext_id);
                 match ExtensionStoreContext::new(
                     manifest,
                     source,

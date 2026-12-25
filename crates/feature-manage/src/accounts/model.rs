@@ -97,6 +97,58 @@ pub(crate) fn reordered_after_shift(
     reordered_after_drop(full, visible, runner, visible[to_ix].clone())
 }
 
+/// Display name for `runner`, honoring [`irori_core::StoreDescriptor::display_name`]
+/// for dynamic extension stores.
+pub(crate) fn store_display_name(runner: &Runner, cx: &App) -> SharedString {
+    if matches!(runner, Runner::Extension(_))
+        && let Some(desc) = backend(cx).stores_registry().descriptor(runner)
+        && !desc.display_name.trim().is_empty()
+    {
+        return desc.display_name.into();
+    }
+    runner.store_name().to_string().into()
+}
+
+/// Icon for `runner`, resolving [`irori_core::StoreIconHint::Named`] for
+/// dynamic extension stores and falling back to [`store_icon`].
+pub(crate) fn store_icon_for(runner: &Runner, cx: &App) -> gpui_kit::component::Icon {
+    if matches!(runner, Runner::Extension(_))
+        && let Some(desc) = backend(cx).stores_registry().descriptor(runner)
+    {
+        match desc.icon {
+            irori_core::StoreIconHint::Named(ref name) => {
+                if let Some(icon) = named_store_icon(name) {
+                    return gpui_kit::component::Icon::new(icon);
+                }
+            }
+            irori_core::StoreIconHint::File(_) => {
+                return gpui_kit::component::Icon::new(IconName::Puzzle);
+            }
+            irori_core::StoreIconHint::Builtin => {}
+        }
+        return gpui_kit::component::Icon::new(IconName::Puzzle);
+    }
+    store_icon(runner)
+}
+
+fn named_store_icon(name: &str) -> Option<IconName> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "store" => Some(IconName::Store),
+        "package" => Some(IconName::Package),
+        "puzzle" => Some(IconName::Puzzle),
+        "gamepad" | "gamepad2" => Some(IconName::Gamepad2),
+        "download" => Some(IconName::Download),
+        "globe" => Some(IconName::Globe),
+        "sparkles" => Some(IconName::Sparkles),
+        "folder" | "folder-open" => Some(IconName::FolderOpen),
+        "rocket" => Some(IconName::Rocket),
+        "cpu" => Some(IconName::Cpu),
+        "shopping-bag" | "bag" => Some(IconName::ShoppingBag),
+        "zap" => Some(IconName::Zap),
+        _ => None,
+    }
+}
+
 /// Theme-harmonized accent token for a store's atmospheric hero banner & logo
 /// medallion (always uses `cx.theme().*` tokens so contrast holds on every theme).
 pub(super) fn store_accent(runner: Runner, cx: &App) -> gpui_kit::Hsla {
@@ -104,6 +156,7 @@ pub(super) fn store_accent(runner: Runner, cx: &App) -> gpui_kit::Hsla {
     match runner {
         Runner::Steam | Runner::Psn => theme.info,
         Runner::Xbox => theme.success,
+        Runner::Extension(_) => theme.info,
         Runner::Legendary
         | Runner::Gog
         | Runner::Nile

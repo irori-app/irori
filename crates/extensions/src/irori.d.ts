@@ -74,6 +74,84 @@ declare namespace irori {
     "host.fs.stat": { params: { root: string; path: string }; result: FsStatResult };
   }
 
+  export interface StoreDescriptorPayload {
+    display_name?: string;
+    short_name?: string;
+    icon_named?: string;
+    manages_installs?: boolean;
+    read_only?: boolean;
+    has_client?: boolean;
+    has_account?: boolean;
+    optional_account?: boolean;
+    refreshes_offline?: boolean;
+    auto_group_copies?: boolean;
+    cloud_saves?: boolean;
+    executable_picker?: boolean;
+  }
+
+  export type ExtensionLoginFlowPayload =
+    | { kind: "none" }
+    | { kind: "in_app" }
+    | { kind: "browser"; url: string; capture: string; instructions?: string };
+
+  export interface ExtensionGameRecord {
+    app_name: string;
+    title: string;
+    developer?: string;
+    publisher?: string;
+    description?: string;
+    store_url?: string;
+    art_cover?: string;
+    art_square?: string;
+    art_wide?: string;
+    art_background?: string;
+    art_icon?: string;
+    installable?: boolean;
+    can_run_offline?: boolean;
+    is_linux_native?: boolean;
+    is_mac_native?: boolean;
+    platforms?: Array<"windows" | "linux" | "macos">;
+    version?: string;
+    is_dlc?: boolean;
+    genres?: string[];
+    release_date?: string;
+    folder_name?: string;
+  }
+
+  export interface ExtensionDownloadChunk {
+    url: string;
+    offset: number;
+    size: number;
+    sha256?: string;
+    codec?: "raw" | "gzip" | "zlib" | "zstd";
+  }
+
+  export interface ExtensionDownloadFile {
+    path: string;
+    size: number;
+    sha256?: string;
+    executable?: boolean;
+    urls?: string[];
+    chunks?: ExtensionDownloadChunk[];
+  }
+
+  export interface ExtensionDownloadPlan {
+    version?: string;
+    executable?: string;
+    files: ExtensionDownloadFile[];
+  }
+
+  export type ExtensionLaunchSpec =
+    | {
+        kind: "executable";
+        executable: string;
+        args?: string[];
+        working_dir?: string;
+        env?: Record<string, string>;
+        use_wine?: boolean;
+      }
+    | { kind: "uri"; uri: string };
+
   export type HookName =
     | "metadata.resolve"
     | "collection.filter"
@@ -82,6 +160,17 @@ declare namespace irori {
     | "launch.before"
     | "ui.slot"
     | "ui.action"
+    | "store.descriptor"
+    | "store.login_flow"
+    | "store.login"
+    | "store.logout"
+    | "store.games"
+    | "store.extra_info"
+    | "store.install_info"
+    | "store.updatable_games"
+    | "store.download_plan"
+    | "store.launch_plan"
+    | "store.after_exit"
     | `store.${string}`;
 
   export function registerHook<TParams = unknown, TResult = unknown>(

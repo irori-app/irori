@@ -76,6 +76,89 @@ struct StarterManifest {
     permissions: ExtensionPermissions,
 }
 
+/// Dispatch `irori ext {new, check, build}` CLI arguments into structured output.
+pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
+    let err = |m: &str| {
+        Ok(ExtCliOutput {
+            exit_code: 2,
+            stdout: String::new(),
+            stderr: format!("irori ext: {m}\n"),
+        })
+    };
+    let Some((sub, rest)) = args.split_first() else {
+        return err("expected subcommand: new, check, or build");
+    };
+    match sub.as_str() {
+        "new" => match first_positional(rest, &["--kind"], "irori ext new") {
+            Ok(dir) => {
+                let kind = match flag_value(rest, "--kind") {
+                    Some(raw) => match ExtensionKind::from_str(raw) {
+                        Ok(k) => k,
+                        Err(e) => return err(&format!("{e:#}")),
+                    },
+                    None => ExtensionKind::default(),
+                };
+                handle_ext_new(&dir, kind)
+            }
+            Err(m) => err(&m),
+        },
+        "check" => {
+            let clean: Vec<String> = rest
+                .iter()
+                .filter(|a| !matches!(a.as_str(), "--hub" | "--json"))
+                .cloned()
+                .collect();
+            match first_positional(&clean, &[], "irori ext check") {
+                Ok(target) => handle_ext_check(
+                    &target,
+                    rest.iter().any(|a| a == "--hub"),
+                    rest.iter().any(|a| a == "--json"),
+                ),
+                Err(m) => err(&m),
+            }
+        }
+        "build" => match first_positional(rest, &["--output", "-o"], "irori ext build") {
+            Ok(dir) => {
+                let out = flag_value(rest, "--output")
+                    .or_else(|| flag_value(rest, "-o"))
+                    .map(PathBuf::from);
+                handle_ext_build_to(&dir, out.as_deref())
+            }
+            Err(m) => err(&m),
+        },
+        _ => err("unknown subcommand (expected: new, check, build)"),
+    }
+}
+
+fn flag_value<'a>(args: &'a [String], name: &str) -> Option<&'a String> {
+    args.windows(2).find(|w| w[0] == name).map(|w| &w[1])
+}
+
+fn first_positional(
+    args: &[String],
+    val_flags: &[&str],
+    ctx: &str,
+) -> std::result::Result<PathBuf, String> {
+    let (mut pos, mut skip) = (None, false);
+    for a in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if val_flags.contains(&a.as_str()) {
+            skip = true;
+            continue;
+        }
+        if a.starts_with('-') {
+            return Err(format!("unknown option '{a}'"));
+        }
+        if pos.replace(PathBuf::from(a)).is_some() {
+            return Err(format!("unexpected argument '{a}'"));
+        }
+    }
+    pos.ok_or_else(|| format!("missing path for `{ctx}`"))
+}
+
 /// Scaffold a new extension directory containing `extension.json` (with
 /// `$schema`), `irori.d.ts`, and a starter `index.js` bundle.
 pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
@@ -287,8 +370,30 @@ irori.registerHook("ui.slot", async () => {{
                 r#"/// <reference path="./irori.d.ts" />
 // {display_name} - Irori store adapter extension starter.
 
+irori.registerHook("store.descriptor", async () => {{
+  return {{
+    display_name: "{display_name}",
+    manages_installs: true,
+    has_account: false,
+  }};
+}});
+
 irori.registerHook("store.games", async () => {{
+  // Fetch your catalog with irori.callHost("host.http.fetch", {{ url: "https://..." }})
+  // after declaring the exact https:// origin in extension.json permissions.hosts.
   return [];
+}});
+
+irori.registerHook("store.download_plan", async (_payload) => {{
+  return {{ version: "1.0.0", executable: "", files: [] }};
+}});
+
+irori.registerHook("store.launch_plan", async (payload) => {{
+  return {{
+    kind: "executable",
+    executable: payload.executable || "",
+    args: [],
+  }};
 }});
 "#
             ),

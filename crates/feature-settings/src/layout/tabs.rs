@@ -29,6 +29,7 @@ pub(crate) const SIDEBAR_GROUPS: &[SidebarGroup] = &[
             SettingsSection::GameDefaults,
             SettingsSection::PerformanceHud,
             SettingsSection::Appearance,
+            SettingsSection::Addons,
         ],
     },
     SidebarGroup {

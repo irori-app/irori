@@ -1,0 +1,287 @@
+//! Unified Addons Settings screen combining declarative Theme & Layout Packs
+//! and Functional Extensions / Custom Store Adapters.
+
+mod actions;
+mod rows;
+
+use std::rc::Rc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Window, div, rems,
+};
+use irori_ui::components::{
+    CAPSULE_RADIUS, CapsuleTab, CapsuleTabs, EmptyState, PageHeader, Pill, PillTone, SectionCard,
+    status_banner,
+};
+use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
+use irori_ui::{backend, models};
+
+use crate::model::{AddonsSnapshot, AddonsTab};
+use crate::ops;
+
+const ADDONS_MAX_WIDTH_REM: f32 = 64.0;
+
+/// Unified Addons screen hosted inside `SettingsView` (`SettingsSection::Addons`).
+pub struct AddonsView {
+    pub(super) tab: AddonsTab,
+    pub(super) snapshot: AddonsSnapshot,
+    pub(super) loading: bool,
+    pub(super) busy_id: Option<String>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl AddonsView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings_model = models(cx).settings.clone();
+        let sub = cx.observe_in(&settings_model, window, |this, _, window, cx| {
+            this.reload(window, cx);
+        });
+        let mut this = Self {
+            tab: AddonsTab::All,
+            snapshot: AddonsSnapshot::default(),
+            loading: true,
+            busy_id: None,
+            _subscriptions: vec![sub],
+        };
+        this.reload(window, cx);
+        this
+    }
+
+    /// Current filter tab (exposed for tests).
+    pub fn tab(&self) -> AddonsTab {
+        self.tab
+    }
+
+    /// Current loaded snapshot (exposed for tests).
+    pub fn snapshot(&self) -> &AddonsSnapshot {
+        &self.snapshot
+    }
+
+    pub fn set_tab(&mut self, tab: AddonsTab, cx: &mut Context<Self>) {
+        if self.tab != tab {
+            self.tab = tab;
+            cx.notify();
+        }
+    }
+
+    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.loading = true;
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { Ok(ops::load_snapshot(b).await) });
+        cx.spawn_in(window, async move |this, cx| {
+            let snap = task.await.unwrap_or_default();
+            let update_res = this.update(cx, |this, cx| {
+                this.snapshot = snap;
+                this.loading = false;
+                cx.notify();
+            });
+            if let Err(e) = update_res {
+                tracing::debug!("addons view dropped before reload completed: {e:#}");
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn reload_callback(
+        &self,
+        cx: &Context<Self>,
+    ) -> crate::consent_modal::OnAddonsChanged {
+        let weak = cx.entity().downgrade();
+        Rc::new(move |window, cx| {
+            if let Err(e) = weak.update(cx, |this, cx| this.reload(window, cx)) {
+                tracing::debug!("addons view dropped before callback reload: {e:#}");
+            }
+        })
+    }
+}
+
+impl Render for AddonsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hairline = hairline_color(cx);
+        let extensions = self.snapshot.filtered_extensions(self.tab, "");
+        let packs = self.snapshot.filtered_packs(self.tab, "");
+        let ext_count = self.snapshot.extensions.len();
+        let pack_count = self.snapshot.packs.len();
+        let total_count = self.snapshot.total_count();
+        let ks_count = self.snapshot.kill_switch_count();
+
+        let header_actions = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("addons-install-folder")
+                    .outline()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::FolderOpen)
+                    .label(t("settings.addons.action.install_folder"))
+                    .on_click(cx.listener(|this, _, w, cx| this.pick_local_folder(w, cx))),
+            )
+            .child(
+                Button::new("addons-install-archive")
+                    .debug_selector(|| "addons-install-archive".into())
+                    .primary()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::Plus)
+                    .label(t("settings.addons.action.install_file"))
+                    .on_click(cx.listener(|this, _, w, cx| this.pick_local_archive(w, cx))),
+            );
+
+        let tabs =
+            CapsuleTabs::new("addons-filter-tabs")
+                .selected_index(self.tab.index())
+                .children([
+                    CapsuleTab::new(t("settings.addons.tab.all"))
+                        .icon(IconName::Layers)
+                        .opt_suffix((total_count > 0).then(|| {
+                            Pill::neutral(total_count.to_string().into()).into_any_element()
+                        })),
+                    CapsuleTab::new(t("settings.addons.tab.extensions"))
+                        .icon(IconName::Puzzle)
+                        .opt_suffix((ext_count > 0).then(|| {
+                            Pill::neutral(ext_count.to_string().into()).into_any_element()
+                        })),
+                    CapsuleTab::new(t("settings.addons.tab.packs"))
+                        .icon(IconName::Palette)
+                        .opt_suffix((pack_count > 0).then(|| {
+                            Pill::neutral(pack_count.to_string().into()).into_any_element()
+                        })),
+                ])
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    this.set_tab(AddonsTab::from_index(*ix), cx);
+                }));
+
+        let mut body = v_flex().w_full().gap_4();
+
+        if self.snapshot.suppressed {
+            body = body.child(status_banner(
+                "addons-safe-mode-banner".into(),
+                IconName::ShieldAlert,
+                PillTone::Warning,
+                t("settings.addons.safe_mode.banner"),
+                None,
+                cx,
+            ));
+        }
+
+        if ks_count > 0 {
+            let ks_msg = if ks_count == 1 {
+                t("settings.addons.kill_switch.banner_one")
+            } else {
+                t_args(
+                    "settings.addons.kill_switch.banner_other",
+                    &[("count", &ks_count.to_string())],
+                )
+            };
+            body = body.child(status_banner(
+                "addons-kill-switch-banner".into(),
+                IconName::TriangleAlert,
+                PillTone::Danger,
+                ks_msg,
+                None,
+                cx,
+            ));
+        }
+
+        if extensions.is_empty() && packs.is_empty() && !self.loading {
+            body = body.child(
+                EmptyState::new(IconName::Puzzle, t("settings.addons.empty.title"))
+                    .description(t("settings.addons.empty.description"))
+                    .action(
+                        Button::new("addons-empty-install")
+                            .primary()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Plus)
+                            .label(t("settings.addons.action.install_file"))
+                            .on_click(cx.listener(|this, _, w, cx| this.pick_local_archive(w, cx))),
+                    ),
+            );
+        } else {
+            if !extensions.is_empty() {
+                let rows: Vec<AnyElement> = extensions
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, ext)| self.render_extension_row(ext, ix, cx))
+                    .collect();
+                body = body.child(
+                    SectionCard::new()
+                        .id("addons-extensions-card".into())
+                        .debug_selector("addons-extensions-card".into())
+                        .first(true)
+                        .title(t("settings.addons.section.extensions"))
+                        .rows(rows),
+                );
+            }
+            if !packs.is_empty() {
+                let rows: Vec<AnyElement> = packs
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, pack)| self.render_pack_row(pack, ix, cx))
+                    .collect();
+                body = body.child(
+                    SectionCard::new()
+                        .id("addons-packs-card".into())
+                        .debug_selector("addons-packs-card".into())
+                        .first(extensions.is_empty())
+                        .title(t("settings.addons.section.packs"))
+                        .rows(rows),
+                );
+            }
+        }
+
+        v_flex()
+            .id("addons-view")
+            .debug_selector(|| "addons-view".into())
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .child(
+                div()
+                    .w_full()
+                    .flex_shrink_0()
+                    .border_b_1()
+                    .border_color(hairline)
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(rems(ADDONS_MAX_WIDTH_REM))
+                            .px_5()
+                            .pt_4()
+                            .pb_2()
+                            .gap_2()
+                            .child(
+                                PageHeader::new(t("settings.page.addons")).action(header_actions),
+                            )
+                            .child(tabs),
+                    ),
+            )
+            .child(
+                div()
+                    .id("addons-content")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(rems(ADDONS_MAX_WIDTH_REM))
+                            .px_5()
+                            .pt_4()
+                            .pb_10()
+                            .child(body),
+                    ),
+            )
+    }
+}

@@ -66,6 +66,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/feature-bigpicture",
     "crates/feature-bp-store",
     "crates/feature-bp-tuning",
+    "crates/feature-extensions",
     "crates/framegen",
     "crates/helper-ipc",
     "crates/media-hls",
