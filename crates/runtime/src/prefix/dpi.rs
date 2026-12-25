@@ -5,6 +5,8 @@
 //! `0` leaves the prefix untouched so legacy games and manual `winecfg`
 //! setups see zero changes and zero extra Wine subprocesses.
 
+use std::path::Path;
+
 use anyhow::Result;
 use irori_core::{AppSettings, GameSettings, OpContext, WineKind};
 
@@ -77,16 +79,39 @@ pub fn append_chromium_scale_factor_arg(args: &mut Vec<String>, dpi: u32) -> boo
     true
 }
 
-fn section_log_pixels(reg_text: &str, section_header: &str) -> Option<u32> {
+fn is_system_fonts_section(head: &str) -> bool {
+    if head.eq_ignore_ascii_case(SYSTEM_FONTS_SECTION) {
+        return true;
+    }
+    const PREFIX: &str = r"[System\\ControlSet";
+    const SUFFIX: &str = r"\\Hardware Profiles\\Current\\Software\\Fonts";
+    let Some(prefix_slice) = head.get(..PREFIX.len()) else {
+        return false;
+    };
+    if !prefix_slice.eq_ignore_ascii_case(PREFIX) {
+        return false;
+    }
+    let Some(rest) = head.get(PREFIX.len()..) else {
+        return false;
+    };
+    let Some(split) = rest.len().checked_sub(SUFFIX.len()) else {
+        return false;
+    };
+    let Some((digits, suffix_slice)) = rest.split_at_checked(split) else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && suffix_slice.eq_ignore_ascii_case(SUFFIX)
+}
+
+fn section_log_pixels(reg_text: &str, matches_section: impl Fn(&str) -> bool) -> Option<u32> {
     let mut in_section = false;
     let mut found = None;
     for raw_line in reg_text.lines() {
         let line = raw_line.trim();
         if line.starts_with('[') {
-            in_section = line
-                .split(']')
-                .next()
-                .is_some_and(|head| head.eq_ignore_ascii_case(section_header));
+            in_section = line.split(']').next().is_some_and(&matches_section);
             continue;
         }
         if !in_section {
@@ -106,14 +131,21 @@ fn section_log_pixels(reg_text: &str, section_header: &str) -> Option<u32> {
 
 /// Read `"LogPixels"=dword:<hex>` from `[Control Panel\\Desktop]` in `user.reg`.
 pub fn user_log_pixels_in(user_reg: &str) -> Option<u32> {
-    section_log_pixels(user_reg, USER_DESKTOP_SECTION)
+    section_log_pixels(user_reg, |head| {
+        head.eq_ignore_ascii_case(USER_DESKTOP_SECTION)
+    })
 }
 
-/// Read `"LogPixels"=dword:<hex>` from
-/// `[System\\CurrentControlSet\\Hardware Profiles\\Current\\Software\\Fonts]`
-/// in `system.reg`.
+/// Read `"LogPixels"=dword:<hex>` from the `Fonts` key of `system.reg`,
+/// matching both `ControlSetNNN` (which Wine writes on disk when resolving the
+/// `CurrentControlSet` registry symlink) and `CurrentControlSet`.
 pub fn system_log_pixels_in(system_reg: &str) -> Option<u32> {
-    section_log_pixels(system_reg, SYSTEM_FONTS_SECTION)
+    section_log_pixels(system_reg, is_system_fonts_section)
+}
+
+async fn read_reg_lossy(path: &Path) -> Option<String> {
+    let bytes = tokio::fs::read(path).await.ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Build a `REGEDIT4` document setting `LogPixels` in both `HKCU` and `HKLM`
@@ -149,13 +181,11 @@ pub async fn apply_wine_dpi(
         return Ok(());
     }
     let pfx = wc.wine_prefix_dir();
-    let user_current = tokio::fs::read_to_string(pfx.join("user.reg"))
+    let user_current = read_reg_lossy(&pfx.join("user.reg"))
         .await
-        .ok()
         .and_then(|text| user_log_pixels_in(&text));
-    let system_current = tokio::fs::read_to_string(pfx.join("system.reg"))
+    let system_current = read_reg_lossy(&pfx.join("system.reg"))
         .await
-        .ok()
         .and_then(|text| system_log_pixels_in(&text));
     if user_current == Some(target) && system_current == Some(target) {
         return Ok(());

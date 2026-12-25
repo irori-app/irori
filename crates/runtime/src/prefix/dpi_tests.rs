@@ -100,6 +100,31 @@ fn parses_user_and_system_log_pixels_across_wine_reg_variants() {
         \"logpixels\"=DWORD:000000c0\n";
     assert_eq!(system_log_pixels_in(system_reg), Some(192));
 
+    // Real Wine writes resolved symlink targets (`ControlSet001`, `ControlSet002`, ...) to system.reg.
+    let control_set_001 = "WINE REGISTRY Version 2\n\
+        \n\
+        [System\\\\ControlSet001\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 1700000004\n\
+        #time=1da9876543210\n\
+        \"LogPixels\"=dword:00000090\n";
+    assert_eq!(system_log_pixels_in(control_set_001), Some(144));
+    let control_set_002 = "[System\\\\ControlSet002\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 1\n\
+        \"LogPixels\"=dword:00000078\n";
+    assert_eq!(system_log_pixels_in(control_set_002), Some(120));
+    assert_eq!(
+        system_log_pixels_in(
+            "[System\\\\ControlSet001\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts\\\\Sub] 1\n\
+             \"LogPixels\"=dword:00000090\n"
+        ),
+        None
+    );
+    assert_eq!(
+        system_log_pixels_in(
+            "[System\\\\ControlSetABC\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 1\n\
+             \"LogPixels\"=dword:00000090\n"
+        ),
+        None
+    );
+
     // Unrelated sections, missing keys, non-dword values, and malformed hex return None.
     assert_eq!(user_log_pixels_in(""), None);
     assert_eq!(
@@ -170,7 +195,7 @@ async fn apply_wine_dpi_skips_when_flat_and_proton_registries_already_match() {
     let ctx = OpContext::detached();
 
     let user_144 = "[Control Panel\\\\Desktop] 1700000000\n\"LogPixels\"=dword:00000090\n";
-    let sys_144 = "[System\\\\CurrentControlSet\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 1700000000\n\"LogPixels\"=dword:00000090\n";
+    let sys_144 = "[System\\\\ControlSet001\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 1700000000\n\"LogPixels\"=dword:00000090\n";
 
     // Flat Wine/umu prefix.
     let flat = dir.path().join("flat");
@@ -218,6 +243,44 @@ async fn apply_wine_dpi_skips_when_flat_and_proton_registries_already_match() {
         .expect("matching direct Proton prefix should skip regedit");
 }
 
+#[tokio::test]
+async fn apply_wine_dpi_tolerates_non_utf8_bytes_in_registry_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("cjk-prefix");
+    std::fs::create_dir_all(&prefix).unwrap();
+
+    // Simulate legacy GBK/non-UTF-8 bytes in unrelated keys (common in CJK prefixes such as TapTap CN).
+    let mut user_bytes = b"WINE REGISTRY Version 2\n\n[Software\\\\TapTap] 1\n\"Name\"=\"".to_vec();
+    user_bytes.extend_from_slice(&[0xc4, 0xe3, 0xba, 0xc3, 0x80, 0xff]);
+    user_bytes
+        .extend_from_slice(b"\"\n\n[Control Panel\\\\Desktop] 2\n\"LogPixels\"=dword:00000090\n");
+    std::fs::write(prefix.join("user.reg"), user_bytes).unwrap();
+
+    let mut sys_bytes = b"WINE REGISTRY Version 2\n\n[Software\\\\Other] 1\n\"Raw\"=\"".to_vec();
+    sys_bytes.extend_from_slice(&[0xfe, 0xff, 0x91, 0x82]);
+    sys_bytes.extend_from_slice(
+        b"\"\n\n[System\\\\ControlSet001\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 2\n\"LogPixels\"=dword:00000090\n",
+    );
+    std::fs::write(prefix.join("system.reg"), sys_bytes).unwrap();
+
+    let missing_wine = WineInstallation {
+        bin: dir.path().join("never-spawned").display().to_string(),
+        name: "Wine".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    let wc = WineContext::new(missing_wine, prefix, false, PathBuf::new());
+    apply_wine_dpi(
+        &AppSettings::default(),
+        &GameSettings::default(),
+        &wc,
+        144,
+        &OpContext::detached(),
+    )
+    .await
+    .expect("non-UTF-8 bytes outside LogPixels must not break idempotency");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn apply_wine_dpi_imports_reg_once_and_becomes_idempotent() {
@@ -253,7 +316,7 @@ async fn apply_wine_dpi_imports_reg_once_and_becomes_idempotent() {
          EOF\n\
          cat > \"$WINEPREFIX/system.reg\" <<'EOF'\n\
          WINE REGISTRY Version 2\n\
-         [System\\\\CurrentControlSet\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 2\n\
+         [System\\\\ControlSet001\\\\Hardware Profiles\\\\Current\\\\Software\\\\Fonts] 2\n\
          \"LogPixels\"=dword:00000090\n\
          EOF\n",
         count_file.display(),
