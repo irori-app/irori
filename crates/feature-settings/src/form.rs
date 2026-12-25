@@ -12,6 +12,7 @@ mod github;
 mod launch_layout;
 mod launch_right;
 mod loaders;
+mod media;
 mod mutations;
 mod panels;
 mod preferences;
@@ -152,6 +153,8 @@ pub struct SettingsForm {
     defaults: GameSettings,
     effective: GameSettings,
     pinned_fields: HashSet<String>,
+    media_open: Option<media::Area>,
+    media_offer: bool,
     look_tab: &'static str,
     during_game: bool,
     pref_open: HashSet<&'static str>,
@@ -313,6 +316,8 @@ impl SettingsForm {
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
             pinned_fields: HashSet::new(),
+            media_open: None,
+            media_offer: false,
             look_tab: "settings.group.theme",
             during_game: false,
             pref_open: HashSet::new(),
@@ -549,6 +554,9 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> bool {
         self.reveal_preference(spec);
+        if let Some(area) = media::area(spec.path) {
+            self.media_open = Some(area);
+        }
         if self.compact
             && (crate::layout::is_hidden_by_parent(spec, &self.snapshot)
                 || (matches!(self.target, FormTarget::Defaults) && self.hardware_blocked(spec)))

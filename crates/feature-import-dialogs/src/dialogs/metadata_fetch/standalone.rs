@@ -40,6 +40,8 @@ pub(crate) fn into_fetched_apply(data: FetchedMetadata) -> FetchedApply {
         gamedb_id: data.gamedb_id,
         launchbox_id: data.launchbox_id,
         lutris_slug: data.lutris_slug,
+        vndb_id: data.vndb_id,
+        wiki_url: data.wiki_url,
     }
 }
 

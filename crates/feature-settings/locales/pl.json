@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Nawigacja",
   "settings.big_screen.access": "Dostęp i uruchamianie",
   "settings.big_screen.controls": "Kontroler i skróty",
-  "settings.big_screen.more_controls": "Ustawienia kontrolera"
+  "settings.big_screen.more_controls": "Ustawienia kontrolera",
+  "settings.media.library_art": "Grafiki biblioteki",
+  "settings.media.order_hint": "Przeciągnij źródła, aby ustawić priorytet.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Źródła metadanych",
+  "settings.media.roms": "Grafiki, informacje i opcjonalne filmy dla ROM-ów.",
+  "settings.media.grid": "Okładki, tła, logo i ikony gier.",
+  "settings.media.local": "Grafiki i dane offline dla ROM-ów i starszych gier PC.",
+  "settings.media.store": "Sklep",
+  "settings.media.close": "Zamknij",
+  "settings.media.reset": "Przywróć kolejność",
+  "settings.media.refresh": "Odśwież bibliotekę",
+  "settings.media.dismiss": "Nie teraz",
+  "settings.media.configure": "Konfiguruj",
+  "settings.media.move_up": "Przesuń w górę",
+  "settings.media.move_down": "Przesuń w dół"
 }

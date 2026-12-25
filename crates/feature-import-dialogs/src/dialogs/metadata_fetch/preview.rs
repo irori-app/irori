@@ -380,55 +380,8 @@ impl MetadataFetcher {
         )
     }
 
-    pub(super) fn render_preview_step(
-        &self,
-        bundle: &ResolvedBundle,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let selected = self.selected_count(bundle);
+    fn metadata_checks(&self, bundle: &ResolvedBundle, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let f = self.field_checks;
-
-        let banner = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .bg(c.primary.opacity(0.08))
-            .border_1()
-            .border_color(c.primary.opacity(0.35))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(rems(0.1))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(c.fg)
-                                    .child(bundle.title.clone()),
-                            )
-                            .when_some(bundle.year, |r, y| r.child(tag_pill(y.to_string()))),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(c.muted)
-                            .child(bundle.source_label.clone()),
-                    ),
-            );
-
         let mut meta_rows = Vec::new();
         let mut push = |id, label, value: Option<String>, checked, set: FieldToggleFn| {
             if let Some(val) = value {
@@ -438,7 +391,7 @@ impl MetadataFetcher {
         push(
             "meta-chk-title",
             t("library.edit.field.title"),
-            (!bundle.title.is_empty()).then(|| bundle.title.clone()),
+            (bundle.wiki_url.is_none() && !bundle.title.is_empty()).then(|| bundle.title.clone()),
             f.title,
             |this, on| this.field_checks.title = on,
         );
@@ -484,6 +437,64 @@ impl MetadataFetcher {
             f.themes,
             |this, on| this.field_checks.themes = on,
         );
+        push(
+            "meta-chk-screenshots",
+            t("game.info.tab_screenshots"),
+            (!bundle.screenshots.is_empty()).then(|| bundle.screenshots.len().to_string()),
+            f.screenshots,
+            |this, on| this.field_checks.screenshots = on,
+        );
+        meta_rows
+    }
+    pub(super) fn render_preview_step(
+        &self,
+        bundle: &ResolvedBundle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let selected = self.selected_count(bundle);
+
+        let banner = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .bg(c.primary.opacity(0.08))
+            .border_1()
+            .border_color(c.primary.opacity(0.35))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(rems(0.1))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(c.fg)
+                                    .child(bundle.title.clone()),
+                            )
+                            .when_some(bundle.year, |r, y| r.child(tag_pill(y.to_string()))),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(bundle.source_label.clone()),
+                    ),
+            );
+
+        let meta_rows = self.metadata_checks(bundle, cx);
         let desc_row = self.render_description_check(bundle, cx);
 
         let mut meta_grid = v_flex().w_full().gap_1p5();
@@ -498,6 +509,23 @@ impl MetadataFetcher {
                         r.child(div().flex_1().min_w_0().child(right))
                     }),
             );
+        }
+        if !bundle.screenshots.is_empty() {
+            let mut strip = h_flex().w_full().gap_2();
+            for url in bundle.screenshots.iter().take(3) {
+                if let Some(image) = art_img(url, physical_width(rems(10.), window), false, cx) {
+                    strip = strip.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h(rems(5.))
+                            .rounded_md()
+                            .overflow_hidden()
+                            .child(image.size_full().object_fit(ObjectFit::Cover)),
+                    );
+                }
+            }
+            meta_grid = meta_grid.child(strip);
         }
         if let Some(desc) = desc_row {
             meta_grid = meta_grid.child(desc);
@@ -563,17 +591,36 @@ impl MetadataFetcher {
         v_flex()
             .w_full()
             .gap_3()
-            .child(banner)
+            .child(banner.when_some(
+                bundle.wiki_url.clone().or_else(|| {
+                    bundle
+                        .vndb_id
+                        .as_ref()
+                        .map(|id| format!("https://vndb.org/{id}"))
+                }),
+                |row, url| {
+                    row.child(
+                        ghost_btn(
+                            "meta-open-source",
+                            t("library.platform.browser"),
+                            move |_, _, cx| cx.open_url(&url),
+                        )
+                        .with_icon(IconName::ExternalLink),
+                    )
+                },
+            ))
             .when(!bundle.title.is_empty(), |col| {
                 col.child(section(
                     t("library.meta_fetch.section_details"),
                     meta_grid.into_any_element(),
                 ))
             })
-            .child(section(
-                t("library.meta_fetch.section_artwork"),
-                art_row.into_any_element(),
-            ))
+            .when(bundle.wiki_url.is_none(), |col| {
+                col.child(section(
+                    t("library.meta_fetch.section_artwork"),
+                    art_row.into_any_element(),
+                ))
+            })
             .child(footer)
             .into_any_element()
     }

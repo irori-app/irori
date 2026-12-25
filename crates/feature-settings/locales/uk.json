@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Навігація",
   "settings.big_screen.access": "Доступ і запуск",
   "settings.big_screen.controls": "Контролер і сполучення кнопок",
-  "settings.big_screen.more_controls": "Налаштування контролера"
+  "settings.big_screen.more_controls": "Налаштування контролера",
+  "settings.media.library_art": "Зображення бібліотеки",
+  "settings.media.order_hint": "Перетягніть джерела за пріоритетом.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Джерела метаданих",
+  "settings.media.roms": "Ілюстрації, відомості та відео за бажанням для ROM.",
+  "settings.media.grid": "Обкладинки, тло, логотипи й піктограми ігор.",
+  "settings.media.local": "Локальна база зображень і даних для ROM і старих ігор на ПК.",
+  "settings.media.store": "Магазин",
+  "settings.media.close": "Закрити",
+  "settings.media.reset": "Скинути порядок",
+  "settings.media.refresh": "Оновити бібліотеку",
+  "settings.media.dismiss": "Не зараз",
+  "settings.media.configure": "Налаштувати",
+  "settings.media.move_up": "Перемістити вгору",
+  "settings.media.move_down": "Перемістити вниз"
 }

@@ -285,6 +285,9 @@ impl ScreenScraperPanel {
         .detach();
     }
 
+    pub(super) fn connected(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s.username.is_some())
+    }
     fn render_account(&self, status: &ScreenScraperStatus, cx: &mut Context<Self>) -> AnyElement {
         match &status.username {
             Some(user) => self.render_connected_account(user, status, cx),

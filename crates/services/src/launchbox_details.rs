@@ -31,12 +31,19 @@ impl FallbackArt<'_> {
             return;
         };
         let cur = owned.as_ref().unwrap_or(base);
-        let user_cover = override_entry.is_some_and(|o| o.art_cover.is_some());
-        let user_logo = override_entry.is_some_and(|o| o.art_logo.is_some());
-        let user_bg = override_entry.is_some_and(|o| o.art_background.is_some());
-        let allow_cover = is_blank(&cur.art_cover) || (entry.art_override && !user_cover);
-        let allow_logo = is_blank(&cur.art_logo) || (entry.art_override && !user_logo);
-        let allow_bg = is_blank(&cur.art_background) || (entry.art_override && !user_bg);
+        let user_cover = override_entry.is_some_and(|o| {
+            o.art_cover.is_some() || o.cleared_art.contains(&irori_core::ArtSlotKind::Cover)
+        });
+        let user_logo = override_entry.is_some_and(|o| {
+            o.art_logo.is_some() || o.cleared_art.contains(&irori_core::ArtSlotKind::Logo)
+        });
+        let user_bg = override_entry.is_some_and(|o| {
+            o.art_background.is_some()
+                || o.cleared_art.contains(&irori_core::ArtSlotKind::Background)
+        });
+        let allow_cover = !user_cover && (is_blank(&cur.art_cover) || entry.art_override);
+        let allow_logo = !user_logo && (is_blank(&cur.art_logo) || entry.art_override);
+        let allow_bg = !user_bg && (is_blank(&cur.art_background) || entry.art_override);
 
         if allow_cover
             && let Some(rel) = entry.cover.as_deref()
@@ -67,18 +74,23 @@ impl FallbackArt<'_> {
         }
         let cur = owned.as_ref().unwrap_or(base);
         if is_blank(&cur.developer)
+            && override_entry.is_none_or(|o| o.developer.is_none())
             && let Some(dev) = entry.developer.as_deref().filter(|s| !s.trim().is_empty())
         {
             owned.get_or_insert_with(|| base.clone()).developer = Some(dev.to_owned());
         }
         let cur = owned.as_ref().unwrap_or(base);
         if is_blank(&cur.publisher)
+            && override_entry.is_none_or(|o| o.publisher.is_none())
             && let Some(pub_name) = entry.publisher.as_deref().filter(|s| !s.trim().is_empty())
         {
             owned.get_or_insert_with(|| base.clone()).publisher = Some(pub_name.to_owned());
         }
         let cur = owned.as_ref().unwrap_or(base);
-        if cur.genres.is_empty() && !entry.genres.is_empty() {
+        if cur.genres.is_empty()
+            && override_entry.is_none_or(|o| o.genres.is_none())
+            && !entry.genres.is_empty()
+        {
             owned.get_or_insert_with(|| base.clone()).genres = entry.genres.clone();
         }
         let cur = owned.as_ref().unwrap_or(base);
@@ -107,6 +119,19 @@ impl Backend {
             return;
         };
         let mut filled = false;
+        for (target, rel) in [
+            (&mut info.art_cover, entry.cover.as_ref()),
+            (&mut info.art_logo, entry.logo.as_ref()),
+            (&mut info.art_background, entry.fanart.as_ref()),
+        ] {
+            if target.is_none()
+                && let Some(file) = rel.and_then(|r| ss_store::resolve_rel(r))
+                && file.is_file()
+            {
+                *target = Some(file.to_string_lossy().into_owned());
+                filled = true;
+            }
+        }
         if is_blank(&info.description)
             && let Some(syn) = entry.synopsis
         {

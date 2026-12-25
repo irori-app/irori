@@ -100,6 +100,8 @@ pub struct FetchedMetadata {
     pub gamedb_id: Option<u64>,
     pub launchbox_id: Option<u32>,
     pub lutris_slug: Option<String>,
+    pub vndb_id: Option<String>,
+    pub wiki_url: Option<String>,
     pub rom_system: Option<String>,
     pub art: [Option<String>; 6],
 }

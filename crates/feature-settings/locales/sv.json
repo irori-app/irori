@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Navigering",
   "settings.big_screen.access": "Åtkomst och start",
   "settings.big_screen.controls": "Handkontroll och genvägar",
-  "settings.big_screen.more_controls": "Inställningar för handkontroll"
+  "settings.big_screen.more_controls": "Inställningar för handkontroll",
+  "settings.media.library_art": "Biblioteksbilder",
+  "settings.media.order_hint": "Dra för att prioritera källor.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Metadatakällor",
+  "settings.media.roms": "Bilder, info och valfria videor för ROM-filer.",
+  "settings.media.grid": "Omslag, bakgrunder, logotyper och ikoner för spel.",
+  "settings.media.local": "Bilder och info offline för ROM-filer och äldre PC-spel.",
+  "settings.media.store": "Butik",
+  "settings.media.close": "Stäng",
+  "settings.media.reset": "Återställ ordning",
+  "settings.media.refresh": "Uppdatera biblioteket",
+  "settings.media.dismiss": "Inte nu",
+  "settings.media.configure": "Konfigurera",
+  "settings.media.move_up": "Flytta upp",
+  "settings.media.move_down": "Flytta ned"
 }

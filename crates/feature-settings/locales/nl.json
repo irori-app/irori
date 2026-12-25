@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Navigatie",
   "settings.big_screen.access": "Toegang en opstarten",
   "settings.big_screen.controls": "Controller en sneltoetsen",
-  "settings.big_screen.more_controls": "Controllerinstellingen"
+  "settings.big_screen.more_controls": "Controllerinstellingen",
+  "settings.media.library_art": "Bibliotheekafbeeldingen",
+  "settings.media.order_hint": "Sleep bronnen op volgorde van prioriteit.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Metadatabronnen",
+  "settings.media.roms": "Afbeeldingen, info en optionele video's voor ROM's.",
+  "settings.media.grid": "Hoezen, achtergronden, logo's en pictogrammen voor games.",
+  "settings.media.local": "Offline afbeeldingen en info voor ROM's en oude pc-games.",
+  "settings.media.store": "Winkel",
+  "settings.media.close": "Sluiten",
+  "settings.media.reset": "Volgorde herstellen",
+  "settings.media.refresh": "Bibliotheek vernieuwen",
+  "settings.media.dismiss": "Niet nu",
+  "settings.media.configure": "Configureren",
+  "settings.media.move_up": "Omhoog verplaatsen",
+  "settings.media.move_down": "Omlaag verplaatsen"
 }

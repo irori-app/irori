@@ -316,7 +316,7 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
 ];
 
 pub(super) const ADVANCED: &[FieldSpec] = &[
-    // ---- Advanced -> Artwork & metadata ----
+    // ---- Media & metadata ----
     adv(
         "iroriAutoFillArtwork",
         "settings.field.auto_fill_artwork.label",
@@ -488,6 +488,8 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     .tooltip("settings.field.ui_program_icon_art.help")
     .keywords(&[
         "icon",
+        "ícone do jogo",
+        "game icon",
         "exe",
         "program",
         "cover",

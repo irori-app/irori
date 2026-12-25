@@ -32,6 +32,8 @@ pub struct FetchedApply {
     pub gamedb_id: Option<u64>,
     pub launchbox_id: Option<u32>,
     pub lutris_slug: Option<String>,
+    pub vndb_id: Option<String>,
+    pub wiki_url: Option<String>,
 }
 
 fn non_empty(s: Option<&str>) -> bool {
@@ -99,6 +101,11 @@ impl Learned {
         game: &GameInfo,
         cleared: Option<&BTreeSet<ArtSlotKind>>,
     ) -> bool {
+        if self.automatic_fields.keys().any(|k| {
+            k.starts_with("art_") || matches!(k.as_str(), "developer" | "publisher" | "genres")
+        }) {
+            return true;
+        }
         let allowed = |slot: ArtSlotKind| cleared.is_none_or(|c| !c.contains(&slot));
         let cover_replaceable = game.art_cover.is_none() || is_speculative_libretro_cover(game);
         (allowed(ArtSlotKind::Cover)
@@ -126,59 +133,65 @@ impl Learned {
         let allowed = |slot: ArtSlotKind| cleared.is_none_or(|c| !c.contains(&slot));
         let cover_replaceable = game.art_cover.is_none() || is_speculative_libretro_cover(game);
         if allowed(ArtSlotKind::Cover)
-            && cover_replaceable
+            && (cover_replaceable || self.automatic_fields.contains_key("art_cover"))
             && let Some(ref v) = self.art_cover
         {
             game.art_cover = Some(v.clone());
         }
         if allowed(ArtSlotKind::Square)
-            && game.art_square.is_none()
+            && (game.art_square.is_none() || self.automatic_fields.contains_key("art_square"))
             && let Some(ref v) = self.art_square
         {
             game.art_square = Some(v.clone());
         }
         if allowed(ArtSlotKind::Wide)
-            && game.art_wide.is_none()
+            && (game.art_wide.is_none() || self.automatic_fields.contains_key("art_wide"))
             && let Some(ref v) = self.art_wide
         {
             game.art_wide = Some(v.clone());
         }
         if allowed(ArtSlotKind::Background)
-            && game.art_background.is_none()
+            && (game.art_background.is_none()
+                || self.automatic_fields.contains_key("art_background"))
             && let Some(ref v) = self.art_background
         {
             game.art_background = Some(v.clone());
         }
         if allowed(ArtSlotKind::Logo)
-            && game.art_logo.is_none()
+            && (game.art_logo.is_none() || self.automatic_fields.contains_key("art_logo"))
             && let Some(ref v) = self.art_logo
         {
             game.art_logo = Some(v.clone());
         }
         if allowed(ArtSlotKind::Icon)
-            && game.art_icon.is_none()
+            && (game.art_icon.is_none() || self.automatic_fields.contains_key("art_icon"))
             && let Some(ref v) = self.art_icon
         {
             game.art_icon = Some(v.clone());
         }
-        if !non_empty(game.developer.as_deref())
+        if (!non_empty(game.developer.as_deref())
+            || self.automatic_fields.contains_key("developer"))
             && let Some(ref v) = self.developer
             && !v.trim().is_empty()
         {
             game.developer = Some(v.clone());
         }
-        if !non_empty(game.publisher.as_deref())
+        if (!non_empty(game.publisher.as_deref())
+            || self.automatic_fields.contains_key("publisher"))
             && let Some(ref v) = self.publisher
             && !v.trim().is_empty()
         {
             game.publisher = Some(v.clone());
         }
-        if game.genres.is_empty() && !self.genres.is_empty() {
+        if (game.genres.is_empty() || self.automatic_fields.contains_key("genres"))
+            && !self.genres.is_empty()
+        {
             game.genres = self.genres.clone();
         }
     }
 
     pub(super) fn update_gaps_from_extra(&mut self, info: &ExtraInfo) {
+        self.migrate_locks();
         if let Some(ref v) = info.art_cover {
             self.art_cover = Some(v.clone());
         }
@@ -203,17 +216,17 @@ impl Learned {
         if !info.publishers.is_empty() {
             self.publisher = Some(info.publishers.join(", "));
         }
-        if (!self.user_applied || self.release_date.is_none())
+        if (!self.locked("release_date") || self.release_date.is_none())
             && let Some(v) = clean_opt(info.release_date.as_deref())
         {
             self.release_date = Some(v);
         }
-        if (!self.user_applied || self.series.is_none())
+        if (!self.locked("series") || self.series.is_none())
             && let Some(v) = clean_opt(info.series.as_deref())
         {
             self.series = Some(v);
         }
-        if (!self.user_applied || self.description.is_none())
+        if (!self.locked("description") || self.description.is_none())
             && let Some(v) = clean_opt(
                 info.description
                     .as_deref()
@@ -225,10 +238,12 @@ impl Learned {
         if !info.genres.is_empty() {
             self.genres = info.genres.clone();
         }
-        if (!self.user_applied || self.themes.is_empty()) && !info.themes.is_empty() {
+        if (!self.locked("themes") || self.themes.is_empty()) && !info.themes.is_empty() {
             self.themes = info.themes.clone();
         }
-        if (!self.user_applied || self.screenshots.is_empty()) && !info.screenshots.is_empty() {
+        if (!self.locked("screenshots") || self.screenshots.is_empty())
+            && !info.screenshots.is_empty()
+        {
             self.screenshots = info.screenshots.clone();
         }
     }
@@ -269,19 +284,31 @@ impl StoreFactsService {
         let Some(learned) = known.get(key).filter(|l| l.user_applied) else {
             return;
         };
-        if let Some(ref d) = learned.description {
+        if learned.locked("description")
+            && let Some(ref d) = learned.description
+        {
             info.description = Some(d.clone());
+            info.short_description = None;
+            if let Some(origin) = learned.manual_fields.get("description")
+                && origin.starts_with("https://")
+            {
+                info.details_from = Some(origin.clone());
+            }
         }
-        if let Some(ref d) = learned.release_date {
+        if learned.locked("release_date")
+            && let Some(ref d) = learned.release_date
+        {
             info.release_date = Some(d.clone());
         }
-        if let Some(ref s) = learned.series {
+        if learned.locked("series")
+            && let Some(ref s) = learned.series
+        {
             info.series = Some(s.clone());
         }
-        if !learned.themes.is_empty() {
+        if learned.locked("themes") && !learned.themes.is_empty() {
             info.themes = learned.themes.clone();
         }
-        if !learned.screenshots.is_empty() {
+        if learned.locked("screenshots") && !learned.screenshots.is_empty() {
             info.screenshots = learned.screenshots.clone();
         }
     }
@@ -294,6 +321,7 @@ impl StoreFactsService {
         }
         self.learn(key.to_owned(), |l| {
             l.user_applied = false;
+            l.manual_fields.clear();
         });
     }
 
@@ -392,7 +420,30 @@ impl StoreFactsService {
             return false;
         }
         self.learn(key, |l| {
+            l.migrate_locks();
             l.user_applied = true;
+            for (field, has) in [
+                ("description", description.is_some()),
+                ("release_date", release_date.is_some()),
+                ("series", series.is_some()),
+                ("themes", themes.is_some()),
+                ("screenshots", screenshots.is_some()),
+            ] {
+                if has {
+                    let origin = payload
+                        .wiki_url
+                        .clone()
+                        .or_else(|| {
+                            payload
+                                .vndb_id
+                                .as_ref()
+                                .map(|id| format!("https://vndb.org/{id}"))
+                        })
+                        .unwrap_or_else(|| "manual".into());
+                    l.manual_fields.insert(field.into(), origin);
+                    l.automatic_fields.remove(field);
+                }
+            }
             if let Some(d) = release_date {
                 l.release_date = Some(d);
             }
@@ -706,6 +757,9 @@ impl Backend {
 
         self.store_facts.learn_fetched(id.key(), &payload);
 
+        if let Some(vn) = payload.vndb_id {
+            self.set_vndb_match(id, (!vn.is_empty()).then_some(vn));
+        }
         let lutris_slug = clean_opt(payload.lutris_slug.as_deref());
         let has_structured_pin = payload.steam_app_id.is_some()
             || payload.igdb_id.is_some()

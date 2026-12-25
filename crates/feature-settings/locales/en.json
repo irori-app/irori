@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Navigation",
   "settings.big_screen.access": "Access and startup",
   "settings.big_screen.controls": "Controller and shortcuts",
-  "settings.big_screen.more_controls": "Controller settings"
+  "settings.big_screen.more_controls": "Controller settings",
+  "settings.media.library_art": "Library artwork",
+  "settings.media.order_hint": "Drag to set source priority.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Metadata sources",
+  "settings.media.roms": "Artwork, details and optional preview videos for ROMs.",
+  "settings.media.grid": "Covers, backgrounds, logos and icons for your games.",
+  "settings.media.local": "Offline artwork and details for ROMs and retro PC games.",
+  "settings.media.store": "Store",
+  "settings.media.close": "Close",
+  "settings.media.reset": "Reset order",
+  "settings.media.refresh": "Refresh library",
+  "settings.media.dismiss": "Not now",
+  "settings.media.configure": "Configure",
+  "settings.media.move_up": "Move up",
+  "settings.media.move_down": "Move down"
 }

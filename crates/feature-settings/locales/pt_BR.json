@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Navegação",
   "settings.big_screen.access": "Acesso e inicialização",
   "settings.big_screen.controls": "Controle e atalhos",
-  "settings.big_screen.more_controls": "Configurar controle"
+  "settings.big_screen.more_controls": "Configurar controle",
+  "settings.media.library_art": "Artes da biblioteca",
+  "settings.media.order_hint": "Arraste para definir a prioridade das fontes.",
+  "settings.media.wait_online": "Mídia aguardando conexão",
+  "settings.media.playback": "Reprodução e imagens",
+  "settings.media.sources": "Ordem de preferência",
+  "settings.media.roms": "Artes, informações e vídeos opcionais para suas ROMs.",
+  "settings.media.grid": "Capas, fundos, logos e ícones para seus jogos.",
+  "settings.media.local": "Dados e artes offline para ROMs e jogos de PC.",
+  "settings.media.store": "Loja",
+  "settings.media.close": "Fechar",
+  "settings.media.reset": "Restaurar ordem",
+  "settings.media.refresh": "Atualizar biblioteca",
+  "settings.media.dismiss": "Agora não",
+  "settings.media.configure": "Configurar",
+  "settings.media.move_up": "Mover para cima",
+  "settings.media.move_down": "Mover para baixo"
 }

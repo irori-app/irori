@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "导航",
   "settings.big_screen.access": "访问和启动",
   "settings.big_screen.controls": "控制器和快捷键",
-  "settings.big_screen.more_controls": "控制器设置"
+  "settings.big_screen.more_controls": "控制器设置",
+  "settings.media.library_art": "游戏库图片",
+  "settings.media.order_hint": "拖动调整来源优先级。",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "元数据来源",
+  "settings.media.roms": "为 ROM 获取图片、信息和可选的预览视频。",
+  "settings.media.grid": "游戏封面、背景、标志和图标。",
+  "settings.media.local": "离线查看 ROM 和经典 PC 游戏的图片及资料。",
+  "settings.media.store": "商店",
+  "settings.media.close": "关闭",
+  "settings.media.reset": "重置顺序",
+  "settings.media.refresh": "刷新游戏库",
+  "settings.media.dismiss": "暂不",
+  "settings.media.configure": "配置",
+  "settings.media.move_up": "上移",
+  "settings.media.move_down": "下移"
 }

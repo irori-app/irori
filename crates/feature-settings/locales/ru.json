@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Навигация",
   "settings.big_screen.access": "Доступ и запуск",
   "settings.big_screen.controls": "Контроллер и сочетания кнопок",
-  "settings.big_screen.more_controls": "Настройки контроллера"
+  "settings.big_screen.more_controls": "Настройки контроллера",
+  "settings.media.library_art": "Изображения библиотеки",
+  "settings.media.order_hint": "Перетаскивайте источники в порядке приоритета.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Источники метаданных",
+  "settings.media.roms": "Обложки, сведения и видео по желанию для ROM.",
+  "settings.media.grid": "Обложки, фоны, логотипы и значки игр.",
+  "settings.media.local": "Офлайн-база изображений и сведений для ROM и старых игр на ПК.",
+  "settings.media.store": "Магазин",
+  "settings.media.close": "Закрыть",
+  "settings.media.reset": "Сбросить порядок",
+  "settings.media.refresh": "Обновить библиотеку",
+  "settings.media.dismiss": "Не сейчас",
+  "settings.media.configure": "Настроить",
+  "settings.media.move_up": "Переместить вверх",
+  "settings.media.move_down": "Переместить вниз"
 }

@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Navigare",
   "settings.big_screen.access": "Acces și pornire",
   "settings.big_screen.controls": "Controler și scurtături",
-  "settings.big_screen.more_controls": "Setări controler"
+  "settings.big_screen.more_controls": "Setări controler",
+  "settings.media.library_art": "Imaginile bibliotecii",
+  "settings.media.order_hint": "Trage sursele în ordinea priorității.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Surse de metadate",
+  "settings.media.roms": "Imagini, detalii și videoclipuri opționale pentru ROM-uri.",
+  "settings.media.grid": "Coperți, fundaluri, sigle și pictograme pentru jocuri.",
+  "settings.media.local": "Imagini și date offline pentru ROM-uri și jocuri PC clasice.",
+  "settings.media.store": "Magazin",
+  "settings.media.close": "Închide",
+  "settings.media.reset": "Restabilește ordinea",
+  "settings.media.refresh": "Reîmprospătează biblioteca",
+  "settings.media.dismiss": "Nu acum",
+  "settings.media.configure": "Configurează",
+  "settings.media.move_up": "Mută în sus",
+  "settings.media.move_down": "Mută în jos"
 }

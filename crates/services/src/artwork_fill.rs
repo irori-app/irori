@@ -5,6 +5,7 @@
 //! or user-chosen artwork, remembers negative matches across restarts, supports
 //! cancellation, bounded concurrency, live progress events, and 1-click Undo.
 
+mod refresh;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -32,6 +33,7 @@ const AUTO_QUEUE_CAPACITY: usize = 256;
 /// What triggered an artwork fill run (used by UI banners and summary toasts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtworkFillKind {
+    Metadata,
     ManualSelection,
     LibraryBacklog,
     AutoNewGames,
@@ -435,6 +437,11 @@ impl Backend {
         let cancel = CancellationToken::new();
         {
             let mut guard = self.artwork_fill.inner.lock();
+            if let ArtworkFillState::Running { kind: active, .. } = guard.state
+                && (active == ArtworkFillKind::Metadata || kind == ArtworkFillKind::Metadata)
+            {
+                return;
+            }
             guard.cancel.cancel();
             guard.cancel = cancel.clone();
             guard.state = ArtworkFillState::Running {
@@ -448,22 +455,26 @@ impl Backend {
         self.bus.emit(Event::ArtworkFillChanged);
 
         let b_progress = self.clone();
-        let report = self
-            .find_missing_artwork(&ids, force_retry, cancel.clone(), move |p| {
-                let mut guard = b_progress.artwork_fill.inner.lock();
-                if matches!(guard.state, ArtworkFillState::Running { .. }) {
-                    guard.state = ArtworkFillState::Running {
-                        kind,
-                        completed: p.completed,
-                        total: p.total,
-                        filled_games: p.filled_games,
-                        no_match: p.no_match,
-                    };
-                }
-                drop(guard);
-                b_progress.bus.emit(Event::ArtworkFillChanged);
-            })
-            .await;
+        let progress = move |p: ArtworkFillProgress| {
+            let mut guard = b_progress.artwork_fill.inner.lock();
+            if matches!(guard.state, ArtworkFillState::Running { .. }) {
+                guard.state = ArtworkFillState::Running {
+                    kind,
+                    completed: p.completed,
+                    total: p.total,
+                    filled_games: p.filled_games,
+                    no_match: p.no_match,
+                };
+            }
+            drop(guard);
+            b_progress.bus.emit(Event::ArtworkFillChanged);
+        };
+        let report = if kind == ArtworkFillKind::Metadata {
+            self.refresh_ordered_library(&ids, cancel, progress).await
+        } else {
+            self.find_missing_artwork(&ids, force_retry, cancel, progress)
+                .await
+        };
 
         let rev = self.artwork_fill.revision.fetch_add(1, Ordering::Relaxed) + 1;
         let can_undo = !report.undo_entries.is_empty();

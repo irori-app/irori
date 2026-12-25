@@ -8,6 +8,7 @@
 //! over everything learned.
 
 mod gap_fill;
+mod priority;
 mod review_scores;
 pub use gap_fill::FetchedApply;
 pub(crate) use gap_fill::{
@@ -118,6 +119,10 @@ pub struct Learned {
     /// fields until an explicit `Refresh details`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub user_applied: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub manual_fields: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub automatic_fields: std::collections::BTreeMap<String, String>,
 }
 
 pub struct StoreFactsService {
@@ -305,6 +310,14 @@ impl StoreFactsService {
     /// Remember what a store page says. An empty part keeps what was
     /// known: a page that couldn't be read says nothing about the game.
     fn learn_store_page(&self, key: String, info: &irori_core::ExtraInfo) -> bool {
+        self.learn_attributed(key, info, None)
+    }
+    fn learn_attributed(
+        &self,
+        key: String,
+        info: &irori_core::ExtraInfo,
+        origins: Option<std::collections::BTreeMap<String, String>>,
+    ) -> bool {
         let (ratings, modes) = (&info.age_ratings, &info.game_modes);
         let score = info.score.as_ref().map(|s| s.score);
         let mut scores = info.scores;
@@ -327,6 +340,13 @@ impl StoreFactsService {
                 l.controller = controller;
             }
             l.update_gaps_from_extra(info);
+            if let Some(origins) = origins {
+                for (k, v) in origins {
+                    if !l.locked(&k) {
+                        l.automatic_fields.insert(k, v);
+                    }
+                }
+            }
         })
     }
 
@@ -430,6 +450,27 @@ impl Backend {
         let store = self
             .store(id.runner)
             .with_context(|| format!("{} is not available", id.runner.store_name()))?;
+        let app = self.settings.app();
+        if !app.metadata_order.is_empty() {
+            match Box::pin(self.prioritized_metadata(id, &app.ordered_sources(), seed_learned))
+                .await
+            {
+                Ok((info, changed)) => {
+                    if changed {
+                        self.rebuild_library();
+                    }
+                    return Ok(info);
+                }
+                Err(e) => {
+                    tracing::debug!("Metadata source unavailable: {e}");
+                    let mut info = store.extra_info(&id.app_name).await?;
+                    self.store_facts
+                        .fill_user_applied_gaps(&id.key(), &mut info);
+                    self.store_facts.fill_extra_gaps(&id.key(), &mut info);
+                    return Ok(info);
+                }
+            }
+        }
         let mut info = store.extra_info(&id.app_name).await?;
         self.fill_from_steam(id, &mut info).await;
         if seed_learned {
@@ -470,6 +511,10 @@ impl Backend {
         self.forget_gamedb(game).await;
         self.forget_lutris(game).await;
         self.forget_wikipedia(game).await;
+        if self.settings.app().vndb {
+            irori_extras::vndb::forget(&irori_extras::vndb::cache_dir(), &self.vndb_lookup(game))
+                .await;
+        }
         self.forget_steamgrid_auto(game).await;
         if let Some(store) = self.store(id.runner) {
             store.forget_extra_cache(&id.app_name).await;
@@ -635,3 +680,25 @@ impl Backend {
 
 #[cfg(test)]
 mod tests;
+
+impl Learned {
+    fn locked(&self, field: &str) -> bool {
+        self.user_applied
+            && (self.manual_fields.is_empty() || self.manual_fields.contains_key(field))
+    }
+    fn migrate_locks(&mut self) {
+        if self.user_applied && self.manual_fields.is_empty() {
+            for (field, has) in [
+                ("description", self.description.is_some()),
+                ("release_date", self.release_date.is_some()),
+                ("series", self.series.is_some()),
+                ("themes", !self.themes.is_empty()),
+                ("screenshots", !self.screenshots.is_empty()),
+            ] {
+                if has {
+                    self.manual_fields.insert(field.into(), "manual".into());
+                }
+            }
+        }
+    }
+}

@@ -3617,5 +3617,21 @@
   "settings.big_screen.navigation": "Gezinme",
   "settings.big_screen.access": "Erişim ve başlangıç",
   "settings.big_screen.controls": "Kontrolcü ve kısayollar",
-  "settings.big_screen.more_controls": "Kontrolcü ayarları"
+  "settings.big_screen.more_controls": "Kontrolcü ayarları",
+  "settings.media.library_art": "Kütüphane görselleri",
+  "settings.media.order_hint": "Öncelik sırasını ayarlamak için kaynakları sürükleyin.",
+  "settings.media.wait_online": "Media waiting for connection",
+  "settings.media.playback": "Playback and artwork",
+  "settings.media.sources": "Meta veri kaynakları",
+  "settings.media.roms": "ROM'lar için görseller, bilgiler ve isteğe bağlı videolar.",
+  "settings.media.grid": "Oyun kapakları, arka planlar, logolar ve simgeler.",
+  "settings.media.local": "ROM'lar ve eski PC oyunları için çevrimdışı görseller ve bilgiler.",
+  "settings.media.store": "Mağaza",
+  "settings.media.close": "Kapat",
+  "settings.media.reset": "Sırayı sıfırla",
+  "settings.media.refresh": "Kütüphaneyi yenile",
+  "settings.media.dismiss": "Şimdi değil",
+  "settings.media.configure": "Yapılandır",
+  "settings.media.move_up": "Yukarı taşı",
+  "settings.media.move_down": "Aşağı taşı"
 }
