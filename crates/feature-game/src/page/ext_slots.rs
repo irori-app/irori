@@ -47,14 +47,15 @@ impl GamePage {
             return;
         };
         let host = b.ext_host.clone();
+        let guard = cancel.clone();
         let task = irori_ui::run(cx, async move {
             Ok(fetch_game_page_sections(host, enabled, payload, cancel).await)
         });
         self.spawn_task(
             task,
-            |this, res, _, _| {
+            move |this, res, _, _| {
                 if let Ok(sections) = res {
-                    this.ext_slots.set_sections(sections);
+                    this.ext_slots.apply_loaded_sections(&guard, sections);
                 }
             },
             window,
@@ -107,6 +108,7 @@ impl GamePage {
             self.ext_slots.active_token(),
             ext_id.clone(),
         );
+        let guard = cancel.clone();
         let payload = UiActionPayload {
             slot: UiSlotKind::GamePageSection,
             action_id,
@@ -117,26 +119,31 @@ impl GamePage {
         });
         self.spawn_task(
             task,
-            move |this, res, window, cx| match res {
-                Ok(out) => {
-                    apply_ext_slot_feedback(
-                        out.copy_text,
-                        out.notice,
-                        t("game.compat.ext_copied"),
-                        window,
-                        cx,
-                    );
-                    if let Some(node) = out.node {
-                        this.ext_slots.replace_section_node(&ext_id, node);
+            move |this, res, window, cx| {
+                if guard.is_cancelled() {
+                    return;
+                }
+                match res {
+                    Ok(out) => {
+                        apply_ext_slot_feedback(
+                            out.copy_text,
+                            out.notice,
+                            t("game.compat.ext_copied"),
+                            window,
+                            cx,
+                        );
+                        if let Some(node) = out.node {
+                            this.ext_slots.replace_section_node(&ext_id, node);
+                        }
                     }
+                    Err(err) if !CallCancelledError::is_in(&err) => {
+                        window.push_notification(
+                            Notification::warning(t("game.compat.ext_action_failed")),
+                            cx,
+                        );
+                    }
+                    Err(_) => {}
                 }
-                Err(err) if !CallCancelledError::is_in(&err) => {
-                    window.push_notification(
-                        Notification::warning(t("game.compat.ext_action_failed")),
-                        cx,
-                    );
-                }
-                Err(_) => {}
             },
             window,
             cx,

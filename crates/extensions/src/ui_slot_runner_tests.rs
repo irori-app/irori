@@ -338,3 +338,32 @@ async fn discovers_consent_verified_sections_rejects_tampered_and_unsafe_trees()
 
     mgr.shutdown().await;
 }
+
+#[test]
+fn stale_cancelled_load_cannot_overwrite_newer_sections() {
+    let mgr = ExtHostManager::new();
+    let mut state = GamePageSlotState::default();
+    let first = state
+        .prepare_load(&mgr, &["community.launchfix".into()])
+        .expect("first token");
+    let second = state
+        .prepare_load(&mgr, &["community.launchfix".into()])
+        .expect("second token");
+    assert!(first.is_cancelled());
+    assert!(!second.is_cancelled());
+
+    let fresh = vec![RenderedSlotSection {
+        ext_id: "community.launchfix".into(),
+        ext_name: "Launchfix".into(),
+        node: UiSlotNode::Card {
+            title: Some("Launchfix".into()),
+            children: vec![],
+        },
+    }];
+    assert!(state.apply_loaded_sections(&second, fresh.clone()));
+    assert_eq!(state.sections(), fresh.as_slice());
+
+    // Late settlement of the cancelled first load must not wipe fresh sections.
+    assert!(!state.apply_loaded_sections(&first, Vec::new()));
+    assert_eq!(state.sections(), fresh.as_slice());
+}

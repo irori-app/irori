@@ -91,6 +91,20 @@ impl GamePageSlotState {
         self.sections = sections;
     }
 
+    /// Apply `sections` only if `token` has not been cancelled by a newer load
+    /// or page drop, preventing stale async completions from wiping fresh cards.
+    pub fn apply_loaded_sections(
+        &mut self,
+        token: &CancellationToken,
+        sections: Vec<RenderedSlotSection>,
+    ) -> bool {
+        if token.is_cancelled() {
+            return false;
+        }
+        self.sections = sections;
+        true
+    }
+
     pub fn replace_section_node(&mut self, ext_id: &str, node: UiSlotNode) {
         if let Some(slot) = self.sections.iter_mut().find(|s| s.ext_id == ext_id) {
             slot.node = node;

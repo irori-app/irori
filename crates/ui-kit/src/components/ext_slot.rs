@@ -34,7 +34,8 @@ pub enum ExtSlotInteraction {
 pub type ExtSlotActionFn = Rc<dyn Fn(ExtSlotInteraction, &mut Window, &mut App)>;
 
 /// Strictly validate that a declarative extension link uses `https://` with an
-/// explicit host, no embedded credentials, and no whitespace or control characters.
+/// explicit host, no embedded credentials, valid optional `:port`, and no
+/// whitespace or control characters.
 pub fn is_safe_https_href(href: &str) -> bool {
     let Some(rest) = href.strip_prefix("https://") else {
         return false;
@@ -46,15 +47,43 @@ pub fn is_safe_https_href(href: &str) -> bool {
     if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
         return false;
     }
-    let host = if authority.starts_with('[') {
-        authority
-            .strip_prefix('[')
-            .and_then(|s| s.split(']').next())
-            .unwrap_or("")
+    let (host, port_opt) = if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((ip, tail)) = after_open.split_once(']') else {
+            return false;
+        };
+        if ip.is_empty()
+            || !ip.contains(':')
+            || !ip
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.'))
+        {
+            return false;
+        }
+        let port = if tail.is_empty() {
+            None
+        } else if let Some(p) = tail.strip_prefix(':') {
+            Some(p)
+        } else {
+            return false;
+        };
+        (ip, port)
     } else {
-        authority.split(':').next().unwrap_or("")
+        if authority.contains('[') || authority.contains(']') {
+            return false;
+        }
+        match authority.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        }
     };
-    !host.is_empty() && !host.starts_with('.') && !host.ends_with('.')
+    if let Some(port) = port_opt
+        && (port.is_empty()
+            || !port.bytes().all(|b| b.is_ascii_digit())
+            || port.parse::<u16>().ok().is_none_or(|p| p == 0))
+    {
+        return false;
+    }
+    !host.is_empty() && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..")
 }
 
 /// Pure UI-kit representation of a validated declarative slot widget.
@@ -398,8 +427,13 @@ mod tests {
             "https://github.com/gab496218-ui/launchfix"
         ));
         assert!(is_safe_https_href(
+            "https://github.com:443/gab496218-ui/launchfix"
+        ));
+        assert!(is_safe_https_href(
             "https://raw.githubusercontent.com/org/repo/main/fix.yaml"
         ));
+        assert!(is_safe_https_href("https://[2001:db8::1]/path"));
+        assert!(is_safe_https_href("https://[2001:db8::1]:8443/path"));
         assert!(!is_safe_https_href(
             "http://github.com/gab496218-ui/launchfix"
         ));
@@ -410,6 +444,15 @@ mod tests {
         assert!(!is_safe_https_href("https://user:pass@github.com/repo"));
         assert!(!is_safe_https_href("https://github.com/has space"));
         assert!(!is_safe_https_href("https://github.com/line\nbreak"));
+        assert!(!is_safe_https_href("https://github.com/has\x07bell"));
+        assert!(!is_safe_https_href("https://[::1"));
+        assert!(!is_safe_https_href("https://[::1]foo"));
+        assert!(!is_safe_https_href("https://[::1]:abc"));
+        assert!(!is_safe_https_href("https://example.com:abc"));
+        assert!(!is_safe_https_href("https://example.com:"));
+        assert!(!is_safe_https_href("https://example.com:0"));
+        assert!(!is_safe_https_href("https://example.com:99999"));
+        assert!(!is_safe_https_href("https://example.com:443:80"));
     }
 
     #[gpui_kit::test]
