@@ -124,6 +124,7 @@ fn recomp_uninstall_actions_stay_visible_and_cancel_preserves_choices(
     use gpui_kit::component::WindowExt as _;
     use gpui_kit::{AppContext as _, Modifiers, VisualTestContext, WindowOptions, px, size};
     cx.update(gpui_kit::init);
+    cx.update(|cx| cx.set_reduce_motion(true));
     crate::i18n::register();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
@@ -145,10 +146,10 @@ fn recomp_uninstall_actions_stay_visible_and_cancel_preserves_choices(
             let _ = w.draw(cx);
         });
     }
-    let toggle = view
-        .debug_bounds("uninstall-delete-files")
-        .expect("port checkbox");
     for expected in [false, true] {
+        let toggle = view
+            .debug_bounds("uninstall-delete-files")
+            .expect("port checkbox");
         view.simulate_click(toggle.center(), Modifiers::default());
         view.run_until_parked();
         view.update(|w, cx| {
