@@ -14,9 +14,8 @@ The rules are documented in AGENTS.md ("Deterministic offline testing and PR met
   non-blocking advisory warning and are tagged ``large-pr`` automatically.
 - Added or modified ``*.rs`` files over 800 lines emit a non-blocking warning
   pointing to ``AGENTS.md``.
-- Non-draft pull requests touching UI source paths without a screenshot or
-  recording in the PR body emit a non-blocking warning unless labeled
-  ``no-visual-change``.
+- UI changes require the review checklist and distinct before/after captures.
+  The no-visual-change exception requires a reason, tests and current approval.
 - Any key added, modified, or removed in ``crates/*/locales/en.json`` must keep
   all 19 ``<lang>.json`` catalogs in that crate synchronized with matching
   ``{placeholder}`` tokens.
@@ -277,8 +276,6 @@ HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)$")
 H2_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$")
 UI_FEATURE_SRC_RE = re.compile(r"^crates/feature-[^/]+/src/")
-MARKDOWN_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)\s]+")
-HTML_IMG_RE = re.compile(r"<img\b[^>]*\bsrc\s*=", re.IGNORECASE)
 GITHUB_ATTACHMENT_RE = re.compile(r"https://github\.com/user-attachments/assets/[a-zA-Z0-9-]+")
 
 
@@ -610,7 +607,8 @@ def is_ui_path(path: str) -> bool:
     """Return True when ``path`` is a UI source file in the app or website."""
     normalized = path.replace("\\", "/").lstrip("./")
     return (
-        normalized.startswith("crates/ui/src/")
+        normalized.startswith(("crates/ui/src/", "crates/ui-kit/src/", "crates/ui-bigpicture/src/",
+                               "assets/themes/", "assets/brand/"))
         or bool(UI_FEATURE_SRC_RE.match(normalized))
         or normalized.startswith("crates/irori/src/shell")
         or normalized.startswith("website/src/")
@@ -646,13 +644,88 @@ def _strip_fenced_blocks(text: str) -> str:
     return "\n".join(kept)
 
 
-def body_has_visual_attachment(body: str) -> bool:
-    """Return True when the PR body embeds an image or GitHub media attachment outside comments and code fences."""
-    cleaned = _strip_fenced_blocks(HTML_COMMENT_RE.sub("", body))
-    return bool(
-        MARKDOWN_IMAGE_RE.search(cleaned)
-        or HTML_IMG_RE.search(cleaned)
-        or GITHUB_ATTACHMENT_RE.search(cleaned)
+UI_CHECKS = (
+    "Existing actions and saved choices preserved",
+    "Copy, states and recovery reviewed",
+    "Keyboard, focus and applicable controller paths checked",
+    "Themes, scaling and affected viewports checked",
+)
+
+
+def _capture_urls(lines: list[str]) -> set[str]:
+    """Inspect the description only. Never request contributor-provided URLs."""
+    urls = set()
+    for line in lines:
+        if line.startswith(("    ", "\t", ">")):
+            continue
+        visible = re.sub(r"`[^`]*`", "", line)
+        urls.update(GITHUB_ATTACHMENT_RE.findall(visible))
+        urls.update(re.findall(r"!\[[^\]]*\]\((https://[^\s)]+)\)", visible))
+        urls.update(re.findall(r"""<img\b[^>]*?\ssrc=["'](https://[^"'\s]+)["']""", visible, re.I))
+    return {url.split("#")[0].split("?")[0] for url in urls}
+
+
+def _ui_sections(body: str) -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {}
+    active = False
+    part = ""
+    for line in _strip_fenced_blocks(HTML_COMMENT_RE.sub("", body)).splitlines():
+        heading = H2_HEADING_RE.match(line)
+        if heading:
+            active = heading[1].strip().lower() == "ui review"
+            part = "checklist"
+        elif active:
+            if line.startswith("### "):
+                part = line[4:].strip().lower()
+            else:
+                sections.setdefault(part, []).append(line)
+    return sections
+
+
+def _has_detail(lines: list[str], label: str) -> bool:
+    for line in lines:
+        if line.startswith(label):
+            value = line[len(label):].strip(" `*_").casefold()
+            if value not in {"", "none", "n/a", "todo", "tbd", "pending", "not run"} and any(
+                c.isalnum() for c in value
+            ):
+                return True
+    return False
+
+
+def current_approval(reviews: Iterable[dict], owners: str, author: str, head: str) -> bool:
+    """Only individual default owners from the base revision can grant a waiver."""
+    if not author or not head:
+        return False
+    maintainers = set()
+    for line in owners.splitlines():
+        fields = line.partition("#")[0].split()
+        if fields and fields[0] == "*":
+            maintainers = {name[1:].lower() for name in fields[1:] if name.startswith("@")}
+    maintainers.discard(author.lower())
+    # Reviews arrive chronologically. Comments do not cancel an approval.
+    approved = set()
+    for review in reviews:
+        login = ((review.get("user") or {}).get("login") or "").lower()
+        if login not in maintainers or review.get("commit_id") != head:
+            continue
+        state = review.get("state")
+        if state == "APPROVED":
+            approved.add(login)
+        elif state in {"DISMISSED", "CHANGES_REQUESTED"}:
+            approved.discard(login)
+    return bool(approved)
+
+
+def _waiver_approved(base: str, head: str) -> bool:
+    reviews_path = os.environ.get("PR_REVIEWS_FILE")
+    if not reviews_path:
+        return False
+    pages = json.loads(Path(reviews_path).read_text(encoding="utf-8"))
+    owners = subprocess.check_output(["git", "show", f"{base}:.github/CODEOWNERS"], text=True)
+    return current_approval(
+        (review for page in pages for review in page),
+        owners, os.environ.get("PR_AUTHOR", ""), head,
     )
 
 
@@ -660,28 +733,35 @@ def check_ui_screenshots(
     changed_files: Iterable[str],
     body: str | None,
     *,
-    draft: bool = False,
     labels: Iterable[str] = (),
+    approved: bool = False,
 ) -> list[str]:
-    """Return a non-blocking advisory warning when a non-draft UI PR has no screenshot."""
-    if draft or body is None:
+    """Require before/after evidence or an explicitly reviewed exception."""
+    sections = _ui_sections(body or "")
+    if not any(map(is_ui_path, changed_files)) and not any(
+        line.startswith("- [x] ") for line in sections.get("checklist", [])
+    ):
         return []
-    label_set = {label.strip() for label in labels if label.strip()}
-    if NO_VISUAL_CHANGE_LABEL in label_set:
-        return []
-    ui_files = sorted(f for f in changed_files if is_ui_path(f))
-    if not ui_files or body_has_visual_attachment(body):
-        return []
-    sample = ", ".join(ui_files[:3])
-    if len(ui_files) > 3:
-        sample += f", and {len(ui_files) - 3} more"
-    return [
-        f"This PR touches UI files ({sample}) without a screenshot or recording in the PR body. "
-        "Attach dark and light screenshots across affected aspect ratios (16:9, 21:9, 16:10, "
-        "32:9, and narrow viewports; for example via "
-        "website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://library /tmp/irori-shots; see AGENTS.md) "
-        f"or add the '{NO_VISUAL_CHANGE_LABEL}' label if there is no visual change."
-    ]
+    checklist = sections.get("checklist", [])
+    checked = {line[6:].strip() for line in checklist if line.startswith(("- [x] ", "- [X] "))}
+    missing = [item for item in UI_CHECKS if item not in checked]
+    errors = []
+    if missing:
+        errors.append("Complete ## UI review in the PR template: " + ", ".join(missing))
+    if not _has_detail(checklist, "Tests run:"):
+        errors.append("Describe the relevant tests and results under 'Tests run:'.")
+    if NO_VISUAL_CHANGE_LABEL in labels:
+        if not _has_detail(checklist, "Why unchanged:"):
+            errors.append("Explain the no-visual-change exception under 'Why unchanged:'.")
+        if not approved:
+            errors.append("The exception requires another maintainer's approval on the current commit.")
+    else:
+        before = _capture_urls(sections.get("before", []))
+        after = _capture_urls(sections.get("after", []))
+        if not before or not after or before & after:
+            errors.append("Attach distinct screenshots or recordings under ### Before and ### After "
+                          "in ## UI review. See CONTRIBUTING.md for the no-visual-change exception.")
+    return errors
 
 
 def _placeholders(text: str) -> set[str]:
@@ -1225,7 +1305,7 @@ def git_changed_files(
     """Return all file paths changed between two commits."""
     root = (repo_root or Path.cwd()).resolve()
     proc = subprocess.run(
-        ["git", "diff", "--name-only", f"{base_sha}...{head_sha}"],
+        ["git", "diff", "--no-renames", "--name-only", "-z", f"{base_sha}...{head_sha}"],
         cwd=root,
         check=True,
         capture_output=True,
@@ -1233,7 +1313,7 @@ def git_changed_files(
         encoding="utf-8",
         errors="replace",
     )
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    return [path for path in proc.stdout.split("\0") if path]
 
 
 def _extract_h2_sections(
@@ -1578,13 +1658,18 @@ def main(argv: list[str]) -> int:
         problems.extend(git_i18n_parity_problems(args.base_sha, args.head_sha))
         for warning in git_large_rs_warnings(args.base_sha, args.head_sha):
             print(f"{warn_prefix}{warning}")
-        for warning in check_ui_screenshots(
-            git_changed_files(args.base_sha, args.head_sha),
-            body,
-            draft=args.draft,
+    if args.base_sha and args.head_sha:
+        waiver = NO_VISUAL_CHANGE_LABEL in parsed_labels
+        ui_problems = check_ui_screenshots(
+            git_changed_files(args.base_sha, args.head_sha), body,
             labels=parsed_labels,
-        ):
-            print(f"{warn_prefix}{warning}")
+            approved=waiver and not args.draft and _waiver_approved(args.base_sha, args.head_sha),
+        )
+        if args.draft:
+            for warning in ui_problems:
+                print(f"{warn_prefix}{warning}")
+        else:
+            problems.extend(ui_problems)
 
     for problem in problems:
         # GitHub shows ::error lines as annotations on the run.

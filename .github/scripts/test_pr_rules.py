@@ -14,15 +14,12 @@ from pr_rules import (
     LARGE_PR_LABEL,
     LARGE_RS_WARN_LINES,
     LOCALE_CODES,
-    NO_VISUAL_CHANGE_LABEL,
     RS_ADDED_MAX,
-    body_has_visual_attachment,
     check,
     check_body,
     check_i18n_catalog_parity,
     check_large_pr,
     check_large_rs_files,
-    check_ui_screenshots,
     git_i18n_parity_problems,
     is_ui_path,
     main,
@@ -383,46 +380,6 @@ class PullRequestRules(unittest.TestCase):
         self.assertFalse(is_ui_path("crates/core/src/settings.rs"))
         self.assertFalse(is_ui_path("crates/feature-library/locales/en.json"))
         self.assertFalse(is_ui_path("docs/ARCHITECTURE.md"))
-
-    def test_body_has_visual_attachment_ignores_comments_and_code_fences(self):
-        self.assertFalse(body_has_visual_attachment(VALID_BODY))
-        commented = VALID_BODY + "\n<!-- ![dark](https://example.com/a.png) -->\n"
-        self.assertFalse(body_has_visual_attachment(commented))
-        fenced = VALID_BODY + "\n```markdown\n![dark](https://example.com/a.png)\n```\n"
-        self.assertFalse(body_has_visual_attachment(fenced))
-
-        self.assertTrue(body_has_visual_attachment(VALID_BODY + "\n![dark](https://example.com/a.png)\n"))
-        self.assertTrue(body_has_visual_attachment(VALID_BODY + '\n<img src="https://example.com/a.png">\n'))
-        self.assertTrue(
-            body_has_visual_attachment(
-                VALID_BODY + "\nhttps://github.com/user-attachments/assets/abc-123\n"
-            )
-        )
-
-    def test_ui_screenshot_advisory_warnings(self):
-        ui_files = ["crates/feature-library/src/filters_panel.rs"]
-        warnings = check_ui_screenshots(ui_files, VALID_BODY)
-        self.assertEqual(len(warnings), 1, warnings)
-        self.assertIn("crates/feature-library/src/filters_panel.rs", warnings[0])
-        self.assertIn("16:9", warnings[0])
-        self.assertIn("21:9", warnings[0])
-        self.assertIn("--preset matrix target/quick/irori irori://library /tmp/irori-shots", warnings[0])
-        self.assertIn(NO_VISUAL_CHANGE_LABEL, warnings[0])
-
-        # Silent when screenshot is present, PR is a draft, label opts out, or only non-UI files changed.
-        self.assertEqual(
-            check_ui_screenshots(ui_files, VALID_BODY + "\n![dark](https://example.com/dark.png)\n"),
-            [],
-        )
-        self.assertEqual(check_ui_screenshots(ui_files, VALID_BODY, draft=True), [])
-        self.assertEqual(
-            check_ui_screenshots(ui_files, VALID_BODY, labels=[NO_VISUAL_CHANGE_LABEL]),
-            [],
-        )
-        self.assertEqual(
-            check_ui_screenshots(["crates/feature-library/locales/en.json", "crates/core/src/lib.rs"], VALID_BODY),
-            [],
-        )
 
     def test_rs_added_from_numstat_skips_excluded_vendored_crates(self):
         numstat = "\n".join([
