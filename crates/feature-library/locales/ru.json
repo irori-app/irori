@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "Найти изображения и сведения об играх",
   "library.emulated.pending": "Требуется настройка",
   "library.emulated.welcome": "Любимые игры в одном месте",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "После подключения будут дополнены данные имеющихся и новых ROM. Отмена этой операции не отключит учётную запись.",
+  "library.scrape.default_videos": "Включать видео по умолчанию"
 }

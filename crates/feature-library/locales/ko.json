@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "이미지와 게임 정보 찾기",
   "library.emulated.pending": "설정 필요",
   "library.emulated.welcome": "추억의 게임을 한곳에",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "연결하면 기존 ROM과 새 ROM의 정보를 채웁니다. 일괄 작업을 취소해도 계정은 연결된 상태로 유지됩니다.",
+  "library.scrape.default_videos": "기본적으로 동영상 포함"
 }

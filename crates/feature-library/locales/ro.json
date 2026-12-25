@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "Caută imagini și informații",
   "library.emulated.pending": "De configurat",
   "library.emulated.welcome": "Clasicii tăi într-un singur loc",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "Conectarea completează datele ROM-urilor existente și viitoare. Anularea lotului nu deconectează contul.",
+  "library.scrape.default_videos": "Include implicit videoclipuri"
 }

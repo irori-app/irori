@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "Wyszukaj grafiki i informacje",
   "library.emulated.pending": "Do skonfigurowania",
   "library.emulated.welcome": "Twoje klasyki w jednym miejscu",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "Po połączeniu uzupełnimy dane obecnych i nowych ROM-ów. Anulowanie tej partii nie rozłączy konta.",
+  "library.scrape.default_videos": "Domyślnie uwzględniaj filmy"
 }

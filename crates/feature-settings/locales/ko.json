@@ -3634,5 +3634,5 @@
   "settings.media.configure": "구성",
   "settings.media.move_up": "위로 이동",
   "settings.media.move_down": "아래로 이동",
-  "settings.media.default_videos": "Include videos by default"
+  "settings.media.default_videos": "기본적으로 동영상 포함"
 }

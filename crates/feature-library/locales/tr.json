@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "Görselleri ve oyun bilgilerini ara",
   "library.emulated.pending": "Kurulum gerekli",
   "library.emulated.welcome": "Klasiklerin bir arada",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "Bağlandığınızda mevcut ve yeni ROM bilgileri tamamlanır. Bu işlemi iptal ederseniz hesabınız bağlı kalır.",
+  "library.scrape.default_videos": "Varsayılan olarak videoları dahil et"
 }

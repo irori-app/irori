@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "画像とゲーム情報を検索",
   "library.emulated.pending": "要設定",
   "library.emulated.welcome": "懐かしのゲームをひとまとめに",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "接続すると既存の ROM と今後追加する ROM の情報が補完されます。処理をキャンセルしてもアカウントの接続は維持されます。",
+  "library.scrape.default_videos": "標準で動画を含める"
 }
