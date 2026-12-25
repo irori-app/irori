@@ -27,9 +27,9 @@
 mod config;
 pub mod ext_worker;
 #[cfg(test)]
-mod tests;
+mod no_home_override_tests;
 #[cfg(test)]
-mod tests_no_home_override;
+mod tests;
 #[cfg(windows)]
 mod windows;
 mod windows_acl;
