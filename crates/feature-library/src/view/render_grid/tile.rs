@@ -39,9 +39,27 @@ use crate::view::render_list::pick_mark;
 use crate::view::tile_overlays::{COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row};
 use crate::view::{LibraryView, caption, store_badges_shown};
 
-/// How far a hovered or focused cover rises, in pixels. Rows leave
-/// `grid::ROW_INSET_REM` above them, so this plus the focus ring must fit.
 const TILE_LIFT_PX: f32 = 3.0;
+
+/// Returns `(show_label, pad, gap, btn_px, max_w, pri_max)` in rem for a tile's
+/// hover action bar so narrow covers tighten padding or switch to icon-only.
+fn tile_action_metrics(
+    cover_w: f32,
+    banner: bool,
+    label_w: f32,
+) -> (bool, f32, f32, f32, f32, f32) {
+    let compact = cover_w < if banner { 13.0 } else { 10.0 };
+    let (pad, max_w, more_w, gap, pri_max, btn_px, icon_w) = match (banner, compact) {
+        (true, false) => (0.75, 16.5, 2.625, 0.625, 13.25, 1.25, 1.25),
+        (true, true) => (0.5, 16.5, 2.625, 0.5, 13.25, 0.75, 1.25),
+        (false, false) => (0.625, 13.25, 2.125, 0.5, 10.5, 0.75, 1.0),
+        (false, true) => (0.5, 13.25, 2.125, 0.375, 10.5, 0.625, 1.0),
+    };
+    let row_w = (cover_w - pad * 2.0).max(0.0).min(max_w);
+    let pri_w = (row_w - more_w - gap).max(0.0).min(pri_max);
+    let avail = (pri_w - btn_px * 2.0 - icon_w - 0.5).max(0.0);
+    (label_w + 0.25 <= avail, pad, gap, btn_px, max_w, pri_max)
+}
 
 impl LibraryView {
     fn compute_tile_card_meta(
@@ -54,11 +72,8 @@ impl LibraryView {
         cx: &Context<Self>,
     ) -> CardMetadata {
         let lib = models(cx).library.read(cx);
-        let (sort, score_provider) = {
-            let f = self.filters.read(cx).filter();
-            (f.sort, f.score_provider)
-        };
-        let added = (sort == irori_services::LibrarySort::DateAdded)
+        let f = self.filters.read(cx).filter();
+        let added = (f.sort == irori_services::LibrarySort::DateAdded)
             .then(|| {
                 game.date_added
                     .as_deref()
@@ -70,17 +85,17 @@ impl LibraryView {
             .groups
             .first()
             .is_some_and(|g| matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_)));
-        let last_played = lib.last_played(id);
-        let now = crate::format::now();
+        let (last_played, now) = (lib.last_played(id), crate::format::now());
+        let opts = CardMetadataOptions {
+            sort: f.sort,
+            score_provider: f.score_provider,
+            backlog_grouped,
+            cover_playtime: !self.ui_prefs.cover_playtime,
+            tile_width_rem: width_rem,
+        };
         let mut meta = crate::format::card_metadata_in(
             &lib.snapshot,
-            CardMetadataOptions {
-                sort,
-                score_provider,
-                backlog_grouped,
-                cover_playtime: !self.ui_prefs.cover_playtime,
-                tile_width_rem: width_rem,
-            },
+            opts,
             game,
             playtime_minutes,
             last_played,
@@ -90,19 +105,14 @@ impl LibraryView {
         let sorted_by_playtime = meta
             .sorted_by
             .as_ref()
-            .is_some_and(|(icon, _)| *icon == IconName::Clock);
+            .is_some_and(|(i, _)| *i == IconName::Clock);
         if !self.ui_prefs.cover_playtime && meta.playtime.is_none() && !sorted_by_playtime {
-            // Keep Full showing compact playtime below narrow covers too.
             meta.playtime = crate::format::playtime_cover(playtime_minutes, width_rem);
         } else if self.ui_prefs.cover_playtime && meta.sorted_by.is_none() {
-            // Playtime is on the cover pill; show last played under Full
-            // so the second line stays useful without repeating playtime.
             meta.sorted_by = crate::format::last_played(last_played, now)
                 .map(|when| (IconName::CalendarClock, when));
         }
         if self.ui_prefs.cover_playtime && sorted_by_playtime {
-            // Explicit Playtime sort or backlog grouping already puts playtime
-            // in the Full caption line, so keep it there without duplicating.
             meta.playtime = None;
         }
         meta
@@ -113,62 +123,77 @@ impl LibraryView {
         game: &Arc<GameInfo>,
         state: &GameState,
         ctx: TileHoverCtx,
+        cover_w: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let primary = commands::primary(state).map(|command| {
-            let label = command.label(state);
-            let command_icon = command.icon(state);
-            let click_id = ctx.id.clone();
-            let primary_key = ctx.key.clone();
-            let button = Button::new(ElementId::Name(format!("tile-primary:{}", ctx.key).into()))
-                .debug_selector(move || format!("tile-primary:{primary_key}"))
+        let primary_cmd = commands::primary(state);
+        let primary_label = primary_cmd.as_ref().map(|c| c.label(state));
+        let rem = f32::from(window.rem_size());
+        let label_rem = primary_label
+            .as_deref()
+            .filter(|_| rem > 0.0)
+            .map_or(0.0, |l| {
+                let run = window.text_style().to_run(l.len());
+                let sz = window.rem_size() * if ctx.banner { 1.0 } else { 0.875 };
+                f32::from(
+                    window
+                        .text_system()
+                        .shape_line(l.to_owned().into(), sz, &[run], None)
+                        .width,
+                ) / rem
+            });
+        let (show_label, pad, gap, btn_px, max_w, pri_max) =
+            tile_action_metrics(cover_w, ctx.banner, label_rem);
+
+        let primary = primary_cmd.zip(primary_label).map(|(command, label)| {
+            let icon_name = command.icon(state);
+            let (click_id, pkey, lkey) = (ctx.id.clone(), ctx.key.clone(), ctx.key.clone());
+            let base = Button::new(ElementId::Name(format!("tile-primary:{}", ctx.key).into()))
+                .debug_selector(move || format!("tile-primary:{pkey}"))
                 .w_full()
                 .rounded_full()
                 .shadow_md()
                 .loading(state.launching)
+                .accessibility_label(label.clone())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.run_command(&click_id, command.clone(), window, cx)
                 }));
-            let button = if ctx.banner {
+            let label_el = |text: String| {
+                div()
+                    .debug_selector(move || format!("tile-primary-label:{lkey}"))
+                    .whitespace_nowrap()
+                    .child(text)
+            };
+            let btn = if ctx.banner {
                 let icon = if state.launching {
                     Spinner::new()
                         .with_size(Size::Size(window.rem_size() * 1.25))
                         .into_any_element()
                 } else {
-                    Icon::new(command_icon).size_5().into_any_element()
+                    Icon::new(icon_name).size_5().into_any_element()
                 };
-                button
-                    .large()
-                    .h(rems(2.5))
-                    .px_5()
-                    .accessibility_label(label.clone())
-                    .child(icon)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(label),
-                    )
+                let btn = base.large().h(rems(2.5)).child(icon);
+                if show_label {
+                    btn.px(rems(btn_px)).child(label_el(label))
+                } else {
+                    btn.px_0().tooltip(label)
+                }
+            } else if show_label {
+                base.px(rems(btn_px)).icon(icon_name).child(label_el(label))
             } else {
-                button.px_4().icon(command_icon).label(label)
+                base.px_0().icon(icon_name).tooltip(label)
             };
             if matches!(state.status, Some(StatusKind::Playing)) {
-                button
+                btn
             } else {
-                button.primary()
+                btn.primary()
             }
         });
-        let scrim_h = if ctx.banner {
-            if ctx.show_hover_title { 6.75 } else { 5.5 }
-        } else if ctx.show_hover_title {
-            6.0
-        } else {
-            4.75
-        };
-        let actions_scrim = linear_gradient(
+        let scrim_h =
+            if ctx.banner { 5.5 } else { 4.75 } + if ctx.show_hover_title { 1.25 } else { 0.0 };
+        let scrim = linear_gradient(
             180.,
             linear_color_stop(ctx.bg.opacity(0.), 0.),
             linear_color_stop(ctx.bg.opacity(0.92), 1.),
@@ -180,16 +205,16 @@ impl LibraryView {
             .right_0()
             .h(rems(scrim_h))
             .rounded_b(ctx.radius)
-            .bg(actions_scrim)
+            .bg(scrim)
             .justify_end()
             .items_center()
             .gap_1p5()
-            .when_else(ctx.banner, |el| el.p_3(), |el| el.p_2p5())
+            .p(rems(pad))
             .when(ctx.show_hover_title, |el| {
                 el.child(
                     div()
                         .w_full()
-                        .max_w(rems(if ctx.banner { 16.5 } else { 13.25 }))
+                        .max_w(rems(max_w))
                         .text_xs()
                         .font_semibold()
                         .truncate()
@@ -199,18 +224,14 @@ impl LibraryView {
             .child(
                 h_flex()
                     .w_full()
-                    .max_w(rems(if ctx.banner { 16.5 } else { 13.25 }))
+                    .max_w(rems(max_w))
                     .min_w_0()
-                    .when_else(ctx.banner, |el| el.gap_2p5(), |el| el.gap_2())
+                    .gap(rems(gap))
                     .items_center()
                     .justify_center()
-                    .children(primary.map(|b| {
-                        div()
-                            .flex_1()
-                            .max_w(rems(if ctx.banner { 13.25 } else { 10.5 }))
-                            .min_w_0()
-                            .child(b)
-                    }))
+                    .children(
+                        primary.map(|b| div().flex_1().max_w(rems(pri_max)).min_w_0().child(b)),
+                    )
                     .child(self.cover_more_button(game, ctx.in_recent, ctx.banner, cx)),
             )
             .into_any_element()
@@ -226,11 +247,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let TileLook {
-            width,
-            cover: cover_shape,
-            whole: shape,
-        } = look;
+        let (width, cover_shape, shape) = (look.width, look.cover, look.whole);
         let id = game.id();
         let key: SharedString = id.key().into();
         let state = self.state_for(game, in_recent, cx);
@@ -255,16 +272,13 @@ impl LibraryView {
             )
         };
         let focus_view = self.layout == LibraryLayout::Focus;
-        let (corners, caption_kind, hover, favourite_star) = (
-            self.ui_prefs.cover_corners,
-            if focus_view {
-                self.ui_prefs.focus_cover_caption()
-            } else {
-                self.ui_prefs.cover_caption
-            },
-            self.ui_prefs.cover_hover,
-            self.ui_prefs.cover_favourite,
-        );
+        let p = &self.ui_prefs;
+        let caption_kind = if focus_view {
+            p.focus_cover_caption()
+        } else {
+            p.cover_caption
+        };
+        let (corners, hover, favourite_star) = (p.cover_corners, p.cover_hover, p.cover_favourite);
         let lifts = hover == CoverHover::Lift && !reduce_motion(cx);
         let (playtime_minutes, copies) = {
             let lib = models(cx).library.read(cx);
@@ -332,21 +346,17 @@ impl LibraryView {
             caption_kind == CoverCaption::Hover && active && !(focus_view && selected);
         let banner = cover_shape == CoverShape::Banner;
         let actions = (active && !status.busy && !selecting && !focus_view).then(|| {
-            self.render_tile_hover_actions(
-                game,
-                &state,
-                TileHoverCtx {
-                    id: id.clone(),
-                    key: key.clone(),
-                    banner,
-                    show_hover_title,
-                    in_recent,
-                    radius,
-                    bg: c.bg,
-                },
-                window,
-                cx,
-            )
+            let hover_ctx = TileHoverCtx {
+                id: id.clone(),
+                key: key.clone(),
+                banner,
+                show_hover_title,
+                in_recent,
+                radius,
+                bg: c.bg,
+            };
+            let cover_w = shape.map_or(width.0, |(w, _)| w);
+            self.render_tile_hover_actions(game, &state, hover_ctx, cover_w, window, cx)
         });
 
         let footer_overlay = (actions.is_none() && status_overlay.is_none() && !selecting)
@@ -391,13 +401,15 @@ impl LibraryView {
             .flatten();
 
         let dim = !state.installed && !active && status.kind.is_none();
-        let hover_glow = (active && lifts).then(|| BoxShadow {
-            color: gpui_kit::black().opacity(0.48),
-            offset: point(px(0.), px(10.)),
-            blur_radius: px(24.),
-            spread_radius: px(-4.),
+        let glow = |color, y, blur, spread| BoxShadow {
+            color,
+            offset: point(px(0.), px(y)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
             inset: false,
-        });
+        };
+        let hover_glow =
+            (active && lifts).then(|| glow(gpui_kit::black().opacity(0.48), 10., 24., -4.));
         let hover_caption = (show_hover_title && actions.is_none()).then(|| {
             let fade = linear_gradient(
                 180.,
@@ -422,31 +434,24 @@ impl LibraryView {
                         .child(game.title.clone()),
                 )
         });
-        let picked_glow = picked.then(|| BoxShadow {
-            color: c.primary.opacity(0.36),
-            offset: point(px(0.), px(6.)),
-            blur_radius: px(20.),
-            spread_radius: px(-2.),
-            inset: false,
-        });
-        let cover_dim = if selecting {
-            if picked { 1.0 } else { 0.65 }
-        } else if dim {
-            0.45
-        } else {
-            1.0
+        let picked_glow = picked.then(|| glow(c.primary.opacity(0.36), 6., 20., -2.));
+        let cover_dim = match (selecting, picked, dim) {
+            (true, true, _) => 1.0,
+            (true, false, _) => 0.65,
+            (false, _, true) => 0.45,
+            _ => 1.0,
         };
         let border_ring = div().absolute().inset_0().rounded(radius).when_else(
             active || selected,
             |el| {
-                let alpha = if panel_selected {
-                    1.
-                } else if active {
-                    0.9
-                } else {
-                    0.72
-                };
-                el.border_2().border_color(c.primary.opacity(alpha))
+                el.border_2()
+                    .border_color(c.primary.opacity(if panel_selected {
+                        1.
+                    } else if active {
+                        0.9
+                    } else {
+                        0.72
+                    }))
             },
             |el| el.border_1().border_color(cover_edge),
         );
@@ -572,17 +577,16 @@ impl LibraryView {
 }
 
 fn wrap_tile_cover(cover: impl IntoElement, has_shape: bool, width: gpui_kit::Rems) -> AnyElement {
-    if has_shape {
-        v_flex()
-            .w(width)
-            .h(rems(width.0 * grid::COVER_RATIO))
-            .justify_end()
-            .items_center()
-            .child(cover)
-            .into_any_element()
-    } else {
-        cover.into_any_element()
+    if !has_shape {
+        return cover.into_any_element();
     }
+    v_flex()
+        .w(width)
+        .h(rems(width.0 * grid::COVER_RATIO))
+        .justify_end()
+        .items_center()
+        .child(cover)
+        .into_any_element()
 }
 
 fn itertools_tags<'a>(
@@ -590,11 +594,9 @@ fn itertools_tags<'a>(
     out: &mut [&'a str; COVER_TAGS],
 ) -> usize {
     let mut len = 0;
-    for tag in iter.take(COVER_TAGS) {
-        if let Some(slot) = out.get_mut(len) {
-            *slot = tag;
-            len += 1;
-        }
+    for (slot, tag) in out.iter_mut().zip(iter) {
+        *slot = tag;
+        len += 1;
     }
     len
 }
