@@ -3,12 +3,12 @@
 //! region choices, and removable active filter chips.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::IndexPath;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::select::SelectItem;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{IndexPath, ThemeStyled as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, ClickEvent, Context, Div, ElementId, Hsla, InteractiveElement as _,
@@ -23,8 +23,8 @@ use irori_ui::surface::{icon_halo, surface_inset};
 use irori_ui::theme::UiColors;
 
 use crate::common::{
-    backend_op, cap_btn_xs, capsule_select, heading_xs, row_between, segmented_pill, title_sm,
-    tonal_pill_surface,
+    backend_op, cap_btn_xs, capsule_select, heading_xs, row_between, segmented_pill,
+    segmented_track, title_sm, tonal_pill_surface,
 };
 use crate::popovers::{popover_trigger_pill, sort_popover_row};
 
@@ -135,15 +135,21 @@ fn format_cap_label(cap_major: u64, currency: &str) -> SharedString {
     )
 }
 
-fn store_chip_icon(key: &str) -> Option<Icon> {
+pub(super) fn store_chip_icon(key: &str) -> Option<AnyElement> {
     let logo = match key {
         "steam" => StoreLogo::Steam,
         "gog" => StoreLogo::Gog,
         "epic" => StoreLogo::EpicGames,
         "ubisoft" => StoreLogo::Ubisoft,
+        "nuuvem" => StoreLogo::Nuuvem,
+        "gamersgate" | "gamers gate" => StoreLogo::GamersGate,
+        "gmg" => StoreLogo::GreenManGaming,
+        "fanatical" => StoreLogo::Fanatical,
+        "humble" => StoreLogo::HumbleBundle,
+        "indiegala" | "indie gala" => StoreLogo::IndieGala,
         _ => return None,
     };
-    Some(logo.icon().xsmall())
+    Some(logo.icon().small().into_any_element())
 }
 
 fn removable_chip(
@@ -207,15 +213,15 @@ impl DealsSection {
             .gap_3()
             .px_2p5()
             .py_1p5()
-            .rounded(cx.theme().radius)
+            .rounded_full()
             .bg(if checked {
-                tone.opacity(0.08)
+                c.primary.opacity(0.08)
             } else {
                 c.secondary.opacity(0.55)
             })
             .border_1()
             .border_color(if checked {
-                tone.opacity(0.36)
+                c.primary.opacity(0.28)
             } else {
                 c.hairline
             })
@@ -239,11 +245,6 @@ impl DealsSection {
         let c = UiColors::of(cx);
         let active_tab = self.scope_tab;
         let (free_n, wish_n, bundle_n) = counts;
-        let wish_icon = if active_tab == DealsScopeTab::Wishlist {
-            IconName::StarFill
-        } else {
-            IconName::Star
-        };
         let tabs = [
             (
                 DealsScopeTab::Sales,
@@ -263,7 +264,7 @@ impl DealsSection {
             ),
             (
                 DealsScopeTab::Wishlist,
-                wish_icon,
+                IconName::Heart,
                 c.warning,
                 t("manage.deals.tab.wishlist"),
                 wish_n,
@@ -278,9 +279,9 @@ impl DealsSection {
                 "deals-tab-bundles",
             ),
         ];
-        h_flex()
+        segmented_track(cx)
             .id("deals-scope-tabs")
-            .gap_1()
+            .max_w_full()
             .items_center()
             .flex_wrap()
             .children(
@@ -300,12 +301,13 @@ impl DealsSection {
                                         .border_color(c.success.opacity(0.45))
                                         .text_color(c.success)
                                 })
-                                .when(!hl_free, |b| b.opacity(0.75))
+                                .when(!hl_free, |b| b.bg(tone.opacity(0.13)).text_color(active_fg))
                                 .child(count.to_string())
                         });
                         segmented_pill(sel_id, selected, tone, cx)
                             .debug_selector(move || sel_id.into())
                             .px_3()
+                            .min_h(rems(2.0))
                             .font_semibold()
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if this.scope_tab != tab {
@@ -335,11 +337,16 @@ impl DealsSection {
             self.filters.sort != DealSort::Featured,
             cx,
         )
+        .min_h(rems(1.9))
+        .px_3()
+        .font_semibold()
         .debug_selector(|| "deals-sort-trigger".into());
         Popover::new("deals-sort-popover")
+            .appearance(false)
             .anchor(Anchor::TopRight)
             .trigger(trigger)
             .content(move |_, _, cx| {
+                let popover = cx.entity().downgrade();
                 let Some(e) = view.upgrade() else {
                     return div().into_any_element();
                 };
@@ -353,9 +360,13 @@ impl DealsSection {
                         (DealSort::TopRated, IconName::Star, c.warning),
                     ];
                     v_flex()
-                        .w(rems(13.5))
+                        .popover_style(cx)
+                        .rounded(cx.theme().radius_lg)
+                        .p_2()
+                        .w(rems(16.0))
                         .gap_1()
                         .children(items.into_iter().map(|(sort, icon, tone)| {
+                            let popover = popover.clone();
                             sort_popover_row(
                                 ElementId::Name(format!("deals-sort-opt-{}", sort.id()).into()),
                                 icon,
@@ -367,9 +378,15 @@ impl DealsSection {
                                         this.filters.sort = sort;
                                         this.apply_filter_change(w, cx);
                                     }
+                                    if let Some(menu) = popover.upgrade() {
+                                        menu.update(cx, |state, cx| state.dismiss(w, cx));
+                                    }
                                 }),
                                 cx,
                             )
+                            .debug_selector(move || format!("deals-sort-opt-{}", sort.id()))
+                            .rounded_full()
+                            .min_h(rems(2.0))
                         }))
                         .into_any_element()
                 })
@@ -567,6 +584,7 @@ impl DealsSection {
             )
             .child(
                 surface_inset(cx)
+                    .rounded(cx.theme().radius_lg)
                     .px_3()
                     .py_2()
                     .gap_1p5()
@@ -683,14 +701,29 @@ impl DealsSection {
                 cx,
             ));
 
-        v_flex()
-            .w(rems(22.5))
-            .gap_3()
+        let body = v_flex()
+            .gap_2p5()
             .child(header)
             .child(region_row)
             .child(price_section)
             .child(stores_section)
-            .child(switches_section)
+            .child(switches_section);
+        Self::filter_surface(body, window, cx)
+    }
+
+    fn filter_surface(body: Div, window: &Window, cx: &App) -> AnyElement {
+        let size = irori_ui::style::visible_size(window);
+        let rem = window.rem_size();
+        div()
+            .popover_style(cx)
+            .rounded(cx.theme().radius_lg)
+            .p_3()
+            .w((rem * 26.).min(size.width - rem * 2.))
+            .child(irori_ui::style::max_h_scroll(
+                "deals-filter-scroll",
+                (size.height - rem * 10.).max(rem * 10.),
+                body,
+            ))
             .into_any_element()
     }
 
@@ -716,8 +749,12 @@ impl DealsSection {
             active_count > 0,
             cx,
         )
+        .min_h(rems(1.9))
+        .px_3()
+        .font_semibold()
         .debug_selector(|| "deals-stores-menu".into());
         Popover::new("deals-filters-popover")
+            .appearance(false)
             .anchor(Anchor::TopRight)
             .trigger(trigger)
             .content(move |_, window, cx| {

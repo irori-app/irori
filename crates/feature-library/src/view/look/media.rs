@@ -175,11 +175,102 @@ fn build_collection_music_picker(cat: CategoryRef, col_name: String, cx: &App) -
 }
 
 /// Build the sections of the `Media` tab inside the Display popover.
+fn active_music_player(cx: &mut App) -> Option<AnyElement> {
+    use gpui_kit::component::button::{Button, ButtonVariants as _};
+    use irori_ui::ambient_media::{self, MusicSourceKind};
+    let track = ambient_media::try_controller(cx)?
+        .read(cx)
+        .now_playing_pill()?;
+    let cover = match &track.kind {
+        MusicSourceKind::Theme(id) => models(cx).library.read(cx).snapshot.get(id).and_then(|g| {
+            g.art_square
+                .clone()
+                .or_else(|| g.art_cover.clone())
+                .or_else(|| g.art_icon.clone())
+        }),
+        _ => None,
+    };
+    let art = cover
+        .as_deref()
+        .and_then(|url| irori_ui::components::art_img(url, 80, false, cx));
+    let mut line = h_flex()
+        .gap_2()
+        .items_center()
+        .w_full()
+        .p_2()
+        .rounded_lg()
+        .bg(UiColors::of(cx).secondary);
+    if let Some(img) = art {
+        line = line.child(img.size(rems(2.)).rounded_md());
+    } else {
+        line = line.child(Icon::new(IconName::Music));
+    }
+    line = line.child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_sm()
+            .child(track.label),
+    );
+    if !track.muted && !irori_ui::style::reduce_motion(cx) {
+        use gpui_kit::{Animation, AnimationExt as _};
+        let mut waves = h_flex().h(rems(1.)).items_center().gap(rems(0.1));
+        for (index, duration) in [610, 430, 540].into_iter().enumerate() {
+            waves = waves.child(
+                div()
+                    .w(rems(0.14))
+                    .rounded_full()
+                    .bg(UiColors::of(cx).primary)
+                    .with_animation(
+                        ("library-playing", index),
+                        Animation::new(std::time::Duration::from_millis(duration)).repeat(),
+                        |bar, t| bar.h(rems(0.25 + 0.65 * (t * std::f32::consts::PI).sin())),
+                    ),
+            );
+        }
+        line = line.child(waves);
+    }
+    if track.can_skip {
+        line = line.child(
+            Button::new("media-prev")
+                .small()
+                .ghost()
+                .rounded_full()
+                .icon(IconName::SkipBack)
+                .on_click(|_, _, cx| ambient_media::prev_track(cx)),
+        );
+    }
+    line = line.child(
+        Button::new("media-play")
+            .small()
+            .ghost()
+            .rounded_full()
+            .icon(if track.muted {
+                IconName::Play
+            } else {
+                IconName::Pause
+            })
+            .on_click(|_, _, cx| ambient_media::toggle_mute(cx)),
+    );
+    if track.can_skip {
+        line = line.child(
+            Button::new("media-next")
+                .small()
+                .ghost()
+                .rounded_full()
+                .icon(IconName::SkipForward)
+                .on_click(|_, _, cx| ambient_media::next_track(cx)),
+        );
+    }
+    Some(line.into_any_element())
+}
+
 pub(super) fn build_media_tab(
     prefs: &AmbientMediaPrefs,
     music_slider: &Entity<SliderState>,
     active_collection: Option<(CategoryRef, String)>,
-    cx: &App,
+    cx: &mut App,
 ) -> Vec<AnyElement> {
     let c = UiColors::of(cx);
     let scopes = [
@@ -285,6 +376,9 @@ pub(super) fn build_media_tab(
     }
 
     let mut sections = vec![scope_bar, toggles, volume_row];
+    if let Some(player) = active_music_player(cx) {
+        sections.insert(1, player);
+    }
     if let Some((cat, col_name)) = active_collection {
         sections.push(build_collection_music_picker(cat, col_name, cx));
     }

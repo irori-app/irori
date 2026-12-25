@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Hledat hry k přidání…",
   "library.collection.games_empty": "Vyberte štítky vlevo nebo hledejte nahoře pro přidání her, případně klikněte pravým tlačítkem na hru → Kolekce.",
   "library.collection.no_games_match": "Dotazu „{query}“ neodpovídají žádné hry",
-  "library.collection.by_tag": "Podle štítku",
   "library.collection.exclude_game": "Vyloučit z kolekce",
   "library.collection.add_game": "Přidat",
   "library.collection.added_game": "Přidáno",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Hledat aplikace z Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Skrýt z domovské obrazovky Big Screen",
-  "library.edit.hide_from_home_help": "Skryje hru z polic na domovské obrazovce Big Screen, ale ponechá ji viditelnou v knihovně."
+  "library.edit.hide_from_home_help": "Skryje hru z polic na domovské obrazovce Big Screen, ale ponechá ji viditelnou v knihovně.",
+  "library.collection.duplicate": "Duplikovat kolekci…",
+  "library.collection.origin_manual": "Přidáno ručně",
+  "library.collection.origin_rule": "Přidáno podle pravidla",
+  "library.look.soft": "Jemné",
+  "library.look.balanced": "Vyvážené",
+  "library.look.vivid": "Živé"
 }

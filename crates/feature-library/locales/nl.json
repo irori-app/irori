@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Zoek games om toe te voegen…",
   "library.collection.games_empty": "Kies tags links of zoek hierboven om games toe te voegen, of klik met de rechtermuisknop op een game → Collecties.",
   "library.collection.no_games_match": "Geen games gevonden voor “{query}”",
-  "library.collection.by_tag": "Via tag",
   "library.collection.exclude_game": "Uitsluiten van collectie",
   "library.collection.add_game": "Toevoegen",
   "library.collection.added_game": "Toegevoegd",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Microsoft Store-apps zoeken…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Verbergen op Big Screen-startscherm",
-  "library.edit.hide_from_home_help": "Houdt dit spel weg van het Big Screen-startscherm maar zichtbaar in de bibliotheek."
+  "library.edit.hide_from_home_help": "Houdt dit spel weg van het Big Screen-startscherm maar zichtbaar in de bibliotheek.",
+  "library.collection.duplicate": "Collectie dupliceren…",
+  "library.collection.origin_manual": "Handmatig toegevoegd",
+  "library.collection.origin_rule": "Toegevoegd door een regel",
+  "library.look.soft": "Zacht",
+  "library.look.balanced": "Gebalanceerd",
+  "library.look.vivid": "Levendig"
 }

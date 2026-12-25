@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "搜索要添加的游戏…",
   "library.collection.games_empty": "在左侧选择标签或在上方搜索以添加游戏，也可以右键点击任意游戏 → 合集。",
   "library.collection.no_games_match": "没有匹配“{query}”的游戏",
-  "library.collection.by_tag": "按标签",
   "library.collection.exclude_game": "从收藏集排除",
   "library.collection.add_game": "添加",
   "library.collection.added_game": "已添加",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "搜索 Microsoft Store 应用…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "从 Big Screen 主页隐藏",
-  "library.edit.hide_from_home_help": "将此游戏从 Big Screen 主页书架中隐藏，同时保留在游戏库中可见。"
+  "library.edit.hide_from_home_help": "将此游戏从 Big Screen 主页书架中隐藏，同时保留在游戏库中可见。",
+  "library.collection.duplicate": "复制合集…",
+  "library.collection.origin_manual": "手动添加",
+  "library.collection.origin_rule": "按规则添加",
+  "library.look.soft": "柔和",
+  "library.look.balanced": "均衡",
+  "library.look.vivid": "鲜艳"
 }

@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Eklemek için oyun ara…",
   "library.collection.games_empty": "Oyun eklemek için soldan etiket seçin veya yukarıda arayın ya da herhangi bir oyuna sağ tıklayın → Koleksiyonlar.",
   "library.collection.no_games_match": "“{query}” ile eşleşen oyun yok",
-  "library.collection.by_tag": "Etiketle",
   "library.collection.exclude_game": "Koleksiyondan çıkar",
   "library.collection.add_game": "Ekle",
   "library.collection.added_game": "Eklendi",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Microsoft Store uygulamalarında ara…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Big Screen ana sayfasından gizle",
-  "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Screen ana sayfası raflarından gizler."
+  "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Screen ana sayfası raflarından gizler.",
+  "library.collection.duplicate": "Koleksiyonu çoğalt…",
+  "library.collection.origin_manual": "Elle eklendi",
+  "library.collection.origin_rule": "Kural ile eklendi",
+  "library.look.soft": "Yumuşak",
+  "library.look.balanced": "Dengeli",
+  "library.look.vivid": "Canlı"
 }

@@ -437,6 +437,11 @@ pub struct UiPrefs {
     pub hidden_detail_rows: Vec<String>,
     /// Data columns shown in the library's List view (`libraryListColumns`).
     pub library_list_columns: ListColumns,
+    /// Optional column priority and width adjustments in half-rem steps.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub library_column_order: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub library_column_widths: Vec<i8>,
     /// Row height in the library's List view (`libraryListRowSize`).
     pub library_list_row_size: ListRowSize,
     /// Hide all launch, play, install, update, repair, uninstall, and shortcut
@@ -719,6 +724,8 @@ impl Default for UiPrefs {
             cover_compat_badges: cfg!(target_os = "linux"),
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
+            library_column_order: Vec::new(),
+            library_column_widths: Vec::new(),
             library_list_row_size: ListRowSize::Medium,
             viewer_mode: false,
             recomps: RecompStorePrefs::default(),

@@ -664,10 +664,10 @@ impl FiltersPanel {
             ));
         }
 
-        chip_section(
+        widgets::section(
             Some("library-filters-facets"),
             t("library.filters.section.filter_by"),
-            pills,
+            div().grid().grid_cols(2).w_full().gap_1p5().children(pills),
             cx,
         )
     }

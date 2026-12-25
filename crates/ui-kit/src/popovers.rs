@@ -224,7 +224,7 @@ pub fn sort_popover_row(
     active: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> AnyElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let c = UiColors::of(cx);
     let hover = hover_wash(cx);
     let popover = cx.theme().popover;
@@ -267,7 +267,6 @@ pub fn sort_popover_row(
         .when(active, |el| {
             el.child(Icon::new(IconName::Check).xsmall().text_color(active_fg))
         })
-        .into_any_element()
 }
 
 /// Hairline tonal toggle row using `Switch` inside unified Filters popovers.

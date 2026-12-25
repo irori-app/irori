@@ -2427,7 +2427,7 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppContext) {
+fn sort_popover_aligns_options_and_toggles_direction(cx: &mut TestAppContext) {
     use irori_services::LibrarySort;
 
     let _backend = start(cx);
@@ -2479,6 +2479,21 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("library-sort-panel").is_some());
+        let last = vcx.debug_bounds("sort-opt-LastPlayed").unwrap();
+        let title = vcx.debug_bounds("sort-opt-Title").unwrap();
+        let time = vcx.debug_bounds("sort-opt-Playtime").unwrap();
+        let score = vcx.debug_bounds("sort-opt-Score").unwrap();
+        let store = vcx.debug_bounds("group-opt-Store").unwrap();
+        let size = vcx.debug_bounds("group-opt-Size").unwrap();
+        let reset = vcx.debug_bounds("filter-reset").unwrap();
+        assert!(vcx.debug_bounds("sort-dir-toggle").unwrap().bottom() <= last.top());
+        assert!(last.right() < title.left() && title.right() < time.left());
+        assert_eq!(last.top(), time.top());
+        assert!(last.bottom() < score.top());
+        assert_eq!(last.left(), score.left());
+        assert_eq!(time.left(), store.left());
+        assert!(size.bottom() <= reset.top(), "{size:?} {reset:?}");
+
         assert!(
             vcx.debug_bounds("sort-opt-Rating").is_some(),
             "secondary sort pills sit directly underneath the primary rail"
@@ -3578,6 +3593,19 @@ fn look_popover_categories_pill_and_open_look_helper(cx: &mut TestAppContext) {
         backend.settings.app().ui.cover_playtime,
         "clicking Reset in Look must restore coverPlaytime default (true)"
     );
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let undo = vcx.debug_bounds("library-look-undo").expect("Undo reset");
+        vcx.simulate_click(undo.center(), Default::default());
+    }
+    settle(cx);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while backend.settings.app().ui.cover_playtime && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        settle(cx);
+    }
+    assert!(!backend.settings.app().ui.cover_playtime);
 }
 
 #[gpui_kit::test]
@@ -3697,8 +3725,8 @@ fn collection_dialog_unified_games_pane_shows_tag_matches_exclude_restore_and_ma
         );
         assert!(
             vcx.debug_bounds("collection-game-by-tag-badge-gog:1")
-                .is_some(),
-            "Left 4 Dead 2 must display By tag badge"
+                .is_none(),
+            "Rule matches expose their origin on hover without an extra badge"
         );
         assert!(
             vcx.debug_bounds("collection-game-by-tag-gog:2").is_some(),
@@ -4139,7 +4167,7 @@ fn scrolling_up_at_top_in_list_view_keeps_toolbar_above_column_headers(cx: &mut 
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                         Default::default(),
-                        size(px(1280.), px(580.)),
+                        size(px(1280.), px(450.)),
                     ))),
                     ..Default::default()
                 },
@@ -4910,6 +4938,12 @@ fn filters_popover_tabs_and_quick_filters_toggle_criteria(cx: &mut TestAppContex
         let tags_pill = vcx
             .debug_bounds("filter-facet-tags")
             .expect("Tags facet pill rendered");
+        let store = vcx
+            .debug_bounds("filter-facet-store")
+            .expect("Store filter");
+        assert_eq!(store.top(), tags_pill.top());
+        assert!(store.right() < tags_pill.left());
+        assert!((store.size.width - tags_pill.size.width).abs() <= px(1.));
         vcx.simulate_click(tags_pill.center(), Default::default());
     }
     settle(cx);
@@ -5111,6 +5145,10 @@ fn edit_tabs_overflow_delete_removes_collection(cx: &mut TestAppContext) {
     // 3. Click Delete inside the overflow menu.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let banner = vcx
+            .debug_bounds("collection-context-banner")
+            .expect("collection banner");
+        assert_eq!(banner.size.width, vcx.update(|w, _| w.rem_size() * 20.));
         let delete = vcx
             .debug_bounds("collection-tab-delete:s-story")
             .expect("Delete item rendered inside overflow menu");
@@ -5176,4 +5214,87 @@ fn open_with_status_before_library_mount_applies_filter_on_first_mount(cx: &mut 
         [irori_services::EffectiveStatus::PlanToPlay].into(),
         "open_with_status queued before LibraryView mount must apply on first mount"
     );
+}
+
+#[gpui_kit::test]
+fn game_context_banner_stays_in_popup(cx: &mut TestAppContext) {
+    use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+    use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _, div};
+    use irori_ui::components::context_game::{MENU_WIDTH_REM, game_identity};
+    let _backend = start(cx);
+    for (scale, title) in [
+        (
+            18.,
+            "Batman™ Arkham City - Game of the Year Edition".to_owned(),
+        ),
+        (24., "W".repeat(120)),
+        (16., "Hades".to_owned()),
+    ] {
+        let game = Arc::new(
+            GameInfo {
+                title,
+                runner: Some(Runner::Gog),
+                app_name: "example".into(),
+                ..Default::default()
+            }
+            .finalize(),
+        );
+        let (window, _) = cx
+            .update(|cx| {
+                gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+                    let images = irori_ui::art::LruImageCache::new(4, cx);
+                    w.set_rem_size(px(scale));
+                    let width = w.rem_size() * MENU_WIDTH_REM;
+                    let menu = PopupMenu::build(w, cx, |menu, _, _| {
+                        menu.min_w(width)
+                            .max_w(width)
+                            .item(
+                                PopupMenuItem::element(move |w, cx| {
+                                    game_identity(
+                                        &game,
+                                        "Steam · 4 min".into(),
+                                        gpui_kit::transparent_black(),
+                                        &images,
+                                        width,
+                                        w,
+                                        cx,
+                                    )
+                                })
+                                .disabled(true),
+                            )
+                            .item(PopupMenuItem::new("Play").icon(gpui_kit::assets::IconName::Play))
+                    });
+                    cx.new(|_| TestPopup(menu))
+                })
+            })
+            .unwrap();
+        struct TestPopup(Entity<PopupMenu>);
+        impl gpui_kit::Render for TestPopup {
+            fn render(
+                &mut self,
+                _: &mut gpui_kit::Window,
+                _: &mut gpui_kit::Context<Self>,
+            ) -> impl gpui_kit::IntoElement {
+                div().flex().items_start().child(
+                    div()
+                        .debug_selector(|| "menu-box".into())
+                        .child(self.0.clone()),
+                )
+            }
+        }
+        cx.update_window(window, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+        let mut v = gpui_kit::VisualTestContext::from_window(window, cx);
+        let banner = v.debug_bounds("context-banner").unwrap();
+        let menu = v.debug_bounds("menu-box").unwrap();
+        assert!(
+            (banner.left() - menu.left()).abs() <= px(1.)
+                && (banner.right() - menu.right()).abs() <= px(1.)
+                && (banner.top() - menu.top()).abs() <= px(1.),
+            "{banner:?} vs {menu:?}"
+        );
+    }
 }

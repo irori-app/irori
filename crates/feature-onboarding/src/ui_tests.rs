@@ -645,6 +645,13 @@ fn getting_started_clicking_default_grid_or_comfortable_marks_look_done(cx: &mut
         "Keep defaults button hides once look is confirmed"
     );
 
+    assert!(vcx.debug_bounds("hub-open-view").is_none());
+    click(&mut vcx, "hub-look-toggle");
+    assert!(vcx.debug_bounds("hub-open-view").is_some());
+    click(&mut vcx, "hub-look-toggle");
+    assert!(vcx.debug_bounds("hub-open-view").is_none());
+    assert!(vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look));
+
     // Reset HubState and verify clicking Library view also marks state.look = true.
     vcx.update(|window, cx| {
         crate::onboarding::hub::reset_hub_state_for_tests(cx);

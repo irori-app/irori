@@ -87,6 +87,7 @@ pub(super) struct Frame {
     pub(super) metrics: GridMetrics,
     /// Which of `grid::LIST_COLUMNS` fit the width.
     pub(super) list_columns: [bool; 8],
+    pub(super) list_widths: [f32; 8],
     /// Width of the Focus view's column of covers, in rem.
     pub(super) focus_rem: f32,
     pub(super) items: Rc<Vec<Item>>,
@@ -118,6 +119,7 @@ impl Default for Frame {
             heading: SharedString::default(),
             metrics: grid::grid_metrics(60.0, 11.0),
             list_columns: [true; 8],
+            list_widths: grid::LIST_COLUMNS,
             focus_rem: layouts::focus_column_rem(2, layouts::FOCUS_TILE_REM),
             items: Rc::default(),
             sizes: Rc::default(),
@@ -435,11 +437,7 @@ impl LibraryView {
             t("library.heading.all")
         };
         self.frame.metrics = metrics;
-        let mut cols = self.ui_prefs.library_list_columns;
-        if filter.sort == irori_services::LibrarySort::Score {
-            cols.score = true;
-        }
-        self.frame.list_columns = grid::list_columns_for(available, cols, self.list_row_size);
+        self.prepare_list_columns(&filter, available);
         self.frame.focus_rem = focus_rem;
         self.follow_selection();
         if std::mem::take(&mut self.scroll_pending) {
@@ -705,5 +703,26 @@ pub(super) fn item_rem(
         Item::GridRow { .. } => metrics.row_rem,
         Item::ListRow(_) => metrics.list_row_rem,
         Item::FocusListRow(_) => metrics.focus_list_row_rem,
+    }
+}
+
+impl LibraryView {
+    fn prepare_list_columns(&mut self, filter: &crate::filter::ViewFilter, available: f32) {
+        let mut cols = self.ui_prefs.library_list_columns;
+        if filter.sort == irori_services::LibrarySort::Score {
+            cols.score = true;
+        }
+        if filter.install == crate::filter::InstallFilter::Installed {
+            cols.status = false;
+        }
+        self.frame.list_columns = grid::list_columns_for(available, cols, self.list_row_size);
+        self.frame.list_widths = grid::list_widths(available, self.frame.list_columns);
+        super::list_columns::adjust_widths(
+            &mut self.frame.list_widths,
+            self.frame.list_columns,
+            available,
+            grid::list_thumb_rem(self.list_row_size),
+            &self.ui_prefs.library_column_widths,
+        );
     }
 }

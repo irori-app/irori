@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Найти игры для добавления…",
   "library.collection.games_empty": "Выберите теги слева или воспользуйтесь поиском выше, либо нажмите ПКМ по игре → Коллекции.",
   "library.collection.no_games_match": "Нет игр по запросу «{query}»",
-  "library.collection.by_tag": "По тегу",
   "library.collection.exclude_game": "Исключить из коллекции",
   "library.collection.add_game": "Добавить",
   "library.collection.added_game": "Добавлено",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Поиск приложений Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Скрыть с главной Big Screen",
-  "library.edit.hide_from_home_help": "Убирает игру с полок главной страницы Big Screen, оставляя её видимой в библиотеке."
+  "library.edit.hide_from_home_help": "Убирает игру с полок главной страницы Big Screen, оставляя её видимой в библиотеке.",
+  "library.collection.duplicate": "Дублировать коллекцию…",
+  "library.collection.origin_manual": "Добавлено вручную",
+  "library.collection.origin_rule": "Включено по правилу",
+  "library.look.soft": "Мягкий",
+  "library.look.balanced": "Сбалансированный",
+  "library.look.vivid": "Яркий"
 }

@@ -12,9 +12,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::link::Link;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Global, InteractiveElement as _,
@@ -32,10 +30,10 @@ use irori_ui::surface::{hairline, icon_halo};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use crate::common::{backend_op, card, info_tip, notify_error, notify_success};
+use crate::common::{backend_op, info_tip, notify_error, notify_success};
 
 use super::super::model::shorten_home_path;
-use super::super::widgets::{card_title, inner_box, tip_wrap};
+use super::super::widgets::{card, card_title, inner_box, tip_wrap};
 use super::AccountsView;
 pub(crate) use super::aurelia_session::refresh_discovery;
 use super::aurelia_session::{
@@ -458,7 +456,7 @@ impl AccountsView {
         let offered = irori_runtime::aurelia::offered();
 
         let c = UiColors::of(cx);
-        let radius = cx.theme().radius;
+        let radius = rems(crate::accounts::widgets::INSET_RADIUS_REM);
         let badge = badge_state(enabled, located.is_some(), checking_session, &session);
         let github_link = validated_github_url().map(|url| {
             Link::new("steam-aurelia-github").href(url).text_xs().child(

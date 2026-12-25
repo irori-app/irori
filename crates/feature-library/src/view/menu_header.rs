@@ -4,33 +4,29 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, Entity, IntoElement, ObjectFit, ParentElement as _, SharedString, Styled as _,
-    StyledImage as _, div, px, rems,
-};
-use irori_core::settings::CoverShape;
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
+
+use gpui_kit::{AnyElement, App, Entity, ParentElement as _, Styled as _, rems};
+
 use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, Runner};
 use irori_services::PlayStatus;
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtImage, GameCover, art_image};
+
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 
 use crate::commands::GameState;
 
-/// Non-clickable visual identity header at the top of a game's context menu:
-/// square icon/cover thumbnail, truncated title (with favourite star), and a
-/// compact mono metadata line (store/system, install/playing state, playtime).
+/// Banner, cover and live status for the game menu.
 pub(super) fn game_menu_header(
     game: Arc<GameInfo>,
     state: GameState,
     playtime_minutes: u64,
+    width: gpui_kit::Pixels,
     images: Entity<LruImageCache>,
 ) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| {
-        render_header_inner(&game, &state, playtime_minutes, &images, cx)
+    PopupMenuItem::element(move |window, cx| {
+        render_header_inner(&game, &state, playtime_minutes, &images, width, window, cx)
     })
     .disabled(true)
 }
@@ -40,59 +36,17 @@ fn render_header_inner(
     state: &GameState,
     playtime_minutes: u64,
     images: &Entity<LruImageCache>,
+    width: gpui_kit::Pixels,
+    window: &gpui_kit::Window,
     cx: &mut App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
-    let (mono, icon_radius) = {
-        let theme = cx.theme();
-        (theme.mono_font_family.clone(), theme.radius * 0.55)
-    };
     let dot_color = if state.is_playing() || state.installed {
         c.success
     } else if state.unavailable || (state.has_update && !state.sideload) {
         c.warning
     } else {
         c.muted.opacity(0.45)
-    };
-
-    let thumb_rem = 2.15;
-    let icon_img =
-        game.art_icon
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .and_then(|url| match art_image(url, 96, true, cx) {
-                ArtImage::Ready(img) => Some(img),
-                _ => None,
-            });
-    // Popup menus paint inside GPUI `deferred()`, where `window.image_cache_stack`
-    // is empty, so attach the bounded cache directly inside the deferred subtree.
-    let thumb: AnyElement = match icon_img {
-        Some(img) => div()
-            .size(rems(thumb_rem))
-            .flex_shrink_0()
-            .rounded(icon_radius)
-            .overflow_hidden()
-            .border_1()
-            .border_color(c.hairline)
-            .bg(c.muted_bg)
-            .child(
-                img.image_cache(images)
-                    .size_full()
-                    .object_fit(ObjectFit::Contain),
-            )
-            .into_any_element(),
-        None => div()
-            .image_cache(images.clone())
-            .rounded(icon_radius)
-            .border_1()
-            .border_color(c.hairline)
-            .child(
-                GameCover::new(game.clone())
-                    .shape(CoverShape::Square)
-                    .width(rems(thumb_rem))
-                    .radius(icon_radius),
-            )
-            .into_any_element(),
     };
 
     let store_text = game
@@ -115,64 +69,15 @@ fn render_header_inner(
         meta_parts.push(pt);
     }
 
-    h_flex()
-        .flex_1()
-        .min_w_0()
-        .max_w(rems(18.5))
-        .py_1()
-        .gap_2()
-        .items_center()
-        .child(thumb)
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(c.fg)
-                                .truncate()
-                                .child(game.title.clone()),
-                        )
-                        .when(state.favourite, |el| {
-                            el.child(
-                                Icon::new(IconName::StarFill)
-                                    .xsmall()
-                                    .flex_shrink_0()
-                                    .text_color(c.warning),
-                            )
-                        }),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .items_center()
-                        .gap_1p5()
-                        .child(div().flex_none().size(px(6.)).rounded_full().bg(dot_color))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_xs()
-                                .font_family(mono)
-                                .text_color(c.muted)
-                                .truncate()
-                                .child(SharedString::from(meta_parts.join(" · "))),
-                        ),
-                ),
-        )
-        .into_any_element()
+    irori_ui::components::context_game::game_identity(
+        game,
+        meta_parts.join(" · ").into(),
+        dot_color,
+        images,
+        width,
+        window,
+        cx,
+    )
 }
 
 /// Whether `game` supports checking and preparing a Wine/Proton prefix from `Manage >`.

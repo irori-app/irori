@@ -16,13 +16,13 @@ mod rows;
 pub(crate) use kinds::Group;
 pub use kinds::{Kind, texts_of, with_texts};
 
+use super::collection::{GamesEditor, GamesPane};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::SelectEvent;
 use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Window};
-use irori_services::smart_categories::{IndexKey, count_matches, rule_matches};
 use irori_services::{Condition, Match, Rule, SmartCategory};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models};
+use irori_ui::models;
 
 use kinds::{KindItems, KindSelect, kind_select};
 
@@ -30,9 +30,6 @@ use super::categories::NameError;
 use super::collection::{save_category_and_notify, validate_category_name};
 use super::collection_look::LookPickerState;
 use super::{labeled_input, open_modal_focused, subscribe_enter, text};
-
-/// Maximum matched titles listed in the expandable footer preview drawer.
-const MAX_PREVIEW_GAMES: usize = 40;
 
 fn library_has_exo(cx: &App) -> bool {
     models(cx)
@@ -77,14 +74,6 @@ pub(super) enum List {
     LeaveOut,
 }
 
-/// Cached live match count and sample game titles for a draft.
-struct SmartPreview {
-    draft: SmartCategory,
-    key: IndexKey,
-    count: usize,
-    samples: Vec<(String, String)>,
-}
-
 /// The editor of one smart category, new or saved.
 pub struct SmartEditor {
     /// The saved category's id; `None` for a new one.
@@ -104,13 +93,22 @@ pub struct SmartEditor {
     pub(super) add_leave_out: Entity<KindSelect>,
     /// Currently open multi-select popover `(list, row_id)` and its shared search field.
     pub(super) open_picker: Option<(List, usize)>,
+    picker_before: Option<Rule>,
     pub(super) picker_search: Entity<InputState>,
     /// Whether the matched-games preview drawer is expanded.
     pub(super) preview_open: bool,
-    preview: Option<SmartPreview>,
+    pane: GamesPane,
     _subscriptions: Vec<Subscription>,
 }
 
+impl GamesEditor for SmartEditor {
+    fn pane(&self) -> &GamesPane {
+        &self.pane
+    }
+    fn pane_mut(&mut self) -> &mut GamesPane {
+        &mut self.pane
+    }
+}
 impl SmartEditor {
     pub(crate) fn new(
         id: Option<String>,
@@ -168,16 +166,17 @@ impl SmartEditor {
             matching: base.matching.clone(),
             look,
             music,
-            look_open: false,
+            look_open: irori_ui::style::visible_size(window).height >= window.rem_size() * 44.,
             rules: Vec::new(),
             leave_out: Vec::new(),
             next_row: 0,
             add_rule,
             add_leave_out,
             open_picker: None,
+            picker_before: None,
             picker_search,
-            preview_open: false,
-            preview: None,
+            preview_open: true,
+            pane: GamesPane::new(&base, window, cx),
             name,
             base: base.clone(),
             _subscriptions: subscriptions,
@@ -200,11 +199,21 @@ impl SmartEditor {
         cx: &mut Context<Self>,
     ) {
         if open {
+            if self.open_picker != Some((list, row_id)) {
+                self.picker_before = self
+                    .rows_mut(list)
+                    .iter()
+                    .find(|r| r.id == row_id)
+                    .and_then(|r| r.rule.clone());
+            }
             self.open_picker = Some((list, row_id));
             self.picker_search
                 .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         } else if self.open_picker == Some((list, row_id)) {
             self.open_picker = None;
+            if let Some(before) = self.picker_before.take() {
+                self.edit_rule_by_id(list, row_id, |rule| *rule = before, cx);
+            }
         }
         cx.notify();
     }
@@ -295,6 +304,16 @@ impl SmartEditor {
         cx: &mut Context<Self>,
     ) {
         let has_exo = library_has_exo(cx);
+        if kind.opens_multi_picker()
+            && let Some(id) = self
+                .rows_mut(list)
+                .iter()
+                .find(|r| r.rule.as_ref().map(Kind::of) == Some(kind))
+                .map(|r| r.id)
+        {
+            self.set_picker_open(list, id, true, window, cx);
+            return;
+        }
         let row_id = self.push_row(list, Condition::new(kind.new_rule()), has_exo, window, cx);
         self.finish_kind_change(list, row_id, kind, window, cx);
     }
@@ -388,6 +407,8 @@ impl SmartEditor {
     /// The category as it would be saved.
     pub(crate) fn draft(&self, cx: &App) -> SmartCategory {
         let mut draft = self.base.clone();
+        draft.included_games.clone_from(&self.pane.included_games);
+        draft.excluded_games.clone_from(&self.pane.excluded_games);
         draft.name = text(&self.name, cx);
         draft.matching = self.matching.clone();
         draft.look.colour = self.look.colour.clone();
@@ -403,6 +424,7 @@ impl SmartEditor {
         if !draft.rules.is_empty() || !draft.leave_out.is_empty() {
             draft.manual_only = false;
         }
+        self.pane.banner.apply(&mut draft);
         draft
     }
 
@@ -413,60 +435,6 @@ impl SmartEditor {
             &text(&self.name, cx),
             cx,
         )
-    }
-
-    /// Live match count and sample matched titles, recomputed only when the
-    /// draft or library changes.
-    pub(super) fn preview_matches(
-        &mut self,
-        draft: &SmartCategory,
-        cx: &App,
-    ) -> (usize, Vec<(String, String)>) {
-        let inputs = backend(cx).category_inputs();
-        let lib = models(cx).library.read(cx);
-        let key = IndexKey::new(&lib.snapshot, &lib.user, &inputs);
-        if let Some(cache) = &self.preview
-            && cache.draft == *draft
-            && cache.key == key
-        {
-            return (cache.count, cache.samples.clone());
-        }
-        let today = chrono::Local::now().date_naive();
-        let tz = chrono::Local;
-        let count = count_matches(draft, &lib.snapshot, &lib.user, &inputs, today, &tz);
-        let matched_ids = rule_matches(draft, &lib.snapshot, &lib.user, &inputs, today, &tz);
-        let samples: Vec<(String, String)> = lib
-            .snapshot
-            .games
-            .iter()
-            .filter(|g| {
-                let id = g.id();
-                let key = id.key();
-                !draft.excluded_games.contains(&key)
-                    && (draft.included_games.contains(&key) || matched_ids.contains(&id))
-            })
-            .take(MAX_PREVIEW_GAMES)
-            .map(|g| {
-                let source = g
-                    .exo_collection
-                    .clone()
-                    .or_else(|| {
-                        g.system.as_deref().map(|s| {
-                            irori_engines::systems::get(s)
-                                .map_or_else(|| s.to_owned(), |sys| sys.short.clone())
-                        })
-                    })
-                    .unwrap_or_else(|| g.runner().store_name().to_owned());
-                (g.title.clone(), source)
-            })
-            .collect();
-        self.preview = Some(SmartPreview {
-            draft: draft.clone(),
-            key,
-            count,
-            samples: samples.clone(),
-        });
-        (count, samples)
     }
 
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -508,7 +476,7 @@ pub fn open_smart_category_editor(
     };
     let view = cx.new(|cx| SmartEditor::new(id, base, window, cx));
     let focus = view.read(cx).name.clone();
-    open_modal_focused(title, 42.0, view, focus, window, cx);
+    open_modal_focused(title, 57.0, view, focus, window, cx);
 }
 
 #[cfg(test)]
