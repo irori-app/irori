@@ -9,6 +9,7 @@ mod controls;
 mod frame_rate;
 mod gamescope;
 mod github;
+mod hud_host;
 mod launch_layout;
 mod launch_right;
 mod loaders;
@@ -238,6 +239,10 @@ pub struct SettingsForm {
     wine_advanced_expanded: bool,
     /// Whether the Gamescope Studio `Advanced` disclosure card is manually expanded.
     gamescope_advanced_expanded: bool,
+    hud_overview: Option<irori_ui::hooks::tuning::AppCallback>,
+    cap_error: Option<gpui_kit::Task<()>>,
+    cap_width: f32,
+    cap_draft: Option<frame_rate::CapDraft>,
     /// Remembered shared prefix path within this Settings session so toggling
     /// `Shared -> Per game -> Shared` restores it instead of resetting to `Default`.
     last_shared_prefix: Option<String>,
@@ -362,6 +367,10 @@ impl SettingsForm {
             scripts_expanded: false,
             wine_advanced_expanded: false,
             gamescope_advanced_expanded: false,
+            hud_overview: None,
+            cap_error: None,
+            cap_width: 24.,
+            cap_draft: None,
             last_shared_prefix: None,
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),

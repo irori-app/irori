@@ -441,7 +441,7 @@ impl SettingsForm {
         {
             match first.group {
                 "settings.group.frame_rate" => {
-                    return Some(self.render_frame_rate_card(window, cx));
+                    return Some(self.frame_rate_entry(window, cx));
                 }
                 "settings.group.gamescope" => {
                     return Some(self.render_gamescope_studio(window, cx));
@@ -656,7 +656,7 @@ impl SettingsForm {
                 body = match g {
                     "settings.group.frame_rate" => body
                         .child(group_header(spec.group_text(), None, tight, cx))
-                        .child(self.render_frame_rate_card(window, cx)),
+                        .child(self.frame_rate_entry(window, cx)),
                     "settings.group.gamescope" => body.child(
                         div()
                             .when(!tight, |d| d.pt_4())

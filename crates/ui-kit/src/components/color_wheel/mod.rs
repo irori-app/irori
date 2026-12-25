@@ -178,6 +178,7 @@ impl RenderOnce for ColorSwatchTrigger {
 
 /// Reusable circular Hue/Saturation wheel popover body.
 pub struct ColorWheel {
+    compact: bool,
     pub(super) hue: f32,
     pub(super) sat: f32,
     pub(super) value: f32,
@@ -201,6 +202,10 @@ pub struct ColorWheel {
 }
 
 impl ColorWheel {
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
     pub fn new(
         target: ColorWheelTarget<'_>,
         labels: ColorWheelLabels,
@@ -257,6 +262,7 @@ impl ColorWheel {
             },
         );
         let mut this = Self {
+            compact: false,
             hue,
             sat,
             value,

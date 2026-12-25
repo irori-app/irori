@@ -60,7 +60,8 @@ impl HudColorWheel {
         let current_slot = Rc::new(Cell::new(slot));
         let slot_for_cb = Rc::clone(&current_slot);
         let fallback = slot.fallback();
-        let swatches = QUICK_SWATCHES
+        let swatches = [1, 2, 5, 6, 7, 0]
+            .map(|i| QUICK_SWATCHES[i])
             .into_iter()
             .map(|(id, hex, value)| ColorWheelSwatch::from_hex(id, hex, value))
             .collect();
@@ -83,6 +84,7 @@ impl HudColorWheel {
                 window,
                 cx,
             )
+            .compact()
         });
         Self {
             slot: current_slot,

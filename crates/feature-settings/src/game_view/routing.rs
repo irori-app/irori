@@ -484,6 +484,14 @@ impl GameSettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if cfg!(target_os = "linux")
+            && (spec.path == "panel.performance-hud" || spec.group == "settings.group.frame_rate")
+        {
+            self.open_with_subtab(GameSection::PerformanceHud, None, window, cx);
+            self.form
+                .update(cx, |f, cx| f.show_fps_overview(spec.path, cx));
+            return;
+        }
         let (section, subtab) = match spec.section {
             FieldSection::Wine => (GameSection::Wine, Some("compatibility")),
             FieldSection::Launch => (GameSection::Launch, None),

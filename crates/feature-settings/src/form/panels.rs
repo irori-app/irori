@@ -134,7 +134,13 @@ impl SettingsForm {
                     window,
                     cx,
                 )
-                .map(|h| h.view)
+                .map(|h| {
+                    if cfg!(target_os = "linux") {
+                        self.hud_overview = Some(h.show_overview.clone());
+                        Self::bind_hud(&cx.entity(), &h, cx);
+                    }
+                    h.view
+                })
             }),
             PanelKind::Optiscaler => game_id.and_then(|id| {
                 optiscaler_panel(id, window, cx).map(|handle| {
