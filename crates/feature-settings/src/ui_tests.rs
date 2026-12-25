@@ -1498,7 +1498,9 @@ fn settings_search_finds_every_section_with_keywords_and_accents(cx: &mut TestAp
         ("appêarance", "search-page-appearance"),
         ("gamepad", "search-page-controller"),
         ("autostart", "search-page-general"),
-        ("launchbox", "search-page-advanced"),
+        ("launchbox", "search-page-media"),
+        ("screenscraper", "search-page-media"),
+        ("steamgriddb", "search-page-media"),
     ] {
         vcx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| v.set_section("general", window, cx));
@@ -1582,7 +1584,7 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
     assert!(vcx.debug_bounds("row-iroriLudusaviPath").is_some());
     assert!(vcx.debug_bounds("pair-iroriLudusaviFullLimit").is_some());
 
-    // Library backup opens the Save copy to file modal; Reset all settings moved to Advanced -> System.
+    // Library backup opens the Save copy to file modal; Reset all settings moved to Advanced.
     vcx.update_window(handle, |_, window, cx| {
         let panel = view.read(cx).backup_panel().clone();
         panel.update(cx, |p, cx| {
@@ -1607,7 +1609,7 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
     .unwrap();
     assert!(vcx.debug_bounds("backup-manual-save-panel").is_none());
 
-    // Reset all settings now lives in Advanced -> System, and deep-link opens it directly.
+    // Reset all settings now lives in Advanced, and deep-link opens it directly.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {
             v.set_section("field:action.reset-settings", window, cx)
@@ -1619,19 +1621,15 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
     vcx.run_until_parked();
     assert_eq!(
         vcx.read(|cx| view.read(cx).section()),
-        SettingsSection::Advanced
-    );
-    assert_eq!(
-        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
-        "system"
+        SettingsSection::General
     );
     assert!(vcx.debug_bounds("row-action.reset-settings").is_some());
 
     // Search keywords for reset/factory/redefinir surface Advanced, while ludusavi surfaces Saves & backup.
     for (query, expected_btn) in [
-        ("reset", "search-page-advanced"),
-        ("factory", "search-page-advanced"),
-        ("redefinir", "search-page-advanced"),
+        ("reset", "search-page-general"),
+        ("factory", "search-page-general"),
+        ("redefinir", "search-page-general"),
         ("ludusavi", "search-page-backup"),
     ] {
         vcx.update_window(handle, |_, window, cx| {
@@ -1945,9 +1943,9 @@ fn search_catalog_exposes_entries_and_hides_secrets_in_preview(cx: &mut TestAppC
         assert!(subtabs.iter().any(|s| s.route_id == "backup/sync"));
         assert!(subtabs.iter().any(|s| s.route_id == "general/app"));
         assert!(subtabs.iter().any(|s| s.route_id == "general/library"));
-        assert!(subtabs.iter().any(|s| s.route_id == "controller/overlay"));
-        assert!(subtabs.iter().any(|s| s.route_id == "advanced/artwork"));
-        assert!(subtabs.iter().any(|s| s.route_id == "advanced/system"));
+        assert!(subtabs.iter().any(|s| s.route_id == "field:panel.overlay"));
+        assert!(!subtabs.iter().any(|s| s.route_id == "advanced/artwork"));
+        assert!(!subtabs.iter().any(|s| s.route_id == "advanced/system"));
         assert!(subtabs.iter().any(|s| s.route_id == "storage/cleanup"));
         if SettingsSection::WineManager.supported_on_host() {
             assert!(
@@ -1972,10 +1970,17 @@ fn search_catalog_exposes_entries_and_hides_secrets_in_preview(cx: &mut TestAppC
             .find(|e| e.path == "iroriUi.bigPictureScale")
             .expect("bigPictureScale should be searchable");
         assert!(
-            bp.breadcrumb.contains("App"),
-            "expected General breadcrumb to include App sub-tab: {}",
+            bp.breadcrumb
+                .contains(irori_ui::i18n::t("settings.group.big_picture").as_ref()),
+            "expected General breadcrumb to include Big Picture: {}",
             bp.breadcrumb
         );
+        let grid = entries
+            .iter()
+            .find(|e| e.path == "steamGridDbApiKey")
+            .expect("SteamGridDB should be searchable");
+        assert_eq!(grid.section, SettingsSection::Media);
+        assert_eq!(grid.breadcrumb, SettingsSection::Media.label());
         // Synthetic non-form settings are indexed and inverted toggles report effective state.
         assert!(
             entries
@@ -1998,7 +2003,9 @@ fn search_catalog_exposes_entries_and_hides_secrets_in_preview(cx: &mut TestAppC
             .find(|e| e.path == "iroriArtCacheLimit")
             .expect("iroriArtCacheLimit should be searchable");
         assert!(
-            art_cache.breadcrumb.contains("Storage"),
+            art_cache
+                .breadcrumb
+                .starts_with(SettingsSection::Storage.label().as_ref()),
             "expected relocated art cache limit breadcrumb to point to Storage: {}",
             art_cache.breadcrumb
         );
@@ -2117,7 +2124,7 @@ fn storage_option_a_tabs_and_advanced_cache_shortcut_render(cx: &mut TestAppCont
     assert!(vcx.debug_bounds("storage-tab-games").is_some());
     assert!(vcx.debug_bounds("storage-tab-cleanup").is_none());
 
-    // Settings -> Advanced -> Artwork & metadata shortcut opens Free Up Space
+    // Settings -> Media & metadata shortcut opens Free Up Space
     // with Artwork and store caches expanded.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| v.set_section("storage-caches", window, cx));
@@ -2457,11 +2464,11 @@ fn logs_hub_viewer_and_viewport_expand_to_nonzero_height(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn advanced_subtabs_order_igdb_and_link_to_stores(cx: &mut TestAppContext) {
+fn media_page_sources_and_legacy_routes(cx: &mut TestAppContext) {
     use gpui_kit::{App, VisualTestContext, Window};
 
     let (handle, view) = open(cx, |window, cx| {
-        SettingsView::new("advanced".into(), window, cx)
+        SettingsView::new("media".into(), window, cx)
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     let redraw = |vcx: &mut VisualTestContext, f: &mut dyn FnMut(&mut Window, &mut App)| {
@@ -2474,17 +2481,13 @@ fn advanced_subtabs_order_igdb_and_link_to_stores(cx: &mut TestAppContext) {
         vcx.run_until_parked();
     };
 
-    // Default sub-tab is Artwork & metadata; IGDB and LaunchBox panels stay
-    // hidden while their toggles are off and nothing is stored.
+    // IGDB credentials are accessible before enabling the source.
     redraw(&mut vcx, &mut |_, _| {});
     assert_eq!(
         vcx.read(|cx| view.read(cx).section()),
-        SettingsSection::Advanced
+        SettingsSection::Media
     );
-    assert_eq!(
-        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
-        "artwork"
-    );
+    assert!(vcx.debug_bounds("settings-advanced-tabs").is_none());
     let paths_off = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
     assert!(paths_off.contains(&"steamGridDbApiKey"));
     assert!(paths_off.contains(&"iroriIgdb"));
@@ -2506,13 +2509,27 @@ fn advanced_subtabs_order_igdb_and_link_to_stores(cx: &mut TestAppContext) {
     assert_eq!(pos("panel.igdb"), pos("iroriIgdb") + 1);
     assert!(pos("panel.igdb") < pos("iroriSteamTitleMatch"));
 
+    for alias in [
+        "advanced/artwork",
+        "advanced/media",
+        "field:steamGridDbApiKey",
+    ] {
+        redraw(&mut vcx, &mut |window, cx| {
+            view.update(cx, |v, cx| v.set_section(alias, window, cx))
+        });
+        assert_eq!(
+            vcx.read(|cx| view.read(cx).section()),
+            SettingsSection::Media,
+            "{alias}"
+        );
+    }
     // Deep-linking legacy "advanced/compat" switches directly to System.
     redraw(&mut vcx, &mut |window, cx| {
         view.update(cx, |v, cx| v.set_section("advanced/compat", window, cx));
     });
     assert_eq!(
-        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
-        "system"
+        vcx.read(|cx| view.read(cx).section()),
+        SettingsSection::General
     );
     let compat_paths = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
     assert!(compat_paths.contains(&"defaultSteamPath"));
@@ -2637,12 +2654,12 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
     });
 
     assert!(
-        vcx.debug_bounds("settings-general-tabs").is_some(),
-        "General sub-tabs capsule container should render"
+        vcx.debug_bounds("page-library").is_some(),
+        "Library shortcut should render"
     );
     let downloads_pill = vcx
-        .debug_bounds("settings-general-tabs-2")
-        .expect("Downloads capsule pill should render");
+        .debug_bounds("page-downloads")
+        .expect("Downloads sidebar item should render");
     vcx.simulate_click(downloads_pill.center(), Default::default());
     vcx.run_until_parked();
     vcx.update(|w, cx| {
@@ -2652,10 +2669,10 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
     assert!(
         vcx.debug_bounds("row-iroriWebDownloads.defaultFolder")
             .is_some(),
-        "Clicking the Downloads capsule pill should switch to the Downloads sub-tab"
+        "Clicking the Downloads sidebar item should switch to the Downloads sub-tab"
     );
 
-    // Controller sub-tabs render as a capsule bar and switch between Overview, In-game remaps, Test, Big Picture, and In-game overlay.
+    // Wait for the controller panel to settle before measuring the Shortcuts tab.
     vcx.update(|w, cx| {
         view.update(cx, |v, cx| {
             v.open_section(SettingsSection::Controller, w, cx)
@@ -2663,37 +2680,28 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         w.refresh();
         let _ = w.draw(cx);
     });
-    assert!(
-        vcx.debug_bounds("settings-controller-tabs").is_some(),
-        "Controller sub-tabs capsule container should render"
-    );
-    let overlay_pill = vcx
-        .debug_bounds("settings-controller-tabs-3")
-        .expect("Overlay capsule pill should render");
-    vcx.simulate_click(overlay_pill.center(), Default::default());
     vcx.run_until_parked();
     vcx.update(|w, cx| {
         w.refresh();
         let _ = w.draw(cx);
     });
     assert!(
-        vcx.debug_bounds("overlay-open-with").is_some(),
-        "Clicking the Shortcuts capsule pill should show the Open with Big Picture trigger"
+        vcx.debug_bounds("settings-controller-tabs").is_some(),
+        "Controller sub-tabs capsule container should render"
     );
-    assert!(
-        vcx.debug_bounds("overlay-vol-indicator").is_some(),
-        "Clicking the Shortcuts capsule pill should show the inline volume indicator toggle"
-    );
+    assert!(vcx.debug_bounds("settings-controller-tabs-3").is_none());
+    assert!(vcx.debug_bounds("open-big-screen-settings").is_some());
+    assert!(vcx.debug_bounds("overview-stage-card").is_none());
 
-    // Advanced sub-tabs should render as a capsule bar with count badges.
+    // Advanced contains only system settings.
     vcx.update(|w, cx| {
         view.update(cx, |v, cx| v.open_section(SettingsSection::Advanced, w, cx));
         w.refresh();
         let _ = w.draw(cx);
     });
     assert!(
-        vcx.debug_bounds("settings-advanced-tabs").is_some(),
-        "Advanced sub-tabs capsule container should render"
+        vcx.debug_bounds("settings-advanced-tabs").is_none(),
+        "Advanced should no longer show a tab bar"
     );
 
     // Sidebar icons for Controller and Game defaults are distinct.
@@ -3016,8 +3024,7 @@ fn github_api_token_field_renders_and_deep_links_on_advanced_compat(cx: &mut Tes
 
     vcx.read(|cx| {
         let v = view.read(cx);
-        assert_eq!(v.section(), SettingsSection::Advanced);
-        assert_eq!(v.advanced_tab_for_test(), "system");
+        assert_eq!(v.section(), SettingsSection::General);
         let paths = v.app_form().read(cx).visible_paths();
         assert!(paths.contains(&"githubApiToken"));
         assert!(
@@ -3056,8 +3063,7 @@ fn settings_view_lazy_panels_memory_round_trip_and_active_work_guard(cx: &mut Te
     });
     cx.update(|cx| {
         let v = restored.read(cx);
-        assert_eq!(v.section(), SettingsSection::Advanced);
-        assert_eq!(v.advanced_tab_for_test(), "system");
+        assert_eq!(v.section(), SettingsSection::General);
         assert!(v.defaults_form().is_none());
     });
 }

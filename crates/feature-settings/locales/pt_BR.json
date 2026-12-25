@@ -3611,5 +3611,7 @@
   "settings.winetricks.search_label": "Pesquisar componentes do Winetricks",
   "settings.winetricks.search_placeholder": "Pesquisar componentes, fontes e configurações",
   "settings.winetricks.showing": "Mostrando {shown} de {total}. Pesquise para filtrar a lista.",
-  "settings.winetricks.verb_installed": "{verb} instalado"
+  "settings.winetricks.verb_installed": "{verb} instalado",
+  "settings.visual.enhancements": "Melhorias gráficas",
+  "settings.big_screen.during": "Durante o jogo"
 }

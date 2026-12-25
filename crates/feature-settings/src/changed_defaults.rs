@@ -85,6 +85,7 @@ pub(crate) fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &V
         FieldKind::Panel(PanelKind::LaunchPrograms) => !app.game.launch_programs.is_empty(),
         FieldKind::Panel(_) => false,
         _ => match spec.path {
+            "iroriUi.bigPictureScale" => !app.ui.big_picture_scale_auto,
             "noTrayIcon" => app.tray_icon_mode() != def.tray_icon_mode(),
             "iroriUi.reduceMotion" => app.ui.reduce_motion || app.disable_animations,
             "iroriUi.accentColor" => {
@@ -105,6 +106,10 @@ pub(crate) fn is_field_changed(spec: &FieldSpec, app: &AppSettings, snapshot: &V
 pub(crate) fn reset_app_field(app: &mut AppSettings, path: &str) -> bool {
     let (def, prev) = (default_app(), app.clone());
     match path {
+        "iroriUi.bigPictureScale" => {
+            app.ui.big_picture_scale = def.ui.big_picture_scale;
+            app.ui.big_picture_scale_auto = def.ui.big_picture_scale_auto;
+        }
         "noTrayIcon" => app.set_tray_icon_mode(def.tray_icon_mode()),
         "iroriUi.reduceMotion" => {
             app.ui.reduce_motion = def.ui.reduce_motion;

@@ -3611,5 +3611,6 @@
   "settings.winetricks.search_label": "Пошук компонентів Winetricks",
   "settings.winetricks.search_placeholder": "Пошук компонентів, шрифтів і налаштувань",
   "settings.winetricks.showing": "Показано {shown} з {total}. Уточніть пошук, щоб скоротити список.",
-  "settings.winetricks.verb_installed": "{verb} встановлено"
+  "settings.winetricks.verb_installed": "{verb} встановлено",
+  "settings.visual.enhancements": "Graphics enhancements"
 }

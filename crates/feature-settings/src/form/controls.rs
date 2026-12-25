@@ -194,6 +194,13 @@ impl SettingsForm {
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
                 self.snapshot = serde_json::to_value(&self.effective).unwrap_or_default();
+                self.pinned_fields.clear();
+                for group in ["gamescope", "iroriReplay"] {
+                    if let Some(Value::Object(fields)) = overrides.0.get(group) {
+                        self.pinned_fields
+                            .extend(fields.keys().map(|k| format!("{group}.{k}")));
+                    }
+                }
                 self.overridden = effective_overrides(&self.defaults, &overrides)
                     .into_iter()
                     .collect();
@@ -213,7 +220,9 @@ impl SettingsForm {
     pub(super) fn is_overridden(&self, spec: &FieldSpec) -> bool {
         matches!(self.target, FormTarget::Game(_))
             && self.overridden.contains(spec.override_key())
-            && get_path(&self.defaults_json, spec.path) != self.value(spec.path)
+            && (spec.path == spec.override_key()
+                || self.pinned_fields.contains(spec.path)
+                || get_path(&self.defaults_json, spec.path) != self.value(spec.path))
     }
 
     /// Whether this field should be highlighted as differing from its baseline

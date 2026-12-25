@@ -150,6 +150,7 @@ pub struct SettingsForm {
     defaults_json: Value,
     defaults: GameSettings,
     effective: GameSettings,
+    pinned_fields: HashSet<String>,
     overridden: HashSet<String>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
@@ -306,6 +307,7 @@ impl SettingsForm {
             defaults_json: Value::Null,
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
+            pinned_fields: HashSet::new(),
             overridden: HashSet::new(),
             highlight_changed: false,
             changed_app_fields: HashSet::new(),

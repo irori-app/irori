@@ -22,6 +22,23 @@ use crate::widgets::{
 use super::{SettingsSection, SettingsView};
 
 impl SettingsView {
+    fn hud_nav_item(&self, searching: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let s = SettingsSection::PerformanceHud;
+        let dot = self
+            .changed_index
+            .as_ref()
+            .filter(|idx| idx.has_section(s))
+            .map(|_| cx.theme().warning);
+        div().pl(rems(0.7)).child(nav_button_with_dot(
+            ElementId::Name(format!("settings-nav-{}", s.id()).into()),
+            s.icon(),
+            s.label(),
+            !searching && self.section == s,
+            dot,
+            cx,
+            cx.listener(move |this, _, w, cx| this.open(s, true, w, cx)),
+        ))
+    }
     pub(super) fn toggle_highlight_changed(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         let next = !b.settings.app().ui.highlight_changed_settings;
@@ -44,14 +61,9 @@ impl SettingsView {
         self.changed_index.as_ref()
     }
 
-    pub(super) fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn navigation_items(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let searching = !self.query.trim().is_empty();
         let warning = cx.theme().warning;
-        let highlight_on = self.changed_index.is_some();
-        let changed_count = self
-            .changed_index
-            .as_ref()
-            .map_or(0, ChangedSettingsIndex::total_count);
         let mut list = v_flex()
             .id("settings-nav-list")
             .flex_1()
@@ -75,6 +87,128 @@ impl SettingsView {
                     .as_ref()
                     .filter(|idx| idx.has_section(s))
                     .map(|_| warning);
+                if matches!(
+                    s,
+                    SettingsSection::PerformanceHud
+                        | SettingsSection::Appearance
+                        | SettingsSection::Controller
+                ) {
+                    continue;
+                }
+                if matches!(s, SettingsSection::General | SettingsSection::GameDefaults) {
+                    let defaults = s == SettingsSection::GameDefaults;
+                    if defaults {
+                        list = list.child(nav_button_with_dot(
+                            ElementId::Name("settings-nav-defaults-toggle".into()),
+                            if self.defaults_expanded {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            },
+                            s.label(),
+                            false,
+                            dot,
+                            cx,
+                            cx.listener(|this, _, _, cx| {
+                                this.defaults_expanded = !this.defaults_expanded;
+                                cx.notify();
+                            }),
+                        ));
+                        if !self.defaults_expanded {
+                            continue;
+                        }
+                    }
+                    let (tabs, current) = if defaults {
+                        (crate::layout::supported_defaults_tabs(), self.defaults_tab)
+                    } else {
+                        (crate::layout::GENERAL_TABS.to_vec(), self.general_tab)
+                    };
+                    let mut hud_inserted = false;
+                    for tab in tabs {
+                        if !defaults && tab.id == "big-picture" {
+                            for dest in [SettingsSection::Appearance, SettingsSection::Controller] {
+                                if dest.supported_on_host() {
+                                    let dot = self
+                                        .changed_index
+                                        .as_ref()
+                                        .filter(|i| i.has_section(dest))
+                                        .map(|_| warning);
+                                    list = list.child(nav_button_with_dot(
+                                        ElementId::Name(
+                                            format!("settings-nav-{}", dest.id()).into(),
+                                        ),
+                                        dest.icon(),
+                                        dest.label(),
+                                        !searching && self.section == dest,
+                                        dot,
+                                        cx,
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.open(dest, true, window, cx)
+                                        }),
+                                    ));
+                                }
+                            }
+                        }
+                        if defaults && tab.id == "gamescope" {
+                            continue;
+                        }
+                        if defaults && !hud_inserted && matches!(tab.id, "graphics" | "replay") {
+                            hud_inserted = true;
+                            if SettingsSection::PerformanceHud.supported_on_host() {
+                                list = list.child(self.hud_nav_item(searching, cx));
+                            }
+                        }
+                        let active = current == tab.id
+                            || (defaults && tab.id == "performance" && current == "gamescope");
+                        let mark = self
+                            .changed_index
+                            .as_ref()
+                            .filter(|idx| idx.has_subtab(s, tab.id))
+                            .map(|_| warning);
+                        let button = nav_button_with_dot(
+                            ElementId::Name(format!("settings-nav-{}-{}", s.id(), tab.id).into()),
+                            tab.icon,
+                            t(tab.label_key),
+                            !searching && s == self.section && active,
+                            None,
+                            cx,
+                            cx.listener(move |this, _, window, cx| {
+                                if defaults {
+                                    this.defaults_tab = tab.id
+                                } else {
+                                    this.general_tab = tab.id
+                                }
+                                this.open(s, true, window, cx)
+                            }),
+                        );
+                        list = list.child(
+                            div()
+                                .relative()
+                                .debug_selector(move || format!("page-{}", tab.id))
+                                .pl(rems(if defaults { 0.7 } else { 0.0 }))
+                                .child(button)
+                                .children(mark.map(|_| {
+                                    div()
+                                        .absolute()
+                                        .right_2()
+                                        .top_4()
+                                        .size_2()
+                                        .rounded_full()
+                                        .bg(warning)
+                                        .debug_selector(move || {
+                                            format!("subtab-changed-dot-{}", tab.id)
+                                        })
+                                })),
+                        );
+                    }
+                    if defaults
+                        && !hud_inserted
+                        && SettingsSection::PerformanceHud.supported_on_host()
+                    {
+                        list = list.child(self.hud_nav_item(searching, cx));
+                    }
+                    continue;
+                }
                 list = list.child(nav_button_with_dot(
                     ElementId::Name(format!("settings-nav-{}", s.id()).into()),
                     s.icon(),
@@ -86,6 +220,15 @@ impl SettingsView {
                 ));
             }
         }
+        list
+    }
+
+    pub(super) fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let highlight_on = self.changed_index.is_some();
+        let changed_count = self
+            .changed_index
+            .as_ref()
+            .map_or(0, ChangedSettingsIndex::total_count);
         let config_path = irori_core::Paths::get().config.display().to_string();
         let folder_label = t("settings.nav.settings_folder");
         let folder_tip: SharedString =
@@ -177,7 +320,7 @@ impl SettingsView {
                             .cleanable(true),
                     ),
             )
-            .child(list)
+            .child(self.navigation_items(cx))
             .child(config_footer)
     }
 }

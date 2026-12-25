@@ -3611,5 +3611,6 @@
   "settings.winetricks.search_label": "Winetricks bileşenlerinde ara",
   "settings.winetricks.search_placeholder": "Bileşenlerde, yazı tiplerinde ve ayarlarda ara",
   "settings.winetricks.showing": "Gösterilen: {shown}/{total}. Listeyi daraltmak için arama yapın.",
-  "settings.winetricks.verb_installed": "{verb} kuruldu"
+  "settings.winetricks.verb_installed": "{verb} kuruldu",
+  "settings.visual.enhancements": "Graphics enhancements"
 }

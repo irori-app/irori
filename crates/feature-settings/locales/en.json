@@ -2549,7 +2549,7 @@
   "settings.page.game_defaults": "Game defaults",
   "settings.page.general": "General",
   "settings.page.logs": "Logs",
-  "settings.page.performance_hud": "FPS overlay",
+  "settings.page.performance_hud": "FPS Overlay",
   "settings.page.storage": "Storage",
   "settings.page.stores": "Stores",
   "settings.page.wine_manager": "Wine & Proton",
@@ -3611,5 +3611,7 @@
   "settings.winetricks.search_label": "Search Winetricks components",
   "settings.winetricks.search_placeholder": "Search components, fonts and settings",
   "settings.winetricks.showing": "Showing {shown} of {total}. Search to narrow the list.",
-  "settings.winetricks.verb_installed": "{verb} installed"
+  "settings.winetricks.verb_installed": "{verb} installed",
+  "settings.visual.enhancements": "Graphics enhancements",
+  "settings.big_screen.during": "In game"
 }

@@ -3611,5 +3611,6 @@
   "settings.winetricks.search_label": "Winetricksのコンポーネントを検索",
   "settings.winetricks.search_placeholder": "コンポーネント、フォント、設定を検索",
   "settings.winetricks.showing": "{total}件中{shown}件を表示しています。検索して絞り込んでください。",
-  "settings.winetricks.verb_installed": "{verb}をインストールしました"
+  "settings.winetricks.verb_installed": "{verb}をインストールしました",
+  "settings.visual.enhancements": "Graphics enhancements"
 }

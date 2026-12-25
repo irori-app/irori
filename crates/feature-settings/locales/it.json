@@ -3611,5 +3611,6 @@
   "settings.winetricks.search_label": "Cerca componenti di Winetricks",
   "settings.winetricks.search_placeholder": "Cerca componenti, font e impostazioni",
   "settings.winetricks.showing": "Visualizzati {shown} di {total}. Cerca per restringere l'elenco.",
-  "settings.winetricks.verb_installed": "{verb} installato"
+  "settings.winetricks.verb_installed": "{verb} installato",
+  "settings.visual.enhancements": "Graphics enhancements"
 }
