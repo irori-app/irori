@@ -300,7 +300,7 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
     draw(&mut vcx);
     assert!(vcx.debug_bounds("wine-folder-compat-reset").is_some());
 
-    click(&mut vcx, "wine-pane-installed");
+    click(&mut vcx, "wine-tab-prefixes");
     wait_for_setting(&mut vcx, |a| {
         a.compat_tools_path == "/tmp/irori-compat-test"
     });
