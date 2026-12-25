@@ -123,6 +123,7 @@ pub(super) fn windows_env_to_hud_env(win: &WindowsHudEnv) -> LinuxHudEnv {
     LinuxHudEnv {
         has_vulkan_layer: true,
         mangohud_bin_path: None,
+        mangohud_next_bin_path: None,
         vkcube_bin_path: None,
         cpu_label: win.cpu_label.clone(),
         cpu_vendor: win.cpu_vendor,
