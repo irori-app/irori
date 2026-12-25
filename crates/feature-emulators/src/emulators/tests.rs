@@ -166,6 +166,16 @@ fn emulators_page_fits_steam_deck_content_width_and_exposes_settings_links(
         "header actions must stay within Steam Deck content width: more={more_bounds:?}"
     );
 
+    let scraper = vcx
+        .debug_bounds("emulators-scraper")
+        .expect("ScreenScraper shortcut");
+    vcx.simulate_click(scraper.center(), Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Settings("field:panel.screenscraper".into())
+    );
+
     // Add games modal exposes discrete LaunchBox artwork link and clicking it navigates.
     let setup_btn = vcx
         .debug_bounds("setup-emulation")
@@ -184,7 +194,7 @@ fn emulators_page_fits_steam_deck_content_width_and_exposes_settings_links(
     );
     assert_eq!(
         vcx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
-        irori_ui::Route::Settings("advanced/artwork".into()),
+        irori_ui::Route::Settings("media".into()),
         "LaunchBox link navigates to Advanced -> Artwork"
     );
 
@@ -300,17 +310,22 @@ fn emulators_header_wraps_cleanly_on_narrow_viewport_and_with_update_all(cx: &mu
             more.right() <= px(w_px) + px(1.),
             "{label}: header actions must stay inside width {w_px}: more={more:?}"
         );
+        assert!(
+            setup_b.top() >= more.bottom(),
+            "{label}: import belongs below toolbar"
+        );
+        let bios = vcx.debug_bounds("emulators-bios-btn").expect("BIOS action");
         if expect_wrapped {
             assert!(
-                setup_b.left() <= px(40.),
-                "{label}: narrow header must wrap actions below title instead of crushing title: setup={setup_b:?}"
+                bios.left() <= px(40.),
+                "{label}: narrow header must wrap actions below title instead of crushing title: bios={bios:?}"
             );
         }
         if with_updates {
             let upd = vcx
                 .debug_bounds("emulators-update-all")
                 .expect("Update all button renders");
-            assert!(upd.right() <= setup_b.left() + px(1.));
+            assert!(upd.right() <= bios.left() + px(1.));
         }
     }
 }

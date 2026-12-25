@@ -15,7 +15,6 @@ irori-ui.workspace = true
 irori-extras.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-futures.workspace = true
 parking_lot.workspace = true
 dirs.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "プレフィックスで実行: {programs}",
   "game.compat.hltb": "クリア時間",
   "game.compat.hltb_legend": "メインストーリー · メイン＋サブ要素 · やり込み",
-  "game.compat.hours": "{hours} 時間",
   "game.compat.known_fixes": "起動時に自動で適用",
   "game.compat.open_page": "ページを開く",
   "game.compat.path_copied": "パスをコピーしました",

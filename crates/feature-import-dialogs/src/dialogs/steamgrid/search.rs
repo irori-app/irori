@@ -5,6 +5,7 @@ use gpui_kit::{Context, SharedString};
 use irori_extras::steamgrid::{self, ApiKey, SgdbGame, SgdbImage};
 use irori_extras::web_images::{self, WebShape};
 use irori_extras::wiki::{self, SteamArtMatch};
+use irori_services::screenscraper::RomMedia as _;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::store_ports::emulation::LaunchBoxStatus;
@@ -16,6 +17,14 @@ use super::{
     pick_game, search_outcome, steam_images, vndb_images, web_search_query,
 };
 
+fn media_kind(kind: ArtKind) -> &'static str {
+    match kind {
+        ArtKind::Cover => "cover",
+        ArtKind::Logo => "logo",
+        ArtKind::Background => "background",
+        _ => "",
+    }
+}
 fn named_game(id: u64, name: &str) -> SgdbGame {
     SgdbGame {
         id,
@@ -32,39 +41,8 @@ fn pick_record<'a, T>(items: &'a [T], query: &str, name: impl Fn(&T) -> &str) ->
         .or(items.first())
 }
 
-async fn resolve_steam_record(mut record: SteamArtMatch, language: &str) -> SteamArtMatch {
-    let art = wiki::resolve_steam_artwork_in(record.app_id, language).await;
-    if let Some(name) = art.name {
-        record.name = name;
-    }
-    record.cover_url = art.cover_url;
-    record.hero_url = art.hero_url;
-    record.header_url = art.header_url;
-    record.logo_url = art.logo_url;
-    record.icon_url = art.icon_url;
-    record
-}
-
-async fn resolve_lutris_record(
-    b: &irori_services::Backend,
-    stub: irori_extras::lutris::LutrisGame,
-) -> irori_extras::lutris::LutrisGame {
-    if stub.slug.is_empty() {
-        return stub;
-    }
-    match b.lutris_game_by_slug(&stub.slug).await.ok().flatten() {
-        Some(mut full) => {
-            full.cover_url = full.cover_url.or(stub.cover_url);
-            full.background_url = full.background_url.or(stub.background_url);
-            if full.name.trim().is_empty() {
-                full.name = stub.name;
-            }
-            full
-        }
-        None => stub,
-    }
-}
-
+mod records;
+use records::{resolve_lutris_record, resolve_steam_record};
 async fn fetch_sgdb_images(
     key: &ApiKey,
     game_id: u64,
@@ -174,6 +152,18 @@ impl ArtPicker {
 
     pub(super) fn search(&mut self, cx: &mut Context<Self>) {
         let key = match self.source {
+            ArtSource::ScreenScraper => {
+                let Some(query) = self.begin_search(cx) else {
+                    return;
+                };
+                let b = backend(cx);
+                let name = query.clone().into();
+                let rom = self.sources.rom.clone();
+                let kind = media_kind(self.kind);
+                let task =
+                    irori_ui::run(cx, async move { Ok(b.media_art(rom, query, kind).await?) });
+                return self.spawn_images(name, ArtSource::ScreenScraper, None, task, cx);
+            }
             ArtSource::All => return self.search_all(cx),
             ArtSource::Steam => return self.search_steam(cx),
             ArtSource::GameDb => return self.search_gamedb(cx),
@@ -377,6 +367,11 @@ impl ArtPicker {
             .as_ref()
             .filter(|_| query == self.first_title)
             .and_then(|(app, store)| store.launchbox_game(app));
+        let rom = self
+            .sources
+            .rom
+            .clone()
+            .filter(|_| self.sources.screenscraper);
         let attempted = searchable
             .iter()
             .filter(|s| **s != ArtSource::LaunchBox || launchbox.is_some() || launchbox_pc)
@@ -387,24 +382,9 @@ impl ArtPicker {
             .linked_steam_app
             .filter(|_| query == self.first_title);
         let query_label: SharedString = query.clone().into();
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let task = irori_ui::run(cx, async move {
-            let steam = async {
-                if !steam_on {
-                    return anyhow::Ok(None);
-                }
-                let record = if let Some(app_id) = linked {
-                    SteamArtMatch::from_app(app_id, query.clone())
-                } else {
-                    let matches = wiki::search_steam_artwork_in(&query, &language).await?;
-                    let Some(rec) = pick_record(&matches, &query, |m| &m.name).cloned() else {
-                        return anyhow::Ok(None);
-                    };
-                    rec
-                };
-                let record = resolve_steam_record(record, &language).await;
-                let found = wrap_found(ArtSource::Steam, steam_images(kind, &record), None);
-                Ok(Some((record.name, found, Vec::new())))
-            };
+            let steam = merged_steam(steam_on, linked, &query, &language, kind);
             let sgdb = async {
                 let Some(key) = key else {
                     return anyhow::Ok(None);
@@ -476,44 +456,83 @@ impl ArtPicker {
                     (g.name, found, captions)
                 }))
             };
-            let (boxes, sgdb, steam, gamedb, igdb, lutris) =
-                futures::join!(boxes, sgdb, steam, gamedb, igdb, lutris);
-            Ok([boxes, sgdb, steam, gamedb, igdb, lutris]
-                .map(|ans| ans.map_err(|e| format!("{e:#}"))))
+            let ss = async {
+                if rom.is_none() {
+                    return anyhow::Ok(None);
+                }
+                let images = b.media_art(rom, query.clone(), media_kind(kind)).await?;
+                Ok(Some((
+                    query.clone(),
+                    wrap_found(ArtSource::ScreenScraper, images, None),
+                    vec![],
+                )))
+            };
+            use futures::{FutureExt as _, StreamExt as _};
+            let mut pending = futures::stream::FuturesUnordered::from_iter([
+                boxes.boxed(),
+                ss.boxed(),
+                sgdb.boxed(),
+                steam.boxed(),
+                gamedb.boxed(),
+                igdb.boxed(),
+                lutris.boxed(),
+            ]);
+            while let Some(answer) = pending.next().await {
+                if tx.unbounded_send(answer).is_err() {
+                    break;
+                }
+            }
+            Ok(())
         });
         self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let next_phase = match result {
-                    Ok(answers) => {
-                        let (mut found, mut name, mut errors) = (Vec::new(), None, Vec::new());
-                        for answer in answers {
-                            match answer {
-                                Ok(Some((game, images, captions))) => {
-                                    name.get_or_insert(game);
-                                    for (f, c) in images.iter().zip(captions) {
-                                        this.captions.insert(f.image.url.clone(), c);
-                                    }
-                                    found.extend(images);
-                                }
-                                Ok(None) => {}
-                                Err(e) => errors.push(e),
-                            }
+            use futures::StreamExt as _;
+            let mut images = vec![];
+            let mut urls = std::collections::HashSet::new();
+            let mut errors = vec![];
+            while let Some(answer) = rx.next().await {
+                match answer {
+                    Ok(Some((_, incoming, captions))) => {
+                        if incoming.is_empty() {
+                            continue;
                         }
-                        if !found.is_empty() {
-                            Phase::Images(name.map(Into::into).unwrap_or(query_label), found)
-                        } else if errors.len() == attempted {
-                            Phase::Message(errors.join("\n").into())
-                        } else {
-                            Phase::Message(kind.none_found(&query_label))
+                        if this
+                            .update(cx, |this, cx| {
+                                for (f, c) in incoming.iter().zip(captions) {
+                                    this.captions.insert(f.image.url.clone(), c);
+                                }
+                                images.extend(
+                                    incoming
+                                        .into_iter()
+                                        .filter(|f| urls.insert(f.image.url.clone())),
+                                );
+                                this.set_phase(Phase::Images(query_label.clone(), images.clone()));
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
+                            return;
                         }
                     }
-                    Err(e) => Phase::Message(format!("{e:#}").into()),
-                };
-                this.set_phase(next_phase);
+                    Ok(None) => {}
+                    Err(e) => errors.push(format!("{e:#}")),
+                }
+            }
+            if let Err(e) = task.await {
+                errors.push(format!("{e:#}"));
+            }
+            this.update(cx, |this, cx| {
+                if images.is_empty() {
+                    let message = if errors.len() >= attempted && !errors.is_empty() {
+                        errors.join("\n").into()
+                    } else {
+                        kind.none_found(&query_label)
+                    };
+                    this.set_phase(Phase::Message(message));
+                }
                 this.read_sizes(cx);
                 cx.notify();
-            });
+            })
+            .ok();
         }));
     }
 
@@ -753,4 +772,28 @@ impl ArtPicker {
             }
         }
     }
+}
+
+async fn merged_steam(
+    steam_on: bool,
+    linked: Option<u64>,
+    query: &str,
+    language: &str,
+    kind: ArtKind,
+) -> anyhow::Result<Option<(String, Vec<Found>, Vec<SharedString>)>> {
+    if !steam_on {
+        return anyhow::Ok(None);
+    }
+    let record = if let Some(app_id) = linked {
+        SteamArtMatch::from_app(app_id, query.to_owned())
+    } else {
+        let matches = wiki::search_steam_artwork_in(query, language).await?;
+        let Some(rec) = pick_record(&matches, query, |m| &m.name).cloned() else {
+            return anyhow::Ok(None);
+        };
+        rec
+    };
+    let record = resolve_steam_record(record, language).await;
+    let found = wrap_found(ArtSource::Steam, steam_images(kind, &record), None);
+    Ok(Some((record.name, found, Vec::new())))
 }

@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Spouští se v prefixu: {programs}",
   "game.compat.hltb": "Herní doba",
   "game.compat.hltb_legend": "Hlavní příběh · příběh + vedlejší obsah · na 100 %",
-  "game.compat.hours": "{hours} h",
   "game.compat.known_fixes": "Použije se automaticky při spuštění",
   "game.compat.open_page": "Otevřít stránku",
   "game.compat.path_copied": "Cesta zkopírována",

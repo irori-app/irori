@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "프리픽스에서 실행: {programs}",
   "game.compat.hltb": "플레이 시간",
   "game.compat.hltb_legend": "메인 스토리 · 메인 + 추가 요소 · 완전 정복",
-  "game.compat.hours": "{hours}시간",
   "game.compat.known_fixes": "실행 시 자동으로 적용됨",
   "game.compat.open_page": "페이지 열기",
   "game.compat.path_copied": "경로를 복사했습니다",

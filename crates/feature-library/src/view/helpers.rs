@@ -289,11 +289,6 @@ impl LibraryView {
         }
         self.density = ui.density;
         self.ui_prefs = ui.clone();
-        if prev.library_list_columns.score != ui.library_list_columns.score
-            || prev.library_layout != ui.library_layout
-        {
-            self.on_score_sort_changed(cx);
-        }
         if !self.compat_active() {
             self.cancel_compat();
         }

@@ -232,6 +232,7 @@ pub struct ScreenScraperPrefs {
     /// Automatically download videos, artwork, and game info for newly discovered ROMs.
     #[serde(default = "default_true")]
     pub auto_scrape_new_roms: bool,
+    pub download_videos: bool,
 }
 
 impl Default for ScreenScraperPrefs {
@@ -240,6 +241,7 @@ impl Default for ScreenScraperPrefs {
             enabled: false,
             prefer_compact_video: false,
             auto_scrape_new_roms: true,
+            download_videos: false,
         }
     }
 }

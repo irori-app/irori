@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Wird im Präfix ausgeführt: {programs}",
   "game.compat.hltb": "Spieldauer",
   "game.compat.hltb_legend": "Hauptstory · Hauptstory + Extras · Komplettierung",
-  "game.compat.hours": "{hours} Std.",
   "game.compat.known_fixes": "Wird beim Start automatisch angewendet",
   "game.compat.open_page": "Seite öffnen",
   "game.compat.path_copied": "Pfad kopiert",

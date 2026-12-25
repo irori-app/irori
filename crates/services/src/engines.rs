@@ -592,18 +592,6 @@ impl Backend {
         Ok(())
     }
 
-    /// Add a ROM folder and scan it.
-    pub async fn add_rom_folder(&self, folder: PathBuf) -> Result<()> {
-        anyhow::ensure!(folder.is_dir(), "{} is not a folder", folder.display());
-        let text = folder.display().to_string();
-        self.settings.update_app(|s| {
-            if !s.rom_folders.contains(&text) {
-                s.rom_folders.push(text);
-            }
-        });
-        self.refresh_rom_folders_and_fill().await
-    }
-
     /// Add several ROM folders and scan once. Folders that are gone are
     /// left out.
     pub async fn add_rom_folders(&self, folders: Vec<PathBuf>) -> Result<()> {
@@ -798,3 +786,5 @@ impl Backend {
 
 #[cfg(test)]
 mod tests;
+
+mod import;

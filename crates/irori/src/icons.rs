@@ -163,6 +163,7 @@ define_irori_icons!(
     LayoutPanelLeft,
     LibraryBig,
     Library,
+    Smartphone,
     Lightbulb,
     Link,
     Link2,

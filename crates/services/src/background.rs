@@ -367,6 +367,7 @@ impl Backend {
 
     fn spawn_interactive_tasks(&self) {
         self.spawn_auto_artwork_worker();
+        self.spawn_score_worker();
         let b = self.clone();
         self.spawn(async move {
             b.load_steam_shortcut_queue().await;

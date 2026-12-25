@@ -107,7 +107,10 @@ pub(crate) struct HltbSummary {
 
 impl HltbSummary {
     pub(crate) fn from_hours(main: u32, main_extra: u32, completionist: u32) -> Option<Self> {
-        let to_opt = |h: u32| (h > 0).then_some(h as f32);
+        Self::from_durations([main, main_extra, completionist].map(|v| v as f32))
+    }
+    pub(crate) fn from_durations([main, main_extra, completionist]: [f32; 3]) -> Option<Self> {
+        let to_opt = |h: f32| (h > 0.).then_some(h);
         let out = Self {
             main: to_opt(main),
             main_extra: to_opt(main_extra),
@@ -135,6 +138,16 @@ pub(crate) struct PageExtras {
     pub(crate) ludusavi_installed: Option<bool>,
     pub(crate) ludusavi_backups: Option<GameBackups>,
     pub(crate) sc_controller: irori_services::sc_controller::ScControllerStatus,
+}
+
+#[cfg(test)]
+#[test]
+fn hltb_partial_preserves_categories_and_minutes() {
+    let h = HltbSummary::from_durations([20. / 60., 0., 3.]).unwrap();
+    assert_eq!(h.main, Some(20. / 60.));
+    assert_eq!(h.main_extra, None);
+    assert_eq!(h.completionist, Some(3.));
+    assert!(HltbSummary::from_durations([0.; 3]).is_none());
 }
 
 impl BigPictureView {

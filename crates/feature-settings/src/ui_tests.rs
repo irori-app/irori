@@ -2513,14 +2513,68 @@ fn media_page_sources_and_legacy_routes(cx: &mut TestAppContext) {
     assert!(!paths_off.contains(&"panel.launchbox"));
     assert!(!paths_off.contains(&"allowInstallationBrokenAnticheat"));
 
-    // Turning IGDB on reveals panel.igdb directly underneath iroriIgdb,
-    // ahead of Steam title matching.
+    for width in [960., 1920., 1440.] {
+        vcx.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(900.)));
+        redraw(&mut vcx, &mut |_, _| {});
+        let first = vcx.debug_bounds("media-roms").unwrap();
+        let second = vcx.debug_bounds("media-grid").unwrap();
+        let igdb = vcx.debug_bounds("media-igdb").unwrap();
+        let local = vcx.debug_bounds("media-local").unwrap();
+        if width == 1920. {
+            assert!(igdb.origin.x >= second.right());
+            assert!(local.origin.x >= igdb.right());
+        }
+        if width < 1000. {
+            assert!(igdb.origin.y >= second.bottom());
+            assert!(local.origin.y >= igdb.bottom());
+            assert!(second.origin.y >= first.bottom());
+        } else {
+            assert!(second.origin.x >= first.right());
+        }
+    }
+    assert!(vcx.debug_bounds("row-steamGridDbApiKey").is_none());
+    for (card, row) in [
+        ("media-grid", "row-steamGridDbApiKey"),
+        ("media-roms", "row-panel.screenscraper"),
+        ("media-igdb", "row-panel.igdb"),
+    ] {
+        let bounds = vcx
+            .debug_bounds(card)
+            .unwrap_or_else(|| panic!("{card} missing in {paths_off:?}"));
+        vcx.simulate_click(bounds.center(), Default::default());
+        redraw(&mut vcx, &mut |_, _| {});
+        assert!(
+            vcx.debug_bounds(row).is_some(),
+            "{card} should reveal {row}"
+        );
+        if card == "media-roms" {
+            vcx.simulate_click(bounds.center(), Default::default());
+            redraw(&mut vcx, &mut |_, _| {});
+            assert!(vcx.debug_bounds("row-panel.screenscraper").is_none());
+        }
+    }
+    assert!(vcx.debug_bounds("row-panel.screenscraper").is_none());
+
+    assert!(vcx.debug_bounds("row-iroriIgdb").is_none());
+    let igdb = vcx.debug_bounds("media-igdb").unwrap();
+    vcx.simulate_click(igdb.center(), Default::default());
+    redraw(&mut vcx, &mut |_, _| {});
+    let sources = vcx.debug_bounds("media-sources").unwrap();
+    vcx.simulate_click(sources.center(), Default::default());
+    redraw(&mut vcx, &mut |_, _| {});
+    assert!(vcx.debug_bounds("row-panel.igdb").is_none());
+    let setup = vcx.debug_bounds("media-configure-IGDB").unwrap();
+    vcx.simulate_click(setup.center(), Default::default());
+    redraw(&mut vcx, &mut |_, _| {});
+    assert!(vcx.debug_bounds("row-panel.igdb").is_some());
+    // Legacy enabled flags alone do not mean credentials exist.
     redraw(&mut vcx, &mut |window, cx| {
         let app_form = view.read(cx).app_form().clone();
         app_form.update(cx, |f, cx| {
             f.write_for_test("iroriIgdb", Value::Bool(true), window, cx)
         });
     });
+    assert!(vcx.debug_bounds("row-iroriIgdb").is_none());
     let paths_on = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
     let pos = |p| paths_on.iter().position(|&x| x == p).unwrap();
     assert_eq!(pos("panel.igdb"), pos("iroriIgdb") + 1);

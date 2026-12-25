@@ -91,6 +91,7 @@ pub struct ArtPicker {
     kind: ArtKind,
     sources: Sources,
     source: ArtSource,
+    pub(super) selection: Option<Entity<InputState>>,
     query: Entity<InputState>,
     sgdb_key_input: Entity<InputState>,
     saving_key: bool,
@@ -126,6 +127,7 @@ struct Sources {
     rom: Option<String>,
     launchbox_pc: bool,
     web_first: bool,
+    screenscraper: bool,
 }
 
 fn steam_supported(kind: ArtKind) -> bool {
@@ -147,6 +149,8 @@ impl ArtPicker {
             Sources {
                 key: backend(cx).cached_steamgrid_api_key(),
                 web_first: true,
+                screenscraper: backend(cx).settings.app().screenscraper.enabled
+                    && matches!(kind, ArtKind::Cover | ArtKind::Logo | ArtKind::Background),
                 ..Default::default()
             },
             window,
@@ -196,6 +200,7 @@ impl ArtPicker {
                 key,
                 steam_on: steam_supported(kind),
                 linked_steam_app,
+                screenscraper: app.screenscraper.enabled && lb_kind,
                 gamedb_on: gamedb_on && rom.is_none() && cover_or_bg,
                 igdb_on,
                 lutris_on: lutris_on && cover_or_bg,
@@ -255,6 +260,8 @@ impl ArtPicker {
     ) -> Self {
         let source = if sources.web_first {
             ArtSource::Web
+        } else if sources.rom.is_some() && sources.screenscraper {
+            ArtSource::All
         } else if sources.rom.is_some() {
             ArtSource::LaunchBox
         } else {
@@ -344,6 +351,7 @@ impl ArtPicker {
             sources,
             source,
             query,
+            selection: None,
             sgdb_key_input,
             saving_key: false,
             key_error: None,
@@ -394,6 +402,7 @@ impl ArtPicker {
     fn searchable(&self) -> Vec<ArtSource> {
         let s = &self.sources;
         [
+            (s.screenscraper && s.rom.is_some(), ArtSource::ScreenScraper),
             (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),
             (s.gamedb_on, ArtSource::GameDb),
@@ -410,6 +419,7 @@ impl ArtPicker {
         let s = &self.sources;
         [
             (s.web_first, ArtSource::Web),
+            (s.screenscraper, ArtSource::ScreenScraper),
             (self.searchable().len() >= 2, ArtSource::All),
             (s.rom.is_some() || s.launchbox_pc, ArtSource::LaunchBox),
             (s.steam_on, ArtSource::Steam),
@@ -423,6 +433,22 @@ impl ArtPicker {
         .into_iter()
         .filter_map(|(on, s)| on.then_some(s))
         .collect()
+    }
+
+    pub(super) fn search_context(&self, cx: &App) -> (String, ArtSource) {
+        (self.query.read(cx).value().to_string(), self.source)
+    }
+
+    pub(super) fn thumbnail_for(&self, url: &str) -> Option<String> {
+        let Phase::Images(_, found) = &self.phase else {
+            return None;
+        };
+        found
+            .iter()
+            .find(|f| f.image.url == url)
+            .map(|f| &f.image.thumb)
+            .filter(|thumb| !thumb.is_empty() && *thumb != url)
+            .cloned()
     }
 
     pub fn kind(&self) -> ArtKind {

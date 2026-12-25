@@ -420,15 +420,7 @@ impl Render for ArtPicker {
                             })
                             .into_any_element(),
                     ),
-                    vec![
-                        outline_btn(
-                            "sgdb-cancel",
-                            t("library.art.back_to_form"),
-                            cx.listener(|_, _, _, cx| cx.emit(ArtPickerEvent::Cancelled)),
-                        )
-                        .with_icon(IconName::ArrowLeft)
-                        .into_any_element(),
-                    ],
+                    self.back_actions(cx),
                     cx,
                 )
                 .w_full()
@@ -436,5 +428,23 @@ impl Render for ArtPicker {
                 .items_center()
                 .flex_wrap(),
             )
+    }
+}
+
+impl ArtPicker {
+    fn back_actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if self.selection.is_some() {
+            vec![]
+        } else {
+            vec![
+                outline_btn(
+                    "sgdb-cancel",
+                    t("library.art.back_to_form"),
+                    cx.listener(|_, _, _, cx| cx.emit(ArtPickerEvent::Cancelled)),
+                )
+                .with_icon(IconName::ArrowLeft)
+                .into_any_element(),
+            ]
+        }
     }
 }

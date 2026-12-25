@@ -155,7 +155,9 @@ impl BigPictureView {
             }
             return;
         }
-        if self.welcome.is_some() {
+        if self.media_panel.osk.is_some() {
+            self.osk_input(input, window, cx);
+        } else if self.welcome.is_some() {
             self.welcome_input(input, window, cx);
         } else if let Some(overlay) = self.overlay.clone() {
             self.overlay_input(overlay, input, window, cx);

@@ -7,6 +7,7 @@ fn service() -> StoreFactsService {
     StoreFactsService {
         known: RwLock::new(HashMap::new()),
         hltb: RwLock::new(HltbTimes::default()),
+        queue: Default::default(),
         harvested: RwLock::new(HashSet::new()),
     }
 }
@@ -176,6 +177,51 @@ fn store_page_modes_come_before_the_wiki_s() {
     let json = serde_json::to_string(&*service.known.read()).unwrap();
     let back: HashMap<String, Learned> = serde_json::from_str(&json).unwrap();
     assert_eq!(back, *service.known.read());
+}
+
+#[tokio::test]
+async fn hltb_nds_and_unlinked_cache() {
+    crate::tests::isolate_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    for runner in [Runner::Emulation, Runner::Sideload] {
+        let game = GameInfo {
+            runner: Some(runner),
+            app_name: "bleach-cached-test".into(),
+            system: (runner == Runner::Emulation).then(|| "nds".into()),
+            title: "Bleach: The 3rd Phantom".into(),
+            ..Default::default()
+        };
+        let ids = backend.wiki_ids(&game);
+        if runner == Runner::Emulation {
+            assert_eq!(ids.platform.as_deref(), Some("Nintendo DS"));
+        }
+        let path =
+            Paths::get()
+                .cache
+                .join("wiki")
+                .join(format!("{}-{}.json", runner.id(), game.app_name));
+        let payload = serde_json::json!({"saved_at":irori_core::util::unix_now(),"value":{"howlongtobeat":{"main_story":47,"main_extra":49,"completionist":59}}});
+        json_store::write(&path, &payload).unwrap();
+        let cached = backend.cached_wiki_info(&game).await.unwrap();
+        let full = backend.wiki_info(&game).await.unwrap();
+        for info in [cached, full] {
+            assert_eq!(
+                info.howlongtobeat.as_ref().unwrap().durations(),
+                [47., 49., 59.]
+            );
+            assert!(info.pcgamingwiki.is_none());
+        }
+        backend.set_hltb_match(&game.id(), Some("none".into()));
+        assert!(
+            backend
+                .wiki_info(&game)
+                .await
+                .unwrap()
+                .howlongtobeat
+                .is_none()
+        );
+        assert!(!backend.hltb_times().hours.contains_key(&game.id().key()));
+    }
 }
 
 #[tokio::test]
@@ -580,5 +626,148 @@ fn cascade_priority_short_circuit_and_personal_sgdb_gap_fill() {
             .details_from
             .as_deref()
             .is_some_and(|s| s.contains("Lutris"))
+    );
+}
+
+#[test]
+fn metadata_priority_manual_description_survives_automatic_screenshot_updates() {
+    let svc = service();
+    let key = "test:vndb";
+    svc.learn_fetched(
+        key.into(),
+        &FetchedApply {
+            description: Some("chosen".into()),
+            vndb_id: Some("v12369".into()),
+            ..Default::default()
+        },
+    );
+    for image in ["a", "b"] {
+        svc.learn_store_page(
+            key.into(),
+            &ExtraInfo {
+                description: Some("store".into()),
+                screenshots: vec![image.into()],
+                ..Default::default()
+            },
+        );
+    }
+    let mut info = ExtraInfo::default();
+    svc.fill_user_applied_gaps(key, &mut info);
+    assert_eq!(info.description.as_deref(), Some("chosen"));
+    assert_eq!(
+        info.details_from.as_deref(),
+        Some("https://vndb.org/v12369")
+    );
+    assert!(info.screenshots.is_empty());
+    svc.fill_extra_gaps(key, &mut info);
+    assert_eq!(info.screenshots, ["b"]);
+}
+#[test]
+fn metadata_priority_legacy_choices_remain_protected() {
+    let mut l = Learned {
+        user_applied: true,
+        description: Some("previous".into()),
+        ..Default::default()
+    };
+    l.update_gaps_from_extra(&ExtraInfo {
+        description: Some("new".into()),
+        themes: vec!["one".into()],
+        ..Default::default()
+    });
+    l.update_gaps_from_extra(&ExtraInfo {
+        themes: vec!["two".into()],
+        ..Default::default()
+    });
+    assert_eq!(l.description.as_deref(), Some("previous"));
+    assert_eq!(l.themes, ["two"]);
+}
+
+#[test]
+fn metadata_priority_orders_manual_and_automatic_sources() {
+    crate::tests::isolate_paths();
+    let id = GameId::new(Runner::Sideload, "priority-test");
+    let b = Backend::start_for_tests(|_, _| {
+        vec![Arc::new(StubStore {
+            runner: Runner::Sideload,
+            games: vec![Arc::new(GameInfo {
+                runner: Some(Runner::Sideload),
+                app_name: "priority-test".into(),
+                title: "Fate-Extra CCC".into(),
+                ..Default::default()
+            })],
+            extra: ExtraInfo {
+                description: Some("native".into()),
+                ..Default::default()
+            },
+        }) as irori_core::DynStore]
+    })
+    .unwrap();
+    let _rt = b.runtime().enter();
+    let server = TestServer::start(|_| {
+        Resp::json(
+            serde_json::json!({"results":[{"id":"v12369","title":"Fate/EXTRA CCC","description":"novel"}]}),
+        )
+    });
+    b.set_vndb_api(&server.url("/kana"));
+    b.settings.update_app(|s| {
+        s.vndb = false;
+        s.wikipedia = false;
+        s.lutris = false;
+        s.gamedb = false;
+        s.igdb = false;
+        s.launchbox = false;
+        s.metadata_order = vec![
+            "VNDB".into(),
+            "VNDB".into(),
+            "unknown".into(),
+            "Store".into(),
+        ];
+    });
+    b.rebuild_library();
+    let rt = b.runtime();
+    let order = b.settings.app().ordered_sources();
+    assert_eq!(&order[..2], &["VNDB", "Store"]);
+    assert_eq!(order.len(), irori_core::settings::METADATA_SOURCES.len());
+    assert_eq!(
+        rt.block_on(b.extra_info(&id))
+            .unwrap()
+            .description
+            .as_deref(),
+        Some("native")
+    );
+    assert!(server.requests().is_empty());
+    b.settings.update_app(|s| s.vndb = true);
+    assert!(server.requests().is_empty());
+    assert_eq!(
+        rt.block_on(b.extra_info(&id))
+            .unwrap()
+            .description
+            .as_deref(),
+        Some("novel")
+    );
+    b.settings
+        .update_app(|s| s.metadata_order = vec!["Store".into()]);
+    assert_eq!(
+        rt.block_on(b.extra_info(&id))
+            .unwrap()
+            .description
+            .as_deref(),
+        Some("native")
+    );
+    rt.block_on(b.apply_fetched_metadata(
+        &id,
+        FetchedApply {
+            description: Some("chosen".into()),
+            vndb_id: Some("v12369".into()),
+            ..Default::default()
+        },
+    ));
+    assert_eq!(b.settings.game(&id).vndb_id, "v12369");
+    assert_eq!(
+        rt.block_on(b.extra_info(&id))
+            .unwrap()
+            .description
+            .as_deref(),
+        Some("chosen")
     );
 }

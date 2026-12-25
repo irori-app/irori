@@ -64,9 +64,7 @@ fn opt_link(
 
 pub(super) fn hours(h: Option<f32>) -> String {
     match h {
-        Some(h) if h > 0.0 => {
-            t_args("game.compat.hours", &[("hours", &format!("{h:.0}"))]).to_string()
-        }
+        Some(h) if h > 0.0 => crate::i18n::format_playtime((h * 60.).round() as u64).to_string(),
         _ => "–".into(),
     }
 }
@@ -112,11 +110,35 @@ impl GamePage {
         let Some(game) = self.game.clone() else {
             return;
         };
+        self.compat_generation = self.compat_generation.wrapping_add(1);
+        let generation = self.compat_generation;
         let linked = matches!(self.steam_link, irori_services::SteamLink::Chosen(_));
-        match game.runner() {
-            irori_core::Runner::Emulation => return,
-            irori_core::Runner::Sideload if !linked => return,
-            _ => {}
+        if game.runner() == irori_core::Runner::Emulation
+            || (game.runner() == irori_core::Runner::Sideload && !linked)
+        {
+            self.compat = Load::Loading;
+            let b = backend(cx);
+            let task = irori_ui::run(cx, async move {
+                let wiki = b.wiki_info(&game).await?;
+                Ok(crate::compat_source::assemble(
+                    &game.title,
+                    Some(&wiki),
+                    None,
+                    None,
+                    &[],
+                ))
+            });
+            self.spawn_task(
+                task,
+                move |this, res, _, _| {
+                    if this.compat_generation == generation {
+                        this.compat = Load::from_result(res);
+                    }
+                },
+                window,
+                cx,
+            );
+            return;
         }
         let Some(task) = hooks::fetch_compatibility(game.clone(), cx) else {
             return;
@@ -150,7 +172,10 @@ impl GamePage {
         }
         self.spawn_task(
             task,
-            |this, result, _, cx| {
+            move |this, result, _, cx| {
+                if this.compat_generation != generation {
+                    return;
+                }
                 let result = match result {
                     Ok(mut info) => {
                         crate::recomp_setup::merge_compat(&this.id, &mut info, cx);
@@ -710,7 +735,7 @@ mod tests {
         assert_eq!(tier_label("GOLD"), "Gold");
         assert_eq!(tier_label(""), "");
         crate::i18n::register();
-        assert_eq!(hours(Some(12.4)), "12 h");
+        assert_eq!(hours(Some(12.4)), "12 h 24 min");
         assert_eq!(hours(None), "–");
     }
 }

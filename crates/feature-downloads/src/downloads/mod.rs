@@ -191,6 +191,7 @@ impl DownloadsView {
         crate::init(cx);
         let m = models(cx).clone();
         let subscriptions = vec![
+            cx.observe(&m.artwork_fill, |_, _, cx| cx.notify()),
             cx.observe(&m.downloads, |this, _, cx| {
                 this.rebuild(cx);
                 cx.notify();
@@ -627,6 +628,8 @@ impl Render for DownloadsView {
                         is_completely_idle,
                         cx,
                     ))
+                    .children(irori_ui::components::media_task(cx))
+                    .children(artwork_result(cx))
                     .children(countdown.map(|c| when_done::countdown_banner(&c, cx))),
             )
             .child(body)
@@ -720,3 +723,6 @@ impl DownloadsView {
             .record_combined(None, None, true, speed, bytes_done);
     }
 }
+
+mod artwork;
+use artwork::artwork_result;

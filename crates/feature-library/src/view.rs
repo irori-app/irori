@@ -158,6 +158,7 @@ pub struct LibraryView {
     bulk: bulk::BulkCache,
     /// The toolbar held over the list, measured.
     toolbar: toolbar::ListToolbar,
+    rom_setup: quick::RomSetup,
     /// Whether the top header sits over scrolled list content (when there is
     /// no top Hero section) so it transitions from seamless transparent to
     /// frosted glass + hairline.
@@ -176,12 +177,6 @@ pub struct LibraryView {
     compat_tasks: HashMap<GameId, gpui_kit::Task<()>>,
     /// Last observed offline state for compatibility badge lookups.
     compat_was_offline: bool,
-    /// Active 1-click bulk fetch for provider review scores (cancels on Drop).
-    score_fetch: Option<score_fetch::ScoreFetchGuard>,
-    /// Games already attempted for a provider in this session.
-    score_fetch_attempted: HashSet<(GameId, irori_services::ScoreProvider)>,
-    /// In-flight disk-only local score cache harvest task.
-    score_harvest_task: Option<gpui_kit::Task<()>>,
     /// Highest `ArtworkFillSummary::revision` already toasted by this view.
     last_artwork_fill_toast_rev: u64,
     /// Cached shortcut presence checks (populated on hover/focus).
@@ -329,7 +324,7 @@ impl LibraryView {
         ];
 
         let ambient = Self::init_ambient(window, cx);
-        let mut view = Self {
+        Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
             nav_focus,
@@ -379,6 +374,7 @@ impl LibraryView {
             panels: panel::Panels::new(ui.library_drawer_width),
             scroll_pending: false,
             toolbar: Default::default(),
+            rom_setup: Default::default(),
             header_scrolled: false,
             hovered: None,
             menu_open: None,
@@ -392,18 +388,13 @@ impl LibraryView {
             compat: crate::compat_badges::CompatQueue::default(),
             compat_tasks: HashMap::new(),
             compat_was_offline: false,
-            score_fetch: None,
-            score_fetch_attempted: HashSet::new(),
-            score_harvest_task: None,
             last_artwork_fill_toast_rev: 0,
             shortcuts: HashMap::new(),
             shortcut_checks: HashSet::new(),
             prefetch: Default::default(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
-        };
-        view.on_score_sort_changed(cx);
-        view
+        }
     }
 
     /// Current view criteria.

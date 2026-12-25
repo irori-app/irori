@@ -20,6 +20,7 @@ pub mod hooks;
 pub mod intro;
 pub mod launch_splash;
 pub mod layout;
+pub mod manage_rows;
 pub mod media;
 pub mod model;
 pub mod nav_sound;

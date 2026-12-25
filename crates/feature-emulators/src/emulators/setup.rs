@@ -3,6 +3,7 @@
 //! one click, override per-folder systems, install missing emulators, and configure
 //! BIOS folders on the same screen without moving or modifying any game files.
 
+use irori_services::screenscraper::RomMedia as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -27,7 +28,7 @@ use gpui_kit::{
 use irori_core::{GameId, Runner};
 use irori_engines::bios::{DetectedBiosFolder, SystemBios, SystemState};
 use irori_engines::{EngineRef, Host};
-use irori_services::screenscraper::{ScrapeOptions, ScreenScraperStatus};
+use irori_services::screenscraper::ScreenScraperStatus;
 use irori_services::{EngineStatus, RomPlan, RomSource};
 use irori_ui::components::{PillTone, SectionCard, inline_empty_state};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
@@ -248,7 +249,7 @@ impl SetupGuide {
         if connected {
             let b = backend(cx);
             let task = irori_ui::run(cx, async move {
-                b.screenscraper_start(ids, ScrapeOptions::default())
+                b.screenscraper_start(ids, b.screenscraper_options())
                     .await
                     .map_err(anyhow::Error::from)
             });
@@ -289,6 +290,9 @@ impl SetupGuide {
                             .filter(|id| !before.contains(id))
                             .collect();
                         if !added.is_empty() {
+                            if backend(cx).first_media_offer(&added) {
+                                irori_ui::hooks::open_scrape_dialog(added.clone(), window, cx);
+                            }
                             this.recent_roms = added;
                         }
                     }

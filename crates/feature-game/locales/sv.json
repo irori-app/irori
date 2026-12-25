@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "Körs i prefixet: {programs}",
   "game.compat.hltb": "Speltid",
   "game.compat.hltb_legend": "Huvudstory · huvudstory + extra · allt",
-  "game.compat.hours": "{hours} h",
   "game.compat.known_fixes": "Tillämpas automatiskt vid start",
   "game.compat.open_page": "Öppna sidan",
   "game.compat.path_copied": "Sökvägen kopierad",

@@ -106,7 +106,6 @@
   "game.compat.fix_run_in_prefix": "在前綴中執行：{programs}",
   "game.compat.hltb": "破關時間",
   "game.compat.hltb_legend": "主線 · 主線 + 支線 · 全破",
-  "game.compat.hours": "{hours} 小時",
   "game.compat.known_fixes": "啟動時自動套用",
   "game.compat.open_page": "開啟頁面",
   "game.compat.path_copied": "已複製路徑",
