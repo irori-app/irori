@@ -8,6 +8,7 @@ pub(crate) mod details;
 mod empty;
 mod frame;
 mod gamepad_nav;
+mod list_columns;
 pub(crate) mod look;
 mod menu_header;
 mod menus;
@@ -87,7 +88,11 @@ pub struct LibraryView {
     filters_panel: Entity<FiltersPanel>,
     pub(super) filters_open: bool,
     pub(super) look_open: bool,
+    pub(super) add_open: bool,
+    shape_preview: Option<CoverShape>,
+    shape_timer: Option<gpui_kit::Task<()>>,
     look_tab: look::LookTab,
+    look_undo: Option<look::DisplayUndo>,
     tabs_scroll: ScrollHandle,
     pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
@@ -196,6 +201,16 @@ impl Focusable for LibraryView {
 }
 
 impl LibraryView {
+    fn tile_size_slider(tile_rem: f32, cx: &mut Context<Self>) -> Entity<SliderState> {
+        cx.new(|_| {
+            SliderState::new()
+                .min(grid::MIN_TILE_REM)
+                .max(grid::MAX_TILE_REM)
+                .step(0.5)
+                .default_value(tile_rem)
+        })
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::init(cx);
         let m = models(cx).clone();
@@ -248,14 +263,7 @@ impl LibraryView {
             .focus_sidebar_mode
             .unwrap_or(ui.library_focus_sidebar_mode);
         let focus_list_rem = ui.library_focus_list_width;
-        let tile_slider = cx.new(|_| {
-            SliderState::new()
-                .min(grid::MIN_TILE_REM)
-                .max(grid::MAX_TILE_REM)
-                .step(0.5)
-                .default_value(tile_rem)
-        });
-
+        let tile_slider = Self::tile_size_slider(tile_rem, cx);
         let grid_focus = cx.focus_handle().tab_stop(true);
         let nav_focus = gamepad_nav::LibraryNavFocus::new(cx);
         let subscriptions = vec![
@@ -332,7 +340,11 @@ impl LibraryView {
             filters_panel,
             filters_open: false,
             look_open: crate::take_pending_open_look(cx),
+            add_open: false,
+            shape_preview: None,
+            shape_timer: None,
             look_tab: look::LookTab::Layout,
+            look_undo: None,
             tabs_scroll: ScrollHandle::new(),
             tabs_overflow: (false, false),
             tile_slider,
@@ -831,6 +843,21 @@ impl LibraryView {
         )
     }
 
+    fn loading_library(cx: &Context<Self>) -> AnyElement {
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(Spinner::new().large())
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t("library.body.loading")),
+            )
+            .into_any_element()
+    }
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (total, refreshing) = {
             let lib = models(cx).library.read(cx);
@@ -838,19 +865,7 @@ impl LibraryView {
         };
         if total == 0 {
             if refreshing {
-                return v_flex()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .child(Spinner::new().large())
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t("library.body.loading")),
-                    )
-                    .into_any_element();
+                return Self::loading_library(cx);
             }
             let empty = self.render_empty(window, cx);
             return self.wrap_empty_body(empty, cx);
@@ -949,7 +964,9 @@ impl LibraryView {
                     this.search_help_open = false;
                     notify = true;
                 }
-                if !this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus {
+                if this.layout == LibraryLayout::List
+                    || (!this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus)
+                {
                     notify = true;
                 }
                 if notify {
@@ -1061,6 +1078,7 @@ impl LibraryView {
                     .min_h_0()
                     .w_full()
                     .child(content)
+                    .children(self.sticky_columns(cx))
                     .children(list_toolbar),
             );
         let focus_handle = (layout == LibraryLayout::Focus).then(|| self.render_focus_handle(cx));

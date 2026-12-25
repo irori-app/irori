@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -17,7 +17,7 @@ use gpui_kit::{
 use irori_core::GameMode;
 use irori_services::search::tag_key;
 use irori_services::{AchievementStatus, EffectiveStatus, LibrarySnapshot, Rule, UserData};
-use irori_ui::i18n::t_args;
+use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
 
@@ -346,6 +346,25 @@ fn tag_or_genre_options(
 
 impl SmartEditor {
     /// Render a non-closing searchable multi-select popover anchored to a compact trigger pill.
+    fn apply_button(
+        apply: gpui_kit::WeakEntity<SmartEditor>,
+        list: super::List,
+        row_id: usize,
+    ) -> Button {
+        Button::new("smart-apply")
+            .primary()
+            .rounded_full()
+            .w_full()
+            .label(t("library.fields.apply"))
+            .on_click(move |_, window, cx| {
+                apply
+                    .update(cx, |this, cx| {
+                        this.picker_before = None;
+                        this.set_picker_open(list, row_id, false, window, cx);
+                    })
+                    .ok();
+            })
+    }
     pub(super) fn render_multi_picker(
         &self,
         rctx: RowCtx,
@@ -525,6 +544,7 @@ impl SmartEditor {
                     );
                 }
 
+                let apply = editor.clone();
                 let panel = v_flex()
                     .w(rems(16.5))
                     .p_2()
@@ -535,7 +555,8 @@ impl SmartEditor {
                         rems(13.),
                         rems(0.125),
                         rows_el,
-                    ));
+                    ))
+                    .child(Self::apply_button(apply, list, row_id));
                 irori_ui::surface::popover_frame(panel, cx)
             })
             .into_any_element()

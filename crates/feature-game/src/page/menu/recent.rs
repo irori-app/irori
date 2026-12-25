@@ -6,21 +6,21 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon};
-use gpui_kit::{App, Entity, SharedString, Styled as _, Window};
+use gpui_kit::{App, Entity, Styled as _, Window};
 use irori_core::{ClientAction, GameId, GameInfo, StatusKind};
 use irori_services::CategoryRef;
 use irori_services::smart_categories::matches_rules_only;
 use irori_ui::art::LruImageCache;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{MenuItemTone, danger_menu_item, styled_menu_item};
 use irori_ui::{Route, backend, models, navigate};
 
 use super::helpers::{self, MenuFlags, submenu};
 use super::id_item_owned;
 use super::recent_manage::{build_manage_submenu, identity_header};
 use crate::ops;
+use irori_ui::components::context_game::{MenuShortcut, game_actions};
 
 fn readable_smart_categories(
     lib: &irori_ui::models::LibraryModel,
@@ -61,23 +61,13 @@ pub(super) fn build_recent_menu(
     let (favourite, pinned, playtime_minutes, play_status, status_kind, collection_count) = {
         let lib = models(cx).library.read(cx);
         let status = models(cx).statuses.read(cx).kind(id);
-        let smart_count = readable_smart_categories(lib, id)
-            .into_iter()
-            .filter(|(_, _, _, member)| *member)
-            .count();
-        let manual_count = lib
-            .user
-            .categories
-            .values()
-            .filter(|set| set.contains(&key))
-            .count();
         (
             lib.is_favourite(id),
             lib.user.is_game_pinned(id, lib.snapshot.copies_of(id)),
             lib.playtime_minutes(id),
             lib.user.play_status(&key),
             status,
-            smart_count + manual_count,
+            membership_count(id, cx),
         )
     };
     let flags = MenuFlags::of(id, &game, cx);
@@ -86,39 +76,82 @@ pub(super) fn build_recent_menu(
         Some(StatusKind::Playing | StatusKind::Launching)
     );
     let aid = Arc::new(id.clone());
-    let rem = window.rem_size();
-    let mut menu = menu
-        .min_w(rem * 16.5)
-        .max_w(rem * 21.5)
-        .item(identity_header(
-            game.clone(),
-            favourite,
-            playing,
-            playtime_minutes,
-            images,
-        ))
-        .separator();
-
-    // 1. Primary actions: Play/Stop/Install, Open game page, Game settings.
-    if !flags.viewer {
-        menu = add_primary_action(menu, &aid, &game, playing, flags);
-    }
-    menu = menu.item(id_item_owned(
-        &aid,
-        t("game.menu.open_page"),
-        IconName::Gamepad2,
-        false,
-        |id, _, cx| navigate(Route::Game(id), cx),
+    let width = window.rem_size() * irori_ui::components::context_game::MENU_WIDTH_REM;
+    let mut menu = menu.min_w(width).max_w(width).item(identity_header(
+        game.clone(),
+        playing,
+        playtime_minutes,
+        width,
+        images,
+    ));
+    let mut quick = Vec::new();
+    let i = aid.clone();
+    quick.push(MenuShortcut::new(
+        t(if favourite {
+            "game.menu.remove_favourite"
+        } else {
+            "game.hero.add_favourite"
+        }),
+        if favourite {
+            IconName::StarFill
+        } else {
+            IconName::Star
+        },
+        favourite,
+        move |_, cx| ops::set_favourite(&i, !favourite, cx),
+    ));
+    let i = aid.clone();
+    quick.push(MenuShortcut::new(
+        t(if pinned {
+            "game.menu.unpin_sidebar"
+        } else {
+            "game.menu.pin_sidebar"
+        }),
+        if pinned {
+            IconName::PinOff
+        } else {
+            IconName::Pin
+        },
+        pinned,
+        move |_, cx| {
+            let (b, id) = (backend(cx), (*i).clone());
+            irori_ui::state::run_infallible(cx, async move {
+                b.userdata.set_game_pinned(&id, !pinned);
+            })
+            .detach();
+        },
     ));
     if !flags.viewer
         && let Some(section) = ops::settings_section(id)
     {
-        let i = Arc::clone(&aid);
-        menu = menu.item(
-            PopupMenuItem::new(t("game.menu.game_settings"))
-                .icon(IconName::Settings)
-                .on_click(move |_, _, cx| ops::open_settings(&i, section, cx)),
-        );
+        let i = aid.clone();
+        quick.push(MenuShortcut::new(
+            t("game.menu.game_settings"),
+            IconName::Settings,
+            false,
+            move |_, cx| ops::open_settings(&i, section, cx),
+        ));
+    }
+    let primary = primary_action(&aid, &game, playing, flags);
+    let show_page_item = primary.is_some();
+    let primary = primary.unwrap_or_else(|| {
+        let id = id.clone();
+        MenuShortcut::new(
+            t("game.menu.open_page"),
+            IconName::Gamepad2,
+            false,
+            move |_, cx| navigate(Route::Game(id.clone()), cx),
+        )
+    });
+    menu = menu.item(game_actions(primary, quick.clone()));
+    if show_page_item {
+        menu = menu.item(id_item_owned(
+            &aid,
+            t("game.menu.open_page"),
+            IconName::Gamepad2,
+            false,
+            |id, _, cx| navigate(Route::Game(id), cx),
+        ));
     }
     if helpers::offers_romm_sync(id, flags.viewer, irori_ui::hooks::romm_configured(cx)) {
         menu = menu.item(helpers::sync_romm_item());
@@ -126,45 +159,6 @@ pub(super) fn build_recent_menu(
 
     // 2. Organize: Favorites, Collections >, Play status >.
     menu = menu.separator();
-    let i = Arc::clone(&aid);
-    let fav_label = t(if favourite {
-        "game.menu.remove_favourite"
-    } else {
-        "game.hero.add_favourite"
-    });
-    let mut star = Icon::new(if favourite {
-        IconName::StarFill
-    } else {
-        IconName::Star
-    });
-    if favourite {
-        star = star.text_color(cx.theme().warning);
-    }
-    menu = menu.item(
-        PopupMenuItem::new(fav_label)
-            .icon(star)
-            .on_click(move |_, _, cx| ops::set_favourite(&i, !favourite, cx)),
-    );
-    let pin_id = Arc::clone(&aid);
-    menu = menu.item(
-        PopupMenuItem::new(t(if pinned {
-            "game.menu.unpin_sidebar"
-        } else {
-            "game.menu.pin_sidebar"
-        }))
-        .icon(if pinned {
-            IconName::PinOff
-        } else {
-            IconName::Pin
-        })
-        .on_click(move |_, _, cx| {
-            let (b, id) = (backend(cx), (*pin_id).clone());
-            irori_ui::state::run_infallible(cx, async move {
-                b.userdata.set_game_pinned(&id, !pinned);
-            })
-            .detach();
-        }),
-    );
     let col_id = Arc::clone(&aid);
     let collections_label = if collection_count > 0 {
         t_args(
@@ -208,7 +202,15 @@ pub(super) fn build_recent_menu(
         window,
         cx,
         move |sub, window, cx| {
-            build_manage_submenu(sub, &manage_id, &manage_game, flags, window, cx)
+            let mut sub = build_manage_submenu(sub, &manage_id, &manage_game, flags, window, cx);
+            // Keep keyboard access to the secondary buttons via Manage.
+            if !quick.is_empty() {
+                sub = sub.separator();
+            }
+            for action in &quick {
+                sub = sub.item(action.item());
+            }
+            sub
         },
     );
 
@@ -237,61 +239,53 @@ pub(super) fn build_recent_menu(
     menu
 }
 
-fn primary_item(
-    id: &Arc<GameId>,
-    label: SharedString,
-    icon: IconName,
-    disabled: bool,
-    on_click: fn(&GameId, &mut Window, &mut App),
-) -> PopupMenuItem {
-    let i = Arc::clone(id);
-    styled_menu_item(label, icon, MenuItemTone::Primary, None, disabled)
-        .on_click(move |_, window, cx| on_click(&i, window, cx))
-}
-
-fn add_primary_action(
-    menu: PopupMenu,
+/// An unavailable action falls back to opening the page, keeping the other
+/// shortcuts accessible without exposing an unsafe launch or install.
+fn primary_action(
     id: &Arc<GameId>,
     game: &GameInfo,
     playing: bool,
     flags: MenuFlags,
-) -> PopupMenu {
+) -> Option<MenuShortcut> {
+    if flags.viewer {
+        return None;
+    }
+    let i = Arc::clone(id);
     if playing {
-        let i = Arc::clone(id);
-        return menu.item(
-            danger_menu_item(t("game.action.stop"), IconName::Square, false)
-                .on_click(move |_, window, cx| ops::stop(&i, window, cx).detach()),
-        );
+        return Some(MenuShortcut::new(
+            t("game.action.stop"),
+            IconName::Square,
+            false,
+            move |window, cx| ops::stop(&i, window, cx).detach(),
+        ));
     }
     if game.is_installed {
-        return menu.item(primary_item(
-            id,
-            t("game.action.play"),
-            IconName::Play,
-            !flags.playable,
-            |id, window, cx| irori_ui::hooks::play_game(id.clone(), window, cx),
-        ));
+        return flags.playable.then(|| {
+            MenuShortcut::new(
+                t("game.action.play"),
+                IconName::Play,
+                false,
+                move |w, cx| irori_ui::hooks::play_game((*i).clone(), w, cx),
+            )
+        });
     }
     if flags.client || flags.ubisoft_launcher {
         let store = helpers::client_store_name(id.runner, flags.ubisoft_launcher);
-        return menu.item(primary_item(
-            id,
+        return Some(MenuShortcut::new(
             t_args("game.menu.install_in_client", &[("store", store)]),
             IconName::Download,
             false,
-            |id, window, cx| ops::client_action(id, ClientAction::Install, window, cx),
+            move |window, cx| ops::client_action(&i, ClientAction::Install, window, cx),
         ));
     }
-    if flags.manages_installs && !flags.sideload {
-        return menu.item(primary_item(
-            id,
+    (flags.manages_installs && !flags.sideload && flags.idle).then(|| {
+        MenuShortcut::new(
             t("game.common.install_ellipsis"),
             IconName::Download,
-            !flags.idle,
-            ops::install,
-        ));
-    }
-    menu
+            false,
+            move |window, cx| ops::install(&i, window, cx),
+        )
+    })
 }
 
 fn build_collections_submenu(mut menu: PopupMenu, id: &GameId, cx: &App) -> PopupMenu {
@@ -362,4 +356,20 @@ fn build_collections_submenu(mut menu: PopupMenu, id: &GameId, cx: &App) -> Popu
         }
     }
     menu
+}
+
+fn membership_count(id: &GameId, cx: &App) -> usize {
+    let lib = models(cx).library.read(cx);
+    let key = id.key();
+    let smart_count = readable_smart_categories(lib, id)
+        .into_iter()
+        .filter(|(_, _, _, member)| *member)
+        .count();
+    let manual_count = lib
+        .user
+        .categories
+        .values()
+        .filter(|set| set.contains(&key))
+        .count();
+    smart_count + manual_count
 }

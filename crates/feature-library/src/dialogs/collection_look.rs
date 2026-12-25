@@ -575,7 +575,6 @@ impl LookPickerState {
             .w_full()
             .items_center()
             .gap_2()
-            .child(muted_xs(t("library.categories.colour"), cx).font_medium())
             .child(
                 h_flex()
                     .flex_1()
@@ -645,14 +644,14 @@ impl LookPickerState {
         let c = UiColors::of(cx);
         let tint = irori_ui::categories::colour(self.colour.as_deref(), cx).unwrap_or(c.primary);
         let active_slug = self.icon.as_deref().unwrap_or("sparkles");
-        let mut visible_slugs: Vec<String> = QUICK_ICONS.into_iter().map(str::to_owned).collect();
-        if !QUICK_ICONS.contains(&active_slug) {
+        let mut visible_slugs: Vec<String> =
+            QUICK_ICONS.into_iter().take(8).map(str::to_owned).collect();
+        if !visible_slugs.iter().any(|s| s == active_slug) {
             visible_slugs.insert(1, active_slug.to_owned());
         }
         v_flex()
             .w_full()
             .gap_1()
-            .child(muted_xs(t("library.collection.icon"), cx).font_medium())
             .child(
                 h_flex()
                     .id("collection-icon-picker")
@@ -742,4 +741,39 @@ pub(crate) fn icon_capsule(
         .text_color(UiColors::of(cx).muted)
         .into_any_element();
     capsule_input(state, Some(prefix), small, cleanable, window, cx)
+}
+
+/// Keep the editable identity together and leave room for long music paths.
+pub(crate) fn appearance(
+    colours: AnyElement,
+    icons: AnyElement,
+    music: Div,
+    pin: impl IntoElement,
+    cx: &App,
+) -> Div {
+    tonal_panel(0.24, cx)
+        .gap_2()
+        .px_3()
+        .py_2()
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .child(div().flex_1().min_w_0().child(colours))
+                .child(
+                    div()
+                        .w(rems(20.5))
+                        .max_w(gpui_kit::relative(0.46))
+                        .child(icons),
+                ),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_3()
+                .child(div().flex_1().min_w_0().child(music))
+                .child(div().flex_none().child(pin)),
+        )
 }

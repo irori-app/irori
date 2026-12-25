@@ -1,8 +1,6 @@
 //! Sort & Group controls embedded inside the unified Filters & Sort popover.
 //!
-//! Uses the same capsule rail + coloured-icon pill language as the `Filters`
-//! tab, paired with a single circular direction toggle button and a human
-//! direction readout (`A → Z`, `Recent first`, `Most played`, etc.).
+//! Matching three-column grids with direction and score provider controls.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
@@ -53,13 +51,10 @@ pub(crate) const ALL_GROUPS: [Grouping; 12] = [
     Grouping::Size,
 ];
 
-const RAIL_SORTS: [LibrarySort; 3] = [
+const PANEL_SORTS: [LibrarySort; 9] = [
     LibrarySort::LastPlayed,
     LibrarySort::Title,
     LibrarySort::Playtime,
-];
-
-const PILL_SORTS: [LibrarySort; 6] = [
     LibrarySort::Score,
     LibrarySort::InstallSize,
     LibrarySort::DateAdded,
@@ -68,9 +63,10 @@ const PILL_SORTS: [LibrarySort; 6] = [
     LibrarySort::InstalledFirst,
 ];
 
-const RAIL_GROUPS: [Grouping; 3] = [Grouping::None, Grouping::Status, Grouping::Store];
-
-const PILL_GROUPS: [Grouping; 5] = [
+const PANEL_GROUPS: [Grouping; 8] = [
+    Grouping::None,
+    Grouping::Status,
+    Grouping::Store,
     Grouping::Category,
     Grouping::Developer,
     Grouping::Year,
@@ -133,7 +129,7 @@ fn group_tint(group: Grouping, cx: &App) -> Hsla {
     }
 }
 
-/// Human-readable direction readout shown in the `Sort by` header.
+/// Human-readable direction readout for the direction button tooltip.
 fn direction_readout(sort: LibrarySort, ascending: bool) -> SharedString {
     match (sort, ascending) {
         (LibrarySort::Title, true) => "A → Z".into(),
@@ -185,24 +181,6 @@ pub(crate) fn descending_for_direction(sort: LibrarySort, want_ascending: bool) 
     want_ascending != natural_is_ascending(sort)
 }
 
-fn section_header(label: SharedString, readout: SharedString, cx: &App) -> AnyElement {
-    let c = UiColors::of(cx);
-    h_flex()
-        .w_full()
-        .justify_between()
-        .items_center()
-        .gap_2()
-        .child(control_label(label, cx))
-        .child(
-            div()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_xs()
-                .text_color(c.muted)
-                .child(readout),
-        )
-        .into_any_element()
-}
-
 fn pick_sort(model: &Entity<FilterModel>, option: LibrarySort, cx: &mut App) {
     model.update(cx, |m, cx| {
         m.update(
@@ -228,12 +206,16 @@ pub(crate) fn render_organize_section(
     let hover_bg = irori_ui::surface::hover_wash(cx);
     let is_ascending = sort_is_ascending(sort, descending);
     let dir_model = model.clone();
-    let flip_tip = t("library.sort.dir.reverse");
+    let flip_tip = format!(
+        "{} · {}",
+        direction_readout(sort, is_ascending),
+        t("library.sort.dir.reverse")
+    );
     let dir_toggle = h_flex()
         .id("sort-dir-toggle")
         .debug_selector(|| "sort-dir-toggle".into())
         .flex_none()
-        .size(rems(2.))
+        .size(rems(1.65))
         .items_center()
         .justify_center()
         .rounded_full()
@@ -265,43 +247,21 @@ pub(crate) fn render_organize_section(
             });
         });
 
-    let sort_rail = h_flex()
+    let sort_grid = div()
+        .grid()
+        .grid_cols(3)
         .w_full()
-        .items_center()
         .gap_1p5()
-        .child(div().flex_1().min_w_0().child(segmented_bar(
-            RAIL_SORTS.into_iter().map(|option| {
-                let m = model.clone();
-                let label = match option {
-                    LibrarySort::LastPlayed => t("library.sort.last_short"),
-                    _ => crate::i18n::sort_label(option).into(),
-                };
-                let selected = option == sort;
-                Segment::new(format!("sort-opt-{option:?}"), label, selected, move |cx| {
-                    pick_sort(&m, option, cx);
-                })
-                .with_icon(
-                    sort_icon(option),
-                    if selected { c.primary } else { c.muted },
-                    cx,
-                )
-            }),
-            cx,
-        )))
-        .child(dir_toggle)
-        .into_any_element();
-
-    let sort_pills = h_flex()
-        .w_full()
-        .flex_wrap()
-        .gap_1p5()
-        .children(PILL_SORTS.into_iter().map(|option| {
+        .children(PANEL_SORTS.into_iter().map(|option| {
             let m = model.clone();
             primary_toggle_pill(
                 format!("sort-opt-{option:?}"),
                 sort_icon(option),
                 sort_tint(option, cx),
-                crate::i18n::sort_label(option).into(),
+                match option {
+                    LibrarySort::LastPlayed => t("library.sort.last_short"),
+                    _ => crate::i18n::sort_label(option).into(),
+                },
                 option == sort,
                 move |cx| pick_sort(&m, option, cx),
                 cx,
@@ -348,60 +308,36 @@ pub(crate) fn render_organize_section(
 
     let sort_card = surface_card(
         [
-            section_header(
-                t("library.sort.section.sort_by"),
-                direction_readout(sort, is_ascending),
-                cx,
-            ),
-            sort_rail,
-            sort_pills,
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(control_label(t("library.sort.section.sort_by"), cx))
+                .child(dir_toggle)
+                .into_any_element(),
+            sort_grid,
         ]
         .into_iter()
         .chain(score_provider_bar),
         cx,
     );
 
-    let group_status_label: SharedString = if group == Grouping::None {
-        t("library.sort.group_off")
-    } else {
-        group.label().into()
-    };
-    let group_rail = segmented_bar(
-        RAIL_GROUPS.into_iter().map(|option| {
-            let m = model.clone();
-            let label: SharedString = match option {
-                Grouping::None => t("library.sort.group_off"),
-                Grouping::Status => t("library.sort.group_status_short"),
-                _ => option.label().into(),
-            };
-            let selected = option == group;
-            Segment::new(
-                format!("group-opt-{option:?}"),
-                label,
-                selected,
-                move |cx| {
-                    m.update(cx, |m, cx| m.update(|f| f.group = option, cx));
-                },
-            )
-            .with_icon(
-                group_icon(option),
-                if selected { c.primary } else { c.muted },
-                cx,
-            )
-        }),
-        cx,
-    );
-    let group_pills = h_flex()
+    let group_grid = div()
+        .grid()
+        .grid_cols(3)
         .w_full()
-        .flex_wrap()
         .gap_1p5()
-        .children(PILL_GROUPS.into_iter().map(|option| {
+        .children(PANEL_GROUPS.into_iter().map(|option| {
             let m = model.clone();
             primary_toggle_pill(
                 format!("group-opt-{option:?}"),
                 group_icon(option),
                 group_tint(option, cx),
-                option.label().into(),
+                match option {
+                    Grouping::None => t("library.sort.group_off"),
+                    Grouping::Status => t("library.sort.group_status_short"),
+                    _ => option.label().into(),
+                },
                 option == group,
                 move |cx| {
                     m.update(cx, |m, cx| m.update(|f| f.group = option, cx));
@@ -412,11 +348,7 @@ pub(crate) fn render_organize_section(
         .into_any_element();
 
     let group_card = surface_card(
-        [
-            section_header(t("library.toolbar.group_by"), group_status_label, cx),
-            group_rail,
-            group_pills,
-        ],
+        [control_label(t("library.toolbar.group_by"), cx), group_grid],
         cx,
     );
 

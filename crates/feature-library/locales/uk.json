@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Знайти ігри для додавання…",
   "library.collection.games_empty": "Виберіть теги ліворуч або скористайтеся пошуком угорі, щоб додати ігри, або клацніть правою кнопкою миші по будь-якій грі → Колекції.",
   "library.collection.no_games_match": "Немає ігор за запитом «{query}»",
-  "library.collection.by_tag": "За тегом",
   "library.collection.exclude_game": "Виключити з колекції",
   "library.collection.add_game": "Додати",
   "library.collection.added_game": "Додано",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Пошук застосунків Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Сховати з головної Big Screen",
-  "library.edit.hide_from_home_help": "Прибирає гру з полиць головної сторінки Big Screen, залишаючи її видимою в бібліотеці."
+  "library.edit.hide_from_home_help": "Прибирає гру з полиць головної сторінки Big Screen, залишаючи її видимою в бібліотеці.",
+  "library.collection.duplicate": "Дублювати колекцію…",
+  "library.collection.origin_manual": "Додано вручну",
+  "library.collection.origin_rule": "Додано за правилом",
+  "library.look.soft": "М’який",
+  "library.look.balanced": "Збалансований",
+  "library.look.vivid": "Яскравий"
 }

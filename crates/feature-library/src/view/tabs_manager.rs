@@ -11,7 +11,9 @@ use gpui_kit::{
     Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, WeakEntity, Window,
 };
+use gpui_kit::{div, rems};
 use irori_services::CategoryRef;
+use irori_ui::components::context_game::menu_banner;
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, legible};
@@ -218,13 +220,63 @@ pub(super) fn collection_tab_menu(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let pinned = models(cx)
-        .library
-        .read(cx)
-        .user
-        .smart_categories
-        .get(&id)
-        .is_some_and(|cat| cat.look.pinned);
+    use crate::dialogs::collection::{banner::Banner, match_count_label};
+    let lib = models(cx).library.read(cx);
+    let Some(cat) = lib.user.smart_categories.get(&id).cloned() else {
+        return menu;
+    };
+    let pinned = cat.look.pinned;
+    let category = CategoryRef::Smart(id.clone());
+    let games =
+        irori_ui::categories::games_in(&category, &lib.snapshot, &lib.user, &lib.categories);
+    let count = match_count_label(games.len());
+    let mut banner = Banner::new(&cat);
+    banner.refresh(games, &lib.user);
+    let glyph = irori_ui::categories::icon_for(&category, cat.look.icon.as_deref());
+    let tint =
+        irori_ui::categories::colour(cat.look.colour.as_deref(), cx).unwrap_or(cx.theme().primary);
+    let title = cat.name.clone();
+    let width = window.rem_size() * 20.;
+    menu = menu
+        .min_w(width)
+        .max_w(width)
+        .item(
+            PopupMenuItem::element(move |window, cx| {
+                menu_banner(width, window, cx)
+                    .debug_selector(|| "collection-context-banner".into())
+                    .items_center()
+                    .gap_2()
+                    .p_2()
+                    .child(banner.backdrop(tint, cx))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_none()
+                            .size(rems(2.25))
+                            .rounded(rems(0.65))
+                            .bg(tint.opacity(0.18))
+                            .child(Icon::new(glyph).text_color(tint)),
+                    )
+                    .child(
+                        gpui_kit::component::v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .overflow_hidden()
+                                    .line_clamp(2)
+                                    .child(title.clone()),
+                            )
+                            .child(div().text_xs().child(count.clone())),
+                    )
+            })
+            .disabled(true),
+        )
+        .separator();
     let hide_key = TabKey::Collection(id.clone());
     let pin_cat = CategoryRef::Smart(id.clone());
 
@@ -265,6 +317,33 @@ pub(super) fn collection_tab_menu(
             }))
             .on_click(move |_, _, cx| crate::set_category_pinned(&pin_cat, !pinned, cx)),
         );
+    if !cat.is_unreadable() {
+        menu = menu.item(
+            PopupMenuItem::new(t("library.collection.duplicate"))
+                .icon(IconName::Copy)
+                .on_click(move |_, window, cx| {
+                    let mut copy = cat.clone();
+                    copy.name = format!("{} (2)", copy.name);
+                    copy.look.pinned = false;
+                    if is_simple {
+                        crate::dialogs::collection::open_collection_draft(
+                            None,
+                            copy,
+                            vec![],
+                            window,
+                            cx,
+                        )
+                    } else {
+                        crate::dialogs::smart::open_smart_category_editor(
+                            None,
+                            Some(copy),
+                            window,
+                            cx,
+                        )
+                    }
+                }),
+        );
+    }
     let scrape_cat = CategoryRef::Smart(id.clone());
     menu = menu.item(
         PopupMenuItem::new(t("library.scrape.button"))
@@ -302,6 +381,42 @@ pub(super) fn simple_tab_menu(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    if let Some((icon, label)) = tab_icon_and_label(&key, &models(cx).library.read(cx).user) {
+        let width = window.rem_size() * 17.;
+        menu = menu
+            .min_w(width)
+            .max_w(width)
+            .item(
+                PopupMenuItem::element(move |window, cx| {
+                    let tint = cx.theme().primary;
+                    menu_banner(width, window, cx)
+                        .bg(tint.opacity(0.06))
+                        .gap_2()
+                        .p_2()
+                        .items_center()
+                        .child(
+                            h_flex()
+                                .size(rems(1.9))
+                                .rounded_full()
+                                .items_center()
+                                .justify_center()
+                                .bg(tint.opacity(0.14))
+                                .child(Icon::new(icon).small().text_color(tint)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .line_clamp(2)
+                                .font_semibold()
+                                .child(label.clone()),
+                        )
+                })
+                .disabled(true),
+            )
+            .separator();
+    }
     let mut has_prior = false;
     if let Some(pin) = crate::SidebarPin::from_tab_key(&key) {
         let pinned = crate::is_sidebar_pinned(&pin, cx);

@@ -22,11 +22,11 @@ use irori_ui::store_ports::steam::DetectedBottle;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
-use crate::common::{backend_op, card, notify_error, notify_success};
+use crate::common::{backend_op, notify_error, notify_success};
 
 use super::super::AccountsView;
 use super::super::model::shorten_home_path;
-use super::super::widgets::{card_header, card_title, inner_row};
+use super::super::widgets::{card, card_header, card_title, inner_row};
 
 /// One row displayed in the "Windows Steam bottle" card.
 #[derive(Debug, Clone, PartialEq, Eq)]

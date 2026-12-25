@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "搜尋要加入的遊戲…",
   "library.collection.games_empty": "在左側挑選標籤或於上方搜尋以新增遊戲，或在任一遊戲上按右鍵 → 收藏集。",
   "library.collection.no_games_match": "沒有符合「{query}」的遊戲",
-  "library.collection.by_tag": "依標籤",
   "library.collection.exclude_game": "從收藏集排除",
   "library.collection.add_game": "加入",
   "library.collection.added_game": "已加入",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "搜尋 Microsoft Store 應用程式…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "從 Big Screen 首頁隱藏",
-  "library.edit.hide_from_home_help": "將此遊戲從 Big Screen 首頁書架隱藏，同時保留在遊戲庫中可見。"
+  "library.edit.hide_from_home_help": "將此遊戲從 Big Screen 首頁書架隱藏，同時保留在遊戲庫中可見。",
+  "library.collection.duplicate": "複製收藏集…",
+  "library.collection.origin_manual": "手動新增",
+  "library.collection.origin_rule": "依規則加入",
+  "library.look.soft": "柔和",
+  "library.look.balanced": "均衡",
+  "library.look.vivid": "鮮明"
 }

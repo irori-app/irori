@@ -19,6 +19,16 @@ use super::tabs_manager::preset_for_tab;
 use super::{LibraryView, helpers};
 use crate::{LibraryEvent, dialogs};
 
+struct DuplicateCount(usize);
+impl gpui_kit::Render for DuplicateCount {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut label = t("library.duplicates.open");
+        if self.0 > 0 {
+            label = format!("{label}  ·  {}", self.0).into();
+        }
+        helpers::add_game_menu_row(IconName::Copy, UiColors::of(cx).warning, label, cx)
+    }
+}
 impl LibraryView {
     /// Whether the library toolbar is narrow enough (`< 52 rem`) that
     /// secondary labels (`+ Add`) collapse to compact icon-only controls.
@@ -90,6 +100,7 @@ impl LibraryView {
         let c = UiColors::of(cx);
         let magenta = cx.theme().magenta;
         let view = cx.entity().downgrade();
+        let menu_view = view.clone();
 
         h_flex()
             .debug_selector(|| "library-header-actions".into())
@@ -127,7 +138,8 @@ impl LibraryView {
                 Button::new("library-add-game")
                     .debug_selector(|| "library-add-game".into())
                     .small()
-                    .outline()
+                    .when(self.add_open, |b| b.primary())
+                    .when(!self.add_open, |b| b.outline())
                     .rounded_full()
                     .icon(IconName::Plus)
                     .dropdown_caret(true)
@@ -136,7 +148,29 @@ impl LibraryView {
                         b.accessibility_label(t("library.header.add_game"))
                             .tooltip(t("library.header.add_game"))
                     })
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
+                        use gpui_kit::AppContext as _;
+                        let count = cx.new(|cx| {
+                            let b = irori_ui::backend(cx);
+                            let task = irori_ui::run(cx, async move {
+                                let other = b.clone();
+                                Ok(b.spawn_blocking(move || other.duplicate_games().len())
+                                    .await?)
+                            });
+                            cx.spawn(async move |weak, cx| {
+                                if let Ok(n) = task.await
+                                    && n > 0
+                                {
+                                    weak.update(cx, |this: &mut DuplicateCount, cx| {
+                                        this.0 = n;
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                }
+                            })
+                            .detach();
+                            DuplicateCount(0)
+                        });
                         let view = view.clone();
                         let item = |icon: IconName, tint: Hsla, key: &'static str| {
                             let label: SharedString = t(key);
@@ -165,7 +199,10 @@ impl LibraryView {
                                 dialogs::folder::open_add_folder_dialog,
                             ),
                         ];
-                        for (icon, tint, key, open) in open_actions {
+                        for (ix, (icon, tint, key, open)) in open_actions.into_iter().enumerate() {
+                            if ix == 2 {
+                                menu = menu.separator();
+                            }
                             menu = menu
                                 .item(item(icon, tint, key).on_click(move |_, w, cx| open(w, cx)));
                         }
@@ -185,12 +222,20 @@ impl LibraryView {
                             );
                         }
                         menu.separator().item(
-                            item(IconName::Copy, c.warning, "library.duplicates.open").on_click(
+                            PopupMenuItem::element(move |_, _| count.clone()).on_click(
                                 |_, window, cx| {
                                     dialogs::duplicates::open_duplicates_dialog(window, cx)
                                 },
                             ),
                         )
+                    })
+                    .on_open_change(move |open, _, cx| {
+                        menu_view
+                            .update(cx, |v, cx| {
+                                v.add_open = *open;
+                                cx.notify();
+                            })
+                            .ok();
                     }),
             )
             .into_any_element()

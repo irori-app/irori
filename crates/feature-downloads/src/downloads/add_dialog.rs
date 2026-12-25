@@ -1,4 +1,4 @@
-//! `+ Add download` modal (`42rem`) for direct HTTP/HTTPS links, `.torrent`
+//! `+ Add download` modal (`46rem`) for direct HTTP/HTTPS links, `.torrent`
 //! files, and `magnet:` links.
 //!
 //! Single smart input box with integrated kind pill, opt-in BitTorrent
@@ -11,22 +11,26 @@ mod render;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::WindowExt as _;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, IntoElement as _,
-    PathPromptOptions, SharedString, Subscription, Task, Window,
+    App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, ParentElement as _,
+    PathPromptOptions, SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::{DebridProvider, process::CancellationToken, task::spawn_blocking};
 use irori_services::web_downloads::torrent_meta::classify_source;
 use irori_services::{
     Aria2Status, DownloadSource, TorrentPreview, WebDownloadRequest, WebDownloadTransport,
 };
-use irori_ui::components::{ModalShellSpec, open_modal_shell};
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, PillTone, clamped_modal_height, clamped_modal_width,
+    modal_title_with_icon,
+};
 use irori_ui::i18n::t;
+use irori_ui::style::max_h_scroll;
 use irori_ui::{backend, models};
 
 use crate::common::{backend_op, notify_success};
@@ -55,26 +59,51 @@ pub fn open_add_download_dialog(initial_input: Option<String>, window: &mut Wind
     let dialog = cx.new(|cx| AddDownloadDialog::new(prefill, window, cx));
     let footer = cx.new(|cx| AddDownloadFooter::new(dialog.clone(), cx));
     let focus = Cell::new(true);
-    let on_close_dialog = dialog.clone();
-    let spec = ModalShellSpec {
-        on_close: Some(Rc::new(move |_, cx| {
-            on_close_dialog.update(cx, |d, cx| d.cleanup(cx));
-        })),
-        ..ModalShellSpec::new(t("manage.downloads.add.title"), 42.0)
-    };
-    open_modal_shell(
-        spec,
-        Rc::new(move |window, cx| {
-            if focus.replace(false) {
-                let input = dialog.read(cx).input.clone();
-                input.focus_handle(cx).focus(window, cx);
-            }
-            dialog.clone().into_any_element()
-        }),
-        Some(Rc::new(move |_, _| footer.clone().into_any_element())),
-        window,
-        cx,
-    );
+    window.open_dialog(cx, move |shell, window, cx| {
+        if focus.replace(false) {
+            dialog.read(cx).input.focus_handle(cx).focus(window, cx);
+        }
+        let close_target = dialog.clone();
+        let cleanup_target = dialog.clone();
+        let close = CapsuleBtn {
+            debug_id: Some("add-download-close".into()),
+            variant: CapsuleBtnVariant::Outline,
+            size: gpui_kit::component::Size::Medium,
+            on_click: Some(Box::new(move |_, w, cx| {
+                close_target.update(cx, |d, cx| d.cleanup(cx));
+                w.close_dialog(cx);
+            })),
+            ..CapsuleBtn::icon_only("add-download-close", IconName::X, t("manage.deals.close"))
+        };
+        shell
+            .w(clamped_modal_width(46., window))
+            .rounded(rems(1.1))
+            .overflow_hidden()
+            .close_button(false)
+            .title(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(modal_title_with_icon(
+                        IconName::Download,
+                        PillTone::Primary,
+                        t("manage.downloads.add.title"),
+                        cx,
+                    )))
+                    .child(close),
+            )
+            .child(max_h_scroll(
+                "add-download-scroll",
+                clamped_modal_height(40., window),
+                div().w_full().child(dialog.clone()),
+            ))
+            .footer(footer.clone())
+            .on_close(move |_, w, cx| {
+                let target = cleanup_target.clone();
+                w.defer(cx, move |_, cx| target.update(cx, |d, cx| d.cleanup(cx)));
+            })
+    });
 }
 
 pub(super) enum PreviewState {
@@ -501,6 +530,40 @@ impl AddDownloadDialog {
         cx.notify();
     }
 
+    fn set_source(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.submitting {
+            return;
+        }
+        self.input
+            .update(cx, |state, cx| state.set_value(text, window, cx));
+        self.on_input_changed(true, window, cx);
+        self.input.focus_handle(cx).focus(window, cx);
+    }
+
+    fn paste_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+            && is_download_link_text(&text)
+            && classify_source(text.trim()).is_ok()
+        {
+            self.set_source(text.trim().to_owned(), window, cx);
+        } else {
+            self.error = Some(t("manage.downloads.add.placeholder"));
+            cx.notify();
+        }
+    }
+
+    fn accept_torrent(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        if let [path] = paths
+            && let Some(text) = path.to_str()
+            && matches!(classify_source(text), Ok(DownloadSource::LocalTorrent(_)))
+        {
+            self.set_source(text.to_owned(), window, cx);
+        } else {
+            self.error = Some(t("manage.downloads.add.pick_torrent"));
+            cx.notify();
+        }
+    }
+
     fn pick_torrent_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -512,14 +575,8 @@ impl AddDownloadDialog {
             let Ok(Ok(Some(paths))) = paths.await else {
                 return;
             };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
             let _ = this.update_in(cx, |this, window, cx| {
-                this.input.update(cx, |state, cx| {
-                    state.set_value(path.display().to_string(), window, cx);
-                });
-                this.on_input_changed(true, window, cx);
+                this.accept_torrent(&paths, window, cx);
             });
         })
         .detach();

@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Caută jocuri de adăugat…",
   "library.collection.games_empty": "Alege etichete în stânga sau caută mai sus pentru a adăuga jocuri, ori clic dreapta pe orice joc → Colecții.",
   "library.collection.no_games_match": "Niciun joc nu corespunde pentru „{query}”",
-  "library.collection.by_tag": "După etichetă",
   "library.collection.exclude_game": "Exclude din colecție",
   "library.collection.add_game": "Adaugă",
   "library.collection.added_game": "Adăugat",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Caută aplicații Microsoft Store…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Ascunde de pe ecranul principal Big Screen",
-  "library.edit.hide_from_home_help": "Elimină acest joc de pe ecranul principal Big Screen, păstrându-l vizibil în bibliotecă."
+  "library.edit.hide_from_home_help": "Elimină acest joc de pe ecranul principal Big Screen, păstrându-l vizibil în bibliotecă.",
+  "library.collection.duplicate": "Duplică colecția…",
+  "library.collection.origin_manual": "Adăugat manual",
+  "library.collection.origin_rule": "Inclus printr-o regulă",
+  "library.look.soft": "Estompat",
+  "library.look.balanced": "Echilibrat",
+  "library.look.vivid": "Intens"
 }

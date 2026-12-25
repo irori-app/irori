@@ -64,3 +64,5 @@ pub use setting_row::{
     label_with_tooltip,
 };
 pub use status_card::{HeroStatusCard, inline_empty_state, key_value_row};
+
+pub mod menu_shortcut;

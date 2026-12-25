@@ -76,6 +76,12 @@ const STORE_LOGO_FILES: &[&str] = &[
     "../../assets/brand/stores/gamebanana.svg",
     "../../assets/brand/stores/nexusmods.svg",
     "../../assets/brand/stores/scummvm.svg",
+    "../../assets/brand/stores/nuuvem.svg",
+    "../../assets/brand/stores/gamersgate.svg",
+    "../../assets/brand/stores/gmg.svg",
+    "../../assets/brand/stores/fanatical.svg",
+    "../../assets/brand/stores/humblebundle.svg",
+    "../../assets/brand/stores/indiegala.svg",
 ];
 
 const SYSTEM_LOGO_IDS: &[&str] = &[

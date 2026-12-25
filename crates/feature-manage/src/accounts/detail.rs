@@ -23,7 +23,7 @@ use irori_ui::models;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
-use crate::common::{backend_op, card, plain_tooltip};
+use crate::common::{backend_op, plain_tooltip};
 use crate::login::{open_account_login_dialog, open_login_dialog};
 use crate::stores::website_url_and_blurb;
 
@@ -31,7 +31,8 @@ use super::AccountsView;
 use super::importers::ExternalLauncher;
 use super::model::*;
 use super::widgets::{
-    FolderCardProps, card_header, card_title, inner_box, inner_row, render_folder_card, tip_wrap,
+    FolderCardProps, card, card_header, card_title, inner_box, inner_row, render_folder_card,
+    tip_wrap,
 };
 
 impl AccountsView {
@@ -283,7 +284,7 @@ impl AccountsView {
         let _ = window;
         let runner = card_data.runner;
         let c = UiColors::of(cx);
-        let radius = cx.theme().radius;
+        let radius = rems(crate::accounts::widgets::INSET_RADIUS_REM);
         let several = card_data.accounts.len() > 1;
         let explicit_default = app
             .store_default_accounts

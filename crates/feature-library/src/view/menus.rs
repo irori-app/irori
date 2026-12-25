@@ -14,6 +14,7 @@ use gpui_kit::{
 use irori_core::{GameId, GameInfo};
 use irori_services::CategoryRef;
 use irori_services::smart_categories::matches_rules_only;
+use irori_ui::components::context_game::{MenuShortcut, game_actions};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -192,24 +193,6 @@ fn append_organize_items(
         collection_count,
         play_status: current_play_status,
     } = ctx;
-    let pinned = {
-        let lib = models(cx).library.read(cx);
-        lib.user.is_game_pinned(id, lib.snapshot.copies_of(id))
-    };
-    let pin_id = id.clone();
-    menu = menu.item(
-        PopupMenuItem::new(t(if pinned {
-            "library.categories.unpin"
-        } else {
-            "library.categories.pin"
-        }))
-        .icon(Icon::new(if pinned {
-            IconName::PinOff
-        } else {
-            IconName::Pin
-        }))
-        .on_click(move |_, _, cx| crate::set_game_pinned(&pin_id, !pinned, cx)),
-    );
     let col_view = view.clone();
     let col_game = game.clone();
     let collections_label = if collection_count > 0 {
@@ -272,6 +255,26 @@ fn append_organize_items(
     )
 }
 
+fn pin_shortcut(id: &GameId, cx: &App) -> MenuShortcut {
+    let lib = models(cx).library.read(cx);
+    let pinned = lib.user.is_game_pinned(id, lib.snapshot.copies_of(id));
+    let pin_id = id.clone();
+    MenuShortcut::new(
+        t(if pinned {
+            "library.categories.unpin"
+        } else {
+            "library.categories.pin"
+        }),
+        if pinned {
+            IconName::PinOff
+        } else {
+            IconName::Pin
+        },
+        pinned,
+        move |_, cx| crate::set_game_pinned(&pin_id, !pinned, cx),
+    )
+}
+
 /// Build a game's menu (used by the context menu and the "…" button).
 pub(super) fn game_menu(
     menu: PopupMenu,
@@ -295,45 +298,67 @@ pub(super) fn game_menu(
         let lib = models(cx).library.read(cx);
         let playtime = lib.playtime_minutes(&id);
         let status = lib.user.play_status(&key);
-        let smart_count = lib
-            .user
-            .categories_in_order()
-            .into_iter()
-            .filter(|(c, _)| match c {
-                CategoryRef::Smart(sid) => {
-                    lib.user
-                        .smart_categories
-                        .get(sid)
-                        .is_some_and(|cat| !cat.is_unreadable())
-                        && irori_ui::categories::contains(c, &id, &lib.user, &lib.categories)
-                }
-                CategoryRef::Manual(_) => false,
-            })
-            .count();
-        let manual_count = lib
-            .user
-            .categories
-            .values()
-            .filter(|set| set.contains(&key))
-            .count();
-        (playtime, status, smart_count + manual_count)
+        (playtime, status, membership_count(&id, cx))
     };
     let plan = layout_commands(&state);
-    let rem = window.rem_size();
-    let mut menu = menu.min_w(rem * 16.5).max_w(rem * 21.5);
+    let width = window.rem_size() * irori_ui::components::context_game::MENU_WIDTH_REM;
+    let mut menu = menu.min_w(width).max_w(width);
 
     // 0. Identity mini-header (thumbnail, title, store/status/playtime).
-    menu = menu
-        .item(super::menu_header::game_menu_header(
-            game.clone(),
-            state.clone(),
-            playtime_minutes,
-            images,
-        ))
-        .separator();
+    menu = menu.item(super::menu_header::game_menu_header(
+        game.clone(),
+        state.clone(),
+        playtime_minutes,
+        width,
+        images,
+    ));
 
     // 1. Primary actions: Play/Install, Open game page, Game settings…, user actions.
-    menu = add_commands(menu, view, &id, &plan.primary, &state, cx);
+    let shortcut = |cmd: GameCommand, selected| {
+        let v = view.clone();
+        let gid = id.clone();
+        MenuShortcut::new(
+            cmd.label(&state),
+            if selected && cmd == GameCommand::ToggleFavourite {
+                IconName::StarFill
+            } else {
+                cmd.icon(&state)
+            },
+            selected,
+            move |w, cx| {
+                v.update(cx, |lib, cx| lib.run_command(&gid, cmd.clone(), w, cx))
+                    .ok();
+            },
+        )
+    };
+    let mut quick = Vec::new();
+    if let Some(cmd) = plan.favourite {
+        quick.push(shortcut(cmd, state.favourite));
+    }
+    quick.push(pin_shortcut(&id, cx));
+    if plan.primary.contains(&GameCommand::Settings) {
+        quick.push(shortcut(GameCommand::Settings, false));
+    }
+    let primary = plan.primary.iter().find(|cmd| {
+        matches!(
+            cmd,
+            GameCommand::Play
+                | GameCommand::BackToGame
+                | GameCommand::Stop
+                | GameCommand::Install
+                | GameCommand::Update
+        )
+    });
+    let primary = primary.unwrap_or(&GameCommand::OpenPage);
+    menu = menu.item(game_actions(
+        shortcut(primary.clone(), false),
+        quick.clone(),
+    ));
+    for cmd in &plan.primary {
+        if cmd != primary && *cmd != GameCommand::Settings {
+            menu = menu.item(command_item(view, &id, cmd.clone(), &state, cx));
+        }
+    }
     if game.is_installed && !irori_ui::user_actions::list(&id, cx).is_empty() {
         let actions_id = id.clone();
         menu = menu.submenu_with_icon(
@@ -347,9 +372,6 @@ pub(super) fn game_menu(
 
     // 2. Organize: Favorites, Pin to sidebar, Collections >, Play status >.
     menu = menu.separator();
-    if let Some(fav) = plan.favourite {
-        menu = menu.item(command_item(view, &id, fav, &state, cx));
-    }
     menu = append_organize_items(
         menu,
         OrganizeCtx {
@@ -378,7 +400,16 @@ pub(super) fn game_menu(
         t("library.menu.manage"),
         window,
         cx,
-        move |sub, window, cx| populate_manage_submenu(sub, &manage, window, cx),
+        move |sub, window, cx| {
+            let mut sub = populate_manage_submenu(sub, &manage, window, cx);
+            if !quick.is_empty() {
+                sub = sub.separator();
+            }
+            for action in &quick {
+                sub = sub.item(action.item());
+            }
+            sub
+        },
     );
 
     // 4. Selection + Destructive footer (kept compact without extra slices).
@@ -469,185 +500,8 @@ fn copies_menu(
     )
 }
 
-/// Toggle `game` in or out of hybrid collection `smart_id` with atomic Undo.
-fn toggle_collection_item(
-    smart_id: String,
-    collection_name: String,
-    game: Arc<GameInfo>,
-    is_member: bool,
-    as_quick_remove: bool,
-    icon: Option<IconName>,
-) -> PopupMenuItem {
-    let label = if as_quick_remove {
-        t_args(
-            "library.menu.remove_from_named_collection",
-            &[("name", &collection_name)],
-        )
-    } else {
-        collection_name.clone().into()
-    };
-    let mut item = PopupMenuItem::new(label);
-    if as_quick_remove {
-        item = item.icon(Icon::new(IconName::ListX));
-    } else if is_member {
-        item = item.checked(true);
-    } else if let Some(glyph) = icon {
-        item = item.icon(Icon::new(glyph));
-    }
-    let game_id = game.id();
-    let game_title = game.title.clone();
-    item.on_click(move |_, window, cx| {
-        let b = backend(cx);
-        let lib = models(cx).library.read(cx);
-        let inputs = b.category_inputs();
-        let today = chrono::Local::now().date_naive();
-        let by_rules = lib.user.smart_categories.get(&smart_id).is_some_and(|cat| {
-            matches_rules_only(
-                cat,
-                &lib.snapshot,
-                &lib.user,
-                &inputs,
-                &game_id,
-                today,
-                &chrono::Local,
-            )
-        });
-        let ids = vec![game_id.clone()];
-        let before = b.userdata.capture(&ids);
-        let sid = smart_id.clone();
-        let b_run = b.clone();
-        irori_ui::state::run_infallible(cx, async move {
-            if is_member {
-                b_run.remove_from_smart_category_many(&sid, &ids, |_| by_rules);
-            } else {
-                b_run.add_to_smart_category_many(&sid, &ids, |_| !by_rules);
-            }
-        })
-        .detach();
-        let msg = t_args(
-            if is_member {
-                "library.collection.game_removed"
-            } else {
-                "library.collection.game_added"
-            },
-            &[("title", &game_title), ("name", &collection_name)],
-        );
-        super::bulk::push_undo_notification(
-            "undo-toggle-collection",
-            Notification::info(msg),
-            before,
-            window,
-            cx,
-        );
-    })
-}
-
-/// The `(id, name)` of the smart categories a game is in, pinned first.
-fn smart_categories_of(id: &GameId, cx: &App) -> Vec<(String, String)> {
-    let lib = models(cx).library.read(cx);
-    lib.user
-        .categories_in_order()
-        .into_iter()
-        .filter_map(|(c, name)| match &c {
-            CategoryRef::Smart(sid)
-                if irori_ui::categories::contains(&c, id, &lib.user, &lib.categories) =>
-            {
-                Some((sid.clone(), name))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-struct SmartMenuEntry {
-    id: String,
-    name: String,
-    icon: IconName,
-    member: bool,
-}
-
-/// Unified `Collections >` submenu: all top-bar hybrid collections with
-/// checkmarks + "+ New collection…" pre-filling this game + any legacy manual
-/// categories below a separator.
-fn collections_menu(
-    menu: PopupMenu,
-    view: &WeakEntity<LibraryView>,
-    game: &Arc<GameInfo>,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let id = game.id();
-    let key = id.key();
-    let (smart_entries, manual_entries): (Vec<SmartMenuEntry>, Vec<(String, bool)>) = {
-        let lib = models(cx).library.read(cx);
-        let smart = lib
-            .user
-            .categories_in_order()
-            .into_iter()
-            .filter_map(|(c, name)| {
-                let CategoryRef::Smart(sid) = &c else {
-                    return None;
-                };
-                let cat = lib.user.smart_categories.get(sid)?;
-                if cat.is_unreadable() {
-                    return None;
-                }
-                let member = irori_ui::categories::contains(&c, &id, &lib.user, &lib.categories);
-                let icon = irori_ui::categories::icon_for(&c, cat.look.icon.as_deref());
-                Some(SmartMenuEntry {
-                    id: sid.clone(),
-                    name,
-                    icon,
-                    member,
-                })
-            })
-            .collect();
-        let manual = lib
-            .user
-            .categories
-            .iter()
-            .map(|(name, set)| (name.clone(), set.contains(&key)))
-            .collect();
-        (smart, manual)
-    };
-
-    let mut menu = menu;
-    if smart_entries.is_empty() && manual_entries.is_empty() {
-        menu = menu.label(t("library.menu.no_collections"));
-    }
-    for entry in &smart_entries {
-        menu = menu.item(toggle_collection_item(
-            entry.id.clone(),
-            entry.name.clone(),
-            game.clone(),
-            entry.member,
-            false,
-            Some(entry.icon),
-        ));
-    }
-    if !smart_entries.is_empty() {
-        menu = menu.separator();
-    }
-    let initial_key = key.clone();
-    menu = menu.item(
-        PopupMenuItem::new(t("library.collection.new_menu"))
-            .icon(Icon::new(IconName::Plus))
-            .on_click(move |_, window, cx| {
-                open_collection_dialog_with_games(None, vec![initial_key.clone()], window, cx);
-            }),
-    );
-
-    if !manual_entries.is_empty() {
-        let state = GameState::default();
-        menu = menu.separator().label(t("library.menu.manual_categories"));
-        for (name, member) in manual_entries {
-            menu = menu.item(
-                command_item(view, &id, GameCommand::ToggleCategory(name), &state, cx)
-                    .checked(member),
-            );
-        }
-    }
-    menu
-}
+mod collections;
+use collections::{collections_menu, smart_categories_of, toggle_collection_item};
 
 fn add_commands(
     mut menu: PopupMenu,
@@ -795,3 +649,30 @@ impl LibraryView {
 #[cfg(test)]
 #[path = "menus_tests.rs"]
 mod tests;
+
+fn membership_count(id: &GameId, cx: &App) -> usize {
+    let key = id.key();
+    let lib = models(cx).library.read(cx);
+    let smart_count = lib
+        .user
+        .categories_in_order()
+        .into_iter()
+        .filter(|(c, _)| match c {
+            CategoryRef::Smart(sid) => {
+                lib.user
+                    .smart_categories
+                    .get(sid)
+                    .is_some_and(|cat| !cat.is_unreadable())
+                    && irori_ui::categories::contains(c, id, &lib.user, &lib.categories)
+            }
+            CategoryRef::Manual(_) => false,
+        })
+        .count();
+    let manual_count = lib
+        .user
+        .categories
+        .values()
+        .filter(|set| set.contains(&key))
+        .count();
+    smart_count + manual_count
+}

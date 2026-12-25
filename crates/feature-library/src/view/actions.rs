@@ -689,7 +689,7 @@ impl LibraryView {
     /// Restore the visual properties (layout, cover shape, sizes) saved for
     /// `tab`, falling back to global `ui_prefs` for any property the tab hasn't
     /// customized yet.
-    fn restore_tab_visuals(
+    pub(super) fn restore_tab_visuals(
         &mut self,
         tab: &TabKey,
         window: Option<&mut Window>,

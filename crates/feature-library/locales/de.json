@@ -1195,7 +1195,6 @@
   "library.collection.game_search_placeholder": "Spiele zum Hinzufügen suchen…",
   "library.collection.games_empty": "Wähle links Tags aus oder suche oben, um Spiele hinzuzufügen, oder klicke ein Spiel mit der rechten Maustaste an → Sammlungen.",
   "library.collection.no_games_match": "Keine Spiele für „{query}“",
-  "library.collection.by_tag": "Per Tag",
   "library.collection.exclude_game": "Aus Sammlung ausschließen",
   "library.collection.add_game": "Hinzufügen",
   "library.collection.added_game": "Hinzugefügt",
@@ -1643,5 +1642,11 @@
   "library.sideload.ms_store.search": "Microsoft Store-Apps suchen…",
   "library.sideload.platform.ms_store": "Microsoft Store",
   "library.edit.hide_from_home": "Auf Big-Picture-Startseite ausblenden",
-  "library.edit.hide_from_home_help": "Blendet dieses Spiel auf der Big-Picture-Startseite aus, lässt es aber in der Bibliothek sichtbar."
+  "library.edit.hide_from_home_help": "Blendet dieses Spiel auf der Big-Picture-Startseite aus, lässt es aber in der Bibliothek sichtbar.",
+  "library.collection.duplicate": "Sammlung duplizieren…",
+  "library.collection.origin_manual": "Manuell hinzugefügt",
+  "library.collection.origin_rule": "Durch eine Regel hinzugefügt",
+  "library.look.soft": "Sanft",
+  "library.look.balanced": "Ausgewogen",
+  "library.look.vivid": "Kräftig"
 }
