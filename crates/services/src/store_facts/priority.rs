@@ -10,6 +10,21 @@ struct Selection {
 }
 impl Selection {
     fn take(&mut self, source: &str, mut part: ExtraInfo) {
+        // Keep independent ratings boards and fill each review provider separately.
+        irori_core::age_rating::merge(&mut self.fields.age_ratings, &part.age_ratings);
+        self.fields.scores.fill_missing(part.scores);
+        if self.fields.score.is_none() {
+            self.fields.score = part.score;
+        }
+        if self.fields.controller_support.is_none() {
+            self.fields.controller_support = part.controller_support;
+        }
+        if self.fields.videos.is_empty() {
+            self.fields.videos = part.videos;
+        }
+        if self.fields.game_modes.is_empty() {
+            self.fields.game_modes = part.game_modes;
+        }
         macro_rules! text {
             ($($field:ident),*) => {$(
                 if self.fields.$field.is_none() && let Some(value)=part.$field.take().filter(|v|!v.trim().is_empty()){
@@ -54,6 +69,18 @@ impl Selection {
                 info.details_from = Some(s.clone());
                 info.short_description = None;
             }
+        }
+        info.scores.fill_missing(f.scores);
+        info.score = info.score.take().or(f.score);
+        irori_core::age_rating::merge(&mut info.age_ratings, &f.age_ratings);
+        if info.videos.is_empty() {
+            info.videos = f.videos;
+        }
+        if info.game_modes.is_empty() {
+            info.game_modes = f.game_modes;
+        }
+        if info.controller_support.is_none() {
+            info.controller_support = f.controller_support;
         }
         info.release_date = f.release_date;
         info.series = f.series;
