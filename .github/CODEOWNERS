@@ -16,6 +16,7 @@
 
 # Layer 2: Protocol, archive, and companion crates
 /crates/amazon/ @countradooku @EdwardTheBanker
+/crates/battlenet/ @countradooku @EdwardTheBanker
 /crates/epic/ @countradooku @EdwardTheBanker
 /crates/gamejolt/ @countradooku @EdwardTheBanker
 /crates/gog/ @countradooku @EdwardTheBanker
@@ -29,6 +30,7 @@
 /crates/retroachievements/ @countradooku @EdwardTheBanker
 /crates/romm/ @countradooku @EdwardTheBanker
 /crates/steam/ @countradooku @EdwardTheBanker
+/crates/tact/ @countradooku @EdwardTheBanker
 /crates/xbox/ @countradooku @EdwardTheBanker
 
 # Layer 3: Domain and runtime engines
@@ -64,6 +66,7 @@
 /crates/ui-bigpicture/ @EdwardTheBanker @countradooku
 /crates/feature-*/ @EdwardTheBanker @countradooku
 /crates/irori/ @EdwardTheBanker @countradooku
+/crates/bnet-gamelogin/ @countradooku @EdwardTheBanker
 /crates/ext-host/ @countradooku @EdwardTheBanker
 /crates/session/ @countradooku @EdwardTheBanker
 /crates/sign-in/ @countradooku @EdwardTheBanker

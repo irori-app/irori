@@ -10,6 +10,10 @@ PREFIX="${PREFIX:-$HOME/.local}"
 cargo build --release --manifest-path "$ROOT/Cargo.toml" -p irori -p irori-ext-host
 install -Dm755 "$ROOT/target/release/irori" "$PREFIX/bin/irori"
 install -Dm755 "$ROOT/target/release/irori-ext-host" "$PREFIX/bin/irori-ext-host"
+BNET_HELPER="${IRORI_BNET_GAMELOGIN_BIN:-$ROOT/target/release/irori-bnet-gamelogin.exe}"
+if [ -f "$BNET_HELPER" ]; then
+    install -Dm644 "$BNET_HELPER" "$PREFIX/libexec/irori/irori-bnet-gamelogin.exe"
+fi
 # The sign-in window needs WebKitGTK; without it, store logins use the browser.
 if cargo build --release --manifest-path "$ROOT/Cargo.toml" -p irori-sign-in; then
     install -Dm755 "$ROOT/target/release/irori-sign-in" "$PREFIX/bin/irori-sign-in"

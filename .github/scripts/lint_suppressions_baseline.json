@@ -1,6 +1,7 @@
 {
   "crates/amazon/src/auth.rs": 2,
   "crates/amazon/src/manifest.rs": 1,
+  "crates/bnet-gamelogin/src/windows.rs": 1,
   "crates/core/src/fs_guard.rs": 3,
   "crates/core/src/fs_part.rs": 1,
   "crates/core/src/github_releases.rs": 1,

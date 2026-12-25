@@ -105,6 +105,9 @@ modules:
     build-commands:
       - cargo --offline build --release --locked -p irori -p irori-sign-in -p irori-ext-host
       - install -Dm755 -t /app/bin/ target/release/irori target/release/irori-sign-in target/release/irori-ext-host
+      # Optional Windows helper for Battle.net auto-login inside Wine/Proton;
+      # offline Linux Flatpak builds skip it unless supplied in target/release/.
+      - '[ -f target/release/irori-bnet-gamelogin.exe ] && install -Dm644 target/release/irori-bnet-gamelogin.exe /app/libexec/irori/irori-bnet-gamelogin.exe || true'
       - install -Dm644 -t /app/share/applications/ packaging/app.irori.Irori.desktop
       - install -Dm644 -t /app/share/icons/hicolor/scalable/apps/ packaging/app.irori.Irori.svg
       - install -Dm644 -t /app/share/icons/hicolor/symbolic/apps/ packaging/app.irori.Irori-symbolic.svg
