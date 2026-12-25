@@ -18,8 +18,9 @@ mod store_logo;
 mod system_logo;
 
 pub use irori_ui_kit::components::{
-    action_button, bp_layout_preview, capsule_controls, dialog_controls, dialog_helpers, ext_slot,
-    form_controls, layout, modal_shell, pill, restore_list_dialog, section_card, setting_row,
+    action_button, bp_layout_preview, capsule_controls, detail_row_chips, dialog_controls,
+    dialog_helpers, ext_slot, form_controls, layout, modal_shell, pill, restore_list_dialog,
+    section_card, setting_row,
     status_card,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
@@ -54,6 +55,7 @@ pub use cover::{
     art_logo_tone, art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width,
     program_icon_cover, program_icon_img,
 };
+pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
     modal_footer, open_modal_shell,

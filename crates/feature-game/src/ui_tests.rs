@@ -825,6 +825,7 @@ fn a_page_without_trailers_has_no_stage(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let hltb = crate::HowLongToBeat {
         main: Some(11.),
         main_extra: Some(14.),
@@ -838,7 +839,12 @@ fn hero_cards_badges_tabs_and_screenshots(cx: &mut TestAppContext) {
         known_fixes: vec!["Winetricks: vcrun2019".into()],
         ..Default::default()
     };
-    let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    let (b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    b.settings.update_app(|s| {
+        s.ui.show_game_page_compat_badges = true;
+        s.ui.hidden_detail_rows.clear();
+    });
+    settle();
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
     let expected = [

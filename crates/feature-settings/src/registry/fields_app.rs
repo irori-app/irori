@@ -1,5 +1,5 @@
 use super::options::{
-    ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
+    ABOUT_SECTION_SIZE, ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
     LIBRARY_BACKGROUND_BLUR, LUDUSAVI_DIFFERENTIAL_LIMIT, LUDUSAVI_FULL_LIMIT,
     NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL, THEME_MODE, TRANSLUCENCY,
 };
@@ -16,6 +16,7 @@ const G_THEME: &str = "settings.group.theme";
 const G_UI: &str = "settings.group.interface";
 const G_BG: &str = "settings.group.background";
 const G_LOOK: &str = "settings.group.library_look";
+const G_GAME_PAGE: &str = "settings.group.game_page";
 const G_ART: &str = "settings.group.artwork_sources";
 const G_PATHS: &str = "settings.group.paths_system";
 const G_DIAG: &str = "settings.group.diagnostics";
@@ -344,6 +345,58 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "automatic",
         "resize",
         "layout",
+    ]),
+    ui(
+        "iroriUi.aboutSectionSize",
+        "settings.field.ui_about_section_size.label",
+        G_GAME_PAGE,
+        Choice(ABOUT_SECTION_SIZE),
+    )
+    .tooltip("settings.field.ui_about_section_size.tip")
+    .keywords(&[
+        "about",
+        "description",
+        "height",
+        "read more",
+        "expand",
+        "game page",
+        "compact",
+        "tall",
+        "full",
+    ]),
+    ui(
+        "iroriUi.showGamePageCompatBadges",
+        "settings.field.ui_show_game_page_compat_badges.label",
+        G_GAME_PAGE,
+        Toggle,
+    )
+    .tooltip("settings.field.ui_show_game_page_compat_badges.tip")
+    .keywords(&[
+        "protondb",
+        "steam deck",
+        "compatibility",
+        "ratings",
+        "badges",
+        "linux",
+        "game page",
+    ]),
+    ui(
+        "panel.default-detail-rows",
+        "settings.field.panel_default_detail_rows.label",
+        G_GAME_PAGE,
+        Panel(PanelKind::DefaultDetailRows),
+    )
+    .tooltip("settings.field.panel_default_detail_rows.tip")
+    .keywords(&[
+        "details",
+        "rows",
+        "fields",
+        "game page",
+        "inspector",
+        "developer",
+        "publisher",
+        "hltb",
+        "howlongtobeat",
     ]),
 ];
 

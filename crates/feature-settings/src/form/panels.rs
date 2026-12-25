@@ -170,6 +170,10 @@ impl SettingsForm {
                 Some(crate::removed_games::panel(cx))
             }
             PanelKind::LibraryLookShortcut => Some(cx.new(LibraryLookShortcut::new).into()),
+            PanelKind::DefaultDetailRows => Some(
+                cx.new(crate::detail_rows_panel::DefaultDetailRowsPanel::new)
+                    .into(),
+            ),
             PanelKind::AchievementDetails => Some(
                 cx.new(crate::general_widgets::AchievementDetailsPanel::new)
                     .into(),

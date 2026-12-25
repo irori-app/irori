@@ -538,6 +538,15 @@ pub struct GameSettings {
     /// is `folder`. Per game only. Irori-only.
     #[serde(rename = "iroriSessionTrackFolder", default)]
     pub session_track_folder: String,
+    /// Per-game Details rows override (`iroriHiddenDetailRows`). `None` inherits
+    /// global `UiPrefs::hidden_detail_rows`; `Some(vec![])` explicitly uses
+    /// built-in defaults. Per game only. Irori-only.
+    #[serde(
+        rename = "iroriHiddenDetailRows",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hidden_detail_rows: Option<Vec<String>>,
 }
 
 fn default_prefix_profile() -> String {
@@ -780,6 +789,7 @@ impl Default for GameSettings {
             session_track_mode: SessionTrackMode::Auto,
             session_track_process: String::new(),
             session_track_folder: String::new(),
+            hidden_detail_rows: None,
         }
     }
 }

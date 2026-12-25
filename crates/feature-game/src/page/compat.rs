@@ -16,10 +16,10 @@ use irori_core::GameInfo;
 use irori_extras::pc_check::Verdict;
 use irori_services_mods::ModsServiceExt as _;
 use irori_services_mods::workshop::SteamVacFallback;
-use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::theme::UiColors;
+use irori_ui::{backend, models};
 
 mod badges;
 
@@ -31,6 +31,17 @@ use crate::hooks::{
     self, AnticheatReport, AnticheatStatus, CompatibilityInfo, PcFeatures, SteamDeckStatus,
 };
 use crate::load::Load;
+
+/// Whether ProtonDB and Steam Deck ratings should be shown on Game Pages,
+/// the sticky bar, and the Library drawer (`iroriUi.showGamePageCompatBadges`).
+pub(super) fn show_compat_ratings(cx: &App) -> bool {
+    models(cx)
+        .settings
+        .read(cx)
+        .app
+        .ui
+        .show_game_page_compat_badges
+}
 
 fn row(label: SharedString, value: impl IntoElement, cx: &App) -> AnyElement {
     h_flex()
@@ -274,12 +285,17 @@ impl GamePage {
         game: &GameInfo,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let show_ratings = show_compat_ratings(cx);
         let c = UiColors::of(cx);
         let (ink, can_jump) = (self.ink, self.has_compat());
         let hc = self.hero_compat();
-        let proton_tier = hc.protondb_tier.map(str::to_owned);
-        let proton_url = hc.protondb_url.map(str::to_owned);
-        let steam_deck = hc.steam_deck;
+        let proton_tier = show_ratings
+            .then(|| hc.protondb_tier.map(str::to_owned))
+            .flatten();
+        let proton_url = show_ratings
+            .then(|| hc.protondb_url.map(str::to_owned))
+            .flatten();
+        let steam_deck = show_ratings.then_some(hc.steam_deck).flatten();
         let anticheat_info = hc
             .anticheat
             .and_then(|ac| anticheat_badge(ac).map(|badge| (badge, ac.reference.clone())));
@@ -501,10 +517,14 @@ impl GamePage {
             Load::Ready(info) if info.is_empty() => {
                 sm(t("game.compat.empty"), muted).into_any_element()
             }
-            Load::Ready(info) => v_flex()
-                .gap_2()
-                .children(self.compat_rows(info, cx))
-                .into_any_element(),
+            Load::Ready(info) => {
+                let rows = self.compat_rows(info, cx);
+                if rows.is_empty() {
+                    sm(t("game.compat.empty"), muted).into_any_element()
+                } else {
+                    v_flex().gap_2().children(rows).into_any_element()
+                }
+            }
         };
         Some(div().max_w(rems(40.)).child(body).into_any_element())
     }
@@ -526,34 +546,40 @@ impl GamePage {
                     .into_any_element(),
             );
         }
-        if let Some(tier) = &info.protondb_tier {
-            let mut pill = irori_ui::components::protondb_badge_pill(tier, None, None, cx)
-                .id("compat-protondb");
-            if let Some(url) = info.protondb_url.as_deref().and_then(irori_ui::web_url) {
-                pill = pill
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| cx.open_url(&url));
+        let show_ratings = show_compat_ratings(cx);
+        if show_ratings {
+            if let Some(tier) = &info.protondb_tier {
+                let mut pill = irori_ui::components::protondb_badge_pill(tier, None, None, cx)
+                    .id("compat-protondb")
+                    .debug_selector(|| "compat-protondb".into());
+                if let Some(url) = info.protondb_url.as_deref().and_then(irori_ui::web_url) {
+                    pill = pill
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| cx.open_url(&url));
+                }
+                rows.push(row("ProtonDB".into(), pill, cx));
+            } else if let Some(url) = &info.protondb_url {
+                let val = opt_link("compat-protondb", Some(url), t("game.compat.reports"));
+                rows.push(row("ProtonDB".into(), val, cx));
             }
-            rows.push(row("ProtonDB".into(), pill, cx));
-        } else if let Some(url) = &info.protondb_url {
-            let val = opt_link("compat-protondb", Some(url), t("game.compat.reports"));
-            rows.push(row("ProtonDB".into(), val, cx));
-        }
-        if let Some(deck) = info.steam_deck {
-            let icon = match deck {
-                SteamDeckStatus::Verified => IconName::CircleCheck,
-                SteamDeckStatus::Playable => IconName::Info,
-                SteamDeckStatus::Unsupported => IconName::Ban,
-                SteamDeckStatus::Unknown => IconName::CircleQuestionMark,
-            };
-            rows.push(row(
-                "Steam Deck".into(),
-                h_flex()
-                    .gap_1()
-                    .child(Icon::new(icon).small())
-                    .child(deck.label()),
-                cx,
-            ));
+            if let Some(deck) = info.steam_deck {
+                let icon = match deck {
+                    SteamDeckStatus::Verified => IconName::CircleCheck,
+                    SteamDeckStatus::Playable => IconName::Info,
+                    SteamDeckStatus::Unsupported => IconName::Ban,
+                    SteamDeckStatus::Unknown => IconName::CircleQuestionMark,
+                };
+                rows.push(row(
+                    "Steam Deck".into(),
+                    h_flex()
+                        .id("compat-deck")
+                        .debug_selector(|| "compat-deck".into())
+                        .gap_1()
+                        .child(Icon::new(icon).small())
+                        .child(deck.label()),
+                    cx,
+                ));
+            }
         }
         if let Some(pc) = &info.pc {
             rows.extend(self.pc_rows(pc, info.pcgamingwiki_url.as_deref(), cx));
