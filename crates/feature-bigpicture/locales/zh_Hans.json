@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "关闭",
   "bigpicture.wifi.turn_on": "开启",
   "bigpicture.wifi.unavailable": "无 Wi-Fi 适配器",
-  "bigpicture.wifi.unavailable_short": "不可用"
+  "bigpicture.wifi.unavailable_short": "不可用",
+  "bigpicture.editor.animated_art": "动态封面与横幅",
+  "bigpicture.editor.animated_art_off": "关闭",
+  "bigpicture.editor.animated_art_hover": "悬停或选中时",
+  "bigpicture.editor.animated_art_always": "始终"
 }

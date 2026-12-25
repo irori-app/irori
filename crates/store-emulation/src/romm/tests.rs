@@ -1211,3 +1211,90 @@ async fn disconnect_during_inflight_sync_prevents_stale_catalog_commit() {
     assert_eq!(snap.last_error, None);
     assert!(store.games().is_empty());
 }
+
+#[tokio::test]
+async fn romm_sync_preserves_raw_animated_gif_and_webp_cover_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Arc::new(RwLock::new(AppSettings {
+        romm: true,
+        ..Default::default()
+    }));
+    let gif_bytes = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x04\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;".to_vec();
+    let webp_bytes =
+        b"RIFF\x18\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+            .to_vec();
+    let gif_srv = gif_bytes.clone();
+    let webp_srv = webp_bytes.clone();
+
+    let server = TestServer::start(move |req| {
+        if !check_auth(req) {
+            return Resp::status(401);
+        }
+        match req.path.as_str() {
+            "/api/users/me" => Resp::json(json!({ "id": 1, "username": "player" })),
+            "/api/platforms" => Resp::json(json!([
+                { "id": 1, "slug": "sfam", "fs_slug": "snes", "name": "Super Nintendo", "rom_count": 2 }
+            ])),
+            p if p.starts_with("/api/roms?platform_id=1") => Resp::json(json!({
+                "items": [
+                    {
+                        "id": 301,
+                        "platform_id": 1,
+                        "platform_slug": "sfam",
+                        "name": "Animated GIF Game",
+                        "fs_name": "anim-gif.sfc",
+                        "fs_name_no_ext": "anim-gif",
+                        "fs_extension": "sfc",
+                        "fs_size_bytes": 1024,
+                        "path_cover_large": "/assets/covers/301.gif"
+                    },
+                    {
+                        "id": 302,
+                        "platform_id": 1,
+                        "platform_slug": "sfam",
+                        "name": "Animated WebP Game",
+                        "fs_name": "anim-webp.sfc",
+                        "fs_name_no_ext": "anim-webp",
+                        "fs_extension": "sfc",
+                        "fs_size_bytes": 1024,
+                        "path_cover_large": "/assets/covers/302.webp"
+                    }
+                ],
+                "total": 2,
+                "limit": 200,
+                "offset": 0
+            })),
+            "/assets/covers/301.gif" => bin_resp("image/gif", gif_srv.clone()),
+            "/assets/covers/302.webp" => bin_resp("image/webp", webp_srv.clone()),
+            _ => Resp::status(404),
+        }
+    });
+
+    let store = make_store(dir.path(), settings);
+    store.init().await.unwrap();
+    store
+        .connect_romm(RommConnectInput {
+            server_url: server.base(),
+            api_token: TEST_TOKEN.into(),
+            pinned_cert_sha256: None,
+            allow_insecure_remote: false,
+        })
+        .await
+        .unwrap();
+    store.sync_romm().await.unwrap();
+
+    let g_gif = store.game("romm:301").expect("gif game synced");
+    let g_webp = store.game("romm:302").expect("webp game synced");
+    let gif_url = g_gif.art_cover.as_deref().expect("gif cover");
+    let webp_url = g_webp.art_cover.as_deref().expect("webp cover");
+    assert!(gif_url.starts_with("file://") && gif_url.ends_with("301.gif"));
+    assert!(webp_url.starts_with("file://") && webp_url.ends_with("302.webp"));
+    assert_eq!(
+        std::fs::read(gif_url.trim_start_matches("file://")).unwrap(),
+        gif_bytes
+    );
+    assert_eq!(
+        std::fs::read(webp_url.trim_start_matches("file://")).unwrap(),
+        webp_bytes
+    );
+}

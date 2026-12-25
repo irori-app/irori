@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Desenfoque",
   "library.look.bg_blur_soft": "Suave",
   "library.look.bg_blur_standard": "Estándar",
-  "library.look.bg_blur_sharp": "Nítido"
+  "library.look.bg_blur_sharp": "Nítido",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Todo",
+  "library.art.filter_static": "Estático",
+  "library.art.filter_animated": "Animado"
 }

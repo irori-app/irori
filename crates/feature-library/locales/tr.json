@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Bulanıklık",
   "library.look.bg_blur_soft": "Yumuşak",
   "library.look.bg_blur_standard": "Standart",
-  "library.look.bg_blur_sharp": "Keskin"
+  "library.look.bg_blur_sharp": "Keskin",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Tümü",
+  "library.art.filter_static": "Sabit",
+  "library.art.filter_animated": "Hareketli"
 }

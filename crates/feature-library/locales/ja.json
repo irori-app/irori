@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "ぼかし",
   "library.look.bg_blur_soft": "ソフト",
   "library.look.bg_blur_standard": "標準",
-  "library.look.bg_blur_sharp": "シャープ"
+  "library.look.bg_blur_sharp": "シャープ",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "すべて",
+  "library.art.filter_static": "静止画",
+  "library.art.filter_animated": "アニメーション"
 }

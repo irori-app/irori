@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Размытие",
   "library.look.bg_blur_soft": "Мягкое",
   "library.look.bg_blur_standard": "Обычное",
-  "library.look.bg_blur_sharp": "Чёткое"
+  "library.look.bg_blur_sharp": "Чёткое",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Все",
+  "library.art.filter_static": "Статичные",
+  "library.art.filter_animated": "Анимация"
 }

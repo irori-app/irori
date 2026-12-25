@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "끄기",
   "bigpicture.wifi.turn_on": "켜기",
   "bigpicture.wifi.unavailable": "Wi-Fi 어댑터 없음",
-  "bigpicture.wifi.unavailable_short": "사용 불가"
+  "bigpicture.wifi.unavailable_short": "사용 불가",
+  "bigpicture.editor.animated_art": "애니메이션 아트워크",
+  "bigpicture.editor.animated_art_off": "끄기",
+  "bigpicture.editor.animated_art_hover": "가리키기 또는 선택",
+  "bigpicture.editor.animated_art_always": "항상"
 }

@@ -36,6 +36,7 @@ use gpui_kit::{
     ParentElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::GameId;
+use irori_ui::animated_backdrop::{self as anim_art, BackdropPauseReason};
 use irori_ui::components::{
     CapsuleBtn, ModalShellSpec, close_modal_button, modal_footer, open_modal_shell,
 };
@@ -209,6 +210,7 @@ impl AppShell {
         let subs = vec![
             cx.observe_in(&nav, window, |this, _, window, cx| {
                 this.sync_glass(window, cx);
+                anim_art::evict_active_slots(cx);
                 cx.notify();
             }),
             cx.observe(&saved_views_model, |_, _, cx| cx.notify()),
@@ -263,6 +265,7 @@ impl AppShell {
                 // GPUI holds every animation still while this is set.
                 let reduce = irori_ui::style::reduce_motion(cx);
                 cx.set_reduce_motion(reduce);
+                anim_art::sync_settings(reduce, prefs.animated_artwork, cx);
                 // Settings notify for every change; re-theme only when the
                 // appearance preferences did.
                 if this.applied_ui.as_ref() != Some(&prefs) {
@@ -297,6 +300,11 @@ impl AppShell {
             // Catch up on external client installs (such as Steam) when returning
             // to Irori after an Install, Uninstall, or Verify handoff.
             cx.observe_window_activation(window, |_, window, cx| {
+                anim_art::set_paused(
+                    BackdropPauseReason::WindowBlurred,
+                    !window.is_window_active(),
+                    cx,
+                );
                 if window.is_window_active() {
                     irori_ui::system_notify::came_to_front(cx);
                     let backend = irori_ui::backend(cx);
@@ -309,7 +317,9 @@ impl AppShell {
                 }
             }),
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
-                if visibility == gpui_kit::WindowVisibility::Hidden {
+                let hidden = visibility == gpui_kit::WindowVisibility::Hidden;
+                anim_art::set_paused(BackdropPauseReason::HiddenToTray, hidden, cx);
+                if hidden {
                     this.pages.evict_for_background(window, cx, "window_hidden");
                 }
             }),
@@ -342,6 +352,8 @@ impl AppShell {
         .detach();
         let reduce = irori_ui::style::reduce_motion(cx);
         cx.set_reduce_motion(reduce);
+        anim_art::sync_settings(reduce, initial_ui.animated_artwork, cx);
+        anim_art::set_paused(BackdropPauseReason::HiddenToTray, false, cx);
         Self {
             focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
@@ -497,6 +509,7 @@ impl AppShell {
     /// so an idle launcher keeps using no CPU.
     fn sync_playing_ticker(&mut self, cx: &mut Context<Self>) {
         let playing = models(cx).statuses.read(cx).playing().next().is_some();
+        anim_art::set_paused(BackdropPauseReason::GameRunning, playing, cx);
         if !playing {
             self.playing_ticker = None;
         } else if self.playing_ticker.is_none() {

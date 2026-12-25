@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Estompare",
   "library.look.bg_blur_soft": "Fină",
   "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Clar"
+  "library.look.bg_blur_sharp": "Clar",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Toate",
+  "library.art.filter_static": "Static",
+  "library.art.filter_animated": "Animat"
 }

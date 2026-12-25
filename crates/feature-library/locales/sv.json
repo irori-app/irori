@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Oskärpa",
   "library.look.bg_blur_soft": "Mjuk",
   "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Skarp"
+  "library.look.bg_blur_sharp": "Skarp",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Alla",
+  "library.art.filter_static": "Statiska",
+  "library.art.filter_animated": "Animerade"
 }

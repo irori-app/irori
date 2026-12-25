@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Désactiver",
   "bigpicture.wifi.turn_on": "Activer",
   "bigpicture.wifi.unavailable": "Aucun adaptateur Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Indisponible"
+  "bigpicture.wifi.unavailable_short": "Indisponible",
+  "bigpicture.editor.animated_art": "Illustrations animées",
+  "bigpicture.editor.animated_art_off": "Désactivé",
+  "bigpicture.editor.animated_art_hover": "Survol ou sélection",
+  "bigpicture.editor.animated_art_always": "Toujours"
 }

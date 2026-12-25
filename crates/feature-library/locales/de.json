@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Unschärfe",
   "library.look.bg_blur_soft": "Weich",
   "library.look.bg_blur_standard": "Standard",
-  "library.look.bg_blur_sharp": "Scharf"
+  "library.look.bg_blur_sharp": "Scharf",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Alle",
+  "library.art.filter_static": "Statisch",
+  "library.art.filter_animated": "Animiert"
 }

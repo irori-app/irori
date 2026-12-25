@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Вимкнути",
   "bigpicture.wifi.turn_on": "Увімкнути",
   "bigpicture.wifi.unavailable": "Немає адаптера Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Недоступно"
+  "bigpicture.wifi.unavailable_short": "Недоступно",
+  "bigpicture.editor.animated_art": "Анімовані обкладинки",
+  "bigpicture.editor.animated_art_off": "Вимк.",
+  "bigpicture.editor.animated_art_hover": "Наведення або фокус",
+  "bigpicture.editor.animated_art_always": "Завжди"
 }

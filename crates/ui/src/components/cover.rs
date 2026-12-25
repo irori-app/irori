@@ -1,16 +1,19 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Background, ElementId, Hsla, Img, IntoElement, ObjectFit, ParentElement,
-    Pixels, Rems, RenderOnce, SharedString, Styled, StyledImage as _, Window, div, img,
-    linear_color_stop, linear_gradient, px, rems, rgb,
+    AnyElement, App, ElementId, Hsla, Img, IntoElement, ObjectFit, ParentElement, Pixels, Rems,
+    RenderOnce, SharedString, Styled, StyledImage as _, Window, div, img, linear_color_stop,
+    linear_gradient, px, rems, rgb,
 };
 use irori_core::GameInfo;
 use irori_core::settings::{CoverCorners, CoverShape};
+use irori_ui_kit::components::icon_side;
+pub use irori_ui_kit::components::{
+    art_loading, art_missing, missing_art_fill, program_icon_cover,
+};
 
 use crate::art::{Art, art_store};
 use crate::motion::fade_in;
@@ -139,40 +142,6 @@ pub fn art_img_path(
     art_img(url, width, keep_alpha, cx)
 }
 
-/// Fills its parent while art is on its way: a softly pulsing surface (still
-/// when the user reduces motion).
-pub fn art_loading() -> AnyElement {
-    Skeleton::new().size_full().into_any_element()
-}
-
-/// Background for art that does not exist: a quiet diagonal wash, so a game
-/// without art reads as designed rather than broken.
-pub fn missing_art_fill(cx: &App) -> Background {
-    let theme = cx.theme();
-    linear_gradient(
-        160.,
-        linear_color_stop(theme.border, 0.),
-        linear_color_stop(theme.muted, 0.7),
-    )
-}
-
-/// Fills its parent when a game has no art of this kind: the wash with a
-/// centred gamepad. Callers that do not show the title nearby use [`GameCover`].
-pub fn art_missing(cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .bg(missing_art_fill(cx))
-        .child(
-            Icon::new(IconName::Gamepad2)
-                .large()
-                .text_color(theme.muted_foreground),
-        )
-        .into_any_element()
-}
-
 /// The icon of the game's own program, when it has one, it is ready and
 /// the game has no cover art, for a stand-in cover `width` wide and `ratio`
 /// times as tall. Starts producing the thumbnail when it isn't on disk yet.
@@ -189,64 +158,6 @@ pub fn program_icon_img(
     let url = game.program_icon.as_deref()?;
     let px = physical_width(icon_side(width, ratio), window);
     art_img(url, px, true, cx)
-}
-
-/// Side of a program icon on a stand-in cover `width` wide and `ratio`
-/// times as tall: about half the cover, most of it on a thumbnail too small
-/// for a title.
-fn icon_side(width: Rems, ratio: f32) -> Rems {
-    let short = width.0.min(width.0 * ratio);
-    if width.0 < 5. {
-        rems(short * 0.75)
-    } else {
-        rems((short * 0.45).min(8.))
-    }
-}
-
-/// A stand-in cover `width` wide and `ratio` times as tall with the game's
-/// program icon centred on the quiet wash, whole and never stretched (icons
-/// are small), and the title, in `text`, under it when there is room.
-pub fn program_icon_cover(
-    icon: Img,
-    title: &SharedString,
-    width: Rems,
-    ratio: f32,
-    text: Hsla,
-    cx: &App,
-) -> AnyElement {
-    let side = icon_side(width, ratio);
-    let icon = icon.w(side).h(side).object_fit(ObjectFit::Contain);
-    if width.0 < 5. {
-        return v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .bg(missing_art_fill(cx))
-            .child(icon)
-            .into_any_element();
-    }
-    v_flex()
-        .size_full()
-        .p_3()
-        .gap_2()
-        .bg(missing_art_fill(cx))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_h_0()
-                .items_center()
-                .justify_center()
-                .child(icon),
-        )
-        .child(
-            div()
-                .when_else(width.0 < 9., |d| d.text_sm(), |d| d.text_lg())
-                .font_bold()
-                .line_clamp(3)
-                .text_color(text)
-                .child(title.clone()),
-        )
-        .into_any_element()
 }
 
 /// A `#rrggbb` colour of the systems catalog.
@@ -341,6 +252,8 @@ pub struct GameCover {
     /// Set for art drawn whole in its own shape; 2:3 otherwise.
     height: Option<Rems>,
     radius: Option<Pixels>,
+    /// Whether this cover is currently hovered, focused, selected, or hero.
+    animated_active: bool,
 }
 
 impl GameCover {
@@ -351,6 +264,7 @@ impl GameCover {
             shape: CoverShape::Portrait,
             height: None,
             radius: None,
+            animated_active: false,
         }
     }
 
@@ -377,6 +291,13 @@ impl GameCover {
     /// want less.
     pub fn radius(mut self, radius: Pixels) -> Self {
         self.radius = Some(radius);
+        self
+    }
+
+    /// Mark whether this cover is active (hovered, focused, selected, or hero)
+    /// for `AnimatedArtworkMode::HoverOrSelection`.
+    pub fn animated_active(mut self, active: bool) -> Self {
+        self.animated_active = active;
         self
     }
 }
@@ -438,6 +359,17 @@ impl RenderOnce for GameCover {
             // Landscape or square console boxes in a portrait cell draw whole
             // over a blurred ambient backdrop so logos are never clipped.
             ArtImage::Ready(image) if contain_box => {
+                let anim = art_url.and_then(|u| {
+                    crate::animated_backdrop::animated_art_overlay(
+                        u,
+                        (px_w, px_h),
+                        self.animated_active,
+                        Pixels::ZERO,
+                        ObjectFit::Contain,
+                        1.0,
+                        cx,
+                    )
+                });
                 let backdrop = match ambient {
                     Some(amb) => div()
                         .absolute()
@@ -463,24 +395,44 @@ impl RenderOnce for GameCover {
                         .relative()
                         .size_full()
                         .p_1()
-                        .child(image.size_full().object_fit(ObjectFit::Contain)),
+                        .child(image.size_full().object_fit(ObjectFit::Contain))
+                        .children(anim),
                 ))
             }
             // Images are clipped to rectangles, so they carry the corners themselves.
             // Whole-fit covers (explicit caller height) use Contain so sub-pixel rounding never crops.
-            ArtImage::Ready(image) => base.child(art_arrival(
-                SharedString::from(format!("cover-in:{}", self.game.id().key())),
-                fresh,
-                image
-                    .w(self.width)
-                    .h(box_height)
-                    .rounded(radius)
-                    .object_fit(if self.height.is_some() {
-                        ObjectFit::Contain
-                    } else {
-                        ObjectFit::Cover
-                    }),
-            )),
+            ArtImage::Ready(image) => {
+                let fit = if self.height.is_some() {
+                    ObjectFit::Contain
+                } else {
+                    ObjectFit::Cover
+                };
+                let anim = art_url.and_then(|u| {
+                    crate::animated_backdrop::animated_art_overlay(
+                        u,
+                        (px_w, px_h),
+                        self.animated_active,
+                        radius,
+                        if self.height.is_some() {
+                            ObjectFit::Contain
+                        } else {
+                            ObjectFit::Cover
+                        },
+                        1.0,
+                        cx,
+                    )
+                });
+                base.child(art_arrival(
+                    SharedString::from(format!("cover-in:{}", self.game.id().key())),
+                    fresh,
+                    image
+                        .w(self.width)
+                        .h(box_height)
+                        .rounded(radius)
+                        .object_fit(fit),
+                ))
+                .children(anim)
+            }
             ArtImage::Loading => base.child(art_loading()),
             ArtImage::Missing if let Some(icon) = icon => base.child(program_icon_cover(
                 icon,

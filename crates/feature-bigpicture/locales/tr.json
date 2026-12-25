@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Kapat",
   "bigpicture.wifi.turn_on": "Aç",
   "bigpicture.wifi.unavailable": "Wi-Fi bağdaştırıcısı yok",
-  "bigpicture.wifi.unavailable_short": "Kullanılamıyor"
+  "bigpicture.wifi.unavailable_short": "Kullanılamıyor",
+  "bigpicture.editor.animated_art": "Hareketli kapaklar",
+  "bigpicture.editor.animated_art_off": "Kapalı",
+  "bigpicture.editor.animated_art_hover": "Üzerinde veya odakta",
+  "bigpicture.editor.animated_art_always": "Her zaman"
 }

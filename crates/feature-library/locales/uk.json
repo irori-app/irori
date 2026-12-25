@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "Розмиття",
   "library.look.bg_blur_soft": "М'яке",
   "library.look.bg_blur_standard": "Стандартне",
-  "library.look.bg_blur_sharp": "Чітке"
+  "library.look.bg_blur_sharp": "Чітке",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "Усі",
+  "library.art.filter_static": "Статичні",
+  "library.art.filter_animated": "Анімовані"
 }

@@ -1746,5 +1746,9 @@
   "library.look.bg_blur": "模糊",
   "library.look.bg_blur_soft": "柔和",
   "library.look.bg_blur_standard": "标准",
-  "library.look.bg_blur_sharp": "清晰"
+  "library.look.bg_blur_sharp": "清晰",
+  "library.art.animated_badge": "ANIM",
+  "library.art.filter_all": "全部",
+  "library.art.filter_static": "静态",
+  "library.art.filter_animated": "动态"
 }

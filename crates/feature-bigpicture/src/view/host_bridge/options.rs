@@ -329,6 +329,9 @@ impl BigPictureView {
                 .into_iter()
                 .map(|pct| opt(backdrop_opacity_label(pct), pct == editor.backdrop_opacity))
                 .collect(),
+            EditorRow::AnimatedArtwork => {
+                irori_ui_bigpicture::animated_art::animated_artwork_options(editor.animated_artwork)
+            }
             EditorRow::HomeShelves => ShelfKind::PRIMARY
                 .into_iter()
                 .map(|kind| opt(kind.label(), editor.draft.shelves.contains(&kind)))

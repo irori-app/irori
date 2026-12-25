@@ -1278,5 +1278,9 @@
   "bigpicture.wifi.turn_off": "Stäng av",
   "bigpicture.wifi.turn_on": "Slå på",
   "bigpicture.wifi.unavailable": "Ingen Wi-Fi-adapter",
-  "bigpicture.wifi.unavailable_short": "Ej tillgänglig"
+  "bigpicture.wifi.unavailable_short": "Ej tillgänglig",
+  "bigpicture.editor.animated_art": "Animerade omslag",
+  "bigpicture.editor.animated_art_off": "Av",
+  "bigpicture.editor.animated_art_hover": "Hovra eller fokus",
+  "bigpicture.editor.animated_art_always": "Alltid"
 }
