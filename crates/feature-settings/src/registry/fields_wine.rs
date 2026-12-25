@@ -189,6 +189,23 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "d3d12",
     ]),
     wine(
+        "iroriCncDdraw",
+        "settings.field.cnc_ddraw.label",
+        G_GFX,
+        Toggle,
+    )
+    .tooltip("settings.field.cnc_ddraw.tip")
+    .keywords(&[
+        "cnc-ddraw",
+        "ddraw",
+        "directdraw",
+        "classic",
+        "retro",
+        "2d",
+        "opengl",
+        "gdi",
+    ]),
+    wine(
         "preferSystemLibs",
         "settings.field.prefer_system_libs.label",
         G_GFX,

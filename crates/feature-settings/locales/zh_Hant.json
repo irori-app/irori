@@ -730,6 +730,8 @@
   "settings.field.check_for_app_updates.tip": "當 GitHub 發布新版 Irori 時通知你。Flatpak 與 Linux 發行版套件則改透過你的系統更新。",
   "settings.field.check_for_updates_on_startup.label": "啟動時檢查更新",
   "settings.field.check_for_updates_on_startup.tip": "Irori 開啟後立即檢查已連線商店是否有待安裝的遊戲更新檔。除非同時啟用了自動更新，否則不會自動下載任何項目。",
+  "settings.field.cnc_ddraw.label": "使用 cnc-ddraw",
+  "settings.field.cnc_ddraw.tip": "在 Wine 或 Proton 前綴中安裝 cnc-ddraw 並設定 ddraw=n,b，以修復經典 DirectDraw 遊戲的當機、黑畫面與縮放問題。",
   "settings.field.collection_music.label": "合輯音樂",
   "settings.field.collection_music.tip": "播放為目前合輯設定的音樂。",
   "settings.field.compat_tools_path.label": "Wine 與 Proton 資料夾",

@@ -358,12 +358,13 @@ impl SettingsForm {
             .into_iter()
             .filter(|p| has(p))
             .collect();
-        let gfx_rows: [(&'static str, Option<&'static str>); 8] = [
+        let gfx_rows: [(&'static str, Option<&'static str>); 9] = [
             ("autoInstallDxvk", Some("iroriDxvkVersion")),
             ("autoInstallVkd3d", Some("iroriVkd3dVersion")),
             ("iroriUseDxmt", Some("iroriDxmtVersion")),
             ("autoInstallDxvkNvapi", None),
             ("iroriDescriptorHeap", None),
+            ("iroriCncDdraw", None),
             ("preferSystemLibs", None),
             ("iroriRetinaMode", None),
             ("iroriMetalFxDlss", None),

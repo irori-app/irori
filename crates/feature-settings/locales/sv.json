@@ -730,6 +730,8 @@
   "settings.field.check_for_app_updates.tip": "Meddelar dig när en nyare version av Irori läggs upp på GitHub. Flatpak- och Linux-distributionspaket uppdateras via systemet i stället.",
   "settings.field.check_for_updates_on_startup.label": "Sök uppdateringar vid start",
   "settings.field.check_for_updates_on_startup.tip": "Kollar dina anslutna butiker efter väntande speluppdateringar så fort Irori öppnas. Inget laddas ner automatiskt om inte automatiska uppdateringar också är på.",
+  "settings.field.cnc_ddraw.label": "Använd cnc-ddraw",
+  "settings.field.cnc_ddraw.tip": "Installerar cnc-ddraw i Wine- eller Proton-prefixet och anger ddraw=n,b för att åtgärda krascher, svarta skärmar och skalning i klassiska DirectDraw-spel.",
   "settings.field.collection_music.label": "Samlingsmusik",
   "settings.field.collection_music.tip": "Spela musiken som är inställd för den aktiva samlingen.",
   "settings.field.compat_tools_path.label": "Wine- och Proton-mapp",
