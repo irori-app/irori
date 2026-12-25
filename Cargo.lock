@@ -6962,6 +6962,7 @@ dependencies = [
  "tokio",
  "toml 1.2.0+spec-1.1.0",
  "tracing",
+ "url",
  "wayland-client",
  "wayland-protocols",
  "which 8.0.7",

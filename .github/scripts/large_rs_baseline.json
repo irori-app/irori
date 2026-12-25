@@ -49,7 +49,6 @@
   "crates/store-steam/src/lib.rs": 1821,
   "crates/store-zoom/src/install.rs": 1039,
   "crates/ui-bigpicture/src/model.rs": 1174,
-  "crates/ui/src/categories.rs": 847,
   "crates/ui/src/theme.rs": 2527,
   "crates/ui/src/trailer.rs": 874
 }
