@@ -3617,5 +3617,12 @@
   "settings.big_screen.navigation": "Navigatie",
   "settings.big_screen.access": "Toegang en opstarten",
   "settings.big_screen.controls": "Controller en sneltoetsen",
-  "settings.big_screen.more_controls": "Controllerinstellingen"
+  "settings.big_screen.more_controls": "Controllerinstellingen",
+  "settings.proton.title": "Proton for this game",
+  "settings.proton.steam_default": "Use Steam default",
+  "settings.proton.saved": "Saved in Steam · {name}",
+  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.pending": "Sluit Steam om deze Proton-versie op te slaan.",
+  "settings.proton.close": "Close Steam…",
+  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
 }

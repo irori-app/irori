@@ -3617,5 +3617,12 @@
   "settings.big_screen.navigation": "導覽",
   "settings.big_screen.access": "存取與啟動",
   "settings.big_screen.controls": "控制器與快捷鍵",
-  "settings.big_screen.more_controls": "控制器設定"
+  "settings.big_screen.more_controls": "控制器設定",
+  "settings.proton.title": "Proton for this game",
+  "settings.proton.steam_default": "Use Steam default",
+  "settings.proton.saved": "Saved in Steam · {name}",
+  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.pending": "請退出 Steam 以儲存此 Proton 版本。",
+  "settings.proton.close": "Close Steam…",
+  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
 }

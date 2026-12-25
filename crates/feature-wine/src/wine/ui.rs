@@ -418,10 +418,16 @@ where
         .border_1()
         .border_color(border)
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Select::new(state).small().appearance(false)),
+            div().flex_1().min_w_0().child(
+                Select::new(state)
+                    .small()
+                    .appearance(false)
+                    .placeholder(t(if recessed {
+                        "manage.wine.controls.default_label"
+                    } else {
+                        "manage.wine.choose"
+                    })),
+            ),
         )
         .into_any_element()
 }

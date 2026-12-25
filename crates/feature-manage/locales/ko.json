@@ -2184,7 +2184,6 @@
   "manage.wine.tab.settings": "옵션",
   "manage.wine.tag.default": "기본값",
   "manage.wine.tag.installed": "설치됨",
-  "manage.wine.tag.rolling_channel": "롤링",
   "manage.wine.title": "Wine 및 Proton",
   "manage.wine.title_macos": "Wine 관리자",
   "manage.wine.update": "업데이트",
@@ -2205,5 +2204,8 @@
   "manage.xbox.offline.title": "오프라인 플레이",
   "manage.xbox.offline.turn_off": "오프라인 플레이 중단",
   "manage.xbox.offline.turn_on": "오프라인 PC로 지정",
-  "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요."
+  "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요.",
+  "manage.wine.fixed": "고정 버전",
+  "manage.wine.external": "외부에서 관리",
+  "manage.wine.split": "분할 보기"
 }

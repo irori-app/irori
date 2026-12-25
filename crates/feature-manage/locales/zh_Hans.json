@@ -2184,7 +2184,6 @@
   "manage.wine.tab.settings": "选项",
   "manage.wine.tag.default": "默认",
   "manage.wine.tag.installed": "已安装",
-  "manage.wine.tag.rolling_channel": "滚动版",
   "manage.wine.title": "Wine 和 Proton",
   "manage.wine.title_macos": "Wine 管理器",
   "manage.wine.update": "更新",
@@ -2205,5 +2204,8 @@
   "manage.xbox.offline.title": "离线游玩",
   "manage.xbox.offline.turn_off": "停止离线游玩",
   "manage.xbox.offline.turn_on": "设为离线电脑",
-  "manage.xbox.offline.unreadable": "无法读取 Microsoft 的答复。请稍后再试。"
+  "manage.xbox.offline.unreadable": "无法读取 Microsoft 的答复。请稍后再试。",
+  "manage.wine.fixed": "固定版本",
+  "manage.wine.external": "外部管理",
+  "manage.wine.split": "分栏视图"
 }

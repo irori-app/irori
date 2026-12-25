@@ -3617,5 +3617,12 @@
   "settings.big_screen.navigation": "Navegación",
   "settings.big_screen.access": "Acceso e inicio",
   "settings.big_screen.controls": "Mando y atajos",
-  "settings.big_screen.more_controls": "Ajustes del mando"
+  "settings.big_screen.more_controls": "Ajustes del mando",
+  "settings.proton.title": "Proton for this game",
+  "settings.proton.steam_default": "Use Steam default",
+  "settings.proton.saved": "Saved in Steam · {name}",
+  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.pending": "Cierra Steam para guardar esta versión de Proton.",
+  "settings.proton.close": "Close Steam…",
+  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
 }

@@ -3617,5 +3617,12 @@
   "settings.big_screen.navigation": "Навігація",
   "settings.big_screen.access": "Доступ і запуск",
   "settings.big_screen.controls": "Контролер і сполучення кнопок",
-  "settings.big_screen.more_controls": "Налаштування контролера"
+  "settings.big_screen.more_controls": "Налаштування контролера",
+  "settings.proton.title": "Proton for this game",
+  "settings.proton.steam_default": "Use Steam default",
+  "settings.proton.saved": "Saved in Steam · {name}",
+  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.pending": "Закрийте Steam, щоб зберегти цю версію Proton.",
+  "settings.proton.close": "Close Steam…",
+  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
 }

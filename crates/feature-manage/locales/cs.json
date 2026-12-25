@@ -2184,7 +2184,6 @@
   "manage.wine.tab.settings": "Možnosti",
   "manage.wine.tag.default": "Výchozí",
   "manage.wine.tag.installed": "Nainstalováno",
-  "manage.wine.tag.rolling_channel": "Průběžný",
   "manage.wine.title": "Wine a Proton",
   "manage.wine.title_macos": "Správce Wine",
   "manage.wine.update": "Aktualizovat",
@@ -2205,5 +2204,8 @@
   "manage.xbox.offline.title": "Hraní offline",
   "manage.xbox.offline.turn_off": "Ukončit hraní offline",
   "manage.xbox.offline.turn_on": "Nastavit offline počítač",
-  "manage.xbox.offline.unreadable": "Odpověď Microsoftu nelze přečíst. Zkuste to později."
+  "manage.xbox.offline.unreadable": "Odpověď Microsoftu nelze přečíst. Zkuste to později.",
+  "manage.wine.fixed": "Pevná verze",
+  "manage.wine.external": "Spravováno mimo Irori",
+  "manage.wine.split": "Rozdělené zobrazení"
 }

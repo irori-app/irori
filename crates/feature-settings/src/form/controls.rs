@@ -81,6 +81,20 @@ impl SettingsForm {
             if f.native_only && matches!(self.target, FormTarget::Game(_)) && !self.native {
                 return false;
             }
+            if matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Emulation)
+                && matches!(
+                    f.path,
+                    "panel.launchPresets"
+                        | "targetExe"
+                        | "steamRuntime"
+                        | "iroriSteamOverlay"
+                        | "iroriSteamAppId"
+                        | "panel.howItStarts"
+                )
+                && !matches!(self.filter, FormFilter::Changed)
+            {
+                return false;
+            }
             // A game started without Wine has no use for the Wine fields.
             if matches!(self.target, FormTarget::Game(_))
                 && f.section == FieldSection::Wine
@@ -106,6 +120,9 @@ impl SettingsForm {
                     };
                     if let Some(tab) = self.subtab
                         && field_tab != Some(tab)
+                        && !(matches!(self.target, FormTarget::Game(_))
+                            && matches!(tab, "display-perf" | "gamescope")
+                            && matches!(field_tab, Some("display-perf" | "gamescope")))
                     {
                         return false;
                     }

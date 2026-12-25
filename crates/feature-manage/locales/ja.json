@@ -2184,7 +2184,6 @@
   "manage.wine.tab.settings": "オプション",
   "manage.wine.tag.default": "デフォルト",
   "manage.wine.tag.installed": "インストール済み",
-  "manage.wine.tag.rolling_channel": "ローリング",
   "manage.wine.title": "Wine と Proton",
   "manage.wine.title_macos": "Wine マネージャー",
   "manage.wine.update": "アップデート",
@@ -2205,5 +2204,8 @@
   "manage.xbox.offline.title": "オフラインプレイ",
   "manage.xbox.offline.turn_off": "オフラインプレイをやめる",
   "manage.xbox.offline.turn_on": "オフライン PC にする",
-  "manage.xbox.offline.unreadable": "Microsoft の応答を読み取れませんでした。後でもう一度お試しください。"
+  "manage.xbox.offline.unreadable": "Microsoft の応答を読み取れませんでした。後でもう一度お試しください。",
+  "manage.wine.fixed": "固定バージョン",
+  "manage.wine.external": "Irori 外で管理",
+  "manage.wine.split": "分割表示"
 }

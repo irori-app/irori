@@ -201,3 +201,13 @@ pub fn open_nexus_window(
         .and_then(|h| h.open_nexus_window.clone())?;
     f(url, job, on_event, window, cx)
 }
+
+/// Choose an emulator for one ROM without leaving its settings.
+pub fn open_play_with(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_play_with.clone())
+    {
+        open(id, window, cx);
+    }
+}

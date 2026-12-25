@@ -3617,5 +3617,12 @@
   "settings.big_screen.navigation": "탐색",
   "settings.big_screen.access": "접근 및 시작",
   "settings.big_screen.controls": "컨트롤러 및 단축키",
-  "settings.big_screen.more_controls": "컨트롤러 설정"
+  "settings.big_screen.more_controls": "컨트롤러 설정",
+  "settings.proton.title": "Proton for this game",
+  "settings.proton.steam_default": "Use Steam default",
+  "settings.proton.saved": "Saved in Steam · {name}",
+  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.pending": "이 Proton 버전을 저장하려면 Steam을 종료하세요.",
+  "settings.proton.close": "Close Steam…",
+  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
 }

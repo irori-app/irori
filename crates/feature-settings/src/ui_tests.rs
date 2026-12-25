@@ -25,7 +25,7 @@ fn test_backend() -> Backend {
     Backend::start_for_tests(|_, _| Vec::new()).expect("backend")
 }
 
-fn open<V: gpui_kit::Render>(
+pub(crate) fn open<V: gpui_kit::Render>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::Context<V>) -> V + 'static,
 ) -> (AnyWindowHandle, Entity<V>) {
@@ -3694,20 +3694,12 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
         assert!(idx.has_section(GameSection::PerformanceHud));
         assert!(idx.has_section(GameSection::DisplayPerformance));
         assert!(idx.has_subtab(GameSection::DisplayPerformance, "gamescope"));
-        if !cfg!(windows) {
-            assert!(idx.has_subtab(GameSection::DisplayPerformance, "display-gpu"));
-        }
+        assert!(!idx.has_subtab(GameSection::DisplayPerformance, "display-gpu"));
         assert_eq!(idx.total_count(), 4);
     });
     if cfg!(target_os = "linux") {
-        assert!(
-            vcx.debug_bounds("game-subtab-changed-dot-display-gpu")
-                .is_some()
-        );
-        assert!(
-            vcx.debug_bounds("game-subtab-changed-dot-gamescope")
-                .is_some()
-        );
+        assert!(vcx.debug_bounds("game-display-perf-tabs").is_none());
+        assert!(vcx.debug_bounds("gamescope-master-card").is_some());
     }
 
     // Searching "highlight" surfaces the direct Highlight changed toggle chip.

@@ -2129,7 +2129,6 @@
   "manage.wine.tab.settings": "Options",
   "manage.wine.tag.default": "Default",
   "manage.wine.tag.installed": "Installed",
-  "manage.wine.tag.rolling_channel": "Rolling",
   "manage.wine.title": "Wine & Proton",
   "manage.wine.title_macos": "Wine manager",
   "manage.wine.update": "Update",
@@ -2205,5 +2204,8 @@
   "manage.news.weekday.wed": "Wed",
   "manage.steam.aurelia.collapse": "Collapse",
   "manage.steam.aurelia.configure": "Configure",
-  "manage.steam_collections.select_collections": "Select all collections"
+  "manage.steam_collections.select_collections": "Select all collections",
+  "manage.wine.fixed": "Fixed version",
+  "manage.wine.external": "Managed outside Irori",
+  "manage.wine.split": "Split view"
 }

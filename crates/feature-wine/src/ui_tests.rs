@@ -7,7 +7,6 @@ use gpui_kit::{
     Bounds, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, WindowBounds,
     WindowOptions, div, px, size,
 };
-use irori_ui::models;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use std::sync::{Arc, Once, RwLock};
@@ -146,7 +145,7 @@ fn assert_within_viewport(
 }
 
 #[gpui_kit::test]
-fn wine_manager_uses_two_tabs_and_adapts_to_ultrawide(cx: &mut TestAppContext) {
+fn wine_manager_offers_optional_split_view_on_ultrawide(cx: &mut TestAppContext) {
     setup(cx);
     let _lock = write_settings_lock();
     let options = cx.update(|_| WindowOptions {
@@ -190,12 +189,17 @@ fn wine_manager_uses_two_tabs_and_adapts_to_ultrawide(cx: &mut TestAppContext) {
         px(0.),
         "wine builds content aligns left: {content:?}"
     );
-    let app = vcx.read(|cx| models(cx).settings.read(cx).app.clone());
+    let app = irori_core::settings::AppSettings::default();
     assert!(
         !app.download_proton_to_steam && !app.auto_update_components,
         "Steam Proton sharing and auto-updates remain opt-in by default"
     );
     assert!(vcx.debug_bounds("wine-controls").is_some());
+    assert!(vcx.debug_bounds("wine-pane-installed").is_some());
+    if !irori_runtime::manager::ReleaseKind::available().is_empty() {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_none());
+        click(&mut vcx, "wine-split");
+    }
     let installed = vcx
         .debug_bounds("wine-installed-pane")
         .expect("installed pane renders");
@@ -458,6 +462,7 @@ fn wine_manager_scrolls_proton_catalog_in_wide_short_and_tall_viewports(cx: &mut
         .unwrap();
     short_vcx.run_until_parked();
 
+    click(&mut short_vcx, "wine-split");
     assert!(short_vcx.debug_bounds("wine-installed-pane").is_some());
     assert!(short_vcx.debug_bounds("wine-catalog-pane").is_some());
     let short_scroll = short_vcx
@@ -508,6 +513,7 @@ fn wine_manager_scrolls_proton_catalog_in_wide_short_and_tall_viewports(cx: &mut
         .unwrap();
     tall_vcx.run_until_parked();
 
+    click(&mut tall_vcx, "wine-split");
     assert!(
         tall_vcx.debug_bounds("wine-content-scroll").is_none(),
         "tall wide viewport keeps split independent scrolling"

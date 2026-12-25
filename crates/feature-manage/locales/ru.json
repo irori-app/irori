@@ -2184,7 +2184,6 @@
   "manage.wine.tab.settings": "Параметры",
   "manage.wine.tag.default": "По умолчанию",
   "manage.wine.tag.installed": "Установлено",
-  "manage.wine.tag.rolling_channel": "Плавающая",
   "manage.wine.title": "Wine и Proton",
   "manage.wine.title_macos": "Менеджер Wine",
   "manage.wine.update": "Обновить",
@@ -2205,5 +2204,8 @@
   "manage.xbox.offline.title": "Игра офлайн",
   "manage.xbox.offline.turn_off": "Прекратить игру офлайн",
   "manage.xbox.offline.turn_on": "Сделать офлайн-ПК",
-  "manage.xbox.offline.unreadable": "Не удалось прочитать ответ Microsoft. Попробуйте позже."
+  "manage.xbox.offline.unreadable": "Не удалось прочитать ответ Microsoft. Попробуйте позже.",
+  "manage.wine.fixed": "Фиксированная версия",
+  "manage.wine.external": "Внешнее управление",
+  "manage.wine.split": "Разделённый вид"
 }
