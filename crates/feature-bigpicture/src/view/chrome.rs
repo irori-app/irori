@@ -14,6 +14,7 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
 };
+use irori_services::screenscraper::RomMedia as _;
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 
@@ -35,7 +36,31 @@ impl BigPictureView {
     }
 
     pub(crate) fn downloads_summary(cx: &App) -> Option<SharedString> {
-        irori_ui_bigpicture::overlay_state::downloads_summary(cx)
+        if let Some(status) = irori_ui_bigpicture::overlay_state::downloads_summary(cx) {
+            return Some(status);
+        }
+        let b = irori_ui::backend(cx);
+        let p = b.screenscraper_progress();
+        if p.active {
+            return Some(if p.paused && !b.running_games().is_empty() {
+                t("manage.setup.media.paused")
+            } else {
+                t_args(
+                    "manage.setup.media.progress",
+                    &[
+                        ("done", &p.done.to_string()),
+                        ("total", &p.total.to_string()),
+                    ],
+                )
+            });
+        }
+        let n = b.media_review().0;
+        if n > 0 {
+            return Some(
+                format!("ScreenScraper · {} ({n})", t("manage.rom_sources.review")).into(),
+            );
+        }
+        None
     }
 
     fn toggle_offline_mode(&self, cx: &mut Context<Self>) {

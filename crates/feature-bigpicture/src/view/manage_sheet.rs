@@ -2,7 +2,8 @@
 //! Move install, Import existing folder, Uninstall via external client,
 //! Diagnostics, and Mod Store.
 
-use gpui_kit::assets::IconName;
+use gpui_kit::StyledImage as _;
+
 use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -21,28 +22,7 @@ use super::{BigPictureView, Colors, Overlay};
 use crate::layout::Metrics;
 use crate::model::default_platform;
 use irori_ui::gamepad::GamepadInput;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ManageRow {
-    PlayStatus,
-    BackupSaves,
-    BackupPrefix,
-    RestorePrefix,
-    ExportSettings,
-    ImportSettings,
-    CopySettingsFrom,
-    Repair,
-    MoveInstall,
-    ImportExisting,
-    ClientUninstall,
-    Diagnostics,
-    Mods,
-    PreviewVideo,
-    ThemeMusic,
-    DownloadMedia,
-    HideFromHome,
-}
-
+pub(crate) use irori_ui_bigpicture::manage_rows::{ManageRow, MediaPanel};
 impl BigPictureView {
     #[cfg(test)]
     pub(crate) fn open_manage_sheet(&mut self, id: GameId, cx: &mut Context<Self>) {
@@ -87,7 +67,37 @@ impl BigPictureView {
         }
         rows.extend([ManageRow::PreviewVideo, ManageRow::ThemeMusic]);
         if id.runner == Runner::Emulation || irori_services::screenscraper::is_configured() {
-            rows.push(ManageRow::DownloadMedia);
+            let b = irori_ui::backend(cx);
+            let progress = b.screenscraper_progress();
+            if !b.settings.app().screenscraper.enabled || progress.needs_login {
+                rows.extend([
+                    ManageRow::Account(0),
+                    ManageRow::Account(1),
+                    ManageRow::Videos,
+                    ManageRow::Login,
+                ]);
+            } else {
+                rows.extend([ManageRow::DownloadMedia, ManageRow::FindCover]);
+                if self.media_panel.cover_game.as_ref() == Some(id) {
+                    rows.extend((0..self.media_panel.covers.len()).map(ManageRow::ApplyCover));
+                }
+                if progress.active {
+                    rows.extend([ManageRow::PauseMedia, ManageRow::StopMedia]);
+                }
+                if b.failed_media() > 0 {
+                    rows.push(ManageRow::RetryMedia);
+                }
+                if let Some(review) = b.media_review().1 {
+                    rows.extend((0..review.candidates.len().min(8)).map(ManageRow::Review));
+                    rows.extend([
+                        ManageRow::Account(2),
+                        ManageRow::AllSystems,
+                        ManageRow::SearchMedia,
+                        ManageRow::Defer,
+                        ManageRow::Ignore,
+                    ]);
+                }
+            }
         }
         rows.push(ManageRow::HideFromHome);
         rows
@@ -113,7 +123,10 @@ impl BigPictureView {
                         self.activate_manage_row(id, row, window, cx);
                     }
                 }
-                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
+                GamepadInput::Back | GamepadInput::Menu => {
+                    self.media_panel = Default::default();
+                    self.overlay = None
+                }
                 _ => {}
             }
         }
@@ -210,210 +223,12 @@ impl BigPictureView {
                 };
                 self.open_file_picker(title, start, target, cx);
             }
-            ManageRow::DownloadMedia => {
-                self.overlay = None;
-                let b = irori_ui::backend(cx);
-                let task = irori_ui::run(cx, async move {
-                    b.screenscraper_start(
-                        vec![id],
-                        irori_services::screenscraper::ScrapeOptions::default(),
-                    )
-                    .await
-                    .map_err(anyhow::Error::from)
-                });
-                cx.spawn_in(window, async move |_, cx| {
-                    use gpui_kit::component::WindowExt as _;
-                    use gpui_kit::component::notification::Notification;
-                    use irori_services::screenscraper::ScrapeError;
-                    let res = task.await;
-                    cx.update(|window, cx| match res {
-                        Ok(()) => window.push_notification(
-                            Notification::info(t("bigpicture.media.download_started")),
-                            cx,
-                        ),
-                        Err(ref e)
-                            if matches!(
-                                e.downcast_ref::<ScrapeError>(),
-                                Some(ScrapeError::Unauthorized | ScrapeError::NotConfigured)
-                            ) =>
-                        {
-                            window.push_notification(
-                                Notification::info(t("bigpicture.media.login_hint")),
-                                cx,
-                            )
-                        }
-                        Err(e) => {
-                            window.push_notification(Notification::warning(format!("{e:#}")), cx)
-                        }
-                    })
-                    .ok();
-                })
-                .detach();
-            }
-            ManageRow::HideFromHome => {
-                let mut overrides = irori_ui::models(cx)
-                    .library
-                    .read(cx)
-                    .user
-                    .overrides
-                    .get(&id.key())
-                    .cloned()
-                    .unwrap_or_default();
-                overrides.hide_from_home = !overrides.hide_from_home;
-                let b = irori_ui::backend(cx);
-                let gid = id.clone();
-                irori_ui::state::run_infallible(cx, async move {
-                    b.set_game_overrides(&gid, overrides).await;
-                })
-                .detach();
-            }
+            _ => self.handle_media(id, row, window, cx),
         }
     }
-
-    fn row_meta(
-        &self,
-        row: ManageRow,
-        id: &GameId,
-        cx: &App,
-    ) -> (&'static str, IconName, SharedString, bool) {
-        let (row_id, icon, key, danger) = match row {
-            ManageRow::PlayStatus => {
-                let status = irori_ui::play_status::of(id, cx);
-                let val = status
-                    .map(irori_ui::play_status::label)
-                    .unwrap_or_else(|| t("bigpicture.overlay.no_status"));
-                return (
-                    "bp-mng-status",
-                    status.map_or(IconName::Bookmark, irori_ui::play_status::icon),
-                    t_args("bigpicture.manage.status", &[("value", val.as_str())]),
-                    false,
-                );
-            }
-            ManageRow::BackupSaves => (
-                "bp-mng-backup-saves",
-                IconName::Save,
-                "bigpicture.manage.backup_saves",
-                false,
-            ),
-            ManageRow::BackupPrefix => (
-                "bp-mng-backup-prefix",
-                IconName::FileArchive,
-                "bigpicture.manage.backup_prefix",
-                false,
-            ),
-            ManageRow::RestorePrefix => (
-                "bp-mng-restore-prefix",
-                IconName::ArchiveRestore,
-                "bigpicture.manage.restore_prefix",
-                false,
-            ),
-            ManageRow::ExportSettings => (
-                "bp-mng-export-settings",
-                IconName::Upload,
-                "bigpicture.manage.export_settings",
-                false,
-            ),
-            ManageRow::ImportSettings => (
-                "bp-mng-import-settings",
-                IconName::Download,
-                "bigpicture.manage.import_settings",
-                false,
-            ),
-            ManageRow::CopySettingsFrom => (
-                "bp-mng-copy-settings",
-                IconName::Copy,
-                "bigpicture.manage.copy_settings",
-                false,
-            ),
-            ManageRow::Repair => (
-                "bp-mng-repair",
-                IconName::Wrench,
-                "bigpicture.manage.repair",
-                false,
-            ),
-            ManageRow::MoveInstall => (
-                "bp-mng-move",
-                IconName::HardDrive,
-                "bigpicture.manage.move",
-                false,
-            ),
-            ManageRow::ImportExisting => (
-                "bp-mng-import",
-                IconName::FolderOpen,
-                "bigpicture.manage.import",
-                false,
-            ),
-            ManageRow::ClientUninstall => (
-                "bp-mng-client-uninstall",
-                IconName::Trash,
-                "bigpicture.action.uninstall",
-                true,
-            ),
-            ManageRow::Diagnostics => (
-                "bp-mng-diagnostics",
-                IconName::Stethoscope,
-                "bigpicture.manage.diagnostics",
-                false,
-            ),
-            ManageRow::Mods => (
-                "bp-mng-mods",
-                IconName::Layers,
-                "bigpicture.manage.mods",
-                false,
-            ),
-            ManageRow::PreviewVideo => {
-                let title = t("bigpicture.media.preview_video");
-                let label = irori_ui::models(cx)
-                    .library
-                    .read(cx)
-                    .preview_media(id)
-                    .0
-                    .map(|p| {
-                        let name = irori_ui::ambient_media::display_name(std::path::Path::new(p));
-                        SharedString::from(format!("{title} · {name}"))
-                    })
-                    .unwrap_or(title);
-                return ("bp-mng-preview-video", IconName::Video, label, false);
-            }
-            ManageRow::ThemeMusic => {
-                let title = t("bigpicture.media.theme_music");
-                let label = irori_ui::models(cx)
-                    .library
-                    .read(cx)
-                    .preview_media(id)
-                    .1
-                    .map(|p| {
-                        let name = irori_ui::ambient_media::display_name(std::path::Path::new(p));
-                        SharedString::from(format!("{title} · {name}"))
-                    })
-                    .unwrap_or(title);
-                return ("bp-mng-theme-music", IconName::Music, label, false);
-            }
-            ManageRow::DownloadMedia => (
-                "bp-mng-download-media",
-                IconName::Download,
-                "bigpicture.media.download_media",
-                false,
-            ),
-            ManageRow::HideFromHome => {
-                let hidden = irori_ui::models(cx)
-                    .library
-                    .read(cx)
-                    .user
-                    .overrides
-                    .get(&id.key())
-                    .is_some_and(|o| o.hide_from_home);
-                let (icon, key) = if hidden {
-                    (IconName::Eye, "bigpicture.manage.show_on_home")
-                } else {
-                    (IconName::EyeOff, "bigpicture.manage.hide_from_home")
-                };
-                return ("bp-mng-hide-from-home", icon, t(key), false);
-            }
-        };
-        (row_id, icon, t(key), danger)
-    }
-
+}
+mod media;
+impl BigPictureView {
     pub(crate) fn render_manage_sheet(
         &self,
         id: GameId,
@@ -426,11 +241,24 @@ impl BigPictureView {
         let rows = self.manage_rows(&id, cx);
         let ix = ix.min(rows.len().saturating_sub(1));
 
+        let preview = if let Some(ManageRow::ApplyCover(n)) = rows.get(ix) {
+            self.media_panel
+                .covers
+                .get(*n)
+                .and_then(|url| irori_ui::components::art_img(url, 320, false, cx))
+                .map(|img| {
+                    img.w(gpui_kit::rems(7.))
+                        .h(gpui_kit::rems(10.))
+                        .object_fit(gpui_kit::ObjectFit::Contain)
+                })
+        } else {
+            None
+        };
         let row_els: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
             .map(|(i, row)| {
-                let (row_id, icon, label, danger) = self.row_meta(row, &id, cx);
+                let (row_id, icon, label, danger) = self.media_panel.row_meta(row, &id, cx);
                 let click_id = id.clone();
                 Self::overlay_row(
                     SharedString::from(row_id),
@@ -462,6 +290,7 @@ impl BigPictureView {
         )
         .max_h(gpui_kit::rems((m.height - 6.0).max(20.0)))
         .p_6()
+        .children(preview)
         .gap_4()
         .child(
             v_flex()
