@@ -101,12 +101,44 @@ fn controller_map_overview_and_games_migrated_dropdowns_render_and_persist(
     let (h_ov, _ov) = open_at(1280., 800., cx, ButtonMapPanel::new_overview);
     let mut vcx_ov = VisualTestContext::from_window(h_ov, cx);
     draw_twice(&mut vcx_ov);
-    for sel in ["overview-stage-card", "overview-stage-footer"] {
+    for sel in [
+        "overview-stage-card",
+        "overview-stage-footer",
+        "overview-desktop-navigation",
+    ] {
         let b = vcx_ov
             .debug_bounds(sel)
             .unwrap_or_else(|| panic!("{sel} missing"));
         assert_bounds_in_viewport(sel, b, 1280., 800.);
     }
+    let toggle_bounds = vcx_ov
+        .debug_bounds("overview-desktop-navigation")
+        .expect("desktop navigation switch");
+    assert!(vcx_ov.read(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .controller
+            .desktop_navigation
+    }));
+    vcx_ov.simulate_click(toggle_bounds.center(), Modifiers::default());
+    draw_twice(&mut vcx_ov);
+    assert!(!vcx_ov.read(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .controller
+            .desktop_navigation
+    }));
+    vcx_ov.simulate_click(toggle_bounds.center(), Modifiers::default());
+    draw_twice(&mut vcx_ov);
+    assert!(vcx_ov.read(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .controller
+            .desktop_navigation
+    }));
     vcx_ov.update(|_, cx| {
         irori_ui::backend(cx).settings.update_app(|a| {
             a.controller.confirm_button = ConfirmButton::East;

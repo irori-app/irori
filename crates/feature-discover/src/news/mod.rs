@@ -693,6 +693,16 @@ impl Render for NewsSection {
             .min_h_0()
             .gap_3()
             .track_focus(&self.focus_handle)
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, window, cx| {
+                    let input = match this.subtab {
+                        NewsSubTab::MyGames => &this.search,
+                        NewsSubTab::GamingNews => &this.gaming_search,
+                        NewsSubTab::Releases => &this.releases_search,
+                    };
+                    input.update(cx, |s, cx| s.focus(window, cx));
+                }),
+            )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && this.source_fields.is_some() {
                     this.close_sources(window, cx);

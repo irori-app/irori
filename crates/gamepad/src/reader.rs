@@ -2,16 +2,18 @@
 //! event arrives or the next directional repeat / battery refresh is due, so
 //! an idle controller costs no CPU.
 
+mod batch;
 mod events;
 mod probe;
 mod trigger;
+use batch::StickSampleBatch;
 use trigger::TriggerLatch;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
 #[cfg(target_os = "linux")]
@@ -22,13 +24,10 @@ use gilrs::{Button, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
 
 use super::input::{
     Chord, Chords, ControllerKind, Deduper, GamepadInput, GuideTap, HoldTimer, PadButton,
-    PadIdentity, Repeater, SelectStartChord, SteamIgnoreList, StickAxis, is_ignored_device,
-    is_steam_virtual_gamepad,
+    PadIdentity, Repeater, RightStickScroll, SelectStartChord, SteamIgnoreList, StickAxis,
+    is_ignored_device, is_steam_virtual_gamepad,
 };
-use super::telemetry::{
-    CIRCULARITY_SECTORS, LivePadSnapshot, PollingRateMeter, TelemetryBridge,
-    record_circularity_sector,
-};
+use super::telemetry::{CIRCULARITY_SECTORS, LivePadSnapshot, PollingRateMeter, TelemetryBridge};
 use super::{Battery, ControllerInfo};
 use crate::CAPTURE_NONE;
 use parking_lot::Mutex;
@@ -227,6 +226,12 @@ pub enum Message {
     /// `Select + Start` (`Back + Start`) pressed together on a controller:
     /// toggle between a running game and Big Picture (or the overlay if on).
     BackStart,
+    /// Continuous right-stick scroll delta (pixels per tick) for desktop screens.
+    Scroll {
+        dx: f32,
+        dy: f32,
+        kind: ControllerKind,
+    },
 }
 
 /// How holding the button that opens Big Picture goes.
@@ -252,6 +257,8 @@ struct Device {
     ignored: bool,
     stick_x: StickAxis,
     stick_y: StickAxis,
+    right_stick_x: f32,
+    right_stick_y: f32,
     left_trigger: TriggerLatch,
     right_trigger: TriggerLatch,
     /// Kernel driver name, read once when it connects (Linux).
@@ -268,63 +275,6 @@ struct Device {
 }
 
 use probe::*;
-
-/// Coalesces X and Y axis events sharing the same hardware report timestamp
-/// (e.g. one Linux `evdev` `SYN_REPORT` packet) before committing the stick
-/// coordinates into the high-rate circularity sector arrays. Prevents phantom
-/// `(new_x, old_y)` corner spikes while capturing every real 125 Hz - 1000 Hz report.
-#[derive(Clone, Copy)]
-struct PendingStickSample {
-    pad_key: usize,
-    time: SystemTime,
-    left: (f32, f32),
-    right: (f32, f32),
-}
-
-#[derive(Default)]
-struct StickSampleBatch {
-    pending: Option<PendingStickSample>,
-}
-
-impl StickSampleBatch {
-    fn push(
-        &mut self,
-        pad_key: usize,
-        time: SystemTime,
-        left: (f32, f32),
-        right: (f32, f32),
-        left_sectors: &mut [f32; CIRCULARITY_SECTORS],
-        right_sectors: &mut [f32; CIRCULARITY_SECTORS],
-    ) {
-        if let Some(prev) = self.pending
-            && (prev.pad_key != pad_key || prev.time != time)
-        {
-            record_circularity_sector(left_sectors, prev.left);
-            record_circularity_sector(right_sectors, prev.right);
-        }
-        self.pending = Some(PendingStickSample {
-            pad_key,
-            time,
-            left,
-            right,
-        });
-    }
-
-    fn flush(
-        &mut self,
-        left_sectors: &mut [f32; CIRCULARITY_SECTORS],
-        right_sectors: &mut [f32; CIRCULARITY_SECTORS],
-    ) {
-        if let Some(sample) = self.pending.take() {
-            record_circularity_sector(left_sectors, sample.left);
-            record_circularity_sector(right_sectors, sample.right);
-        }
-    }
-
-    fn clear(&mut self) {
-        self.pending = None;
-    }
-}
 
 /// Pull the next `gilrs` event with only `axis_dpad_to_button` applied,
 /// bypassing the default `Jitter` and `deadzone` filters so telemetry reads
@@ -360,6 +310,7 @@ struct Reader {
     devices: HashMap<GamepadId, Device>,
     held: Vec<(GamepadId, Source, GamepadInput)>,
     repeater: Repeater,
+    right_scroll: RightStickScroll,
     dedupe: Deduper,
     guide: GuideTap,
     hold: HoldTimer,
@@ -411,6 +362,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         devices: HashMap::new(),
         held: Vec::new(),
         repeater: Repeater::new(initial, interval),
+        right_scroll: RightStickScroll::default(),
         dedupe: Deduper::default(),
         guide: GuideTap::default(),
         hold: HoldTimer::default(),
@@ -458,6 +410,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         let rumble_due = reader.active_rumble.as_ref().map(|(_, stop_at)| *stop_at);
         let deadline = [
             reader.repeater.deadline(),
+            reader.right_scroll.deadline(),
             battery_due,
             reader.hold.deadline(),
             telemetry_due,
@@ -535,8 +488,9 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
             }
         }
         reader.telemetry_was_active = telemetry_active;
-        if reader.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE {
+        if reader.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE || !reader.enabled() {
             reader.repeater.reset();
+            reader.right_scroll.reset();
             if reader.hold.cancel() {
                 reader.holding = None;
                 reader.send_hold(HoldEvent::Cancelled);
@@ -545,6 +499,11 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
             if let Some(input) = reader.repeater.poll(now) {
                 let kind = reader.held_kind();
                 reader.emit(input, kind);
+            }
+            if let Some((dx, dy, kind)) = reader.right_scroll.poll(now)
+                && let Err(e) = reader.tx.unbounded_send(Message::Scroll { dx, dy, kind })
+            {
+                tracing::debug!("gamepad scroll channel closed: {e}");
             }
             if reader.hold.poll(now) {
                 reader.send_hold(HoldEvent::Completed);
@@ -623,6 +582,8 @@ impl Reader {
             let (
                 stick_x,
                 stick_y,
+                right_stick_x,
+                right_stick_y,
                 left_trigger,
                 right_trigger,
                 driver,
@@ -634,6 +595,8 @@ impl Reader {
                 Some(prev) => (
                     prev.stick_x,
                     prev.stick_y,
+                    prev.right_stick_x,
+                    prev.right_stick_y,
                     prev.left_trigger,
                     prev.right_trigger,
                     prev.driver,
@@ -651,6 +614,8 @@ impl Reader {
                     (
                         StickAxis::default(),
                         StickAxis::default(),
+                        0.0,
+                        0.0,
                         TriggerLatch::default(),
                         TriggerLatch::default(),
                         driver,
@@ -674,6 +639,8 @@ impl Reader {
                         || self.steam_ignored.ignores(vendor, product),
                     stick_x,
                     stick_y,
+                    right_stick_x,
+                    right_stick_y,
                     left_trigger,
                     right_trigger,
                     driver,
@@ -706,9 +673,12 @@ impl Reader {
             }
         }
         for gone in self.devices.keys() {
-            if !devices.contains_key(gone) && self.hold.cancel_device(usize::from(*gone)) {
-                self.holding = None;
-                self.send_hold(HoldEvent::Cancelled);
+            if !devices.contains_key(gone) {
+                self.right_scroll.forget_device(usize::from(*gone));
+                if self.hold.cancel_device(usize::from(*gone)) {
+                    self.holding = None;
+                    self.send_hold(HoldEvent::Cancelled);
+                }
             }
         }
         self.devices = devices;

@@ -516,6 +516,28 @@ impl Reader {
                     }
                 }
             }
+            EventType::AxisChanged(axis @ (Axis::RightStickX | Axis::RightStickY), value, _) => {
+                let (x, y, kind) = {
+                    let Some(device) = self.devices.get_mut(&id) else {
+                        return;
+                    };
+                    if device.ignored {
+                        return;
+                    }
+                    if axis == Axis::RightStickX {
+                        device.right_stick_x = value;
+                    } else {
+                        device.right_stick_y = value;
+                    }
+                    (device.right_stick_x, device.right_stick_y, device.kind)
+                };
+                if self.shared.capturing.load(Ordering::Acquire) == CAPTURE_NONE && self.enabled() {
+                    self.right_scroll
+                        .update(usize::from(id), x, y, kind, Instant::now());
+                } else {
+                    self.right_scroll.reset();
+                }
+            }
             _ => {}
         }
     }
@@ -535,6 +557,7 @@ impl Reader {
                 raw_button
             };
             self.repeater.reset();
+            self.right_scroll.reset();
             self.guide.reset();
             for chord in self.select_start.values_mut() {
                 chord.reset();

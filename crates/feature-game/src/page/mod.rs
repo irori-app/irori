@@ -52,7 +52,7 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, v_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, Render, ScrollHandle,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, px,
     rems,
 };
@@ -805,7 +805,7 @@ impl GamePage {
         .detach();
     }
 
-    fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_favourite(&mut self, cx: &mut Context<Self>) {
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         ops::set_favourite(&self.id, !fav, cx);
     }
@@ -925,9 +925,7 @@ impl Render for GamePage {
                     this.step_tab(-1, w, cx)
                 }),
             )
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                irori_ui::controller_hint::clear(cx)
-            })
+            .map(|el| self.bind_gamepad_actions(el, cx))
             .size_full()
             .when(self.panel.is_none(), |d| d.bg(cx.theme().background))
             .text_color(cx.theme().foreground);
