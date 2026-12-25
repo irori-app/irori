@@ -136,7 +136,7 @@ impl SettingsForm {
             return Some(
                 muted(label, cx)
                     .id("cap-monitor-info")
-                    .tooltip(move |w, cx| crate::widgets::plain_tooltip(hint.clone(), w, cx))
+                    .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
                     .into_any_element(),
             );
         }
