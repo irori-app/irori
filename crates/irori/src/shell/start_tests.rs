@@ -32,12 +32,34 @@ fn only_the_locked_logins_notice_offers_retry_unlock() {
         );
     assert!(is_logins_locked(&locked));
 
+    let mismatch =
+        irori_core::Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened").keys(
+            irori_services::LOGINS_LOCKED_NOTICE,
+            Some("shell.notice.logins_key_mismatch_message"),
+            &[],
+        );
+    assert!(is_logins_locked(&mismatch));
+
     let other = irori_core::Notice::new(NoticeLevel::Warning, "Other").keys(
         "shell.notice.login_expired",
         None,
         &[],
     );
     assert!(!is_logins_locked(&other));
+}
+
+#[test]
+fn retry_failed_message_distinguishes_locked_and_key_mismatch() {
+    let locked = keyring_notice::retry_failed_message(Some(
+        irori_secrets::UnreadableReason::LockedOrUnavailable,
+    ));
+    let mismatch =
+        keyring_notice::retry_failed_message(Some(irori_secrets::UnreadableReason::KeyMismatch));
+    let fallback = keyring_notice::retry_failed_message(None);
+    assert!(!locked.is_empty());
+    assert!(!mismatch.is_empty());
+    assert_eq!(locked, fallback);
+    assert_ne!(locked, mismatch);
 }
 
 #[test]

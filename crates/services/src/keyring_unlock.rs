@@ -8,15 +8,35 @@ use crate::Backend;
 /// Translation key of the warning raised when saved logins could not be opened.
 pub const LOGINS_LOCKED_NOTICE: &str = "shell.notice.logins_locked";
 
-/// Notice raised when a sealed login file could not be opened on startup.
-pub(crate) fn logins_locked_notice() -> Notice {
-    Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened")
-        .message("Unlock your system keyring and retry, or log in to your stores again.")
-        .keys(
-            LOGINS_LOCKED_NOTICE,
-            Some("shell.notice.logins_locked_message"),
-            &[],
-        )
+/// Notice tailored to why a sealed secret file could not be opened on startup.
+pub(crate) fn logins_unreadable_notice(reason: irori_secrets::UnreadableReason) -> Notice {
+    match reason {
+        irori_secrets::UnreadableReason::LockedOrUnavailable => {
+            Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened")
+                .message("Unlock your system keyring and retry, or log in to your stores again.")
+                .keys(
+                    LOGINS_LOCKED_NOTICE,
+                    Some("shell.notice.logins_locked_message"),
+                    &[],
+                )
+        }
+        irori_secrets::UnreadableReason::KeyMismatch => {
+            Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened")
+                .message(
+                    "Your system keyring key no longer matches these saved logins. Restore the previous key and retry, or log in to your stores again.",
+                )
+                .keys(
+                    LOGINS_LOCKED_NOTICE,
+                    Some("shell.notice.logins_key_mismatch_message"),
+                    &[],
+                )
+        }
+    }
+}
+
+/// Current startup notice for unreadable saved logins, if any.
+pub(crate) fn current_unreadable_notice() -> Option<Notice> {
+    irori_secrets::unreadable_reason().map(logins_unreadable_notice)
 }
 
 fn logins_unlocked_notice() -> Notice {
@@ -52,6 +72,8 @@ impl Backend {
         }
 
         self.steamgrid.clear_cache();
+        self.github.clear_cache();
+        self.debrid.clear_cache();
         self.igdb.clear_cache().await;
         for hook in self.extensions.keyring_unlock_hooks() {
             hook.on_keyring_unlock(self).await;
@@ -70,6 +92,10 @@ impl Backend {
         });
         futures::future::join_all(inits).await;
 
+        // Await optional secret caches before checking `unreadable_logins()` so
+        // an unreadable steamgriddb/github/debrid secret cannot race past the check.
+        self.preload_optional_secrets().await;
+
         for runner in runners {
             if runner.has_account() {
                 self.bus.emit(Event::AccountChanged(runner));
@@ -79,11 +105,6 @@ impl Backend {
         self.bus
             .emit(Event::LibraryUpdated(self.library().revision));
 
-        if !self.isolated {
-            let b = self.clone();
-            self.spawn(async move { b.preload_steamgrid_key().await });
-        }
-
         if irori_secrets::unreadable_logins() {
             return false;
         }
@@ -92,6 +113,9 @@ impl Backend {
         true
     }
 }
+
+#[cfg(test)]
+pub(crate) static KEYRING_SECRET_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {
@@ -206,18 +230,73 @@ mod tests {
     }
 
     #[test]
-    fn locked_notice_uses_expected_keys() {
-        let notice = logins_locked_notice();
-        assert_eq!(notice.level, NoticeLevel::Warning);
-        assert_eq!(notice.title_key, Some(LOGINS_LOCKED_NOTICE));
+    fn locked_and_mismatch_notices_use_distinct_message_keys() {
+        let locked = logins_unreadable_notice(irori_secrets::UnreadableReason::LockedOrUnavailable);
+        assert_eq!(locked.level, NoticeLevel::Warning);
+        assert_eq!(locked.title_key, Some(LOGINS_LOCKED_NOTICE));
         assert_eq!(
-            notice.message_key,
+            locked.message_key,
             Some("shell.notice.logins_locked_message")
+        );
+
+        let mismatch = logins_unreadable_notice(irori_secrets::UnreadableReason::KeyMismatch);
+        assert_eq!(mismatch.level, NoticeLevel::Warning);
+        assert_eq!(mismatch.title_key, Some(LOGINS_LOCKED_NOTICE));
+        assert_eq!(
+            mismatch.message_key,
+            Some("shell.notice.logins_key_mismatch_message")
         );
     }
 
     #[test]
+    fn retry_keyring_unlock_awaits_optional_secrets_and_refreshes_caches() {
+        let _guard = KEYRING_SECRET_TEST_LOCK.lock().unwrap();
+        crate::tests::isolate_paths();
+        let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+        let cfg = irori_core::Paths::get().config.clone();
+        let sgdb_path = cfg.join("steamgriddb.json");
+        let gh_path = cfg.join("github.json");
+        let debrid_path = cfg.join("debrid.json");
+
+        backend.rt.block_on(async {
+            while !backend.stores_ready() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+
+            // Seed a sealed steamgriddb.json that cannot open in plain test mode:
+            // retry_keyring_unlock must await preload_optional_secrets() before
+            // checking unreadable_logins() and return false deterministically.
+            let sealed_dummy = r#"{"irori_sealed":1,"nonce":"AAAAAAAAAAAAAAAA","data":"AAAAAAAAAAAAAAAAAAAAAA=="}"#;
+            std::fs::write(&sgdb_path, sealed_dummy).unwrap();
+            assert!(!backend.retry_keyring_unlock().await);
+            assert!(irori_secrets::unreadable_logins());
+
+            // Now make all optional secret files readable and verify caches refresh
+            // during retry_keyring_unlock() without needing a restart.
+            std::fs::write(&sgdb_path, r#"{"api_key":"sgdb-refreshed-key-123"}"#).unwrap();
+            std::fs::write(&gh_path, r#"{"api_token":"github_pat_refreshed_123"}"#).unwrap();
+            std::fs::write(
+                &debrid_path,
+                r#"{"keys":{"real_debrid":"RD_REFRESHED_TOKEN_123456"}}"#,
+            )
+            .unwrap();
+
+            assert!(backend.retry_keyring_unlock().await);
+            assert!(!irori_secrets::unreadable_logins());
+            assert!(backend.steamgrid_key_saved_cached());
+            assert!(backend.github_token_saved_cached());
+            assert!(backend.debrid_key_saved_cached(irori_core::DebridProvider::RealDebrid));
+
+            // Clean up test secret files.
+            let _ = std::fs::remove_file(&sgdb_path);
+            let _ = std::fs::remove_file(&gh_path);
+            let _ = std::fs::remove_file(&debrid_path);
+        });
+    }
+
+    #[test]
     fn retry_keyring_unlock_reloads_stores_and_announces_success() {
+        let _guard = KEYRING_SECRET_TEST_LOCK.lock().unwrap();
         crate::tests::isolate_paths();
         let store = Arc::new(ReloadableStore {
             unlocked: AtomicBool::new(false),

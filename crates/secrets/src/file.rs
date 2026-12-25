@@ -1,10 +1,11 @@
 //! Reading and writing one secret file: an encrypted envelope, or plain JSON
 //! when there is no keyring.
 
+use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::path::Path;
-use std::sync::Once;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, Once};
 
 use aes_gcm::aead::{Aead as _, Generate as _};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -15,6 +16,98 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::vault::Vault;
+use crate::{UnreadableReason, UnreadableReport};
+
+struct FailureState {
+    files: BTreeMap<PathBuf, UnreadableReason>,
+    saw_locked: bool,
+}
+
+impl FailureState {
+    const fn new() -> Self {
+        Self {
+            files: BTreeMap::new(),
+            saw_locked: false,
+        }
+    }
+}
+
+/// Tracks sealed secret files that failed to open in this run, along with the
+/// reason each failed.
+pub(crate) struct FailureTracker {
+    inner: Mutex<FailureState>,
+}
+
+impl FailureTracker {
+    pub(crate) const fn new() -> Self {
+        Self {
+            inner: Mutex::new(FailureState::new()),
+        }
+    }
+
+    pub(crate) fn record(&self, path: &Path, reason: UnreadableReason) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.files.insert(path.to_path_buf(), reason);
+            if reason == UnreadableReason::LockedOrUnavailable {
+                state.saw_locked = true;
+            }
+        }
+    }
+
+    pub(crate) fn clear_path(&self, path: &Path) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.files.remove(path);
+        }
+    }
+
+    pub(crate) fn clear_all(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.files.clear();
+            state.saw_locked = false;
+        }
+    }
+
+    pub(crate) fn has_any(&self) -> bool {
+        self.inner.lock().is_ok_and(|s| !s.files.is_empty())
+    }
+
+    pub(crate) fn blocks_key_creation(&self) -> bool {
+        self.inner.lock().is_ok_and(|s| {
+            s.saw_locked
+                || s.files
+                    .values()
+                    .any(|r| *r == UnreadableReason::LockedOrUnavailable)
+        })
+    }
+
+    pub(crate) fn primary_reason(&self) -> Option<UnreadableReason> {
+        let state = self.inner.lock().ok()?;
+        if state
+            .files
+            .values()
+            .any(|r| *r == UnreadableReason::LockedOrUnavailable)
+        {
+            Some(UnreadableReason::LockedOrUnavailable)
+        } else if state
+            .files
+            .values()
+            .any(|r| *r == UnreadableReason::KeyMismatch)
+        {
+            Some(UnreadableReason::KeyMismatch)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn report(&self) -> UnreadableReport {
+        let files = self
+            .inner
+            .lock()
+            .map(|s| s.files.iter().map(|(p, r)| (p.clone(), *r)).collect())
+            .unwrap_or_default();
+        UnreadableReport { files }
+    }
+}
 
 const VERSION: u32 = 1;
 
@@ -85,7 +178,7 @@ impl<'a> From<Option<&'a Vault>> for Storage<'a> {
 pub(crate) fn read<'a, T: DeserializeOwned>(
     storage: impl Into<Storage<'a>>,
     path: &Path,
-    unreadable: &AtomicBool,
+    failures: &FailureTracker,
 ) -> Result<Option<T>> {
     let storage = storage.into();
     let bytes = match std::fs::read(path) {
@@ -105,19 +198,23 @@ pub(crate) fn read<'a, T: DeserializeOwned>(
             Storage::Vault(vault) => Some(vault),
             Storage::Plain => None,
         };
-        let cipher = vault.and_then(Vault::cipher_for_read);
-        let plain = cipher
-            .as_ref()
-            .context("The system keyring is locked or unavailable")
-            .and_then(|cipher| sealed.open(cipher))
-            .inspect_err(|_| unreadable.store(true, Ordering::Relaxed))
+        let Some(cipher) = vault.and_then(Vault::cipher_for_read) else {
+            failures.record(path, UnreadableReason::LockedOrUnavailable);
+            return Err(anyhow!("The system keyring is locked or unavailable"))
+                .with_context(|| format!("opening {}", path.display()));
+        };
+        let plain = sealed
+            .open(&cipher)
+            .inspect_err(|_| failures.record(path, UnreadableReason::KeyMismatch))
             .with_context(|| format!("opening {}", path.display()))?;
+        failures.clear_path(path);
         return serde_json::from_slice(&plain)
             .map(Some)
             .with_context(|| format!("invalid JSON in {}", path.display()));
     }
     let value = serde_json::from_slice(&bytes)
         .with_context(|| format!("invalid JSON in {}", path.display()))?;
+    failures.clear_path(path);
     if matches!(storage, Storage::Skipped) {
         return Ok(Some(value));
     }
@@ -127,8 +224,8 @@ pub(crate) fn read<'a, T: DeserializeOwned>(
     };
     // Avoid creating a new keyring key while upgrading a plain file if another
     // sealed file already failed to open in this run.
-    let cipher = (!unreadable.load(Ordering::Relaxed))
-        .then(|| vault.and_then(Vault::cipher_for_write))
+    let cipher = (!failures.has_any() && !failures.blocks_key_creation())
+        .then(|| vault.and_then(|v| v.cipher_for_write(true)))
         .flatten();
     match cipher {
         Some(cipher) => {
@@ -149,6 +246,7 @@ pub(crate) fn write<'a, T: Serialize + ?Sized>(
     storage: impl Into<Storage<'a>>,
     path: &Path,
     value: &T,
+    failures: &FailureTracker,
 ) -> Result<()> {
     let vault = match storage.into() {
         Storage::Skipped => {
@@ -157,14 +255,24 @@ pub(crate) fn write<'a, T: Serialize + ?Sized>(
         Storage::Vault(vault) => Some(vault),
         Storage::Plain => None,
     };
-    let cipher = vault.and_then(Vault::cipher_for_write);
+    let allow_create = !failures.blocks_key_creation();
+    let cipher = vault.and_then(|v| v.cipher_for_write(allow_create));
     if vault.is_some() && cipher.is_none() {
-        static WARNED: Once = Once::new();
-        WARNED.call_once(|| {
-            tracing::warn!("no system keyring: saving logins in files only this user can read");
-        });
+        if !allow_create {
+            tracing::warn!(
+                "refusing to create a new keyring key while saved logins are locked: saving {} as user-private JSON",
+                path.display()
+            );
+        } else {
+            static WARNED: Once = Once::new();
+            WARNED.call_once(|| {
+                tracing::warn!("no system keyring: saving logins in files only this user can read");
+            });
+        }
     }
-    write_with(cipher.as_ref(), path, value)
+    write_with(cipher.as_ref(), path, value)?;
+    failures.clear_path(path);
+    Ok(())
 }
 
 fn write_with<T: Serialize + ?Sized>(

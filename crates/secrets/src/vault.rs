@@ -80,9 +80,9 @@ impl Vault {
     fn read_cipher(&self, retry: bool, allow_prompt: bool) -> Option<Aes256Gcm> {
         let mut state = self.shared.state.lock().ok()?;
         match &*state {
-            KeyState::Ready(cipher) => return Some((**cipher).clone()),
+            KeyState::Ready(cipher) if !retry => return Some((**cipher).clone()),
             KeyState::NoKey | KeyState::Unavailable if !retry => return None,
-            KeyState::Idle | KeyState::NoKey | KeyState::Unavailable => {
+            KeyState::Idle | KeyState::NoKey | KeyState::Unavailable | KeyState::Ready(_) => {
                 *state = KeyState::Loading;
                 self.start_loading(false, allow_prompt);
             }
@@ -91,9 +91,12 @@ impl Vault {
         self.wait_ready(state)
     }
 
-    /// The encryption key for sealing a file on write, creating one in the
-    /// keyring only when the keyring is accessible and holds no key yet.
-    pub(crate) fn cipher_for_write(&self) -> Option<Aes256Gcm> {
+    /// The encryption key for sealing a file on write. When `allow_create` is
+    /// `true`, creates a key in the keyring if the keyring is accessible and
+    /// holds no key yet. When `allow_create` is `false` (for example after a
+    /// sealed file failed to open because the keyring was locked or
+    /// unavailable), reuses an already-loaded key but never creates a new one.
+    pub(crate) fn cipher_for_write(&self, allow_create: bool) -> Option<Aes256Gcm> {
         let mut state = self.shared.state.lock().ok()?;
         if matches!(*state, KeyState::Loading) {
             let (waited, _) = self
@@ -106,6 +109,11 @@ impl Vault {
         match &*state {
             KeyState::Ready(cipher) => return Some((**cipher).clone()),
             KeyState::Unavailable | KeyState::Loading => return None,
+            KeyState::NoKey if !allow_create => return None,
+            KeyState::Idle if !allow_create => {
+                *state = KeyState::Loading;
+                self.start_loading(false, !crate::interactive_unlock_deferred());
+            }
             KeyState::Idle | KeyState::NoKey => {
                 *state = KeyState::Loading;
                 self.start_loading(true, !crate::interactive_unlock_deferred());
@@ -179,12 +187,9 @@ fn load_existing(keyring: &dyn Keyring, allow_prompt: bool) -> KeyState {
 }
 
 fn load_or_create(keyring: &dyn Keyring, allow_prompt: bool) -> Result<Aes256Gcm> {
-    if let Some(cipher) = keyring
-        .get_with_prompt(allow_prompt)?
-        .as_deref()
-        .and_then(decode)
-    {
-        return Ok(cipher);
+    if let Some(stored) = keyring.get_with_prompt(allow_prompt)? {
+        return decode(&stored)
+            .context("stored keyring entry is not a valid key; refusing to overwrite");
     }
     let key = Key::<Aes256Gcm>::generate();
     keyring.set_with_prompt(&STANDARD.encode(key), allow_prompt)?;
@@ -197,8 +202,8 @@ fn load_or_create(keyring: &dyn Keyring, allow_prompt: bool) -> Result<Aes256Gcm
         .context("the keyring did not keep the key")
 }
 
-/// `None` when the stored value is not a 32-byte base64 AES-256 key. Reads
-/// refuse it without overwriting; writes replace it with a fresh key.
+/// `None` when the stored value is not a 32-byte base64 AES-256 key. Both
+/// reads and writes refuse it without overwriting.
 fn decode(stored: &str) -> Option<Aes256Gcm> {
     let bytes = STANDARD.decode(stored).ok()?;
     Aes256Gcm::new_from_slice(&bytes).ok()

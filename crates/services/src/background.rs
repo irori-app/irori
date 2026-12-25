@@ -115,8 +115,6 @@ impl Backend {
             if !interactive || b.isolated {
                 return;
             }
-            let warm = b.clone();
-            b.spawn(async move { warm.preload_optional_secrets().await });
             // Repair stale Linux `.desktop` handler entries (for example old
             // `/nix/store/` paths) without creating entries the user never enabled.
             #[cfg(target_os = "linux")]
@@ -132,10 +130,12 @@ impl Backend {
                     }
                 });
             }
+            // Finish preloading optional secret-backed keys before checking
+            // unreadable logins so startup notices are deterministic.
+            b.preload_optional_secrets().await;
             b.web_downloads_wake.notify_one();
-            if irori_secrets::unreadable_logins() {
-                b.bus
-                    .startup_notice(crate::keyring_unlock::logins_locked_notice());
+            if let Some(notice) = crate::keyring_unlock::current_unreadable_notice() {
+                b.bus.startup_notice(notice);
             }
             b.sync_steam_tools().await;
             if b.app_update.refine_environment().await {
@@ -520,5 +520,35 @@ mod tests {
             statuses.get(&paused_id).map(|s| s.kind),
             Some(irori_core::StatusKind::Queued)
         );
+    }
+
+    #[test]
+    fn preload_optional_secrets_populates_unreadable_notice_deterministically() {
+        let _guard = crate::keyring_unlock::KEYRING_SECRET_TEST_LOCK
+            .lock()
+            .unwrap();
+        crate::tests::isolate_paths();
+        let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+        let sgdb_path = irori_core::Paths::get().config.join("steamgriddb.json");
+        let sealed_dummy =
+            r#"{"irori_sealed":1,"nonce":"AAAAAAAAAAAAAAAA","data":"AAAAAAAAAAAAAAAAAAAAAA=="}"#;
+        std::fs::write(&sgdb_path, sealed_dummy).unwrap();
+
+        backend.rt.block_on(async {
+            while !backend.stores_ready() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            let _ = irori_secrets::retry_unlock();
+            backend.preload_optional_secrets().await;
+            let notice = crate::keyring_unlock::current_unreadable_notice()
+                .expect("unreadable steamgriddb.json must surface a notice after preload");
+            assert_eq!(notice.title_key, Some(crate::LOGINS_LOCKED_NOTICE));
+            assert_eq!(
+                notice.message_key,
+                Some("shell.notice.logins_locked_message")
+            );
+            let _ = std::fs::remove_file(&sgdb_path);
+            let _ = irori_secrets::retry_unlock();
+        });
     }
 }
