@@ -413,13 +413,8 @@ fn run(args: Args) -> Result<()> {
 
     // Linux and Windows keep the profile in a folder (macOS names a data
     // store instead); both views share it, since WebView2 runs one browser
-    // per folder.
-    let folder = if cfg!(target_os = "macos") {
-        None
-    } else {
-        args.profile.clone()
-    };
-    let mut context = wry::WebContext::new(folder);
+    // per folder. On Windows, default to a writable per-user directory.
+    let mut context = wry::WebContext::new(crate::context::store_profile_dir(args.profile.clone()));
 
     let (toolbar_bounds, page_bounds) = bounds(&window);
     let toolbar_events = event_loop.create_proxy();

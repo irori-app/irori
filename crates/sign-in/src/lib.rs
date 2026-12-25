@@ -25,8 +25,9 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
-use wry::{PageLoadEvent, WebViewBuilder};
+use wry::PageLoadEvent;
 
+mod context;
 pub mod gamejolt;
 pub mod microsoft;
 mod pointer;
@@ -361,6 +362,7 @@ fn run(args: Args) -> Result<()> {
         .with_title(&args.title)
         .with_inner_size(LogicalSize::new(520., 760.))
         .with_min_inner_size(LogicalSize::new(380., 480.))
+        .with_visible(false)
         .build(&event_loop)
         .context("opening the sign-in window")?;
 
@@ -372,10 +374,10 @@ fn run(args: Args) -> Result<()> {
     let ipc_capture_url = args.capture_url.clone();
     let nav_capture_url = args.capture_url.clone();
     let load_capture_url = args.capture_url.clone();
-    let builder = WebViewBuilder::new()
+    // A fresh session each time: nothing from an earlier sign-in is kept.
+    let mut web_context = context::ephemeral_web_context("sign-in");
+    let builder = context::incognito_builder(&mut web_context)
         .with_url(&args.url)
-        // A fresh session each time: nothing from an earlier sign-in is kept.
-        .with_incognito(true)
         .with_ipc_handler(move |req| {
             if let Some(payload) = req.body().strip_prefix(IPC_PREFIX) {
                 let (url, text) = parse_ipc_page_text(payload);
@@ -415,6 +417,7 @@ fn run(args: Args) -> Result<()> {
     };
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window)?;
+    window.set_visible(true);
 
     let proxy = event_loop.create_proxy();
     let helper_js = build_page_helper_script(
@@ -426,10 +429,12 @@ fn run(args: Args) -> Result<()> {
     let after_sign_in = args.after_sign_in;
     let capture_url = args.capture_url;
     let mut current_url: Option<String> = None;
+    let mut loaded_any_http = false;
     let mut visited_sony_auth = false;
     let mut auto_advanced = false;
     let mut next_check = Instant::now() + RECHECK;
     event_loop.run(move |event, _, control_flow| {
+        let _keep_context = &web_context;
         match event {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 next_check = Instant::now() + RECHECK;
@@ -438,6 +443,13 @@ fn run(args: Args) -> Result<()> {
                 }
             }
             Event::UserEvent(PageEvent::Loaded(address)) => {
+                if context::initial_load_failed(loaded_any_http, &address) {
+                    eprintln!("irori-sign-in: sign-in page failed to load ({address})");
+                    std::process::exit(1);
+                }
+                if context::is_http_url(&address) {
+                    loaded_any_http = true;
+                }
                 current_url = Some(address.clone());
                 if is_sony_auth_url(&address) {
                     visited_sony_auth = true;

@@ -412,7 +412,7 @@
   "crates/services/src/web_downloads/setup_cleanup.rs": 6,
   "crates/session/src/guard.rs": 2,
   "crates/session/src/main.rs": 7,
-  "crates/sign-in/src/gamejolt.rs": 5,
+  "crates/sign-in/src/gamejolt.rs": 4,
   "crates/sign-in/src/lib.rs": 7,
   "crates/sign-in/src/microsoft.rs": 5,
   "crates/sign-in/src/steam.rs": 3,
