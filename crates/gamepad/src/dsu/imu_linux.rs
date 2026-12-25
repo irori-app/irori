@@ -101,7 +101,7 @@ pub fn build_slots(devices: &[ImuDeviceDesc]) -> [SlotInfo; MAX_SLOTS] {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) use linux::{OpenImuDevice, pipe_nonblock, poll_slice};
+pub(super) use linux::{OpenImuDevice, drain_pipe, pipe_nonblock, poll_slice, write_wake_byte};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -162,6 +162,29 @@ mod linux {
         }
         // SAFETY: `pipe2` succeeded, so both descriptors are uniquely owned here.
         Some(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
+    }
+
+    pub(in super::super) fn write_wake_byte(fd: &OwnedFd) {
+        let byte = 1u8;
+        // SAFETY: `fd` is a valid non-blocking pipe write end; writing 1 byte is non-blocking.
+        let res = unsafe { libc::write(fd.as_raw_fd(), (&byte as *const u8).cast(), 1) };
+        if res < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::WouldBlock {
+                tracing::debug!("waking DSU server pipe: {err}");
+            }
+        }
+    }
+
+    pub(in super::super) fn drain_pipe(fd: &OwnedFd) {
+        let mut buf = [0u8; 64];
+        loop {
+            // SAFETY: `buf` is a writable 64-byte buffer and `fd` is a non-blocking pipe read end.
+            let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+        }
     }
 
     fn open_ro(path: &Path) -> Option<OwnedFd> {

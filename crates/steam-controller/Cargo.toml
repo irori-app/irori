@@ -1,0 +1,19 @@
+[package]
+name = "irori-steam-controller"
+description = "Pure-Rust Valve Steam Controller HID codec, dual-touchpad/trackball physics, 6-DoF gyro mapper, rear paddles, haptics, and focus policy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+irori-core.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

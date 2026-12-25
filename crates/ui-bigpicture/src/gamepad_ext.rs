@@ -24,6 +24,7 @@ impl ControllerKindExt for ControllerKind {
             Self::PlayStation4 => SharedString::new_static("DualShock 4"),
             Self::PlayStation5 => SharedString::new_static("DualSense"),
             Self::Nintendo => t("bigpicture.controller.nintendo"),
+            Self::SteamController => t("bigpicture.controller.steam_controller"),
             Self::SteamDeck => t("bigpicture.controller.steam"),
             Self::Generic => t("bigpicture.controller.generic"),
         }

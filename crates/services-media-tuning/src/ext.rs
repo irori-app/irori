@@ -227,6 +227,22 @@ pub trait MediaTuningServiceExt {
     fn sync_sunshine(&self) -> impl Future<Output = Result<SunshineReport>> + Send;
     fn remove_from_sunshine(&self) -> impl Future<Output = Result<SunshineReport>> + Send;
     fn accept_sunshine_certificate(&self) -> impl Future<Output = Result<SunshineReport>> + Send;
+
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_config(&self) -> irori_steam_controller::SteamControllerConfig;
+    #[cfg(feature = "steam-controller")]
+    fn set_steam_controller_config(
+        &self,
+        config: irori_steam_controller::SteamControllerConfig,
+    ) -> Result<()>;
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_status(&self) -> irori_gamepad::SteamHidStatus;
+    #[cfg(feature = "steam-controller")]
+    fn toggle_steam_controller_desktop_mode(&self);
+    #[cfg(feature = "steam-controller")]
+    fn trigger_steam_controller_haptic(&self, left: bool);
+    #[cfg(feature = "steam-controller")]
+    fn reprobe_steam_controller(&self);
 }
 
 impl MediaTuningServiceExt for Backend {
@@ -538,5 +554,32 @@ impl MediaTuningServiceExt for Backend {
     }
     async fn accept_sunshine_certificate(&self) -> Result<SunshineReport> {
         Svc(self.clone()).accept_sunshine_certificate().await
+    }
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_config(&self) -> irori_steam_controller::SteamControllerConfig {
+        Svc(self.clone()).steam_controller_config()
+    }
+    #[cfg(feature = "steam-controller")]
+    fn set_steam_controller_config(
+        &self,
+        config: irori_steam_controller::SteamControllerConfig,
+    ) -> Result<()> {
+        Svc(self.clone()).set_steam_controller_config(config)
+    }
+    #[cfg(feature = "steam-controller")]
+    fn steam_controller_status(&self) -> irori_gamepad::SteamHidStatus {
+        Svc(self.clone()).steam_controller_status()
+    }
+    #[cfg(feature = "steam-controller")]
+    fn toggle_steam_controller_desktop_mode(&self) {
+        Svc(self.clone()).toggle_steam_controller_desktop_mode();
+    }
+    #[cfg(feature = "steam-controller")]
+    fn trigger_steam_controller_haptic(&self, left: bool) {
+        Svc(self.clone()).trigger_steam_controller_haptic(left);
+    }
+    #[cfg(feature = "steam-controller")]
+    fn reprobe_steam_controller(&self) {
+        Svc(self.clone()).reprobe_steam_controller();
     }
 }

@@ -7,8 +7,13 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+steam-controller = ["dep:irori-steam-controller"]
+
 [dependencies]
 irori-core.workspace = true
+irori-steam-controller = { workspace = true, optional = true }
 futures.workspace = true
 gilrs = "0.11"
 once_cell.workspace = true
@@ -20,8 +25,30 @@ tracing.workspace = true
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-# Background XInput reader for Back + Start and Guide chords while a game has focus.
-windows-sys = { version = "0.61", features = ["Win32_UI_Input_XboxController"] }
+# Background XInput reader and optional native Steam Controller HID / SendInput transport.
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Already locked via vendored `gilrs-core`; powers native Steam Controller IOHIDManager transport.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CFArray",
+    "CFDictionary",
+    "CFNumber",
+    "CFSet",
+    "CFString",
+] }
+objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "hid"] }
 
 [dev-dependencies]
 tempfile = "3"

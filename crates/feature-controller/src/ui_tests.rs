@@ -303,3 +303,19 @@ fn the_replay_panel_shows_each_way_to_get_the_shortcuts(cx: &mut TestAppContext)
         )
     );
 }
+
+#[cfg(feature = "steam-controller")]
+#[gpui_kit::test]
+fn steam_controller_card_renders_in_games_panel_without_hardware(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, _panel) = open_at(1280., 800., cx, |window, cx| {
+        ButtonMapPanel::new_games(window, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    assert!(
+        vcx.debug_bounds("controller-steam-controller-card")
+            .is_some(),
+        "Steam Controller configuration card should be visible on the Games tab"
+    );
+}

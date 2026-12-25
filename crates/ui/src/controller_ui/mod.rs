@@ -80,6 +80,7 @@ pub fn layout_family_name(kind: ControllerKind) -> &'static str {
         Shape::PlayStation => "PlayStation",
         Shape::Nintendo => "Nintendo",
         Shape::Offset => "Xbox",
+        Shape::SteamController => "Steam Controller",
     }
 }
 

@@ -257,6 +257,21 @@ impl QuickAccessDrawer {
                     rows.push(QuickRow::DsuServer);
                     rows.push(QuickRow::ConfigureDsuEmulators);
                 }
+                #[cfg(feature = "steam-controller")]
+                {
+                    let b = irori_ui::backend(cx);
+                    let sc_cfg = b.steam_controller_config();
+                    let sc_st = b.steam_controller_status();
+                    let has_sc_pad = gamepad::model(cx).is_some_and(|m| {
+                        m.read(cx)
+                            .controllers()
+                            .iter()
+                            .any(|p| p.kind == irori_ui::gamepad::ControllerKind::SteamController)
+                    });
+                    if sc_cfg.native_enabled || sc_st.connected_count > 0 || has_sc_pad {
+                        rows.push(QuickRow::SteamControllerMode);
+                    }
+                }
                 if irori_services::bluetooth::DISCONNECTS
                     && let Some(pads) = gamepad::model(cx)
                 {
@@ -358,6 +373,7 @@ impl QuickAccessDrawer {
             QuickRow::HidePointer
             | QuickRow::GameRemapEnabled
             | QuickRow::VirtualXboxPad
+            | QuickRow::SteamControllerMode
             | QuickRow::DsuServer
             | QuickRow::AmbientScope
             | QuickRow::AmbientPreviews
@@ -492,6 +508,13 @@ impl QuickAccessDrawer {
             QuickRow::UnlockKeyring => {
                 self.host
                     .run_action(BpHostAction::UnlockKeyring, window, cx);
+            }
+            QuickRow::SteamControllerMode => {
+                #[cfg(feature = "steam-controller")]
+                {
+                    irori_ui::backend(cx).toggle_steam_controller_desktop_mode();
+                    cx.notify();
+                }
             }
             QuickRow::Brightness => {
                 self.host
@@ -659,6 +682,13 @@ impl QuickAccessDrawer {
                     cx,
                 );
                 cx.notify();
+            }
+            QuickRow::SteamControllerMode => {
+                #[cfg(feature = "steam-controller")]
+                {
+                    irori_ui::backend(cx).toggle_steam_controller_desktop_mode();
+                    cx.notify();
+                }
             }
             QuickRow::Brightness => {
                 self.host

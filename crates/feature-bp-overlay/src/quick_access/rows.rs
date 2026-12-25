@@ -125,6 +125,25 @@ fn danger_spec(id: String, icon: IconName, label: SharedString) -> RowSpec {
     }
 }
 
+fn toggle_downloads_spec(cx: &App) -> RowSpec {
+    let dl = models(cx).downloads.read(cx);
+    let paused = dl.queue.paused || dl.web.paused;
+    spec(
+        "bp-qa-toggle-dl",
+        if paused {
+            IconName::Play
+        } else {
+            IconName::CircleStop
+        },
+        t(if paused {
+            "bigpicture.menu.resume_downloads"
+        } else {
+            "bigpicture.menu.pause_downloads"
+        }),
+        QuickAccessory::None,
+    )
+}
+
 /// The rows on how Big Picture presents itself: its boot intro and the
 /// splash while a game launches.
 fn presentation_spec(row: &QuickRow, prefs: &BigPicturePrefs) -> RowSpec {
@@ -290,6 +309,26 @@ impl QuickAccessDrawer {
                 "bigpicture.quick.virtual_xbox_pad",
                 settings.controller.virtual_xbox_pad,
             ),
+            QuickRow::SteamControllerMode => {
+                #[cfg(feature = "steam-controller")]
+                let mode_val = {
+                    use irori_services_media_tuning::MediaTuningServiceExt as _;
+                    let st = irori_ui::backend(cx).steam_controller_status();
+                    if st.mode == irori_steam_controller::ControllerMode::InGame {
+                        t("bigpicture.quick.steam_controller_game")
+                    } else {
+                        t("bigpicture.quick.steam_controller_desktop")
+                    }
+                };
+                #[cfg(not(feature = "steam-controller"))]
+                let mode_val = t("bigpicture.quick.steam_controller_desktop");
+                stepper_val(
+                    "bp-qa-steam-controller-mode",
+                    IconName::Gamepad2,
+                    "bigpicture.quick.steam_controller_mode",
+                    mode_val,
+                )
+            }
             QuickRow::DsuServer => {
                 let st = irori_ui::backend(cx).dsu_status();
                 let label = if st.running {
@@ -475,9 +514,10 @@ impl QuickAccessDrawer {
                 "bigpicture.quick.remap_profile",
                 self.quick_remap_profile_value(snap, &settings.controller),
             ),
-            QuickRow::VirtualXboxPad | QuickRow::DsuServer | QuickRow::ConfigureDsuEmulators => {
-                self.dsu_quick_row_spec(row, settings, cx)
-            }
+            QuickRow::VirtualXboxPad
+            | QuickRow::SteamControllerMode
+            | QuickRow::DsuServer
+            | QuickRow::ConfigureDsuEmulators => self.dsu_quick_row_spec(row, settings, cx),
             QuickRow::DisconnectController(addr, name) => danger_spec(
                 format!("bp-qa-bt-off-{addr}"),
                 I::BluetoothOff,
@@ -497,20 +537,7 @@ impl QuickAccessDrawer {
             | QuickRow::OpenWifi
             | QuickRow::OpenBluetooth
             | QuickRow::OpenDisplay => self.system_quick_row_spec(snap, row, settings, cx),
-            QuickRow::ToggleDownloads => {
-                let dl = models(cx).downloads.read(cx);
-                let paused = dl.queue.paused || dl.web.paused;
-                spec(
-                    "bp-qa-toggle-dl",
-                    if paused { I::Play } else { I::CircleStop },
-                    t(if paused {
-                        "bigpicture.menu.resume_downloads"
-                    } else {
-                        "bigpicture.menu.pause_downloads"
-                    }),
-                    A::None,
-                )
-            }
+            QuickRow::ToggleDownloads => toggle_downloads_spec(cx),
             QuickRow::RefreshLibrary => spec(
                 "bp-qa-refresh",
                 I::RefreshCw,

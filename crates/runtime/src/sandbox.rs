@@ -40,8 +40,8 @@ use crate::locations;
 #[cfg(test)]
 use host::{HOST_ENV_PREFIXES, host_env_with_saved_mangohud};
 #[cfg(all(test, target_os = "linux"))]
-use host::{devices, read_root};
-pub use host::{host_env, x11_socket};
+use host::{devices, devices_excluding, read_root};
+pub use host::{excluded_hidraw_devices, host_env, set_excluded_hidraw_devices, x11_socket};
 
 /// Top-level host folders bound read-only: the system itself, including
 /// `/.host-etc` where NixOS's `buildFHSEnv` mounts the host's `/etc` so

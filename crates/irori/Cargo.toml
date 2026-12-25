@@ -28,6 +28,7 @@ default = [
     "services-discover",
     "services-media-tuning",
     "services-mods",
+    "steam-controller",
     "store-amazon",
     "store-emulation",
     "store-epic",
@@ -56,6 +57,11 @@ services-backups = ["dep:irori-services-backups"]
 services-discover = ["dep:irori-services-discover"]
 services-media-tuning = ["dep:irori-services-media-tuning"]
 services-mods = ["dep:irori-services-mods"]
+steam-controller = [
+    "irori-bp-overlay/steam-controller",
+    "irori-services-media-tuning?/steam-controller",
+    "irori-controller?/steam-controller",
+]
 store-amazon = ["dep:irori-amazon"]
 store-emulation = ["dep:irori-emulation"]
 store-epic = ["dep:irori-epic"]

@@ -5,8 +5,11 @@
 //! descriptors (`INPUT_PROP_ACCELEROMETER`) only while at least one client
 //! holds an unexpired 5-second subscription.
 
+pub mod external;
 pub mod imu_linux;
 pub mod protocol;
+
+pub use external::{ExternalImuHandle, has_active_subscribers, register_external_imu};
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::Arc;
@@ -51,14 +54,18 @@ impl DsuServer {
         let socket = UdpSocket::bind(bind_addr)?;
         let local_addr = socket.local_addr()?;
         let initial_devices = probe_imu_devices();
+        let initial_external = external::snapshot_external_slots();
+        let mut initial_names: Vec<String> = initial_devices
+            .iter()
+            .map(|d| d.info.name.clone())
+            .collect();
+        initial_names.extend(initial_external.iter().map(|s| s.name.clone()));
+        initial_names.truncate(MAX_SLOTS);
         let status = Arc::new(RwLock::new(DsuStatus {
             running: true,
             port: local_addr.port(),
-            imu_slots: initial_devices.len(),
-            slot_names: initial_devices
-                .iter()
-                .map(|d| d.info.name.clone())
-                .collect(),
+            imu_slots: initial_names.len(),
+            slot_names: initial_names,
             error: None,
         }));
         let stop_flag = Arc::new(AtomicBool::new(false));
@@ -66,18 +73,44 @@ impl DsuServer {
         let stop_c = Arc::clone(&stop_flag);
 
         #[cfg(target_os = "linux")]
-        let (stop_read, stop_pipe) = {
+        let (stop_read, stop_pipe, ext_read) = {
             let Some((r, w)) = imu_linux::pipe_nonblock() else {
                 return Err(std::io::Error::other("failed to create DSU stop pipe"));
             };
-            (r, Some(w))
+            let Some((er, ew)) = imu_linux::pipe_nonblock() else {
+                return Err(std::io::Error::other("failed to create DSU wake pipe"));
+            };
+            let ew = Arc::new(ew);
+            external::set_waker(Some(Arc::new(move || {
+                imu_linux::write_wake_byte(&ew);
+            })));
+            (r, Some(w), er)
         };
+
+        #[cfg(not(target_os = "linux"))]
+        {
+            let wake_addr = local_addr;
+            let wake_sock =
+                UdpSocket::bind(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)))?;
+            external::set_waker(Some(Arc::new(move || {
+                if let Err(err) = wake_sock.send_to(&[0u8], wake_addr) {
+                    tracing::debug!(?err, "sending DSU external IMU wakeup");
+                }
+            })));
+        }
 
         let handle = std::thread::Builder::new()
             .name("irori-dsu-server".into())
             .spawn(move || {
                 #[cfg(target_os = "linux")]
-                linux_loop::run(socket, stop_read, stop_c, status_c, initial_devices);
+                linux_loop::run(
+                    socket,
+                    stop_read,
+                    ext_read,
+                    stop_c,
+                    status_c,
+                    initial_devices,
+                );
                 #[cfg(not(target_os = "linux"))]
                 non_linux_loop::run(socket, stop_c, status_c, initial_devices);
             })?;
@@ -106,6 +139,8 @@ impl DsuServer {
 impl Drop for DsuServer {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Release);
+        external::set_waker(None);
+        external::set_active_subscribers(false);
         #[cfg(target_os = "linux")]
         drop(self.stop_pipe.take());
         #[cfg(not(target_os = "linux"))]
@@ -124,11 +159,25 @@ impl Drop for DsuServer {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn update_status(status: &RwLock<DsuStatus>, devices: &[imu_linux::ImuDeviceDesc]) {
+fn update_status(
+    status: &RwLock<DsuStatus>,
+    devices: &[imu_linux::ImuDeviceDesc],
+    external_slots: &[SlotInfo],
+) {
+    let mut names: Vec<String> = devices.iter().map(|d| d.info.name.clone()).collect();
+    names.extend(external_slots.iter().map(|s| s.name.clone()));
+    names.truncate(MAX_SLOTS);
     let mut st = status.write();
-    st.imu_slots = devices.len();
-    st.slot_names = devices.iter().map(|d| d.info.name.clone()).collect();
+    st.imu_slots = names.len();
+    st.slot_names = names;
+}
+
+fn build_combined_slots(
+    devices: &[imu_linux::ImuDeviceDesc],
+    external_slots: &[SlotInfo],
+) -> [SlotInfo; MAX_SLOTS] {
+    let evdev_infos: Vec<SlotInfo> = devices.iter().map(|d| d.info.clone()).collect();
+    external::merge_slots(&evdev_infos, external_slots)
 }
 
 fn send_udp(socket: &UdpSocket, packet: &[u8], peer: SocketAddr) {
@@ -195,9 +244,10 @@ mod linux_loop {
 
     use parking_lot::RwLock;
 
-    use super::imu_linux::{ImuDeviceDesc, OpenImuDevice, build_slots, probe_imu_devices};
+    use super::external;
+    use super::imu_linux::{ImuDeviceDesc, OpenImuDevice, drain_pipe, probe_imu_devices};
     use super::protocol::{SubscriptionTracker, encode_pad_data_response};
-    use super::{DsuStatus, handle_datagram, send_udp, update_status};
+    use super::{DsuStatus, build_combined_slots, handle_datagram, send_udp, update_status};
 
     /// Minimum interval between `evdev` re-probes triggered by incoming DSU
     /// client renewals so hot-plugged controllers are picked up without polling.
@@ -218,6 +268,7 @@ mod linux_loop {
     pub(super) fn run(
         socket: UdpSocket,
         stop_read: OwnedFd,
+        ext_read: OwnedFd,
         stop_flag: Arc<AtomicBool>,
         status: Arc<RwLock<DsuStatus>>,
         mut cached_descs: Vec<ImuDeviceDesc>,
@@ -229,13 +280,14 @@ mod linux_loop {
         let server_id: u32 = 0x4952_4F52; // "IROR"
         let started = Instant::now();
         let mut last_probe = started;
-        let mut slots = build_slots(&cached_descs);
+        let mut ext_slots = external::snapshot_external_slots();
+        let mut slots = build_combined_slots(&cached_descs, &ext_slots);
         let mut subs = SubscriptionTracker::default();
         let mut open_imus: Vec<OpenImuDevice> = Vec::new();
         let mut udp_buf = [0u8; 512];
 
         while !stop_flag.load(Ordering::Acquire) {
-            let mut fds: Vec<libc::pollfd> = Vec::with_capacity(2 + open_imus.len());
+            let mut fds: Vec<libc::pollfd> = Vec::with_capacity(3 + open_imus.len());
             fds.push(libc::pollfd {
                 fd: stop_read.as_raw_fd(),
                 events: libc::POLLIN,
@@ -243,6 +295,11 @@ mod linux_loop {
             });
             fds.push(libc::pollfd {
                 fd: socket.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            });
+            fds.push(libc::pollfd {
+                fd: ext_read.as_raw_fd(),
                 events: libc::POLLIN,
                 revents: 0,
             });
@@ -271,6 +328,12 @@ mod linux_loop {
             }
             let now = Instant::now();
             let mut imus_reconciled = false;
+            if fds[2].revents != 0 {
+                drain_pipe(&ext_read);
+                ext_slots = external::snapshot_external_slots();
+                slots = build_combined_slots(&cached_descs, &ext_slots);
+                update_status(&status, &cached_descs, &ext_slots);
+            }
             if fds[1].revents != 0 {
                 loop {
                     match socket.recv_from(&mut udp_buf) {
@@ -280,8 +343,9 @@ mod linux_loop {
                             if should_reprobe {
                                 last_probe = now;
                                 cached_descs = probe_imu_devices();
-                                slots = build_slots(&cached_descs);
-                                update_status(&status, &cached_descs);
+                                ext_slots = external::snapshot_external_slots();
+                                slots = build_combined_slots(&cached_descs, &ext_slots);
+                                update_status(&status, &cached_descs, &ext_slots);
                             }
                             let newly_active = handle_datagram(
                                 &socket,
@@ -292,6 +356,7 @@ mod linux_loop {
                                 &mut subs,
                                 now,
                             );
+                            external::set_active_subscribers(!subs.is_empty());
                             if !subs.is_empty() && (newly_active || should_reprobe) {
                                 reconcile_open_imus(&mut open_imus, &cached_descs);
                                 imus_reconciled = true;
@@ -307,8 +372,18 @@ mod linux_loop {
             }
             if !subs.prune_expired(now) {
                 // Zero active subscribers: close all IMU descriptors so idle CPU stays 0%.
+                external::set_active_subscribers(false);
                 open_imus.clear();
                 continue;
+            }
+            external::set_active_subscribers(true);
+            for (info, pkt_num, sample) in
+                external::take_pending_external_samples(cached_descs.len())
+            {
+                let pkt = encode_pad_data_response(server_id, &info, pkt_num, &sample);
+                for peer in subs.matching_clients(info.slot, info.mac, now) {
+                    send_udp(&socket, &pkt, peer);
+                }
             }
             if imus_reconciled {
                 // `open_imus` was mutated after `fds` was constructed for this `poll()` call;
@@ -317,11 +392,11 @@ mod linux_loop {
             }
             let elapsed_us = started.elapsed().as_micros() as u64;
             let mut gone = Vec::new();
-            for (ix, entry) in fds.iter().enumerate().skip(2) {
+            for (ix, entry) in fds.iter().enumerate().skip(3) {
                 if entry.revents == 0 {
                     continue;
                 }
-                let imu_ix = ix - 2;
+                let imu_ix = ix - 3;
                 if entry.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
                     gone.push(imu_ix);
                     continue;
@@ -346,8 +421,8 @@ mod linux_loop {
                     let removed = open_imus.remove(ix);
                     cached_descs.retain(|d| d.path != removed.desc.path);
                 }
-                slots = build_slots(&cached_descs);
-                update_status(&status, &cached_descs);
+                slots = build_combined_slots(&cached_descs, &ext_slots);
+                update_status(&status, &cached_descs, &ext_slots);
                 last_probe = now;
             }
         }
@@ -368,18 +443,20 @@ mod non_linux_loop {
 
     use parking_lot::RwLock;
 
-    use super::imu_linux::{ImuDeviceDesc, build_slots};
-    use super::protocol::SubscriptionTracker;
-    use super::{DsuStatus, handle_datagram};
+    use super::external;
+    use super::imu_linux::ImuDeviceDesc;
+    use super::protocol::{SubscriptionTracker, encode_pad_data_response};
+    use super::{DsuStatus, build_combined_slots, handle_datagram, send_udp, update_status};
 
     pub(super) fn run(
         socket: UdpSocket,
         stop_flag: Arc<AtomicBool>,
-        _status: Arc<RwLock<DsuStatus>>,
+        status: Arc<RwLock<DsuStatus>>,
         descs: Vec<ImuDeviceDesc>,
     ) {
         let server_id: u32 = 0x4952_4F52;
-        let slots = build_slots(&descs);
+        let mut ext_slots = external::snapshot_external_slots();
+        let mut slots = build_combined_slots(&descs, &ext_slots);
         let mut subs = SubscriptionTracker::default();
         let mut buf = [0u8; 512];
         while !stop_flag.load(Ordering::Acquire) {
@@ -389,8 +466,30 @@ mod non_linux_loop {
                         break;
                     }
                     let now = Instant::now();
+                    ext_slots = external::snapshot_external_slots();
+                    slots = build_combined_slots(&descs, &ext_slots);
+                    update_status(&status, &descs, &ext_slots);
+                    if n == 1 && buf[0] == 0 {
+                        // Internal wakeup from external IMU slot registration or sample publish.
+                        if subs.prune_expired(now) {
+                            external::set_active_subscribers(true);
+                            for (info, pkt_num, sample) in
+                                external::take_pending_external_samples(descs.len())
+                            {
+                                let pkt =
+                                    encode_pad_data_response(server_id, &info, pkt_num, &sample);
+                                for sub_peer in subs.matching_clients(info.slot, info.mac, now) {
+                                    send_udp(&socket, &pkt, sub_peer);
+                                }
+                            }
+                        } else {
+                            external::set_active_subscribers(false);
+                        }
+                        continue;
+                    }
                     subs.prune_expired(now);
                     handle_datagram(&socket, server_id, &buf[..n], peer, &slots, &mut subs, now);
+                    external::set_active_subscribers(!subs.is_empty());
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
