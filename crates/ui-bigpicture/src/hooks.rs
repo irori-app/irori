@@ -151,6 +151,7 @@ pub struct BpHostSnapshot {
     pub has_bp_store: bool,
     pub has_mod_store: bool,
     pub editor_accent_hue_deg: u16,
+    pub editor_backdrop_opacity: Option<u8>,
     pub editor_theme_choices: Vec<EditorThemeChoice>,
 }
 
@@ -208,6 +209,9 @@ pub enum BpHostAction {
     },
     ApplyEditorAccentHue {
         hue_deg: u16,
+    },
+    ApplyEditorBackdropOpacity {
+        opacity: Option<u8>,
     },
     CommitVisualPickerHistory,
     CancelVisualPicker,

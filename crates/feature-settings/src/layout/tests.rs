@@ -200,6 +200,30 @@ fn hidden_by_parent_follows_parent_state() {
         find("gamescope.gameWidth").unwrap(),
         &picture
     ));
+
+    // Big Picture backdrop blur/opacity hide only when Background is Gradient or Solid.
+    for bg in ["", "art"] {
+        let snap = serde_json::json!({ "iroriUi": { "bigPictureBackdrop": bg } });
+        assert!(!is_hidden_by_parent(
+            find("iroriBigPicture.backdropBlur").unwrap(),
+            &snap
+        ));
+        assert!(!is_hidden_by_parent(
+            find("iroriBigPicture.backdropOpacity").unwrap(),
+            &snap
+        ));
+    }
+    for bg in ["gradient", "solid"] {
+        let snap = serde_json::json!({ "iroriUi": { "bigPictureBackdrop": bg } });
+        assert!(is_hidden_by_parent(
+            find("iroriBigPicture.backdropBlur").unwrap(),
+            &snap
+        ));
+        assert!(is_hidden_by_parent(
+            find("iroriBigPicture.backdropOpacity").unwrap(),
+            &snap
+        ));
+    }
 }
 
 #[test]

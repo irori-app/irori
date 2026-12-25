@@ -2378,3 +2378,112 @@ fn mod_store_advanced_tools_and_collections_across_four_aspect_ratios(cx: &mut T
         cx.dispatch_action(handle, gamepad::Back);
     }
 }
+
+#[gpui_kit::test]
+fn backdrop_blur_and_opacity_controls_preview_cancel_commit_and_render_across_views(
+    cx: &mut TestAppContext,
+) {
+    use irori_ui_bigpicture::backdrop_style::BackdropBlur;
+
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    // Open Appearance editor and verify BackdropBlur and BackdropOpacity rows exist.
+    cx.update_window(handle, |_, _window, cx| {
+        view.update(cx, |v, cx| v.open_editor(cx));
+    })
+    .expect("open editor");
+    draw_window(cx, handle);
+
+    let (blur_ix, opacity_ix) = cx.read(|cx| {
+        let rows = view.read(cx).look.editor.as_ref().expect("editor").rows();
+        (
+            rows.iter()
+                .position(|r| *r == EditorRow::BackdropBlur)
+                .expect("BackdropBlur row"),
+            rows.iter()
+                .position(|r| *r == EditorRow::BackdropOpacity)
+                .expect("BackdropOpacity row"),
+        )
+    });
+
+    // 1. BackdropBlur visual drawer: live preview on Right, cancel restores Auto, then confirm Soft.
+    view.update(cx, |v, cx| {
+        if let Some(ed) = v.look.editor.as_mut() {
+            ed.ix = blur_ix;
+        }
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
+
+    cx.dispatch_action(handle, gamepad::Right); // Off (live preview)
+    cx.dispatch_action(handle, gamepad::Right); // Standard (live preview)
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).look.backdrop_blur(), BackdropBlur::Standard);
+    });
+    // Back cancels visual picker and restores Auto.
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, None);
+        assert_eq!(view.read(cx).look.backdrop_blur(), BackdropBlur::Auto);
+    });
+
+    // Reopen, move 3 steps right to Soft, Confirm.
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, None);
+        assert_eq!(view.read(cx).look.backdrop_blur(), BackdropBlur::Soft);
+    });
+
+    // 2. BackdropOpacity visual drawer: preset chip preview -> Down into slider -> -5% and -1% -> Confirm.
+    view.update(cx, |v, cx| {
+        if let Some(ed) = v.look.editor.as_mut() {
+            ed.ix = opacity_ix;
+        }
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.dispatch_action(handle, gamepad::Right); // 0%
+    cx.dispatch_action(handle, gamepad::Right); // 25%
+    cx.dispatch_action(handle, gamepad::Right); // 50%
+    cx.read(|cx| assert_eq!(view.read(cx).look.backdrop_opacity(), Some(50)));
+    cx.dispatch_action(handle, gamepad::Down); // enter slider at 50%
+    cx.dispatch_action(handle, gamepad::Right); // 55%
+    cx.dispatch_action(handle, gamepad::NextPage); // 56%
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        assert_eq!(view.read(cx).overlay, None);
+        assert_eq!(view.read(cx).look.backdrop_opacity(), Some(56));
+    });
+
+    // Undo (LB) reverts opacity to None, Redo (RB) reapplies Some(56).
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.read(|cx| assert_eq!(view.read(cx).look.backdrop_opacity(), None));
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| assert_eq!(view.read(cx).look.backdrop_opacity(), Some(56)));
+
+    // Close editor -> persists to BigPicturePrefs and renders cleanly across Home, Library, and Game Details.
+    cx.dispatch_action(handle, gamepad::Back);
+    wait_for(cx, |cx| {
+        let bp = &irori_ui::backend(cx).settings.app().big_picture;
+        bp.backdrop_blur.as_deref() == Some("soft") && bp.backdrop_opacity == Some(56)
+    });
+
+    // Render Home, Library, and Game Details with the persisted blur/opacity settings.
+    draw_window(cx, handle); // Home
+    view.update(cx, |v, cx| v.set_tab(Tab::Library, cx));
+    draw_window(cx, handle); // Library
+    let game_id = cx.read(|cx| view.read(cx).focused_game().map(|g| g.id()));
+    if let Some(id) = game_id {
+        view.update(cx, |v, cx| v.open_page(id, cx));
+        draw_window(cx, handle); // Game Details
+    }
+}
