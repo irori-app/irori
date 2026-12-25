@@ -217,22 +217,24 @@ async fn factory_falls_back_when_linux_wrapper_exits_after_spawn_before_ping() {
     let tmp = tempfile::tempdir().unwrap();
     // Simulate Ubuntu 24.04 AppArmor bwrap refusal occurring shortly after spawn
     // (past synchronous `try_wait()`, before the worker can answer `"ping"`).
+    // Pure POSIX shell builtins only (no `sleep`/`cat`, works under empty PATH in Nix sandbox).
     let failing_bwrap = tmp.path().join("fake-bwrap");
     std::fs::write(
         &failing_bwrap,
-        "#!/bin/sh\nsleep 0.02\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
+        "#!/bin/sh\nIFS= read -r _line\nprintf '%s\\n' 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
     )
     .unwrap();
     std::fs::set_permissions(&failing_bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Self-contained stub worker that replies to the first JSON-RPC "ping"
-    // ("id":"h:1") and records that the hardened fallback process ran.
+    // Self-contained stub worker using pure POSIX shell builtins (works under
+    // `env_clear()` empty PATH in Nix sandbox): replies to `"ping"` (`"id":"h:1"`)
+    // and keeps stdin open via `read` until the host closes it.
     let marker = tmp.path().join("fallback-ran");
     let fake_worker = tmp.path().join("fake-ext-host");
     std::fs::write(
         &fake_worker,
         format!(
-            "#!/bin/sh\nprintf 'ok' > '{}'\nbody='{{\"jsonrpc\":\"2.0\",\"id\":\"h:1\",\"result\":{{\"ok\":true}}}}'\nprintf 'Content-Length: %d\\r\\n\\r\\n%s' \"${{#body}}\" \"$body\"\ncat >/dev/null\n",
+            "#!/bin/sh\nprintf 'ok' > '{}'\nbody='{{\"jsonrpc\":\"2.0\",\"id\":\"h:1\",\"result\":{{\"ok\":true}}}}'\nprintf 'Content-Length: %d\\r\\n\\r\\n%s' \"${{#body}}\" \"$body\"\nwhile IFS= read -r _line; do :; done\n",
             marker.display()
         ),
     )

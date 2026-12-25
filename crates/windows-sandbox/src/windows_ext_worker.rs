@@ -44,7 +44,9 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
-use windows_sys::Win32::System::SystemServices::{JOB_OBJECT_UILIMIT_ALL, SE_GROUP_INTEGRITY};
+use windows_sys::Win32::System::SystemServices::{
+    JOB_OBJECT_UILIMIT_ALL, JOB_OBJECT_UILIMIT_IME, SE_GROUP_INTEGRITY,
+};
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW,
     DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
@@ -69,7 +71,7 @@ const _: () = {
     assert!(JOB_LIMIT_JOB_MEMORY == JOB_OBJECT_LIMIT_JOB_MEMORY);
     assert!(JOB_LIMIT_DIE_ON_UNHANDLED_EXCEPTION == JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION);
     assert!(JOB_LIMIT_KILL_ON_JOB_CLOSE == JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE);
-    assert!(JOB_UILIMIT_ALL == JOB_OBJECT_UILIMIT_ALL);
+    assert!(JOB_UILIMIT_ALL == (JOB_OBJECT_UILIMIT_ALL & !JOB_OBJECT_UILIMIT_IME));
 };
 
 /// Live zero-UAC sandboxed extension worker process with isolated stdio pipes

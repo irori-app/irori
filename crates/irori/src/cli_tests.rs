@@ -245,7 +245,18 @@ fn safe_mode_and_addon_deep_link_parse_cleanly() {
 
 #[test]
 fn pack_dev_and_ext_dev_flags_parse_and_absolutize_in_absolute_file_args() {
-    let cwd = Path::new("/home/me/work");
+    let cwd = if cfg!(windows) {
+        Path::new(r"C:\home\me\work")
+    } else {
+        Path::new("/home/me/work")
+    };
+    let abs_ext = if cfg!(windows) {
+        r"C:\opt\abs-ext"
+    } else {
+        "/opt/abs-ext"
+    };
+    let expected_pack = cwd.join("my-pack");
+    let expected_ext = cwd.join("./my-ext");
     let absolutized = absolute_file_args(
         vec![
             "--pack-dev".into(),
@@ -258,38 +269,36 @@ fn pack_dev_and_ext_dev_flags_parse_and_absolutize_in_absolute_file_args() {
     assert_eq!(
         absolutized,
         vec![
-            "--pack-dev",
-            "/home/me/work/my-pack",
-            "--ext-dev",
-            "/home/me/work/./my-ext",
+            "--pack-dev".to_string(),
+            expected_pack.to_string_lossy().into_owned(),
+            "--ext-dev".to_string(),
+            expected_ext.to_string_lossy().into_owned(),
         ]
     );
     let cli = Cli::parse(absolutized);
-    assert_eq!(cli.pack_dev, Some(PathBuf::from("/home/me/work/my-pack")));
-    assert_eq!(cli.ext_dev, Some(PathBuf::from("/home/me/work/./my-ext")));
+    assert_eq!(cli.pack_dev, Some(expected_pack));
+    assert_eq!(cli.ext_dev, Some(expected_ext));
     assert!(cli.has_request());
 
     // Inline `=` forms and already-absolute paths are handled too.
+    let expected_inline_pack = cwd.join("themes/ember");
     let inline = absolute_file_args(
         vec![
             "--pack-dev=themes/ember".into(),
-            "--ext-dev=/opt/abs-ext".into(),
+            format!("--ext-dev={abs_ext}"),
         ],
         cwd,
     );
     assert_eq!(
         inline,
         vec![
-            "--pack-dev=/home/me/work/themes/ember",
-            "--ext-dev=/opt/abs-ext",
+            format!("--pack-dev={}", expected_inline_pack.to_string_lossy()),
+            format!("--ext-dev={abs_ext}"),
         ]
     );
     let cli_inline = Cli::parse(inline);
-    assert_eq!(
-        cli_inline.pack_dev,
-        Some(PathBuf::from("/home/me/work/themes/ember"))
-    );
-    assert_eq!(cli_inline.ext_dev, Some(PathBuf::from("/opt/abs-ext")));
+    assert_eq!(cli_inline.pack_dev, Some(expected_inline_pack));
+    assert_eq!(cli_inline.ext_dev, Some(PathBuf::from(abs_ext)));
     assert!(HELP.contains("--pack-dev") && HELP.contains("--ext-dev"));
 }
 

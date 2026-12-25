@@ -42,7 +42,12 @@ pub const JOB_LIMIT_PROCESS_MEMORY: u32 = 0x0100;
 pub const JOB_LIMIT_JOB_MEMORY: u32 = 0x0200;
 pub const JOB_LIMIT_DIE_ON_UNHANDLED_EXCEPTION: u32 = 0x0400;
 pub const JOB_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
-pub const JOB_UILIMIT_ALL: u32 = 0x01FF;
+/// All 8 baseline Win32 `JOB_OBJECT_UILIMIT_*` restrictions (`0x00FF`:
+/// handles, clipboard, system parameters, display settings, global atoms,
+/// desktop, exit windows). Excludes `JOB_OBJECT_UILIMIT_IME` (`0x0100`, added
+/// in Windows 11 22H2), which causes `ERROR_INVALID_PARAMETER` on Windows 10
+/// and Windows Server 2022.
+pub const JOB_UILIMIT_ALL: u32 = 0x00FF;
 
 /// Safe minimal Windows host environment variables kept when building a clean
 /// environment for `irori-ext-host`.
