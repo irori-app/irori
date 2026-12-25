@@ -52,18 +52,45 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// Resolve a path to a canonical form even when it contains non-existent
+/// segments (such as `nonexistent/../real` or a not-yet-created child under a
+/// symlinked ancestor like macOS `/var` -> `/private/var`).
+fn normalize_resolving_ancestors(path: &Path) -> PathBuf {
+    if let Ok(canon) = path.canonicalize() {
+        return canon;
+    }
+    let lex = lexical_normalize(path);
+    if let Ok(canon) = lex.canonicalize() {
+        return canon;
+    }
+    let mut suffix = Vec::new();
+    let mut cursor = lex.as_path();
+    while let Some(name) = cursor.file_name() {
+        suffix.push(name.to_os_string());
+        let Some(parent) = cursor.parent() else {
+            break;
+        };
+        if !parent.as_os_str().is_empty()
+            && let Ok(mut canon) = parent.canonicalize()
+        {
+            for part in suffix.into_iter().rev() {
+                canon.push(part);
+            }
+            return canon;
+        }
+        cursor = parent;
+    }
+    lex
+}
+
 /// Return `true` when `candidate` is equal to or nested inside `data_dir`.
 ///
-/// Canonicalizes both paths when they exist on disk to defeat symlinks and
-/// `..` traversal, falling back to lexical normalization when either path does
-/// not exist yet.
+/// Canonicalizes both paths (or their deepest existing ancestor after lexical
+/// normalization) to defeat symlinks and `..` traversal even when intermediate
+/// or leaf path segments do not exist on disk.
 pub fn is_under_data_dir(candidate: &Path, data_dir: &Path) -> bool {
-    let norm_data = data_dir
-        .canonicalize()
-        .unwrap_or_else(|_| lexical_normalize(data_dir));
-    let norm_cand = candidate
-        .canonicalize()
-        .unwrap_or_else(|_| lexical_normalize(candidate));
+    let norm_data = normalize_resolving_ancestors(data_dir);
+    let norm_cand = normalize_resolving_ancestors(candidate);
 
     if norm_cand.starts_with(&norm_data) {
         return true;
@@ -329,5 +356,32 @@ mod tests {
         let ok = validate_custom_external_rtss_path(&ext.to_string_lossy(), &data_dir)
             .expect("external path accepted");
         assert_eq!(ok.as_deref(), Some(ext.as_path()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_traversal_and_nonexistent_descendant_under_symlinked_root() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let real_root = tmp.path().join("real-root");
+        let data_dir = real_root.join("irori-data");
+        let nested = data_dir.join("tools").join("rtss");
+        create_fake_rtss(&nested);
+
+        let link_root = tmp.path().join("link-root");
+        std::os::unix::fs::symlink(&real_root, &link_root).expect("create symlink root");
+
+        let link_data = link_root.join("irori-data");
+        let traversal = link_root
+            .join("nonexistent-sibling")
+            .join("..")
+            .join("irori-data")
+            .join("tools")
+            .join("rtss");
+        assert!(is_under_data_dir(&traversal, &link_data));
+        assert!(is_under_data_dir(&traversal, &data_dir));
+
+        let future_child = link_data.join("future").join("rtss");
+        assert!(is_under_data_dir(&future_child, &data_dir));
+        assert!(is_under_data_dir(&future_child, &link_data));
     }
 }
