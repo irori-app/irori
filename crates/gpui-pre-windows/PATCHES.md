@@ -1,6 +1,6 @@
 # gpui-pre-windows, patched
 
-reviewed: 2026-12-23
+reviewed: 2026-12-25
 
 GPUI's Windows backend, copied unchanged from crates.io's `gpui-pre-windows` 0.3.9
 (a snapshot of Zed's `gpui_windows` at `93d745668805029476e6d7fbb19652116fed51de`,
@@ -155,3 +155,35 @@ Now:
 - Tiles larger than `DEFAULT_ATLAS_SIZE` (`1024x1024`) allocate a dedicated
   `oversized` texture sized tightly to `min_size.min(&MAX_ATLAS_SIZE)` and are
   skipped when packing standard-sized tiles, matching `gpui-pre-wgpu`.
+
+### Handle touchscreen `WM_POINTER*` scrolling and on-screen touch keyboard (`src/touch.rs`, `src/touch_keyboard.rs`, `src/events.rs`, `src/window.rs`)
+
+Upstream `gpui-pre-windows` did not handle `WM_POINTER*` touchscreen messages
+(letting `DefWindowProcW` promote `PT_TOUCH` into synthetic mouse events with no
+touch scrolling or inertia) and left `PlatformWindow::show_soft_keyboard`,
+`hide_soft_keyboard`, and `text_input_state_changed` as no-ops.
+
+Now:
+
+- `src/touch.rs` filters `WM_POINTERDOWN`, `WM_POINTERUPDATE`, `WM_POINTERUP`,
+  `WM_POINTERCAPTURECHANGED`, `WM_POINTERENTER`, and `WM_POINTERLEAVE` strictly
+  to `PT_TOUCH`, leaving physical mice (`PT_MOUSE`) and DirectManipulation
+  precision touchpads (`PT_TOUCHPAD`) untouched, while non-client `WM_NCPOINTER*`
+  messages continue through `DefWindowProcW` for titlebar drag/resize and
+  caption buttons.
+- Client-area `PT_TOUCH` contacts query `GetPointerTouchInfo` (falling back to
+  `GetPointerInfo` and `lparam`), convert screen coordinates to logical client
+  pixels, normalize optional contact pressure into `0.0..=1.0`, assign
+  non-reused monotonic `TouchId`s, and dispatch `PlatformInput::Touch(TouchEvent)`
+  into `gpui-pre`'s `TouchGestureRecognizer` while returning `Some(0)` to
+  suppress synthetic mouse promotion.
+- `src/touch_keyboard.rs` enables `Win32_System_WinRT` in `Cargo.toml` and
+  implements `PlatformWindow::show_soft_keyboard`, `hide_soft_keyboard`, and
+  `text_input_state_changed` via `IInputPaneInterop::GetForWindow` +
+  `InputPane::TryShow`/`TryHide`, falling back to COM `ITipInvocation::Toggle`
+  (`CLSID_UIHostNoLaunch`) only when safe against observed visibility.
+- Opening the touch keyboard is gated strictly on single-finger touch taps
+  over active editable inputs (`query_accepts_text_input()` after GPUI's
+  synchronous post-tap draw) and dismissed on `TextInputStateChange::FocusLost`
+  only when opened by touch, so physical mouse and keyboard focus never summon
+  the on-screen keyboard.

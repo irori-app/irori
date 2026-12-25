@@ -70,6 +70,8 @@ pub mod system_notify;
 mod text_scale;
 pub mod theme;
 pub mod toast;
+#[cfg(test)]
+mod touch_tests;
 pub mod tour;
 pub mod trailer;
 pub mod user_actions;
