@@ -18,6 +18,4 @@ impl Backend {
                 ..Default::default()
             }))
     }
-
-    /// The parts of app `app`'s store page a linked game uses, cached a week.
 }

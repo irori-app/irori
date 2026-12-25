@@ -9,8 +9,8 @@
 
 mod gap_fill;
 mod priority;
-mod score_queue;
 mod review_scores;
+mod score_queue;
 pub use gap_fill::FetchedApply;
 pub(crate) use gap_fill::{
     LearnedArtSnapshot, is_speculative_libretro_cover, needs_fallback_metadata,
@@ -686,8 +686,6 @@ impl Backend {
             .set_game_value(id, "iroriHltbId", hltb_id.map(serde_json::Value::String));
         self.store_facts.learn_hltb(id.key(), None, true);
     }
-
-
 }
 
 #[cfg(test)]

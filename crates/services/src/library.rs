@@ -102,6 +102,14 @@ impl LibrarySnapshot {
         self.games.iter().chain(&self.other_copies)
     }
 
+    fn games_with_copies(&self) -> std::borrow::Cow<'_, [Arc<GameInfo>]> {
+        if self.other_copies.is_empty() {
+            std::borrow::Cow::Borrowed(&self.games)
+        } else {
+            std::borrow::Cow::Owned(self.all_games().cloned().collect())
+        }
+    }
+
     /// Every copy of the entry `id` belongs to, the default one first;
     /// empty when it is the only one.
     pub fn copies_of(&self, id: &GameId) -> &[GameId] {
@@ -480,13 +488,8 @@ impl Backend {
         if should_online_refresh {
             let (b, snap) = (self.clone(), Arc::clone(&snapshot));
             self.spawn(async move {
-                let combined: Vec<Arc<GameInfo>>;
-                let list: &[Arc<GameInfo>] = if snap.other_copies.is_empty() {
-                    &snap.games
-                } else {
-                    combined = snap.all_games().cloned().collect();
-                    &combined
-                };
+                let games = snap.games_with_copies();
+                let list = games.as_ref();
                 let apps: Vec<u32> = list
                     .iter()
                     .filter_map(|g| b.steam_links.linked(g).app_id())

@@ -25,10 +25,7 @@ fn wine(kind: WineKind, uses_umu: bool) -> LaunchEnvironment {
     }
 }
 
-fn input<'a>(
-    programs: &'a [LaunchProgram],
-    environment: &'a LaunchEnvironment,
-) -> PlanInput<'a> {
+fn input<'a>(programs: &'a [LaunchProgram], environment: &'a LaunchEnvironment) -> PlanInput<'a> {
     PlanInput {
         programs,
         environment,
