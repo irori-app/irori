@@ -412,7 +412,7 @@ pub fn spawn_restricted_ext_worker(config: &ExtWorkerSandboxConfig) -> Result<Sa
         child_stderr.as_raw() as usize,
     ];
     let validated = validate_inheritable_handle_list(&raw_handle_ids)?;
-    let mut child_handles: Vec<HANDLE> = validated.into_iter().map(|h| h as HANDLE).collect();
+    let child_handles: Vec<HANDLE> = validated.into_iter().map(|h| h as HANDLE).collect();
 
     // `attr_list` stores a pointer to `child_handles`, so declare `attr_list`
     // after `child_handles` to guarantee `attr_list` drops first.
