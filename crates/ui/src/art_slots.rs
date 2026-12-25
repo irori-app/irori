@@ -3,14 +3,14 @@
 
 use std::path::Path;
 
+use crate::art_picker::ArtSlot;
+use crate::i18n::t;
 use gpui_kit::SharedString;
 use irori_core::{ArtSlotKind, GameInfo, GameOverrides, Runner};
 use irori_extras::launchbox::{PhysicalMedium, medium_for_system};
-use irori_ui::art_picker::ArtSlot;
-use irori_ui::i18n::t;
 
 /// The art slots managed by the per-game Artwork panel.
-pub(crate) const SLOTS: [ArtSlot; 5] = [
+pub const SLOTS: [ArtSlot; 5] = [
     ArtSlot::Cover,
     ArtSlot::Wide,
     ArtSlot::Background,
@@ -22,13 +22,13 @@ pub(crate) const SLOTS: [ArtSlot; 5] = [
 ///
 /// Opaque 16:9 screenshots are never usable as transparent Logos or square
 /// desktop Icons, so only Cover, Wide cover, and Background offer the picker.
-pub(crate) fn accepts_screenshot(slot: ArtSlot) -> bool {
+pub fn accepts_screenshot(slot: ArtSlot) -> bool {
     matches!(slot, ArtSlot::Cover | ArtSlot::Wide | ArtSlot::Background)
 }
 
 /// Whether `runner` comes from local entries rather than an online store
 /// catalog (so reset/cache copy avoids referring to "the store").
-pub(crate) fn is_local_runner(runner: Runner) -> bool {
+pub fn is_local_runner(runner: Runner) -> bool {
     matches!(
         runner,
         Runner::Sideload | Runner::Emulation | Runner::Launchers
@@ -36,7 +36,7 @@ pub(crate) fn is_local_runner(runner: Runner) -> bool {
 }
 
 /// Map a UI [`ArtSlot`] to its persistent [`ArtSlotKind`].
-pub(crate) const fn slot_kind(slot: ArtSlot) -> ArtSlotKind {
+pub const fn slot_kind(slot: ArtSlot) -> ArtSlotKind {
     match slot {
         ArtSlot::Cover => ArtSlotKind::Cover,
         ArtSlot::Wide => ArtSlotKind::Wide,
@@ -49,7 +49,7 @@ pub(crate) const fn slot_kind(slot: ArtSlot) -> ArtSlotKind {
 /// Clear the art overrides managed by this panel (including physical media and
 /// any cleared-slot tombstones) while keeping title, square art, game modes,
 /// and all other overrides intact.
-pub(crate) fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
+pub fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
     let mut next = overrides.clone();
     next.art_cover = None;
     next.art_wide = None;
@@ -63,7 +63,7 @@ pub(crate) fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
 
 /// Explicitly clear `slot` so auto-filled art is removed and stays empty on
 /// future automatic or bulk artwork lookups.
-pub(crate) fn clear_auto_slot(overrides: &GameOverrides, slot: ArtSlot) -> GameOverrides {
+pub fn clear_auto_slot(overrides: &GameOverrides, slot: ArtSlot) -> GameOverrides {
     let mut next = overrides.clone();
     match slot {
         ArtSlot::Cover => next.art_cover = None,
@@ -78,7 +78,7 @@ pub(crate) fn clear_auto_slot(overrides: &GameOverrides, slot: ArtSlot) -> GameO
 
 /// Count how many managed art slots currently carry a custom override (`File`,
 /// `Web`, or a physical-media override).
-pub(crate) fn custom_count(
+pub fn custom_count(
     overrides: &GameOverrides,
     store: Option<&GameInfo>,
     from_exe: bool,
@@ -97,7 +97,7 @@ pub(crate) fn custom_count(
 }
 
 /// Whether `path` has an extension that can carry cutout transparency (`.png` or `.webp`).
-pub(crate) fn is_physical_media_file(path: &Path) -> bool {
+pub fn is_physical_media_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("webp"))
@@ -105,7 +105,7 @@ pub(crate) fn is_physical_media_file(path: &Path) -> bool {
 
 /// Effective physical-media candidates shown for an emulated game after
 /// applying `overrides.art_media`.
-pub(crate) fn effective_physical_media(
+pub fn effective_physical_media(
     overrides: &GameOverrides,
     store: Option<&GameInfo>,
 ) -> Vec<String> {
@@ -118,12 +118,12 @@ pub(crate) fn effective_physical_media(
 
 /// Whether the optional physical-media override row should appear in
 /// `Game Settings -> Artwork`.
-pub(crate) fn show_physical_media_row(runner: Runner, enabled: bool) -> bool {
+pub fn show_physical_media_row(runner: Runner, enabled: bool) -> bool {
     enabled && runner == Runner::Emulation
 }
 
 /// Console-aware label for the physical-media override row.
-pub(crate) fn physical_media_label(system: Option<&str>) -> SharedString {
+pub fn physical_media_label(system: Option<&str>) -> SharedString {
     match system.and_then(medium_for_system) {
         Some(PhysicalMedium::Cartridge) => t("settings.art.media_cartridge"),
         Some(PhysicalMedium::Disc) => t("settings.art.media_disc"),
@@ -138,7 +138,7 @@ const ICON_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "ico", "exe"];
 
 /// Where a slot's art comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Source {
+pub enum Source {
     Store,
     /// Filled automatically into `StoreFacts` (not provided by the native store).
     Auto,
@@ -152,7 +152,7 @@ pub(crate) enum Source {
 }
 
 /// The override field holding `slot`.
-pub(crate) fn override_of(o: &GameOverrides, slot: ArtSlot) -> Option<&str> {
+pub fn override_of(o: &GameOverrides, slot: ArtSlot) -> Option<&str> {
     match slot {
         ArtSlot::Cover => o.art_cover.as_deref(),
         ArtSlot::Wide => o.art_wide.as_deref(),
@@ -164,7 +164,7 @@ pub(crate) fn override_of(o: &GameOverrides, slot: ArtSlot) -> Option<&str> {
 
 /// Canonical form for comparing two art references so a local path and its
 /// `file://` URL (as `SideloadStore` exposes it) compare equal.
-pub(crate) fn canonical_art(value: &str) -> String {
+pub fn canonical_art(value: &str) -> String {
     let trimmed = value.trim();
     if let Ok(parsed) = url::Url::parse(trimmed)
         && parsed.scheme() == "file"
@@ -181,7 +181,7 @@ pub(crate) fn canonical_art(value: &str) -> String {
 /// `art_square` when `cover_art` is empty so grid tiles still have a fallback.
 /// Read `art_cover` directly here so clearing Cover in "Edit app" does not
 /// bleed the background image into the Cover slot.
-pub(crate) fn store_art(game: &GameInfo, slot: ArtSlot) -> Option<&str> {
+pub fn store_art(game: &GameInfo, slot: ArtSlot) -> Option<&str> {
     match slot {
         ArtSlot::Cover if game.runner() == irori_core::Runner::Sideload => {
             game.art_cover.as_deref()
@@ -197,7 +197,7 @@ pub(crate) fn store_art(game: &GameInfo, slot: ArtSlot) -> Option<&str> {
 
 /// `overrides` with `slot` set to `value`. A value equal to the store's art
 /// (or empty) removes the override, so later store changes apply again.
-pub(crate) fn with_art(
+pub fn with_art(
     overrides: &GameOverrides,
     store: Option<&GameInfo>,
     slot: ArtSlot,
@@ -223,13 +223,13 @@ pub(crate) fn with_art(
 
 /// Where the art shown for `slot` comes from (non-exe-aware form).
 #[cfg(test)]
-pub(crate) fn source(overrides: &GameOverrides, store: Option<&GameInfo>, slot: ArtSlot) -> Source {
+pub fn source(overrides: &GameOverrides, store: Option<&GameInfo>, slot: ArtSlot) -> Source {
     source_with_exe(overrides, store, slot, false, false)
 }
 
 /// Where the art shown for `slot` comes from, accounting for `from_exe` on
 /// `ArtSlot::Icon`.
-pub(crate) fn source_with_exe(
+pub fn source_with_exe(
     overrides: &GameOverrides,
     store: Option<&GameInfo>,
     slot: ArtSlot,
@@ -242,7 +242,7 @@ pub(crate) fn source_with_exe(
 /// Where the art shown for `slot` comes from, accounting for `from_exe` on
 /// `ArtSlot::Icon`, auto-filled `StoreFacts` art, and explicit `cleared_art`
 /// tombstones.
-pub(crate) fn source_with_auto(
+pub fn source_with_auto(
     overrides: &GameOverrides,
     store: Option<&GameInfo>,
     slot: ArtSlot,
@@ -271,27 +271,27 @@ pub(crate) fn source_with_auto(
 }
 
 /// Whether a picked file is an image the art store can show.
-pub(crate) fn is_image(path: &Path) -> bool {
+pub fn is_image(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Whether a picked file is accepted by the Icon slot (images, `.ico`, or `.exe`).
-pub(crate) fn is_icon_file(path: &Path) -> bool {
+pub fn is_icon_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| ICON_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Whether `path` is a Windows executable whose embedded icon can be extracted.
-pub(crate) fn is_exe(path: &Path) -> bool {
+pub fn is_exe(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
 }
 
-pub(crate) fn slot_id(slot: ArtSlot) -> &'static str {
+pub fn slot_id(slot: ArtSlot) -> &'static str {
     match slot {
         ArtSlot::Cover => "cover",
         ArtSlot::Wide => "wide",
@@ -301,7 +301,7 @@ pub(crate) fn slot_id(slot: ArtSlot) -> &'static str {
     }
 }
 
-pub(crate) fn slot_label(slot: ArtSlot) -> SharedString {
+pub fn slot_label(slot: ArtSlot) -> SharedString {
     match slot {
         ArtSlot::Cover => t("settings.art.cover"),
         ArtSlot::Wide => t("settings.art.wide"),
@@ -311,7 +311,7 @@ pub(crate) fn slot_label(slot: ArtSlot) -> SharedString {
     }
 }
 
-pub(crate) fn slot_hint(slot: ArtSlot) -> SharedString {
+pub fn slot_hint(slot: ArtSlot) -> SharedString {
     match slot {
         ArtSlot::Cover => t("settings.art.cover_hint"),
         ArtSlot::Wide => t("settings.art.wide_hint"),
