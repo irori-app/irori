@@ -194,6 +194,7 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     click(&mut vcx, "recomp-scope-soon");
     click(&mut vcx, "recomp-origin-ps5");
     click(&mut vcx, "recomp-apply");
+    wait_for_selector(&mut vcx, "recomp-card-upcoming-port");
     assert!(vcx.debug_bounds("recomp-card-upcoming-port").is_some());
     assert!(vcx.debug_bounds("recomp-card-openra").is_none());
     click(&mut vcx, "recomp-clear-filters-bar");

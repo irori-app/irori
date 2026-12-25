@@ -530,16 +530,14 @@ fn pass2_recomps_filters_cards_detail_and_folders_modals(cx: &mut TestAppContext
     let (mut vcx, _recomps) =
         open_root_window(cx, 1280., 860., crate::recomps::RecompsSection::new);
     wait_for_selector(&mut vcx, "recomp-command-bar");
-    wait_for_selector(&mut vcx, "recomp-scope-consoles");
-    assert!(vcx.debug_bounds("recomp-scope-pc").is_some());
-
-    // Filter to PC scope -> OpenRA card renders, console picks hide.
-    click(&mut vcx, "recomp-scope-pc");
+    wait_for_selector(&mut vcx, "recomp-filters-trigger");
+    click(&mut vcx, "recomp-filters-trigger");
+    wait_for_selector(&mut vcx, "recomp-origin-pc");
+    click(&mut vcx, "recomp-origin-pc");
+    click(&mut vcx, "recomp-apply");
     wait_for_selector(&mut vcx, "recomp-card-openra");
-    assert!(vcx.debug_bounds("recomp-card-openra").is_some());
-
-    // Switch back to All scope.
-    click(&mut vcx, "recomp-scope-all");
+    assert!(vcx.debug_bounds("recomp-card-shipwright").is_none());
+    click(&mut vcx, "recomp-clear-filters-bar");
     draw(&mut vcx);
 
     // Open recomps/detail modal (open_modal_shell) with competing variants in 960x600.
