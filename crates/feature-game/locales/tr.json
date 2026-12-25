@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "{version} açılıyor…",
   "game.install.import_existing": "Zaten kurulu mu? Bul…",
   "game.install.info_failed": "Yükleme seçenekleri yüklenemedi. {error}",
+  "game.install.choose_store": "Mağaza seç",
   "game.install.install": "Yükle",
   "game.install.install_anyway": "Yine de yükle",
   "game.install.location_heading": "Kurulum klasörü",

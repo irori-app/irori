@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "Unpacking {version}…",
   "game.install.import_existing": "Already installed? Locate…",
   "game.install.info_failed": "Couldn't load install options. {error}",
+  "game.install.choose_store": "Choose a store",
   "game.install.install": "Install",
   "game.install.install_anyway": "Install anyway",
   "game.install.location_heading": "Install folder",

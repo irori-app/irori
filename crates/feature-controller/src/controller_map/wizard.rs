@@ -97,14 +97,12 @@ pub(crate) fn open_calibration_wizard_for_profile(
     cx: &mut App,
 ) -> Entity<CalibrationWizard> {
     let view = cx.new(|cx| CalibrationWizard::new(target, profile_id, window, cx));
-    let rem = window.rem_size();
-    let width =
-        (rem * 48.0).min((irori_ui::style::visible_size(window).width - rem * 4.0).max(rem * 32.0));
+
     let (on_close, dlg_view) = (view.downgrade(), view.clone());
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let on_close = on_close.clone();
         dialog
-            .w(width)
+            .w(irori_ui::components::clamped_modal_width(48., window))
             .overlay(true)
             .overlay_closable(false)
             .keyboard(true)
@@ -560,7 +558,12 @@ impl CalibrationWizard {
             cx.listener(|this, _, w, cx| this.cancel(w, cx)),
         );
         let footer = wizard_footer(
-            h_flex().gap_2().child(back).child(skip).into_any_element(),
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .child(back)
+                .child(skip)
+                .into_any_element(),
             cancel.into_any_element(),
             c.border,
         );

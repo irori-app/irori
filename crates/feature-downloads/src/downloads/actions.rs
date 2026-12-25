@@ -8,10 +8,10 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
+
 use gpui_kit::{
-    AnyElement, Context, ExternalPaths, IntoElement as _, ParentElement as _, Styled as _, Window,
-    div, rems,
+    Context, ExternalPaths, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_core::GameId;
 use irori_services::{DownloadKind, LaunchParams};
@@ -310,28 +310,37 @@ impl DownloadsView {
         }
     }
 
-    pub(super) fn confirm_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn confirm_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(current) = self.queue.current.as_ref() else {
             return;
         };
         let id = current.item.id.clone();
         let title = current.item.title.clone();
         let game = current.game.clone();
-        let is_install = matches!(current.item.kind, DownloadKind::Install(_));
         let images = self.images.clone();
-        let (heading, description, keep_label) = if is_install {
-            (
-                t_args("manage.downloads.stop_install.title", &[("title", &title)]),
-                t("manage.downloads.stop_install.description"),
-                t("manage.downloads.stop_install.keep_files"),
-            )
-        } else {
-            (
-                t_args("manage.downloads.stop_update.title", &[("title", &title)]),
-                t("manage.downloads.stop_update.description"),
-                t("manage.downloads.stop_update.stop"),
-            )
-        };
+        let view = cx.entity().downgrade();
+        let stamp = current.item.added_at;
+        let amount = models(cx)
+            .statuses
+            .read(cx)
+            .get(&id)
+            .and_then(|s| s.progress)
+            .or(current.item.progress)
+            .and_then(|p| p.bytes_done)
+            .filter(|n| *n > 0)
+            .map(|n| {
+                format!(
+                    "{} · {}",
+                    if id.runner == irori_core::Runner::Gog {
+                        t("manage.downloads.stat.disk")
+                    } else {
+                        t("game.extras.done")
+                    },
+                    irori_core::util::format_bytes(n)
+                )
+            });
+        let heading = t("manage.downloads.removal.title");
+        let description = t("manage.downloads.removal.body");
         let body_id = id.clone();
         let footer_id = id;
         open_modal_shell(
@@ -362,6 +371,7 @@ impl DownloadsView {
                                     )
                                     .child(StoreBadge::new(body_id.runner).medium()),
                             )
+                            .children(amount.clone().map(|value| div().text_sm().child(value)))
                             .child(
                                 div()
                                     .text_sm()
@@ -372,45 +382,41 @@ impl DownloadsView {
                     .into_any_element()
             }),
             Some(Rc::new(move |_, _| {
-                let keep_id = footer_id.clone();
-                let delete_id = footer_id.clone();
-                let left = Button::new("keep-downloading")
-                    .ghost()
-                    .label(t("manage.downloads.keep_downloading"))
-                    .on_click(|_, window, cx| window.close_dialog(cx))
-                    .into_any_element();
-                let mut right: Vec<AnyElement> = vec![
-                    Button::new("stop-keep")
-                        .when(is_install, |b| b.outline())
-                        .when(!is_install, |b| b.danger())
-                        .label(keep_label.clone())
-                        .on_click(move |_, window, cx| {
-                            let id = keep_id.clone();
-                            backend_op(cx, move |b| b.cancel_download(&id, true));
-                            window.close_dialog(cx);
-                        })
-                        .into_any_element(),
-                ];
-                if is_install {
-                    right.push(
-                        Button::new("stop-delete")
-                            .danger()
-                            .label(t("manage.downloads.stop_install.delete_files"))
-                            .on_click(move |_, window, cx| {
-                                let id = delete_id.clone();
-                                backend_op(cx, move |b| b.cancel_download(&id, false));
-                                window.close_dialog(cx);
-                            })
-                            .into_any_element(),
-                    );
-                }
+                let target = footer_id.clone();
+                let view = view.clone();
                 h_flex()
                     .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(left)
-                    .child(h_flex().gap_2().items_center().children(right))
+                    .justify_end()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        Button::new("keep-downloading")
+                            .debug_selector(|| "download-delete-back".to_string())
+                            .ghost()
+                            .label(t("ui.collections.back"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("stop-delete")
+                            .debug_selector(|| "download-delete-confirm".to_string())
+                            .danger()
+                            .icon(gpui_kit::assets::IconName::Trash)
+                            .label(t("manage.downloads.removal.delete"))
+                            .on_click(move |_, window, cx| {
+                                let valid = view.upgrade().is_some_and(|v| {
+                                    v.read(cx).queue.current.as_ref().is_some_and(|c| {
+                                        c.item.id == target
+                                            && c.item.added_at == stamp
+                                            && matches!(c.item.kind, DownloadKind::Install(_))
+                                    })
+                                });
+                                if valid {
+                                    let id = target.clone();
+                                    backend_op(cx, move |b| b.cancel_download(&id, false));
+                                }
+                                window.close_dialog(cx);
+                            }),
+                    )
                     .into_any_element()
             })),
             window,

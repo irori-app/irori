@@ -201,6 +201,7 @@
   "shell.app_update.updated": "Irori가 {version}(으)로 업데이트되었습니다",
   "shell.app_update.release_notes": "릴리스 노트",
   "shell.app_update.updated_star_prompt": "Irori가 마음에 드신다면 GitHub에서 스타를 눌러주세요",
+  "shell.app_update.skip_version": "이 버전 건너뛰기",
   "shell.app_update.star_github": "GitHub에서 스타 누르기",
   "shell.app_update.ready_title": "Irori {version} 설치 준비 완료",
   "shell.app_update.ready_message": "업데이트 설치를 마치려면 Irori를 다시 시작하세요.",

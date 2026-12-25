@@ -1,5 +1,6 @@
 //! Offline GPUI tests for `irori-downloads`.
 
+use gpui_kit::component::WindowExt as _;
 use std::sync::{Arc, Once, RwLock};
 
 use anyhow::Result;
@@ -146,6 +147,7 @@ fn downloads_page_centers_empty_state_and_lists_game_updates(cx: &mut TestAppCon
         app_update.update(cx, |u, _| {
             u.status.kind = irori_services::InstallKind::Manual;
             u.status.available = Some(irori_services::Release {
+                summary: None,
                 version: "9.9.9".into(),
                 url: "https://github.com/irori-app/irori/releases/tag/v9.9.9".into(),
             });
@@ -217,6 +219,32 @@ fn downloads_show_items_of_every_store_in_queue_order(cx: &mut TestAppContext) {
         .debug_bounds("queue-sideload:c")
         .expect("sideload row rendered");
     assert!(zoom.top() < other.top());
+    // Dismissing a destructive prompt must leave the same transfer in place.
+    vcx.simulate_resize(size(px(1280.), px(800.)));
+    vcx.update(|window, cx| view.update(cx, |v, cx| v.confirm_cancel(window, cx)));
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(vcx.debug_bounds("download-delete-confirm").is_some());
+    click(&mut vcx, "download-delete-back");
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(
+        vcx.update(|_, cx| view
+            .read(cx)
+            .queue_for_tests()
+            .current
+            .as_ref()
+            .map(|c| c.item.id.clone())),
+        current
+    );
     // The running item is the hero, not a queue row.
     assert!(vcx.debug_bounds("queue-gog:a").is_none());
 }
@@ -467,6 +495,7 @@ fn downloads_bento_telemetry_is_side_by_side_wide_and_stacks_narrow(cx: &mut Tes
     wide.run_until_parked();
     wide.update(|window, cx| {
         wide_view.update(cx, |v, cx| {
+            v.expand_telemetry_for_tests();
             v.set_disks_for_tests(sample_disks());
             v.record_web_speed_for_tests(60 << 20, 10 << 20);
             v.record_web_speed_for_tests(83 << 20, 45 << 20);
@@ -514,6 +543,7 @@ fn downloads_bento_telemetry_is_side_by_side_wide_and_stacks_narrow(cx: &mut Tes
     narrow.run_until_parked();
     narrow.update(|window, cx| {
         narrow_view.update(cx, |v, cx| {
+            v.expand_telemetry_for_tests();
             v.set_disks_for_tests(sample_disks());
             v.record_web_speed_for_tests(83 << 20, 45 << 20);
             cx.notify();
@@ -534,7 +564,7 @@ fn downloads_bento_telemetry_is_side_by_side_wide_and_stacks_narrow(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn downloads_installing_row_exposes_visible_cancel_and_add_to_library_fallback(
+fn downloads_installing_row_exposes_actions_menu_and_add_to_library_fallback(
     cx: &mut TestAppContext,
 ) {
     setup(cx);
@@ -548,13 +578,15 @@ fn downloads_installing_row_exposes_visible_cancel_and_add_to_library_fallback(
                     state: irori_services::WebDownloadState::Installing,
                     ..Default::default()
                 }],
-                finished: vec![irori_services::WebDownload {
-                    id: "done1".into(),
-                    title: "Custom Folder Game".into(),
-                    state: irori_services::WebDownloadState::Done,
-                    post_action: irori_services::PostAction::AddToLibrary,
-                    ..Default::default()
-                }],
+                finished: (1..=4)
+                    .map(|ix| irori_services::WebDownload {
+                        id: format!("done{ix}").into(),
+                        title: "Custom Folder Game".into(),
+                        state: irori_services::WebDownloadState::Done,
+                        post_action: irori_services::PostAction::AddToLibrary,
+                        ..Default::default()
+                    })
+                    .collect(),
                 paused: false,
                 total_speed: 0,
             };
@@ -584,13 +616,17 @@ fn downloads_installing_row_exposes_visible_cancel_and_add_to_library_fallback(
     });
 
     assert!(
-        vcx.debug_bounds("web-cancel-install-inst1").is_some(),
-        "visible Cancel button must be rendered directly on active Installing row"
+        vcx.debug_bounds("web-active-menu-inst1").is_some(),
+        "Installing row must expose cancellation in its menu"
     );
     assert!(
         vcx.debug_bounds("web-add-library-done1").is_some(),
         "completed download with AddToLibrary fallback must expose Add to library button"
     );
+    assert!(vcx.debug_bounds("web-history-done3").is_some());
+    assert!(vcx.debug_bounds("web-history-done4").is_none());
+    click(&mut vcx, "history-more");
+    assert!(vcx.debug_bounds("web-history-done4").is_some());
 }
 
 /// A store with fixed accounts and no games.
@@ -622,6 +658,7 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     vcx.run_until_parked();
 
     let release = Release {
+        summary: None,
         version: "9.9.9".into(),
         url: "https://github.com/irori-app/irori/releases/tag/v9.9.9".into(),
     };
@@ -642,6 +679,7 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     draw_status(
         &mut vcx,
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::Tarball),
@@ -668,6 +706,7 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     draw_status(
         &mut vcx,
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::AppImage),
@@ -694,6 +733,7 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     draw_status(
         &mut vcx,
         AppUpdateStatus {
+            current_summary:None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::Tarball),
@@ -733,6 +773,7 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     draw_status(
         &mut vcx,
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::Tarball),
@@ -755,6 +796,7 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     draw_status(
         &mut vcx,
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
             self_update_channel: None,
@@ -777,6 +819,7 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     draw_status(
         &mut vcx,
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::Tarball),

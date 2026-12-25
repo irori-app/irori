@@ -25,7 +25,7 @@ use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
 
 use super::{DownloadsView, Step, game_row_body, list_card, list_row, queue, space};
-use crate::common::{backend_op, cap_btn, cap_icon_btn, card};
+use crate::common::{cap_btn, cap_icon_btn, card};
 use crate::format;
 
 impl DownloadsView {
@@ -52,6 +52,9 @@ impl DownloadsView {
             );
         };
         let id = current.item.id.clone();
+        if self.featured_link.is_some() {
+            return self.compact_store(cx);
+        }
         let status = models(cx).statuses.read(cx).get(&id).cloned();
         let progress = status.as_ref().and_then(|s| s.progress);
         let backdrop_url = (!irori_ui::theme::reduce_transparency(cx))
@@ -73,34 +76,35 @@ impl DownloadsView {
         let radius_lg = rems(0.95);
         let border = irori_ui::surface::hairline_color(cx);
         let group_box = theme.group_box;
-        let top_sheen = if is_dark {
-            gpui_kit::white().opacity(0.09)
-        } else {
-            gpui_kit::white().opacity(0.45)
-        };
-        let cover_edge = if is_dark {
-            gpui_kit::white().opacity(0.12)
-        } else {
-            gpui_kit::black().opacity(0.08)
-        };
+        let (top_sheen, cover_edge) = hero_edges(is_dark);
         let mono = theme.mono_font_family.clone();
-        let install_folder = match &current.item.kind {
-            DownloadKind::Install(req) if !req.path.as_os_str().is_empty() => {
-                Some(req.path.display().to_string())
-            }
-            _ => None,
-        };
+        let install_folder = super::store_menus::store_folder(&current.item.kind);
+        let paused_progress = progress.or(current.item.progress);
+        let total = paused_progress
+            .and_then(|p| p.bytes_total)
+            .filter(|n| *n > 0);
+        let estimate = format::size(current.item.download_size);
         let meta = [
             Some(queue::kind_label(&current.item.kind).to_string()),
-            format::size(current.item.download_size),
-            install_folder,
+            estimate.clone().filter(|_| total.is_none()),
         ]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-
-        let paused_progress = progress.or(current.item.progress);
+        let gog_sizes = (id.runner == irori_core::Runner::Gog)
+            .then_some(total)
+            .flatten()
+            .zip(estimate);
+        let rates = !current.paused
+            && (self.estimates.current.is_some()
+                || progress.is_some_and(|p| {
+                    p.download_speed.is_some()
+                        || p.disk_speed.is_some()
+                        || p.bottleneck.is_some()
+                        || p.eta_secs.is_some_and(|v| v > 0)
+                }));
+        let details = rates || gog_sizes.is_some();
         let progress_block: AnyElement = if current.paused {
             let left_status = h_flex()
                 .flex_1()
@@ -255,7 +259,7 @@ impl DownloadsView {
                     v_flex().relative().p_5().gap_4().child(
                         h_flex()
                             .items_start()
-                            .gap_6()
+                            .gap_4()
                             .child(
                                 div()
                                     .id("hero-cover-open")
@@ -269,7 +273,7 @@ impl DownloadsView {
                                     .on_click(move |_, _, cx| {
                                         navigate(Route::Game(cover_id.clone()), cx)
                                     })
-                                    .child(GameCover::new(current.game.clone()).width(rems(8.5))),
+                                    .child(GameCover::new(current.game.clone()).width(rems(6.))),
                             )
                             .child(
                                 v_flex()
@@ -329,90 +333,71 @@ impl DownloadsView {
                                                 h_flex()
                                                     .flex_shrink_0()
                                                     .gap_1p5()
-                                                    .when(!paused, |row| {
-                                                        row.child(CapsuleBtn {
-                                                            variant: CapsuleBtnVariant::Outline,
-                                                            ..cap_icon_btn(
-                                                                "hero-toggle-pause",
-                                                                Size::Small,
-                                                                IconName::Pause,
-                                                                t("manage.downloads.pause"),
-                                                                cx.listener(|this, _, _, cx| {
-                                                                    this.toggle_pause(cx)
-                                                                }),
-                                                            )
-                                                        })
-                                                        .child(CapsuleBtn {
-                                                            variant: CapsuleBtnVariant::Outline,
-                                                            ..cap_icon_btn(
-                                                                "cancel-current",
-                                                                Size::Small,
-                                                                IconName::X,
-                                                                t("manage.downloads.cancel"),
-                                                                cx.listener(
-                                                                    |this, _, window, cx| {
-                                                                        this.confirm_cancel(
-                                                                            window, cx,
-                                                                        )
-                                                                    },
-                                                                ),
-                                                            )
-                                                        })
-                                                    })
-                                                    .child(cap_icon_btn(
-                                                        "open-current",
-                                                        Size::Small,
-                                                        IconName::ExternalLink,
-                                                        t("manage.downloads.game_page"),
-                                                        move |_, _, cx| {
-                                                            navigate(
-                                                                Route::Game(game_id.clone()),
-                                                                cx,
-                                                            )
-                                                        },
-                                                    )),
-                                            ),
-                                    )
-                                    .child(progress_block)
-                                    .when(!current.paused, |this| {
-                                        this.child(self.render_rates(
-                                            progress,
-                                            ink,
-                                            has_backdrop,
-                                            window,
-                                            cx,
-                                        ))
-                                    })
-                                    .when(current.paused, |this| {
-                                        this.child(
-                                            h_flex()
-                                                .pt_1()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(CapsuleBtn {
-                                                    size: Size::Medium,
-                                                    ..cap_btn(
+                                                    .child(cap_btn(
                                                         "hero-toggle-pause",
                                                         CapsuleBtnVariant::Primary,
-                                                        Some(IconName::Play),
-                                                        t("manage.downloads.resume"),
+                                                        Some(if paused {
+                                                            IconName::Play
+                                                        } else {
+                                                            IconName::Pause
+                                                        }),
+                                                        if paused {
+                                                            t("manage.downloads.web.resume_one")
+                                                        } else {
+                                                            t("manage.downloads.web.pause_one")
+                                                        },
                                                         cx.listener(|this, _, _, cx| {
                                                             this.toggle_pause(cx)
                                                         }),
-                                                    )
-                                                })
-                                                .child(CapsuleBtn {
-                                                    size: Size::Medium,
-                                                    ..cap_btn(
-                                                        "cancel-current",
-                                                        CapsuleBtnVariant::Outline,
-                                                        Some(IconName::X),
-                                                        t("manage.downloads.cancel"),
-                                                        cx.listener(|this, _, window, cx| {
-                                                            this.confirm_cancel(window, cx)
-                                                        }),
-                                                    )
-                                                }),
+                                                    ))
+                                                    .child(self.store_menu(game_id, cx)),
+                                            ),
+                                    )
+                                    .child(progress_block)
+                                    .when(details, |this| {
+                                        this.child(h_flex().justify_end().child(cap_btn(
+                                            "download-details",
+                                            CapsuleBtnVariant::Outline,
+                                            Some(if self.detail_open {
+                                                IconName::ChevronUp
+                                            } else {
+                                                IconName::ChevronDown
+                                            }),
+                                            t("manage.downloads.details"),
+                                            cx.listener(|this, _, _, cx| {
+                                                this.detail_open = !this.detail_open;
+                                                cx.notify();
+                                            }),
+                                        )))
+                                    })
+                                    .when(!details || self.detail_open, |this| {
+                                        this.when_some(gog_sizes, |d, (disk, network)| {
+                                            d.child(div().text_sm().text_color(ink.muted).child(
+                                                format!(
+                                                    "{} ≈ {}   ·   {} {}",
+                                                    t("manage.wine.pane.download"),
+                                                    network,
+                                                    t("manage.downloads.stat.disk"),
+                                                    format_bytes(disk)
+                                                ),
+                                            ))
+                                        })
+                                        .when(rates, |d| {
+                                            d.child(self.render_rates(
+                                                progress,
+                                                ink,
+                                                has_backdrop,
+                                                window,
+                                                cx,
+                                            ))
+                                        })
+                                        .when_some(
+                                            install_folder,
+                                            |d, path| {
+                                                d.child(super::store_menus::folder_controls(
+                                                    path, details,
+                                                ))
+                                            },
                                         )
                                     }),
                             ),
@@ -421,7 +406,57 @@ impl DownloadsView {
                 .into_any_element(),
         )
     }
-
+    fn compact_store(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let current = self.queue.current.as_ref()?;
+        let id = current.item.id.clone();
+        Some(
+            list_card(cx)
+                .child(
+                    h_flex()
+                        .p_3()
+                        .gap_3()
+                        .child(StoreBadge::new(id.runner).large())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(current.item.title.clone()),
+                        )
+                        .when_some(current.item.progress.and_then(|p| p.percent), |d, v| {
+                            d.child(format!("{v:.0}%"))
+                        })
+                        .child(cap_icon_btn(
+                            "store-focus",
+                            Size::Small,
+                            IconName::ArrowUp,
+                            t("manage.downloads.feature"),
+                            cx.listener(|this, _, _, cx| {
+                                this.featured_link = None;
+                                this.detail_open = false;
+                                cx.notify();
+                            }),
+                        ))
+                        .child(cap_icon_btn(
+                            "store-pause",
+                            Size::Small,
+                            if current.paused {
+                                IconName::Play
+                            } else {
+                                IconName::Pause
+                            },
+                            if current.paused {
+                                t("manage.downloads.web.resume_one")
+                            } else {
+                                t("manage.downloads.web.pause_one")
+                            },
+                            cx.listener(|this, _, _, cx| this.toggle_pause(cx)),
+                        ))
+                        .child(self.store_menu(id, cx)),
+                )
+                .into_any_element(),
+        )
+    }
     /// Current disk rate, time left, estimated finish, and bottleneck for the
     /// active store download (transfer speed chart lives in the Bento strip below).
     fn render_rates(
@@ -460,25 +495,33 @@ impl DownloadsView {
             .flex_wrap()
             .gap_6()
             .items_end()
-            .child(stat(
-                t("manage.downloads.stat.disk"),
-                format::rate(progress.disk_speed),
-            ))
-            .child(stat(
-                t("manage.downloads.stat.time_left"),
-                format::eta(progress.eta_secs),
-            ))
-            .child(stat(
-                t("manage.downloads.stat.finishes"),
-                self.estimates
-                    .current
-                    .map(|secs| format::finish_from_now(secs).to_string())
-                    .unwrap_or_else(|| "—".to_string()),
-            ))
-            .child(stat(
-                t("manage.downloads.stat.limit"),
-                format::bottleneck(progress.bottleneck).to_string(),
-            ))
+            .when_some(progress.download_speed, |r, v| {
+                r.child(stat(
+                    t("manage.downloads.web.transfer_rate"),
+                    format::rate(Some(v)),
+                ))
+            })
+            .when_some(progress.eta_secs.filter(|v| *v > 0), |r, v| {
+                r.child(stat(
+                    t("manage.downloads.stat.time_left"),
+                    format::eta(Some(v)),
+                ))
+            })
+            .when_some(progress.disk_speed, |r, v| {
+                r.child(stat(t("manage.downloads.stat.disk"), format::rate(Some(v))))
+            })
+            .when_some(self.estimates.current, |r, v| {
+                r.child(stat(
+                    t("manage.downloads.stat.finishes"),
+                    format::finish_from_now(v).to_string(),
+                ))
+            })
+            .when_some(progress.bottleneck, |r, v| {
+                r.child(stat(
+                    t("manage.downloads.stat.limit"),
+                    format::bottleneck(Some(v)).to_string(),
+                ))
+            })
     }
 
     pub(super) fn render_queue(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -565,16 +608,6 @@ impl DownloadsView {
                     h_flex()
                         .gap_1()
                         .flex_shrink_0()
-                        .child(cap_icon_btn(
-                            "download-now",
-                            Size::Small,
-                            IconName::Play,
-                            t("manage.downloads.queue.download_now"),
-                            move |_, _, cx| {
-                                let id = prioritize_id.clone();
-                                backend_op(cx, move |b| b.prioritize_download(&id));
-                            },
-                        ))
                         .child(CapsuleBtn {
                             disabled: row.is_first,
                             ..cap_icon_btn(
@@ -599,15 +632,7 @@ impl DownloadsView {
                                 }),
                             )
                         })
-                        .child(cap_icon_btn(
-                            "remove",
-                            Size::Small,
-                            IconName::X,
-                            t("manage.downloads.queue.remove"),
-                            cx.listener(move |this, _, window, cx| {
-                                this.remove_item(&remove_id, window, cx)
-                            }),
-                        )),
+                        .child(self.waiting_menu(prioritize_id, remove_id, cx)),
                 )
         });
         v_flex()
@@ -724,4 +749,18 @@ impl Render for DraggedDownload {
             .text_sm()
             .child(self.title.clone())
     }
+}
+
+fn hero_edges(is_dark: bool) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    let top_sheen = if is_dark {
+        gpui_kit::white().opacity(0.09)
+    } else {
+        gpui_kit::white().opacity(0.45)
+    };
+    let cover_edge = if is_dark {
+        gpui_kit::white().opacity(0.12)
+    } else {
+        gpui_kit::black().opacity(0.08)
+    };
+    (top_sheen, cover_edge)
 }

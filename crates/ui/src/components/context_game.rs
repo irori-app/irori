@@ -52,8 +52,8 @@ pub fn game_identity(
         .debug_selector(|| "context-banner".into())
         .image_cache(images.clone())
         .bg(c.secondary)
-        .px_2p5()
-        .py_2()
+        .px_3()
+        .py_2p5()
         .items_center()
         .gap_2p5()
         .when_some(art, |r, img| {
@@ -65,14 +65,14 @@ pub fn game_identity(
                     .child(div().absolute().inset_0().bg(gpui_kit::linear_gradient(
                         90.,
                         gpui_kit::linear_color_stop(c.bg.opacity(0.82), 0.),
-                        gpui_kit::linear_color_stop(c.bg.opacity(0.42), 1.),
+                        gpui_kit::linear_color_stop(c.bg.opacity(0.64), 1.),
                     ))),
             )
         })
         .child(
             div()
                 .flex_none()
-                .rounded(rems(0.4))
+                .rounded(rems(0.5))
                 .overflow_hidden()
                 .child(GameCover::new(game.clone()).width(rems(2.6)).radius(px(6.))),
         )

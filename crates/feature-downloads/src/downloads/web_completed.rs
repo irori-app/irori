@@ -234,6 +234,7 @@ impl DownloadsView {
         let menu_add_path = reveal_path;
         let menu_remove_id = id.clone();
         let menu_trash_id = id.clone();
+        let target = deletion_target(item);
         let offer_add_to_library = item.state == WebDownloadState::Done;
 
         list_row(ElementId::Name(format!("web-history-{key}").into()), ix, &c)
@@ -310,6 +311,7 @@ impl DownloadsView {
                             }
                             let remove_id = menu_remove_id.clone();
                             let trash_id = menu_trash_id.clone();
+                            let target = target.clone();
                             menu.separator()
                                 .item(
                                     PopupMenuItem::new(t("manage.downloads.web.remove_list"))
@@ -318,13 +320,7 @@ impl DownloadsView {
                                             remove_web(remove_id.clone(), false, window, cx)
                                         }),
                                 )
-                                .item(
-                                    PopupMenuItem::new(t("manage.downloads.web.move_to_trash"))
-                                        .icon(IconName::Trash)
-                                        .on_click(move |_, window, cx| {
-                                            remove_web(trash_id.clone(), true, window, cx)
-                                        }),
-                                )
+                                .item(trash_action(trash_id, target))
                         }),
                     ),
             )
@@ -395,4 +391,32 @@ fn remove_web(id: WebDownloadId, delete_files: bool, window: &mut Window, cx: &m
             }
         })
         .detach();
+}
+
+fn deletion_target(item: &WebDownload) -> String {
+    format!(
+        "{} · {}",
+        item.title,
+        item.output_path
+            .as_ref()
+            .unwrap_or(&item.destination)
+            .display()
+    )
+}
+fn trash_action(id: WebDownloadId, target: String) -> PopupMenuItem {
+    irori_ui::style::danger_menu_item(
+        t("manage.downloads.web.move_to_trash"),
+        IconName::Trash,
+        false,
+    )
+    .on_click(move |_, window, cx| {
+        let id = id.clone();
+        super::confirm_file_removal(
+            "manage.downloads.web.move_to_trash",
+            target.clone(),
+            move |window, cx| remove_web(id.clone(), true, window, cx),
+            window,
+            cx,
+        )
+    })
 }

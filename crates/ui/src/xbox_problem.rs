@@ -33,9 +33,9 @@ pub(crate) fn resolve(
         .game(id)
         .map(|g| g.title.clone())
         .unwrap_or_else(|| id.app_name.to_string());
-    let width = window.rem_size() * 32.;
+
     let id = id.clone();
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let (heading, body, hint) = match problem {
             XboxProblem::RuntimeMissing => (
@@ -93,7 +93,7 @@ pub(crate) fn resolve(
         }
         dialog
             .title(heading)
-            .w(width)
+            .w(crate::components::clamped_modal_width(32., window))
             .child(
                 v_flex()
                     .gap_3()

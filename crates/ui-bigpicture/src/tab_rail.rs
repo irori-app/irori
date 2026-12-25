@@ -208,8 +208,9 @@ pub fn bp_sheet_box(
         .role(role)
         .aria_label(aria_label)
         .w(rems(width_rems))
-        .max_w(rems(max_w_rems))
+        .max_w(rems(max_w_rems.max(0.)))
         .rounded(c.radius_lg)
+        .overflow_hidden()
         .shadow_lg()
         .on_click(|_, _, cx| cx.stop_propagation())
 }

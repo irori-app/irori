@@ -99,7 +99,6 @@
   "crates/feature-stats/src/stats/lightbox_view.rs::render_lightbox": 223,
   "crates/feature-wine/src/wine/catalog.rs::render_source": 216,
   "crates/feature-wine/src/wine/installed_pane.rs::render_installed_pane": 213,
-  "crates/irori/src/app_update.rs::show": 207,
   "crates/irori/src/lutris.rs::apply_game": 206,
   "crates/irori/src/main.rs::main": 229,
   "crates/irori/src/palette/commands.rs::items": 212,

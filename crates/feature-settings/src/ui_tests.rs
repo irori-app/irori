@@ -1142,11 +1142,13 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
 
     let (handle, panel) = open(cx, |_, cx| crate::app_update::AppUpdatePanel::new(cx));
     let release = Release {
+        summary: None,
         version: "9.9.9".into(),
         url: "https://github.com/irori-app/irori/releases/tag/v9.9.9".into(),
     };
     let cases = [
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::AppImage),
@@ -1160,6 +1162,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             can_run_in_terminal: false,
         },
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::AppImage),
@@ -1175,6 +1178,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             can_run_in_terminal: false,
         },
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
             self_update_channel: None,
@@ -1188,6 +1192,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             can_run_in_terminal: true,
         },
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Flatpak,
             self_update_channel: None,
@@ -1201,6 +1206,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             can_run_in_terminal: false,
         },
         AppUpdateStatus {
+            current_summary: None,
             current: "1.2.0".into(),
             kind: InstallKind::Manual,
             self_update_channel: Some(SelfUpdateChannel::Tarball),

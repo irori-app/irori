@@ -102,6 +102,90 @@ impl DownloadsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let web = &models(cx).downloads.read(cx).web;
+        if !self.queue.has_active() && web.active.is_empty() {
+            return None;
+        }
+        let store = self
+            .queue
+            .current
+            .as_ref()
+            .filter(|c| !c.paused)
+            .and_then(|c| models(cx).statuses.read(cx).get(&c.item.id))
+            .and_then(|s| s.progress)
+            .and_then(|p| p.download_speed)
+            .unwrap_or_default();
+        let rate = store.saturating_add(if web.paused { 0 } else { web.total_speed });
+        let samples = recent_bar_samples(&self.speeds);
+        let peak = samples.iter().copied().max().unwrap_or(0);
+        let expanded = self.telemetry_open;
+        let color = cx.theme().primary;
+        let strip = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .w_full()
+            .when(rate > 0, |d| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .child(format::rate(Some(rate))),
+                )
+            })
+            .when(peak > 0, |d| {
+                d.child(
+                    h_flex()
+                        .items_end()
+                        .gap_0p5()
+                        .children(samples.iter().map(|v| {
+                            div()
+                                .rounded_full()
+                                .w(rems(0.16))
+                                .h(rems(0.12 + *v as f32 / peak as f32))
+                                .bg(color)
+                        })),
+                )
+            })
+            .child(div().flex_1())
+            .when_some(
+                self.disks
+                    .iter()
+                    .find(|d| d.is_short())
+                    .or_else(|| self.disks.first()),
+                |d, disk| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .when(disk.is_short(), |v| v.text_color(cx.theme().warning))
+                            .child(space::line(disk)),
+                    )
+                },
+            )
+            .child(crate::common::cap_btn(
+                "telemetry-open",
+                irori_ui::components::CapsuleBtnVariant::Outline,
+                Some(if expanded {
+                    gpui_kit::assets::IconName::ChevronUp
+                } else {
+                    gpui_kit::assets::IconName::ChevronDown
+                }),
+                t("manage.downloads.web.transfer_rate"),
+                cx.listener(|this, _, _, cx| {
+                    this.telemetry_open = !this.telemetry_open;
+                    cx.notify();
+                }),
+            ));
+        Some(
+            v_flex()
+                .gap_2()
+                .child(strip)
+                .when(expanded, |d| d.children(self.telemetry_panels(window, cx)))
+                .into_any_element(),
+        )
+    }
+
+    fn telemetry_panels(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let speed_card = self.render_speed_bento_card(cx);
         let has_web_active = !models(cx).downloads.read(cx).web.active.is_empty();
         let storage_card = if self.queue.has_active() || has_web_active {

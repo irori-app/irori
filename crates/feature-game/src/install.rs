@@ -11,6 +11,7 @@ mod options;
 mod proton;
 mod requirements;
 mod sections;
+mod source;
 mod submit;
 #[cfg(test)]
 mod tests;
@@ -114,16 +115,24 @@ pub struct InstallSheet {
 /// Open the install modal of a game. Defaults to the native Linux build when
 /// the store offers one.
 pub fn open_install_sheet(id: GameId, window: &mut Window, cx: &mut App) {
-    open_sheet(id, InstallMode::Install, window, cx);
+    if !source::choose_before_handoff(&id, window, cx) {
+        open_sheet_at(id, InstallMode::Install, None, window, cx);
+    }
 }
 
 /// Open the modal that changes language, branch, build and DLCs of an
 /// installed game.
 pub fn open_modify_sheet(id: GameId, window: &mut Window, cx: &mut App) {
-    open_sheet(id, InstallMode::Modify, window, cx);
+    open_sheet_at(id, InstallMode::Modify, None, window, cx);
 }
 
-fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) {
+fn open_sheet_at(
+    id: GameId,
+    mode: InstallMode,
+    path: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if id.runner.is_read_only() {
         return;
     }
@@ -148,7 +157,12 @@ fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) 
     let sheet = cx.new(|cx| {
         cx.on_release(|this: &mut InstallSheet, _| this.cancel_offline_installer())
             .detach();
-        InstallSheet::new(game, mode, window, cx)
+        let mut sheet = InstallSheet::new(game, mode, window, cx);
+        if let Some(path) = path {
+            sheet.path.update(cx, |s, cx| s.set_value(path, window, cx));
+            sheet.refresh_disk(window, cx);
+        }
+        sheet
     });
     let header = cx.new(|cx| InstallHeader::new(sheet.clone(), cx));
     let footer = cx.new(|cx| InstallFooter::new(sheet.clone(), cx));

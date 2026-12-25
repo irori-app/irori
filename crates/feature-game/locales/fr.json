@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "Décompression de {version}…",
   "game.install.import_existing": "Déjà installé ? Localiser…",
   "game.install.info_failed": "Impossible de charger les options d’installation. {error}",
+  "game.install.choose_store": "Choisir une boutique",
   "game.install.install": "Installer",
   "game.install.install_anyway": "Installer quand même",
   "game.install.location_heading": "Dossier d’installation",

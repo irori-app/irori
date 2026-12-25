@@ -61,9 +61,9 @@ pub(crate) fn resolve(
         .and_then(|b| b.game(id))
         .map(|g| g.title.clone())
         .unwrap_or_else(|| id.app_name.to_string());
-    let width = window.rem_size() * 32.;
+
     let (id, params) = (id.clone(), params.clone());
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let (heading, body, detail) = match &problem {
             SandboxProblem::Missing => (
@@ -229,7 +229,7 @@ pub(crate) fn resolve(
         });
         dialog
             .title(heading)
-            .w(width)
+            .w(crate::components::clamped_modal_width(32., window))
             .child(
                 v_flex()
                     .gap_3()

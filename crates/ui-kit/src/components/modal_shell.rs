@@ -94,7 +94,12 @@ impl RenderOnce for ModalShell {
             .gap_4()
             .child(body)
             .when(has_footer, |col| {
-                col.child(DialogFooter::new().children(self.footer_actions))
+                col.child(
+                    DialogFooter::new()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(self.footer_actions),
+                )
             })
     }
 }
@@ -151,8 +156,8 @@ pub fn open_confirm_modal(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let width = clamped_modal_width(spec.width_rems, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let width = clamped_modal_width(spec.width_rems, window);
         let tone = if spec.danger {
             PillTone::Danger
         } else {
@@ -188,7 +193,13 @@ pub fn open_confirm_modal(
             ModalShell::new(
                 div()
                     .text_sm()
+                    .w_full()
+                    .min_w_0()
+                    .whitespace_normal()
                     .text_color(muted_fg)
+                    .when(spec.danger, |d| {
+                        d.p_3().rounded_lg().bg(cx.theme().danger.opacity(0.08))
+                    })
                     .child(spec.description.clone())
                     .into_any_element(),
             )

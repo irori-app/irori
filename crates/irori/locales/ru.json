@@ -201,6 +201,7 @@
   "shell.app_update.updated": "Irori обновлён до версии {version}",
   "shell.app_update.release_notes": "Примечания к выпуску",
   "shell.app_update.updated_star_prompt": "Нравится Irori? Поставьте звезду на GitHub",
+  "shell.app_update.skip_version": "Пропустить версию",
   "shell.app_update.star_github": "Звезда на GitHub",
   "shell.app_update.ready_title": "Irori {version} готово к установке",
   "shell.app_update.ready_message": "Перезапустите Irori, чтобы завершить установку обновления.",

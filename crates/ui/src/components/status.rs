@@ -119,6 +119,32 @@ impl RenderOnce for ProgressSummary {
                         .into_any_element(),
                 );
             }
+            if progress.preparing.is_none() {
+                if let Some(speed) = progress.download_speed.filter(|v| *v > 0) {
+                    push_sep(&mut right_parts);
+                    right_parts.push(
+                        div()
+                            .text_color(value_color)
+                            .child(t_args(
+                                "ui.progress.speed",
+                                &[("speed", &format_bytes(speed))],
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                if let Some(eta) = progress.eta_secs.filter(|v| *v > 0) {
+                    push_sep(&mut right_parts);
+                    right_parts.push(
+                        div()
+                            .text_color(detail_color)
+                            .child(t_args(
+                                "ui.progress.left",
+                                &[("time", &format_duration(eta))],
+                            ))
+                            .into_any_element(),
+                    );
+                }
+            }
             if let Some(prep) = preparing_text(&progress) {
                 push_sep(&mut right_parts);
                 right_parts.push(
@@ -150,19 +176,6 @@ impl RenderOnce for ProgressSummary {
                                 )
                                 .into_any_element(),
                         );
-                        if t > d {
-                            push_sep(&mut right_parts);
-                            right_parts.push(
-                                div()
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(detail_color)
-                                    .child(t_args(
-                                        "ui.progress.left",
-                                        &[("time", &format_bytes(t - d))],
-                                    ))
-                                    .into_any_element(),
-                            );
-                        }
                     }
                     (Some(d), _) if d > 0 => {
                         push_sep(&mut right_parts);
@@ -183,6 +196,7 @@ impl RenderOnce for ProgressSummary {
                 .child(
                     h_flex()
                         .w_full()
+                        .flex_wrap()
                         .items_baseline()
                         .justify_between()
                         .gap_4()
@@ -199,7 +213,8 @@ impl RenderOnce for ProgressSummary {
                         .when(!right_parts.is_empty(), |row| {
                             row.child(
                                 h_flex()
-                                    .flex_shrink_0()
+                                    .min_w_0()
+                                    .flex_wrap()
                                     .items_baseline()
                                     .gap_1p5()
                                     .text_sm()

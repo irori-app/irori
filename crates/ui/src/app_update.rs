@@ -94,10 +94,12 @@ mod tests {
 
     fn status(kind: InstallKind, install: SelfInstall) -> AppUpdateStatus {
         AppUpdateStatus {
+            current_summary: None,
             current: "1.3.0".into(),
             kind,
             self_update_channel: Some(SelfUpdateChannel::AppImage),
             available: Some(Release {
+                summary: None,
                 version: "1.4.0".into(),
                 url: "https://github.com/irori-app/irori/releases/tag/v1.4.0".into(),
             }),

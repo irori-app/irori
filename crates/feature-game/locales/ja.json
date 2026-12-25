@@ -342,6 +342,7 @@
   "game.install.ge_proton_unpacking": "{version} を展開中…",
   "game.install.import_existing": "インストール済み？場所を指定…",
   "game.install.info_failed": "インストールオプションを読み込めませんでした。{error}",
+  "game.install.choose_store": "ストアを選択",
   "game.install.install": "インストール",
   "game.install.install_anyway": "それでもインストール",
   "game.install.location_heading": "インストール先フォルダー",

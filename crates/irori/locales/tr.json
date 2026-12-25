@@ -201,6 +201,7 @@
   "shell.app_update.updated": "Irori {version} sürümüne güncellendi",
   "shell.app_update.release_notes": "Sürüm notları",
   "shell.app_update.updated_star_prompt": "Irori hoşunuza gittiyse GitHub'da yıldız verin",
+  "shell.app_update.skip_version": "Bu sürümü atla",
   "shell.app_update.star_github": "GitHub'da yıldız ver",
   "shell.app_update.ready_title": "Irori {version} kurulmaya hazır",
   "shell.app_update.ready_message": "Güncelleme kurulumunu tamamlamak için Irori’yi yeniden başlatın.",

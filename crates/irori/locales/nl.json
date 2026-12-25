@@ -201,6 +201,7 @@
   "shell.app_update.updated": "Irori bijgewerkt naar versie {version}",
   "shell.app_update.release_notes": "Release-opmerkingen",
   "shell.app_update.updated_star_prompt": "Bevalt Irori? Geef een ster op GitHub",
+  "shell.app_update.skip_version": "Deze versie overslaan",
   "shell.app_update.star_github": "Geef een ster op GitHub",
   "shell.app_update.ready_title": "Irori {version} is klaar om te installeren",
   "shell.app_update.ready_message": "Herstart Irori om de installatie van de update af te ronden.",

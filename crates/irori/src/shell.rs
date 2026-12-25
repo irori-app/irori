@@ -408,7 +408,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let pending = notices.update(cx, |n, _| n.drain());
-        for n in pending {
+        for n in notices::batch_notices(pending) {
             let note = build_notice_toast(&n, cx);
             window.push_notification(note, cx);
         }

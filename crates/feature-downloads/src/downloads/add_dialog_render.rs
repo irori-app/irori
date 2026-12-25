@@ -58,7 +58,7 @@ impl Render for AddDownloadDialog {
             .debug_selector(|| "add-download-form".into())
             .relative()
             .w_full()
-            .gap_3()
+            .gap_4()
             .px_1()
             .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| {
                 cx.stop_propagation();
@@ -68,15 +68,15 @@ impl Render for AddDownloadDialog {
             .pb_2()
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .gap_2()
                     .child(
                         h_flex()
                             .items_center()
                             .gap_1()
                             .child(
                                 div()
-                                    .text_xs()
-                                    .font_medium()
+                                    .text_sm()
+                                    .font_semibold()
                                     .child(t("manage.downloads.add.source_label")),
                             )
                             .child(info_tip(
@@ -92,12 +92,11 @@ impl Render for AddDownloadDialog {
             .children(preview)
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .gap_2()
                     .child(
                         div()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(c.muted)
+                            .text_sm()
+                            .font_semibold()
                             .child(t("manage.downloads.add.save_to")),
                     )
                     .child(
