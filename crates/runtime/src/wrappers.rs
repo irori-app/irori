@@ -22,14 +22,63 @@ pub async fn find_gamescope() -> Option<GamescopeBin> {
         crate::perf_probes::record_gamescope_bin(true);
         return Some(GamescopeBin::Local(bin));
     }
-    if irori_core::host::is_flatpak() && irori_core::host::can_spawn_host().await {
-        let found = irori_core::host::find_program("gamescope")
-            .await
-            .map(GamescopeBin::Host);
+    if irori_core::host::is_flatpak() {
+        let found = if irori_core::host::can_spawn_host().await {
+            irori_core::host::find_program("gamescope")
+                .await
+                .map(GamescopeBin::Host)
+        } else {
+            None
+        };
         crate::perf_probes::record_gamescope_bin(found.is_some());
         return found;
     }
     None
+}
+
+/// Leading argv prefix for launching a resolved [`GamescopeBin`].
+pub(crate) fn gamescope_wrapper_prefix(found: &GamescopeBin) -> Vec<String> {
+    match found {
+        GamescopeBin::Local(bin) => vec![bin.to_string_lossy().into_owned()],
+        GamescopeBin::Host(bin) => vec![
+            "flatpak-spawn".into(),
+            "--host".into(),
+            "--watch-bus".into(),
+            bin.to_string_lossy().into_owned(),
+        ],
+    }
+}
+
+/// Forward composed launch environment variables and removals into a
+/// `flatpak-spawn --host --watch-bus <gamescope> ...` wrapper so host-spawned
+/// `gamescope` receives `WINEPREFIX`, `PROTONPATH`, `MANGOHUD_CONFIGFILE`,
+/// user env vars, and `env_remove` instead of dropping them at the Flatpak
+/// boundary.
+pub(crate) fn attach_host_gamescope_env(
+    gamescope: &mut Vec<String>,
+    vars: &crate::env::EnvMap,
+    env_remove: &[String],
+) {
+    const PREFIX: [&str; 3] = ["flatpak-spawn", "--host", "--watch-bus"];
+    if gamescope.len() <= PREFIX.len()
+        || gamescope
+            .get(..PREFIX.len())
+            .is_none_or(|head| head.iter().map(String::as_str).ne(PREFIX))
+    {
+        return;
+    }
+    let mut forwarded = Vec::with_capacity(env_remove.len() + vars.len());
+    for key in env_remove {
+        if !key.is_empty() {
+            forwarded.push(format!("--unset-env={key}"));
+        }
+    }
+    for (key, value) in vars {
+        if !key.is_empty() {
+            forwarded.push(format!("--env={key}={value}"));
+        }
+    }
+    gamescope.splice(PREFIX.len()..PREFIX.len(), forwarded);
 }
 
 /// Whether `gamescope` on the host (invoked through `flatpak-spawn --host`)

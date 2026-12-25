@@ -524,3 +524,46 @@ fn gamescope_vrr_sharpness_output_and_wayland_flags_deduplicate() {
     assert!(!dedup.contains(&"--prefer-output".to_string()));
     assert_eq!(dedup.iter().filter(|a| a.as_str() == "-e").count(), 1);
 }
+
+#[test]
+fn host_gamescope_prefix_and_env_forwarding() {
+    use std::path::PathBuf;
+
+    let mut local =
+        gamescope_wrapper_prefix(&GamescopeBin::Local(PathBuf::from("/usr/bin/gamescope")));
+    local.extend(["-f".into(), "--".into()]);
+    let mut vars = crate::env::EnvMap::new();
+    vars.insert("WINEPREFIX".into(), "/home/u/pfx".into());
+    vars.insert("PROTONPATH".into(), "/home/u/proton".into());
+    vars.insert("MANGOHUD_CONFIGFILE".into(), "/tmp/mh.conf".into());
+    vars.insert("EMPTY_VAL".into(), String::new());
+    let env_remove = vec!["MANGOHUD".into(), "DISABLE_MANGOHUD".into()];
+
+    // Local gamescope is untouched because CommandSpec.env applies directly.
+    let before_local = local.clone();
+    attach_host_gamescope_env(&mut local, &vars, &env_remove);
+    assert_eq!(local, before_local);
+
+    // Host gamescope via flatpak-spawn receives --unset-env and --env before the binary.
+    let mut host =
+        gamescope_wrapper_prefix(&GamescopeBin::Host(PathBuf::from("/usr/bin/gamescope")));
+    host.extend(["-f".into(), "--".into()]);
+    attach_host_gamescope_env(&mut host, &vars, &env_remove);
+    assert_eq!(
+        host,
+        vec![
+            "flatpak-spawn",
+            "--host",
+            "--watch-bus",
+            "--unset-env=MANGOHUD",
+            "--unset-env=DISABLE_MANGOHUD",
+            "--env=EMPTY_VAL=",
+            "--env=MANGOHUD_CONFIGFILE=/tmp/mh.conf",
+            "--env=PROTONPATH=/home/u/proton",
+            "--env=WINEPREFIX=/home/u/pfx",
+            "/usr/bin/gamescope",
+            "-f",
+            "--",
+        ]
+    );
+}

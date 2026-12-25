@@ -15,39 +15,21 @@ pub(crate) fn record_gamescope_bin(found: bool) {
     HOST_GAMESCOPE.get_or_init(|| found);
 }
 
-#[cfg(any(target_os = "linux", test))]
-fn has_command_v_path(stdout: &str) -> bool {
-    stdout
-        .lines()
-        .map(str::trim)
-        .any(|line| line.starts_with('/'))
+fn resolve_gamescope_available(local: bool, cached_host: Option<bool>) -> bool {
+    local || cached_host.unwrap_or(false)
 }
 
-/// Cached host binary check for `gamescope` on Linux (including host
-/// `gamescope` via `flatpak-spawn --host` when running inside a Flatpak with
-/// host-spawn access).
+/// Cached host binary check for `gamescope` on Linux.
+///
+/// Checks `PATH` locally and, inside a Flatpak, also honors host-spawn probe
+/// results recorded off the UI thread by [`has_gamescope_bin_async`] or
+/// [`crate::wrappers::find_gamescope`]. Never spawns a subprocess on the
+/// caller's thread.
 pub fn has_gamescope_bin() -> bool {
     static LOCAL: OnceLock<bool> = OnceLock::new();
     let local =
         *LOCAL.get_or_init(|| cfg!(target_os = "linux") && which::which("gamescope").is_ok());
-    if local || !cfg!(target_os = "linux") || !irori_core::host::is_flatpak() {
-        return local;
-    }
-    *HOST_GAMESCOPE.get_or_init(|| {
-        std::process::Command::new("flatpak-spawn")
-            .args([
-                "--host",
-                "sh",
-                "-c",
-                r#"command -v "$1""#,
-                "sh",
-                "gamescope",
-            ])
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .is_some_and(|out| has_command_v_path(&String::from_utf8_lossy(&out.stdout)))
-    })
+    cfg!(target_os = "linux") && resolve_gamescope_available(local, HOST_GAMESCOPE.get().copied())
 }
 
 /// Async probe for `gamescope` availability on Linux, matching
@@ -134,10 +116,11 @@ mod tests {
     }
 
     #[test]
-    fn command_v_path_requires_absolute_executable_path() {
-        assert!(has_command_v_path("/usr/bin/gamescope\n"));
-        assert!(has_command_v_path("  /usr/local/bin/gamescope \n"));
-        assert!(!has_command_v_path(""));
-        assert!(!has_command_v_path("gamescope\n"));
+    fn resolve_gamescope_available_combines_local_and_cached_host_without_blocking() {
+        assert!(resolve_gamescope_available(true, None));
+        assert!(resolve_gamescope_available(true, Some(false)));
+        assert!(!resolve_gamescope_available(false, None));
+        assert!(!resolve_gamescope_available(false, Some(false)));
+        assert!(resolve_gamescope_available(false, Some(true)));
     }
 }
