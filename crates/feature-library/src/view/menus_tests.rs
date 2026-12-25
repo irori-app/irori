@@ -25,7 +25,8 @@ fn steam_style_menu_layout_keeps_top_level_concise_and_preserves_every_command()
         vec![GameCommand::AddToSteam, GameCommand::RemoveFromSteam]
     );
     assert!(layout.manage_files.is_empty());
-    assert!(layout.danger.is_empty());
+    // A store game that is not installed can go on the removed list.
+    assert_eq!(layout.danger, vec![GameCommand::RemoveFromLibrary]);
 
     let installed = GameState {
         installed: true,

@@ -1,11 +1,13 @@
 //! Removing several games from the library at once, from the bulk bar, the
 //! context menu of a picked game, the command palette and Delete.
 //!
-//! Only games the library holds itself leave it: added games are forgotten
-//! (their files deleted only when the user ticks the box, and then only a
-//! folder `fs_guard` allows), and ROMs are hidden from the ROM library, whose
-//! files are never deleted. Store games stay, and so do games that are
-//! running or busy; the result says how many were left and why.
+//! Added games are forgotten (their files deleted only when the user ticks
+//! the box, and then only a folder `fs_guard` allows), ROMs are hidden from
+//! the ROM library, whose files are never deleted, and store games that are
+//! not installed go on the removed list (`RemovedGamesServiceExt`), from
+//! which Settings brings them back; their store account is untouched.
+//! Installed store games stay (uninstall them first), and so do games that
+//! are running or busy; the result says how many were left and why.
 
 use std::sync::Arc;
 
@@ -20,6 +22,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, RemoveArgs, Runner};
 use irori_services::Backend;
+use irori_services_backups::RemovedGamesServiceExt as _;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
@@ -31,7 +34,7 @@ use super::bulk::{count_title, counted, listed_games_block, notify_failed_one};
 pub(crate) struct RemovalPlan {
     /// Added games and ROMs that leave the library.
     pub remove: Vec<Arc<GameInfo>>,
-    /// Store games, which can only be uninstalled or hidden.
+    /// Installed store games, which must be uninstalled first.
     pub stores: usize,
     /// Added games and ROMs left because they run or are busy.
     pub busy: usize,
@@ -52,15 +55,32 @@ impl RemovalPlan {
     pub fn only_romm(&self) -> bool {
         !self.remove.is_empty() && self.remove.iter().all(|g| is_romm_game(g))
     }
+
+    /// Whether any picked game to remove is a store's.
+    pub fn has_store(&self) -> bool {
+        self.remove.iter().any(|g| is_store_game(g))
+    }
+
+    /// Whether every picked game to remove is a store's.
+    pub fn only_store(&self) -> bool {
+        !self.remove.is_empty() && self.remove.iter().all(|g| is_store_game(g))
+    }
 }
 
 fn is_romm_game(game: &GameInfo) -> bool {
-    game.runner() == Runner::Emulation && game.app_name.starts_with("romm:")
+    *game.runner_ref() == Runner::Emulation && game.app_name.starts_with("romm:")
 }
 
-/// Whether removing `game` from the library is Irori's to do.
+/// A store's game, not one added by hand or a ROM.
+fn is_store_game(game: &GameInfo) -> bool {
+    !matches!(game.runner_ref(), Runner::Sideload | Runner::Emulation)
+}
+
+/// Whether removing `game` from the library is Irori's to do: a store's
+/// game only while it is not installed.
 fn removable(game: &GameInfo) -> bool {
-    matches!(game.runner(), Runner::Sideload | Runner::Emulation) && !game.is_dlc
+    let installed_store_game = is_store_game(game) && game.is_installed;
+    !game.is_dlc && !installed_store_game
 }
 
 /// Sort `picked` into what leaves the library and what stays.
@@ -89,14 +109,28 @@ pub(crate) struct RemovalOutcome {
     pub failed: Vec<(String, String)>,
 }
 
-/// Remove `games` one after another. An added game's files go only with
-/// `delete_files`; a ROM's never do.
+/// Remove `games`: store games together onto the removed list, the others
+/// one after another. An added game's files go only with `delete_files`; a
+/// ROM's never do.
 pub(crate) async fn remove_games(
     b: &Backend,
     games: Vec<Arc<GameInfo>>,
     delete_files: bool,
 ) -> RemovalOutcome {
     let mut outcome = RemovalOutcome::default();
+    let (store, games): (Vec<_>, Vec<_>) = games.into_iter().partition(|g| is_store_game(g));
+    if !store.is_empty() {
+        let ids: Vec<GameId> = store.iter().map(|g| g.id()).collect();
+        let report = b.remove_from_library(&ids);
+        outcome.removed += report.removed;
+        if report.removed < ids.len() {
+            tracing::warn!(
+                "{} of {} store games stayed in the library: {report:?}",
+                ids.len() - report.removed,
+                ids.len()
+            );
+        }
+    }
     for game in games {
         let args = RemoveArgs {
             remove_prefix: false,
@@ -272,17 +306,24 @@ impl Render for RemoveOptions {
         let left = left_lines(&self.plan);
         let description = if self.plan.only_romm() {
             t("library.bulk.remove_romm_description")
+        } else if self.plan.only_store() {
+            t("library.bulk.remove_store_description")
         } else {
             t("library.bulk.remove_description")
         };
         let romm_note = (self.plan.has_romm() && !self.plan.only_romm())
             .then(|| t("library.bulk.remove_romm_note"));
+        let store_note = (self.plan.has_store() && !self.plan.only_store())
+            .then(|| t("library.bulk.remove_store_note"));
         v_flex()
             .gap_3()
             .child(div().text_sm().child(description))
-            .when_some(romm_note, |col, note| {
-                col.child(div().text_xs().text_color(muted).child(note))
-            })
+            .children(
+                [romm_note, store_note]
+                    .into_iter()
+                    .flatten()
+                    .map(|note| div().text_xs().text_color(muted).child(note)),
+            )
             .child(listed_games_block(&self.plan.remove, cx))
             .children(
                 left.into_iter()
@@ -377,97 +418,4 @@ fn run_removal(plan: RemovalPlan, delete_files: bool, window: &mut Window, cx: &
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn game(runner: Runner, app: &str) -> Arc<GameInfo> {
-        Arc::new(
-            GameInfo {
-                runner: Some(runner),
-                app_name: app.into(),
-                title: app.into(),
-                is_installed: true,
-                ..Default::default()
-            }
-            .finalize(),
-        )
-    }
-
-    #[test]
-    fn a_mixed_selection_removes_only_added_games_and_roms() {
-        let picked = vec![
-            game(Runner::Gog, "store"),
-            game(Runner::Sideload, "added"),
-            game(Runner::Emulation, "rom"),
-            game(Runner::Steam, "steam"),
-            game(Runner::Sideload, "running"),
-        ];
-        let plan = plan_removal(&picked, |id| &*id.app_name == "running");
-        let removed: Vec<&str> = plan.remove.iter().map(|g| g.app_name.as_str()).collect();
-        assert_eq!(removed, ["added", "rom"]);
-        assert_eq!((plan.stores, plan.busy), (2, 1));
-        assert!(plan.has_added());
-
-        let roms = plan_removal(&[game(Runner::Emulation, "rom")], |_| false);
-        assert!(!roms.has_added());
-        assert!(!roms.has_romm());
-        assert!(!roms.only_romm());
-
-        let romm_only = plan_removal(&[game(Runner::Emulation, "romm:42")], |_| false);
-        assert!(!romm_only.has_added());
-        assert!(romm_only.has_romm());
-        assert!(romm_only.only_romm());
-
-        let mixed_romm = plan_removal(
-            &[
-                game(Runner::Emulation, "romm:42"),
-                game(Runner::Sideload, "added"),
-            ],
-            |_| false,
-        );
-        assert!(mixed_romm.has_added());
-        assert!(mixed_romm.has_romm());
-        assert!(!mixed_romm.only_romm());
-
-        let none = plan_removal(&[], |_| false);
-        assert!(none.remove.is_empty() && none.stores == 0 && none.busy == 0);
-    }
-
-    #[test]
-    fn select_all_leaves_out_hidden_games_behind_the_pin() {
-        use std::collections::HashSet;
-
-        use crate::filter::{FilteredGames, HiddenMode, ViewFilter};
-
-        let added = game(Runner::Sideload, "added");
-        let secret = game(Runner::Sideload, "secret");
-        let rom = game(Runner::Emulation, "rom");
-        let mut library = crate::filter::tests::snapshot(vec![added, secret.clone(), rom]);
-        library.hidden_locked = true;
-        let mut user = irori_services::UserData::default();
-        user.hidden.insert(secret.id().key());
-        let user = Arc::new(user);
-        // Even a view showing hidden games keeps them out while locked.
-        let filter = ViewFilter {
-            hidden: HiddenMode::Show,
-            ..Default::default()
-        };
-        let none = Arc::new(HashSet::new());
-        let shown = FilteredGames::default().get(
-            &filter,
-            &[Runner::Sideload, Runner::Emulation],
-            &library,
-            &user,
-            &none,
-            &none,
-        );
-        let mut selection = crate::selection::Selection::default();
-        selection.start();
-        selection.select_all(&shown);
-        let picked = selection.games(&shown);
-        let plan = plan_removal(&picked, |_| false);
-        let removed: Vec<&str> = plan.remove.iter().map(|g| g.app_name.as_str()).collect();
-        assert_eq!(removed, ["added", "rom"]);
-        assert!(!selection.contains(&secret.id()));
-    }
-}
+mod tests;

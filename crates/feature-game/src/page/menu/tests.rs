@@ -97,6 +97,58 @@ fn romm_menu_actions_depend_on_prefix_viewer_and_config() {
 }
 
 #[test]
+fn store_games_offer_remove_from_library_only_while_not_installed() {
+    let game = |runner, installed, dlc| GameInfo {
+        runner: Some(runner),
+        app_name: "app".into(),
+        is_installed: installed,
+        is_dlc: dlc,
+        ..Default::default()
+    };
+    let steam = GameId::new(Runner::Steam, "app");
+    assert!(helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, false, false),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, true, false),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, false, true),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &steam,
+        &game(Runner::Steam, false, false),
+        true
+    ));
+    for runner in [Runner::Sideload, Runner::Emulation] {
+        let id = GameId::new(runner.clone(), "app");
+        assert!(!helpers::offers_store_remove(
+            &id,
+            &game(runner, false, false),
+            false
+        ));
+    }
+    let ext = Runner::extension("custom-store").unwrap();
+    let ext_id = GameId::new(ext.clone(), "app");
+    assert!(helpers::offers_store_remove(
+        &ext_id,
+        &game(ext.clone(), false, false),
+        false
+    ));
+    assert!(!helpers::offers_store_remove(
+        &ext_id,
+        &game(ext, true, false),
+        false
+    ));
+}
+
+#[test]
 fn prepare_predicates_gate_prefix_and_store_setup_by_host_platform() {
     use irori_core::{HostPlatform, InstalledInfo};
 

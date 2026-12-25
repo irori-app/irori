@@ -573,6 +573,15 @@ pub(crate) fn offers_romm_remove(id: &GameId, viewer: bool) -> bool {
     !viewer && crate::is_romm_game(id)
 }
 
+/// Whether "Remove from library…" goes on the removed list for this copy: a
+/// store's game (not added by hand, not a ROM) that is not installed.
+pub(crate) fn offers_store_remove(id: &GameId, game: &GameInfo, viewer: bool) -> bool {
+    !viewer
+        && !game.is_dlc
+        && !game.is_installed
+        && !matches!(id.runner, Runner::Sideload | Runner::Emulation)
+}
+
 /// Trigger an on-demand RomM library sync and report the result with a toast.
 pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
     if irori_ui::models::viewer_mode(cx) {

@@ -13,7 +13,7 @@
 //! are forgotten or excluded by their store), so only store games go here.
 
 use irori_core::{GameId, Runner, util};
-use irori_services::{Backend, RemovedGame};
+use irori_services::{Backend, RemovedGame, StoreRegistryHandle, UserData};
 
 /// What [`RemovedGamesServiceExt::remove_from_library`] did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -26,6 +26,17 @@ pub struct RemovalReport {
     pub not_removable: usize,
 }
 
+/// A store game on the removed list, as Settings lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedEntry {
+    pub id: GameId,
+    /// The title it had when it was removed, so it reads right while its
+    /// store is signed out.
+    pub title: String,
+    /// When it was removed (RFC 3339).
+    pub removed_at: String,
+}
+
 /// Removing store games from the library and bringing them back.
 pub trait RemovedGamesServiceExt {
     /// Take the store games `ids` out of the library, remembering each
@@ -36,11 +47,64 @@ pub trait RemovedGamesServiceExt {
     /// also hidden is unhidden, every copy of it, so it really shows again.
     /// Returns how many were on the list.
     fn restore_removed(&self, ids: &[GameId]) -> usize;
+    /// The removed list, sorted by title.
+    fn removed_games(&self) -> Vec<RemovedEntry>;
 }
 
 /// Whether removing `runner`'s games is this list's job.
 fn is_store(runner: &Runner) -> bool {
     !matches!(runner, Runner::Sideload | Runner::Emulation)
+}
+
+/// The game a removed-list key (`runner:app_name`) names.
+fn id_of_key(key: &str) -> Option<GameId> {
+    let (runner, app) = key.split_once(':')?;
+    Some(GameId::new(Runner::from_id(runner)?, app))
+}
+
+/// Parse valid removed-list keys (`runner:app_name`) into [`GameId`]s.
+pub fn parse_removed_keys(keys: &[impl AsRef<str>]) -> Vec<GameId> {
+    keys.iter().filter_map(|k| id_of_key(k.as_ref())).collect()
+}
+
+/// Whether `user` has at least one parseable removed store game.
+pub fn has_removed_games(user: &UserData) -> bool {
+    user.removed.keys().any(|k| id_of_key(k).is_some())
+}
+
+/// Human-readable display name for `runner`, preferring a registered store descriptor's
+/// `display_name` (needed for extension stores) and falling back to [`Runner::store_name`].
+pub fn store_display_name(reg: &StoreRegistryHandle, runner: &Runner) -> String {
+    reg.descriptor(runner)
+        .map(|d| d.display_name)
+        .unwrap_or_else(|| runner.store_name().to_string())
+}
+
+/// Build the title-sorted removed-games list directly from an in-memory [`UserData`] snapshot.
+pub fn removed_entries(user: &UserData) -> Vec<RemovedEntry> {
+    let mut entries: Vec<RemovedEntry> = user
+        .removed
+        .iter()
+        .filter_map(|(key, game)| {
+            let Some(id) = id_of_key(key) else {
+                tracing::warn!("skipping removed game with an unknown key {key:?}");
+                return None;
+            };
+            let title = if game.title.is_empty() {
+                id.app_name.to_string()
+            } else {
+                game.title.clone()
+            };
+            let removed_at = game.removed_at.clone();
+            Some(RemovedEntry {
+                id,
+                title,
+                removed_at,
+            })
+        })
+        .collect();
+    entries.sort_by_cached_key(|e| e.title.to_lowercase());
+    entries
 }
 
 impl RemovedGamesServiceExt for Backend {
@@ -101,6 +165,10 @@ impl RemovedGamesServiceExt for Backend {
             self.userdata.set_hidden_many(ids, false);
         }
         restored
+    }
+
+    fn removed_games(&self) -> Vec<RemovedEntry> {
+        removed_entries(&self.userdata.snapshot())
     }
 }
 

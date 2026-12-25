@@ -205,6 +205,8 @@ pub struct SettingsForm {
     launchbox_visible: bool,
     /// Whether the artwork backlog row has missing games or active fill state to show.
     artwork_backlog_visible: bool,
+    /// Whether any store game is on the removed list.
+    removed_games_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<OptiscalerHandle>,
     /// Per-game Steam Launch Options panel when built for a Steam game.
@@ -338,6 +340,7 @@ impl SettingsForm {
             panels: HashMap::new(),
             launchbox_visible: false,
             artwork_backlog_visible: false,
+            removed_games_visible: false,
             optiscaler_panel: None,
             steam_launch_panel: None,
             controller_test_panel: None,

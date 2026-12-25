@@ -48,6 +48,7 @@ mod overlay;
 mod prefix_profiles;
 mod quick_launch;
 pub mod registry;
+mod removed_games;
 mod restore_paths;
 mod saves;
 mod screenscraper;
