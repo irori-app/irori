@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "{total}개 중 {shown}개를 표시하고 있습니다. 검색하여 목록을 좁히세요.",
   "settings.winetricks.verb_installed": "{verb}을(를) 설치했습니다",
   "settings.visual.enhancements": "그래픽 개선",
-  "settings.big_screen.during": "게임 중"
+  "settings.big_screen.during": "게임 중",
+  "settings.big_screen.navigation": "탐색",
+  "settings.big_screen.access": "접근 및 시작",
+  "settings.big_screen.controls": "컨트롤러 및 단축키",
+  "settings.big_screen.more_controls": "컨트롤러 설정"
 }

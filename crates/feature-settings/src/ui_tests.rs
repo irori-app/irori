@@ -888,15 +888,22 @@ fn settings_options_are_directly_visible_without_more_options_disclosure(cx: &mu
             .is_none()
     );
 
-    // Appearance options render directly without a disclosure toggle.
+    // Theme is visible first. Interface options are one tab away.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| v.set_section("appearance", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    assert!(vcx.debug_bounds("row-iroriUi.coverHover").is_some());
     assert!(vcx.debug_bounds("row-iroriUi.wallpaperColors").is_some());
+    let tab = vcx.debug_bounds("look-tab-1").unwrap();
+    vcx.simulate_click(tab.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("row-iroriUi.libraryBackground").is_some());
+    let tab = vcx.debug_bounds("look-tab-2").unwrap();
+    vcx.simulate_click(tab.center(), Default::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("row-iroriUi.coverHover").is_some());
 
     // Game defaults -> Launch options render directly without a disclosure toggle.
     vcx.update_window(handle, |_, window, cx| {
@@ -2222,6 +2229,9 @@ fn appearance_redesign_renders_controls_and_clears_legacy_disable_animations(
     assert!(vcx.debug_bounds("accent-default-chip").is_some());
     assert!(vcx.debug_bounds("accent-custom-trigger").is_some());
     assert!(vcx.debug_bounds("seg-iroriUi.theme-s:dark").is_some());
+    let interface = vcx.debug_bounds("look-tab-2").unwrap();
+    vcx.simulate_click(interface.center(), Default::default());
+    vcx.run_until_parked();
     assert!(
         vcx.debug_bounds("row-panel.library-look-shortcut")
             .is_some()

@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "显示 {shown} / {total} 项。搜索可缩小范围。",
   "settings.winetricks.verb_installed": "{verb} 已安装",
   "settings.visual.enhancements": "图形增强",
-  "settings.big_screen.during": "游戏中"
+  "settings.big_screen.during": "游戏中",
+  "settings.big_screen.navigation": "导航",
+  "settings.big_screen.access": "访问和启动",
+  "settings.big_screen.controls": "控制器和快捷键",
+  "settings.big_screen.more_controls": "控制器设置"
 }

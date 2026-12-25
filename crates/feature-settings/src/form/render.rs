@@ -392,7 +392,7 @@ impl SettingsForm {
         divided_card(rows, cx)
     }
 
-    fn render_next_row(
+    pub(super) fn render_next_row(
         &self,
         fields: &[&'static FieldSpec],
         i: &mut usize,
@@ -502,6 +502,33 @@ impl SettingsForm {
         Some(card)
     }
 
+    fn specialized_page(
+        &self,
+        fields: &[&'static FieldSpec],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if matches!(self.filter, super::FormFilter::Changed) {
+            return Some(self.render_changed_overview(fields, window, cx));
+        }
+        if matches!(self.filter, super::FormFilter::Query(_)) {
+            return Some(match self.target {
+                super::FormTarget::Game(_) => self.render_game_search_results(fields, window, cx),
+                super::FormTarget::App | super::FormTarget::Defaults => {
+                    self.render_global_search_results(fields, window, cx)
+                }
+            });
+        }
+        if matches!(self.target, super::FormTarget::App)
+            && !fields.is_empty()
+            && (fields[0].section == crate::registry::FieldSection::Appearance
+                || matches!(self.subtab, Some("app" | "library" | "big-picture")))
+        {
+            return Some(self.preferences(fields, window, cx));
+        }
+        None
+    }
+
     pub(super) fn render_field_list(
         &self,
         fields: &[&'static FieldSpec],
@@ -511,16 +538,8 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        if matches!(self.filter, super::FormFilter::Changed) {
-            return self.render_changed_overview(fields, window, cx);
-        }
-        if matches!(self.filter, super::FormFilter::Query(_)) {
-            return match self.target {
-                super::FormTarget::Game(_) => self.render_game_search_results(fields, window, cx),
-                super::FormTarget::App | super::FormTarget::Defaults => {
-                    self.render_global_search_results(fields, window, cx)
-                }
-            };
+        if let Some(page) = self.specialized_page(fields, window, cx) {
+            return page;
         }
         if !multi_section {
             if fields.iter().any(|f| f.path == "panel.controller-test")

@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "Zobrazeno {shown} z {total}. Seznam zúžíte hledáním.",
   "settings.winetricks.verb_installed": "Nainstalováno: {verb}",
   "settings.visual.enhancements": "Vylepšení grafiky",
-  "settings.big_screen.during": "Ve hře"
+  "settings.big_screen.during": "Ve hře",
+  "settings.big_screen.navigation": "Navigace",
+  "settings.big_screen.access": "Přístup a spuštění",
+  "settings.big_screen.controls": "Ovladač a zkratky",
+  "settings.big_screen.more_controls": "Nastavení ovladače"
 }

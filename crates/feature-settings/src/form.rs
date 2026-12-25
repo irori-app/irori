@@ -14,6 +14,7 @@ mod launch_right;
 mod loaders;
 mod mutations;
 mod panels;
+mod preferences;
 mod render;
 mod render_controls;
 mod render_custom;
@@ -151,6 +152,10 @@ pub struct SettingsForm {
     defaults: GameSettings,
     effective: GameSettings,
     pinned_fields: HashSet<String>,
+    look_tab: &'static str,
+    during_game: bool,
+    pref_open: HashSet<&'static str>,
+    pref_game: usize,
     overridden: HashSet<String>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
@@ -308,6 +313,10 @@ impl SettingsForm {
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
             pinned_fields: HashSet::new(),
+            look_tab: "settings.group.theme",
+            during_game: false,
+            pref_open: HashSet::new(),
+            pref_game: 0,
             overridden: HashSet::new(),
             highlight_changed: false,
             changed_app_fields: HashSet::new(),
@@ -539,6 +548,7 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.reveal_preference(spec);
         if self.compact
             && (crate::layout::is_hidden_by_parent(spec, &self.snapshot)
                 || (matches!(self.target, FormTarget::Defaults) && self.hardware_blocked(spec)))

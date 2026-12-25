@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "{shown} von {total} angezeigt. Zum Eingrenzen die Suche verwenden.",
   "settings.winetricks.verb_installed": "{verb} installiert",
   "settings.visual.enhancements": "Grafikverbesserungen",
-  "settings.big_screen.during": "Im Spiel"
+  "settings.big_screen.during": "Im Spiel",
+  "settings.big_screen.navigation": "Navigation",
+  "settings.big_screen.access": "Zugriff und Start",
+  "settings.big_screen.controls": "Controller und Tastenkürzel",
+  "settings.big_screen.more_controls": "Controller-Einstellungen"
 }

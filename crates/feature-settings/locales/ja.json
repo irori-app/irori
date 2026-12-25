@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "{total}件中{shown}件を表示しています。検索して絞り込んでください。",
   "settings.winetricks.verb_installed": "{verb}をインストールしました",
   "settings.visual.enhancements": "グラフィック強化",
-  "settings.big_screen.during": "ゲーム中"
+  "settings.big_screen.during": "ゲーム中",
+  "settings.big_screen.navigation": "ナビゲーション",
+  "settings.big_screen.access": "アクセスと起動",
+  "settings.big_screen.controls": "コントローラーとショートカット",
+  "settings.big_screen.more_controls": "コントローラー設定"
 }

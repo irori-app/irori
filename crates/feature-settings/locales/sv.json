@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "Visar {shown} av {total}. Sök för att begränsa listan.",
   "settings.winetricks.verb_installed": "{verb} har installerats",
   "settings.visual.enhancements": "Grafikförbättringar",
-  "settings.big_screen.during": "I spelet"
+  "settings.big_screen.during": "I spelet",
+  "settings.big_screen.navigation": "Navigering",
+  "settings.big_screen.access": "Åtkomst och start",
+  "settings.big_screen.controls": "Handkontroll och genvägar",
+  "settings.big_screen.more_controls": "Inställningar för handkontroll"
 }

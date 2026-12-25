@@ -116,6 +116,9 @@ impl SettingsForm {
                 let mut result = Ok(());
                 b.settings.update_app(|s| match with_path(s, path, value) {
                     Ok(mut next) => {
+                        if path == "iroriUi.bigPictureScale" {
+                            next.ui.big_picture_scale_auto = false;
+                        }
                         if clearing_motion {
                             // Also clear the legacy Heroic animation flag so Reduce motion
                             // cannot stay pinned on after being turned off.

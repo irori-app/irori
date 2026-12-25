@@ -90,7 +90,6 @@
   "crates/feature-settings/src/form/frame_rate.rs::render_frame_rate_card": 351,
   "crates/feature-settings/src/form/gamescope/features.rs::render_gamescope_features_column": 255,
   "crates/feature-settings/src/form/gamescope/scaling.rs::render_gamescope_scaling_column": 295,
-  "crates/feature-settings/src/form/render.rs::render_field_list": 205,
   "crates/feature-settings/src/form/render_controls.rs::render_control": 417,
   "crates/feature-settings/src/form/render_custom.rs::render_custom": 316,
   "crates/feature-settings/src/game_view/tools.rs::render_tools": 319,

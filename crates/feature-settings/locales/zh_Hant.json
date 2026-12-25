@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "顯示 {total} 項中的 {shown} 項。搜尋可縮小範圍。",
   "settings.winetricks.verb_installed": "已安裝 {verb}",
   "settings.visual.enhancements": "圖形增強",
-  "settings.big_screen.during": "遊戲中"
+  "settings.big_screen.during": "遊戲中",
+  "settings.big_screen.navigation": "導覽",
+  "settings.big_screen.access": "存取與啟動",
+  "settings.big_screen.controls": "控制器與快捷鍵",
+  "settings.big_screen.more_controls": "控制器設定"
 }

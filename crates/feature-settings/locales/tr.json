@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "Gösterilen: {shown}/{total}. Listeyi daraltmak için arama yapın.",
   "settings.winetricks.verb_installed": "{verb} kuruldu",
   "settings.visual.enhancements": "Grafik iyileştirmeleri",
-  "settings.big_screen.during": "Oyun içinde"
+  "settings.big_screen.during": "Oyun içinde",
+  "settings.big_screen.navigation": "Gezinme",
+  "settings.big_screen.access": "Erişim ve başlangıç",
+  "settings.big_screen.controls": "Kontrolcü ve kısayollar",
+  "settings.big_screen.more_controls": "Kontrolcü ayarları"
 }

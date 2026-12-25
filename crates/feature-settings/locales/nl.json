@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "{shown} van {total} getoond. Zoek om de lijst te verfijnen.",
   "settings.winetricks.verb_installed": "{verb} geïnstalleerd",
   "settings.visual.enhancements": "Grafische verbeteringen",
-  "settings.big_screen.during": "In het spel"
+  "settings.big_screen.during": "In het spel",
+  "settings.big_screen.navigation": "Navigatie",
+  "settings.big_screen.access": "Toegang en opstarten",
+  "settings.big_screen.controls": "Controller en sneltoetsen",
+  "settings.big_screen.more_controls": "Controllerinstellingen"
 }

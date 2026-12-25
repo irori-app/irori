@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "Se afișează {shown} din {total}. Caută pentru a restrânge lista.",
   "settings.winetricks.verb_installed": "{verb} a fost instalat",
   "settings.visual.enhancements": "Îmbunătățiri grafice",
-  "settings.big_screen.during": "În joc"
+  "settings.big_screen.during": "În joc",
+  "settings.big_screen.navigation": "Navigare",
+  "settings.big_screen.access": "Acces și pornire",
+  "settings.big_screen.controls": "Controler și scurtături",
+  "settings.big_screen.more_controls": "Setări controler"
 }

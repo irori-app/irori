@@ -3613,5 +3613,9 @@
   "settings.winetricks.showing": "Mostrando {shown} de {total}. Pesquise para filtrar a lista.",
   "settings.winetricks.verb_installed": "{verb} instalado",
   "settings.visual.enhancements": "Melhorias gráficas",
-  "settings.big_screen.during": "Durante o jogo"
+  "settings.big_screen.during": "Durante o jogo",
+  "settings.big_screen.navigation": "Navegação",
+  "settings.big_screen.access": "Acesso e inicialização",
+  "settings.big_screen.controls": "Controle e atalhos",
+  "settings.big_screen.more_controls": "Configurar controle"
 }
