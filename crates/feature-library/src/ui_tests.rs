@@ -5177,3 +5177,109 @@ fn open_with_status_before_library_mount_applies_filter_on_first_mount(cx: &mut 
         "open_with_status queued before LibraryView mount must apply on first mount"
     );
 }
+
+#[gpui_kit::test]
+fn drawer_game_switch_preserves_slot_identity_and_shares_panel_image_cache(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::EntityId;
+    use std::sync::Mutex;
+
+    let _backend = start(cx);
+    type PanelCalls = Arc<Mutex<Vec<(GameId, Option<EntityId>)>>>;
+    let recorded: PanelCalls = Arc::new(Mutex::new(Vec::new()));
+    let recorded_hook = Arc::clone(&recorded);
+    cx.update(|cx| {
+        cx.set_global(irori_ui::hooks::Hooks {
+            game_panel: Some(Arc::new(move |id, _panel, cache, _window, cx| {
+                recorded_hook
+                    .lock()
+                    .unwrap()
+                    .push((id, cache.as_ref().map(gpui_kit::Entity::entity_id)));
+                cx.new(|_| gpui_kit::Empty).into()
+            })),
+            ..Default::default()
+        });
+    });
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    draw(cx);
+    let game = |app: &str| GameId::new(Runner::Gog, app);
+    let click = |cx: &mut TestAppContext, app_id: &str| {
+        cx.update_window(window, |_, w, cx| {
+            view.update(cx, |v, cx| {
+                v.click_for_test(&game(app_id), Default::default(), 1, w, cx)
+            });
+        })
+        .unwrap();
+        draw(cx);
+    };
+
+    // Opening the drawer on game 1 mounts its slot with no leaving view.
+    click(cx, "1");
+    let (slot1_initial, leaving1) = cx.read(|cx| view.read(cx).panels.slot_ids_for_test());
+    assert!(slot1_initial.is_some());
+    assert!(leaving1.is_none());
+    assert!(cx.read(|cx| view.read(cx).panels.has_image_cache_for_test()));
+
+    // Switching to game 2 keeps game 1's exact slot ID as leaving (no remount).
+    click(cx, "2");
+    let (slot2_entering, leaving_after_switch) =
+        cx.read(|cx| view.read(cx).panels.slot_ids_for_test());
+    assert_eq!(
+        leaving_after_switch, slot1_initial,
+        "outgoing game must keep its original slot ElementId during crossfade"
+    );
+    assert!(slot2_entering.is_some());
+    assert_ne!(slot2_entering, slot1_initial);
+
+    // Wait for the leave settle timer (180 ms) to clear `leaving`; game 2's
+    // slot ID must remain identical after settling.
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
+    draw(cx);
+    let (slot2_settled, leaving_after_settle) =
+        cx.read(|cx| view.read(cx).panels.slot_ids_for_test());
+    assert_eq!(
+        slot2_settled, slot2_entering,
+        "incoming game must keep the exact same slot ElementId after leaving clears"
+    );
+    assert!(leaving_after_settle.is_none());
+
+    // Both game panels reused the exact same bounded LruImageCache entity.
+    let calls = recorded.lock().unwrap().clone();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0].1.is_some());
+    assert_eq!(
+        calls[0].1, calls[1].1,
+        "embedded game panels must share one bounded LruImageCache"
+    );
+
+    // Closing the drawer drops the shared image cache so closed state holds 0 textures.
+    cx.simulate_keystrokes(window, "escape");
+    draw(cx);
+    assert!(!cx.read(|cx| view.read(cx).panels.has_image_cache_for_test()));
+}

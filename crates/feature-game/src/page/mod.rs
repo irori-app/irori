@@ -48,10 +48,10 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::SelectEvent;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window, canvas, div, px,
     rems,
@@ -59,7 +59,10 @@ use gpui_kit::{
 use irori_core::{Achievement, ExtraInfo, GameId, GameInfo, LaunchOption};
 use irori_services::LaunchParams;
 use irori_ui::art::{GAME_PAGE_IMAGE_BUDGET_BYTES, LruImageCache, art_store};
-use irori_ui::components::{ArtBackdrop, BackdropInk, EmptyState};
+use irori_ui::components::{
+    ArtBackdrop, BackdropInk, EmptyState, game_panel_backdrop_art, hero_seam_fade,
+    prefetch_hero_art,
+};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
 use irori_ui::{Route, backend, models, navigate};
@@ -149,39 +152,8 @@ pub enum GamePageEvent {
     SelectInFocus(GameId),
 }
 
-/// A small uppercase label over the page ("SCREENSHOTS", "DETAILS"), in
-/// `color`: the backdrop's or a panel's muted ink.
-pub(crate) fn caption(text: impl Into<SharedString>, color: Hsla) -> Div {
-    let text: SharedString = text.into();
-    div()
-        .text_xs()
-        .font_bold()
-        .text_color(color)
-        .child(SharedString::from(text.to_uppercase()))
-}
-
-/// A flat hairline-bordered tonal panel matching the page backdrop, reserving
-/// elevation shadows for floating sheets and menus.
-pub(super) fn panel(bg: Hsla, cx: &App) -> Div {
-    v_flex()
-        .relative()
-        .overflow_hidden()
-        .w_full()
-        .rounded(cx.theme().radius_lg)
-        .bg(bg)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
-}
-
-/// The heading of a section of the page ("Screenshots", "Details"), in
-/// `color`: the backdrop's or a panel's text ink.
-pub(crate) fn section_title(text: impl Into<SharedString>, color: Hsla) -> Div {
-    div()
-        .text_lg()
-        .font_semibold()
-        .text_color(color)
-        .child(text.into())
-}
+use ui::panel;
+pub(crate) use ui::{caption, section_title};
 
 /// Section of the info area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,7 +305,7 @@ impl GamePage {
     /// Create the page for `id` and start loading store details,
     /// achievements, launch options and compatibility data.
     pub fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(id, None, window, cx)
+        Self::build(id, None, None, window, cx)
     }
 
     /// The page for `id` inside the library, shaped as `panel`. It leaves
@@ -345,12 +317,26 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::build(id, Some(panel), window, cx)
+        Self::build(id, Some(panel), None, window, cx)
+    }
+
+    /// Like [`Self::embedded`], reusing a shared bounded [`LruImageCache`] so
+    /// switching games in the drawer or Focus view stays warm on repeat views
+    /// without duplicating the decoded-image budget.
+    pub fn embedded_with_cache(
+        id: GameId,
+        panel: GamePanel,
+        image_cache: Option<Entity<LruImageCache>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(id, Some(panel), image_cache, window, cx)
     }
 
     fn build(
         id: GameId,
         panel: Option<GamePanel>,
+        shared_cache: Option<Entity<LruImageCache>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -422,6 +408,11 @@ impl GamePage {
         } else {
             None
         };
+        let image_cache = shared_cache
+            .unwrap_or_else(|| LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx));
+        if panel == Some(GamePanel::Drawer) {
+            prefetch_hero_art(game.as_ref(), drawer::HERO_WIDTH, &image_cache, cx);
+        }
         let mut this = Self {
             id,
             panel,
@@ -465,7 +456,7 @@ impl GamePage {
             pending_tab,
             tab_chosen: false,
             pending: HashSet::new(),
-            image_cache: LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx),
+            image_cache,
             was_installed,
             was_playing: false,
             was_preparing: false,
@@ -967,39 +958,28 @@ impl Render for GamePage {
                     ),
             );
         };
-        // Not the banner's art, so the banner stands out from the blur.
+        let reduce_t = irori_ui::theme::reduce_transparency(cx);
+        let solid = models(cx).settings.read(cx).app.ui.library_info_panel_solid;
+        let art = (!reduce_t)
+            .then(|| {
+                game_panel_backdrop_art(self.panel, &game, &models(cx).settings.read(cx).app.ui)
+            })
+            .flatten();
+        self.ink = BackdropInk::of_panel_backed(art.as_deref(), cx);
         if self.panel == Some(GamePanel::Drawer) {
-            let hide = irori_ui::theme::reduce_transparency(cx)
-                || models(cx).settings.read(cx).app.ui.library_info_panel_solid;
-            let art = (!hide).then(|| game.backdrop_art()).flatten();
-            self.ink = BackdropInk::of_panel_backed(art, cx);
-            let backdrop = art.map(|a| self.backdrop(Some(a.to_owned()), 0.90).radius(rems(0.85)));
+            let opaque_empty = art.is_none()
+                && (reduce_t || solid || !irori_ui::glass::current(cx).is_translucent());
+            let backdrop = art.map(|a| self.backdrop(Some(a), 0.90).radius(rems(0.85)).no_fade());
             return base
                 .relative()
+                .when(opaque_empty, |d| d.bg(cx.theme().background))
                 .children(backdrop)
                 .child(self.render_drawer(&game, window, cx));
         }
-        // The full page can use a screenshot; Focus follows `library_background`.
-        let art = match self.panel {
-            None => screenshots::backdrop_art(&game, self.screenshots_slice()).map(str::to_owned),
-            Some(GamePanel::Focus) => {
-                use irori_core::settings::LibraryBackground as Bg;
-                let ui = &models(cx).settings.read(cx).app.ui;
-                let on = !ui.library_info_panel_solid && ui.library_background_strength > 0;
-                match (on, ui.library_background) {
-                    (true, Bg::GameArt) => game.backdrop_art().map(str::to_owned),
-                    (true, Bg::Picture) => Some(ui.library_background_picture.trim())
-                        .filter(|p| !p.is_empty())
-                        .map(|p| format!("file://{p}")),
-                    _ => None,
-                }
-            }
-            Some(_) => game.backdrop_art().map(str::to_owned),
-        };
-        let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        self.ink =
-            BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
-        let backdrop = (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art, 0.95));
+        let backdrop =
+            (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art.clone(), 0.95));
+        let seam_fade = (game.hero_art().is_some() && art.is_some())
+            .then(|| hero_seam_fade(4.5, cx.theme().background));
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();
@@ -1049,7 +1029,13 @@ impl Render for GamePage {
                                     .size_full(),
                                 ),
                             )
-                            .child(body),
+                            .child(
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .children(seam_fade)
+                                    .child(div().relative().w_full().child(body)),
+                            ),
                     ),
             )
             .vertical_scrollbar(&self.scroll)

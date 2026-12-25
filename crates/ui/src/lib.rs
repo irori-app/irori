@@ -48,6 +48,7 @@ mod missing_files;
 pub mod models;
 pub mod nav;
 mod omarchy;
+pub use irori_ui_kit::panel_deck;
 pub mod perf;
 pub mod play_status;
 pub mod prefix_backup;
