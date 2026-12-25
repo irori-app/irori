@@ -60,7 +60,7 @@ mod store_sandbox;
 mod stores;
 mod sunshine;
 mod sync;
-mod treemap;
+use irori_ui::treemap;
 mod umu;
 mod user_actions;
 pub mod value;
