@@ -142,7 +142,7 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     let (_tmp, store) = seed_cached_store();
     cx.update(|cx| install_recomp_store(crate::test_ports::recomp_port(store), cx));
 
-    let (handle, _view) = cx.update(|cx| {
+    let (handle, view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| RecompsSection::new(window, cx))
         })
@@ -194,6 +194,12 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     click(&mut vcx, "recomp-scope-soon");
     click(&mut vcx, "recomp-origin-ps5");
     click(&mut vcx, "recomp-apply");
+    vcx.read(|cx| {
+        let page = view.read(cx);
+        assert!(page.coming_soon_only);
+        assert_eq!(page.selected_origins, ["ps5"]);
+        assert_eq!(page.soon_groups.len(), 1);
+    });
     wait_for_selector(&mut vcx, "recomp-card-upcoming-port");
     assert!(vcx.debug_bounds("recomp-card-upcoming-port").is_some());
     assert!(vcx.debug_bounds("recomp-card-openra").is_none());
