@@ -10,7 +10,7 @@ mod stats;
 mod ui_tests;
 
 pub use stats::StatsView;
-pub use stats::year_view::{YEAR_REVIEW_CONTEXT, YearReviewView};
+pub use stats::year::{YEAR_REVIEW_CONTEXT, YearReviewView};
 
 /// Scoped `library.` catalog reused by the Activity and Year in Review views.
 pub static CATALOGS: Catalogs = WORKSPACE_CATALOGS.scoped("library.");

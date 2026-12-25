@@ -20,7 +20,8 @@ use irori_services::{Backend, JournalEntry, PlayStatus, sessions};
 use irori_ui::models;
 
 use crate::stats::period::Span;
-use crate::stats::year_view::YearReviewView;
+use crate::stats::year::card::CardLayout;
+use crate::stats::year::{Story, YearReviewView};
 use crate::stats::{StatsView, Tab as StatsTab};
 
 struct MemoryStore {
@@ -29,7 +30,7 @@ struct MemoryStore {
 
 impl MemoryStore {
     fn default_games() -> Vec<Arc<GameInfo>> {
-        let game = |app: &str, title: &str, installed: bool| {
+        let game = |app: &str, title: &str, installed: bool, genres: &[&str]| {
             let install = (app == "3").then(|| irori_core::InstalledInfo {
                 install_path: "/nonexistent/irori-stats-test/hades".into(),
                 ..Default::default()
@@ -39,6 +40,7 @@ impl MemoryStore {
                     runner: Some(Runner::Gog),
                     app_name: app.into(),
                     title: title.into(),
+                    genres: genres.iter().map(|s| (*s).to_string()).collect(),
                     is_installed: installed,
                     installable: true,
                     install,
@@ -48,11 +50,11 @@ impl MemoryStore {
             )
         };
         vec![
-            game("1", "Alan Wake", false),
-            game("2", "Celeste", true),
-            game("3", "Hades", true),
-            game("4", "Inside", false),
-            game("5", "Outer Wilds", true),
+            game("1", "Alan Wake", false, &["Action", "Horror"]),
+            game("2", "Celeste", true, &["Platformer", "Indie"]),
+            game("3", "Hades", true, &["Roguelike", "Action"]),
+            game("4", "Inside", false, &["Puzzle", "Adventure"]),
+            game("5", "Outer Wilds", true, &["Adventure", "RPG"]),
         ]
     }
 }
@@ -764,4 +766,186 @@ fn year_in_review_renders_all_slides_and_navigates_with_keyboard(cx: &mut TestAp
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(cx.read(|cx| empty_view.read(cx).story_count()), 0);
+}
+
+#[gpui_kit::test]
+fn year_in_review_new_stories_motion_themes_viewports_and_card_layouts(cx: &mut TestAppContext) {
+    let backend = start(cx);
+    let g1 = GameId::new(Runner::Gog, "1");
+    let g2 = GameId::new(Runner::Gog, "2");
+    let g3 = GameId::new(Runner::Gog, "3");
+    let g4 = GameId::new(Runner::Gog, "4");
+    let g5 = GameId::new(Runner::Gog, "5");
+    let review_year = 2025;
+
+    backend
+        .userdata
+        .set_play_status(&g2, Some(PlayStatus::Beaten));
+    backend.userdata.set_backlog_goal(review_year, Some(5));
+
+    // Seed 2025 with 5 games, multiple months, marathon sitting, night owl hours, and a clear break.
+    let list = vec![
+        sessions::Session {
+            game: g2.key(),
+            started: format!("{review_year}-01-10T22:00:00Z"),
+            seconds: 14_400,
+            crashed: false,
+            exit_code: None,
+        },
+        sessions::Session {
+            game: g3.key(),
+            started: format!("{review_year}-01-11T23:00:00Z"),
+            seconds: 10_800,
+            crashed: false,
+            exit_code: None,
+        },
+        sessions::Session {
+            game: g5.key(),
+            started: format!("{review_year}-03-04T20:00:00Z"),
+            seconds: 7_200,
+            crashed: false,
+            exit_code: None,
+        },
+        sessions::Session {
+            game: g1.key(),
+            started: format!("{review_year}-06-15T18:00:00Z"),
+            seconds: 5_400,
+            crashed: false,
+            exit_code: None,
+        },
+        sessions::Session {
+            game: g4.key(),
+            started: format!("{review_year}-09-20T15:00:00Z"),
+            seconds: 3_600,
+            crashed: false,
+            exit_code: None,
+        },
+    ];
+    sessions::replace_all(&list).expect("seed 2025 sessions");
+
+    let wait_loaded =
+        |win: AnyWindowHandle, view: &Entity<YearReviewView>, cx: &mut TestAppContext| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                settle(win, cx, 2);
+                if cx.read(|cx| view.read(cx).is_loaded()) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "YearReviewView never loaded");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+
+    // Standard 16:9 dark viewport: check new stories, interactive guess, auto-advance, and 9:16 layout.
+    let (win, view) = open_sized(1920., 1080., cx, |window, cx| {
+        cx.new(|cx| YearReviewView::new(Some(review_year), window, cx))
+    });
+    wait_loaded(win, &view, cx);
+
+    let stories = cx.read(|cx| view.read(cx).stories_list().to_vec());
+    for expected in [
+        Story::Comparisons,
+        Story::GuessTop3,
+        Story::Genres,
+        Story::Heatmap,
+        Story::LongestSessions,
+        Story::LongestBreak,
+        Story::Goal,
+        Story::Badges,
+        Story::Summary,
+    ] {
+        assert!(
+            stories.contains(&expected),
+            "expected {expected:?} in seeded stories: {stories:?}"
+        );
+    }
+
+    // Opt-in auto-advance starts off (0% idle CPU), toggles on, pauses when hidden, and pauses on interaction.
+    assert!(!cx.read(|cx| view.read(cx).is_auto_playing()));
+    cx.update(|cx| view.update(cx, |v, cx| v.toggle_auto_for_test(cx)));
+    settle(win, cx, 2);
+    assert!(cx.read(|cx| view.read(cx).is_auto_playing()));
+    cx.update(|cx| view.update(cx, |v, cx| v.set_window_active_for_test(false, cx)));
+    settle(win, cx, 2);
+    assert!(
+        !cx.read(|cx| view.read(cx).is_auto_playing()),
+        "hidden/inactive window must pause auto-advance"
+    );
+    cx.update(|cx| view.update(cx, |v, cx| v.set_window_active_for_test(true, cx)));
+    settle(win, cx, 2);
+    assert!(cx.read(|cx| view.read(cx).is_auto_playing()));
+    cx.simulate_keystrokes(win, "right");
+    settle(win, cx, 2);
+    assert!(
+        !cx.read(|cx| view.read(cx).is_auto_playing()),
+        "manual navigation must pause auto-advance"
+    );
+
+    // Interactive GuessTop3: select a candidate and click Reveal.
+    let guess_ix = stories
+        .iter()
+        .position(|s| *s == Story::GuessTop3)
+        .expect("GuessTop3 present");
+    cx.update(|cx| view.update(cx, |v, cx| v.set_story_index_for_test(guess_ix, cx)));
+    settle(win, cx, 3);
+    assert!(!cx.read(|cx| view.read(cx).is_guess_revealed()));
+    click_selector(win, cx, "year-guess-card-0");
+    click_selector(win, cx, "year-guess-reveal");
+    assert!(cx.read(|cx| view.read(cx).is_guess_revealed()));
+
+    // Summary: verify 4:5 -> 9:16 layout switch and Save/Copy buttons render within viewport.
+    let summary_ix = stories.len() - 1;
+    cx.update(|cx| view.update(cx, |v, cx| v.set_story_index_for_test(summary_ix, cx)));
+    settle(win, cx, 3);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).selected_card_layout()),
+        CardLayout::Portrait4x5
+    );
+    assert_nonzero_within_viewport(win, cx, "year-save-card", 1920., 1080.);
+    assert_nonzero_within_viewport(win, cx, "year-copy-card", 1920., 1080.);
+    click_selector(win, cx, "year-card-layout-1");
+    assert_eq!(
+        cx.read(|cx| view.read(cx).selected_card_layout()),
+        CardLayout::Story9x16
+    );
+    click_selector(win, cx, "year-card-layout-0");
+    assert_eq!(
+        cx.read(|cx| view.read(cx).selected_card_layout()),
+        CardLayout::Portrait4x5
+    );
+
+    // Reduce motion + light theme across 21:9, 16:10, and narrow viewports.
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        let prefs = irori_core::settings::UiPrefs {
+            theme: irori_core::settings::ThemePreference::Light,
+            ..Default::default()
+        };
+        irori_ui::theme::apply(&prefs, None, cx);
+    });
+    for (w, h) in [(2560., 1080.), (1280., 800.), (960., 600.)] {
+        let (vp_win, vp_view) = open_sized(w, h, cx, |window, cx| {
+            cx.new(|cx| YearReviewView::new(Some(review_year), window, cx))
+        });
+        wait_loaded(vp_win, &vp_view, cx);
+        // Under reduce_motion, auto-advance stays disabled and every story renders statically.
+        cx.update(|cx| vp_view.update(cx, |v, cx| v.toggle_auto_for_test(cx)));
+        settle(vp_win, cx, 2);
+        assert!(!cx.read(|cx| vp_view.read(cx).is_auto_playing()));
+        let total = cx.read(|cx| vp_view.read(cx).story_count());
+        for ix in 0..total {
+            cx.update(|cx| vp_view.update(cx, |v, cx| v.set_story_index_for_test(ix, cx)));
+            settle(vp_win, cx, 2);
+            assert_nonzero_within_viewport(vp_win, cx, "year-top", w, h);
+            assert_nonzero_within_viewport(vp_win, cx, "year-bottom", w, h);
+        }
+    }
+    cx.update(|cx| {
+        cx.set_reduce_motion(false);
+        let prefs = irori_core::settings::UiPrefs {
+            theme: irori_core::settings::ThemePreference::Dark,
+            ..Default::default()
+        };
+        irori_ui::theme::apply(&prefs, None, cx);
+    });
 }
