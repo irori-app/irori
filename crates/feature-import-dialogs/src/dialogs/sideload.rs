@@ -83,6 +83,8 @@ pub use openers::{
     open_sideload_dialog_for_path,
 };
 
+type LaunchDraft = ((SideloadPlatform, bool, bool, bool), [String; 8]);
+
 #[derive(Default)]
 struct SideloadState {
     emulated: bool,
@@ -198,7 +200,7 @@ pub struct SideloadDialog {
     media_expanded: bool,
     more: bool,
     find_online_flash: Option<u64>,
-    launch_drafts: Vec<((SideloadPlatform, bool, bool, bool), [String; 8])>,
+    launch_drafts: Vec<LaunchDraft>,
     draft_images: [Entity<InputState>; 3],
     original_media: Option<MediaSnapshot>,
     // The search grid can have a usable thumbnail even when its source blocks the original.

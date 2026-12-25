@@ -421,13 +421,17 @@ impl EditGameDialog {
             || data.igdb_id.is_some()
             || data.gamedb_id.is_some()
             || data.launchbox_id.is_some()
-            || data.lutris_slug.is_some();
+            || data.lutris_slug.is_some()
+            || data.vndb_id.is_some()
+            || data.wiki_url.is_some();
         if has_structured_pin {
             self.pending_steam_link = data.steam_app_id;
             self.pending_igdb_id = data.igdb_id;
             self.pending_fetched_extra.gamedb_id = data.gamedb_id;
             self.pending_fetched_extra.launchbox_id = data.launchbox_id;
             self.pending_fetched_extra.lutris_slug = data.lutris_slug;
+            self.pending_fetched_extra.vndb_id = data.vndb_id;
+            self.pending_fetched_extra.wiki_url = data.wiki_url;
         }
         if data.release_date.is_some() {
             self.pending_fetched_extra.release_date = data.release_date;
