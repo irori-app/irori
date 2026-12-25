@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Download ffmpeg",
   "settings.art.media.ffmpeg_missing": "Install ffmpeg to play previews and music.",
   "settings.art.media.folder": "Folder",
+  "settings.art.media.main_track": "Main track",
+  "settings.art.media.main_track_none": "None (shuffle)",
   "settings.art.media.missing": "Missing",
   "settings.art.media.missing_tip": "File not found. Pick it again or clear this slot.",
   "settings.art.media.pick_audio": "Choose an audio file",

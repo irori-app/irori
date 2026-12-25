@@ -1607,6 +1607,8 @@
   "library.media.theme_music": "테마 음악",
   "library.media.tracks_one": "{count}곡",
   "library.media.tracks_other": "{count}곡",
+  "library.media.main_track": "메인 트랙",
+  "library.media.main_track_none": "없음 (셔플)",
   "library.scrape.account_heading": "계정",
   "library.scrape.api_id": "API 아이디",
   "library.scrape.api_password": "API 비밀번호",

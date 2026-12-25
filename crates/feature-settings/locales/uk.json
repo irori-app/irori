@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Завантажити ffmpeg",
   "settings.art.media.ffmpeg_missing": "Установіть ffmpeg для відтворення прев'ю та музики.",
   "settings.art.media.folder": "Тека",
+  "settings.art.media.main_track": "Головна доріжка",
+  "settings.art.media.main_track_none": "Немає (випадково)",
   "settings.art.media.missing": "Відсутній",
   "settings.art.media.missing_tip": "Файл не знайдено. Виберіть його знову або очистіть цей слот.",
   "settings.art.media.pick_audio": "Вибрати аудіофайл",

@@ -1,7 +1,6 @@
 {
   "crates/app-update/src/app_update.rs": 1556,
   "crates/app-update/src/self_update.rs": 1692,
-  "crates/core/src/game.rs": 938,
   "crates/core/src/github_releases.rs": 833,
   "crates/core/src/hud.rs": 1623,
   "crates/core/src/process.rs": 1797,

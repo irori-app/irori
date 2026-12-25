@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Transferir ffmpeg",
   "settings.art.media.ffmpeg_missing": "Instale o ffmpeg para reproduzir prévias e música.",
   "settings.art.media.folder": "Pasta",
+  "settings.art.media.main_track": "Faixa principal",
+  "settings.art.media.main_track_none": "Nenhuma (aleatório)",
   "settings.art.media.missing": "Em falta",
   "settings.art.media.missing_tip": "Ficheiro não encontrado. Escolha novamente ou limpe este espaço.",
   "settings.art.media.pick_audio": "Escolher ficheiro de áudio",

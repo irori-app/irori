@@ -291,13 +291,73 @@ impl EditGameDialog {
         let ss_video = backend(cx)
             .screenscraper_video_for(&self.id)
             .map(|p| p.to_string_lossy().into_owned());
-        let (eff_video, video_origin, is_ss_video) = match self.preview_video.as_deref() {
-            Some(v) => (Some(v), MediaOrigin::Custom, false),
-            None => match ss_video.as_deref() {
-                Some(v) => (Some(v), MediaOrigin::ScreenScraper, true),
-                None => (None, MediaOrigin::Custom, false),
+        let (eff_video, video_origin, is_ss_video) =
+            match (self.preview_video.as_deref(), ss_video.as_deref()) {
+                (Some(v), _) => (Some(v), MediaOrigin::Custom, false),
+                (None, Some(v)) => (Some(v), MediaOrigin::ScreenScraper, true),
+                (None, None) => (None, MediaOrigin::Custom, false),
+            };
+        let entity = cx.entity().clone();
+        let on_main: irori_ui::components::TrackSelectFn = Rc::new(move |next, _, cx: &mut App| {
+            entity.update(cx, |this, cx| {
+                this.preview_audio_main_track = next;
+                cx.notify();
+            });
+        });
+        let video_card = render_media_card(
+            MediaCardSpec {
+                id_prefix: "edit-preview-video",
+                kind: MediaKind::Video,
+                title: t("library.media.preview_video"),
+                path: eff_video,
+                origin: video_origin,
+                probe: self.video_probe.info.as_ref(),
+                poster: self.video_probe.poster.as_deref(),
+                can_clear: eff_video.is_some(),
+                tracks: &[],
+                main_track: None,
+                on_main_track: None,
             },
-        };
+            cx.listener(|this, _, w, cx| this.browse_media(MediaKind::Video, false, w, cx)),
+            None,
+            cx.listener(move |this, _, _, cx| {
+                if is_ss_video {
+                    let (b, id) = (backend(cx), this.id.clone());
+                    irori_ui::run(cx, async move { b.screenscraper_remove_game(id).await })
+                        .detach();
+                } else {
+                    this.preview_video = None;
+                }
+                this.refresh_media_probes(cx);
+                cx.notify();
+            }),
+            cx,
+        );
+        let audio_card = render_media_card(
+            MediaCardSpec {
+                id_prefix: "edit-preview-audio",
+                kind: MediaKind::Audio,
+                title: t("library.media.theme_music"),
+                path: self.preview_audio.as_deref(),
+                origin: MediaOrigin::Custom,
+                probe: self.audio_probe.info.as_ref(),
+                poster: None,
+                can_clear: self.preview_audio.is_some(),
+                tracks: &self.audio_probe.tracks,
+                main_track: self.preview_audio_main_track.as_deref(),
+                on_main_track: Some(on_main),
+            },
+            cx.listener(|this, _, w, cx| this.browse_media(MediaKind::Audio, false, w, cx)),
+            Some(Box::new(cx.listener(|this, _, w, cx| {
+                this.browse_media(MediaKind::Audio, true, w, cx)
+            }))),
+            cx.listener(|this, _, _, cx| {
+                (this.preview_audio, this.preview_audio_main_track) = (None, None);
+                this.refresh_media_probes(cx);
+                cx.notify();
+            }),
+            cx,
+        );
         let media_strip = v_flex()
             .w_full()
             .gap_2()
@@ -318,61 +378,8 @@ impl EditGameDialog {
                 h_flex()
                     .w_full()
                     .gap_2p5()
-                    .child(render_media_card(
-                        MediaCardSpec {
-                            id_prefix: "edit-preview-video",
-                            kind: MediaKind::Video,
-                            title: t("library.media.preview_video"),
-                            path: eff_video,
-                            origin: video_origin,
-                            probe: self.video_probe.info.as_ref(),
-                            poster: self.video_probe.poster.as_deref(),
-                            can_clear: eff_video.is_some(),
-                        },
-                        cx.listener(|this, _, w, cx| {
-                            this.browse_media(MediaKind::Video, false, w, cx)
-                        }),
-                        None,
-                        cx.listener(move |this, _, _, cx| {
-                            if is_ss_video {
-                                let (b, id) = (backend(cx), this.id.clone());
-                                irori_ui::run(
-                                    cx,
-                                    async move { b.screenscraper_remove_game(id).await },
-                                )
-                                .detach();
-                            } else {
-                                this.preview_video = None;
-                            }
-                            this.refresh_media_probes(cx);
-                            cx.notify();
-                        }),
-                        cx,
-                    ))
-                    .child(render_media_card(
-                        MediaCardSpec {
-                            id_prefix: "edit-preview-audio",
-                            kind: MediaKind::Audio,
-                            title: t("library.media.theme_music"),
-                            path: self.preview_audio.as_deref(),
-                            origin: MediaOrigin::Custom,
-                            probe: self.audio_probe.info.as_ref(),
-                            poster: None,
-                            can_clear: self.preview_audio.is_some(),
-                        },
-                        cx.listener(|this, _, w, cx| {
-                            this.browse_media(MediaKind::Audio, false, w, cx)
-                        }),
-                        Some(Box::new(cx.listener(|this, _, w, cx| {
-                            this.browse_media(MediaKind::Audio, true, w, cx)
-                        }))),
-                        cx.listener(|this, _, _, cx| {
-                            this.preview_audio = None;
-                            this.refresh_media_probes(cx);
-                            cx.notify();
-                        }),
-                        cx,
-                    )),
+                    .child(video_card)
+                    .child(audio_card),
             );
         let rem = window.rem_size();
         let max_h = (irori_ui::style::visible_size(window).height - rem * 14.).max(rem * 16.);

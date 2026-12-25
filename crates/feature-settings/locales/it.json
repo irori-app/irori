@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Scarica ffmpeg",
   "settings.art.media.ffmpeg_missing": "Installa ffmpeg per riprodurre anteprime e musica.",
   "settings.art.media.folder": "Cartella",
+  "settings.art.media.main_track": "Traccia principale",
+  "settings.art.media.main_track_none": "Nessuna (casuale)",
   "settings.art.media.missing": "Mancante",
   "settings.art.media.missing_tip": "File non trovato. Selezionalo di nuovo o svuota questo spazio.",
   "settings.art.media.pick_audio": "Scegli un file audio",

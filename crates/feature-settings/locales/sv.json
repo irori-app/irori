@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Ladda ner ffmpeg",
   "settings.art.media.ffmpeg_missing": "Installera ffmpeg för att spela upp förhandsvisningar och musik.",
   "settings.art.media.folder": "Mapp",
+  "settings.art.media.main_track": "Huvudspår",
+  "settings.art.media.main_track_none": "Inget (blanda)",
   "settings.art.media.missing": "Saknas",
   "settings.art.media.missing_tip": "Filen hittades inte. Välj den igen eller rensa denna plats.",
   "settings.art.media.pick_audio": "Välj en ljudfil",

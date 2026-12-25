@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "Скачать ffmpeg",
   "settings.art.media.ffmpeg_missing": "Установите ffmpeg для воспроизведения превью и музыки.",
   "settings.art.media.folder": "Папка",
+  "settings.art.media.main_track": "Главная дорожка",
+  "settings.art.media.main_track_none": "Нет (перемешать)",
   "settings.art.media.missing": "Отсутствует",
   "settings.art.media.missing_tip": "Файл не найден. Выберите его снова или очистите этот слот.",
   "settings.art.media.pick_audio": "Выберите аудиофайл",

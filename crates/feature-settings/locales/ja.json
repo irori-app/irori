@@ -124,6 +124,8 @@
   "settings.art.media.ffmpeg_download": "ffmpeg をダウンロード",
   "settings.art.media.ffmpeg_missing": "プレビューと音楽を再生するには ffmpeg をインストールしてください。",
   "settings.art.media.folder": "フォルダー",
+  "settings.art.media.main_track": "メイントラック",
+  "settings.art.media.main_track_none": "なし (シャッフル)",
   "settings.art.media.missing": "見つかりません",
   "settings.art.media.missing_tip": "ファイルが見つかりません。選び直すか、この枠をクリアしてください。",
   "settings.art.media.pick_audio": "音声ファイルを選択",

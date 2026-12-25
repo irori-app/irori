@@ -157,6 +157,10 @@ impl BpTuningView {
                 };
                 (t("bigpicture.perf.steam_apply"), Some(sub))
             }
+            PickerKind::ThemeMainTrack { .. } => hdr(
+                "bigpicture.media.main_track",
+                "bigpicture.media.main_track_desc",
+            ),
             PickerKind::RestoreConfirm { .. }
             | PickerKind::Slider { .. }
             | PickerKind::SwitchRunningGame { .. } => (SharedString::new_static(""), None),

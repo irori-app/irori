@@ -186,28 +186,7 @@ impl BigPictureView {
             }
             ManageRow::Mods => self.open_mod_store(Some(id), cx),
             ManageRow::PreviewVideo | ManageRow::ThemeMusic => {
-                let is_video = row == ManageRow::PreviewVideo;
-                let prefs = &irori_ui::models(cx).settings.read(cx).app.ambient_media;
-                let start = if is_video {
-                    prefs.last_video_dir.as_deref()
-                } else {
-                    prefs.last_music_dir.as_deref()
-                }
-                .map(std::path::PathBuf::from)
-                .filter(|p| p.is_dir())
-                .unwrap_or_default();
-                let (title, target) = if is_video {
-                    (
-                        t("bigpicture.media.preview_video"),
-                        FilePickerTarget::PreviewVideo(id),
-                    )
-                } else {
-                    (
-                        t("bigpicture.media.theme_music"),
-                        FilePickerTarget::ThemeMusic(id),
-                    )
-                };
-                self.open_file_picker(title, start, target, cx);
+                self.open_game_media_picker(id, row == ManageRow::PreviewVideo, cx);
             }
             ManageRow::DownloadMedia => {
                 self.overlay = None;
