@@ -2183,7 +2183,6 @@
   "manage.wine.tab.settings": "Opțiuni",
   "manage.wine.tag.default": "Implicit",
   "manage.wine.tag.installed": "Instalată",
-  "manage.wine.tag.rolling_channel": "Continuu",
   "manage.wine.title": "Wine și Proton",
   "manage.wine.title_macos": "Manager Wine",
   "manage.wine.update": "Actualizează",
@@ -2204,5 +2203,10 @@
   "manage.xbox.offline.title": "Joc offline",
   "manage.xbox.offline.turn_off": "Oprește jocul offline",
   "manage.xbox.offline.turn_on": "Fă-l PC offline",
-  "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu."
+  "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu.",
+  "manage.wine.fixed": "Versiune fixă",
+  "manage.wine.external": "Gestionat extern",
+  "manage.wine.split": "Vizualizare divizată",
+  "manage.wine.choose": "Alege versiunea",
+  "manage.wine.tag.auto_updates": "Actualizări automate"
 }

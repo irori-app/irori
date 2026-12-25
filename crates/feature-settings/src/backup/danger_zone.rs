@@ -1,5 +1,5 @@
 //! Off-thread factory reset runner for `action.reset-settings` (hosted in
-//! `Settings -> Advanced -> System`).
+//! `Settings -> Advanced`).
 
 use anyhow::Context as _;
 use gpui_kit::App;

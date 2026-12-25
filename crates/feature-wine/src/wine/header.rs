@@ -3,9 +3,10 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, StyledExt as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs, PillTone};
 use irori_ui::i18n::{t, t_args};
@@ -22,7 +23,7 @@ impl WineManagerView {
             return false;
         }
         let width = self.viewport_dims(window).width;
-        width > px(0.) && (width / window.rem_size()) < SPLIT_MIN_WIDTH_REM
+        !self.split_view || width / window.rem_size() < SPLIT_MIN_WIDTH_REM
     }
 
     fn select_narrow_pane(
@@ -210,6 +211,31 @@ impl WineManagerView {
                             .flex_shrink_0()
                             .items_center()
                             .child(switcher)
+                            .when(
+                                self.active_tab == WineTab::Builds
+                                    && self.selected_source.is_some()
+                                    && self.viewport_dims(window).width / window.rem_size()
+                                        >= SPLIT_MIN_WIDTH_REM,
+                                |r| {
+                                    r.child(
+                                        Button::new("wine-split")
+                                            .debug_selector(|| "wine-split".into())
+                                            .ghost()
+                                            .rounded_full()
+                                            .icon(if self.split_view {
+                                                IconName::PanelLeftClose
+                                            } else {
+                                                IconName::PanelLeftOpen
+                                            })
+                                            .tooltip(t("manage.wine.split"))
+                                            .accessibility_label(t("manage.wine.split"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.split_view = !this.split_view;
+                                                cx.notify();
+                                            })),
+                                    )
+                                },
+                            )
                             .child(
                                 Button::new("refresh-wine")
                                     .ghost()

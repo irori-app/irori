@@ -75,6 +75,7 @@ impl WineManagerView {
         let installed = release.installed();
         let latest = sources::is_latest_release(release);
         let featured = latest && !searching;
+        let rolling_label = || super::update_policy(release, cx);
         let has_update = installed && release.has_update == Some(true);
         let size = if installed && release.disksize > 0 {
             release.disksize
@@ -119,7 +120,7 @@ impl WineManagerView {
                 .items_center()
                 .child(title_sm(release.version.clone()).min_w_0())
                 .child(pill(
-                    t("manage.wine.tag.rolling_channel"),
+                    rolling_label(),
                     if actionable {
                         PillTone::Primary
                     } else {
@@ -196,12 +197,7 @@ impl WineManagerView {
                     .child(release.version.clone()),
             )
             .when(latest, |h| {
-                h.child(pill(
-                    t("manage.wine.tag.rolling_channel"),
-                    PillTone::Primary,
-                    false,
-                    cx,
-                ))
+                h.child(pill(rolling_label(), PillTone::Primary, false, cx))
             });
         let notes_link = notes_url.map(|url| {
             Link::new(eid("notes", &key)).href(url).child(

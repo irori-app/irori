@@ -10,7 +10,7 @@ use irori_ui::models;
 use serde_json::Value;
 
 use crate::i18n::english;
-use crate::layout::{ADVANCED_TABS, BACKUP_TABS, CONTROLLER_TABS, GENERAL_TABS, SubTab};
+use crate::layout::{BACKUP_TABS, CONTROLLER_TABS, GENERAL_TABS, SubTab};
 use crate::registry::{CustomKind, FIELDS, FieldKind, FieldSpec, Scope, TextKind, find};
 use crate::value::{bool_at, get_path, value_to_text, with_path};
 use crate::view::SettingsSection;
@@ -67,7 +67,6 @@ fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static s
         SettingsSection::Controller => CONTROLLER_TABS,
         SettingsSection::Backup => BACKUP_TABS,
         SettingsSection::GameDefaults => crate::layout::DEFAULTS_TABS,
-        SettingsSection::Advanced => ADVANCED_TABS,
         _ => return None,
     };
     tabs.iter().find(|t| t.id == tab_id).map(|t| {
@@ -288,7 +287,13 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "general/app",
         SettingsSection::General,
         "settings.subtab.general.app",
-        "app basics language window tray minimize autostart startup quick launch big screen big picture console tv couch fullscreen scale sounds idle screensaver",
+        "app basics language window tray minimize autostart startup quick launch reset factory redefinir",
+    );
+    push(
+        "general/big-picture",
+        SettingsSection::General,
+        "settings.group.big_picture",
+        "big screen big picture console tv couch fullscreen scale sounds idle screensaver",
     );
     push(
         "general/library",
@@ -359,9 +364,9 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "controller gamepad test calibrate deadzone drift circularity polling vibration rumble triggers",
     );
     push(
-        "controller/overlay",
-        SettingsSection::Controller,
-        "settings.subtab.controller.overlay",
+        "field:panel.overlay",
+        SettingsSection::General,
+        "settings.big_screen.during",
         "shortcuts in-game overlay big screen big picture open with hold start select guide chord switch screenshot volume indicator moment clip",
     );
     push(
@@ -390,6 +395,10 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
                 "game-defaults/wine",
                 "compatibility wine proton prefix umu esync fsync ntsync dxvk vkd3d anti-cheat eac battleye",
             ),
+            "graphics" => (
+                "game-defaults/graphics",
+                "frame generation smooth motion lsfg dlss fsr xess upscaling melhorias gráficas",
+            ),
             "performance" => (
                 "game-defaults/performance",
                 "performance graphics gpu card gamemode fps limit limiter vsync dlss fsr xess reflex frame generation smooth motion shader cache",
@@ -414,20 +423,6 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
             tab.label_key,
             keywords,
         );
-    }
-    for tab in crate::layout::supported_advanced_tabs() {
-        let (route_id, keywords) = match tab.id {
-            "artwork" => (
-                "advanced/artwork",
-                "artwork metadata steamgriddb igdb vndb launchbox steam tags",
-            ),
-            "system" => (
-                "advanced/system",
-                "system paths github token steam folder windows files anti-cheat reset defaults factory danger",
-            ),
-            _ => continue,
-        };
-        push(route_id, SettingsSection::Advanced, tab.label_key, keywords);
     }
     out
 }

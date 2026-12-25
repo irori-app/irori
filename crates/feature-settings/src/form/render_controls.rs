@@ -45,6 +45,115 @@ fn is_stacked_custom_kind(kind: crate::registry::CustomKind) -> bool {
 }
 
 impl SettingsForm {
+    fn render_segmented_or_trigger(
+        &self,
+        spec: &'static FieldSpec,
+        disabled: bool,
+        row: Option<&mut RowState>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let path = spec.path;
+        match spec.kind {
+            FieldKind::Choice(_)
+                if matches!(
+                    path,
+                    "iroriUi.bigPictureHoldButton" | "iroriOverlay.toggleTrigger"
+                ) =>
+            {
+                use irori_ui::controller_ui::overlay_shortcuts::{
+                    open_big_picture_description, render_open_big_picture_dropdown,
+                };
+                use irori_ui::gamepad::{ControllerKind, bindings::ButtonMap};
+                let prefs = backend(cx).settings.app();
+                let actual = irori_ui::controller_ui::active_controller(cx)
+                    .map(|pad| pad.kind)
+                    .unwrap_or(ControllerKind::Xbox);
+                let shown = ButtonMap::from_prefs(&prefs.controller).display_kind(actual);
+                if path == "iroriOverlay.toggleTrigger" {
+                    use irori_ui::controller_ui::overlay_shortcuts::{
+                        overlay_trigger_description, render_overlay_trigger_dropdown,
+                    };
+                    let in_steam = irori_core::platform::in_steam_game_mode();
+                    if let Some(row) = row {
+                        row.help = overlay_trigger_description(&prefs.overlay, shown, in_steam);
+                    }
+                    return render_overlay_trigger_dropdown(&prefs.overlay, shown, in_steam, cx);
+                }
+                let button = prefs.ui.big_picture_hold_button;
+                if let Some(row) = row {
+                    row.help = open_big_picture_description(button, shown);
+                    row.tooltip = None;
+                }
+                render_open_big_picture_dropdown(button, shown, cx)
+            }
+            FieldKind::Choice(options) if path == "iroriUi.bigPictureScale" => {
+                if let Some(row) = row {
+                    row.stacked = true;
+                }
+                let prefs = &backend(cx).settings.app().ui;
+                let auto = prefs.big_picture_scale_auto;
+                let scale = prefs.big_picture_scale;
+                let mut items = vec![SegmentedOption {
+                    id: "scale-auto".into(),
+                    debug_id: "scale-auto".into(),
+                    label: t("settings.option.focus_columns.auto"),
+                    tooltip: None,
+                    selected: auto,
+                    on_click: Box::new(
+                        cx.listener(move |this, _, window, cx| this.reset_field(path, window, cx)),
+                    ),
+                }];
+                for opt in options {
+                    let value = opt.value.to_json();
+                    let id = format!("screen-scale-{}", opt.value.key());
+                    items.push(SegmentedOption {
+                        id: ElementId::Name(id.clone().into()),
+                        debug_id: id,
+                        label: opt.label.text(),
+                        tooltip: None,
+                        selected: !auto && value == scale,
+                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                            this.write(path, value.clone(), window, cx)
+                        })),
+                    });
+                }
+                segmented_choice(items, disabled, cx)
+            }
+            FieldKind::Choice(options) => {
+                let current = self.value(path).cloned().unwrap_or(Value::Null);
+                let items = options.iter().map(|opt| {
+                    let key = opt.value.key();
+                    let seg_id = format!("seg-{path}-{key}");
+                    let json = opt.value.to_json();
+                    let (label, tooltip) = if path == "iroriLudusaviInterval" {
+                        let short = match key.as_ref() {
+                            "0" => t("settings.option.ludusavi_interval_short.0"),
+                            "15" => t("settings.option.ludusavi_interval_short.15"),
+                            "30" => t("settings.option.ludusavi_interval_short.30"),
+                            "60" => t("settings.option.ludusavi_interval_short.60"),
+                            "120" => t("settings.option.ludusavi_interval_short.120"),
+                            _ => opt.label.text(),
+                        };
+                        (short, Some(opt.label.text()))
+                    } else {
+                        (opt.label.text(), None)
+                    };
+                    SegmentedOption {
+                        id: ElementId::Name(seg_id.clone().into()),
+                        debug_id: seg_id,
+                        label,
+                        tooltip,
+                        selected: opt.value.matches(&current),
+                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                            this.write(path, json.clone(), window, cx)
+                        })),
+                    }
+                });
+                segmented_choice(items, disabled, cx)
+            }
+            _ => unreachable!("expected a choice field"),
+        }
+    }
     pub(super) fn render_control(
         &self,
         spec: &'static FieldSpec,
@@ -318,37 +427,15 @@ impl SettingsForm {
                     )
                     .into_any_element()
             }
-            FieldKind::Choice(options) if crate::layout::is_segmented_choice(path) => {
-                let current = self.value(path).cloned().unwrap_or(Value::Null);
-                let items = options.iter().map(|opt| {
-                    let key = opt.value.key();
-                    let seg_id = format!("seg-{path}-{key}");
-                    let json = opt.value.to_json();
-                    let (label, tooltip) = if path == "iroriLudusaviInterval" {
-                        let short = match key.as_ref() {
-                            "0" => t("settings.option.ludusavi_interval_short.0"),
-                            "15" => t("settings.option.ludusavi_interval_short.15"),
-                            "30" => t("settings.option.ludusavi_interval_short.30"),
-                            "60" => t("settings.option.ludusavi_interval_short.60"),
-                            "120" => t("settings.option.ludusavi_interval_short.120"),
-                            _ => opt.label.text(),
-                        };
-                        (short, Some(opt.label.text()))
-                    } else {
-                        (opt.label.text(), None)
-                    };
-                    SegmentedOption {
-                        id: ElementId::Name(seg_id.clone().into()),
-                        debug_id: seg_id,
-                        label,
-                        tooltip,
-                        selected: opt.value.matches(&current),
-                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                            this.write(path, json.clone(), window, cx)
-                        })),
-                    }
-                });
-                segmented_choice(items, disabled, cx)
+            FieldKind::Choice(_)
+                if matches!(
+                    path,
+                    "iroriUi.bigPictureHoldButton"
+                        | "iroriOverlay.toggleTrigger"
+                        | "iroriUi.bigPictureScale"
+                ) || crate::layout::is_segmented_choice(path) =>
+            {
+                self.render_segmented_or_trigger(spec, disabled, row, cx)
             }
             FieldKind::Choice(options) => {
                 if path == "iroriArtCacheLimit" && !compact_pair {

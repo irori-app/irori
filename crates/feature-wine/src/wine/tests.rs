@@ -231,7 +231,7 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
     draw(&mut vcx);
 
     // WineManagerView registers ZoneSlot::Content so gamepad D-pad Right lands inside it,
-    // and PrevTab / NextTab cycle all 3 tabs directly on the view.
+    // and PrevTab / NextTab cycle through Installed, Discover, Prefixes and Settings.
     assert!(vcx.update(|w, cx| irori_ui::focus_zones::has_zones(w, cx)));
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
     draw(&mut vcx);
@@ -240,6 +240,13 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
         window.dispatch_action(Box::new(NextTab), cx);
     });
     draw(&mut vcx);
+    if irori_runtime::manager::ReleaseKind::available().is_empty() {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_none());
+    } else {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+        vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
+        draw(&mut vcx);
+    }
     assert!(vcx.debug_bounds("wine-prefixes-content").is_some());
 
     vcx.update(|window, cx| window.dispatch_action(Box::new(NextTab), cx));
@@ -293,7 +300,7 @@ fn wine_settings_tab_persists_controls_and_routes_to_downloads(cx: &mut TestAppC
     draw(&mut vcx);
     assert!(vcx.debug_bounds("wine-folder-compat-reset").is_some());
 
-    click(&mut vcx, "wine-tab-builds");
+    click(&mut vcx, "wine-tab-prefixes");
     wait_for_setting(&mut vcx, |a| {
         a.compat_tools_path == "/tmp/irori-compat-test"
     });

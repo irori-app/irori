@@ -21,11 +21,11 @@ use irori_ui::surface::hover_wash;
 use irori_ui::theme::UiColors;
 
 use super::ui::{
-    PaneSpec, PillTone, capsule_grid, choice_pill, circle_halo, eid, empty_state_box, inset_fill,
-    loading_row, muted_color, muted_xs, no_match_row, page_scroll_wrap, pane_shell, pill_btn,
-    search_input, wine_capsule_select,
+    PaneSpec, capsule_grid, choice_pill, eid, empty_state_box, inset_fill, loading_row,
+    muted_color, muted_xs, no_match_row, page_scroll_wrap, pane_shell, pill_btn, search_input,
+    wine_capsule_select,
 };
-use super::{ListState, NarrowPane, SPLIT_MIN_WIDTH_REM, WineManagerView, source_label, sources};
+use super::{ListState, NarrowPane, WineManagerView, source_label, sources};
 use crate::common::{info_tip, row_between, title_sm};
 
 const SPLIT_MIN_HEIGHT_REM: f32 = 34.;
@@ -428,33 +428,134 @@ impl WineManagerView {
         } else {
             muted_xs(t("manage.wine.controls.default_none"), cx).into_any_element()
         };
-        h_flex()
-            .id("wine-controls")
-            .debug_selector(|| "wine-controls".into())
-            .w_full()
-            .flex_shrink_0()
+        use gpui_kit::{Image, ImageFormat, img, linear_color_stop, linear_gradient};
+        use std::sync::{Arc, OnceLock};
+        static ART: OnceLock<Arc<Image>> = OnceLock::new();
+        let app = &irori_ui::models(cx).settings.read(cx).app;
+        let bin = &app.game.wine_version.bin;
+        let mut policy = None;
+        let mut games = Vec::new();
+        if let Some(super::SystemState::Loaded {
+            managed,
+            detected,
+            pinned_games,
+            ..
+        }) = &self.system
+            && !bin.is_empty()
+        {
+            if let Some(r) = managed
+                .iter()
+                .find(|r| r.installation().is_some_and(|w| w.bin == *bin))
+            {
+                policy = Some(super::update_policy(r, cx));
+                games = super::pinned_games_for_release(r, pinned_games);
+            } else if detected
+                .iter()
+                .flat_map(|(_, list)| list)
+                .any(|w| w.bin == *bin)
+            {
+                policy = Some(t("manage.wine.external"));
+                games = pinned_games.get(bin).cloned().unwrap_or_default();
+            }
+        }
+        let pinned = super::installed_rows::pinned_games_chip(
+            "wine-hero-games".into(),
+            "wine-hero-games".into(),
+            games,
+            true,
+            cx,
+        );
+        let art = self.viewport_dims(window).width / window.rem_size() > 40.;
+        div()
             .px_6()
-            .py_2p5()
-            .bg(inset_fill(cx))
-            .border_b_1()
-            .border_color(c.hairline)
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .flex_wrap()
+            .pt_3()
+            .w_full()
             .child(
                 h_flex()
-                    .items_center()
-                    .gap_2()
-                    .min_w_0()
-                    .child(circle_halo(
-                        IconName::Star,
-                        Some(PillTone::Primary),
-                        rems(1.55),
-                        cx,
+                    .id("wine-controls")
+                    .debug_selector(|| "wine-controls".into())
+                    .w_full()
+                    .rounded(rems(1.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(c.hairline)
+                    .bg(linear_gradient(
+                        115.,
+                        linear_color_stop(cx.theme().blue.opacity(0.11), 0.),
+                        linear_color_stop(cx.theme().magenta.opacity(0.23), 1.),
                     ))
-                    .child(muted_xs(t("manage.wine.controls.default_label"), cx).font_semibold())
-                    .child(picker),
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        v_flex()
+                            .p_4()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(c.primary)
+                                    .child(Icon::new(IconName::Star).small())
+                                    .child(t("manage.wine.controls.default_label")),
+                            )
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .flex_wrap()
+                                    .child(picker)
+                                    .children(pinned),
+                            )
+                            .when_some(policy, |col, label| {
+                                col.child(div().text_xs().font_semibold().child(label))
+                            })
+                            .when(total_installed > 0, |col| {
+                                col.child(muted_xs(
+                                    t("manage.wine.installed.default_inherit_note"),
+                                    cx,
+                                ))
+                            })
+                            .when(
+                                total_installed == 0 && self.selected_source.is_some() && is_narrow,
+                                |col| {
+                                    col.child(
+                                        h_flex().child(
+                                            pill_btn(
+                                                "wine-get-started",
+                                                t("manage.wine.pane.download"),
+                                            )
+                                            .primary()
+                                            .icon(IconName::Download)
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.narrow_pane = NarrowPane::Download;
+                                                    cx.notify();
+                                                }),
+                                            ),
+                                        ),
+                                    )
+                                },
+                            ),
+                    )
+                    .when(art, |row| {
+                        row.child(
+                            img(ART
+                                .get_or_init(|| {
+                                    Arc::new(Image::from_bytes(
+                                        ImageFormat::Svg,
+                                        include_bytes!("layers.svg").to_vec(),
+                                    ))
+                                })
+                                .clone())
+                            .w(rems(15.))
+                            .h(rems(8.2)),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -465,7 +566,7 @@ impl WineManagerView {
         let (width, height) = (dims.width, dims.height);
         let rem = window.rem_size();
         let width_rem = width / rem;
-        let is_narrow = width > px(0.) && width_rem < SPLIT_MIN_WIDTH_REM;
+        let is_narrow = self.is_narrow_builds(window) || self.selected_source.is_none();
         let page_scroll = is_narrow || (height > px(0.) && height / rem < SPLIT_MIN_HEIGHT_REM);
         let inner_scroll = !page_scroll;
         let installed_width = if width_rem >= 96. {

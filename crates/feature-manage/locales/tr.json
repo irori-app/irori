@@ -2183,7 +2183,6 @@
   "manage.wine.tab.settings": "Seçenekler",
   "manage.wine.tag.default": "Varsayılan",
   "manage.wine.tag.installed": "Yüklü",
-  "manage.wine.tag.rolling_channel": "Sürekli",
   "manage.wine.title": "Wine ve Proton",
   "manage.wine.title_macos": "Wine yöneticisi",
   "manage.wine.update": "Güncelle",
@@ -2204,5 +2203,10 @@
   "manage.xbox.offline.title": "Çevrimdışı oyun",
   "manage.xbox.offline.turn_off": "Çevrimdışı oyunu durdur",
   "manage.xbox.offline.turn_on": "Çevrimdışı bilgisayar yap",
-  "manage.xbox.offline.unreadable": "Microsoft’un yanıtı okunamadı. Daha sonra yeniden deneyin."
+  "manage.xbox.offline.unreadable": "Microsoft’un yanıtı okunamadı. Daha sonra yeniden deneyin.",
+  "manage.wine.fixed": "Sabit sürüm",
+  "manage.wine.external": "Harici yönetim",
+  "manage.wine.split": "Bölünmüş görünüm",
+  "manage.wine.choose": "Sürüm seç",
+  "manage.wine.tag.auto_updates": "Otomatik güncellemeler"
 }

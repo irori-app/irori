@@ -82,6 +82,7 @@ fn cover_metrics(
 /// top strip on Steam Deck and narrow windows.
 pub(crate) struct AppearancePreview {
     compact_expanded: bool,
+    selected: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -91,6 +92,7 @@ impl AppearancePreview {
         let art = irori_ui::art::art_store(cx);
         Self {
             compact_expanded: false,
+            selected: 0,
             _subscriptions: vec![
                 cx.observe(&m.settings, |_, _, cx| cx.notify()),
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
@@ -100,7 +102,7 @@ impl AppearancePreview {
     }
 
     /// Covers to show: recently played games first, then any with art.
-    fn games(cx: &App) -> Vec<Arc<GameInfo>> {
+    pub(crate) fn games(cx: &App) -> Vec<Arc<GameInfo>> {
         let b = backend(cx);
         let mut games = b.recent_games(false);
         let (snapshot, user) = {
@@ -396,6 +398,82 @@ impl AppearancePreview {
             .into_any_element()
     }
 
+    fn banner(&self, cx: &mut Context<Self>) -> AnyElement {
+        let games = Self::games(cx);
+        let prefs = ui_prefs(cx);
+        let selected = self.selected.min(games.len().min(3).saturating_sub(1));
+        let game = games.get(selected);
+        let url = library_backdrop_url(&prefs, game.map(|g| g.as_ref()), cx);
+        let ink = BackdropInk::of_panel_backed(url.as_deref(), cx);
+        let c = UiColors::of(cx);
+        let r = cx.theme().radius_lg;
+        let corner = match prefs.cover_corners {
+            CoverCorners::Square => px(1.),
+            CoverCorners::Rounded => cx.theme().radius,
+            CoverCorners::Round => r,
+        };
+        let title = game
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| t("settings.preview.subtitle_empty").to_string());
+        let caption = format!(
+            "{} · {}",
+            active_font_label(&prefs),
+            density_label(prefs.density)
+        );
+        let mut rail = h_flex().gap(rems(0.5 * prefs.density.spacing_scale()));
+        for (i, g) in games.iter().take(3).enumerate() {
+            rail = rail.child(
+                div()
+                    .id(("appearance-cover", i))
+                    .rounded(corner)
+                    .border_2()
+                    .border_color(if i == selected { c.primary } else { c.hairline })
+                    .cursor_pointer()
+                    .keyboard_focusable(cx)
+                    .child(
+                        GameCover::new(g.clone())
+                            .shape(prefs.cover_shape)
+                            .radius(corner)
+                            .width(rems(3.65 * prefs.density.cover_scale())),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected = i;
+                        cx.notify();
+                    })),
+            );
+        }
+        div()
+            .relative()
+            .w_full()
+            .rounded(r)
+            .bg(c.secondary)
+            .overflow_hidden()
+            .child(library_backdrop(&prefs, url).radius(r))
+            .child(
+                h_flex()
+                    .relative()
+                    .p_3()
+                    .gap_3()
+                    .w_full()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .text_color(ink.text)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(ink.muted)
+                                    .child(t("settings.preview.live_heading")),
+                            )
+                            .child(div().text_lg().font_semibold().truncate().child(title))
+                            .child(div().text_sm().truncate().child(caption)),
+                    )
+                    .child(rail),
+            )
+            .into_any_element()
+    }
     fn render_compact_strip(&self, cx: &mut Context<Self>) -> AnyElement {
         let prefs = ui_prefs(cx);
         let c = UiColors::of(cx);
@@ -528,7 +606,14 @@ impl Render for AppearancePreview {
                 .child(self.render_preview_card(true, cx))
                 .into_any_element()
         } else {
-            self.render_compact_strip(cx)
+            if super::viewport_rem(window) >= 61.
+                && f32::from(irori_ui::style::visible_size(window).height)
+                    > f32::from(window.rem_size()) * 38.
+            {
+                self.banner(cx)
+            } else {
+                self.render_compact_strip(cx)
+            }
         }
     }
 }

@@ -14,6 +14,7 @@ mod launch_right;
 mod loaders;
 mod mutations;
 mod panels;
+mod preferences;
 mod render;
 mod render_controls;
 mod render_custom;
@@ -150,6 +151,11 @@ pub struct SettingsForm {
     defaults_json: Value,
     defaults: GameSettings,
     effective: GameSettings,
+    pinned_fields: HashSet<String>,
+    look_tab: &'static str,
+    during_game: bool,
+    pref_open: HashSet<&'static str>,
+    pref_game: usize,
     overridden: HashSet<String>,
     /// App/Defaults target: whether "Highlight changed settings" is active.
     highlight_changed: bool,
@@ -306,6 +312,11 @@ impl SettingsForm {
             defaults_json: Value::Null,
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
+            pinned_fields: HashSet::new(),
+            look_tab: "settings.group.theme",
+            during_game: false,
+            pref_open: HashSet::new(),
+            pref_game: 0,
             overridden: HashSet::new(),
             highlight_changed: false,
             changed_app_fields: HashSet::new(),
@@ -510,7 +521,7 @@ impl SettingsForm {
 
     /// Number of fields that differ from the global defaults (game target).
     pub fn overridden_count(&self) -> usize {
-        self.overridden.len()
+        preference_count(self.overridden.iter().map(String::as_str))
     }
 
     /// Root override keys that differ from defaults but have no visible row in
@@ -537,6 +548,7 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.reveal_preference(spec);
         if self.compact
             && (crate::layout::is_hidden_by_parent(spec, &self.snapshot)
                 || (matches!(self.target, FormTarget::Defaults) && self.hardware_blocked(spec)))
@@ -573,6 +585,15 @@ impl SettingsForm {
     pub(crate) fn highlighted_field_for_test(&self) -> Option<&'static str> {
         self.highlighted_field
     }
+}
+
+/// Enabling the limit and setting its value are a single user action.
+pub(crate) fn preference_count<'a>(keys: impl Iterator<Item = &'a str>) -> usize {
+    let mut seen = false;
+    keys.filter(|k| {
+        !matches!(*k, "enableDXVKFpsLimit" | "DXVKFpsCap") || !std::mem::replace(&mut seen, true)
+    })
+    .count()
 }
 
 impl Render for SettingsForm {

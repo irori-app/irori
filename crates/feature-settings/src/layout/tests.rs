@@ -51,10 +51,10 @@ fn every_app_and_shared_field_on_subtabbed_pages_has_a_subtab() {
         }
         let tab = subtab_of(f).unwrap_or_else(|| panic!("{} lacks a sub-tab", f.path));
         let valid = match f.section {
-            FieldSection::General => GENERAL_TABS.iter().any(|t| t.id == tab),
+            FieldSection::General => tab == "artwork" || GENERAL_TABS.iter().any(|t| t.id == tab),
             FieldSection::Controller => CONTROLLER_TABS.iter().any(|t| t.id == tab),
             FieldSection::Saves => BACKUP_TABS.iter().any(|t| t.id == tab),
-            FieldSection::Advanced => ADVANCED_TABS.iter().any(|t| t.id == tab),
+            FieldSection::Advanced => matches!(tab, "artwork" | "integrations" | "app"),
             _ => DEFAULTS_TABS
                 .iter()
                 .any(|t| t.id == tab && defaults_sections_for_tab(t.id).contains(&f.section)),
@@ -71,7 +71,8 @@ fn sidebar_groups_cover_every_settings_section_once() {
             assert!(seen.insert(s), "duplicate sidebar section {s:?}");
         }
     }
-    assert_eq!(seen.len(), SettingsSection::ALL.len());
+    assert!(!seen.contains(&SettingsSection::Advanced));
+    assert_eq!(seen.len() + 1, SettingsSection::ALL.len());
 }
 
 #[test]
@@ -124,7 +125,7 @@ fn hidden_by_parent_follows_parent_state() {
     ));
     assert!(is_hidden_by_parent(find("discordClientId").unwrap(), &off));
     assert!(is_hidden_by_parent(find("panel.sunshine").unwrap(), &off));
-    assert!(is_hidden_by_parent(find("panel.igdb").unwrap(), &off));
+    assert!(!is_hidden_by_parent(find("panel.igdb").unwrap(), &off));
     assert!(is_hidden_by_parent(
         find("iroriUi.libraryBackgroundPicture").unwrap(),
         &off
@@ -219,7 +220,6 @@ fn layout_keys_exist_in_english_catalog() {
         .chain(GAME_DISPLAY_PERF_TABS)
         .chain(GAME_PERFORMANCE_TABS)
         .chain(BACKUP_TABS)
-        .chain(ADVANCED_TABS)
     {
         assert!(
             !crate::i18n::english(t.label_key).is_empty(),

@@ -1,0 +1,189 @@
+use super::legacy_steam_was_hidden;
+
+#[test]
+fn migrates_legacy_hidden_steam_only_when_steam_local_is_absent() {
+    let legacy_hidden = serde_json::json!({
+        "iroriUi": { "stores": { "steam": false } }
+    });
+    assert!(legacy_steam_was_hidden(&legacy_hidden));
+
+    let legacy_shown = serde_json::json!({
+        "iroriUi": { "stores": { "steam": true } }
+    });
+    assert!(!legacy_steam_was_hidden(&legacy_shown));
+
+    let explicit_on = serde_json::json!({
+        "iroriSteamLocal": true,
+        "iroriUi": { "stores": { "steam": false } }
+    });
+    assert!(!legacy_steam_was_hidden(&explicit_on));
+
+    let empty = serde_json::json!({});
+    assert!(!legacy_steam_was_hidden(&empty));
+}
+
+#[test]
+fn read_paths_do_not_insert_empty_overrides_into_cache() {
+    let svc = super::SettingsService {
+        fresh_install: false,
+        network_policy: std::sync::atomic::AtomicBool::new(false),
+        app: parking_lot::RwLock::new(std::sync::Arc::new(
+            irori_core::settings::AppSettings::default(),
+        )),
+        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
+        firewall_reconcile: parking_lot::Mutex::new(None),
+        wine_version_changed: parking_lot::Mutex::new(None),
+        bus: irori_core::EventBus::new(),
+    };
+    let id = irori_core::GameId::new(
+        irori_core::Runner::Sideload,
+        "definitely-missing-game-override-test",
+    );
+    assert!(svc.overrides(&id).0.is_empty());
+    assert!(svc.game_string_override(&id, "winePrefix").is_none());
+    assert!(svc.overrides.read().is_empty());
+}
+
+#[test]
+fn settings_changes_emit_firewall_cleanup_actions() {
+    crate::tests::isolate_paths();
+    let svc = super::SettingsService {
+        fresh_install: false,
+        network_policy: std::sync::atomic::AtomicBool::new(false),
+        app: parking_lot::RwLock::new(std::sync::Arc::new(
+            irori_core::settings::AppSettings::default(),
+        )),
+        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
+        firewall_reconcile: parking_lot::Mutex::new(None),
+        wine_version_changed: parking_lot::Mutex::new(None),
+        bus: irori_core::EventBus::new(),
+    };
+    let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let sink = events.clone();
+    svc.set_firewall_reconcile(std::sync::Arc::new(move |action| {
+        sink.lock().push(action);
+    }));
+
+    let id = irori_core::GameId::new(irori_core::Runner::Gog, "hades");
+    svc.set_game_value(
+        &id,
+        "iroriSandbox",
+        Some(serde_json::json!({"noNetwork": true, "noHome": false})),
+    );
+    assert!(events.lock().is_empty());
+
+    svc.set_game_value(
+        &id,
+        "iroriSandbox",
+        Some(serde_json::json!({"noNetwork": false, "noHome": false})),
+    );
+    assert_eq!(
+        *events.lock(),
+        vec![super::FirewallCleanupAction::GameDisabled { game_key: id.key() }]
+    );
+
+    events.lock().clear();
+    svc.update_app(|a| a.game.sandbox.no_network = true);
+    assert!(events.lock().is_empty());
+    svc.update_app(|a| a.game.sandbox.no_network = false);
+    assert_eq!(
+        *events.lock(),
+        vec![super::FirewallCleanupAction::ModeOrGlobalChanged {
+            new_mode: super::FirewallMode::Persistent,
+        }]
+    );
+
+    events.lock().clear();
+    svc.update_app(|a| a.firewall_mode = super::FirewallMode::Temporary);
+    assert_eq!(
+        *events.lock(),
+        vec![super::FirewallCleanupAction::ModeOrGlobalChanged {
+            new_mode: super::FirewallMode::Temporary,
+        }]
+    );
+}
+
+#[test]
+fn game_and_set_game_preserve_explicit_false_overrides_over_store_sandbox() {
+    crate::tests::isolate_paths();
+    let svc = super::SettingsService {
+        fresh_install: false,
+        network_policy: std::sync::atomic::AtomicBool::new(false),
+        app: parking_lot::RwLock::new(std::sync::Arc::new(
+            irori_core::settings::AppSettings::default(),
+        )),
+        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
+        firewall_reconcile: parking_lot::Mutex::new(None),
+        wine_version_changed: parking_lot::Mutex::new(None),
+        bus: irori_core::EventBus::new(),
+    };
+    let store_sb = irori_core::SandboxSettings {
+        no_network: true,
+        no_home: true,
+    };
+    svc.update_app(|a| {
+        a.store_sandbox
+            .insert(irori_core::Runner::Gog.id().to_string(), store_sb);
+    });
+
+    let id = irori_core::GameId::new(irori_core::Runner::Gog, "store-override-test");
+    // Without a per-game override, `game(&id)` inherits `store_sandbox`.
+    assert_eq!(svc.game(&id).sandbox, store_sb);
+
+    // Explicitly disabling sandbox flags via `set_game` must persist the
+    // `false` override even though `app.game.sandbox` is already false.
+    let mut off = svc.game(&id);
+    off.sandbox = irori_core::SandboxSettings::default();
+    svc.set_game(&id, &off);
+
+    assert!(svc.overrides(&id).is_overridden("iroriSandbox"));
+    assert_eq!(
+        svc.game(&id).sandbox,
+        irori_core::SandboxSettings::default()
+    );
+
+    // Setting back to match `store_sandbox` drops the redundant override.
+    let mut back = svc.game(&id);
+    back.sandbox = store_sb;
+    svc.set_game(&id, &back);
+    assert!(!svc.overrides(&id).is_overridden("iroriSandbox"));
+    assert_eq!(svc.game(&id).sandbox, store_sb);
+}
+
+#[test]
+fn legacy_steam_china_migration_promotes_flag_and_stays_off_after_disable() {
+    let raw: serde_json::Value = serde_json::json!({
+        "iroriSteamClientArgs": "-steamchina -nochatui"
+    });
+    let mut app: irori_core::settings::AppSettings =
+        serde_json::from_value(raw.clone()).expect("parses legacy config");
+    super::apply_legacy_migrations(&raw, &mut app);
+    assert!(app.steam_china);
+    assert_eq!(app.steam_client_args, "-nochatui");
+
+    // Disabling Steam China and persisting drops both `iroriSteamChina`
+    // and the legacy `-steamchina` token so reload does not re-enable it.
+    app.steam_china = false;
+    let saved: serde_json::Value = serde_json::to_value(&app).expect("serializes");
+    assert!(saved.get("iroriSteamChina").is_none());
+    let mut reloaded: irori_core::settings::AppSettings =
+        serde_json::from_value(saved.clone()).expect("reloads");
+    super::apply_legacy_migrations(&saved, &mut reloaded);
+    assert!(!reloaded.steam_china);
+    assert_eq!(reloaded.steam_client_args, "-nochatui");
+
+    // Explicit `iroriSteamChina: false` suppresses legacy migration even
+    // if the user deliberately keeps `-steamchina` in freeform flags.
+    let explicit_false: serde_json::Value = serde_json::json!({
+        "iroriSteamChina": false,
+        "iroriSteamClientArgs": "-steamchina"
+    });
+    let mut kept: irori_core::settings::AppSettings =
+        serde_json::from_value(explicit_false.clone()).expect("parses explicit false");
+    super::apply_legacy_migrations(&explicit_false, &mut kept);
+    assert!(!kept.steam_china);
+    assert_eq!(kept.steam_client_args, "-steamchina");
+}

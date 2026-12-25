@@ -358,6 +358,8 @@ pub(super) enum ProfileNameMode {
 
 pub struct ButtonMapPanel {
     pub(super) mode: PanelMode,
+    navigation_only: bool,
+    devices_only: bool,
     hovered_shortcut: Option<HoveredShortcut>,
     pub(super) hovered_part: Option<Part>,
     pub(super) editing_nav_input: Option<GamepadInput>,
@@ -392,6 +394,16 @@ impl Focusable for ButtonMapPanel {
 impl ButtonMapPanel {
     pub fn new_overview(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new_with_mode(PanelMode::Overview, window, cx)
+    }
+    pub fn new_devices(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut panel = Self::new_overview(window, cx);
+        panel.devices_only = true;
+        panel
+    }
+    pub fn new_navigation(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut panel = Self::new_overview(window, cx);
+        panel.navigation_only = true;
+        panel
     }
     pub fn new_games(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new_with_mode(PanelMode::Games, window, cx)
@@ -479,6 +491,8 @@ impl ButtonMapPanel {
         .detach();
         Self {
             mode,
+            navigation_only: false,
+            devices_only: false,
             hovered_shortcut: None,
             hovered_part: None,
             editing_nav_input: None,

@@ -51,7 +51,6 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
         sections: &[
             GameSection::Replay,
             GameSection::Mods,
-            GameSection::HexPatches,
             GameSection::Cheats,
             GameSection::Textures,
             GameSection::CloudSaves,
@@ -60,7 +59,7 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
     },
     GameSidebarGroup {
         label_key: "settings.game.sidebar.system",
-        sections: &[GameSection::Log],
+        sections: &[GameSection::HexPatches, GameSection::Log],
     },
 ];
 
@@ -258,7 +257,40 @@ impl GameSettingsView {
                 cx,
             ));
             rendered_group = true;
+            let mut graphics_heading = false;
             for s in items {
+                if matches!(
+                    s,
+                    GameSection::OptiScaler | GameSection::FrameGen | GameSection::ShadersHdr
+                ) {
+                    if !graphics_heading {
+                        graphics_heading = true;
+                        list = list.child(nav_button(
+                            ElementId::Name("game-graphics-group".into()),
+                            if self.graphics_open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            },
+                            t("settings.visual.enhancements"),
+                            !self.graphics_open
+                                && matches!(
+                                    self.section,
+                                    GameSection::OptiScaler
+                                        | GameSection::FrameGen
+                                        | GameSection::ShadersHdr
+                                ),
+                            cx,
+                            cx.listener(|this, _, _, cx| {
+                                this.graphics_open = !this.graphics_open;
+                                cx.notify()
+                            }),
+                        ));
+                    }
+                    if !self.graphics_open {
+                        continue;
+                    }
+                }
                 let status = self.section_status(s, cx);
                 let changed_dot = self
                     .changed_index
@@ -276,7 +308,6 @@ impl GameSettingsView {
             }
         }
 
-        let steam_card = self.render_sidebar_steam_card(cx);
         let hairline = irori_ui::surface::hairline_color(cx);
         let highlight_on = self.changed_index.is_some();
         let highlight_tip = if !highlight_on {
@@ -341,7 +372,6 @@ impl GameSettingsView {
                     ),
             )
             .child(list)
-            .children(steam_card)
             .child(highlight_footer)
     }
 }

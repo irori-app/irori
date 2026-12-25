@@ -2183,7 +2183,6 @@
   "manage.wine.tab.settings": "Alternativ",
   "manage.wine.tag.default": "Standard",
   "manage.wine.tag.installed": "Installerad",
-  "manage.wine.tag.rolling_channel": "Rullande",
   "manage.wine.title": "Wine och Proton",
   "manage.wine.title_macos": "Wine-hanterare",
   "manage.wine.update": "Uppdatera",
@@ -2204,5 +2203,10 @@
   "manage.xbox.offline.title": "Spela offline",
   "manage.xbox.offline.turn_off": "Sluta spela offline",
   "manage.xbox.offline.turn_on": "Gör till offlinedator",
-  "manage.xbox.offline.unreadable": "Microsofts svar gick inte att läsa. Försök igen senare."
+  "manage.xbox.offline.unreadable": "Microsofts svar gick inte att läsa. Försök igen senare.",
+  "manage.wine.fixed": "Fast version",
+  "manage.wine.external": "Hanteras utanför Irori",
+  "manage.wine.split": "Delad vy",
+  "manage.wine.choose": "Välj version",
+  "manage.wine.tag.auto_updates": "Automatiska uppdateringar"
 }
