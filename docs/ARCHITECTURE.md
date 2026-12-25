@@ -346,6 +346,7 @@ flowchart TD
     SvcBackups --> FeatLib
     SvcBackups --> FeatOnboarding
     SvcBackups --> FeatSettings
+    SvcBackups --> FeatStats
     SvcDiscover --> FeatBp
     SvcDiscover --> FeatDiscover
     SvcDiscover --> FeatGame

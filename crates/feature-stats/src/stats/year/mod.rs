@@ -77,7 +77,12 @@ pub fn stories(r: &YearReview) -> Vec<Story> {
         ),
         (Story::Rhythm, r.daypart().is_some()),
         (Story::Heatmap, r.sessions >= 2 && heatmap_cells >= 2),
-        (Story::Records, r.longest_session.is_some()),
+        (
+            Story::Records,
+            r.longest_session.is_some()
+                || r.longest_streak.is_some_and(|run| run.days > 1)
+                || r.busiest_day.is_some(),
+        ),
         (Story::LongestSessions, r.longest_sessions.len() >= 2),
         (Story::LongestBreak, r.longest_break.is_some()),
         (Story::Comebacks, !r.comebacks.is_empty()),

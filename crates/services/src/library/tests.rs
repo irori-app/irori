@@ -87,8 +87,7 @@ fn sorts_by_times_played_and_rating_unknown_last() {
         game: game.into(),
         started: "2026-10-23T10:00:00Z".into(),
         seconds: 60,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     };
     let plays =
         SessionStats::from_sessions(&[session("gog:1"), session("gog:1"), session("gog:2")]);

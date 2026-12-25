@@ -205,8 +205,7 @@ impl Backend {
                 game: id.key(),
                 started: started_at,
                 seconds,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             };
             if let Err(e) = crate::sessions::append(&session) {
                 tracing::warn!("recording the action's session of {id}: {e:#}");

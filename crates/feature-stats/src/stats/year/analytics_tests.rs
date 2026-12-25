@@ -195,11 +195,15 @@ fn goal_and_badges_reflect_play_style() {
             game: GameId::new(Runner::Gog, "1"),
             start: at("2026-01-10 23:00"),
             seconds: 4 * 3600,
+            manual: false,
+            precision: irori_services::SessionPrecision::Exact,
         },
         Timed {
             game: GameId::new(Runner::Gog, "2"),
             start: at("2026-01-11 23:00"),
             seconds: 3600,
+            manual: false,
+            precision: irori_services::SessionPrecision::Exact,
         },
     ];
     let mut user = UserData::default();

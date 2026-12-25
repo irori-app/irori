@@ -444,6 +444,7 @@ impl<'a> Played<'a> {
     fn new(sessions: &'a [Session]) -> Self {
         let mut spans: Vec<(i64, i64, &str)> = sessions
             .iter()
+            .filter(|s| !s.manual)
             .filter_map(|s| {
                 let start = irori_core::util::parse_rfc3339(&s.started)?;
                 let seconds = i64::try_from(s.seconds).ok()?;
@@ -479,8 +480,7 @@ mod tests {
             game: game.into(),
             started: started.into(),
             seconds,
-            crashed: false,
-            exit_code: None,
+            ..Default::default()
         }
     }
 

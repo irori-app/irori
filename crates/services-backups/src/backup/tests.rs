@@ -7,8 +7,7 @@ fn session(game: &str, started: &str) -> Session {
         game: game.into(),
         started: started.into(),
         seconds: 60,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     }
 }
 

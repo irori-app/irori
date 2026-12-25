@@ -72,7 +72,7 @@ pub(super) fn compute(
     for p in history
         .between(jan1, next_jan1)
         .iter()
-        .filter(|p| is_game(&p.game))
+        .filter(|p| is_game(&p.game) && p.has_day())
     {
         let entry = per_day.entry(p.day).or_default();
         entry.0 += p.seconds;

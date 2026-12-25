@@ -103,7 +103,13 @@ impl YearReviewView {
                 color,
             )
         });
-        let average = c.r.seconds / u64::from(c.r.sessions.max(1));
+        let avg_tile = (c.r.sessions > 0).then(|| {
+            let average = c.r.tracked_seconds / u64::from(c.r.sessions);
+            (
+                text::duration(average).to_string(),
+                t("library.year.word.average_session"),
+            )
+        });
         let minutes = c.r.seconds / 60;
         let big_hours = count_up(
             SharedString::from(format!("yr-num-hours-{}", c.slide_key)),
@@ -115,10 +121,7 @@ impl YearReviewView {
         );
         let tiles: Vec<AnyElement> = year_facts(c.r)
             .into_iter()
-            .chain(std::iter::once((
-                text::duration(average).to_string(),
-                t("library.year.word.average_session"),
-            )))
+            .chain(avg_tile)
             .enumerate()
             .map(|(ix, (v, cap))| {
                 stagger_flex(

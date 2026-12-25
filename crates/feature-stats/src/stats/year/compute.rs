@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike as _, Duration, NaiveDate, NaiveDateTime, Timelike as _};
 use irori_core::{GameId, Runner};
-use irori_services::{PlayStatus, Session, UserData};
+use irori_services::{PlayStatus, Session, SessionPrecision, UserData};
 
 use super::analytics::{YearExtras, compute_session_extras};
-use crate::stats::model::{PLAYED_DAY_SECONDS, change_percent, game_id, rfc3339_day};
+use crate::stats::model::{
+    PLAYED_DAY_SECONDS, change_percent, game_id, parse_calendar_date, rfc3339_day,
+};
 
 pub const COMEBACK_DAYS: i64 = 60;
 pub const MIN_BREAK_DAYS: u32 = 3;
@@ -20,6 +22,18 @@ pub struct Timed {
     pub game: GameId,
     pub start: NaiveDateTime,
     pub seconds: u64,
+    pub manual: bool,
+    pub precision: SessionPrecision,
+}
+
+impl Timed {
+    pub fn has_exact_time(&self) -> bool {
+        !self.manual && self.precision == SessionPrecision::Exact
+    }
+
+    pub fn has_day(&self) -> bool {
+        self.precision != SessionPrecision::Month
+    }
 }
 
 pub fn timed(sessions: Vec<Session>, local: impl Fn(&str) -> Option<NaiveDateTime>) -> Vec<Timed> {
@@ -27,10 +41,25 @@ pub fn timed(sessions: Vec<Session>, local: impl Fn(&str) -> Option<NaiveDateTim
         .into_iter()
         .filter(|s| !s.crashed)
         .filter_map(|s| {
+            let game = game_id(&s.game)?;
+            let start = if s.manual || s.precision != SessionPrecision::Exact {
+                let raw = parse_calendar_date(&s.started)
+                    .or_else(|| local(&s.started).map(|t| t.date()))?;
+                let day = if s.precision == SessionPrecision::Month {
+                    raw.with_day(1).unwrap_or(raw)
+                } else {
+                    raw
+                };
+                day.and_hms_opt(12, 0, 0)?
+            } else {
+                local(&s.started)?
+            };
             Some(Timed {
-                game: game_id(&s.game)?,
-                start: local(&s.started)?,
+                game,
+                start,
                 seconds: s.seconds,
+                manual: s.manual,
+                precision: s.precision,
             })
         })
         .collect();
@@ -109,6 +138,8 @@ pub enum Daypart {
 pub struct YearReview {
     pub year: i32,
     pub seconds: u64,
+    /// Seconds from tracked (non-manual) sessions, used for average session duration.
+    pub tracked_seconds: u64,
     pub sessions: u32,
     pub days_played: u32,
     pub previous_seconds: Option<u64>,
@@ -309,7 +340,7 @@ fn longest_break(
 fn top_sessions(in_year: &[&Timed]) -> Vec<Timed> {
     let mut sorted: Vec<Timed> = in_year
         .iter()
-        .filter(|s| s.seconds > 0)
+        .filter(|s| s.has_exact_time() && s.seconds > 0)
         .map(|s| (*s).clone())
         .collect();
     irori_core::util::sort_by(&mut sorted, |a, b| {
@@ -334,6 +365,9 @@ fn compute_comebacks<'a>(
     for s in sessions {
         let day = s.start.date();
         first_session.entry(&s.game).or_insert(day);
+        if !s.has_day() {
+            continue;
+        }
         if let Some(prev) = last_day.insert(&s.game, day) {
             let rested = (day - prev).num_days() - 1;
             if day.year() == year && rested >= COMEBACK_DAYS {
@@ -377,31 +411,45 @@ pub fn compute(
     let (mut months, mut hours, mut weekdays) = ([0u64; 12], [0u64; 24], [0u64; 7]);
     let mut heatmap = [[0u64; 24]; 7];
     let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
+    let mut tracked_by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
     let mut day_top_game: HashMap<NaiveDate, (GameId, u64)> = HashMap::new();
     let mut by_game: HashMap<GameId, (u64, u32, BTreeSet<NaiveDate>)> = HashMap::new();
     let mut stores_map: HashMap<Runner, u64> = HashMap::new();
     let mut systems_map: HashMap<String, u64> = HashMap::new();
+    let mut tracked_seconds = 0u64;
+    let mut tracked_sessions = 0u32;
 
     for s in &in_year {
         let day = s.start.date();
         if let Some(m) = months.get_mut(s.start.month0() as usize) {
             *m += s.seconds;
         }
-        spread(s.start, s.seconds, &mut hours, &mut weekdays, &mut heatmap);
-        *by_day.entry(day).or_default() += s.seconds;
-        day_top_game
-            .entry(day)
-            .and_modify(|(best_id, best_secs)| {
-                if s.seconds > *best_secs {
-                    *best_id = s.game.clone();
-                    *best_secs = s.seconds;
-                }
-            })
-            .or_insert_with(|| (s.game.clone(), s.seconds));
+        if s.has_exact_time() {
+            spread(s.start, s.seconds, &mut hours, &mut weekdays, &mut heatmap);
+        }
+        if s.has_day() {
+            *by_day.entry(day).or_default() += s.seconds;
+        }
+        if !s.manual {
+            tracked_seconds += s.seconds;
+            tracked_sessions += 1;
+            *tracked_by_day.entry(day).or_default() += s.seconds;
+            day_top_game
+                .entry(day)
+                .and_modify(|(best_id, best_secs)| {
+                    if s.seconds > *best_secs {
+                        *best_id = s.game.clone();
+                        *best_secs = s.seconds;
+                    }
+                })
+                .or_insert_with(|| (s.game.clone(), s.seconds));
+        }
         let g = by_game.entry(s.game.clone()).or_default();
         g.0 += s.seconds;
-        g.1 += 1;
-        g.2.insert(day);
+        if !s.manual {
+            g.1 += 1;
+            g.2.insert(day);
+        }
         *stores_map.entry(s.game.runner.clone()).or_default() += s.seconds;
     }
     for (id, (seconds, _, _)) in &by_game {
@@ -424,12 +472,12 @@ pub fn compute(
             .then_with(|| a.id.key().cmp(&b.id.key()))
     });
 
-    let played_days: BTreeSet<NaiveDate> = by_day
+    let played_days: BTreeSet<NaiveDate> = tracked_by_day
         .iter()
         .filter(|(_, s)| **s >= PLAYED_DAY_SECONDS)
         .map(|(&d, _)| d)
         .collect();
-    let any_days: BTreeSet<NaiveDate> = by_day
+    let any_days: BTreeSet<NaiveDate> = tracked_by_day
         .iter()
         .filter(|(_, s)| **s > 0)
         .map(|(&d, _)| d)
@@ -482,7 +530,8 @@ pub fn compute(
     let mut review = YearReview {
         year,
         seconds: in_year.iter().map(|s| s.seconds).sum(),
-        sessions: in_year.len() as u32,
+        tracked_seconds,
+        sessions: tracked_sessions,
         days_played: played_days.len() as u32,
         previous_seconds,
         games,
@@ -507,200 +556,5 @@ pub fn compute(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::stats::year::{Story, stories};
-    use irori_core::game::PlaytimeRecord;
-    use irori_services::PlayStatusRecord;
-
-    fn at(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
-    }
-
-    fn day(s: &str) -> NaiveDate {
-        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
-    }
-
-    fn play(game: &str, start: &str, minutes: u64) -> Timed {
-        Timed {
-            game: game_id(game).unwrap(),
-            start: at(start),
-            seconds: minutes * 60,
-        }
-    }
-
-    fn gog(app: &str) -> GameId {
-        GameId::new(Runner::Gog, app)
-    }
-
-    fn history() -> Vec<Timed> {
-        let mut list = vec![
-            play("gog:hill", "2025-03-01 20:00", 120),
-            play("gog:hill", "2026-01-10 21:30", 90),
-            play("gog:hill", "2026-01-11 21:00", 60),
-            play("gog:hill", "2026-01-12 22:00", 60),
-            play("legendary:Fowl", "2026-02-07 09:00", 30),
-            play("legendary:Fowl", "2026-06-20 23:30", 240),
-            play("emulation:abc", "2026-06-21 14:00", 45),
-            play("gog:hill", "2026-11-02 20:00", 30),
-        ];
-        list.sort_by_key(|t| t.start);
-        list
-    }
-
-    fn system(id: &GameId) -> Option<String> {
-        (id.runner == Runner::Emulation).then(|| "snes".to_string())
-    }
-
-    #[test]
-    fn reads_sessions_in_local_time_without_crashes() {
-        let sessions = vec![
-            Session {
-                game: "gog:1".into(),
-                started: "2026-01-02T10:00:00Z".into(),
-                seconds: 60,
-                crashed: false,
-                exit_code: None,
-            },
-            Session {
-                game: "gog:2".into(),
-                started: "2025-12-31T23:00:00Z".into(),
-                seconds: 5,
-                crashed: true,
-                exit_code: Some(1),
-            },
-            Session {
-                game: "nonsense".into(),
-                started: "2026-01-01T10:00:00Z".into(),
-                seconds: 60,
-                crashed: false,
-                exit_code: None,
-            },
-        ];
-        let list = timed(sessions, |s| {
-            chrono::DateTime::parse_from_rfc3339(s)
-                .ok()
-                .map(|t| t.naive_utc() + Duration::hours(2))
-        });
-        assert_eq!(list, [play("gog:1", "2026-01-02 12:00", 1)]);
-    }
-
-    #[test]
-    fn totals_games_heatmap_sessions_and_longest_break() {
-        let r = compute(&history(), 2026, &UserData::default(), system);
-        assert_eq!(r.seconds, (90 + 60 + 60 + 30 + 240 + 45 + 30) * 60);
-        assert_eq!(r.sessions, 7);
-        assert_eq!(r.days_played, 7);
-        assert_eq!(r.previous_seconds, Some(120 * 60));
-        assert_eq!(r.change_percent(), Some(363));
-        assert_eq!(r.heatmap.iter().flatten().sum::<u64>(), r.seconds);
-        // Sunday 00:00..03:00 from the Saturday 23:30 4-hour session.
-        assert_eq!(r.heatmap[5][23], 30 * 60);
-        assert_eq!(r.heatmap[6][0], 3600);
-        assert_eq!(r.heatmap[6][3], 30 * 60);
-        assert!(r.peak_slot().is_some());
-        assert_eq!(r.longest_sessions.len(), 5);
-        assert_eq!(
-            r.longest_sessions[0],
-            play("legendary:Fowl", "2026-06-20 23:30", 240)
-        );
-        assert_eq!(
-            r.longest_sessions[1],
-            play("gog:hill", "2026-01-10 21:30", 90)
-        );
-        // Longest break inside 2026: June 21 -> Nov 02 (133 full days away, returned with gog:hill).
-        assert_eq!(
-            r.longest_break,
-            Some(BreakSpan {
-                days: 133,
-                from: day("2026-06-21"),
-                to: day("2026-11-02"),
-                returned_with: gog("hill"),
-            })
-        );
-    }
-
-    #[test]
-    fn runaway_sessions_do_not_spread_forever() {
-        let mut hours = [0; 24];
-        let mut weekdays = [0; 7];
-        let mut heatmap = [[0; 24]; 7];
-        spread(
-            at("2026-01-01 00:00"),
-            u64::MAX / 2,
-            &mut hours,
-            &mut weekdays,
-            &mut heatmap,
-        );
-        assert_eq!(hours.iter().sum::<u64>(), u64::MAX / 2);
-        assert_eq!(heatmap.iter().flatten().sum::<u64>(), u64::MAX / 2);
-    }
-
-    #[test]
-    fn comebacks_new_games_and_beaten() {
-        let mut user = UserData::default();
-        user.play_status.insert(
-            "legendary:Fowl".into(),
-            PlayStatusRecord {
-                status: PlayStatus::Beaten,
-                since: "2026-06-21T12:00:00Z".into(),
-            },
-        );
-        user.play_status.insert(
-            "gog:old".into(),
-            PlayStatusRecord {
-                status: PlayStatus::Beaten,
-                since: "2025-06-21T12:00:00Z".into(),
-            },
-        );
-        user.playtime.insert(
-            "emulation:abc".into(),
-            PlaytimeRecord {
-                first_played: Some("2024-05-01T12:00:00Z".into()),
-                ..Default::default()
-            },
-        );
-        let r = compute(&history(), 2026, &user, system);
-        assert_eq!(r.comebacks.len(), 2);
-        assert_eq!(r.new_games, [game_id("legendary:Fowl").unwrap()]);
-        assert_eq!(
-            r.beaten,
-            [(game_id("legendary:Fowl").unwrap(), day("2026-06-21"))]
-        );
-    }
-
-    #[test]
-    fn stories_skip_what_the_year_has_nothing_for() {
-        let r = compute(&history(), 2026, &UserData::default(), system);
-        let list = stories(&r);
-        assert!(list.contains(&Story::Intro));
-        assert!(list.contains(&Story::Comparisons));
-        assert!(list.contains(&Story::Heatmap));
-        assert!(list.contains(&Story::LongestSessions));
-        assert!(list.contains(&Story::LongestBreak));
-        assert!(list.contains(&Story::Badges));
-        assert!(list.contains(&Story::Summary));
-        // Only 3 games played -> no GuessTop3 (needs >= 4).
-        assert!(!list.contains(&Story::GuessTop3));
-
-        // Single session year skips Heatmap, LongestSessions, LongestBreak.
-        let r25 = compute(&history(), 2025, &UserData::default(), system);
-        let list25 = stories(&r25);
-        assert!(!list25.contains(&Story::Heatmap));
-        assert!(!list25.contains(&Story::LongestSessions));
-        assert!(!list25.contains(&Story::LongestBreak));
-        assert!(stories(&compute(&history(), 2024, &UserData::default(), system)).is_empty());
-    }
-
-    #[test]
-    fn which_year_opens_and_when_it_is_offered() {
-        let y = years(&history());
-        assert_eq!(y, [2026, 2025]);
-        assert_eq!(default_year(day("2026-12-03"), &y), Some(2026));
-        assert_eq!(default_year(day("2026-11-03"), &y), Some(2025));
-        assert_eq!(default_year(day("2027-01-03"), &y), Some(2026));
-        assert_eq!(offered_year(day("2026-12-01"), &y), Some(2026));
-        assert_eq!(offered_year(day("2027-01-31"), &y), Some(2026));
-        assert_eq!(offered_year(day("2026-11-30"), &y), None);
-    }
-}
+#[path = "compute_tests.rs"]
+mod tests;

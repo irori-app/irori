@@ -324,24 +324,41 @@ pub(crate) fn compute_activity_summary(
         .iter()
         .filter(|s| !s.crashed && by_key.contains_key(&s.game))
     {
-        let Ok(dt) = DateTime::parse_from_rfc3339(&s.started) else {
-            continue;
+        let day = if s.manual || s.precision != irori_services::SessionPrecision::Exact {
+            let Some(date) = s
+                .started
+                .get(..10)
+                .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+            else {
+                continue;
+            };
+            date
+        } else {
+            let Ok(dt) = DateTime::parse_from_rfc3339(&s.started) else {
+                continue;
+            };
+            dt.with_timezone(&Local).date_naive()
         };
-        let day = dt.with_timezone(&Local).date_naive();
-        if s.seconds >= 60 {
+        if !s.manual && s.seconds >= 60 {
             all_days.insert(day);
+        }
+        if s.precision == irori_services::SessionPrecision::Month && period == ActivityPeriod::Week
+        {
+            continue;
         }
         if cutoff.is_some_and(|min_day| day < min_day) {
             continue;
         }
         total_secs = total_secs.saturating_add(s.seconds);
-        session_count += 1;
-        if s.seconds >= 60 {
-            played_days.insert(day);
-        }
         let entry = per_game.entry(s.game.clone()).or_default();
         entry.0 = entry.0.saturating_add(s.seconds);
-        entry.1 += 1;
+        if !s.manual {
+            session_count += 1;
+            if s.seconds >= 60 {
+                played_days.insert(day);
+            }
+            entry.1 += 1;
+        }
     }
 
     let mut streak = 0usize;
@@ -603,22 +620,19 @@ mod tests {
                 game: g1.id().key(),
                 started: "2026-06-15T12:00:00+00:00".into(),
                 seconds: 3600,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             },
             Session {
                 game: g1.id().key(),
                 started: "2026-06-14T12:00:00+00:00".into(),
                 seconds: 1800,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             },
             Session {
                 game: g2.id().key(),
                 started: "2026-01-10T12:00:00+00:00".into(),
                 seconds: 7200,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             },
         ];
         let week = compute_activity_summary(
@@ -696,15 +710,13 @@ mod tests {
                 game: g1.id().key(),
                 started: "2026-12-12T10:00:00+00:00".into(),
                 seconds: 1800,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             },
             Session {
                 game: g2.id().key(),
                 started: "2026-12-12T11:00:00+00:00".into(),
                 seconds: 7200,
-                crashed: false,
-                exit_code: None,
+                ..Default::default()
             },
         ];
         let mut user = UserData::default();

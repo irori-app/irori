@@ -31,8 +31,7 @@ fn other_device() -> DeviceFile {
         game: GAME.into(),
         started: "2026-10-30T20:00:00Z".into(),
         seconds: 5400,
-        crashed: false,
-        exit_code: None,
+        ..Default::default()
     });
     shared
         .playtime
