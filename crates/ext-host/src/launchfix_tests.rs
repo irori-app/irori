@@ -35,6 +35,12 @@ fixes:
     source: "http://insecure.example.com/ignored"
 "#;
 
+const SAMPLE_YAML_ESCAPES_AND_CTRL: &str = concat!(
+    "appid: 730\n",
+    "launch_options: \"WINEDLLOVERRIDES=\\\"C:\\\\new\\\\path\\\" %command%\"\n",
+    "source: \"https://example.com/bad\x07ctrl\"\n",
+);
+
 #[tokio::test]
 async fn launchfix_extension_parses_yaml_caches_kv_and_handles_copy_action_offline() {
     let local = tokio::task::LocalSet::new();
@@ -78,7 +84,8 @@ async fn launchfix_extension_parses_yaml_caches_kv_and_handles_copy_action_offli
                                         "headers": {},
                                         "body": serde_json::to_string(&json!([
                                             { "name": "1091500.yaml" },
-                                            { "name": "1245620.yaml" }
+                                            { "name": "1245620.yaml" },
+                                            { "name": "730.yaml" }
                                         ])).unwrap()
                                     }))
                                 } else if url.ends_with("/1091500.yaml") {
@@ -92,6 +99,12 @@ async fn launchfix_extension_parses_yaml_caches_kv_and_handles_copy_action_offli
                                         "status": 200,
                                         "headers": {},
                                         "body": SAMPLE_YAML_NESTED
+                                    }))
+                                } else if url.ends_with("/730.yaml") {
+                                    Ok(json!({
+                                        "status": 200,
+                                        "headers": {},
+                                        "body": SAMPLE_YAML_ESCAPES_AND_CTRL
                                     }))
                                 } else {
                                     Ok(json!({
@@ -287,6 +300,40 @@ async fn launchfix_extension_parses_yaml_caches_kv_and_handles_copy_action_offli
             );
             assert!(action_out["notice"].as_str().is_some());
             assert_eq!(http_calls.load(Ordering::Acquire), 3);
+
+            // 6. Single-pass YAML unescape preserves \\n as \n literal and drops control-char source URLs.
+            let _inv6 = host_client.begin_invocation("inv-6");
+            let escaped = host_client
+                .call(
+                    "hook.invoke",
+                    json!({
+                        "id": "community.launchfix",
+                        "hook": "ui.slot",
+                        "slot": "game_page_section",
+                        "timeout_ms": 3000,
+                        "invocation_id": "inv-6",
+                        "payload": {
+                            "slot": "game_page_section",
+                            "runner": "steam",
+                            "app_name": "730",
+                            "title": "Counter-Strike 2",
+                            "steam_app_id": "730",
+                            "os": "linux"
+                        }
+                    }),
+                    Duration::from_secs(5),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                escaped["children"][1]["value"],
+                "WINEDLLOVERRIDES=\"C:\\new\\path\" %command%"
+            );
+            let esc_actions = escaped["children"].as_array().unwrap().last().unwrap()["children"]
+                .as_array()
+                .unwrap();
+            // Control-char source link must be dropped while Copy + GitHub link remain.
+            assert_eq!(esc_actions.len(), 2);
 
             let _ = host_client
                 .call("shutdown", json!({}), Duration::from_secs(5))

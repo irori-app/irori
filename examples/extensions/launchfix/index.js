@@ -33,7 +33,7 @@ function isSafeHttpsUrl(raw) {
     return false;
   }
   const s = raw.trim();
-  if (!s.startsWith("https://") || /\s/.test(s)) {
+  if (!s.startsWith("https://") || /[\x00-\x1f\x7f\s]/.test(s)) {
     return false;
   }
   const rest = s.slice("https://".length);
@@ -64,9 +64,7 @@ function unquoteYaml(raw) {
   if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
     return s
       .slice(1, -1)
-      .replace(/\\"/g, '"')
-      .replace(/\\n/g, "\n")
-      .replace(/\\\\/g, "\\");
+      .replace(/\\(["n\\])/g, (_, ch) => (ch === "n" ? "\n" : ch));
   }
   if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
     return s.slice(1, -1).replace(/''/g, "'");
