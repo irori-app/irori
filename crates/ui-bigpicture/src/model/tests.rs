@@ -1,5 +1,6 @@
 use super::*;
 use irori_core::{PlaytimeRecord, SdlOption};
+use irori_services::PlayStatus;
 
 fn game(runner: Runner, app: &str, installed: bool) -> Arc<GameInfo> {
     Arc::new(

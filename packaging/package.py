@@ -83,6 +83,31 @@ def macos_info(version: str) -> dict:
     }
 
 
+def macos_entitlements_for(root: Path, target: Path) -> Path:
+    """Entitlements plist for a macOS codesign target.
+
+    `irori-ext-host` embeds QuickJS (interpreter only, zero JIT), so it is
+    signed with minimal entitlements that omit `com.apple.security.cs.allow-jit`.
+    """
+    if target.name == "irori-ext-host":
+        return root / "packaging/macos-ext-host.entitlements"
+    return root / "packaging/macos.entitlements"
+
+
+def macos_codesign_command(root: Path, target: Path, identity: str) -> list[str]:
+    """Build the `codesign` argv for a macOS helper binary or `.app` bundle."""
+    command = ["codesign", "--force", "--sign", identity]
+    if identity != "-":
+        command += [
+            "--options",
+            "runtime",
+            "--timestamp",
+            "--entitlements",
+            str(macos_entitlements_for(root, target)),
+        ]
+    return [*command, str(target)]
+
+
 def make_dmg(app: Path, dmg: Path, identity: str) -> None:
     """A compressed disk image showing the app beside a link to /Applications."""
     with tempfile.TemporaryDirectory() as temporary:
@@ -371,6 +396,7 @@ def mksquashfs_command() -> str:
     return tool
 
 
+<<<<<<< HEAD
 def zsyncmake_command() -> str:
     """`zsyncmake` (`IRORI_ZSYNCMAKE` or `zsyncmake` on PATH)."""
     tool = os.environ.get("IRORI_ZSYNCMAKE") or shutil.which("zsyncmake")
@@ -384,11 +410,27 @@ def bundle_sharun_libraries(appdir: Path, libraries: dict[str, Path], arch: str,
     """Copy `libraries` into `usr/shared/lib` and write `lib.path` for `sharun`.
     Never sets `LD_LIBRARY_PATH` or `LD_PRELOAD`."""
     lib = appdir / "usr/shared/lib"
+=======
+def bundle_libraries(
+    appdir: Path,
+    libraries: dict[str, Path],
+    rpath_binaries: tuple[str, ...] = ("irori",),
+) -> None:
+    """Copies `libraries` into the AppDir's `usr/lib` and points each listed
+    binary's RUNPATH there, and each library's at its own folder for the
+    libraries they link in turn. `$ORIGIN` keeps both right wherever the
+    AppImage is mounted."""
+    if not libraries:
+        return
+    tool = patchelf_command()
+    lib = appdir / "usr/lib"
+>>>>>>> 7eb6dde7 (feat(extensions): add declarative packs v2, sandboxed extensions, and store adapters)
     lib.mkdir(parents=True, exist_ok=True)
     interpreter = LINUX_INTERPRETERS[arch]
     for name, path in sorted(libraries.items()):
         target = lib / name
         shutil.copyfile(path.resolve(), target)
+<<<<<<< HEAD
         target.chmod(0o755 if name == interpreter else 0o644)
     if cross_libc_dlopen is not None:
         preload_lib = lib / "cross-libc-dlopen.so"
@@ -398,6 +440,14 @@ def bundle_sharun_libraries(appdir: Path, libraries: dict[str, Path], arch: str,
         # `cross-libc-dlopen.so` resolves bundled libraries under `$APPDIR/lib`.
         (appdir / "lib").symlink_to("usr/shared/lib")
     (lib / "lib.path").write_text("+\n")
+=======
+        target.chmod(0o644)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN", str(target)], check=True)
+    # patchelf writes DT_RUNPATH (not DT_RPATH) unless told `--force-rpath`:
+    # a user's LD_LIBRARY_PATH still comes first, and no child inherits it.
+    for binary_name in rpath_binaries:
+        subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib", str(appdir / "usr/bin" / binary_name)], check=True)
+>>>>>>> 7eb6dde7 (feat(extensions): add declarative packs v2, sandboxed extensions, and store adapters)
 
 
 def find_openssl_legacy_provider(libcrypto: Path, arch: str) -> Path:
@@ -472,6 +522,8 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
         sharun_dst = appdir / "usr/sharun"
         shutil.copyfile(sharun.resolve(), sharun_dst)
         sharun_dst.chmod(0o755)
+        if not any(binary.name == "irori-ext-host" for binary in binaries):
+            raise FileNotFoundError("The AppImage requires irori-ext-host alongside irori.")
         wrapped_binaries: list[Path] = []
         for binary in binaries:
             if binary.name == "irori-sign-in":
@@ -706,10 +758,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         # Ad-hoc signatures are for local/CI validation, not distribution.
         identity = os.environ.get("IRORI_SIGN_IDENTITY", "-")
         for path in sign_targets:
-            command = ["codesign", "--force", "--sign", identity]
-            if identity != "-":
-                command += ["--options", "runtime", "--timestamp", "--entitlements", str(root / "packaging/macos.entitlements")]
-            subprocess.run([*command, str(path)], check=True)
+            subprocess.run(macos_codesign_command(root, path, identity), check=True)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staging)], check=True)
         arch = macos_arch(destination / "irori")
         archive = output / f"Irori-{version}-macos-{arch}.zip"

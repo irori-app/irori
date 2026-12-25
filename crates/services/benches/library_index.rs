@@ -66,7 +66,7 @@ fn synthetic_games(count: usize) -> Vec<Arc<GameInfo>> {
     ];
     (0..count)
         .map(|i| {
-            let runner = runners[i % runners.len()];
+            let runner = runners[i % runners.len()].clone();
             let title = format!(
                 "{} {} {}",
                 ADJECTIVES[i % ADJECTIVES.len()],

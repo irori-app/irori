@@ -8,7 +8,7 @@ fn accounts(users: &[(Runner, bool)]) -> AccountsModel {
     AccountsModel {
         users: users
             .iter()
-            .map(|&(runner, signed_in)| (runner, signed_in.then(local)))
+            .map(|(runner, signed_in)| (runner.clone(), signed_in.then(local)))
             .collect(),
         accounts: BTreeMap::new(),
         expired: BTreeMap::new(),

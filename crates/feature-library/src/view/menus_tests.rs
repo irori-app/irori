@@ -95,7 +95,7 @@ fn prepare_prefix_menu_item_is_hidden_on_windows_and_non_wine_builds() {
         Runner::Recomp,
     ] {
         for platform in [Some(InstallPlatform::Windows), None] {
-            let game = make_game(runner, platform);
+            let game = make_game(runner.clone(), platform);
             assert!(
                 !super::super::menu_header::can_prepare_prefix_on(
                     &game,

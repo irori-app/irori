@@ -8,8 +8,18 @@
 //! guarantee every `IconName::*` reference across the workspace stays bundled.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
 
-use gpui_kit::{AssetSource, Result, SharedString};
+use anyhow::Result as AnyResult;
+use gpui_kit::{AssetSource, Global, Result, SharedString};
+use irori_packs::{DiscoveredAssets, validate_svg_bytes};
+use irori_ui::components::{MARK_SVG, PROTONDB_SVG, StoreLogo, SystemLogo, WORDMARK_SVG};
+use parking_lot::RwLock;
+
+/// Asset path prefix covering Lucide icons, `StoreLogo`, `SystemLogo`, and brand marks.
+pub const ICON_ASSET_PREFIX: &str = "icons/";
 
 macro_rules! define_irori_icons {
     ($($icon:ident),* $(,)?) => {
@@ -299,20 +309,149 @@ define_irori_icons!(
     ZoomOut,
 );
 
-/// Asset source serving Irori's trimmed icon subset plus GPUI Component's
-/// default built-in icons.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct IroriAssets;
+/// In-memory validated SVG icon overrides shared with [`IroriAssets`].
+///
+/// Covers all 276 Lucide icons (`icons/<name>.svg`), 22 [`StoreLogo`] marks
+/// (`icons/stores/<id>.svg`), 67 [`SystemLogo`] marks (`icons/systems/<id>.svg`),
+/// and brand marks (`icons/brand/{mark,wordmark,protondb}.svg`).
+#[derive(Debug, Default, Clone)]
+pub struct IconOverlayStore {
+    overrides: HashMap<String, Vec<u8>>,
+}
+
+impl IconOverlayStore {
+    pub fn is_empty(&self) -> bool {
+        self.overrides.is_empty()
+    }
+
+    pub fn get(&self, path: &str) -> Option<&[u8]> {
+        self.overrides.get(path).map(Vec::as_slice)
+    }
+
+    pub fn clear(&mut self) {
+        self.overrides.clear();
+    }
+
+    pub fn insert_svg(&mut self, path: impl Into<String>, svg_bytes: Vec<u8>) -> AnyResult<()> {
+        validate_svg_bytes(&svg_bytes)?;
+        self.overrides.insert(path.into(), svg_bytes);
+        Ok(())
+    }
+
+    /// Load and validate all conventional icon SVGs discovered in `pack_dir`.
+    pub fn load_from_pack_dir(pack_dir: &Path, discovered: &DiscoveredAssets) -> Self {
+        let mut store = Self::default();
+        for (prefix, map, norm_store) in [
+            ("icons/", &discovered.icons.lucide, false),
+            ("icons/stores/", &discovered.icons.stores, true),
+            ("icons/systems/", &discovered.icons.systems, false),
+            ("icons/brand/", &discovered.icons.brand, false),
+        ] {
+            for (id, rel) in map {
+                let stem = if norm_store {
+                    StoreLogo::from_asset_id(id)
+                        .map(StoreLogo::asset_id)
+                        .unwrap_or(id)
+                } else {
+                    id.as_str()
+                };
+                let full = pack_dir.join(rel);
+                if let Err(e) = std::fs::read(&full)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|b| store.insert_svg(format!("{prefix}{stem}.svg"), b))
+                {
+                    tracing::warn!("skipping pack icon {}: {e:#}", full.display());
+                }
+            }
+        }
+        store
+    }
+}
+
+/// GPUI global handle to the shared [`IconOverlayStore`] for live swaps and atlas eviction.
+#[derive(Clone, Default)]
+pub struct IconOverlayHandle(pub Arc<RwLock<IconOverlayStore>>);
+
+impl Global for IconOverlayHandle {}
+
+impl IconOverlayHandle {
+    pub fn swap(&self, next: IconOverlayStore, cx: &mut gpui_kit::App) -> usize {
+        *self.0.write() = next;
+        evict_icon_caches(cx)
+    }
+
+    pub fn clear(&self, cx: &mut gpui_kit::App) -> usize {
+        self.0.write().clear();
+        evict_icon_caches(cx)
+    }
+}
+
+fn evict_icon_caches(cx: &mut gpui_kit::App) -> usize {
+    let evicted = cx.evict_svg_prefix(ICON_ASSET_PREFIX);
+    irori_ui::components::clear_system_logo_cache(cx);
+    irori_ui::components::clear_wordmark_cache(cx);
+    cx.refresh_windows();
+    evicted
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct IroriAssets {
+    overlay: Option<Arc<RwLock<IconOverlayStore>>>,
+}
+
+impl IroriAssets {
+    pub fn bundled() -> Self {
+        Self { overlay: None }
+    }
+
+    pub fn with_overlay(overlay: Arc<RwLock<IconOverlayStore>>) -> Self {
+        Self {
+            overlay: Some(overlay),
+        }
+    }
+
+    pub fn shared() -> (IconOverlayHandle, Self) {
+        let handle = IconOverlayHandle::default();
+        (handle.clone(), Self::with_overlay(handle.0))
+    }
+
+    fn load_embedded(path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(stem) = path
+            .strip_prefix("icons/stores/")
+            .and_then(|s| s.strip_suffix(".svg"))
+        {
+            return Ok(StoreLogo::from_asset_id(stem).map(|logo| Cow::Borrowed(logo.svg())));
+        }
+        if let Some(stem) = path
+            .strip_prefix("icons/systems/")
+            .and_then(|s| s.strip_suffix(".svg"))
+        {
+            return Ok(SystemLogo::raw_svg(stem).map(Cow::Owned));
+        }
+        match path {
+            "icons/brand/mark.svg" => return Ok(Some(Cow::Borrowed(MARK_SVG.as_bytes()))),
+            "icons/brand/wordmark.svg" => return Ok(Some(Cow::Borrowed(WORDMARK_SVG.as_bytes()))),
+            "icons/brand/protondb.svg" => return Ok(Some(Cow::Borrowed(PROTONDB_SVG))),
+            _ => {}
+        }
+        if let Some(bytes) = IroriIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+}
 
 impl AssetSource for IroriAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if path.is_empty() {
             return Ok(None);
         }
-        if let Some(bytes) = IroriIcons.load(path)? {
-            return Ok(Some(bytes));
+        if let Some(overlay) = &self.overlay
+            && let Some(bytes) = overlay.read().get(path)
+        {
+            return Ok(Some(Cow::Owned(bytes.to_vec())));
         }
-        gpui_kit::assets::Assets.load(path)
+        Self::load_embedded(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
@@ -327,91 +466,5 @@ impl AssetSource for IroriAssets {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-    use std::fs;
-    use std::path::Path;
-
-    use super::*;
-
-    fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-        let Ok(entries) = fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                collect_rs_files(&path, out);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-                out.push(path);
-            }
-        }
-    }
-
-    #[test]
-    fn all_workspace_icon_names_are_bundled() {
-        let workspace_crates = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("crates/ parent");
-        let bundled: BTreeSet<&str> = BUNDLED_ICON_NAMES.iter().copied().collect();
-        let mut files = Vec::new();
-        for entry in fs::read_dir(workspace_crates)
-            .expect("read crates/")
-            .flatten()
-        {
-            let src = entry.path().join("src");
-            if src.is_dir() {
-                collect_rs_files(&src, &mut files);
-            }
-        }
-        assert!(!files.is_empty(), "expected workspace Rust source files");
-
-        let mut referenced = BTreeSet::new();
-        for file in files {
-            let content = fs::read_to_string(&file).expect("read source file");
-            let mut rest = content.as_str();
-            while let Some((_, after)) = rest.split_once("IconName::") {
-                let ident_len = after
-                    .bytes()
-                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                    .count();
-                let ident = after.get(..ident_len).unwrap_or_default();
-                if ident.starts_with(|c: char| c.is_ascii_uppercase()) && ident != "ALL" {
-                    referenced.insert(ident.to_owned());
-                }
-                rest = after.get(ident_len..).unwrap_or_default();
-            }
-        }
-
-        let missing: Vec<&str> = referenced
-            .iter()
-            .map(String::as_str)
-            .filter(|name| !bundled.contains(name))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "IconName variants referenced in crates/*/src/ but missing from crates/irori/src/icons.rs: {missing:?}"
-        );
-    }
-
-    #[test]
-    fn irori_assets_loads_bundled_and_default_component_icons() {
-        use gpui_kit::assets::IconName;
-        for icon in [
-            IconName::Gamepad2,
-            IconName::Settings,
-            IconName::Search,
-            IconName::ChevronDown,
-            IconName::WindowClose,
-        ] {
-            let path = icon.path();
-            let loaded = IroriAssets
-                .load(path.as_ref())
-                .expect("asset load should not error");
-            assert!(
-                loaded.is_some_and(|b| !b.is_empty()),
-                "expected non-empty SVG for {icon:?} ({path})"
-            );
-        }
-    }
-}
+#[path = "icons_tests.rs"]
+mod tests;

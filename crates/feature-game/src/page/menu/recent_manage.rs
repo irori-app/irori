@@ -58,7 +58,7 @@ pub(super) fn build_manage_submenu(
         if !flags.viewer {
             if helpers::store_managed_install(
                 flags.sideload,
-                id.runner,
+                id.runner.clone(),
                 game,
                 flags.manages_installs,
             ) {

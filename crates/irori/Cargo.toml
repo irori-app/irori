@@ -75,6 +75,7 @@ libmimalloc-sys = { version = "0.1", default-features = false, features = ["exte
 dirs.workspace = true
 irori-core.workspace = true
 irori-extensions.workspace = true
+irori-packs.workspace = true
 irori-secrets.workspace = true
 irori-services.workspace = true
 irori-services-backups = { workspace = true, optional = true }
@@ -92,6 +93,7 @@ irori-gog-galaxy = { workspace = true, features = ["host"], optional = true }
 irori-amazon = { workspace = true, optional = true }
 irori-zoom = { workspace = true, optional = true }
 irori-sideload.workspace = true
+irori-store-extension.workspace = true
 irori-emulation = { workspace = true, optional = true }
 irori-launchers = { workspace = true, optional = true }
 irori-steam = { workspace = true, optional = true }

@@ -82,7 +82,7 @@ impl KnownFixesFile {
 
     /// Fixes for a game. Sideloaded apps and Steam games (which Steam
     /// starts) have none.
-    pub fn get(&self, runner: Runner, app_name: &str) -> Option<&KnownFix> {
+    pub fn get(&self, runner: &Runner, app_name: &str) -> Option<&KnownFix> {
         let store = match runner {
             Runner::Legendary => &self.epic,
             Runner::Gog => &self.gog,
@@ -96,7 +96,8 @@ impl KnownFixesFile {
             | Runner::Emulation
             | Runner::Launchers
             | Runner::Recomp
-            | Runner::Psn => return None,
+            | Runner::Psn
+            | Runner::Extension(_) => return None,
         };
         store.get(app_name)
     }
@@ -151,7 +152,7 @@ pub async fn data() -> Option<Arc<KnownFixesFile>> {
 }
 
 /// Fixes for a game from the cached data.
-pub async fn lookup(runner: Runner, app_name: &str) -> Option<KnownFix> {
+pub async fn lookup(runner: &Runner, app_name: &str) -> Option<KnownFix> {
     Some(data().await?.get(runner, app_name)?.clone().confined())
 }
 
@@ -267,20 +268,20 @@ mod tests {
     fn maps_and_looks_up() {
         let f = KnownFixesFile::parse(FIXTURE.as_bytes()).unwrap();
         let hw = f
-            .get(Runner::Legendary, "0006475a83f143ba807174654bc09d38")
+            .get(&Runner::Legendary, "0006475a83f143ba807174654bc09d38")
             .unwrap();
         assert_eq!(hw.winetricks, ["vcrun2022"]);
         assert_eq!(hw.notes["vcrun2022"], "Games fails to launch without it.");
         assert!(hw.has_prefix_fixes());
-        let gta = f.get(Runner::Legendary, "wiki").unwrap();
+        let gta = f.get(&Runner::Legendary, "wiki").unwrap();
         assert_eq!(gta.env_variables["PROTON_NO_ESYNC"], "1");
         assert_eq!(gta.env_variables["USE_FAKE_EPIC_EXE"], "true");
         assert_eq!(gta.run_in_prefix, ["redist/vcredist.exe"]);
         assert_eq!(gta.wiki_link.as_deref(), Some("https://example.org/wiki"));
-        assert!(f.get(Runner::Gog, "1").is_some());
-        assert!(f.get(Runner::Sideload, "1").is_none());
-        assert!(f.get(Runner::Nile, "1").is_none());
-        assert!(!f.get(Runner::Gog, "1").unwrap().has_prefix_fixes());
+        assert!(f.get(&Runner::Gog, "1").is_some());
+        assert!(f.get(&Runner::Sideload, "1").is_none());
+        assert!(f.get(&Runner::Nile, "1").is_none());
+        assert!(!f.get(&Runner::Gog, "1").unwrap().has_prefix_fixes());
     }
 
     #[test]

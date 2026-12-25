@@ -1,0 +1,21 @@
+{
+  "name": "irori-addons-edge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker + D1/R2 edge API for addons.irori.app",
+  "scripts": {
+    "test": "bun test",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply irori-addons-edge --local",
+    "db:migrate:remote": "wrangler d1 migrations apply irori-addons-edge --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260401.0",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.10.0"
+  }
+}

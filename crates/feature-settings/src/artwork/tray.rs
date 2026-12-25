@@ -131,7 +131,7 @@ impl ArtworkPanel {
         store: Option<&GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let local = is_local_runner(self.id.runner);
+        let local = is_local_runner(self.id.runner.clone());
         let store_name = self.id.runner.store_name();
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
         let custom_n = custom_count(overrides, store, from_exe, self.exe_icon.is_some());

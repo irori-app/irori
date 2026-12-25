@@ -5,6 +5,7 @@
 
 pub mod age_rating;
 pub mod ambient_media;
+pub mod animated_backdrop;
 pub mod app_update;
 pub mod appearance;
 pub mod art;
@@ -48,6 +49,7 @@ mod missing_files;
 pub mod models;
 pub mod nav;
 mod omarchy;
+pub mod pack_theme;
 pub mod perf;
 pub mod play_status;
 pub mod prefix_backup;

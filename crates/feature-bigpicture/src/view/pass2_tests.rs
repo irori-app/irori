@@ -69,7 +69,7 @@ struct Pass2Store {
 #[async_trait]
 impl Store for Pass2Store {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())

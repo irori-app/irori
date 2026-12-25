@@ -187,7 +187,7 @@ impl Value {
             Value::Platform(p) => {
                 filter.platform = (filter.platform != Some(*p)).then_some(*p);
             }
-            Value::Store(r) => filter.toggle_store(*r),
+            Value::Store(r) => filter.toggle_store(r.clone()),
             Value::System(s) => toggle_set(&mut filter.systems, s.clone()),
             Value::ExoCollection(c) => {
                 toggle_keyed(
@@ -404,7 +404,7 @@ pub fn panel_candidates(
     }
     for (runner, count) in stores {
         out.push(Candidate::new(
-            Value::Store(runner),
+            Value::Store(runner.clone()),
             runner.store_name(),
             count,
         ));

@@ -268,7 +268,7 @@ pub async fn fetch_compat(title: &str, ids: &StoreIds) -> Option<SteamCompat> {
             Some(ids.app_name.clone())
         }
         _ => {
-            let mut found = match sources::gamesdb_steam_id(ids.runner, &ids.app_name).await {
+            let mut found = match sources::gamesdb_steam_id(&ids.runner, &ids.app_name).await {
                 Ok(id) => id,
                 Err(e) => {
                     tracing::debug!("GamesDB compat lookup for {title} failed: {e:#}");
@@ -409,8 +409,8 @@ pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
     // in `<cache>/compat/`.
     let (pcgw, gamesdb, umu, early_steam) = futures::join!(
         pcgamingwiki::fetch(&title, gog_id),
-        sources::gamesdb_steam_id(ids.runner, &ids.app_name),
-        umu_id(ids.runner, &ids.app_name),
+        sources::gamesdb_steam_id(&ids.runner, &ids.app_name),
+        umu_id(&ids.runner, &ids.app_name),
         async {
             if cached_steam.is_none()
                 && let Some(sid) = known_steam.as_deref()
@@ -1107,8 +1107,8 @@ async fn steam_store_hashed_art_in(
 
 /// umu ID of a store game, for `GAMEID`. Found IDs are cached forever;
 /// "not found" answers for 6 hours. Sideloaded apps have none.
-pub async fn umu_id(runner: Runner, app_name: &str) -> Result<Option<String>> {
-    if runner == Runner::Sideload {
+pub async fn umu_id(runner: &Runner, app_name: &str) -> Result<Option<String>> {
+    if *runner == Runner::Sideload {
         return Ok(None);
     }
     let path = util::cache_dir("wiki").join(format!(
@@ -1280,7 +1280,7 @@ async fn resolve_deal_steam_app_id(title: &str, gog_id: Option<&str>) -> Result<
 
     let mut had_transient_error = false;
     let mut resolved = if let Some(gid) = gog_id {
-        match sources::gamesdb_steam_id(Runner::Gog, gid).await {
+        match sources::gamesdb_steam_id(&Runner::Gog, gid).await {
             Ok(v) => v,
             Err(e) => {
                 tracing::debug!("GamesDB lookup for GOG {gid} failed: {e:#}");

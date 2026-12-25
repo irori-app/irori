@@ -246,7 +246,7 @@ impl GameSettingsView {
                 .as_deref()
                 .is_none_or(irori_ui::save_backups::offers_backups);
             let store_cloud = b
-                .store(self.id.runner)
+                .store(&self.id.runner)
                 .is_some_and(|s| s.supports_cloud_saves());
             let has_cloud = game
                 .as_deref()

@@ -25,7 +25,7 @@ struct TestWinStore {
 #[async_trait]
 impl Store for TestWinStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> anyhow::Result<()> {
         Ok(())

@@ -14,6 +14,7 @@ libfuzzer-sys = "0.4"
 irori-core = { path = "../crates/core" }
 irori-extras = { path = "../crates/extras" }
 irori-helper-ipc = { path = "../crates/helper-ipc" }
+irori-packs = { path = "../crates/packs" }
 irori-rich-text = { path = "../crates/rich-text" }
 irori-scripts = { path = "../crates/scripts" }
 irori-troubleshoot = { path = "../crates/troubleshoot" }
@@ -65,6 +66,34 @@ bench = false
 [[bin]]
 name = "helper_ipc"
 path = "fuzz_targets/helper_ipc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pack_svg_guard"
+path = "fuzz_targets/pack_svg_guard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pack_archive"
+path = "fuzz_targets/pack_archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pack_wav_font"
+path = "fuzz_targets/pack_wav_font.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "addons_envelope"
+path = "fuzz_targets/addons_envelope.rs"
 test = false
 doc = false
 bench = false

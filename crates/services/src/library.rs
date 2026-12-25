@@ -122,8 +122,8 @@ impl LibrarySnapshot {
     }
 
     /// The copy of `id`'s entry from `runner`, when it has one.
-    pub fn copy_on(&self, id: &GameId, runner: Runner) -> Option<&Arc<GameInfo>> {
-        let copy = self.copies_of(id).iter().find(|c| c.runner == runner)?;
+    pub fn copy_on(&self, id: &GameId, runner: &Runner) -> Option<&Arc<GameInfo>> {
+        let copy = self.copies_of(id).iter().find(|c| &c.runner == runner)?;
         self.get(copy)
     }
 
@@ -165,8 +165,10 @@ impl LibrarySnapshot {
     }
 
     /// How many games of `runner` the library has, each copy counted.
-    pub fn count(&self, runner: Runner) -> usize {
-        self.all_games().filter(|g| g.runner() == runner).count()
+    pub fn count(&self, runner: &Runner) -> usize {
+        self.all_games()
+            .filter(|g| g.runner_ref() == runner)
+            .count()
     }
 }
 
@@ -253,7 +255,7 @@ impl Backend {
         if let Some(g) = self.library.read().enriched(id) {
             return Some(g);
         }
-        self.store(id.runner)?.game(&id.app_name)
+        self.store(&id.runner)?.game(&id.app_name)
     }
 
     /// Recently played games that still exist and are not hidden, most recent first.
@@ -283,6 +285,7 @@ impl Backend {
     ) -> Vec<crate::field_rules::FieldValue> {
         let games: Vec<Arc<GameInfo>> = self
             .stores
+            .read()
             .values()
             .flat_map(|s| s.games())
             .filter(|g| !g.is_dlc)
@@ -314,6 +317,7 @@ impl Backend {
             let steam_tags = self.steam_tags.read();
             let fallback_art = self.fallback_art();
             self.stores
+                .read()
                 .values()
                 .flat_map(|s| s.games())
                 .filter(|g| !g.is_dlc)
@@ -414,11 +418,13 @@ impl Backend {
         let app = self.settings.app();
         let ui = &app.ui;
         let store_priority = ui.effective_store_priority();
+        let (non_auto_group, raw_owners) = self.collect_copy_grouping_inputs();
         let mut grouped = crate::copies::group_with_enrichment(
             games,
             &user,
             ui.group_copies,
             &store_priority,
+            &non_auto_group,
             &enrichment,
         );
         enrichment::share_grouped_copy_scores(&grouped, &mut enrichment);
@@ -427,18 +433,8 @@ impl Backend {
         irori_core::util::sort_by(&mut grouped.entries, |a, b| {
             a.sort_title
                 .cmp(&b.sort_title)
-                .then(a.runner().cmp(&b.runner()))
+                .then(a.runner_ref().cmp(b.runner_ref()))
         });
-        let raw_owners: Vec<(GameId, Vec<String>)> = self
-            .stores
-            .values()
-            .flat_map(|s| {
-                let runner = s.runner();
-                s.game_owners()
-                    .into_iter()
-                    .map(move |(app, ids)| (GameId::new(runner, app), ids))
-            })
-            .collect();
         let owners = if raw_owners.is_empty() {
             HashMap::new()
         } else {
@@ -524,6 +520,34 @@ impl Backend {
             self.last_refresh_rev.store(revision, Ordering::Release);
         }
         self.bus.emit(Event::LibraryUpdated(revision));
+    }
+
+    fn collect_copy_grouping_inputs(
+        &self,
+    ) -> (
+        std::collections::HashSet<Runner>,
+        Vec<(GameId, Vec<String>)>,
+    ) {
+        let mut non_auto_group =
+            std::collections::HashSet::from([Runner::Sideload, Runner::Emulation]);
+        let stores = self.stores.read();
+        for s in stores.values() {
+            if s.descriptor().capabilities.auto_group_copies {
+                non_auto_group.remove(&s.runner());
+            } else {
+                non_auto_group.insert(s.runner());
+            }
+        }
+        let raw_owners = stores
+            .values()
+            .flat_map(|s| {
+                let runner = s.runner();
+                s.game_owners()
+                    .into_iter()
+                    .map(move |(app, ids)| (GameId::new(runner.clone(), app), ids))
+            })
+            .collect();
+        (non_auto_group, raw_owners)
     }
 }
 

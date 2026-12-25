@@ -55,9 +55,9 @@ pub fn smart_from_view(name: &str, view: &ViewFilter) -> (SmartCategory, ViewFil
         publishers: view.publishers.clone(),
         ..Default::default()
     };
-    if let StoreFilter::Store(runner) = view.store {
+    if let StoreFilter::Store(runner) = &view.store {
         rules.push(Rule::Store {
-            stores: [runner].into(),
+            stores: [runner.clone()].into(),
         });
     }
     match view.install {

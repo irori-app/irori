@@ -748,8 +748,8 @@ impl ViewFilter {
     /// All currently selected stores (combining single-store `store` and multi-store `stores`).
     pub fn selected_stores(&self) -> BTreeSet<Runner> {
         let mut set = self.stores.clone();
-        if let StoreFilter::Store(r) = self.store {
-            set.insert(r);
+        if let StoreFilter::Store(r) = &self.store {
+            set.insert(r.clone());
         }
         set
     }
@@ -768,11 +768,11 @@ impl ViewFilter {
                 self.account = None;
             }
             1 => {
-                if let Some(&only) = set.iter().next() {
-                    if self.account.as_ref().is_some_and(|a| a.runner != only) {
+                if let Some(only) = set.iter().next() {
+                    if self.account.as_ref().is_some_and(|a| a.runner != *only) {
                         self.account = None;
                     }
-                    self.store = StoreFilter::Store(only);
+                    self.store = StoreFilter::Store(only.clone());
                 }
                 self.stores.clear();
             }
@@ -803,9 +803,9 @@ impl ViewFilter {
     /// The one store the list shows: the switcher's choice, or the only
     /// store offered.
     pub fn shown_store(&self, stores: &[Runner]) -> Option<Runner> {
-        match (self.store, stores) {
+        match (self.store.clone(), stores) {
             (StoreFilter::Store(r), _) if stores.contains(&r) => Some(r),
-            (_, [only]) => Some(*only),
+            (_, [only]) => Some(only.clone()),
             _ => None,
         }
     }
@@ -983,8 +983,8 @@ impl ViewFilter {
     /// store switcher offers; a persisted store that is no longer offered
     /// falls back to all stores.
     pub fn to_library_filter(&self, stores: &[Runner]) -> LibraryFilter {
-        let store = match self.store {
-            StoreFilter::Store(r) if stores.contains(&r) => StoreFilter::Store(r),
+        let store = match &self.store {
+            StoreFilter::Store(r) if stores.contains(r) => StoreFilter::Store(r.clone()),
             _ => StoreFilter::All,
         };
         LibraryFilter {
@@ -1055,7 +1055,7 @@ pub fn offered_stores(
 ) -> Vec<Runner> {
     Runner::ALL
         .into_iter()
-        .filter(|r| with_games.contains(r) || (r.has_account() && logged_in(*r)))
+        .filter(|r| with_games.contains(r) || (r.has_account() && logged_in(r.clone())))
         .collect()
 }
 
@@ -1279,7 +1279,7 @@ pub fn apply_in_with_achievements(
         });
     }
     if let Some(account) = &filter.account
-        && filter.shown_store(stores) == Some(account.runner)
+        && filter.shown_store(stores) == Some(account.runner.clone())
         && library.owners.keys().any(|id| id.runner == account.runner)
     {
         games.retain(|g| library.owners(&g.id()).contains(&account.account_id));

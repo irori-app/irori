@@ -178,7 +178,7 @@ struct FakeStore {
 #[async_trait]
 impl Store for FakeStore {
     fn runner(&self) -> Runner {
-        self.runner
+        self.runner.clone()
     }
     async fn init(&self) -> Result<()> {
         Ok(())
@@ -348,10 +348,10 @@ fn start_backend_unlocked() -> Backend {
         let games = library();
         let store = |runner: Runner| -> DynStore {
             Arc::new(FakeStore {
-                runner,
+                runner: runner.clone(),
                 games: games
                     .iter()
-                    .filter(|g| g.runner() == runner)
+                    .filter(|g| g.runner_ref() == &runner)
                     .cloned()
                     .collect(),
             })

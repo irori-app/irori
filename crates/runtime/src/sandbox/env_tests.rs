@@ -147,10 +147,10 @@ fn applies_to_managed_non_emulation_stores_on_linux_and_windows() {
     let excluded = [Runner::Steam, Runner::Launchers, Runner::Emulation];
 
     for host in [HostPlatform::Linux, HostPlatform::Windows] {
-        for r in managed {
+        for r in &managed {
             assert!(applies_to_on(host, r), "{r:?} should apply on {host:?}");
         }
-        for r in excluded {
+        for r in &excluded {
             assert!(
                 !applies_to_on(host, r),
                 "{r:?} should be excluded on {host:?}"
@@ -159,7 +159,7 @@ fn applies_to_managed_non_emulation_stores_on_linux_and_windows() {
     }
     for r in managed.into_iter().chain(excluded) {
         assert!(
-            !applies_to_on(HostPlatform::Mac, r),
+            !applies_to_on(HostPlatform::Mac, &r),
             "{r:?} should be excluded on macOS"
         );
     }

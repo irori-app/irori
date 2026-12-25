@@ -651,7 +651,7 @@ pub fn open_edit_game_dialog_tab(id: &GameId, tab: EditTab, window: &mut Window,
     }
     let b = backend(cx);
     let Some(original) = b
-        .store(id.runner)
+        .store(&id.runner)
         .and_then(|s| s.game(&id.app_name))
         .or_else(|| b.game(id))
     else {

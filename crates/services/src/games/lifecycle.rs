@@ -20,13 +20,14 @@ impl Backend {
         let game = self
             .game(id)
             .with_context(|| format!("{} is not in the library", id.app_name))?;
-        if id.runner.is_read_only() {
+        let caps = self.store_capabilities(&id.runner);
+        if caps.read_only {
             bail!(
                 "{} is a read-only library source; its games cannot be installed here.",
-                id.runner.store_name()
+                self.store_display_name(&id.runner)
             );
         }
-        if !self.store_manages_installs(id.runner) {
+        if !caps.manages_installs {
             return self
                 .client_action(id, irori_core::ClientAction::Install)
                 .await;
@@ -35,8 +36,8 @@ impl Backend {
             bail!("{} is installed through {launcher}", game.title);
         }
         let store = self
-            .store(id.runner)
-            .with_context(|| format!("{} is not available", id.runner.store_name()))?;
+            .store(&id.runner)
+            .with_context(|| format!("{} is not available", self.store_display_name(&id.runner)))?;
         let platform = game.default_platform();
         let info = store
             .install_info(
@@ -49,7 +50,7 @@ impl Backend {
         if let Some(launcher) = &info.third_party_managed_app {
             bail!("{} is installed through {launcher}", game.title);
         }
-        let dir = irori_core::paths::expand_home(&self.settings.app().install_folder(id.runner));
+        let dir = irori_core::paths::expand_home(&self.settings.app().install_folder(&id.runner));
         let request = irori_core::InstallRequest::with_defaults(&info, &dir, platform);
         self.enqueue_install(id.clone(), game.title.clone(), request, info.download_size);
         Ok(())
@@ -91,7 +92,7 @@ impl Backend {
             let _ = irori_runtime::kill_wine_prefix(&wine, &prefix).await;
         } else if let Some(game) = self.game(id)
             && should_kill_managed_prefix(
-                id.runner,
+                self.store_manages_installs_directly(&id.runner),
                 Self::target_platform(&game),
                 irori_core::HostPlatform::current(),
             )
@@ -151,7 +152,7 @@ impl Backend {
                 .with_context(|| format!("{} is not in the library", id.app_name))?,
             _ => self.installed_game(id)?,
         };
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Uninstalling);
         let app = self.settings.app();
         let settings = self.settings.game(id);
@@ -209,7 +210,7 @@ impl Backend {
             self.settings.remove_game(id);
         }
         self.userdata.forget(id);
-        self.bus.emit(Event::LibraryChanged(id.runner));
+        self.bus.emit(Event::LibraryChanged(id.runner.clone()));
         self.bus.notice(uninstalled_notice(&game.title, &problems));
         Ok(())
     }
@@ -218,12 +219,12 @@ impl Backend {
     pub async fn repair(&self, id: &GameId) -> Result<()> {
         self.ensure_managed(id)?;
         let game = self.installed_game(id)?;
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Repairing);
         let ctx = self.op_context(id, CancellationToken::new());
         match store.repair(&id.app_name, ctx).await? {
             Outcome::Done => {
-                self.bus.emit(Event::LibraryChanged(id.runner));
+                self.bus.emit(Event::LibraryChanged(id.runner.clone()));
                 self.bus.notice(
                     Notice::new(
                         NoticeLevel::Success,
@@ -244,27 +245,27 @@ impl Backend {
 
     pub async fn import(&self, id: &GameId, path: &Path, platform: InstallPlatform) -> Result<()> {
         self.ensure_managed(id)?;
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Importing);
         store.import(&id.app_name, path, platform).await?;
-        self.bus.emit(Event::LibraryChanged(id.runner));
+        self.bus.emit(Event::LibraryChanged(id.runner.clone()));
         Ok(())
     }
 
     /// Record that a game's files now live at `path` (files already moved).
     pub async fn set_install_path(&self, id: &GameId, path: &Path) -> Result<()> {
         self.ensure_managed(id)?;
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         store.set_install_path(&id.app_name, path).await?;
-        self.bus.emit(Event::LibraryChanged(id.runner));
+        self.bus.emit(Event::LibraryChanged(id.runner.clone()));
         Ok(())
     }
 
     /// Whether `runner` supports choosing or re-detecting its executable
     /// through the shared ranked chooser.
-    pub fn supports_executable_picker(&self, runner: Runner) -> bool {
+    pub fn supports_executable_picker(&self, runner: &Runner) -> bool {
         self.store(runner)
-            .is_some_and(|store| store.supports_executable_picker())
+            .is_some_and(|store| store.descriptor().capabilities.executable_picker)
     }
 
     /// Ranked runnable executable candidates inside an installed game's folder.
@@ -272,16 +273,16 @@ impl Backend {
         &self,
         id: &GameId,
     ) -> Result<Vec<irori_core::ExecutableCandidate>> {
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         store.executable_candidates(&id.app_name).await
     }
 
     /// Save a user-picked executable for `id` (`Some(path)`), or reset to
     /// automatic detection (`None`).
     pub async fn set_game_executable(&self, id: &GameId, executable: Option<String>) -> Result<()> {
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         store.set_executable(&id.app_name, executable).await?;
-        self.bus.emit(Event::LibraryChanged(id.runner));
+        self.bus.emit(Event::LibraryChanged(id.runner.clone()));
         Ok(())
     }
 
@@ -290,25 +291,28 @@ impl Backend {
     /// game or a ROM has no install apart from its files; it is located again
     /// or removed from the library instead.
     pub fn can_forget_install(id: &GameId) -> bool {
-        id.runner.manages_installs() && !matches!(id.runner, Runner::Sideload | Runner::Emulation)
+        (id.runner.manages_installs() || id.runner.is_extension())
+            && !matches!(id.runner, Runner::Sideload | Runner::Emulation)
     }
 
     /// Forget that a game is installed without touching any file, for an
     /// install whose files are gone. Its settings, prefix and library data
     /// stay, so installing it again picks them up.
     pub async fn forget_install(&self, id: &GameId) -> Result<()> {
+        let can_forget = self.store_capabilities(&id.runner).manages_installs
+            && !matches!(id.runner, Runner::Sideload | Runner::Emulation);
         anyhow::ensure!(
-            Self::can_forget_install(id),
+            can_forget,
             "Irori can only forget the installs of store games"
         );
         let game = self.installed_game(id)?;
         if self.is_running(id) {
             bail!("{} is running", game.title);
         }
-        let store = self.store(id.runner).context("store not available")?;
+        let store = self.store(&id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Uninstalling);
         store.forget_install(&id.app_name).await?;
-        self.bus.emit(Event::LibraryChanged(id.runner));
+        self.bus.emit(Event::LibraryChanged(id.runner.clone()));
         Ok(())
     }
 
@@ -410,11 +414,11 @@ pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettin
 /// `kill_game_prefix` on Irori's Wine prefix. Non-managed stores (Steam,
 /// third-party launchers) own their own prefixes and must never be touched.
 fn should_kill_managed_prefix(
-    runner: Runner,
+    manages_installs: bool,
     platform: InstallPlatform,
     host: irori_core::HostPlatform,
 ) -> bool {
-    runner.manages_installs() && host.needs_wine(platform)
+    manages_installs && host.needs_wine(platform)
 }
 
 #[cfg(test)]
@@ -425,22 +429,22 @@ mod tests {
     #[test]
     fn steam_proton_stop_does_not_kill_irori_prefix() {
         assert!(!should_kill_managed_prefix(
-            Runner::Steam,
+            Runner::Steam.manages_installs(),
             InstallPlatform::Windows,
             HostPlatform::Linux,
         ));
         assert!(!should_kill_managed_prefix(
-            Runner::Launchers,
+            Runner::Launchers.manages_installs(),
             InstallPlatform::Windows,
             HostPlatform::Linux,
         ));
         assert!(should_kill_managed_prefix(
-            Runner::Gog,
+            Runner::Gog.manages_installs(),
             InstallPlatform::Windows,
             HostPlatform::Linux,
         ));
         assert!(!should_kill_managed_prefix(
-            Runner::Gog,
+            Runner::Gog.manages_installs(),
             InstallPlatform::Linux,
             HostPlatform::Linux,
         ));

@@ -120,13 +120,13 @@ impl SettingsForm {
                         && (self.hardware_blocked(f)
                             || super::control_helpers::hidden_for_saves_context(
                                 f,
-                                id.runner,
+                                id.runner.clone(),
                                 self.supports_cloud_saves,
                                 self.offers_save_backups,
                             )
                             || super::control_helpers::hidden_for_game_context(
                                 f,
-                                id.runner,
+                                id.runner.clone(),
                                 self.native,
                                 &self.effective.wine_version,
                                 &self.snapshot,
@@ -182,15 +182,16 @@ impl SettingsForm {
                     .is_some_and(irori_services_media_tuning::supports_reshade);
                 self.steam_aurelia_launch = app.steam_use_aurelia && app.steam_aurelia_launch;
                 self.supports_cloud_saves = super::control_helpers::game_supports_cloud_saves(
-                    id.runner,
+                    id.runner.clone(),
                     game.as_deref(),
-                    b.store(id.runner).is_some_and(|s| s.supports_cloud_saves()),
+                    b.store(&id.runner)
+                        .is_some_and(|s| s.supports_cloud_saves()),
                 );
                 self.offers_save_backups = game
                     .as_deref()
                     .is_none_or(irori_ui::save_backups::offers_backups);
                 let overrides = b.settings.overrides(id);
-                self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner);
+                self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner.clone());
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
                 self.snapshot = serde_json::to_value(&self.effective).unwrap_or_default();

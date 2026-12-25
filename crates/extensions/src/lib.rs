@@ -1,17 +1,56 @@
 #![forbid(unsafe_code)]
 //! Unified declarative Theme and Layout Packs, boot-sentinel safe-mode
-//! recovery, declarative UI slot schema/validation, and lazy out-of-process
-//! supervision of `irori-ext-host` (Steps A and B of `docs/EXTENSIONS.md`).
+//! recovery, declarative UI slot schema/validation, lazy out-of-process
+//! supervision of `irori-ext-host`, mediated host capabilities, OS sandbox
+//! drivers, consent/upgrade staging, extension DX CLI handlers, and parent-side
+//! `--extension-auth` sign-in execution.
 
 pub mod boot_sentinel;
+pub mod consent;
+pub mod dx;
 pub mod ext_host;
+pub mod host_api;
 pub mod packs;
+pub mod sandbox;
+pub mod sign_in;
 pub mod ui_slot;
 
-pub use boot_sentinel::{BootDecision, BootSentinel};
-pub use ext_host::{ExtHostManager, ExtensionManifest, ExtensionPermissions, MediatedFetchError};
+pub use boot_sentinel::{BootDecision, BootGuard, BootSentinel};
+pub use consent::{
+    ConsentStore, DevConsentDecision, DevSessionConsent, ExtensionConsentReport, ExtensionGrant,
+    MAX_EXTENSION_BUNDLE_BYTES, MAX_EXTENSION_MANIFEST_BYTES, PermissionDiff, UpgradeOutcome,
+    load_extension_dir, sha256_hex,
+};
+pub use dx::{
+    EXTENSION_SCHEMA_URL, ExtCliOutput, ExtDiagnostic, ExtDiagnosticSeverity, ExtValidationReport,
+    ExtensionKind, IRORI_D_TS, handle_ext_build, handle_ext_build_to, handle_ext_check,
+    handle_ext_new, validate_extension_dir, validate_extension_zip,
+};
+pub use ext_host::{
+    CallCancelledError, DEFAULT_IDLE_TTL, DEFAULT_SLOT_ID, ExtHostConfig, ExtHostManager,
+    ExtHostSupervisor, ExtensionManifest, ExtensionPermissions, MAX_ACTIVE_WORKERS,
+    MAX_CONCURRENT_SPAWNS, MAX_MEDIATED_BODY_BYTES, MediatedFetchError, ReverseRpcContext,
+    ReverseRpcFuture, ReverseRpcHandler, UI_ONLY_IDLE_TTL, WorkerKey,
+};
+pub use host_api::{
+    ConfinedFsCapability, ConfinedFsPolicy, ExtensionStorageLayout, FsDirEntry, FsReadResult,
+    FsStatResult, HostCapabilities, KV_PAGE_SIZE, KvStore, MAX_FS_LIST_ENTRIES, MAX_FS_READ_BYTES,
+    MAX_KV_DB_BYTES, MediatedHttpRequest, MediatedHttpResponse, SecretsStore, UninstallSummary,
+    build_mediated_http_client, mediated_fetch, sanitize_error_message,
+};
 pub use packs::{
-    InstalledPack, PackManifest, PackTarget, PacksService, contrast_ratio, validate_palette_pair,
+    InstalledPack, PackManifest, PackTarget, PacksService, composite_over, contrast_ratio,
+    parse_hex_rgba, validate_palette_pair,
+};
+pub use sandbox::{
+    BWRAP_WORKER_MOUNTPOINT, LinuxRootEntry, SandboxOs, SandboxPlan, SandboxProbe,
+    SandboxedProcess, build_bwrap_args, build_flatpak_spawn_args, build_windows_sandbox_config,
+    plan_worker_sandbox, spawn_hardened_fallback, spawn_sandboxed_worker,
+};
+pub use sign_in::{
+    ExtensionAuthRequest, ExtensionAuthResult, SIGN_IN_EPHEMERAL_SUBDIR, build_extension_auth_args,
+    remove_ephemeral_dir_with_retry, resolve_sign_in_binary, run_extension_auth,
+    sweep_orphaned_signin_dirs,
 };
 pub use ui_slot::{
     MAX_SLOT_DEPTH, MAX_SLOT_NODES, UiSlotKind, UiSlotNode, UiSlotShelfEntry, validate_slot_tree,

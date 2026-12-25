@@ -149,6 +149,7 @@ impl LaunchHook for MediaTuningLaunchHook {
     }
 
     fn on_shutdown(&self, backend: &Backend) {
+        crate::sound_pack::invalidate_cache();
         Svc(backend.clone()).rtss().shutdown();
     }
 }

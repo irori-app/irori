@@ -343,7 +343,7 @@ impl BigPictureView {
         cx: &App,
     ) -> Vec<OptionItem> {
         let id = game.id();
-        let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
+        let managed = irori_ui::backend(cx).store_manages_installs(&id.runner);
         let ludusavi_missing =
             self.page.as_ref().and_then(|p| p.extras.ludusavi_installed) == Some(false);
         let can_manage_dir = managed && !matches!(id.runner, Runner::Sideload | Runner::Emulation);

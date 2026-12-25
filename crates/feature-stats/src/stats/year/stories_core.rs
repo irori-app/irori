@@ -574,7 +574,7 @@ impl YearReviewView {
 
     pub(super) fn story_stores(&self, c: StoryCtx<'_>, cx: &Context<Self>) -> AnyElement {
         let top = c.r.stores.first().map_or(1, |(_, s)| *s).max(1);
-        let rows = c.r.stores.iter().enumerate().map(|(ix, &(runner, s))| {
+        let rows = c.r.stores.iter().enumerate().map(|(ix, &(ref runner, s))| {
             bar_row(
                 SharedString::from(format!("yr-store-{}-{ix}", c.slide_key)),
                 runner.store_name().into(),

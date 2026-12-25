@@ -801,7 +801,7 @@ fn ten_thousand_games_are_indexed_in_one_quick_pass() {
     let games: Vec<GameInfo> = (0..10_000)
         .map(|i| {
             let mut g = game(
-                Runner::ALL[i % Runner::ALL.len()],
+                Runner::ALL[i % Runner::ALL.len()].clone(),
                 &i.to_string(),
                 &format!("Game {i}"),
             );

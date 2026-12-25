@@ -428,7 +428,7 @@ impl Backend {
         seed_learned: bool,
     ) -> Result<irori_core::ExtraInfo> {
         let store = self
-            .store(id.runner)
+            .store(&id.runner)
             .with_context(|| format!("{} is not available", id.runner.store_name()))?;
         let mut info = store.extra_info(&id.app_name).await?;
         self.fill_from_steam(id, &mut info).await;
@@ -471,7 +471,7 @@ impl Backend {
         self.forget_lutris(game).await;
         self.forget_wikipedia(game).await;
         self.forget_steamgrid_auto(game).await;
-        if let Some(store) = self.store(id.runner) {
+        if let Some(store) = self.store(&id.runner) {
             store.forget_extra_cache(&id.app_name).await;
         }
     }
@@ -624,7 +624,7 @@ impl Backend {
     /// A game's modes as stores and PCGamingWiki tell them, without the
     /// user's own choice: what the Modify dialog starts from.
     pub fn known_game_modes(&self, id: &GameId) -> Vec<GameMode> {
-        let Some(game) = self.store(id.runner).and_then(|s| s.game(&id.app_name)) else {
+        let Some(game) = self.store(&id.runner).and_then(|s| s.game(&id.app_name)) else {
             return Vec::new();
         };
         let mut game = (*game).clone();

@@ -18,11 +18,6 @@ impl Backend {
     pub fn set_sideload_bridge(&self, bridge: Arc<dyn SideloadBridge>) {
         *self.sideload_bridge.write() = Some(bridge);
     }
-
-    /// Shared dynamic bandwidth limiter used across store, file, and direct web downloads.
-    pub fn shared_rate_limiter(&self) -> irori_depot::SharedRateLimiter {
-        self.rate_limiter.clone()
-    }
 }
 
 /// Pick a non-colliding directory path inside `parent` for `clean_name`.

@@ -28,11 +28,13 @@ mod nav_sound_synth;
 pub mod osk;
 pub mod osk_deck;
 pub mod overlay_state;
+pub mod pack_ambient;
 pub mod page_helpers;
 pub mod power_menu;
 pub mod quick_types;
 pub mod row_helpers;
 pub mod session;
+pub mod shelves;
 pub mod tab_rail;
 pub mod text;
 pub mod theme;
@@ -45,7 +47,23 @@ use irori_ui::gamepad;
 use irori_ui::nav::{self, navigator};
 
 pub use colors::Colors;
+pub use glyphs::{GlyphAssetFormat, GlyphFamily, GlyphPackCache};
 pub use grid::{FocusGrid, GridMove};
+pub use nav_sound_pack::{
+    PackSoundSource, invalidate_sound_pack_cache, invalidate_sound_pack_cache_for,
+};
+pub use pack_ambient::{
+    AmbientSuppressReason, BgmResolution, BgmSourceSlot, ImmediateStopReport,
+    PackAmbientController, PackAmbientGate, PackAmbientTrack,
+};
+pub use shelves::{
+    BpShelfSlot, ExtensionShelfData, ExtensionShelfEntry, build_rows_from_slots,
+    build_rows_from_slots_on,
+};
+pub use theme::{
+    BpPackResolveInput, BpUserOverrides, FocusIndicatorStyle, ResolvedBpPack, ResolvedCoverStyle,
+    ResolvedFocusStyle,
+};
 pub use types::{
     EditorRow, FilePickerMode, FilePickerTarget, FrameGenMethod, Hint, HomeFocus, InstallChoiceRow,
     Overlay, PerfChoiceRow, PerfConflict, PerfRow, PerfScope, PerfSliderRow, PerfSnapshot, PerfTab,

@@ -91,7 +91,7 @@ pub(super) fn game_row_body(
     subtitle: AnyElement,
     extra: Option<AnyElement>,
 ) -> AnyElement {
-    let runner = game_id.runner;
+    let runner = game_id.runner.clone();
     h_flex()
         .id(open_id)
         .when_some(debug_sel, |el, sel| el.debug_selector(move || sel.clone()))
@@ -113,7 +113,7 @@ pub(super) fn game_row_body(
                         .items_center()
                         .min_w_0()
                         .child(div().text_base().font_semibold().truncate().child(title))
-                        .child(StoreBadge::new(runner).medium()),
+                        .child(StoreBadge::new(&runner).medium()),
                 )
                 .child(subtitle)
                 .children(extra),

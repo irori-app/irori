@@ -70,10 +70,18 @@ use irori_services::smart_categories::{CategoryLook, SmartCategory};
 use irori_services::userdata::UserData;
 pub use irori_sync::crdt::{Lww, Millis, Reg, Seen};
 
+#[path = "merge_packs.rs"]
+mod packs;
 #[path = "merge_playtime.rs"]
 mod playtime;
 #[path = "merge_view.rs"]
 mod view;
+pub use packs::{
+    AppliedPackSlots, LocalPackSlots, MergedPackSlots, PACK_SLOT_KEYS, PackSlotKey,
+    PendingPackDownload, SyncedPackSlots, is_excluded_sync_artifact, is_local_only_pack_id,
+    is_syncable_pack_id, is_syncable_pack_slot_key, merge_pack_slots, record_pack_slots,
+    resolve_applied_pack_slots,
+};
 use playtime::merge_playtime;
 pub use view::shared_overrides;
 use view::{View, adjust_view, differing, rules_from, rules_view, values};
@@ -130,6 +138,11 @@ pub struct Registers {
     /// Portable per-game setting overrides: game key -> setting key -> value (`None` = reset).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub game_settings: BTreeMap<String, Lww<String, Option<serde_json::Value>>>,
+    /// Additive v1 declarative pack-slot assignments (`primaryPack`, `desktopPack`,
+    /// `bigpicturePack`, `iconPack`, `glyphPack`, `soundPack` -> Hub pack ID).
+    /// Ignored under [`Scope::PlaytimeOnly`]; excludes `local.*` and extension artifacts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pack_slots: Lww<String, Option<String>>,
 }
 
 /// A journal note with the game and day it belongs to.
@@ -177,6 +190,7 @@ impl Registers {
             max(&self.news_muted),
             max(&self.art_files),
             self.game_settings.values().map(max).max().unwrap_or(0),
+            max(&self.pack_slots),
         ]
         .into_iter()
         .max()
@@ -572,6 +586,14 @@ pub fn merge_with_artwork(
                 )
             });
         }
+    }
+    for remote in remotes {
+        packs::merge_remote_pack_registers(
+            &mut regs.pack_slots,
+            &remote.registers.pack_slots,
+            me,
+            &mut conflicts,
+        );
     }
 
     // Sessions and playtime.

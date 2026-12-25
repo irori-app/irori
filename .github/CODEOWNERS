@@ -42,6 +42,7 @@
 /crates/ludusavi/ @countradooku @EdwardTheBanker
 /crates/media-hls/ @EdwardTheBanker @countradooku
 /crates/mods/ @countradooku @EdwardTheBanker
+/crates/packs/ @EdwardTheBanker @countradooku
 /crates/platform/ @countradooku @EdwardTheBanker
 /crates/reshade/ @countradooku @EdwardTheBanker
 /crates/rtss/ @countradooku @EdwardTheBanker
@@ -54,6 +55,7 @@
 /crates/windows-sandbox/ @countradooku @EdwardTheBanker
 
 # Layer 4: Store adapters and services
+/crates/store-extension/ @countradooku @EdwardTheBanker
 /crates/store-*/ @countradooku @EdwardTheBanker
 /crates/services/ @countradooku @EdwardTheBanker
 /crates/services-*/ @countradooku @EdwardTheBanker

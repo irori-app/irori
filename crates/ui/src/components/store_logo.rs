@@ -69,7 +69,7 @@ impl StoreLogo {
 
     /// A store's mark. Amazon, ZOOM and Xbox have none in Simple Icons,
     /// and added games, ROMs and launchers aren't one brand.
-    pub fn of_runner(runner: Runner) -> Option<Self> {
+    pub fn of_runner(runner: &Runner) -> Option<Self> {
         Some(match runner {
             Runner::Steam => StoreLogo::Steam,
             Runner::Legendary => StoreLogo::EpicGames,
@@ -83,7 +83,8 @@ impl StoreLogo {
             | Runner::Sideload
             | Runner::Emulation
             | Runner::Launchers
-            | Runner::Recomp => return None,
+            | Runner::Recomp
+            | Runner::Extension(_) => return None,
         })
     }
 
@@ -150,6 +151,51 @@ impl StoreLogo {
         }
     }
 
+    /// Canonical pack-override slug (`icons/stores/<id>.svg`).
+    pub fn asset_id(self) -> &'static str {
+        const IDS: [&str; 22] = [
+            "steam",
+            "epicgames",
+            "gog",
+            "itch",
+            "gamejolt",
+            "playstation",
+            "battlenet",
+            "ea",
+            "ubisoft",
+            "rockstar",
+            "retroarch",
+            "dolphin",
+            "lutris",
+            "heroic",
+            "bottles",
+            "faugus",
+            "playnite",
+            "romm",
+            "thunderstore",
+            "gamebanana",
+            "nexusmods",
+            "scummvm",
+        ];
+        IDS.get(self.index()).copied().unwrap_or("steam")
+    }
+
+    /// Look up a `StoreLogo` by pack asset stem (accepting common store aliases).
+    pub fn from_asset_id(id: &str) -> Option<Self> {
+        let canonical = match id {
+            "epic" | "legendary" => "epicgames",
+            "gogdotcom" => "gog",
+            "itchdotio" => "itch",
+            "psn" => "playstation",
+            "battledotnet" => "battlenet",
+            "rockstargames" => "rockstar",
+            "heroicgameslauncher" => "heroic",
+            "nexus" => "nexusmods",
+            other => other,
+        };
+        Self::ALL.into_iter().find(|l| l.asset_id() == canonical)
+    }
+
     /// The SVG as Simple Icons publishes it.
     pub fn svg(self) -> &'static [u8] {
         let svgs = STORE_SVGS
@@ -160,13 +206,13 @@ impl StoreLogo {
     /// The mark as an icon: sized like one and drawn in the text colour
     /// (or whatever `text_color` the caller sets).
     pub fn icon(self) -> Icon {
-        Icon::empty().data(self.svg())
+        Icon::empty().path(format!("icons/stores/{}.svg", self.asset_id()))
     }
 }
 
 /// `runner`'s mark as an icon, else `fallback`: what store cards and
 /// buttons show beside a store's name.
-pub fn runner_icon(runner: Runner, fallback: impl Into<Icon>) -> Icon {
+pub fn runner_icon(runner: &Runner, fallback: impl Into<Icon>) -> Icon {
     match StoreLogo::of_runner(runner) {
         Some(logo) => logo.icon(),
         None => fallback.into(),
@@ -174,43 +220,5 @@ pub fn runner_icon(runner: Runner, fallback: impl Into<Icon>) -> Icon {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_mark_is_a_plain_one_colour_svg() {
-        for logo in StoreLogo::ALL {
-            let svg = std::str::from_utf8(logo.svg()).expect("UTF-8");
-            assert!(svg.starts_with("<svg "), "{logo:?}");
-            assert!(svg.contains(r#"viewBox="0 0 24 24""#), "{logo:?}");
-            // Drawn in the text colour: a mark that brought its own colours
-            // or pictures couldn't be held legible on every theme.
-            for colour in ["fill=", "stroke=", "<image", "style="] {
-                assert!(!svg.contains(colour), "{logo:?} has {colour}");
-            }
-        }
-    }
-
-    #[test]
-    fn stores_without_a_mark_keep_their_text() {
-        assert_eq!(
-            StoreLogo::of_runner(Runner::Legendary),
-            Some(StoreLogo::EpicGames)
-        );
-        for runner in [Runner::Nile, Runner::Zoom, Runner::Xbox, Runner::Sideload] {
-            assert_eq!(StoreLogo::of_runner(runner), None, "{runner:?}");
-        }
-        assert_eq!(
-            StoreLogo::of_launcher("rockstar"),
-            Some(StoreLogo::Rockstar)
-        );
-        assert_eq!(StoreLogo::of_launcher("xbox"), None);
-        assert_eq!(
-            StoreLogo::of_engine("retroarch"),
-            Some(StoreLogo::RetroArch)
-        );
-        assert_eq!(StoreLogo::of_engine("scummvm"), Some(StoreLogo::Scummvm));
-        assert_eq!(StoreLogo::of_importer("scummvm"), Some(StoreLogo::Scummvm));
-        assert_eq!(StoreLogo::of_engine("duckstation"), None);
-    }
-}
+#[path = "store_logo_tests.rs"]
+mod tests;

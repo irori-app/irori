@@ -180,7 +180,7 @@ pub fn ambient_subtitle(kind: &MusicSourceKind) -> SharedString {
     t(match kind {
         MusicSourceKind::Theme(_) => "bigpicture.media.theme_music",
         MusicSourceKind::Collection => "bigpicture.media.collection_music",
-        MusicSourceKind::Global => "bigpicture.media.library_music",
+        MusicSourceKind::Global | MusicSourceKind::PackAmbient => "bigpicture.media.library_music",
     })
 }
 

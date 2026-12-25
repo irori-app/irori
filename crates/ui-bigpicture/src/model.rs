@@ -14,8 +14,7 @@ use irori_core::{
     StatusKind,
 };
 use irori_services::{
-    AchievementIndex, CategoryIndex, CategoryRef, LibrarySnapshot, PlayStatus, PowerAction,
-    UserData,
+    AchievementIndex, CategoryIndex, CategoryRef, LibrarySnapshot, PowerAction, UserData,
 };
 use irori_ui::i18n::{t, t_args};
 
@@ -44,6 +43,11 @@ pub enum RowKind {
     All,
     /// A user collection (manual or smart category), by its id or name.
     Category(CategoryRef, SharedString),
+    /// A declarative shelf contributed by an extension (`bigpicture_shelf`).
+    ExtensionShelf {
+        extension_id: SharedString,
+        title: SharedString,
+    },
 }
 
 impl RowKind {
@@ -70,6 +74,7 @@ impl RowKind {
             RowKind::Category(cat, _) => {
                 irori_ui::categories::icon_for(cat, user.category_look(cat).icon.as_deref())
             }
+            RowKind::ExtensionShelf { .. } => IconName::Sparkles,
         }
     }
 
@@ -96,10 +101,11 @@ impl RowKind {
             RowKind::MostPlayed => t("bigpicture.shelf.most_played"),
             RowKind::Forgotten => t("bigpicture.shelf.forgotten"),
             RowKind::PickOfTheDay => t("bigpicture.shelf.pick_of_the_day"),
-            RowKind::Store(runner) => store_name(*runner),
+            RowKind::Store(runner) => store_name(runner.clone()),
             RowKind::System(id) => irori_engines::systems::get(id)
                 .map_or_else(|| SharedString::new_static(id), |s| s.name.clone().into()),
             RowKind::Category(_, name) => name.clone(),
+            RowKind::ExtensionShelf { title, .. } => title.clone(),
         }
     }
 
@@ -122,6 +128,9 @@ impl RowKind {
                 return format!("category-{name}").into();
             }
             RowKind::Category(CategoryRef::Smart(id), _) => return format!("smart-{id}").into(),
+            RowKind::ExtensionShelf { extension_id, .. } => {
+                return format!("ext-{extension_id}").into();
+            }
         })
     }
 }
@@ -131,24 +140,6 @@ impl RowKind {
 pub struct Row {
     pub kind: RowKind,
     pub games: Vec<Arc<GameInfo>>,
-}
-
-fn parse_key(key: &str) -> Option<GameId> {
-    let (runner, app) = key.split_once(':')?;
-    Some(GameId::new(Runner::from_id(runner)?, app))
-}
-
-/// Games on the "Recently added" shelf, and on the others that rank games.
-const RECENTLY_ADDED: usize = 24;
-/// Days without play after which an installed game counts as forgotten.
-const FORGOTTEN_DAYS: i64 = 90;
-
-/// The local day a session started, from its RFC 3339 time.
-fn played_on(record: Option<&irori_core::PlaytimeRecord>) -> Option<chrono::NaiveDate> {
-    let at = record?.last_played.as_deref()?;
-    chrono::DateTime::parse_from_rfc3339(at)
-        .ok()
-        .map(|t| t.with_timezone(&chrono::Local).date_naive())
 }
 
 /// Build Home's shelves of `shelves`, in that order (the systems shelf
@@ -184,135 +175,32 @@ pub fn build_rows_on(
         .collect();
     let by_key: HashMap<String, &Arc<GameInfo>> =
         visible.iter().map(|g| (g.id().key(), *g)).collect();
-    let pick = |keep: &dyn Fn(&GameInfo) -> bool| -> Vec<Arc<GameInfo>> {
-        visible
-            .iter()
-            .filter(|g| keep(g))
-            .map(|g| (*g).clone())
-            .collect()
-    };
-
     let mut rows = Vec::new();
-    let mut push_row = |kind: RowKind, games: Vec<Arc<GameInfo>>| rows.push(Row { kind, games });
-    for shelf in shelves {
-        match shelf {
-            ShelfKind::ContinuePlaying => push_row(
-                RowKind::ContinuePlaying,
-                user.recent_keys()
-                    .iter()
-                    .filter(|k| parse_key(k).is_some())
-                    .filter_map(|k| by_key.get(k.as_str()).map(|g| (*g).clone()))
-                    .take(max_recent.max(1))
-                    .collect(),
-            ),
-            ShelfKind::Favourites => push_row(
-                RowKind::Favourites,
-                pick(&|g| user.favourites.contains(&g.id().key())),
-            ),
-            ShelfKind::Installed => push_row(RowKind::Installed, pick(&|g| g.is_installed)),
-            ShelfKind::RecentlyAdded => {
-                let mut games = pick(&|g| date_added(g, user).is_some_and(|d| !d.is_empty()));
-                irori_core::util::sort_by(&mut games, |a, b| {
-                    date_added(b, user)
-                        .cmp(&date_added(a, user))
-                        .then_with(|| sort_key(a).cmp(&sort_key(b)))
-                });
-                games.truncate(RECENTLY_ADDED);
-                push_row(RowKind::RecentlyAdded, games);
-            }
-            ShelfKind::PlanToPlay => push_row(
-                RowKind::PlanToPlay,
-                pick(&|g| user.play_status(&g.id().key()) == Some(PlayStatus::PlanToPlay)),
-            ),
-            ShelfKind::Playing => push_row(
-                RowKind::Playing,
-                pick(&|g| user.play_status(&g.id().key()) == Some(PlayStatus::Playing)),
-            ),
-            ShelfKind::MostPlayed => {
-                let minutes = |g: &GameInfo| {
-                    user.playtime
-                        .get(&g.id().key())
-                        .map_or(0, |p| p.total_minutes)
-                };
-                let mut games = pick(&|g| minutes(g) > 0);
-                irori_core::util::sort_by(&mut games, |a, b| {
-                    minutes(b)
-                        .cmp(&minutes(a))
-                        .then_with(|| sort_key(a).cmp(&sort_key(b)))
-                });
-                games.truncate(RECENTLY_ADDED);
-                push_row(RowKind::MostPlayed, games);
-            }
-            ShelfKind::Forgotten => {
-                let last = |g: &GameInfo| played_on(user.playtime.get(&g.id().key()));
-                let cutoff = today - chrono::Duration::days(FORGOTTEN_DAYS);
-                let mut games = pick(&|g| g.is_installed && last(g).is_none_or(|d| d < cutoff));
-                // Never played first, then the longest untouched.
-                irori_core::util::sort_by(&mut games, |a, b| {
-                    last(a)
-                        .cmp(&last(b))
-                        .then_with(|| sort_key(a).cmp(&sort_key(b)))
-                });
-                games.truncate(RECENTLY_ADDED);
-                push_row(RowKind::Forgotten, games);
-            }
-            ShelfKind::PickOfTheDay => {
-                let mut games = pick(&|g| {
-                    g.is_installed
-                        && !matches!(
-                            user.play_status(&g.id().key()),
-                            Some(PlayStatus::Beaten | PlayStatus::Abandoned)
-                        )
-                });
-                irori_core::util::sort_by_key(&mut games, |g| g.id().key());
-                // The same game all day, another the next: a day's number
-                // spread over the list.
-                let day = u64::from(chrono::Datelike::num_days_from_ce(&today).unsigned_abs());
-                let games = match games.len() {
-                    0 => Vec::new(),
-                    len => {
-                        let ix = (day.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) % len as u64;
-                        vec![games.swap_remove(ix as usize)]
-                    }
-                };
-                push_row(RowKind::PickOfTheDay, games);
-            }
-            ShelfKind::Stores => {
-                let mut runners: Vec<Runner> = visible.iter().map(|g| g.id().runner).collect();
-                irori_core::util::sort_by_key(&mut runners, |r| store_name(*r));
-                runners.dedup();
-                for runner in runners {
-                    push_row(RowKind::Store(runner), pick(&|g| g.id().runner == runner));
-                }
-            }
-            ShelfKind::Systems => {
-                for system in irori_engines::systems::all() {
-                    let id = system.id.as_str();
-                    push_row(
-                        RowKind::System(id),
-                        pick(&|g| g.system.as_deref() == Some(id)),
-                    );
-                }
-            }
-        }
+    for &shelf in shelves {
+        crate::shelves::push_native_shelf(
+            shelf, &visible, &by_key, user, max_recent, today, &mut rows,
+        );
     }
     // User collections (manual and smart, pinned first then alphabetical).
     for (category, name) in user.categories_in_order() {
         let mut games = irori_ui::categories::games_in(&category, library, user, index);
         games.retain(|g| !user.is_hidden_from_home(&g.id().key()));
-        push_row(RowKind::Category(category, name.into()), games);
+        rows.push(Row {
+            kind: RowKind::Category(category, name.into()),
+            games,
+        });
     }
     rows.retain(|r| !r.games.is_empty());
     if rows.is_empty() && !visible.is_empty() {
         rows.push(Row {
             kind: RowKind::All,
-            games: pick(&|_| true),
+            games: visible.iter().map(|g| (*g).clone()).collect(),
         });
     }
     rows
 }
 
-fn date_added<'a>(game: &'a GameInfo, user: &'a UserData) -> Option<&'a str> {
+pub(crate) fn date_added<'a>(game: &'a GameInfo, user: &'a UserData) -> Option<&'a str> {
     game.date_added
         .as_deref()
         .or_else(|| user.first_seen.get(&game.id().key()).map(String::as_str))
@@ -321,7 +209,7 @@ fn date_added<'a>(game: &'a GameInfo, user: &'a UserData) -> Option<&'a str> {
 // ---- Library tab --------------------------------------------------------
 
 /// Which games the Library tab lists.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum Show {
     #[default]
     All,
@@ -498,12 +386,12 @@ pub fn show_options(
 }
 
 /// The option after `current` in `options`, wrapping to the first.
-pub fn cycle<T: PartialEq + Copy>(options: &[T], current: T) -> T {
+pub fn cycle<T: PartialEq + Clone>(options: &[T], current: T) -> T {
     let next = options
         .iter()
         .position(|o| *o == current)
         .map_or(0, |i| (i + 1) % options.len().max(1));
-    options.get(next).copied().unwrap_or(current)
+    options.get(next).cloned().unwrap_or(current)
 }
 
 /// Filter a single Home shelf or collection by a case-insensitive multi-word
@@ -543,13 +431,13 @@ pub fn library_games(
         .filter(|g| {
             let key = g.id().key();
             let hidden = user.hidden.contains(&key);
-            let shown = match filter.show {
+            let shown = match &filter.show {
                 Show::All => !hidden,
                 Show::Favourites => !hidden && user.favourites.contains(&key),
                 Show::Achievements => {
                     !hidden && achievements.games.get(&key).is_some_and(|s| s.total > 0)
                 }
-                Show::Store(runner) => !hidden && g.runner() == runner,
+                Show::Store(runner) => !hidden && g.runner_ref() == runner,
                 Show::Hidden => hidden && !library.hidden_locked,
             };
             shown && filter.status.keeps(g) && {
@@ -590,7 +478,7 @@ pub fn library_games(
     games
 }
 
-fn sort_key(game: &GameInfo) -> String {
+pub(crate) fn sort_key(game: &GameInfo) -> String {
     if game.sort_title.is_empty() {
         game.title.to_lowercase()
     } else {
@@ -1154,7 +1042,7 @@ pub fn install_dir_for(app: &irori_core::AppSettings, id: &GameId) -> std::path:
     if is_romm_game(id) {
         app.effective_romm_download_folder()
     } else {
-        irori_core::paths::expand_home(&app.install_folder(id.runner))
+        irori_core::paths::expand_home(&app.install_folder(&id.runner))
     }
 }
 

@@ -239,7 +239,7 @@ impl SideloadDialog {
             SideloadPlatform::default()
         };
         let b = backend(cx);
-        let sandbox_default = b.settings.app().store_sandbox_for(Runner::Sideload);
+        let sandbox_default = b.settings.app().store_sandbox_for(&Runner::Sideload);
         let loaded =
             track::load_edit_settings(&b, editing.as_deref(), &existing.track, sandbox_default);
         let (icov, ibg, iico) = if editing.is_some() {
@@ -693,14 +693,14 @@ impl SideloadDialog {
                 &saved_track,
                 saved_working_dir.as_deref(),
             );
-            let store_default = b.settings.app().store_sandbox_for(Runner::Sideload);
+            let store_default = b.settings.app().store_sandbox_for(&Runner::Sideload);
             if let Some(plan) = sandbox::plan_sideload_sandbox_override(
                 platform,
                 flatpak_mode || ms_store_mode,
                 sb,
                 store_default,
                 had_sb,
-                irori_runtime::sandbox::applies_to(Runner::Sideload),
+                irori_runtime::sandbox::applies_to(&Runner::Sideload),
             ) {
                 b.settings.set_game_value(
                     &id,

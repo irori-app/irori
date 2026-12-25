@@ -118,10 +118,10 @@ mod tests {
             Runner::Nile,
             Runner::Zoom,
         ] {
-            assert!(applies_to(r), "{r:?}");
+            assert!(applies_to(r.clone()), "{r:?}");
         }
         for r in [Runner::Steam, Runner::Emulation, Runner::Launchers] {
-            assert!(!applies_to(r), "{r:?}");
+            assert!(!applies_to(r.clone()), "{r:?}");
         }
     }
 

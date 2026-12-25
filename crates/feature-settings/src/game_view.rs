@@ -641,7 +641,7 @@ impl Render for GameSettingsView {
                     .then(|| info_alert("native-note", t("settings.game.native_note")));
             let steam_note = (!searching
                 && steam_sync::show_steam_note(
-                    self.id.runner,
+                    self.id.runner.clone(),
                     self.section,
                     irori_core::HudBackend::current().is_supported(),
                 ))

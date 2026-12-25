@@ -53,7 +53,7 @@ impl BigPictureView {
         let Some(game) = self.find_game(id) else {
             return vec![ManageRow::PlayStatus];
         };
-        let managed = irori_ui::backend(cx).store_manages_installs(id.runner);
+        let managed = irori_ui::backend(cx).store_manages_installs(&id.runner);
         let playing = irori_ui::models(cx).statuses.read(cx).is_playing(id);
         let non_local = !matches!(id.runner, Runner::Sideload | Runner::Emulation);
         let mut rows = vec![ManageRow::PlayStatus];
@@ -132,7 +132,7 @@ impl BigPictureView {
                     .settings
                     .read(cx)
                     .app
-                    .install_folder(id.runner),
+                    .install_folder(&id.runner),
             )
         };
         match row {
@@ -150,7 +150,7 @@ impl BigPictureView {
             ManageRow::CopySettingsFrom => self.open_bp_copy_settings(id, window, cx),
             ManageRow::Repair => {
                 self.overlay = None;
-                if irori_ui::backend(cx).store_manages_installs(id.runner) {
+                if irori_ui::backend(cx).store_manages_installs(&id.runner) {
                     self.repair_game(id, window, cx);
                 } else {
                     self.run_client_action(id, ClientAction::Verify, window, cx);

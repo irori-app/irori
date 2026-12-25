@@ -32,8 +32,8 @@ impl Default for Layout {
     fn default() -> Self {
         let p = Paths::get();
         Self {
-            config_dir: p.store_config_dir(Runner::Zoom),
-            cache_dir: p.store_cache_dir(Runner::Zoom),
+            config_dir: p.store_config_dir(&Runner::Zoom),
+            cache_dir: p.store_cache_dir(&Runner::Zoom),
         }
     }
 }

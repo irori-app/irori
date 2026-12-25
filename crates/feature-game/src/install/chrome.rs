@@ -144,7 +144,7 @@ impl InstallHeader {
     fn render_store_pill(runner: Runner, cx: &App) -> AnyElement {
         let c = UiColors::of(cx);
         let store_name: SharedString = runner.store_name().into();
-        let inner: AnyElement = match StoreLogo::of_runner(runner) {
+        let inner: AnyElement = match StoreLogo::of_runner(&runner) {
             Some(logo) => logo
                 .icon()
                 .size(px(20.))
@@ -155,7 +155,7 @@ impl InstallHeader {
                 .text_xs()
                 .font_semibold()
                 .text_color(c.fg)
-                .child(runner.short_name())
+                .child(runner.short_name().to_string())
                 .into_any_element(),
         };
         h_flex()

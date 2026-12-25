@@ -388,16 +388,16 @@ pub fn parse_version(output: &str) -> Option<(u32, u32)> {
 /// Whether games of `runner` can run sandboxed on `host`: Linux (bubblewrap)
 /// and Windows (restricted local user) for managed stores Irori starts itself,
 /// excluding Emulation whose emulators may be Flatpaks or external wrappers.
-pub fn applies_to_on(host: irori_core::HostPlatform, runner: irori_core::Runner) -> bool {
+pub fn applies_to_on(host: irori_core::HostPlatform, runner: &irori_core::Runner) -> bool {
     matches!(
         host,
         irori_core::HostPlatform::Linux | irori_core::HostPlatform::Windows
-    ) && runner.manages_installs()
-        && runner != irori_core::Runner::Emulation
+    ) && (runner.manages_installs() || runner.is_extension())
+        && *runner != irori_core::Runner::Emulation
 }
 
 /// Whether games of `runner` can run sandboxed on this host.
-pub fn applies_to(runner: irori_core::Runner) -> bool {
+pub fn applies_to(runner: &irori_core::Runner) -> bool {
     applies_to_on(irori_core::HostPlatform::current(), runner)
 }
 

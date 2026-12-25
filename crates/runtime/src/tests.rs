@@ -331,7 +331,7 @@ async fn the_preview_shows_what_the_launch_gets() {
         no_home: true,
     };
     let preview_sb = preview_launch(&app, &sandboxed_gs, target).await.unwrap();
-    let expected = sandbox::applies_to(id.runner);
+    let expected = sandbox::applies_to(&id.runner);
     assert_eq!(preview_sb.sandboxed, expected);
     if expected {
         let expected_wrapper = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());

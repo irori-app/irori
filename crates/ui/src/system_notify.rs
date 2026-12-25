@@ -249,7 +249,7 @@ pub fn notice_route(notice: &Notice) -> Option<Route> {
     if is_deals_price_alert(notice) {
         return Some(Route::Stores);
     }
-    match (&notice.game, notice.account) {
+    match (&notice.game, &notice.account) {
         (Some(id), _) => Some(Route::Game(id.clone())),
         (None, Some(_)) => Some(Route::Stores),
         (None, None) => None,

@@ -159,7 +159,7 @@ impl HudPanel {
             HudPanelScope::Global => hud_changed(&app),
             HudPanelScope::PerGame { id, .. } => {
                 let overrides = irori_ui::backend(cx).settings.overrides(id);
-                game_hud_overridden(&app, id.runner, &overrides)
+                game_hud_overridden(&app, id.runner.clone(), &overrides)
             }
         }
     }

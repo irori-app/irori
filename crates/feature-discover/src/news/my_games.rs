@@ -97,7 +97,7 @@ pub(crate) fn filter_entries_full(
         .enumerate()
         .filter(|(_, e)| !hide_promos || !e.item.kind.is_promo())
         .filter(|(_, e)| kind_filter.is_none_or(|wanted| e.item.kind == wanted))
-        .filter(|(_, e)| store_filter.is_none_or(|wanted| e.store == wanted))
+        .filter(|(_, e)| store_filter.clone().is_none_or(|wanted| e.store == wanted))
         .filter(|(_, e)| {
             !unread_only
                 || news_state.is_some_and(|st| st.is_update_unread(e.item.date, &e.item.gid))
@@ -256,7 +256,7 @@ impl MyGamesState {
             self.kind_filter,
             self.hide_promos,
             false,
-            self.store_filter,
+            self.store_filter.clone(),
             Some(news_state),
             &self.query,
         );
@@ -279,7 +279,7 @@ impl MyGamesState {
             kind_filter: self.kind_filter,
             hide_promos: self.hide_promos,
             unread_only: self.unread_only,
-            store_filter: self.store_filter,
+            store_filter: self.store_filter.clone(),
             query: self.query.clone(),
             day_bucket: i64::try_from(now_ts).unwrap_or(0).div_euclid(86_400),
             last_visited_at: news_state.last_visited_at,

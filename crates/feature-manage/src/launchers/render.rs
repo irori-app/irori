@@ -254,7 +254,7 @@ impl LaunchersSection {
                     .right(rems(-1.0))
                     .top(rems(-1.5))
                     .text_color(accent.opacity(0.06))
-                    .child(crate::accounts::store_icon(Runner::Xbox).size(rems(8.5))),
+                    .child(crate::accounts::store_icon(&Runner::Xbox).size(rems(8.5))),
             )
             .child(
                 h_flex()
@@ -272,7 +272,7 @@ impl LaunchersSection {
                             .justify_center()
                             .flex_shrink_0()
                             .child(
-                                crate::accounts::store_icon(Runner::Xbox)
+                                crate::accounts::store_icon(&Runner::Xbox)
                                     .size(rems(1.65))
                                     .text_color(accent_icon),
                             ),

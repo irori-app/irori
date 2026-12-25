@@ -43,7 +43,7 @@ fn gamejolt_toggle(
                 if refresh {
                     let b = b.clone();
                     b.clone().spawn(async move {
-                        let _ = b.refresh_store(Runner::GameJolt, false).await;
+                        let _ = b.refresh_store(&Runner::GameJolt, false).await;
                     });
                 }
             });

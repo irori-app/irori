@@ -240,6 +240,7 @@ impl Backend {
             }
             b.finish_session(SessionEnd {
                 game: b.game(&id),
+                store: None,
                 settings: b.settings.game(&id),
                 log_file: Paths::get().game_log_file(&id),
                 id,

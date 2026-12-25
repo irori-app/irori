@@ -3,7 +3,7 @@ use irori_core::StoreAccount;
 
 fn empty_card(runner: Runner) -> StoreCard {
     StoreCard {
-        runner,
+        runner: runner.clone(),
         user: None,
         games: 0,
         installed: 0,
@@ -114,7 +114,7 @@ fn sorts_and_reorders_connected_stores_by_priority() {
     ];
     let priority = [Runner::Steam, Runner::Gog, Runner::Legendary];
     sort_connected_by_priority(&mut cards, &priority);
-    let runners: Vec<Runner> = cards.iter().map(|c| c.runner).collect();
+    let runners: Vec<Runner> = cards.iter().map(|c| c.runner.clone()).collect();
     assert_eq!(runners, vec![Runner::Steam, Runner::Gog, Runner::Legendary]);
 
     let full = Runner::ALL.to_vec();
@@ -163,9 +163,9 @@ fn sorts_and_reorders_connected_stores_by_priority() {
 #[test]
 fn psn_is_opt_in_and_read_only() {
     let mut app = irori_core::AppSettings::default();
-    assert!(!model::store_enabled(&app, Runner::Psn));
-    model::set_store_enabled(&mut app, Runner::Psn, true);
-    assert!(model::store_enabled(&app, Runner::Psn));
+    assert!(!model::store_enabled(&app, &Runner::Psn));
+    model::set_store_enabled(&mut app, &Runner::Psn, true);
+    assert!(model::store_enabled(&app, &Runner::Psn));
     assert!(Runner::Psn.is_read_only());
 
     let mut psn_disabled = empty_card(Runner::Psn);

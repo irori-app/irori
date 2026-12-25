@@ -258,7 +258,7 @@ pub(crate) struct ExtensionHost {
 }
 
 impl ExtensionHost {
-    pub fn register_extension<T: Send + Sync + 'static>(&self, ext: Arc<T>) {
+    pub(crate) fn register_extension<T: Send + Sync + 'static>(&self, ext: Arc<T>) {
         self.extensions.write().insert(TypeId::of::<T>(), ext);
     }
 

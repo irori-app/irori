@@ -9,7 +9,9 @@ use futures::{StreamExt as _, TryStreamExt as _};
 use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 
 use super::journal::{Journal, PartCheckpoint, hash_file_tail, parts_fingerprint};
-use super::support::{decode, file_len, read_at, redact, set_executable, stalled};
+use super::support::{
+    decode, ensure_file_write_safe, file_len, read_at, redact, set_executable, stalled,
+};
 use super::{CHECKERS, Ctx, Error, Kind, STALL};
 use crate::adapt::Watchdog;
 use crate::hash::{Digest, hash_file};
@@ -82,6 +84,12 @@ impl Ctx {
 
     pub(super) async fn process_file(&self, f: &FileEntry) -> Result<(), Error> {
         self.check_cancel()?;
+        let root = self.root.clone();
+        let rel = f.path.clone();
+        irori_core::task::spawn_blocking(move || ensure_file_write_safe(&root, &rel))
+            .await
+            .map_err(|e| Error::Other(e.into()))?
+            .map_err(Error::Other)?;
         let dest = path::join(&self.root, &f.path);
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent).await?;
@@ -123,6 +131,7 @@ impl Ctx {
             }
             if self.cancel.is_cancelled()
                 || kind == Kind::Fatal
+                || (self.strict_budget && matches!(e, Error::OverBudget { .. }))
                 || (kind == Kind::Corrupt && corrupt >= self.retries)
             {
                 return Err(match e {
@@ -568,7 +577,7 @@ impl Ctx {
         // Decoding and hashing are CPU-bound: keep them off the async workers.
         let (codec, size, hash) = (chunk.codec.clone(), chunk.size, chunk.hash.clone());
         let decoded = irori_core::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-            let mut data = decode(&codec, raw).map_err(|e| format!("{e:#}"))?;
+            let mut data = decode(&codec, raw, size).map_err(|e| format!("{e:#}"))?;
             let len = data.len() as u64;
             if len > size && codec.pads() {
                 // Padding past the window: drop it so the cache holds only

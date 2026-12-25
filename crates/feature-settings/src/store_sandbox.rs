@@ -7,7 +7,8 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    Window, px,
 };
 use irori_core::{AppSettings, HostPlatform, Runner};
 use irori_ui::components::runner_icon;
@@ -27,9 +28,8 @@ pub(crate) enum StoreSandboxFlag {
 /// Supported storefronts shown in the per-store sandbox defaults panel for `host`.
 pub(crate) fn supported_sandbox_runners_for(host: HostPlatform) -> Vec<Runner> {
     Runner::ALL
-        .iter()
-        .copied()
-        .filter(|&runner| irori_runtime::sandbox::applies_to_on(host, runner))
+        .into_iter()
+        .filter(|runner| irori_runtime::sandbox::applies_to_on(host, runner))
         .collect()
 }
 
@@ -44,7 +44,7 @@ pub(crate) fn toggle_store_sandbox(
     flag: StoreSandboxFlag,
     checked: bool,
 ) {
-    let mut entry = app.store_sandbox_for(runner);
+    let mut entry = app.store_sandbox_for(&runner);
     match flag {
         StoreSandboxFlag::NoNetwork => entry.no_network = checked,
         StoreSandboxFlag::NoHome => entry.no_home = checked,
@@ -60,7 +60,7 @@ pub(crate) fn reset_store_sandbox(app: &mut AppSettings, runner: Runner) {
 /// `iroriStoreSandbox` overlaid onto `sandbox` (used by `FormTarget::Game`).
 pub(crate) fn game_defaults_for(app: &AppSettings, runner: Runner) -> irori_core::GameSettings {
     let mut defaults = app.game.clone();
-    defaults.sandbox = app.store_sandbox_for(runner);
+    defaults.sandbox = app.store_sandbox_for(&runner);
     defaults
 }
 
@@ -87,14 +87,18 @@ impl StoreSandboxPanel {
         cx: &mut Context<Self>,
     ) {
         self.update_store(
-            runner,
+            runner.clone(),
             move |app| toggle_store_sandbox(app, runner, flag, checked),
             cx,
         );
     }
 
     fn reset_store(&mut self, runner: Runner, cx: &mut Context<Self>) {
-        self.update_store(runner, move |app| reset_store_sandbox(app, runner), cx);
+        self.update_store(
+            runner.clone(),
+            move |app| reset_store_sandbox(app, runner),
+            cx,
+        );
     }
 
     fn update_store(
@@ -177,8 +181,9 @@ impl Render for StoreSandboxPanel {
 
         let rows = runners.into_iter().enumerate().map(|(index, runner)| {
             let customized = app.store_sandbox.contains_key(runner.id());
-            let effective = app.store_sandbox_for(runner);
-            let runner_id = runner.id();
+            let effective = app.store_sandbox_for(&runner);
+            let runner_id = SharedString::from(runner.id().to_string());
+            let reset_runner = runner.clone();
             let store_header = h_flex()
                 .w_full()
                 .flex_wrap()
@@ -191,7 +196,7 @@ impl Render for StoreSandboxPanel {
                         .gap_2()
                         .min_w_0()
                         .child(
-                            runner_icon(runner, IconName::Folder)
+                            runner_icon(&runner, IconName::Folder)
                                 .small()
                                 .text_color(c.muted),
                         )
@@ -200,7 +205,7 @@ impl Render for StoreSandboxPanel {
                                 .text_sm()
                                 .font_medium()
                                 .text_color(c.fg)
-                                .child(runner.store_name()),
+                                .child(runner.store_name().to_string()),
                         )
                         .when(customized, |r| {
                             r.child(semantic_pill_tag(
@@ -212,14 +217,14 @@ impl Render for StoreSandboxPanel {
                 )
                 .when(customized, |row| {
                     row.child(
-                        Button::new((runner_id, 1u32))
+                        Button::new(SharedString::from(format!("{runner_id}-reset")))
                             .ghost()
                             .xsmall()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::RotateCcw)
                             .label(t("settings.store_sandbox.reset"))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.reset_store(runner, cx);
+                                this.reset_store(reset_runner.clone(), cx);
                             })),
                     )
                 });
@@ -246,12 +251,13 @@ impl Render for StoreSandboxPanel {
                     ]
                     .into_iter()
                     .map(|(sub_id, checked, key, flag)| {
-                        Switch::new((runner_id, sub_id))
+                        let toggle_runner = runner.clone();
+                        Switch::new(SharedString::from(format!("{runner_id}-{sub_id}")))
                             .small()
                             .checked(checked)
                             .label(t(key))
                             .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                                this.toggle_flag(runner, flag, *checked, cx);
+                                this.toggle_flag(toggle_runner.clone(), flag, *checked, cx);
                             }))
                     }),
                 );
@@ -316,7 +322,7 @@ mod tests {
         };
 
         assert_eq!(
-            app.store_sandbox_for(Runner::Gog),
+            app.store_sandbox_for(&Runner::Gog),
             SandboxSettings {
                 no_network: true,
                 no_home: false,
@@ -344,7 +350,7 @@ mod tests {
         reset_store_sandbox(&mut app, Runner::Gog);
         assert!(!app.store_sandbox.contains_key(Runner::Gog.id()));
         assert_eq!(
-            app.store_sandbox_for(Runner::Gog),
+            app.store_sandbox_for(&Runner::Gog),
             SandboxSettings {
                 no_network: true,
                 no_home: false,

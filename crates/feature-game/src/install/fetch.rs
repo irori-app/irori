@@ -102,7 +102,7 @@ impl InstallSheet {
         };
         let task = irori_ui::run(cx, async move {
             let store = b
-                .store(id.runner)
+                .store(&id.runner)
                 .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
             store.install_info(&id.app_name, platform, &query).await
         });
@@ -241,11 +241,15 @@ impl InstallSheet {
         if dlcs.is_empty() {
             return;
         }
-        let (rev, b, runner, platform) =
-            (self.info_rev, backend(cx), self.id.runner, self.platform);
+        let (rev, b, runner, platform) = (
+            self.info_rev,
+            backend(cx),
+            self.id.runner.clone(),
+            self.platform,
+        );
         let task = irori_ui::run(cx, async move {
             let store = b
-                .store(runner)
+                .store(&runner)
                 .ok_or_else(|| crate::i18n::store_unavailable(runner))?;
             let sizes: Vec<_> = futures::stream::iter(dlcs)
                 .map(|dlc| {

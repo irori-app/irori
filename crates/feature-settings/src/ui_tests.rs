@@ -2739,7 +2739,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
     #[async_trait]
     impl Store for PerfTestStore {
         fn runner(&self) -> Runner {
-            self.runner
+            self.runner.clone()
         }
         async fn init(&self) -> anyhow::Result<()> {
             Ok(())

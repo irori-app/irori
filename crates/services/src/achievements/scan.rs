@@ -91,10 +91,10 @@ impl Backend {
         let mut apps_by_runner: HashMap<Runner, Vec<String>> = HashMap::new();
         for id in &ids {
             if !apps_by_runner.contains_key(&id.runner) {
-                runners.push(id.runner);
+                runners.push(id.runner.clone());
             }
             apps_by_runner
-                .entry(id.runner)
+                .entry(id.runner.clone())
                 .or_default()
                 .push(id.app_name.to_string());
         }
@@ -103,7 +103,7 @@ impl Backend {
             if !self.is_online() {
                 break;
             }
-            let Some(store) = self.store(runner) else {
+            let Some(store) = self.store(&runner) else {
                 continue;
             };
             let Some(app_names) = apps_by_runner.get(&runner) else {
@@ -115,7 +115,7 @@ impl Backend {
                         if summary.total > 0 {
                             found += 1;
                         }
-                        let gid = GameId::new(runner, app_name);
+                        let gid = GameId::new(runner.clone(), app_name);
                         summaries.insert(gid.key(), summary);
                         handled.insert(gid);
                     }
@@ -157,7 +157,7 @@ impl Backend {
         system: &str,
         query: &str,
     ) -> Vec<AchievementGameCandidate> {
-        let Some(store) = self.store(Runner::Emulation) else {
+        let Some(store) = self.store(&Runner::Emulation) else {
             return Vec::new();
         };
         store.search_achievement_games(system, query).await

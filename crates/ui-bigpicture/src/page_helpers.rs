@@ -118,7 +118,7 @@ pub fn rail_game_card(
                         .gap_1()
                         .text_xs()
                         .text_color(c.muted_foreground)
-                        .when_some(StoreLogo::of_runner(game.runner()), |d, logo| {
+                        .when_some(StoreLogo::of_runner(&game.runner()), |d, logo| {
                             d.child(logo.icon().xsmall().text_color(c.muted_foreground))
                         })
                         .child(trunc(format!(

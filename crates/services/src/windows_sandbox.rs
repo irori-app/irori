@@ -8,10 +8,7 @@ pub use irori_windows_sandbox::*;
 
 fn parse_game_key(key: &str) -> Option<GameId> {
     let (runner_id, app_name) = key.split_once(':')?;
-    let runner = irori_core::Runner::ALL
-        .iter()
-        .copied()
-        .find(|r| r.id() == runner_id)?;
+    let runner = irori_core::Runner::from_id(runner_id)?;
     Some(GameId::new(runner, app_name))
 }
 

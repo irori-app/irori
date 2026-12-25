@@ -106,29 +106,28 @@ pub fn classify_card(card: &StoreCard) -> AccountSection {
 }
 
 /// Icon used for a store across the management screens.
-pub fn store_icon(runner: Runner) -> Icon {
-    crate::components::runner_icon(
-        runner,
-        match runner {
-            Runner::Legendary => IconName::Gamepad2,
-            Runner::Gog => IconName::Store,
-            Runner::Nile => IconName::ShoppingBag,
-            Runner::Zoom => IconName::Package,
-            Runner::Itch => IconName::Gem,
-            Runner::GameJolt => IconName::Zap,
-            Runner::Xbox => IconName::GamepadDirectional,
-            Runner::Steam => IconName::Joystick,
-            Runner::Sideload => IconName::FolderOpen,
-            Runner::Emulation => IconName::Gamepad,
-            Runner::Launchers => IconName::Rocket,
-            Runner::Recomp => IconName::Cpu,
-            Runner::Psn => IconName::Gamepad2,
-        },
-    )
+pub fn store_icon(runner: &Runner) -> Icon {
+    let fallback = match runner {
+        Runner::Legendary => IconName::Gamepad2,
+        Runner::Gog => IconName::Store,
+        Runner::Nile => IconName::ShoppingBag,
+        Runner::Zoom => IconName::Package,
+        Runner::Itch => IconName::Gem,
+        Runner::GameJolt => IconName::Zap,
+        Runner::Xbox => IconName::GamepadDirectional,
+        Runner::Steam => IconName::Joystick,
+        Runner::Sideload => IconName::FolderOpen,
+        Runner::Emulation => IconName::Gamepad,
+        Runner::Launchers => IconName::Rocket,
+        Runner::Recomp => IconName::Cpu,
+        Runner::Psn => IconName::Gamepad2,
+        Runner::Extension(_) => IconName::Package,
+    };
+    crate::components::runner_icon(runner, fallback)
 }
 
 /// Whether an opt-in store is turned on (stores without a switch always are).
-pub fn store_enabled(app: &irori_core::AppSettings, runner: Runner) -> bool {
+pub fn store_enabled(app: &irori_core::AppSettings, runner: &Runner) -> bool {
     match runner {
         Runner::Zoom => app.zoom_platform,
         Runner::Itch => app.itch_io,
@@ -140,7 +139,7 @@ pub fn store_enabled(app: &irori_core::AppSettings, runner: Runner) -> bool {
 }
 
 /// Enable or disable an opt-in store in application settings.
-pub fn set_store_enabled(app: &mut irori_core::AppSettings, runner: Runner, on: bool) {
+pub fn set_store_enabled(app: &mut irori_core::AppSettings, runner: &Runner, on: bool) {
     match runner {
         Runner::Zoom => app.zoom_platform = on,
         Runner::Itch => app.itch_io = on,
@@ -267,13 +266,13 @@ pub fn store_cards(cx: &App) -> Vec<StoreCard> {
     }
     ACCOUNT_STORES
         .iter()
-        .filter(|r| b.store(**r).is_some())
-        .map(|&runner| {
-            let steam_hidden_state = (runner == Runner::Steam)
+        .filter(|r| b.store(r).is_some())
+        .map(|runner| {
+            let steam_hidden_state = (*runner == Runner::Steam)
                 .then(|| steam_hidden_games(cx))
                 .flatten();
             StoreCard {
-                runner,
+                runner: runner.clone(),
                 user: accounts.user(runner).map(|u| {
                     let name = u.display_name.trim();
                     if name.is_empty() {
@@ -282,15 +281,15 @@ pub fn store_cards(cx: &App) -> Vec<StoreCard> {
                         name.to_string()
                     }
                 }),
-                games: counts.get(&runner).copied().unwrap_or(0),
-                installed: installed_counts.get(&runner).copied().unwrap_or(0),
+                games: counts.get(runner).copied().unwrap_or(0),
+                installed: installed_counts.get(runner).copied().unwrap_or(0),
                 disabled: !store_enabled(app, runner),
                 steam_local: app.steam_local,
                 expired: accounts.login_expired(runner).map(str::to_string),
                 local: !runner.has_account(),
                 accounts: accounts.accounts(runner).to_vec(),
                 can_add: b.store(runner).is_some_and(|s| s.can_add_account()),
-                steam_client: (runner == Runner::Steam)
+                steam_client: (*runner == Runner::Steam)
                     .then(|| steam_client_library_state(cx))
                     .flatten()
                     .filter(|s| !s.signed_in),
@@ -300,11 +299,11 @@ pub fn store_cards(cx: &App) -> Vec<StoreCard> {
                 steam_hidden_chip: steam_hidden_state
                     .as_ref()
                     .and_then(|s| hidden_games_chip(s, library.snapshot.hidden_locked)),
-                steam_waiting: (runner == Runner::Steam)
+                steam_waiting: (*runner == Runner::Steam)
                     .then(|| steam_waiting_text(b.steam_shortcuts_waiting()))
                     .flatten(),
                 xbox_live_connected: cfg!(target_os = "linux")
-                    && runner == Runner::Xbox
+                    && *runner == Runner::Xbox
                     && launchers_port(cx).is_some_and(|s| {
                         let st = s.xbox_account_status();
                         st.gamertag.is_some() || st.expired.is_some()

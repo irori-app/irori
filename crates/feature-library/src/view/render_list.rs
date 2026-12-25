@@ -531,7 +531,6 @@ impl LibraryView {
             let runners = irori_ui::copies::stores(&id, cx);
             let mark = runners
                 .first()
-                .copied()
                 .and_then(StoreLogo::of_runner)
                 .map(|logo| logo.icon().xsmall());
             let label = runners
