@@ -3618,11 +3618,11 @@
   "settings.big_screen.access": "Åtkomst och start",
   "settings.big_screen.controls": "Handkontroll och genvägar",
   "settings.big_screen.more_controls": "Inställningar för handkontroll",
-  "settings.proton.title": "Proton for this game",
-  "settings.proton.steam_default": "Use Steam default",
-  "settings.proton.saved": "Saved in Steam · {name}",
-  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.title": "Proton för detta spel",
+  "settings.proton.steam_default": "Använd Steams standardval",
+  "settings.proton.saved": "Sparat i Steam · {name}",
+  "settings.proton.close_warning": "Om du stänger Steam avslutas även pågående Steam-spel. Stäng och spara?",
   "settings.proton.pending": "Stäng Steam för att spara den här Proton-versionen.",
-  "settings.proton.close": "Close Steam…",
-  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
+  "settings.proton.close": "Stäng Steam…",
+  "settings.proton.failed": "Inställningen kunde inte verifieras. Kontrollera Steam-installationen och försök igen."
 }

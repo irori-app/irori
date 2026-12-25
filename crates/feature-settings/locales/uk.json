@@ -3618,11 +3618,11 @@
   "settings.big_screen.access": "Доступ і запуск",
   "settings.big_screen.controls": "Контролер і сполучення кнопок",
   "settings.big_screen.more_controls": "Налаштування контролера",
-  "settings.proton.title": "Proton for this game",
-  "settings.proton.steam_default": "Use Steam default",
-  "settings.proton.saved": "Saved in Steam · {name}",
-  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.title": "Proton для цієї гри",
+  "settings.proton.steam_default": "Типове значення Steam",
+  "settings.proton.saved": "Збережено в Steam · {name}",
+  "settings.proton.close_warning": "Закриття Steam також зупинить запущені ігри Steam. Закрити й зберегти?",
   "settings.proton.pending": "Закрийте Steam, щоб зберегти цю версію Proton.",
-  "settings.proton.close": "Close Steam…",
-  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
+  "settings.proton.close": "Закрити Steam…",
+  "settings.proton.failed": "Не вдалося перевірити налаштування. Перевірте встановлення Steam і повторіть спробу."
 }

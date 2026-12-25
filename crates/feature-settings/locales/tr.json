@@ -3618,11 +3618,11 @@
   "settings.big_screen.access": "Erişim ve başlangıç",
   "settings.big_screen.controls": "Kontrolcü ve kısayollar",
   "settings.big_screen.more_controls": "Kontrolcü ayarları",
-  "settings.proton.title": "Proton for this game",
-  "settings.proton.steam_default": "Use Steam default",
-  "settings.proton.saved": "Saved in Steam · {name}",
-  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.title": "Bu oyun için Proton",
+  "settings.proton.steam_default": "Steam varsayılanını kullan",
+  "settings.proton.saved": "Steam'e kaydedildi · {name}",
+  "settings.proton.close_warning": "Steam kapatıldığında çalışan Steam oyunları da kapanır. Kapatıp kaydedilsin mi?",
   "settings.proton.pending": "Bu Proton sürümünü kaydetmek için Steam'i kapatın.",
-  "settings.proton.close": "Close Steam…",
-  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
+  "settings.proton.close": "Steam'i kapat…",
+  "settings.proton.failed": "Ayar doğrulanamadı. Steam kurulumunu kontrol edip tekrar deneyin."
 }

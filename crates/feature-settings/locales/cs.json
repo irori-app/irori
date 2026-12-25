@@ -3618,11 +3618,11 @@
   "settings.big_screen.access": "Přístup a spuštění",
   "settings.big_screen.controls": "Ovladač a zkratky",
   "settings.big_screen.more_controls": "Nastavení ovladače",
-  "settings.proton.title": "Proton for this game",
-  "settings.proton.steam_default": "Use Steam default",
-  "settings.proton.saved": "Saved in Steam · {name}",
-  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.title": "Proton pro tuto hru",
+  "settings.proton.steam_default": "Výchozí nastavení Steamu",
+  "settings.proton.saved": "Uloženo ve Steamu · {name}",
+  "settings.proton.close_warning": "Ukončením Steamu se zavřou i spuštěné hry. Ukončit a uložit?",
   "settings.proton.pending": "Před uložením této verze Protonu ukončete Steam.",
-  "settings.proton.close": "Close Steam…",
-  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
+  "settings.proton.close": "Ukončit Steam…",
+  "settings.proton.failed": "Nastavení nelze ověřit. Zkontrolujte instalaci Steamu a zkuste to znovu."
 }

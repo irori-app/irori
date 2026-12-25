@@ -3618,11 +3618,11 @@
   "settings.big_screen.access": "Dostęp i uruchamianie",
   "settings.big_screen.controls": "Kontroler i skróty",
   "settings.big_screen.more_controls": "Ustawienia kontrolera",
-  "settings.proton.title": "Proton for this game",
-  "settings.proton.steam_default": "Use Steam default",
-  "settings.proton.saved": "Saved in Steam · {name}",
-  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.title": "Proton dla tej gry",
+  "settings.proton.steam_default": "Użyj ustawień domyślnych Steam",
+  "settings.proton.saved": "Zapisano w Steam · {name}",
+  "settings.proton.close_warning": "Zamknięcie Steam zakończy też uruchomione gry Steam. Zamknąć i zapisać?",
   "settings.proton.pending": "Zamknij Steam, aby zapisać tę wersję Proton.",
-  "settings.proton.close": "Close Steam…",
-  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
+  "settings.proton.close": "Zamknij Steam…",
+  "settings.proton.failed": "Nie udało się zweryfikować ustawienia. Sprawdź instalację Steam i spróbuj ponownie."
 }

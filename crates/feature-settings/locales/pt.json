@@ -3619,10 +3619,10 @@
   "settings.big_screen.controls": "Comando e atalhos",
   "settings.big_screen.more_controls": "Definições do comando",
   "settings.proton.title": "Proton para este jogo",
-  "settings.proton.steam_default": "Usar padrão da Steam",
-  "settings.proton.saved": "Salvo na Steam · {name}",
-  "settings.proton.close_warning": "Fechar a Steam também encerra os jogos em execução. Fechar e salvar?",
+  "settings.proton.steam_default": "Usar predefinição do Steam",
+  "settings.proton.saved": "Guardado no Steam · {name}",
+  "settings.proton.close_warning": "Fechar o Steam também encerra os jogos Steam em execução. Fechar e guardar?",
   "settings.proton.pending": "Feche a Steam para salvar esta versão do Proton.",
-  "settings.proton.close": "Fechar a Steam…",
-  "settings.proton.failed": "Não foi possível verificar a configuração. Confira a instalação da Steam e tente novamente."
+  "settings.proton.close": "Fechar o Steam…",
+  "settings.proton.failed": "Não foi possível verificar a definição. Verifique a instalação do Steam e tente novamente."
 }

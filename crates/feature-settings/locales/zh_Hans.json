@@ -3618,11 +3618,11 @@
   "settings.big_screen.access": "访问和启动",
   "settings.big_screen.controls": "控制器和快捷键",
   "settings.big_screen.more_controls": "控制器设置",
-  "settings.proton.title": "Proton for this game",
-  "settings.proton.steam_default": "Use Steam default",
-  "settings.proton.saved": "Saved in Steam · {name}",
-  "settings.proton.close_warning": "Closing Steam also stops running Steam games. Close it and save?",
+  "settings.proton.title": "此游戏的 Proton",
+  "settings.proton.steam_default": "使用 Steam 默认设置",
+  "settings.proton.saved": "已保存到 Steam · {name}",
+  "settings.proton.close_warning": "关闭 Steam 也会退出正在运行的 Steam 游戏。要关闭并保存吗？",
   "settings.proton.pending": "请退出 Steam 以保存此 Proton 版本。",
-  "settings.proton.close": "Close Steam…",
-  "settings.proton.failed": "Could not verify the setting. Check the Steam installation and retry."
+  "settings.proton.close": "关闭 Steam…",
+  "settings.proton.failed": "无法验证设置。请检查 Steam 安装后重试。"
 }
