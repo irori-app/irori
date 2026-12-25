@@ -195,8 +195,11 @@ fn wine_manager_offers_optional_split_view_on_ultrawide(cx: &mut TestAppContext)
         "Steam Proton sharing and auto-updates remain opt-in by default"
     );
     assert!(vcx.debug_bounds("wine-controls").is_some());
-    assert!(vcx.debug_bounds("wine-pane-installed").is_some());
-    if !irori_runtime::manager::ReleaseKind::available().is_empty() {
+    if irori_runtime::manager::ReleaseKind::available().is_empty() {
+        assert!(vcx.debug_bounds("wine-tab-builds").is_some());
+        assert!(vcx.debug_bounds("wine-split").is_none());
+    } else {
+        assert!(vcx.debug_bounds("wine-pane-installed").is_some());
         assert!(vcx.debug_bounds("wine-catalog-pane").is_none());
         click(&mut vcx, "wine-split");
     }
