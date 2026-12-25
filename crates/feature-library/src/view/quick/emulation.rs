@@ -23,6 +23,9 @@ impl LibraryView {
         let idle_bg = c.secondary.opacity(0.42);
         let all_selected = filter.systems.is_empty();
 
+        let empty = present.is_empty();
+        self.check_roms(&present, cx);
+        let banner = self.rom_banner(empty, filter, cx);
         let make_chip = |id: SharedString, label: SharedString, selected: bool| {
             h_flex()
                 .id(id.clone())
@@ -63,8 +66,6 @@ impl LibraryView {
             this.update_filter(|f| f.systems.clear(), cx);
         }));
 
-        let empty = present.is_empty();
-        self.check_roms(&present, cx);
         let pending = self.rom_setup.pending.clone();
         let pending_chip = (!pending.is_empty()).then(|| {
             let count = models(cx)
@@ -147,7 +148,6 @@ impl LibraryView {
             }
         });
 
-        let banner = self.rom_banner(empty, filter, cx);
         Some(
             v_flex()
                 .id("library-emulated-systems-bar")
@@ -181,7 +181,6 @@ impl LibraryView {
         )
     }
     fn check_roms(&mut self, present: &[String], cx: &mut Context<Self>) {
-        let empty = present.is_empty();
         if !empty
             && (present != self.rom_setup.platforms.as_slice()
                 || self
