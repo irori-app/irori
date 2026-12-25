@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Bilder och media",
   "library.sideload.av": "Video och musik",
   "library.sideload.remove_art": "Ta bort",
-  "library.sideload.preview.change_background": "Ändra bakgrund"
+  "library.sideload.preview.change_background": "Ändra bakgrund",
+  "library.folder.install_engines": "Installera rekommenderade emulatorer",
+  "library.folder.bios_notice": "BIOS krävs · Ställ in vid start",
+  "library.folder.fetch_media": "Hämta bilder och spelinformation",
+  "library.emulated.pending": "Kräver inställning",
+  "library.emulated.welcome": "Dina klassiker på ett ställe"
 }

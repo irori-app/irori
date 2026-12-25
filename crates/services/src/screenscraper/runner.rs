@@ -1,18 +1,13 @@
-//! Single-game and batch ScreenScraper download runner with `Semaphore(maxthreads)`,
-//! `CancellationToken`, auto-pause while a game is playing, daily quota stop,
-//! non-destructive queue draining, and localized completion notices.
-
+//! Durable single-consumer queue. Keep the active job in the journal until committed.
+use crate::screenscraper::RomMedia as _;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use irori_core::process::CancellationToken;
 use irori_core::{Event, GameInfo, Notice, NoticeLevel};
 use irori_extras::screenscraper::{
     Client, GameQuery, ScrapeError, UserCredentials, hash_rom, system_id,
 };
-use tokio::sync::Semaphore;
-use tokio::sync::broadcast::error::RecvError;
 
 use crate::Backend;
 
@@ -27,130 +22,125 @@ fn notify_progress(b: &Backend) {
     b.bus.emit(Event::LibraryUpdated(b.library().revision));
 }
 
-pub(super) async fn run_batch(
-    b: Backend,
-    creds: UserCredentials,
-    max_threads: u32,
-    cancel: CancellationToken,
-) {
-    notify_progress(&b);
-    let client = Arc::new(Client::new());
-    let sem = Arc::new(Semaphore::new(max_threads.clamp(1, 8) as usize));
-    let compact = b.settings.app().screenscraper.prefer_compact_video;
-    let mut handles = Vec::new();
-    let quota_flag = Arc::new(AtomicBool::new(false));
-    let updated = Arc::new(AtomicUsize::new(0));
-    let not_found = Arc::new(AtomicUsize::new(0));
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
 
-    let has_manual = loop {
-        let stop_now = cancel.is_cancelled() || quota_flag.load(Ordering::Relaxed);
-        let next = if stop_now {
-            None
-        } else {
-            b.screenscraper.queue.lock().pop_next()
-        };
-
-        let Some((id, opts)) = next else {
-            for h in handles.drain(..) {
-                if let Err(e) = h.await {
-                    tracing::debug!("screenscraper worker task failed: {e}");
+pub(super) async fn run_batch(b: Backend, cancel: CancellationToken) {
+    b.ensure_screenscraper_dev_loaded().await;
+    let client = Client::new();
+    let mut creds = None;
+    let (mut updated, mut missing) = (0, 0);
+    loop {
+        let (id, opts, paused) = {
+            let mut q = b.screenscraper.queue.lock();
+            if cancel.is_cancelled() {
+                return;
+            }
+            let Some((id, opts)) = q.items.front().cloned() else {
+                let manual = q.try_finish(false).unwrap_or(false);
+                let mut p = b.screenscraper.progress.write();
+                p.active = false;
+                p.paused = false;
+                let notice =
+                    completion_notice(false, false, manual, updated, missing, p.done, p.total);
+                drop(p);
+                drop(q);
+                b.media_changed();
+                b.rebuild_library();
+                if let Some(n) = notice {
+                    b.bus.emit(Event::Notice(n));
                 }
-            }
-            let force = cancel.is_cancelled() || quota_flag.load(Ordering::Relaxed);
-            if let Some(manual) = b.screenscraper.queue.lock().try_finish(force) {
-                break manual;
-            }
-            continue;
+                return;
+            };
+            (id, opts, q.paused || q.retry_at > now())
         };
-
-        // Pause cleanly while any game is playing, waking on EventBus updates.
-        let mut rx = b.bus.subscribe();
-        let mut was_paused = false;
-        while !b.running_games().is_empty() && !cancel.is_cancelled() {
-            if !was_paused {
-                was_paused = true;
+        if paused || !b.running_games().is_empty() || !b.is_online() {
+            if !b.screenscraper_progress().paused {
                 b.screenscraper.update_progress(|p| p.paused = true);
                 notify_progress(&b);
             }
-            tokio::select! {
-                _ = cancel.cancelled() => break,
-                ev = rx.recv() => match ev {
-                    Ok(Event::Status(_) | Event::StatusCleared(_) | Event::GameExited { .. })
-                    | Err(RecvError::Lagged(_)) => {}
-                    Ok(_) => {}
-                    Err(RecvError::Closed) => break,
-                },
-            }
-        }
-        drop(rx);
-        if was_paused {
-            b.screenscraper.update_progress(|p| p.paused = false);
-            notify_progress(&b);
-        }
-        if cancel.is_cancelled() {
+            tokio::select! {_=cancel.cancelled()=>return,_=b.screenscraper.wake.notified()=>{},_=tokio::time::sleep(Duration::from_secs(3))=>{}}
             continue;
         }
-        let permit = match sem.clone().acquire_owned().await {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
-        let (b, client, creds, cancel, quota_flag, updated, not_found) = (
-            b.clone(),
-            client.clone(),
-            creds.clone(),
-            cancel.clone(),
-            quota_flag.clone(),
-            updated.clone(),
-            not_found.clone(),
-        );
-        handles.push(irori_core::task::spawn(async move {
-            let _permit = permit;
-            if cancel.is_cancelled() || quota_flag.load(Ordering::Relaxed) {
-                return;
+        b.screenscraper.update_progress(|p| {
+            p.paused = false;
+            p.quota_reached = false;
+        });
+        if creds.is_none() {
+            creds = super::jobs::credentials().await.ok();
+        }
+        let result = match (&creds, b.game(&id)) {
+            (_, None) => Ok(ScrapeOutcome::UpToDate),
+            (None, _) => Err(ScrapeError::Unauthorized),
+            (Some(c), Some(g)) => {
+                scrape_one(
+                    &b,
+                    &client,
+                    c,
+                    &g,
+                    opts,
+                    b.settings.app().screenscraper.prefer_compact_video,
+                    &cancel,
+                )
+                .await
             }
-            if let Some(game) = b.game(&id) {
-                match scrape_one(&b, &client, &creds, &game, opts, compact, &cancel).await {
-                    Ok(ScrapeOutcome::Updated) => {
-                        updated.fetch_add(1, Ordering::Relaxed);
-                    }
+        };
+        let mut q = b.screenscraper.queue.lock();
+        if cancel.is_cancelled() {
+            return;
+        }
+        let Some(pos) = q.items.iter().position(|(k, _)| k == &id) else {
+            continue;
+        };
+        if q.items[pos].1 != opts {
+            continue;
+        }
+        q.quota = false;
+        match result {
+            Err(ScrapeError::QuotaExceeded) => {
+                q.quota = true;
+                q.retry_at = now() + 3600;
+                b.screenscraper.update_progress(|p| p.quota_reached = true);
+            }
+            Err(
+                ScrapeError::Unauthorized
+                | ScrapeError::InvalidDevCredentials
+                | ScrapeError::NotConfigured,
+            ) => {
+                creds = None;
+                q.paused = true;
+                q.login_required = true;
+                b.screenscraper.update_progress(|p| p.needs_login = true);
+            }
+            Err(ScrapeError::Http(_)) if q.failures < 3 => {
+                q.failures += 1;
+                q.retry_at = now() + (1 << q.failures);
+            }
+            outcome => {
+                q.items.remove(pos);
+                q.failures = 0;
+                match outcome {
+                    Ok(ScrapeOutcome::Updated) => updated += 1,
+                    Ok(ScrapeOutcome::Review(candidates)) => q.reviews.push_back(super::Review {
+                        game: id,
+                        candidates,
+                        options: opts,
+                    }),
                     Ok(ScrapeOutcome::UpToDate) => {}
-                    Err(ScrapeError::NotFound) => {
-                        not_found.fetch_add(1, Ordering::Relaxed);
-                    }
-                    Err(ScrapeError::QuotaExceeded) => {
-                        quota_flag.store(true, Ordering::Relaxed);
-                        b.screenscraper.update_progress(|p| p.quota_reached = true);
-                    }
-                    Err(e) => {
-                        tracing::debug!("ScreenScraper skipped {}: {e}", id.key());
+                    Err(ScrapeError::NotFound) => missing += 1,
+                    Err(_) => {
+                        q.failed.push((id, opts));
                     }
                 }
+                b.screenscraper.update_progress(|p| p.done += 1);
             }
-            b.screenscraper.update_progress(|p| p.done += 1);
-            notify_progress(&b);
-        }));
-    };
-
-    let quota_reached = quota_flag.load(Ordering::Relaxed);
-    let (done, total) = {
-        let mut p = b.screenscraper.progress.write();
-        p.active = false;
-        p.paused = false;
-        p.quota_reached = quota_reached;
-        (p.done, p.total)
-    };
-    b.rebuild_library();
-
-    if let Some(notice) = completion_notice(
-        cancel.is_cancelled(),
-        quota_reached,
-        has_manual,
-        updated.load(Ordering::Relaxed),
-        not_found.load(Ordering::Relaxed),
-        done,
-        total,
-    ) {
-        b.bus.emit(Event::Notice(notice));
+        }
+        drop(q);
+        b.media_changed();
     }
 }
 
@@ -251,44 +241,27 @@ fn completion_notice(
     None
 }
 
+fn unique_title(items: &[super::Candidate], title: &str, system: Option<u32>) -> Option<u64> {
+    let sys = system?;
+    let mut hits = items.iter().filter(|c| {
+        c.system == Some(sys) && c.title.trim().to_lowercase() == title.trim().to_lowercase()
+    });
+    let id = hits.next()?.id;
+    hits.all(|c| c.id == id).then_some(id)
+}
 enum ScrapeOutcome {
+    Review(Vec<super::Candidate>),
     Updated,
     UpToDate,
 }
 
-async fn scrape_one(
-    b: &Backend,
-    client: &Client,
-    creds: &UserCredentials,
-    game: &GameInfo,
-    opts: ScrapeOptions,
-    compact_video: bool,
-    cancel: &CancellationToken,
-) -> Result<ScrapeOutcome, ScrapeError> {
+async fn rom_query(game: &GameInfo) -> GameQuery {
     let id = game.id();
-    let mut entry = b.screenscraper_entry(&id).unwrap_or_default();
-    let before = entry.clone();
-
-    let need_video = opts.videos && (opts.replace || entry.video.is_none());
-    let need_cover =
-        opts.artwork && (opts.replace || (entry.cover.is_none() && is_blank(&game.art_cover)));
-    let need_logo =
-        opts.artwork && (opts.replace || (entry.logo.is_none() && is_blank(&game.art_logo)));
-    let need_fanart = opts.artwork
-        && (opts.replace || (entry.fanart.is_none() && is_blank(&game.art_background)));
-    let need_shot = opts.artwork && (opts.replace || entry.screenshot.is_none());
-    let need_art = need_cover || need_logo || need_fanart || need_shot;
-    let need_details = opts.details
-        && (opts.replace
-            || (entry.synopsis.is_none() && is_blank(&game.description))
-            || (entry.developer.is_none() && is_blank(&game.developer))
-            || (entry.publisher.is_none() && is_blank(&game.publisher))
-            || (entry.genres.is_empty() && game.genres.is_empty())
-            || (entry.release_date.is_none() && is_blank(&game.release_date)));
-    if !need_video && !need_art && !need_details {
-        return Ok(ScrapeOutcome::UpToDate);
-    }
-    let rom_path = game.install.as_ref().map(|i| PathBuf::from(&i.executable));
+    let rom_path = game
+        .install
+        .as_ref()
+        .filter(|_| id.runner == irori_core::Runner::Emulation)
+        .map(|i| PathBuf::from(&i.executable));
     let hashes = match rom_path.as_deref() {
         Some(p) => hash_rom(p).await,
         None => None,
@@ -303,15 +276,116 @@ async fn scrape_one(
         .and_then(|p| p.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| game.title.clone());
-    let query = GameQuery {
+    GameQuery {
         system_id: game.system.as_deref().and_then(system_id),
         rom_name,
         rom_size,
         crc: hashes.as_ref().map(|h| h.crc.clone()),
         md5: hashes.as_ref().map(|h| h.md5.clone()),
         sha1: hashes.as_ref().map(|h| h.sha1.clone()),
+    }
+}
+
+async fn scrape_one(
+    b: &Backend,
+    client: &Client,
+    creds: &UserCredentials,
+    game: &GameInfo,
+    opts: ScrapeOptions,
+    compact_video: bool,
+    cancel: &CancellationToken,
+) -> Result<ScrapeOutcome, ScrapeError> {
+    let id = game.id();
+    let mut entry = b.screenscraper_entry(&id).unwrap_or_default();
+    let before = entry.clone();
+    for slot in [
+        &mut entry.cover,
+        &mut entry.logo,
+        &mut entry.video,
+        &mut entry.fanart,
+        &mut entry.screenshot,
+    ] {
+        if slot
+            .as_deref()
+            .and_then(store::resolve_rel)
+            .is_none_or(|p| !p.is_file())
+        {
+            *slot = None;
+        }
+    }
+    let data = b.userdata.snapshot();
+    let manual = data.overrides.get(&id.key());
+
+    let need_video = manual.is_none_or(|o| o.preview_video.is_none())
+        && opts.videos
+        && (opts.replace || entry.video.is_none());
+    let need_cover = !manual.is_some_and(|o| {
+        o.art_cover.is_some() || o.cleared_art.contains(&irori_core::ArtSlotKind::Cover)
+    }) && opts.artwork
+        && (opts.replace || (entry.cover.is_none() && is_blank(&game.art_cover)));
+    let need_logo = !manual.is_some_and(|o| {
+        o.art_logo.is_some() || o.cleared_art.contains(&irori_core::ArtSlotKind::Logo)
+    }) && opts.artwork
+        && (opts.replace || (entry.logo.is_none() && is_blank(&game.art_logo)));
+    let need_fanart = !manual.is_some_and(|o| {
+        o.art_background.is_some() || o.cleared_art.contains(&irori_core::ArtSlotKind::Background)
+    }) && opts.artwork
+        && (opts.replace || (entry.fanart.is_none() && is_blank(&game.art_background)));
+    let need_shot = opts.artwork && (opts.replace || entry.screenshot.is_none());
+    let need_art = need_cover || need_logo || need_fanart || need_shot;
+    let need_details = opts.details
+        && (opts.replace
+            || (entry.synopsis.is_none() && is_blank(&game.description))
+            || (entry.developer.is_none() && is_blank(&game.developer))
+            || (entry.publisher.is_none() && is_blank(&game.publisher))
+            || (entry.genres.is_empty() && game.genres.is_empty())
+            || (entry.release_date.is_none() && is_blank(&game.release_date)));
+    if !need_video && !need_art && !need_details {
+        return Ok(ScrapeOutcome::UpToDate);
+    }
+    let query = rom_query(game).await;
+    let approved = b
+        .screenscraper
+        .queue
+        .lock()
+        .approved
+        .get(&id.key())
+        .copied();
+    let rec = if let Some(key) = approved {
+        client.by_id(creds, key).await?
+    } else {
+        let found = match client.game_infos(creds, &query).await {
+            Ok(rec) => Some(rec),
+            Err(ScrapeError::NotFound) => None,
+            Err(e) => return Err(e),
+        };
+        if let Some(rec) =
+            found.filter(|r| r.verified && query.system_id.is_none_or(|sys| r.system == Some(sys)))
+        {
+            rec
+        } else {
+            let records = match client
+                .search_games(creds, &game.title, query.system_id)
+                .await
+            {
+                Ok(v) => v,
+                Err(ScrapeError::NotFound) => vec![],
+                Err(e) => return Err(e),
+            };
+            let choices = super::jobs::candidates(&records);
+            let Some(key) = unique_title(&choices, &game.title, query.system_id) else {
+                return Ok(ScrapeOutcome::Review(choices));
+            };
+            client.by_id(creds, key).await?
+        }
     };
-    let rec = client.game_infos(creds, &query).await?;
+    if approved.is_none() && query.system_id.is_some() && rec.system != query.system_id {
+        return Ok(ScrapeOutcome::Review(vec![]));
+    }
+    if cancel.is_cancelled() {
+        return Ok(ScrapeOutcome::UpToDate);
+    }
+
     let rel_dir = store::game_dir_rel(&id);
     let root = store::root();
 
@@ -320,23 +394,7 @@ async fn scrape_one(
         let dest = root.join(&rel);
         url.map(|u| (u.to_string(), rel, dest))
     };
-    if need_video {
-        let chosen = if compact_video {
-            rec.media
-                .video_normalized
-                .as_deref()
-                .or(rec.media.video.as_deref())
-        } else {
-            rec.media
-                .video
-                .as_deref()
-                .or(rec.media.video_normalized.as_deref())
-        };
-        if let Some((u, rel, dest)) = download(chosen, "video.mp4") {
-            client.download_atomic(&u, &dest, cancel).await?;
-            entry.video = Some(rel);
-        }
-    }
+    let mut failure = None;
     if need_art {
         let mut replaced_any_art = false;
         for (wanted, slot, url, name) in [
@@ -365,10 +423,16 @@ async fn scrape_one(
                 "screenshot.jpg",
             ),
         ] {
-            if wanted
-                && let Some((u, rel, dest)) = download(url, name)
-                && client.download_atomic(&u, &dest, cancel).await.is_ok()
-            {
+            if wanted && let Some((u, rel, dest)) = download(url, name) {
+                if let Err(err) = client.download_atomic(&u, &dest, cancel).await {
+                    let stop =
+                        matches!(err, ScrapeError::QuotaExceeded | ScrapeError::Unauthorized);
+                    failure = Some(err);
+                    if stop || cancel.is_cancelled() {
+                        break;
+                    }
+                    continue;
+                }
                 *slot = Some(rel);
                 if opts.replace {
                     replaced_any_art = true;
@@ -382,10 +446,35 @@ async fn scrape_one(
     if need_details {
         apply_details(&mut entry, &rec, opts.replace);
     }
-    let changed = entry != before;
-    if changed && !entry.is_empty() {
-        b.screenscraper_save_entry(&id, entry).await;
+    if cancel.is_cancelled() {
+        return Ok(ScrapeOutcome::UpToDate);
     }
+    if entry != before && !entry.is_empty() {
+        b.screenscraper_save_entry(&id, entry.clone()).await?;
+    }
+    if let Some(err) = failure {
+        return Err(err);
+    }
+    if need_video {
+        let chosen = if compact_video {
+            rec.media
+                .video_normalized
+                .as_deref()
+                .or(rec.media.video.as_deref())
+        } else {
+            rec.media
+                .video
+                .as_deref()
+                .or(rec.media.video_normalized.as_deref())
+        };
+        if let Some((u, rel, dest)) = download(chosen, "video.mp4") {
+            client.download_atomic(&u, &dest, cancel).await?;
+            entry.video = Some(rel);
+            b.screenscraper_save_entry(&id, entry.clone()).await?;
+        }
+    }
+    let changed = entry != before;
+
     Ok(if changed {
         ScrapeOutcome::Updated
     } else {
@@ -451,5 +540,26 @@ mod tests {
             only_nf.title_key,
             Some("shell.notice.screenscraper_not_found_one")
         );
+    }
+}
+#[cfg(test)]
+mod confidence_tests {
+    use super::*;
+    #[test]
+    fn screenscraper_requires_unique_game_on_matching_system() {
+        let game = super::super::Candidate {
+            id: 42,
+            title: "Game II".into(),
+            system: Some(3),
+        };
+        let list = std::slice::from_ref(&game);
+        assert_eq!(unique_title(list, "game II", Some(3)), Some(42));
+        assert_eq!(unique_title(list, "game II", Some(4)), None);
+        assert_eq!(unique_title(list, "game II", None), None);
+        assert_eq!(unique_title(list, "game", Some(3)), None);
+        assert_eq!(unique_title(list, "game II Deluxe", Some(3)), None);
+        let mut second = game.clone();
+        second.id = 55;
+        assert_eq!(unique_title(&[game, second], "Game II", Some(3)), None);
     }
 }

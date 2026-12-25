@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Grafika i multimedia",
   "library.sideload.av": "Wideo i muzyka",
   "library.sideload.remove_art": "Usuń",
-  "library.sideload.preview.change_background": "Zmień tło"
+  "library.sideload.preview.change_background": "Zmień tło",
+  "library.folder.install_engines": "Zainstaluj zalecane emulatory",
+  "library.folder.bios_notice": "Wymagany BIOS · Skonfiguruj przy uruchomieniu",
+  "library.folder.fetch_media": "Wyszukaj grafiki i informacje",
+  "library.emulated.pending": "Do skonfigurowania",
+  "library.emulated.welcome": "Twoje klasyki w jednym miejscu"
 }

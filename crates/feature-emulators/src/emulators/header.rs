@@ -7,7 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -27,8 +27,7 @@ use super::{
     retro,
 };
 use crate::common::{
-    PILL, capsule_input, filter_toolbar_bar, plain_tooltip, responsive_page_header,
-    tonal_pill_surface,
+    PILL, capsule_input, plain_tooltip, responsive_page_header, tonal_pill_surface,
 };
 
 pub(super) struct HeaderMetrics {
@@ -151,6 +150,114 @@ impl EmulatorsView {
         }
     }
 
+    pub(super) fn library_banner(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_kit::{Image, ImageFormat, img, linear_color_stop, linear_gradient};
+        use std::sync::{Arc, OnceLock};
+        static PAD: OnceLock<Arc<Image>> = OnceLock::new();
+        let c = UiColors::of(cx);
+        let width = self.grid_width.get();
+        let wide = if width > px(0.) {
+            width
+        } else {
+            visible_size(window).width
+        } > window.rem_size() * 39.;
+        let games = self.counts.values().sum::<usize>();
+        let platforms = self.counts.values().filter(|n| **n > 0).count();
+        let title = match games {
+            0 => t("manage.emulators.folders.none_found"),
+            1 => super::ui::games_label(1),
+            _ if platforms == 1 => super::ui::games_label(games),
+            _ => t_args(
+                "manage.emulators.folders.found",
+                &[
+                    ("games", &games.to_string()),
+                    ("systems", &platforms.to_string()),
+                ],
+            ),
+        };
+        let content = gpui_kit::component::v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .p_4()
+            .child(div().font_semibold().text_lg().child(title))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(c.muted)
+                    .child(t("manage.setup.folders.intro")),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        btn("emulators-import", t("manage.setup.open"))
+                            .debug_selector(|| "emulators-import".into())
+                            .small()
+                            .primary()
+                            .icon(IconName::FolderPlus)
+                            .on_click(|_, w, cx| irori_ui::hooks::import_folder(None, w, cx)),
+                    )
+                    .child(
+                        btn("setup-emulation", t("manage.emulators.rom_folders"))
+                            .small()
+                            .debug_selector(|| "setup-emulation".into())
+                            .outline()
+                            .icon(IconName::FolderOpen)
+                            .on_click(|_, window, cx| open_emulation_setup(window, cx)),
+                    )
+                    .child(
+                        btn("emulators-scraper", "ScreenScraper".into())
+                            .debug_selector(|| "emulators-scraper".into())
+                            .small()
+                            .outline()
+                            .icon(IconName::Images)
+                            .on_click(|_, _, cx| {
+                                irori_ui::navigate(
+                                    irori_ui::Route::Settings("field:panel.screenscraper".into()),
+                                    cx,
+                                )
+                            }),
+                    ),
+            );
+        h_flex()
+            .relative()
+            .w_full()
+            .rounded(rems(1.))
+            .overflow_hidden()
+            .border_1()
+            .border_color(c.hairline)
+            .bg(c.secondary)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(rems(1.))
+                    .bg(linear_gradient(
+                        110.,
+                        linear_color_stop(cx.theme().blue.opacity(0.09), 0.),
+                        linear_color_stop(c.primary.opacity(0.22), 1.),
+                    )),
+            )
+            .child(content)
+            .when(wide, |row| {
+                row.child(
+                    img(PAD
+                        .get_or_init(|| {
+                            Arc::new(Image::from_bytes(
+                                ImageFormat::Svg,
+                                include_bytes!("library.svg").to_vec(),
+                            ))
+                        })
+                        .clone())
+                    .w(gpui_kit::relative(0.38))
+                    .h(rems(9.)),
+                )
+            })
+            .into_any_element()
+    }
+
     pub(super) fn render_page_header(
         &self,
         metrics: &HeaderMetrics,
@@ -256,15 +363,6 @@ impl EmulatorsView {
                 .into_any_element(),
             );
         } else {
-            actions.push(
-                btn("setup-emulation", t("manage.setup.open"))
-                    .debug_selector(|| "setup-emulation".into())
-                    .primary()
-                    .small()
-                    .icon(IconName::FolderPlus)
-                    .on_click(|_, window, cx| open_emulation_setup(window, cx))
-                    .into_any_element(),
-            );
             actions.push(dot_outline_btn(
                 "emulators-bios-btn",
                 IconName::Cpu,
@@ -377,56 +475,55 @@ impl EmulatorsView {
                     PopupMenuItem::new(t("manage.emulators.artwork_link"))
                         .icon(IconName::Image)
                         .on_click(|_, _, cx| {
-                            irori_ui::navigate(
-                                irori_ui::Route::Settings("advanced/artwork".into()),
-                                cx,
-                            );
+                            irori_ui::navigate(irori_ui::Route::Settings("media".into()), cx);
                         }),
                 )
             })
             .into_any_element()
     }
 
+    pub(super) fn platform_search(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let c = UiColors::of(cx);
+        let search_icon = Icon::new(IconName::Search)
+            .xsmall()
+            .text_color(c.muted)
+            .into_any_element();
+        div()
+            .w(rems(19.))
+            .max_w_full()
+            .debug_selector(|| "emulators-search".into())
+            .child(capsule_input(
+                &self.search,
+                Some(search_icon),
+                true,
+                true,
+                window,
+                cx,
+            ))
+            .into_any_element()
+    }
+
     pub(super) fn render_filter_bar(
         &self,
         metrics: HeaderMetrics,
-        window: &Window,
+        _window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let attention_tip: SharedString =
             ops::attention_summary(metrics.missing_emulators.len(), metrics.missing_bios_count)
                 .into();
-        let search_icon = Icon::new(IconName::Search)
-            .xsmall()
-            .flex_shrink_0()
-            .text_color(c.muted)
-            .into_any_element();
-
         let installed_active = self.installed_only && !self.attention_only;
-        filter_toolbar_bar(cx)
+        gpui_kit::component::v_flex()
+            .gap_2()
+            .w_full()
             .child(
                 h_flex()
-                    .flex_1()
-                    .min_w(rems(13.))
+                    .w_full()
+                    .min_w_0()
                     .gap_2()
                     .items_center()
                     .flex_wrap()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(rems(12.))
-                            .max_w(rems(20.))
-                            .debug_selector(|| "emulators-search".into())
-                            .child(capsule_input(
-                                &self.search,
-                                Some(search_icon),
-                                true,
-                                true,
-                                window,
-                                cx,
-                            )),
-                    )
                     .child(
                         tonal_pill_surface(
                             "maker-filter-installed",
@@ -518,12 +615,15 @@ impl EmulatorsView {
                                 }
                             }),
                         )
-                    }),
-            )
-            .child(h_flex().gap_1p5().flex_wrap().items_center().children(
-                MakerFilter::ALL.into_iter().map(|filter| {
-                    let active = self.maker_filter == filter && !self.attention_only;
-                    tonal_pill_surface(ElementId::Name(filter.id().into()), active, c.primary, cx)
+                    })
+                    .children(MakerFilter::ALL.into_iter().map(|filter| {
+                        let active = self.maker_filter == filter && !self.attention_only;
+                        tonal_pill_surface(
+                            ElementId::Name(filter.id().into()),
+                            active,
+                            c.primary,
+                            cx,
+                        )
                         .debug_selector(move || filter.id().into())
                         .px_2p5()
                         .py_1()
@@ -533,8 +633,8 @@ impl EmulatorsView {
                             cx.notify();
                         }))
                         .child(filter.label())
-                }),
-            ))
+                    })),
+            )
             .into_any_element()
     }
 }

@@ -500,7 +500,7 @@ impl Backend {
             gamedb: Default::default(),
             lutris: Default::default(),
             wikipedia: Default::default(),
-            screenscraper: Default::default(),
+            screenscraper: screenscraper::State::load(isolated),
             vndb: Default::default(),
             init_in_progress: AtomicBool::new(false),
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),

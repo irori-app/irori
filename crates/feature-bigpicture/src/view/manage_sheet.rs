@@ -9,6 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use irori_core::{ClientAction, GameId, Runner};
+use irori_services::screenscraper::RomMedia as _;
 use irori_services_backups::BackupsServiceExt as _;
 use irori_ui::i18n::{t, t_args};
 

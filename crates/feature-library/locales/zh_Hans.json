@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "图片与媒体",
   "library.sideload.av": "视频和音乐",
   "library.sideload.remove_art": "移除",
-  "library.sideload.preview.change_background": "更换背景"
+  "library.sideload.preview.change_background": "更换背景",
+  "library.folder.install_engines": "安装推荐的模拟器",
+  "library.folder.bios_notice": "需要 BIOS · 启动时设置",
+  "library.folder.fetch_media": "查找游戏图片和信息",
+  "library.emulated.pending": "待设置",
+  "library.emulated.welcome": "经典游戏齐聚一处"
 }

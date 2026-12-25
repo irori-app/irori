@@ -38,7 +38,6 @@
   "crates/services-backups/src/ludusavi.rs": 943,
   "crates/services-mods/src/mod_store.rs": 1032,
   "crates/services-mods/src/mods.rs": 1588,
-  "crates/services/src/journal.rs": 902,
   "crates/services/src/lib.rs": 1510,
   "crates/services/src/programs.rs": 892,
   "crates/services/src/steam_link.rs": 1059,

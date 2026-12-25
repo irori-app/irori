@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Afbeeldingen en media",
   "library.sideload.av": "Video en muziek",
   "library.sideload.remove_art": "Verwijderen",
-  "library.sideload.preview.change_background": "Achtergrond wijzigen"
+  "library.sideload.preview.change_background": "Achtergrond wijzigen",
+  "library.folder.install_engines": "Aanbevolen emulators installeren",
+  "library.folder.bios_notice": "BIOS vereist · Instellen bij starten",
+  "library.folder.fetch_media": "Afbeeldingen en spelinformatie zoeken",
+  "library.emulated.pending": "Instellen nodig",
+  "library.emulated.welcome": "Je klassiekers bij elkaar"
 }

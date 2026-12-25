@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Artes e mídia",
   "library.sideload.av": "Vídeo e música",
   "library.sideload.remove_art": "Remover",
-  "library.sideload.preview.change_background": "Alterar fundo"
+  "library.sideload.preview.change_background": "Alterar fundo",
+  "library.folder.install_engines": "Instalar emuladores recomendados",
+  "library.folder.bios_notice": "BIOS necessária · Configure ao jogar",
+  "library.folder.fetch_media": "Buscar imagens e informações dos jogos",
+  "library.emulated.pending": "Pendentes",
+  "library.emulated.welcome": "Seus clássicos, juntos"
 }

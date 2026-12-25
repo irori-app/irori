@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Images et médias",
   "library.sideload.av": "Vidéo et musique",
   "library.sideload.remove_art": "Retirer",
-  "library.sideload.preview.change_background": "Modifier le fond"
+  "library.sideload.preview.change_background": "Modifier le fond",
+  "library.folder.install_engines": "Installer les émulateurs recommandés",
+  "library.folder.bios_notice": "BIOS requis · À configurer au lancement",
+  "library.folder.fetch_media": "Rechercher les images et les infos",
+  "library.emulated.pending": "À configurer",
+  "library.emulated.welcome": "Tous vos classiques réunis"
 }

@@ -176,7 +176,7 @@
   "crates/feature-library/src/dialogs/duplicates.rs": 2,
   "crates/feature-library/src/dialogs/edit_game.rs": 1,
   "crates/feature-library/src/dialogs/fields.rs": 2,
-  "crates/feature-library/src/dialogs/folder.rs": 4,
+  "crates/feature-library/src/dialogs/folder.rs": 2,
   "crates/feature-library/src/dialogs/metadata.rs": 2,
   "crates/feature-library/src/dialogs/shuffle.rs": 3,
   "crates/feature-library/src/dialogs/smart/picker.rs": 2,

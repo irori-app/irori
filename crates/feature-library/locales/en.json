@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Artwork and media",
   "library.sideload.av": "Video and music",
   "library.sideload.remove_art": "Remove",
-  "library.sideload.preview.change_background": "Change background"
+  "library.sideload.preview.change_background": "Change background",
+  "library.folder.install_engines": "Install recommended emulators",
+  "library.folder.bios_notice": "BIOS required · Set up when you play",
+  "library.folder.fetch_media": "Find artwork and game details",
+  "library.emulated.pending": "Needs setup",
+  "library.emulated.welcome": "Your classics in one place"
 }

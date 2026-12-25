@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "이미지 및 미디어",
   "library.sideload.av": "동영상 및 음악",
   "library.sideload.remove_art": "제거",
-  "library.sideload.preview.change_background": "배경 변경"
+  "library.sideload.preview.change_background": "배경 변경",
+  "library.folder.install_engines": "추천 에뮬레이터 설치",
+  "library.folder.bios_notice": "BIOS 필요 · 실행 시 설정",
+  "library.folder.fetch_media": "이미지와 게임 정보 찾기",
+  "library.emulated.pending": "설정 필요",
+  "library.emulated.welcome": "추억의 게임을 한곳에"
 }

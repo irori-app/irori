@@ -57,7 +57,9 @@ pub use dialogs::collection::open_collection_dialog;
 pub use dialogs::duplicates::open_duplicates_dialog;
 pub use dialogs::edit_game::{EditTab, open_edit_game_dialog, open_edit_game_dialog_tab};
 pub use dialogs::fields::open_fields_dialog;
-pub use dialogs::folder::{open_add_dropped_folder_dialog, open_add_folder_dialog};
+pub use dialogs::folder::{
+    open_add_dropped_folder_dialog, open_add_folder_dialog, open_platform_folder,
+};
 pub use dialogs::metadata::open_metadata_dialog;
 pub use dialogs::scrape::{download_media_for_game, open_scrape_dialog};
 pub use dialogs::smart::open_smart_category_editor;

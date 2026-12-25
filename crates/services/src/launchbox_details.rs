@@ -3,6 +3,7 @@
 //! SQLite details and logo/fanart/physical art run through `irori-extras::launchbox`
 //! and `launchbox_pc`.
 
+use crate::screenscraper::RomMedia as _;
 use irori_core::{ExtraInfo, GameId, GameInfo, GameOverrides};
 use parking_lot::RwLockReadGuard;
 
@@ -258,7 +259,8 @@ mod tests {
             synopsis: Some("Test synopsis".into()),
             ..Default::default()
         };
-        b.rt.block_on(b.screenscraper_save_entry(&id, entry));
+        b.rt.block_on(b.screenscraper_save_entry(&id, entry))
+            .unwrap();
         let mut info = ExtraInfo::default();
         b.fill_from_screenscraper(&id, &mut info);
         assert_eq!(info.screenshots, vec![abs.to_string_lossy().into_owned()]);

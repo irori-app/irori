@@ -12,7 +12,9 @@ impl SetupGuide {
         if games == 0 {
             return None;
         }
-        let progress = backend(cx).screenscraper_progress();
+        if let Some(row) = crate::downloads::media_task(cx) {
+            return Some(row);
+        }
         let auto_on = models(cx)
             .settings
             .read(cx)
@@ -24,37 +26,7 @@ impl SetupGuide {
             .as_ref()
             .is_some_and(|s| s.configured && s.username.is_some());
 
-        let (left, right): (AnyElement, AnyElement) = if progress.active {
-            let label = if progress.paused {
-                t("manage.setup.media.paused")
-            } else {
-                let done = progress.done.to_string();
-                let total = progress.total.to_string();
-                t_args(
-                    "manage.setup.media.progress",
-                    &[("done", &done), ("total", &total)],
-                )
-            };
-            (
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(if progress.paused {
-                        Icon::new(IconName::Pause)
-                            .xsmall()
-                            .text_color(c.muted)
-                            .into_any_element()
-                    } else {
-                        Spinner::new().xsmall().into_any_element()
-                    })
-                    .child(div().text_sm().child(label))
-                    .into_any_element(),
-                btn("setup-media-stop", t("manage.setup.media.stop"))
-                    .ghost()
-                    .on_click(|_, _, cx| backend(cx).screenscraper_cancel())
-                    .into_any_element(),
-            )
-        } else {
+        let (left, right): (AnyElement, AnyElement) = {
             let desc = if connected && auto_on {
                 t("manage.setup.media.auto_on")
             } else {
@@ -751,10 +723,7 @@ impl Render for SetupGuide {
                         Some(IconName::ArrowRight),
                         |_, window, cx| {
                             window.close_dialog(cx);
-                            irori_ui::navigate(
-                                irori_ui::Route::Settings("advanced/artwork".into()),
-                                cx,
-                            );
+                            irori_ui::navigate(irori_ui::Route::Settings("media".into()), cx);
                         },
                         cx,
                     ))

@@ -215,6 +215,24 @@ fn manage_hooks() -> Hooks {
                 .into()
         })),
         #[cfg(feature = "feature-emulators")]
+        import_folder: Some(Arc::new(irori_library::open_platform_folder)),
+        install_for_import: Some(Arc::new(|choice, installed, cx| {
+            use irori_emulators::{InstallTarget, start_install};
+            if !installed {
+                start_install(
+                    InstallTarget::Engine {
+                        id: choice.engine,
+                        release: None,
+                        make_default: false,
+                    },
+                    cx,
+                );
+            }
+            if let Some(id) = choice.core {
+                start_install(InstallTarget::Core { id }, cx);
+            }
+        })),
+        open_play_with: Some(Arc::new(irori_game::open_play_with_dialog)),
         open_emulation_setup: Some(Arc::new(irori_emulators::open_emulation_setup)),
         #[cfg(feature = "feature-emulators")]
         open_rom_sources_dialog: Some(Arc::new(irori_emulators::open_rom_sources_dialog)),

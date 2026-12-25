@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Obrázky a média",
   "library.sideload.av": "Video a hudba",
   "library.sideload.remove_art": "Odebrat",
-  "library.sideload.preview.change_background": "Změnit pozadí"
+  "library.sideload.preview.change_background": "Změnit pozadí",
+  "library.folder.install_engines": "Instalovat doporučené emulátory",
+  "library.folder.bios_notice": "BIOS je nutný · Nastavte při spuštění",
+  "library.folder.fetch_media": "Vyhledat obaly a informace",
+  "library.emulated.pending": "Vyžaduje nastavení",
+  "library.emulated.welcome": "Vaše klasiky pohromadě"
 }

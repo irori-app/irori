@@ -358,7 +358,8 @@ impl Backend {
 
     /// Queue newly added game keys for automatic background artwork fill when
     /// `iroriAutoFillArtwork` is enabled.
-    pub(crate) fn enqueue_auto_artwork_fill(&self, new_keys: Vec<String>) {
+    pub(crate) fn enqueue_auto_artwork_fill(&self, mut new_keys: Vec<String>) {
+        new_keys.retain(|key| !self.skip_media(key));
         if new_keys.is_empty() || !self.settings.app().auto_fill_artwork || self.isolated {
             return;
         }

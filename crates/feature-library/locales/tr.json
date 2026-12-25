@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Görseller ve medya",
   "library.sideload.av": "Video ve müzik",
   "library.sideload.remove_art": "Kaldır",
-  "library.sideload.preview.change_background": "Arka planı değiştir"
+  "library.sideload.preview.change_background": "Arka planı değiştir",
+  "library.folder.install_engines": "Önerilen emülatörleri yükle",
+  "library.folder.bios_notice": "BIOS gerekli · Başlatırken ayarla",
+  "library.folder.fetch_media": "Görselleri ve oyun bilgilerini ara",
+  "library.emulated.pending": "Kurulum gerekli",
+  "library.emulated.welcome": "Klasiklerin bir arada"
 }

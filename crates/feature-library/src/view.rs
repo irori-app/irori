@@ -153,6 +153,7 @@ pub struct LibraryView {
     bulk: bulk::BulkCache,
     /// The toolbar held over the list, measured.
     toolbar: toolbar::ListToolbar,
+    rom_setup: quick::RomSetup,
     /// Whether the top header sits over scrolled list content (when there is
     /// no top Hero section) so it transitions from seamless transparent to
     /// frosted glass + hairline.
@@ -367,6 +368,7 @@ impl LibraryView {
             panels: panel::Panels::new(ui.library_drawer_width),
             scroll_pending: false,
             toolbar: Default::default(),
+            rom_setup: Default::default(),
             header_scrolled: false,
             hovered: None,
             menu_open: None,

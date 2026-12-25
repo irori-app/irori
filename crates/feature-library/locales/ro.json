@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Imagini și conținut media",
   "library.sideload.av": "Video și muzică",
   "library.sideload.remove_art": "Elimină",
-  "library.sideload.preview.change_background": "Schimbă fundalul"
+  "library.sideload.preview.change_background": "Schimbă fundalul",
+  "library.folder.install_engines": "Instalează emulatoarele recomandate",
+  "library.folder.bios_notice": "BIOS necesar · Configurează la pornire",
+  "library.folder.fetch_media": "Caută imagini și informații",
+  "library.emulated.pending": "De configurat",
+  "library.emulated.welcome": "Clasicii tăi într-un singur loc"
 }

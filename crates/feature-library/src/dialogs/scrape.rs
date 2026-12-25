@@ -25,6 +25,7 @@ use gpui_kit::{
 use irori_core::{GameId, Runner};
 use irori_extras::screenscraper::{DEV_FORUM_URL, DevCredentials, SIGNUP_URL};
 use irori_services::CategoryRef;
+use irori_services::screenscraper::RomMedia as _;
 use irori_services::screenscraper::{ScrapeOptions, ScreenScraperStatus};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

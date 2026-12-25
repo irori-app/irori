@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "画像とメディア",
   "library.sideload.av": "動画と音楽",
   "library.sideload.remove_art": "削除",
-  "library.sideload.preview.change_background": "背景を変更"
+  "library.sideload.preview.change_background": "背景を変更",
+  "library.folder.install_engines": "推奨エミュレーターをインストール",
+  "library.folder.bios_notice": "BIOS が必要です · 起動時に設定",
+  "library.folder.fetch_media": "画像とゲーム情報を検索",
+  "library.emulated.pending": "要設定",
+  "library.emulated.welcome": "懐かしのゲームをひとまとめに"
 }

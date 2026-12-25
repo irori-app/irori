@@ -213,7 +213,21 @@ impl EmulationStore {
     /// (such as ambiguous `.bin`/`.cue`/`.iso`/`.chd`/`.rvz` disc images)
     /// that could not be matched to a console without a console-named folder.
     pub fn scan_folder_preview_report(&self, folder: &Path) -> (Vec<RomEntry>, usize) {
-        let overrides = self.folder_overrides();
+        self.preview_for_system(folder, None)
+    }
+
+    /// A console chosen by the caller only affects this preview, never saved mappings.
+    pub fn preview_for_system(
+        &self,
+        folder: &Path,
+        system: Option<&str>,
+    ) -> (Vec<RomEntry>, usize) {
+        let mut overrides = self.folder_overrides();
+        if let Some(id) = system.filter(|id| systems::get(id).is_some()) {
+            overrides
+                .entry(folder.to_path_buf())
+                .or_insert_with(|| id.to_owned());
+        }
         let scanned = scan::scan(
             &[folder.to_path_buf()],
             &overrides,

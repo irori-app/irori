@@ -1630,5 +1630,10 @@
   "library.sideload.studio": "Изображения и медиа",
   "library.sideload.av": "Видео и музыка",
   "library.sideload.remove_art": "Убрать",
-  "library.sideload.preview.change_background": "Изменить фон"
+  "library.sideload.preview.change_background": "Изменить фон",
+  "library.folder.install_engines": "Установить рекомендуемые эмуляторы",
+  "library.folder.bios_notice": "Нужна BIOS · Настройте при запуске",
+  "library.folder.fetch_media": "Найти изображения и сведения об играх",
+  "library.emulated.pending": "Требуется настройка",
+  "library.emulated.welcome": "Любимые игры в одном месте"
 }

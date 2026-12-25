@@ -102,6 +102,14 @@ impl LibrarySnapshot {
         self.games.iter().chain(&self.other_copies)
     }
 
+    fn games_with_copies(&self) -> std::borrow::Cow<'_, [Arc<GameInfo>]> {
+        if self.other_copies.is_empty() {
+            std::borrow::Cow::Borrowed(&self.games)
+        } else {
+            std::borrow::Cow::Owned(self.all_games().cloned().collect())
+        }
+    }
+
     /// Every copy of the entry `id` belongs to, the default one first;
     /// empty when it is the only one.
     pub fn copies_of(&self, id: &GameId) -> &[GameId] {
@@ -409,7 +417,7 @@ impl Backend {
         // library is rebuilt once they arrive.
         self.seed_steam_links(&games);
         self.seed_launchbox_art(&games);
-        self.maybe_auto_scrape_new_roms(&games, mark_stores_ready);
+
         let should_online_refresh = !self.isolated && self.is_online();
         let app = self.settings.app();
         let ui = &app.ui;
@@ -458,6 +466,7 @@ impl Backend {
         snapshot.hidden_locked = self.hidden_locked();
         let snapshot = Arc::new(snapshot);
         *self.library.write() = Arc::clone(&snapshot);
+        self.maybe_auto_scrape_new_roms(snapshot.games_with_copies().as_ref(), mark_stores_ready);
         // Read the icons of programs new or changed since the last rebuild;
         // the library is rebuilt once they are there.
         if program_icons {
@@ -479,13 +488,8 @@ impl Backend {
         if should_online_refresh {
             let (b, snap) = (self.clone(), Arc::clone(&snapshot));
             self.spawn(async move {
-                let combined: Vec<Arc<GameInfo>>;
-                let list: &[Arc<GameInfo>] = if snap.other_copies.is_empty() {
-                    &snap.games
-                } else {
-                    combined = snap.all_games().cloned().collect();
-                    &combined
-                };
+                let games = snap.games_with_copies();
+                let list = games.as_ref();
                 let apps: Vec<u32> = list
                     .iter()
                     .filter_map(|g| b.steam_links.linked(g).app_id())
