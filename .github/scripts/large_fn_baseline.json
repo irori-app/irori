@@ -97,7 +97,6 @@
   "crates/feature-settings/src/prefix_profiles/editor.rs::render_custom_editor": 384,
   "crates/feature-settings/src/steam_launch.rs::render": 230,
   "crates/feature-settings/src/storage/cleanup_view.rs::render_cleanup": 333,
-  "crates/feature-settings/src/storage/overview.rs::render_disk": 215,
   "crates/feature-settings/src/sync/connection.rs::render_connection_card": 331,
   "crates/feature-settings/src/view.rs::render": 275,
   "crates/feature-settings/src/winetricks.rs::render": 217,

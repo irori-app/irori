@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "크기순 게임",
   "settings.storage.header_free_up": "{size} 확보",
   "settings.storage.hide_items": "항목 숨기기",
-  "settings.storage.hide_map": "맵 숨기기",
   "settings.storage.holding.emulators": "에뮬레이터",
   "settings.storage.holding.irori_data": "Irori 캐시 및 로그",
   "settings.storage.holding.prefixes": "Wine 프리픽스",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "모두 보기 ({count})",
   "settings.storage.show_fewer": "접기",
   "settings.storage.show_items_count": "항목 보기 ({count})",
-  "settings.storage.show_map": "맵 보기",
   "settings.storage.smaller_games": "작은 항목 +{count}개",
   "settings.storage.sort_last_played": "마지막 플레이",
   "settings.storage.sort_name": "이름",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "탐색",
   "settings.big_screen.access": "접근 및 시작",
   "settings.big_screen.controls": "컨트롤러 및 단축키",
-  "settings.big_screen.more_controls": "컨트롤러 설정"
+  "settings.big_screen.more_controls": "컨트롤러 설정",
+  "settings.storage.destination": "새 게임 설치 위치",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "지도",
+  "settings.storage.review": "검토"
 }

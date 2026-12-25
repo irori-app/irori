@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, div, px, relative, rems,
+    StyledImage as _, div, relative, rems,
 };
 use irori_core::GameId;
 use irori_core::util::format_bytes;
@@ -236,7 +236,7 @@ pub(super) fn wrap_tile(rect: Rect, tile: AnyElement) -> AnyElement {
         .top(relative(rect.y))
         .w(relative(rect.w))
         .h(relative(rect.h))
-        .p(px(1.))
+        .p(rems(0.13))
         .child(tile)
         .into_any_element()
 }
@@ -264,7 +264,11 @@ pub(super) fn tile_label(
         .bottom_0()
         .px_2()
         .py_1p5()
-        .bg(bg)
+        .bg(gpui_kit::linear_gradient(
+            180.,
+            gpui_kit::linear_color_stop(bg.opacity(0.7), 0.),
+            gpui_kit::linear_color_stop(bg, 1.),
+        ))
         .text_xs()
         .child(
             div()

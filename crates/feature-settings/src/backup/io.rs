@@ -39,8 +39,8 @@ pub(super) async fn load(
     match result {
         Ok(backup) => {
             if let Err(e) = view.update_in(cx, |this, window, cx| {
-                this.restore_parts = backup.parts();
-                this.restore_wine_prefixes = !cfg!(windows) && backup.has_wine_prefixes();
+                this.restore_parts = super::NO_PARTS;
+                this.restore_wine_prefixes = false;
                 this.chosen = Some((path, backup));
                 this.paths = RestorePaths::default();
                 this.plan_paths(cx);

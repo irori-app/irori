@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Boyuta göre oyunlar",
   "settings.storage.header_free_up": "{size} yer aç",
   "settings.storage.hide_items": "Öğeleri gizle",
-  "settings.storage.hide_map": "Haritayı gizle",
   "settings.storage.holding.emulators": "Emülatörler",
   "settings.storage.holding.irori_data": "Irori’nin önbellekleri ve günlükleri",
   "settings.storage.holding.prefixes": "Wine prefix’leri",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Tümünü göster ({count})",
   "settings.storage.show_fewer": "Daha az göster",
   "settings.storage.show_items_count": "Öğeleri göster ({count})",
-  "settings.storage.show_map": "Haritayı göster",
   "settings.storage.smaller_games": "+{count} daha küçük",
   "settings.storage.sort_last_played": "Son oynanma",
   "settings.storage.sort_name": "Ad",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Gezinme",
   "settings.big_screen.access": "Erişim ve başlangıç",
   "settings.big_screen.controls": "Kontrolcü ve kısayollar",
-  "settings.big_screen.more_controls": "Kontrolcü ayarları"
+  "settings.big_screen.more_controls": "Kontrolcü ayarları",
+  "settings.storage.destination": "Yeni oyun konumu",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Harita",
+  "settings.storage.review": "İncele"
 }

@@ -277,7 +277,37 @@ impl Render for RestoreDialog {
             cancel_panel.update(cx, |this, cx| this.close_restore_dialog(w, cx));
         }));
 
-        let mut restore_btn = CapsuleBtn::primary("backup-restore", t("settings.backup.restore"));
+        let select_panel = self.panel.clone();
+        let offer_prefixes = has_prefixes && !cfg!(windows);
+        let select_all = Checkbox::new("restore-select-all")
+            .label(t("settings.backup.select_all"))
+            .checked(restore_parts == available && (!offer_prefixes || restore_prefixes))
+            .disabled(restoring)
+            .small()
+            .on_change(move |value: &bool, _, cx| {
+                select_panel.update(cx, |this, cx| {
+                    if !this.restoring {
+                        this.restore_parts = if *value { available } else { super::NO_PARTS };
+                        this.restore_wine_prefixes = *value && offer_prefixes;
+                        this.plan_paths(cx);
+                    }
+                })
+            });
+        let count = [
+            restore_parts.settings,
+            restore_parts.game_settings,
+            restore_parts.library,
+            restore_parts.playtime,
+            restore_parts.installs,
+            offer_prefixes && restore_prefixes,
+        ]
+        .into_iter()
+        .filter(|v| *v)
+        .count();
+        let mut restore_btn = CapsuleBtn::primary(
+            "backup-restore",
+            format!("{} ({count})", t("settings.backup.restore")).into(),
+        );
         restore_btn.size = Size::Medium;
         restore_btn.debug_id = Some(SharedString::new_static("backup-restore"));
         restore_btn.icon = Some(IconName::ArchiveRestore);
@@ -338,6 +368,7 @@ impl Render for RestoreDialog {
                         PillTone::Info,
                     )),
             )
+            .child(select_all)
             .child(part_checkboxes(
                 "restore",
                 restore_parts,

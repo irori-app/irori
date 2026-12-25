@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Games op grootte",
   "settings.storage.header_free_up": "{size} vrijmaken",
   "settings.storage.hide_items": "Items verbergen",
-  "settings.storage.hide_map": "Kaart verbergen",
   "settings.storage.holding.emulators": "Emulators",
   "settings.storage.holding.irori_data": "Caches en logs van Irori",
   "settings.storage.holding.prefixes": "Wine-prefixen",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Alles tonen ({count})",
   "settings.storage.show_fewer": "Minder tonen",
   "settings.storage.show_items_count": "Items tonen ({count})",
-  "settings.storage.show_map": "Kaart tonen",
   "settings.storage.smaller_games": "+{count} kleinere",
   "settings.storage.sort_last_played": "Laatst gespeeld",
   "settings.storage.sort_name": "Naam",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Navigatie",
   "settings.big_screen.access": "Toegang en opstarten",
   "settings.big_screen.controls": "Controller en sneltoetsen",
-  "settings.big_screen.more_controls": "Controllerinstellingen"
+  "settings.big_screen.more_controls": "Controllerinstellingen",
+  "settings.storage.destination": "Locatie voor nieuwe games",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Kaart",
+  "settings.storage.review": "Bekijken"
 }

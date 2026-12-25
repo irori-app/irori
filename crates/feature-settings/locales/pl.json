@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Gry według rozmiaru",
   "settings.storage.header_free_up": "Zwolnij {size}",
   "settings.storage.hide_items": "Ukryj elementy",
-  "settings.storage.hide_map": "Ukryj mapę",
   "settings.storage.holding.emulators": "Emulatory",
   "settings.storage.holding.irori_data": "Pamięć podręczna i logi Irori",
   "settings.storage.holding.prefixes": "Prefiksy Wine",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Pokaż wszystko ({count})",
   "settings.storage.show_fewer": "Pokaż mniej",
   "settings.storage.show_items_count": "Pokaż elementy ({count})",
-  "settings.storage.show_map": "Pokaż mapę",
   "settings.storage.smaller_games": "+{count} mniejszych",
   "settings.storage.sort_last_played": "Ostatnio grane",
   "settings.storage.sort_name": "Nazwa",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Nawigacja",
   "settings.big_screen.access": "Dostęp i uruchamianie",
   "settings.big_screen.controls": "Kontroler i skróty",
-  "settings.big_screen.more_controls": "Ustawienia kontrolera"
+  "settings.big_screen.more_controls": "Ustawienia kontrolera",
+  "settings.storage.destination": "Miejsce dla nowych gier",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Mapa",
+  "settings.storage.review": "Przejrzyj"
 }

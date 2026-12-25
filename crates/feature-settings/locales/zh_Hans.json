@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "按大小排列的游戏",
   "settings.storage.header_free_up": "释放 {size}",
   "settings.storage.hide_items": "隐藏项目",
-  "settings.storage.hide_map": "隐藏分布图",
   "settings.storage.holding.emulators": "模拟器",
   "settings.storage.holding.irori_data": "Irori 的缓存和日志",
   "settings.storage.holding.prefixes": "Wine 前缀",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "显示全部 ({count})",
   "settings.storage.show_fewer": "收起",
   "settings.storage.show_items_count": "显示项目 ({count})",
-  "settings.storage.show_map": "显示分布图",
   "settings.storage.smaller_games": "另有 {count} 款较小游戏",
   "settings.storage.sort_last_played": "上次游玩",
   "settings.storage.sort_name": "名称",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "导航",
   "settings.big_screen.access": "访问和启动",
   "settings.big_screen.controls": "控制器和快捷键",
-  "settings.big_screen.more_controls": "控制器设置"
+  "settings.big_screen.more_controls": "控制器设置",
+  "settings.storage.destination": "新游戏安装位置",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "地图",
+  "settings.storage.review": "查看"
 }

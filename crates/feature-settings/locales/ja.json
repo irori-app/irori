@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "サイズ順のゲーム",
   "settings.storage.header_free_up": "{size} を解放",
   "settings.storage.hide_items": "項目を隠す",
-  "settings.storage.hide_map": "マップを隠す",
   "settings.storage.holding.emulators": "エミュレーター",
   "settings.storage.holding.irori_data": "Irori のキャッシュとログ",
   "settings.storage.holding.prefixes": "Wine プレフィックス",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "すべて表示 ({count})",
   "settings.storage.show_fewer": "折りたたむ",
   "settings.storage.show_items_count": "項目を表示 ({count})",
-  "settings.storage.show_map": "マップを表示",
   "settings.storage.smaller_games": "ほか小容量 {count}件",
   "settings.storage.sort_last_played": "最終プレイ",
   "settings.storage.sort_name": "名前",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "ナビゲーション",
   "settings.big_screen.access": "アクセスと起動",
   "settings.big_screen.controls": "コントローラーとショートカット",
-  "settings.big_screen.more_controls": "コントローラー設定"
+  "settings.big_screen.more_controls": "コントローラー設定",
+  "settings.storage.destination": "新しいゲームの保存先",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "マップ",
+  "settings.storage.review": "確認"
 }

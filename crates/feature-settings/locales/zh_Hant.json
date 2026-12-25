@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "依大小排列的遊戲",
   "settings.storage.header_free_up": "釋放 {size}",
   "settings.storage.hide_items": "隱藏項目",
-  "settings.storage.hide_map": "隱藏分佈圖",
   "settings.storage.holding.emulators": "模擬器",
   "settings.storage.holding.irori_data": "Irori 的快取和日誌",
   "settings.storage.holding.prefixes": "Wine Prefix",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "顯示全部 ({count})",
   "settings.storage.show_fewer": "收合",
   "settings.storage.show_items_count": "顯示項目 ({count})",
-  "settings.storage.show_map": "顯示分佈圖",
   "settings.storage.smaller_games": "另有 {count} 款較小項目",
   "settings.storage.sort_last_played": "上次遊玩",
   "settings.storage.sort_name": "名稱",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "導覽",
   "settings.big_screen.access": "存取與啟動",
   "settings.big_screen.controls": "控制器與快捷鍵",
-  "settings.big_screen.more_controls": "控制器設定"
+  "settings.big_screen.more_controls": "控制器設定",
+  "settings.storage.destination": "新遊戲安裝位置",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "地圖",
+  "settings.storage.review": "檢視"
 }

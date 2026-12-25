@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Ігри за розміром",
   "settings.storage.header_free_up": "Звільнити {size}",
   "settings.storage.hide_items": "Сховати елементи",
-  "settings.storage.hide_map": "Сховати мапу",
   "settings.storage.holding.emulators": "Емулятори",
   "settings.storage.holding.irori_data": "Кеш і журнали Irori",
   "settings.storage.holding.prefixes": "Префікси Wine",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Показати всі ({count})",
   "settings.storage.show_fewer": "Згорнути",
   "settings.storage.show_items_count": "Показати елементи ({count})",
-  "settings.storage.show_map": "Показати мапу",
   "settings.storage.smaller_games": "+{count} менших",
   "settings.storage.sort_last_played": "Останній запуск",
   "settings.storage.sort_name": "Назва",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Навігація",
   "settings.big_screen.access": "Доступ і запуск",
   "settings.big_screen.controls": "Контролер і сполучення кнопок",
-  "settings.big_screen.more_controls": "Налаштування контролера"
+  "settings.big_screen.more_controls": "Налаштування контролера",
+  "settings.storage.destination": "Папка для нових ігор",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Карта",
+  "settings.storage.review": "Переглянути"
 }

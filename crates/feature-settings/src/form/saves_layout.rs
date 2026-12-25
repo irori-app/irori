@@ -224,6 +224,14 @@ impl SettingsForm {
             );
         }
 
+        if ludusavi_missing {
+            rows.insert(
+                0,
+                crate::widgets::muted(t("settings.field.panel_save_backups.tip"), cx)
+                    .text_sm()
+                    .into_any_element(),
+            );
+        }
         if !ludusavi_missing {
             if let Some(spec) = find("iroriLudusaviAutoBackup") {
                 rows.push(self.render_saves_field_row(

@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Игры по размеру",
   "settings.storage.header_free_up": "Освободить {size}",
   "settings.storage.hide_items": "Скрыть элементы",
-  "settings.storage.hide_map": "Скрыть карту",
   "settings.storage.holding.emulators": "Эмуляторы",
   "settings.storage.holding.irori_data": "Кэш и журналы Irori",
   "settings.storage.holding.prefixes": "Префиксы Wine",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Показать все ({count})",
   "settings.storage.show_fewer": "Свернуть",
   "settings.storage.show_items_count": "Показать элементы ({count})",
-  "settings.storage.show_map": "Показать карту",
   "settings.storage.smaller_games": "Ещё {count} поменьше",
   "settings.storage.sort_last_played": "Последний запуск",
   "settings.storage.sort_name": "Название",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Навигация",
   "settings.big_screen.access": "Доступ и запуск",
   "settings.big_screen.controls": "Контроллер и сочетания кнопок",
-  "settings.big_screen.more_controls": "Настройки контроллера"
+  "settings.big_screen.more_controls": "Настройки контроллера",
+  "settings.storage.destination": "Папка для новых игр",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Карта",
+  "settings.storage.review": "Просмотреть"
 }

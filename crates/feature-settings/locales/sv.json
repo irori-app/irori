@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Spel efter storlek",
   "settings.storage.header_free_up": "Frigör {size}",
   "settings.storage.hide_items": "Dölj objekt",
-  "settings.storage.hide_map": "Dölj karta",
   "settings.storage.holding.emulators": "Emulatorer",
   "settings.storage.holding.irori_data": "Iroris cache och loggar",
   "settings.storage.holding.prefixes": "Wine-prefix",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Visa alla ({count})",
   "settings.storage.show_fewer": "Visa färre",
   "settings.storage.show_items_count": "Visa objekt ({count})",
-  "settings.storage.show_map": "Visa karta",
   "settings.storage.smaller_games": "+{count} mindre",
   "settings.storage.sort_last_played": "Senast spelat",
   "settings.storage.sort_name": "Namn",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Navigering",
   "settings.big_screen.access": "Åtkomst och start",
   "settings.big_screen.controls": "Handkontroll och genvägar",
-  "settings.big_screen.more_controls": "Inställningar för handkontroll"
+  "settings.big_screen.more_controls": "Inställningar för handkontroll",
+  "settings.storage.destination": "Plats för nya spel",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Karta",
+  "settings.storage.review": "Granska"
 }

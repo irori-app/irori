@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Hry podle velikosti",
   "settings.storage.header_free_up": "Uvolnit {size}",
   "settings.storage.hide_items": "Skrýt položky",
-  "settings.storage.hide_map": "Skrýt mapu",
   "settings.storage.holding.emulators": "Emulátory",
   "settings.storage.holding.irori_data": "Mezipaměti a protokoly Irori",
   "settings.storage.holding.prefixes": "Prefixy Wine",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Zobrazit vše ({count})",
   "settings.storage.show_fewer": "Zobrazit méně",
   "settings.storage.show_items_count": "Zobrazit položky ({count})",
-  "settings.storage.show_map": "Zobrazit mapu",
   "settings.storage.smaller_games": "+{count} menších",
   "settings.storage.sort_last_played": "Naposledy hráno",
   "settings.storage.sort_name": "Název",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Navigace",
   "settings.big_screen.access": "Přístup a spuštění",
   "settings.big_screen.controls": "Ovladač a zkratky",
-  "settings.big_screen.more_controls": "Nastavení ovladače"
+  "settings.big_screen.more_controls": "Nastavení ovladače",
+  "settings.storage.destination": "Cíl nových her",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Mapa",
+  "settings.storage.review": "Zkontrolovat"
 }

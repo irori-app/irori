@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Jocuri după dimensiune",
   "settings.storage.header_free_up": "Eliberează {size}",
   "settings.storage.hide_items": "Ascunde elementele",
-  "settings.storage.hide_map": "Ascunde harta",
   "settings.storage.holding.emulators": "Emulatoare",
   "settings.storage.holding.irori_data": "Cache-ul și jurnalele Irori",
   "settings.storage.holding.prefixes": "Prefixuri Wine",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Afișează tot ({count})",
   "settings.storage.show_fewer": "Afișează mai puțin",
   "settings.storage.show_items_count": "Afișează elemente ({count})",
-  "settings.storage.show_map": "Arată harta",
   "settings.storage.smaller_games": "+{count} mai mici",
   "settings.storage.sort_last_played": "Ultima dată jucat",
   "settings.storage.sort_name": "Nume",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Navigare",
   "settings.big_screen.access": "Acces și pornire",
   "settings.big_screen.controls": "Controler și scurtături",
-  "settings.big_screen.more_controls": "Setări controler"
+  "settings.big_screen.more_controls": "Setări controler",
+  "settings.storage.destination": "Destinația jocurilor noi",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Hartă",
+  "settings.storage.review": "Verifică"
 }

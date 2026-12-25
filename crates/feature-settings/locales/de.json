@@ -3188,7 +3188,6 @@
   "settings.storage.games_by_size": "Spiele nach Größe",
   "settings.storage.header_free_up": "{size} freigeben",
   "settings.storage.hide_items": "Elemente ausblenden",
-  "settings.storage.hide_map": "Karte ausblenden",
   "settings.storage.holding.emulators": "Emulatoren",
   "settings.storage.holding.irori_data": "Caches und Protokolle von Irori",
   "settings.storage.holding.prefixes": "Wine-Präfixe",
@@ -3236,7 +3235,6 @@
   "settings.storage.show_all_items": "Alle anzeigen ({count})",
   "settings.storage.show_fewer": "Weniger anzeigen",
   "settings.storage.show_items_count": "Elemente anzeigen ({count})",
-  "settings.storage.show_map": "Karte anzeigen",
   "settings.storage.smaller_games": "+{count} kleinere",
   "settings.storage.sort_last_played": "Zuletzt gespielt",
   "settings.storage.sort_name": "Name",
@@ -3617,5 +3615,9 @@
   "settings.big_screen.navigation": "Navigation",
   "settings.big_screen.access": "Zugriff und Start",
   "settings.big_screen.controls": "Controller und Tastenkürzel",
-  "settings.big_screen.more_controls": "Controller-Einstellungen"
+  "settings.big_screen.more_controls": "Controller-Einstellungen",
+  "settings.storage.destination": "Installationsort für neue Spiele",
+  "settings.backup.select_all": "Select all",
+  "settings.storage.map": "Karte",
+  "settings.storage.review": "Ansehen"
 }
