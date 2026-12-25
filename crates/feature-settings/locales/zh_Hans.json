@@ -3634,5 +3634,5 @@
   "settings.media.configure": "配置",
   "settings.media.move_up": "上移",
   "settings.media.move_down": "下移",
-  "settings.media.default_videos": "Include videos by default"
+  "settings.media.default_videos": "默认包含视频"
 }

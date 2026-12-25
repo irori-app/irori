@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "Afbeeldingen en spelinformatie zoeken",
   "library.emulated.pending": "Instellen nodig",
   "library.emulated.welcome": "Je klassiekers bij elkaar",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "Na het verbinden worden gegevens voor bestaande en nieuwe ROM's aangevuld. Je account blijft verbonden als je deze batch annuleert.",
+  "library.scrape.default_videos": "Standaard video's opnemen"
 }

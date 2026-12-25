@@ -3634,5 +3634,5 @@
   "settings.media.configure": "Configurează",
   "settings.media.move_up": "Mută în sus",
   "settings.media.move_down": "Mută în jos",
-  "settings.media.default_videos": "Include videos by default"
+  "settings.media.default_videos": "Include implicit videoclipuri"
 }

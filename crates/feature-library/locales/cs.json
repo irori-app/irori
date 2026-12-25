@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "Vyhledat obaly a informace",
   "library.emulated.pending": "Vyžaduje nastavení",
   "library.emulated.welcome": "Vaše klasiky pohromadě",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "Po připojení se doplní média pro stávající i nové ROM. Zrušením dávky účet neodpojíte.",
+  "library.scrape.default_videos": "Ve výchozím nastavení zahrnout videa"
 }

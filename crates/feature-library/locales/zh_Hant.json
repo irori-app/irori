@@ -1633,6 +1633,6 @@
   "library.folder.fetch_media": "尋找遊戲圖片和資訊",
   "library.emulated.pending": "待設定",
   "library.emulated.welcome": "經典遊戲齊聚一處",
-  "library.scrape.connect_scope": "Connecting fills in existing and future ROMs. Cancelling this batch keeps your account connected.",
-  "library.scrape.default_videos": "Include videos by default"
+  "library.scrape.connect_scope": "連線後會補齊現有及新增 ROM 的資訊。取消這批工作不會中斷帳號連線。",
+  "library.scrape.default_videos": "預設包含影片"
 }
