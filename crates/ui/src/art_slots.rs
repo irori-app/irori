@@ -222,7 +222,6 @@ pub fn with_art(
 }
 
 /// Where the art shown for `slot` comes from (non-exe-aware form).
-#[cfg(test)]
 pub fn source(overrides: &GameOverrides, store: Option<&GameInfo>, slot: ArtSlot) -> Source {
     source_with_exe(overrides, store, slot, false, false)
 }
