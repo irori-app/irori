@@ -301,7 +301,7 @@ impl BigPictureView {
                                 &[("title", game.title.as_str()), ("launcher", launcher)],
                             )
                         };
-                        if let Some(launcher) = &game.third_party_managed_app {
+                        if let Some(launcher) = unsupported_third_party_launcher(&game, None) {
                             bail!("{}", third_party(launcher));
                         }
                         let store = b.store(tid.runner).with_context(|| {
@@ -314,7 +314,10 @@ impl BigPictureView {
                             .install_info(&tid.app_name, platform, &InstallInfoQuery::default())
                             .await
                             .with_context(|| t("bigpicture.error.install_options"))?;
-                        if let Some(launcher) = &info.third_party_managed_app {
+                        if let Some(launcher) = unsupported_third_party_launcher(
+                            &game,
+                            info.third_party_managed_app.as_deref(),
+                        ) {
                             bail!("{}", third_party(launcher));
                         }
                         let req = default_install_request(&info, &dir, platform);
@@ -625,4 +628,16 @@ impl BigPictureView {
         }
         self.focus.focus(window, cx);
     }
+}
+
+/// Name of the third-party launcher blocking installation, or `None` when Irori
+/// can install the title (native builds, EA app, and Ubisoft Connect).
+pub(super) fn unsupported_third_party_launcher<'a>(
+    game: &'a GameInfo,
+    info_launcher: Option<&'a str>,
+) -> Option<&'a str> {
+    if game.is_ea_managed || game.is_ubisoft_managed {
+        return None;
+    }
+    info_launcher.or(game.third_party_managed_app.as_deref())
 }

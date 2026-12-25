@@ -25,6 +25,7 @@ mod run;
 mod saves;
 mod state;
 mod store_impl;
+mod ubisoft;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -475,3 +476,5 @@ pub fn import_unseen_installs_from_heroic(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ubisoft_tests;

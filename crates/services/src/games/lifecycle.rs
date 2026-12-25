@@ -31,7 +31,8 @@ impl Backend {
                 .client_action(id, irori_core::ClientAction::Install)
                 .await;
         }
-        if let Some(launcher) = &game.third_party_managed_app {
+        let supported_tp = game.is_ea_managed || game.is_ubisoft_managed;
+        if !supported_tp && let Some(launcher) = &game.third_party_managed_app {
             bail!("{} is installed through {launcher}", game.title);
         }
         let store = self
@@ -46,7 +47,7 @@ impl Backend {
             )
             .await
             .with_context(|| format!("Could not read the install options of {}", game.title))?;
-        if let Some(launcher) = &info.third_party_managed_app {
+        if !supported_tp && let Some(launcher) = &info.third_party_managed_app {
             bail!("{} is installed through {launcher}", game.title);
         }
         let dir = irori_core::paths::expand_home(&self.settings.app().install_folder(id.runner));
@@ -133,6 +134,21 @@ impl Backend {
             && let Err(e) = irori_extras::shortcuts::add(&game, &app, targets).await
         {
             tracing::warn!("adding shortcuts for {id}: {e:#}");
+        }
+        if !self.isolated && game.is_ubisoft_managed {
+            self.rebuild_library();
+            let (b, id, title) = (self.clone(), id.clone(), game.title.clone());
+            self.spawn(async move {
+                if let Err(e) = b.launch(&id, None, Vec::new()).await {
+                    tracing::warn!("Ubisoft Connect handoff for {id}: {e:#}");
+                    b.bus.notice(
+                        Notice::new(NoticeLevel::Error, format!("{title} failed to install"))
+                            .keys("shell.notice.install_failed", None, &[("title", &title)])
+                            .message(format!("{e:#}"))
+                            .game(id),
+                    );
+                }
+            });
         }
     }
 

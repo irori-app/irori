@@ -56,6 +56,8 @@ mod welcome;
 mod pass2_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod third_party_tests;
 
 use std::collections::HashSet;
 use std::rc::Rc;
