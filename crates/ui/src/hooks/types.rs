@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Result;
-use gpui_kit::{AnyView, App, Window};
+use gpui_kit::{AnyView, App, Entity, Window};
 use irori_core::{GameId, Runner};
 use irori_services::LaunchParams;
 
@@ -163,7 +163,15 @@ pub struct SteamLibraryHint {
 }
 
 pub(super) type ImportFn = Arc<dyn Fn(&mut App) -> BackendTask<Result<ImportSummary>>>;
-pub(super) type GamePanelFn = Arc<dyn Fn(GameId, GamePanel, &mut Window, &mut App) -> AnyView>;
+pub(super) type GamePanelFn = Arc<
+    dyn Fn(
+        GameId,
+        GamePanel,
+        Option<Entity<crate::art::LruImageCache>>,
+        &mut Window,
+        &mut App,
+    ) -> AnyView,
+>;
 pub(super) type GameSettingsFn = Arc<dyn Fn(GameId, CloseFn, &mut Window, &mut App) -> AnyView>;
 pub(super) type LutrisFn = Arc<dyn Fn(&mut App) -> BackendTask<Result<LutrisSummary>>>;
 pub(super) type OpenFn = Arc<dyn Fn(&mut Window, &mut App)>;

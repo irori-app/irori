@@ -5,14 +5,14 @@ use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Background, ElementId, Hsla, Img, IntoElement, ObjectFit, ParentElement,
-    Pixels, Rems, RenderOnce, SharedString, Styled, StyledImage as _, Window, div, img,
-    linear_color_stop, linear_gradient, px, rems, rgb,
+    AnyElement, App, Background, ElementId, Entity, Hsla, Img, IntoElement, ObjectFit,
+    ParentElement, Pixels, Rems, RenderOnce, Resource, SharedString, Styled, StyledImage as _,
+    Window, div, img, linear_color_stop, linear_gradient, px, rems, rgb,
 };
 use irori_core::GameInfo;
 use irori_core::settings::{CoverCorners, CoverShape};
 
-use crate::art::{Art, art_store};
+use crate::art::{Art, LruImageCache, art_store};
 use crate::motion::fade_in;
 
 /// What there is to show for a piece of art right now.
@@ -36,6 +36,21 @@ pub fn art_image(url: &str, width: u32, keep_alpha: bool, cx: &mut App) -> ArtIm
         Art::Ready(path) => ArtImage::Ready(img(path)),
         Art::Loading => ArtImage::Loading,
         Art::Missing => ArtImage::Missing,
+    }
+}
+
+/// Start decoding `game`'s hero thumbnail into `cache` on the background pool
+/// before frame 1 paints when the thumbnail is already on disk.
+pub fn prefetch_hero_art(
+    game: Option<&Arc<GameInfo>>,
+    width: u32,
+    cache: &Entity<LruImageCache>,
+    cx: &mut App,
+) {
+    if let Some(url) = game.and_then(|g| g.hero_art())
+        && let Art::Ready(path) = art_store(cx).update(cx, |s, cx| s.get(url, width, false, cx))
+    {
+        cache.update(cx, |c, cx| c.prefetch(Resource::Path(path), cx));
     }
 }
 

@@ -25,7 +25,7 @@ use super::super::GamePage;
 use super::super::details::install_size_text;
 use super::super::ui::{between_row, fill_layer, pill_shell, xs};
 
-const HERO_WIDTH: u32 = 720;
+pub(super) const HERO_WIDTH: u32 = 720;
 const DRAWER_COVER_REM: f32 = 4.5;
 const DRAWER_RADIUS_REM: f32 = 0.85;
 
@@ -214,6 +214,7 @@ impl GamePage {
                 .children(meta.map(|m| xs(m, self.ink.muted).line_clamp(1))),
         );
         let top_radius = rems(DRAWER_RADIUS_REM);
+        let has_ready_art = matches!(image, ArtImage::Ready(_));
         let backdrop_layer: AnyElement = match image {
             ArtImage::Ready(img) => img
                 .image_cache(&self.image_cache)
@@ -240,7 +241,7 @@ impl GamePage {
             .min_h(rems(11.5))
             .rounded_t(top_radius)
             .overflow_hidden()
-            .bg(c.muted_bg)
+            .when(!has_ready_art, |d| d.bg(c.muted_bg))
             .child(backdrop_layer)
             .child(fill_layer().rounded_t(top_radius).bg(linear_gradient(
                 180.,

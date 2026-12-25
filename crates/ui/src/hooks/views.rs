@@ -1,9 +1,10 @@
 //! View-factory and navigation hook wrappers.
 
-use gpui_kit::{AnyView, App, Window};
+use gpui_kit::{AnyView, App, Entity, Window};
 use irori_core::{GameId, Runner};
 
 use super::{CloseFn, GamePanel, Hooks};
+use crate::art::LruImageCache;
 
 /// Navigate to the Library screen and open the Look popover; without the hook
 /// (tests), navigate to the Library screen.
@@ -81,13 +82,14 @@ pub fn emulators_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
 pub fn game_panel(
     id: GameId,
     panel: GamePanel,
+    image_cache: Option<Entity<LruImageCache>>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyView> {
     let hook = cx
         .try_global::<Hooks>()
         .and_then(|h| h.game_panel.clone())?;
-    Some(hook(id, panel, window, cx))
+    Some(hook(id, panel, image_cache, window, cx))
 }
 
 /// The Setup card of `id` for its game page; `None` without the hook.

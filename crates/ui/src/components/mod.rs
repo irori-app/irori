@@ -28,7 +28,8 @@ pub use action_button::{
     tonal_secondary_btn,
 };
 pub use backdrop::{
-    ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
+    ArtBackdrop, BackdropInk, game_panel_backdrop_art, library_backdrop, library_backdrop_url,
+    strongest_legible_weight,
 };
 pub use bp_layout_preview::{
     bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
@@ -46,8 +47,8 @@ pub use color_wheel::{
 pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,
     art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_logo_aspect, art_logo_image,
-    art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width, program_icon_cover,
-    program_icon_img,
+    art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width, prefetch_hero_art,
+    program_icon_cover, program_icon_img,
 };
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
@@ -62,6 +63,7 @@ pub use form_controls::{
     SegmentSelectFn, SegmentSpec, ToggleFn, input_row, segmented_pill, segmented_rail,
     segmented_track, select_row, switch_row, tonal_pill_surface,
 };
+pub use irori_ui_kit::motion::{BackdropHistory, hero_seam_fade};
 pub use layout::{
     GridSpec, card, card_grid, card_grid_capped, card_grid_columns, card_grid_natural_rows,
     divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,

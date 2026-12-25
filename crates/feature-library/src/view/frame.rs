@@ -642,33 +642,34 @@ impl LibraryView {
         irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)
     }
 
+    /// Focus mode backdrop URL following `library_background`, strength, and
+    /// `reduce_transparency`. Unifies on `hero_art()` with the Focus banner.
+    pub(super) fn focus_backdrop_url(&self, cx: &App) -> Option<String> {
+        if self.layout != LibraryLayout::Focus || irori_ui::theme::reduce_transparency(cx) {
+            return None;
+        }
+        let game = self
+            .panels
+            .shown_game()
+            .or(self.focused.as_ref())
+            .and_then(|id| self.game(id, cx));
+        let empty = irori_core::GameInfo::default();
+        irori_ui::components::game_panel_backdrop_art(
+            Some(irori_ui::hooks::GamePanel::Focus),
+            game.as_deref().unwrap_or(&empty),
+            &self.ui_prefs,
+        )
+    }
+
     /// Focus mode backdrop following `library_background`, strength, and dim.
     pub(super) fn render_focus_backdrop(
         &self,
-        cx: &App,
+        art: Option<String>,
+        previous: Option<String>,
     ) -> Option<irori_ui::components::ArtBackdrop> {
-        if self.layout != LibraryLayout::Focus
-            || irori_ui::theme::reduce_transparency(cx)
-            || self.ui_prefs.library_background_strength == 0
-        {
-            return None;
-        }
-        let art = match self.ui_prefs.library_background {
-            irori_core::settings::LibraryBackground::None => return None,
-            irori_core::settings::LibraryBackground::GameArt => {
-                let id = self.panels.shown_game().or(self.focused.as_ref())?;
-                self.game(id, cx)?.backdrop_art().map(str::to_owned)?
-            }
-            irori_core::settings::LibraryBackground::Picture => {
-                let picture = self.ui_prefs.library_background_picture.trim();
-                if picture.is_empty() {
-                    return None;
-                }
-                format!("file://{picture}")
-            }
-        };
         Some(
-            irori_ui::components::ArtBackdrop::new(Some(art))
+            irori_ui::components::ArtBackdrop::new(Some(art?))
+                .previous(previous)
                 .panel_backed()
                 .strength(self.ui_prefs.library_background_strength.min(100) as f32 / 100.)
                 .dim(self.ui_prefs.library_background_dim.min(100) as f32 / 100.)

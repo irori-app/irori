@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, Hsla, InteractiveElement as _,
@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{ArtImage, art_image, art_loading, art_missing};
-use irori_ui::surface::hover_wash;
+use irori_ui::surface::{hairline_color, hover_wash};
 use irori_ui::theme::UiColors;
 
 /// Plain `text_xs` label in `color`.
@@ -26,6 +26,40 @@ pub(super) fn xs(text: impl Into<SharedString>, color: Hsla) -> Div {
 /// Plain `text_sm` label in `color`.
 pub(super) fn sm(text: impl Into<SharedString>, color: Hsla) -> Div {
     div().text_sm().text_color(color).child(text.into())
+}
+
+/// A small uppercase label over the page ("SCREENSHOTS", "DETAILS"), in
+/// `color`: the backdrop's or a panel's muted ink.
+pub(crate) fn caption(text: impl Into<SharedString>, color: Hsla) -> Div {
+    let text: SharedString = text.into();
+    div()
+        .text_xs()
+        .font_bold()
+        .text_color(color)
+        .child(SharedString::from(text.to_uppercase()))
+}
+
+/// A flat hairline-bordered tonal panel matching the page backdrop, reserving
+/// elevation shadows for floating sheets and menus.
+pub(super) fn panel(bg: Hsla, cx: &App) -> Div {
+    v_flex()
+        .relative()
+        .overflow_hidden()
+        .w_full()
+        .rounded(cx.theme().radius_lg)
+        .bg(bg)
+        .border_1()
+        .border_color(hairline_color(cx))
+}
+
+/// The heading of a section of the page ("Screenshots", "Details"), in
+/// `color`: the backdrop's or a panel's text ink.
+pub(crate) fn section_title(text: impl Into<SharedString>, color: Hsla) -> Div {
+    div()
+        .text_lg()
+        .font_semibold()
+        .text_color(color)
+        .child(text.into())
 }
 
 /// Truncated `text_xs` label with `min_w_0`.

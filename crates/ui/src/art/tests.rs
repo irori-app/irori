@@ -1310,3 +1310,35 @@ fn logo_cache_disk_miss_does_not_respawn_until_fetch_allowed_and_upgrades_inflig
     assert!(cache.finish_miss(&key2));
     assert_eq!(cache.begin_request(&key2, true), None);
 }
+
+#[gpui_kit::test]
+fn lru_image_cache_prefetch_decodes_before_first_load(cx: &mut gpui_kit::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let img_path: Arc<Path> = dir.path().join("prefetch-hero.png").into();
+    image::RgbaImage::from_pixel(64, 36, image::Rgba([40, 140, 220, 255]))
+        .save_with_format(&img_path, image::ImageFormat::Png)
+        .unwrap();
+    let resource = gpui_kit::Resource::Path(img_path);
+
+    let cache = cx.update(|cx| LruImageCache::new(4, cx));
+    cx.update(|cx| {
+        cache.update(cx, |c, cx| c.prefetch(resource.clone(), cx));
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if cx.read(|cx| cache.read(cx).is_ready(&resource)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "prefetch decode timed out");
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Calling prefetch again on an already-ready entry is a no-op.
+    let len_before = cx.read(|cx| cache.read(cx).len());
+    cx.update(|cx| {
+        cache.update(cx, |c, cx| c.prefetch(resource.clone(), cx));
+    });
+    assert_eq!(cx.read(|cx| cache.read(cx).len()), len_before);
+}

@@ -1634,3 +1634,56 @@ fn install_modal_shows_anticheat_badge_and_collapsible_requirements(cx: &mut Tes
         "clicking install-requirements-toggle again must collapse the table"
     );
 }
+
+#[test]
+fn page_backdrop_art_unifies_on_hero_art_across_modes() {
+    use irori_core::settings::{LibraryBackground, UiPrefs};
+    use irori_ui::hooks::GamePanel;
+
+    let game = GameInfo {
+        art_background: Some("hero.jpg".into()),
+        art_wide: Some("wide.jpg".into()),
+        art_cover: Some("cover.jpg".into()),
+        ..Default::default()
+    };
+    let mut ui = UiPrefs {
+        library_info_panel_solid: false,
+        library_background: LibraryBackground::GameArt,
+        library_background_strength: 60,
+        ..Default::default()
+    };
+
+    assert_eq!(
+        irori_ui::components::game_panel_backdrop_art(None, &game, &ui).as_deref(),
+        Some("hero.jpg")
+    );
+    assert_eq!(
+        irori_ui::components::game_panel_backdrop_art(Some(GamePanel::Drawer), &game, &ui)
+            .as_deref(),
+        Some("hero.jpg")
+    );
+    assert_eq!(
+        irori_ui::components::game_panel_backdrop_art(Some(GamePanel::Focus), &game, &ui)
+            .as_deref(),
+        Some("hero.jpg")
+    );
+
+    ui.library_info_panel_solid = true;
+    assert_eq!(
+        irori_ui::components::game_panel_backdrop_art(Some(GamePanel::Drawer), &game, &ui),
+        None
+    );
+    assert_eq!(
+        irori_ui::components::game_panel_backdrop_art(Some(GamePanel::Focus), &game, &ui),
+        None
+    );
+
+    ui.library_info_panel_solid = false;
+    ui.library_background = LibraryBackground::Picture;
+    ui.library_background_picture = "/tmp/bg.png".into();
+    assert_eq!(
+        irori_ui::components::game_panel_backdrop_art(Some(GamePanel::Focus), &game, &ui)
+            .as_deref(),
+        Some("file:///tmp/bg.png")
+    );
+}
