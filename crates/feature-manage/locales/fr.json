@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "La réponse de Microsoft est illisible. Réessayez plus tard.",
   "manage.wine.fixed": "Version fixe",
   "manage.wine.external": "Gestion externe",
-  "manage.wine.split": "Vue scindée"
+  "manage.wine.split": "Vue scindée",
+  "manage.wine.choose": "Choisir une version",
+  "manage.wine.tag.auto_updates": "Mises à jour automatiques"
 }

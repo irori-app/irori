@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Не вдалося прочитати відповідь Microsoft. Спробуйте пізніше.",
   "manage.wine.fixed": "Фіксована версія",
   "manage.wine.external": "Зовнішнє керування",
-  "manage.wine.split": "Розділений вигляд"
+  "manage.wine.split": "Розділений вигляд",
+  "manage.wine.choose": "Вибрати версію",
+  "manage.wine.tag.auto_updates": "Автоматичні оновлення"
 }

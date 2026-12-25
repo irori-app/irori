@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Die Antwort von Microsoft konnte nicht gelesen werden. Versuche es später erneut.",
   "manage.wine.fixed": "Feste Version",
   "manage.wine.external": "Extern verwaltet",
-  "manage.wine.split": "Geteilte Ansicht"
+  "manage.wine.split": "Geteilte Ansicht",
+  "manage.wine.choose": "Version auswählen",
+  "manage.wine.tag.auto_updates": "Automatische Updates"
 }

@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Microsoft’un yanıtı okunamadı. Daha sonra yeniden deneyin.",
   "manage.wine.fixed": "Sabit sürüm",
   "manage.wine.external": "Harici yönetim",
-  "manage.wine.split": "Bölünmüş görünüm"
+  "manage.wine.split": "Bölünmüş görünüm",
+  "manage.wine.choose": "Sürüm seç",
+  "manage.wine.tag.auto_updates": "Otomatik güncellemeler"
 }

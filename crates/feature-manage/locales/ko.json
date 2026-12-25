@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Microsoft의 응답을 읽을 수 없습니다. 나중에 다시 시도하세요.",
   "manage.wine.fixed": "고정 버전",
   "manage.wine.external": "외부에서 관리",
-  "manage.wine.split": "분할 보기"
+  "manage.wine.split": "분할 보기",
+  "manage.wine.choose": "버전 선택",
+  "manage.wine.tag.auto_updates": "자동 업데이트"
 }

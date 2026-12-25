@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Răspunsul Microsoft nu a putut fi citit. Încearcă mai târziu.",
   "manage.wine.fixed": "Versiune fixă",
   "manage.wine.external": "Gestionat extern",
-  "manage.wine.split": "Vizualizare divizată"
+  "manage.wine.split": "Vizualizare divizată",
+  "manage.wine.choose": "Alege versiunea",
+  "manage.wine.tag.auto_updates": "Actualizări automate"
 }

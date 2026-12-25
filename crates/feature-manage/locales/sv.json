@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Microsofts svar gick inte att läsa. Försök igen senare.",
   "manage.wine.fixed": "Fast version",
   "manage.wine.external": "Hanteras utanför Irori",
-  "manage.wine.split": "Delad vy"
+  "manage.wine.split": "Delad vy",
+  "manage.wine.choose": "Välj version",
+  "manage.wine.tag.auto_updates": "Automatiska uppdateringar"
 }

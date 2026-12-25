@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Не удалось прочитать ответ Microsoft. Попробуйте позже.",
   "manage.wine.fixed": "Фиксированная версия",
   "manage.wine.external": "Внешнее управление",
-  "manage.wine.split": "Разделённый вид"
+  "manage.wine.split": "Разделённый вид",
+  "manage.wine.choose": "Выбрать версию",
+  "manage.wine.tag.auto_updates": "Автообновления"
 }

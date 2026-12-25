@@ -2207,5 +2207,7 @@
   "manage.steam_collections.select_collections": "Todas as coleções",
   "manage.wine.fixed": "Versão fixa",
   "manage.wine.external": "Gerenciado fora do Irori",
-  "manage.wine.split": "Visão dividida"
+  "manage.wine.split": "Visão dividida",
+  "manage.wine.choose": "Escolher versão",
+  "manage.wine.tag.auto_updates": "Atualizações automáticas"
 }

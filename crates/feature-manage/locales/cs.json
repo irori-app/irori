@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Odpověď Microsoftu nelze přečíst. Zkuste to později.",
   "manage.wine.fixed": "Pevná verze",
   "manage.wine.external": "Spravováno mimo Irori",
-  "manage.wine.split": "Rozdělené zobrazení"
+  "manage.wine.split": "Rozdělené zobrazení",
+  "manage.wine.choose": "Vybrat verzi",
+  "manage.wine.tag.auto_updates": "Automatické aktualizace"
 }

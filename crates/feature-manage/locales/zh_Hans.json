@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "无法读取 Microsoft 的答复。请稍后再试。",
   "manage.wine.fixed": "固定版本",
   "manage.wine.external": "外部管理",
-  "manage.wine.split": "分栏视图"
+  "manage.wine.split": "分栏视图",
+  "manage.wine.choose": "选择版本",
+  "manage.wine.tag.auto_updates": "自动更新"
 }

@@ -2207,5 +2207,7 @@
   "manage.xbox.offline.unreadable": "Microsoft の応答を読み取れませんでした。後でもう一度お試しください。",
   "manage.wine.fixed": "固定バージョン",
   "manage.wine.external": "Irori 外で管理",
-  "manage.wine.split": "分割表示"
+  "manage.wine.split": "分割表示",
+  "manage.wine.choose": "バージョンを選択",
+  "manage.wine.tag.auto_updates": "自動更新"
 }
