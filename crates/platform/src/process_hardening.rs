@@ -68,14 +68,23 @@ impl ProcessHardeningLimits {
             no_new_privs: true,
             core_bytes: Some(0),
             max_open_files: Some(DEFAULT_EXT_WORKER_NOFILE),
-            // On macOS, `RLIMIT_AS` interacts poorly with dyld shared cache
-            // virtual reservations; apply `RLIMIT_DATA` there and both on Linux.
+            // On macOS, `pre_exec` runs in the forked child while its Mach VM
+            // map still mirrors the parent (`irori` / test binary). XNU's
+            // `dosetrlimit` validates both `RLIMIT_AS` (`vm_map_set_size_limit`)
+            // and `RLIMIT_DATA` (`vm_map_set_data_limit`) against `current_map()`
+            // and fails with `EINVAL` whenever the parent already maps more than
+            // the target limit. Apply both on Linux; on macOS rely on
+            // `RLIMIT_CORE` + `RLIMIT_NOFILE` plus QuickJS's in-process memory cap.
             address_space_bytes: if cfg!(target_os = "linux") {
                 Some(DEFAULT_EXT_WORKER_ADDRESS_SPACE_BYTES)
             } else {
                 None
             },
-            data_bytes: Some(DEFAULT_EXT_WORKER_DATA_BYTES),
+            data_bytes: if cfg!(target_os = "linux") {
+                Some(DEFAULT_EXT_WORKER_DATA_BYTES)
+            } else {
+                None
+            },
             max_processes: None,
         }
     }
@@ -298,12 +307,48 @@ mod tests {
         assert!(defaults.no_new_privs);
         assert_eq!(defaults.core_bytes, Some(0));
         assert_eq!(defaults.max_open_files, Some(DEFAULT_EXT_WORKER_NOFILE));
-        assert_eq!(defaults.data_bytes, Some(DEFAULT_EXT_WORKER_DATA_BYTES));
         assert_eq!(defaults.max_processes, None);
         #[cfg(target_os = "linux")]
+        {
+            assert_eq!(
+                defaults.address_space_bytes,
+                Some(DEFAULT_EXT_WORKER_ADDRESS_SPACE_BYTES)
+            );
+            assert_eq!(defaults.data_bytes, Some(DEFAULT_EXT_WORKER_DATA_BYTES));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert_eq!(defaults.address_space_bytes, None);
+            assert_eq!(defaults.data_bytes, None);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pre_exec_applies_default_rlimits_on_macos_without_einval() {
+        let parent_nofile_before = query_rlimit(RlimitKind::NoFile).unwrap();
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c").arg("ulimit -c; ulimit -n");
+        configure_command_pre_exec(&mut cmd, ProcessHardeningLimits::extension_worker_default());
+
+        let output = cmd.output().unwrap();
+        assert!(
+            output.status.success(),
+            "hardened macOS child exited with {:?}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut lines = stdout.lines();
+        assert_eq!(lines.next().map(str::trim), Some("0"));
+        let expected_nofile = DEFAULT_EXT_WORKER_NOFILE.min(parent_nofile_before.1);
         assert_eq!(
-            defaults.address_space_bytes,
-            Some(DEFAULT_EXT_WORKER_ADDRESS_SPACE_BYTES)
+            lines.next().and_then(|s| s.trim().parse::<u64>().ok()),
+            Some(expected_nofile)
+        );
+        assert_eq!(
+            query_rlimit(RlimitKind::NoFile).unwrap(),
+            parent_nofile_before
         );
     }
 
